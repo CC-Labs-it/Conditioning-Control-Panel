@@ -4,8 +4,7 @@
 // leash sit on the card ALWAYS; neither is ever disabled here.
 // Flat on this head (P82): the WPF glow Effects become a BoxShadow on the card and nothing on the bar;
 // the stamp sits at its 10 degree rest.
-// ponytail: not ported yet - the "?" explainer button (WPF LeashLook.Help(LeashExplainRole.Gate), lands
-// with the explainer unit), the fade/thud/stamp swing and pip sparks (WPF LeashFx, lands with the leash
+// Not ported yet: the fade/thud/stamp swing and pip sparks (WPF LeashFx, lands with the leash
 // fx unit), and the holder's avatar picture (initials only, as the friends drawer draws them).
 using System;
 using Avalonia;
@@ -83,6 +82,7 @@ public sealed class LeashGateCard : Grid
         Render();
         IsVisible = true;
         if (!fresh) return;
+        Platform.LeashSound.Stamp(DateTime.UtcNow);   // WPF LeashGateCard.StampIn (LeashGateCard.cs:290)
         // The panel only presents the gate while it is up and idle: the punishment is on screen.
         try { Platform.LeashHead.Service?.NoteShown(p.Pid); }
         catch (Exception ex) { Serilog.Log.Debug("[Leash] gate seen note failed: {E}", ex.Message); }
@@ -111,6 +111,10 @@ public sealed class LeashGateCard : Grid
         if (_p is not { } p) return;
 
         var top = new Grid();
+        var help = LeashExplainWindow.HelpButton("gate", () => TopLevel.GetTopLevel(this) as Window);
+        help.HorizontalAlignment = HorizontalAlignment.Left;
+        help.VerticalAlignment = VerticalAlignment.Top;
+        top.Children.Add(help);
         var stamp = new Border
         {
             BorderBrush = F.Red, BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(4), Padding = new Thickness(6, 1, 6, 1),

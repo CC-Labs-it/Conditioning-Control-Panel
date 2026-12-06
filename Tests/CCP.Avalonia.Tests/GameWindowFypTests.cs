@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Headless;
@@ -78,6 +79,67 @@ public sealed class GameWindowFypTests
         });
     }
 
+    [Fact]
+    public void EmiMoments_FreshVisitRefocusAndClose() => Run((_, _) =>
+    {
+        var oldMoment = ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk.EmiTargets.Moment;
+        var oldClock = GameWindow.FypUtcNow;
+        var now = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var moments = new List<(string, object?)>();
+        ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk.EmiTargets.Moment = (name, context) => moments.Add((name, context));
+        GameWindow.FypUtcNow = () => now;
+        try
+        {
+            CoreEntitlement.HasPremiumProvider = () => true;
+            var window = GameWindow.Launch("fyp")!;
+            Assert.NotNull(window);
+            Assert.Same(window, GameWindow.Launch("fyp"));
+            Assert.Equal(new[] { "fypOpened" }, moments.Select(m => m.Item1));
+            now = now.AddSeconds(185);
+            window.Close();
+            GameWindow.CloseAllForPanic();
+            Assert.Equal(new[] { "fypOpened", "fypClosed" }, moments.Select(m => m.Item1));
+            Assert.Equal(3, (int)JObject.FromObject(moments[1].Item2!)["minutes"]!);
+            var server = GameWindow.Server;
+            try
+            {
+                GameWindow.Server = () => throw new InvalidOperationException("setup failed");
+                Assert.Throws<InvalidOperationException>(() => GameWindow.Launch("fyp"));
+                GameWindow.CloseAllForPanic();
+                Assert.Equal(new[] { "fypOpened", "fypClosed", "fypOpened", "fypClosed" }, moments.Select(m => m.Item1));
+                Assert.Equal(0, (int)JObject.FromObject(moments[3].Item2!)["minutes"]!);
+            }
+            finally { GameWindow.Server = server; }
+        }
+        finally
+        {
+            GameWindow.CloseAllForPanic();
+            ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk.EmiTargets.Moment = oldMoment;
+            GameWindow.FypUtcNow = oldClock;
+        }
+    });
+
+    [Fact]
+    public void BrowserFailure_ClosesVisitOnce() => Run((_, _) =>
+    {
+        var oldMoment = ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk.EmiTargets.Moment;
+        var moments = new List<string>();
+        ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk.EmiTargets.Moment = (name, _) => moments.Add(name);
+        try
+        {
+            CoreEntitlement.HasPremiumProvider = () => true;
+            var window = GameWindow.Launch("fyp")!;
+            window.Web.OnBrowserProcessFailed();
+            Assert.False(GameWindow.IsAnyOpen());
+            Assert.Equal(new[] { "fypOpened", "fypClosed" }, moments);
+            window.Web.OnBrowserProcessFailed();
+            GameWindow.CloseAllForPanic();
+            Assert.False(GameWindow.IsAnyOpen());
+            Assert.Equal(new[] { "fypOpened", "fypClosed" }, moments);
+        }
+        finally { ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk.EmiTargets.Moment = oldMoment; }
+    });
+
     // WPF VideoService.cs:1982: the video host uses the same visible-feed predicate as Bubble Count.
     [Fact]
     public void MandatoryVideoHost_TracksVisibleFeed_AndPanicClearsIt() => Run((shell, _) =>
@@ -149,9 +211,14 @@ public sealed class GameWindowFypTests
         Assert.EndsWith("/ccp.assets/videos/clip.mp4", (string?)init["assets"]!.Single()["url"]);
         Assert.Equal(new Uri((string)init["assets"]![0]!["url"]!).Authority, w.PageUrl!.Authority);
         sent.Clear();
-        w.HandleMessage("{\"type\":\"settings-changed\",\"key\":\"clickThrough\",\"value\":true}");
+        var oldSupport = GameWindow.FypGhostSupport;   // pinned: the real verdict depends on the desktop
+        GameWindow.FypGhostSupport = () => "unsupported";
+        try { w.HandleMessage("{\"type\":\"settings-changed\",\"key\":\"clickThrough\",\"value\":true}"); }
+        finally { GameWindow.FypGhostSupport = oldSupport; }
         Assert.Equal(new[] { "clickThrough", "ghost-unavailable" }, sent.Select(o => (string?)o["type"]));
         Assert.False((bool)sent[0]["on"]!);
+        Assert.Equal("unsupported", (string?)sent[1]["reason"]);
+        Assert.False(w.IsFypGhosted);
         sent.Clear();
         w.HandleMessage("{\"type\":\"settings-changed\",\"key\":\"eyeControl\",\"value\":true}");
         Wait(w.FypEyeTask!);
@@ -164,6 +231,77 @@ public sealed class GameWindowFypTests
         w.HandleMessage("{\"type\":\"clip-viewed\",\"segId\":\"videos/clip.mp4\"}");
         w.HandleMessage("{\"type\":\"attention-hit\"}");
         Assert.Equal(new[] { 5.0, 15.0 }, xp);
+    });
+
+    /// <summary>ccp-bugs#1703: only a file the server actually served earns a decode strike (FypMetaStore #562); a
+    /// refused or missing one must not, or two failed sessions drop every library clip for good.</summary>
+    [Fact]
+    public void MediaError_StrikesOnlyServedFiles() => Run((_, lib) =>
+    {
+        CoreEntitlement.HasPremiumProvider = () => true;
+        Directory.CreateDirectory(Path.Combine(lib, "videos"));
+        File.WriteAllBytes(Path.Combine(lib, "videos", "bad.mp4"), new byte[] { 1 });
+        var meta = Path.Combine(CorePaths.UserData, "fyp_meta.json");
+        var oldMeta = File.Exists(meta) ? File.ReadAllText(meta) : null;
+        var oldServer = GameWindow.Server;
+        using var server = new WebAssetServer(Path.GetDirectoryName(lib)!) { AssetsRoot = () => lib, DisabledAssets = () => null };
+        GameWindow.Server = () => server;
+        try
+        {
+            File.Delete(meta);
+            var w = GameWindow.Launch(GameWindow.FypId)!;
+            w.HandleMessage("{\"type\":\"ready\"}");
+            w.HandleMessage("{\"type\":\"media-error\",\"id\":\"videos/bad.mp4\",\"code\":4}");
+            w.HandleMessage("{\"type\":\"media-error\",\"id\":\"videos/refused.mp4\",\"code\":4}");
+            var store = new ConditioningControlPanel.Services.Fyp.FypMetaStore();
+            Assert.Equal(1, store.Get("videos/bad.mp4")?.FailStrikes);
+            Assert.Null(store.Get("videos/refused.mp4"));
+        }
+        finally
+        {
+            GameWindow.CloseAllForPanic();
+            GameWindow.Server = oldServer;
+            if (oldMeta == null) File.Delete(meta); else File.WriteAllText(meta, oldMeta);
+        }
+    });
+
+    /// <summary>ccp-bugs#1703: beta 2 struck every linked library clip on a 404; the first feed open clears those
+    /// strikes once so the clips come back, and a later strike still counts.</summary>
+    [Fact]
+    public void StaleBeta2Strikes_AreClearedOnce() => Run((_, lib) =>
+    {
+        CoreEntitlement.HasPremiumProvider = () => true;
+        Directory.CreateDirectory(Path.Combine(lib, "videos"));
+        File.WriteAllBytes(Path.Combine(lib, "videos", "struck.mp4"), new byte[] { 1 });
+        var meta = Path.Combine(CorePaths.UserData, "fyp_meta.json");
+        var marker = Path.Combine(CorePaths.UserData, GameWindow.FypStrikesClearedMarker);
+        var oldMeta = File.Exists(meta) ? File.ReadAllText(meta) : null;
+        var hadMarker = File.Exists(marker);
+        try
+        {
+            Directory.CreateDirectory(CorePaths.UserData);
+            File.Delete(marker);
+            File.WriteAllText(meta, "{\"videos/struck.mp4\":{\"FailStrikes\":2}}");
+            List<string?> Ids()
+            {
+                var w = GameWindow.Launch(GameWindow.FypId)!;
+                var sent = new List<JObject>();
+                w.Posted += json => sent.Add(JObject.Parse(json));
+                w.HandleMessage("{\"type\":\"ready\"}");
+                GameWindow.CloseAllForPanic();
+                return sent.First(o => (string?)o["type"] == "init")["assets"]!.Select(a => (string?)a["id"]).ToList();
+            }
+            Assert.Equal(new[] { "videos/struck.mp4" }, Ids());
+            Assert.True(File.Exists(marker));
+            File.WriteAllText(meta, "{\"videos/struck.mp4\":{\"FailStrikes\":2}}");   // a real strike-out after the reset
+            Assert.Empty(Ids());
+        }
+        finally
+        {
+            GameWindow.CloseAllForPanic();
+            if (oldMeta == null) File.Delete(meta); else File.WriteAllText(meta, oldMeta);
+            if (!hadMarker) File.Delete(marker);
+        }
     });
 
     /// <summary>WPF ServeRemoteBatch / ProbeCustomSub: no media without consent; a found sub is committed.</summary>
@@ -208,7 +346,9 @@ public sealed class GameWindowFypTests
         var w = GameWindow.Launch(GameWindow.FypId)!;
         var targets = new List<string>();
         var oldShell = ExternalOpener.Shell;
+        var oldSelect = ExternalOpener.SelectInFileManager;
         ExternalOpener.Shell = target => { targets.Add(target); return true; };
+        ExternalOpener.SelectInFileManager = _ => false; // exercise the existing folder fallback
         try
         {
             w.HandleMessage("{\"type\":\"file-menu\",\"id\":\"videos/clip.mp4\"}");
@@ -227,6 +367,7 @@ public sealed class GameWindowFypTests
             }
             items[0].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             items[1].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Wait(w.FypLastReveal!);
             Assert.Equal(new[] { path, video }, targets);
             File.Delete(path);
             items[0].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
@@ -247,7 +388,131 @@ public sealed class GameWindowFypTests
             Assert.False(lastMenu.IsOpen);
             Assert.Null(w.FypFileMenu);
         }
-        finally { ExternalOpener.Shell = oldShell; }
+        finally { ExternalOpener.Shell = oldShell; ExternalOpener.SelectInFileManager = oldSelect; }
+    });
+
+    [Fact]
+    public void FileMenu_RevealSelectsTheFile_AndHandlesMissingFileOrFileManager() => Run((_, lib) =>
+    {
+        CoreEntitlement.HasPremiumProvider = () => true;
+        var dir = Directory.CreateDirectory(Path.Combine(lib, "videos")).FullName;
+        var path = Path.Combine(dir, "a clip.mp4");
+        File.WriteAllBytes(path, new byte[] { 1 });
+        var w = GameWindow.Launch(GameWindow.FypId)!;
+        var selected = new List<string>();
+        var opened = new List<string>();
+        var (oldShell, oldSelect) = (ExternalOpener.Shell, ExternalOpener.SelectInFileManager);
+        var selects = true;
+        ExternalOpener.Shell = target => { opened.Add(target); return true; };
+        ExternalOpener.SelectInFileManager = target => { selected.Add(target); return selects; };
+        try
+        {
+            w.HandleMessage("{\"type\":\"file-menu\",\"id\":\"videos/a clip.mp4\"}");
+            var menu = Assert.IsType<ContextMenu>(w.FypFileMenu);
+            var reveal = menu.Items.Cast<MenuItem>().Last();
+            reveal.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Wait(w.FypLastReveal!);
+            Assert.Equal(new[] { path }, selected);
+            Assert.Empty(opened);
+
+            selects = false; // FileManager1 is unavailable
+            reveal.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Wait(w.FypLastReveal!);
+            Assert.Equal(new[] { path, path }, selected);
+            Assert.Equal(new[] { dir }, opened);
+
+            File.Delete(path); // it disappeared after the menu opened, as in WPF's fallback
+            reveal.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Wait(w.FypLastReveal!);
+            Assert.Equal(new[] { path, path }, selected);
+            Assert.Equal(new[] { dir, dir }, opened);
+        }
+        finally { (ExternalOpener.Shell, ExternalOpener.SelectInFileManager) = (oldShell, oldSelect); }
+    });
+
+    [Fact]
+    public void FileMenu_PanicClosesFeedWhileRevealIsPending() => Run((shell, lib) =>
+    {
+        CoreEntitlement.HasPremiumProvider = () => true;
+        var dir = Directory.CreateDirectory(Path.Combine(lib, "videos")).FullName;
+        var path = Path.Combine(dir, "clip.mp4");
+        File.WriteAllBytes(path, new byte[] { 1 });
+        var w = GameWindow.Launch(GameWindow.FypId)!;
+        using var started = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var oldSelect = ExternalOpener.SelectInFileManager;
+        ExternalOpener.SelectInFileManager = _ =>
+        {
+            started.Set();
+            release.Wait(TimeSpan.FromSeconds(15)); // A broken synchronous click must still fail rather than hang.
+            return true;
+        };
+        try
+        {
+            w.HandleMessage("{\"type\":\"file-menu\",\"id\":\"videos/clip.mp4\"}");
+            var menu = Assert.IsType<ContextMenu>(w.FypFileMenu);
+            menu.Items.Cast<MenuItem>().Last().RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            var reveal = Assert.IsAssignableFrom<Task>(w.FypLastReveal);
+            Assert.True(started.Wait(TimeSpan.FromSeconds(10)));
+            Assert.False(reveal.IsCompleted); // the file manager is still waiting
+            PanicSurfaces.All.Single(x => x.Id == "games").Stop(shell);
+            Assert.False(GameWindow.IsAnyOpen());
+            Assert.False(menu.IsOpen);
+            Assert.False(reveal.IsCompleted); // panic did not wait for selection
+        }
+        finally
+        {
+            release.Set();
+            try { if (w.FypLastReveal is { } reveal) Wait(reveal); }
+            finally { ExternalOpener.SelectInFileManager = oldSelect; }
+        }
+    });
+
+    /// <summary>WPF FypHostService.cs:73,349-354: fresh counts only ids new to the page, so a spent/away batch of
+    /// cached files the page already holds does not reset its dry ladder; the files are still appended.</summary>
+    [Theory]
+    [InlineData("spent")]
+    [InlineData("away")]
+    public void RemoteBatchCountsOnlyIdsNewToThePage(string reason) => Run((_, _) =>
+    {
+        CoreEntitlement.HasPremiumProvider = () => true;
+        var s = CoreSettings.Current;
+        s.FypOnlineConsented = true;
+        s.FypSource = "online";
+        var w = GameWindow.Launch(GameWindow.FypId)!;
+        var sent = new List<JObject>();
+        w.Posted += json => sent.Add(JObject.Parse(json));
+        var ids = new[] { "scrolller/a/1" };
+        w.FypFetchOverride = _ => Task.FromResult(new FypOnlineCoordinator.FeedBatch(
+            ids.Select(id => new ConditioningControlPanel.Services.Fyp.FypAssetManifest.Entry { Id = id, Url = "https://cdn.invalid/" + id }).ToList(),
+            reason, true, 3));
+        int Fresh() => (int)sent.Last(o => (string?)o["type"] == "online-status")["fresh"]!;
+
+        Wait(w.ServeFypRemoteBatch());
+        Assert.Equal(1, Fresh());
+        sent.Clear();
+        Wait(w.ServeFypRemoteBatch());                       // the same cached post again
+        Assert.Equal(new[] { "assets-append", "online-status" }, sent.Select(o => (string?)o["type"]));
+        Assert.Equal(0, Fresh());
+        Assert.Equal(0, (int)sent[1]["added"]!);
+        ids = new[] { "scrolller/a/1", "scrolller/a/2" };
+        Wait(w.ServeFypRemoteBatch());
+        Assert.Equal(1, Fresh());                            // only the new one
+        Assert.Equal(reason, (string?)sent.Last()["error"]);
+        Assert.True((bool)sent.Last()["dry"]!);
+        sent.Clear();
+        ids = Array.Empty<string>();
+        Wait(w.ServeFypRemoteBatch());
+        Assert.Equal("online-status", (string?)sent.Single()["type"]);
+        Assert.Equal(0, Fresh());
+        w.Close();
+        var next = GameWindow.Launch(GameWindow.FypId)!;
+        next.Posted += json => sent.Add(JObject.Parse(json));
+        ids = new[] { "scrolller/a/1" };
+        next.FypFetchOverride = w.FypFetchOverride;
+        sent.Clear();
+        Wait(next.ServeFypRemoteBatch());
+        Assert.Equal(1, Fresh());                            // a new feed starts empty
     });
 
     [Theory]

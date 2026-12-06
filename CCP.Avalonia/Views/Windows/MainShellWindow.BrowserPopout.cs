@@ -16,11 +16,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal bool IsBrowserPoppedOut => _browserPopoutWindow != null;
 
         // Panic preserves user browsing (WPF MainWindow.Browser.cs:3146-3150, 3228-3230).
-        private void InitializeBrowserSurfaceLifecycle() => Closed += (_, _) => CloseBrowserSurfaces();
+        private void InitializeBrowserSurfaceLifecycle()
+        {
+            InitializeBrowserFullscreen();
+            InitializeBrowserAudioSync();
+            Closed += (_, _) => CloseBrowserSurfaces();
+        }
 
         internal void BtnPopOutBrowser_Click(object? sender, RoutedEventArgs e)
         {
             if (BrowserBlockedOffline()) return;
+            // WPF :2723-2727: the fullscreen window stands in for the pop-out, so the button focuses it.
+            if (_browserTakeoverWindow is { } fullscreen) { fullscreen.Activate(); return; }
             if (_browserPopoutWindow != null)
             {
                 FocusBrowserSurface();
@@ -48,6 +55,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 popout.Content = host;
                 popout.Closing += (_, _) =>
                 {
+                    ExitBrowserPopoutFullscreen();
                     using var returning = host.BeginReparenting();
                     popout.Content = null;
                     if (!container.Children.Contains(host)) container.Children.Add(host);
@@ -75,7 +83,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>WPF MainWindow.xaml.cs:1987 disposes the browser on shell close; unload the page and close its unowned window.</summary>
         private void CloseBrowserSurfaces()
         {
-            if (BrowserView is { Source: not null } host) host.Navigate(new Uri("about:blank"));
+            DisposeBrowserAudioSync();
+            DisposeBrowserFullscreen();
+            if (BrowserView is { } host)
+            {
+                host.CancelBrowserZoom();
+                if (host.Source != null) host.Navigate(new Uri("about:blank"));
+            }
             _browserPopoutWindow?.Close();
         }
 

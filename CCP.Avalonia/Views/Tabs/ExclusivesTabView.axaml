@@ -269,7 +269,7 @@
                                             </LinearGradientBrush>
                                         </Border.Background>
                                         <fx:IconLabel TextElement.FontSize="11" TextElement.FontWeight="Bold" TextElement.Foreground="White"
-                                                   Key="exclusives_chip_lab"/>
+                                                   Key="plans_chip_unlock"/>
                                     </Border>
                                 </StackPanel>
                             </Border>
@@ -411,7 +411,7 @@
                                                             <GradientStop Color="{DynamicResource VaultVeilPartnerColor}" Offset="1"/>
                                                         </LinearGradientBrush>
                                                     </Border.Background>
-                                                    <fx:IconLabel Key="exclusives_chip_lab"
+                                                    <fx:IconLabel Key="plans_chip_unlock"
                                                                TextElement.Foreground="White" TextElement.FontSize="10" TextElement.FontWeight="Bold"/>
                                                 </Border>
                                             </StackPanel>
@@ -425,6 +425,9 @@
                                     <fx:TierBadge Tier="{Binding Tier}" FreeToday="{Binding BadgeFreeToday}"
                                                   HorizontalAlignment="Right" VerticalAlignment="Top"
                                                   Margin="0,-6,-6,0"/>
+                                    <fx:VaultCardAura IsVisible="{Binding IsMine}" Hue="{Binding GroupHue}"
+                                                      Seed="{Binding AuraSeed}" Margin="{Binding AuraMargin}"
+                                                      Loaded="Aura_Loaded" Unloaded="Aura_Unloaded"/>
                                   </Grid>
                                 </Border>
                             </DataTemplate>
@@ -436,9 +439,11 @@
                                         BorderBrush="{Binding Rule}" BorderThickness="0,0,0,1.5"
                                         AutomationProperties.Name="{Binding Title}">
                                     <Grid ColumnDefinitions="Auto,*,Auto">
-                                        <Image x:Name="VaultSign" Source="{Binding Sign}" IsVisible="{Binding HasSign}" Height="44"
-                                               Stretch="Uniform" Margin="0,0,14,0" VerticalAlignment="Center"
-                                               RenderOptions.BitmapInterpolationMode="HighQuality"/>
+                                        <Grid IsVisible="{Binding HasSign}" Margin="0,0,14,0" VerticalAlignment="Center"
+                                              Loaded="Sign_Loaded" Unloaded="Sign_Unloaded">
+                                            <Image x:Name="VaultSign" Source="{Binding Sign}" Height="44"
+                                                   Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality"/>
+                                        </Grid>
                                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                             <TextBlock Text="{Binding Title}"
                                                        FontSize="22" FontWeight="SemiBold" Foreground="{Binding HueBrush}"/>

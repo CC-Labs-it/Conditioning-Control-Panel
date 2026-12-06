@@ -12,6 +12,7 @@ using CCP.Avalonia.Testing;
 using ConditioningControlPanel.Avalonia.Views.Chaos;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Services.Chaos;
+using ConditioningControlPanel.Services;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
@@ -36,6 +37,88 @@ public sealed class ChaosGifCascadeOverlayTests
         public override long GetTimestamp() => Now;
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
         public void Advance(double sec) => Now += TimeSpan.FromSeconds(sec).Ticks;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ScrolllerCreditFollowsFallerAndPanic(bool panic)
+    {
+        var dir = Directory.CreateTempSubdirectory("ccp-rain-credit-").FullName;
+        var path = Path.Combine(dir, "ccp_temp_remote_test.gif");
+        File.WriteAllBytes(path, Convert.FromBase64String(TinyGif));
+        try
+        {
+            await AvaloniaTestDispatcher.RunAsync(async () =>
+            {
+                if (Application.Current is null)
+                    global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                        .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                        .SetupWithoutStarting();
+                var oldRain = ChaosGifCascadeOverlay.SkipPlatformChecksForTests;
+                var oldFlash = ChaosFlashOverlay.SkipPlatformChecksForTests;
+                var oldManual = ChaosGifCascadeOverlay.ManualFramesForTests;
+                try
+                {
+                    ChaosGifCascadeOverlay.CloseActive();
+                    ChaosGifCascadeOverlay.SkipPlatformChecksForTests = true;
+                    ChaosFlashOverlay.SkipPlatformChecksForTests = true;
+                    ChaosGifCascadeOverlay.ManualFramesForTests = true;
+                    int before = ConditioningControlPanel.Avalonia.Controls.ScrolllerCreditChip.HolderCount;
+                    Show(path);
+                    var rain = ChaosGifCascadeOverlay.Active!;
+                    Assert.Equal(before + 1, ConditioningControlPanel.Avalonia.Controls.ScrolllerCreditChip.HolderCount);
+                    if (panic) PanicSurfaces.All.Single(x => x.Id == "gif-cascade").Stop(null);
+                    else rain.Cascade.Clear();
+                    Assert.Equal(before, ConditioningControlPanel.Avalonia.Controls.ScrolllerCreditChip.HolderCount);
+                    await rain.PendingDecodes;
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.Equal(before, ConditioningControlPanel.Avalonia.Controls.ScrolllerCreditChip.HolderCount);
+                }
+                finally
+                {
+                    ChaosGifCascadeOverlay.CloseActive();
+                    ChaosGifCascadeOverlay.SkipPlatformChecksForTests = oldRain;
+                    ChaosFlashOverlay.SkipPlatformChecksForTests = oldFlash;
+                    ChaosGifCascadeOverlay.ManualFramesForTests = oldManual;
+                }
+            });
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void PackBatchRetriesDuplicatesAcrossShuffleCyclesAndCapsAtPoolSize()
+    {
+        var root = Directory.CreateTempSubdirectory("ccp-cascade-packs-").FullName;
+        var dir = Directory.CreateDirectory(Path.Combine(root, ".packs", "pack", "content")).FullName;
+        var manifest = new InstalledPackManifest { PackId = "pack", PackGuid = "pack" };
+        for (int i = 0; i < 4; i++)
+        {
+            var name = $"{i}.enc";
+            File.WriteAllBytes(Path.Combine(dir, name), PackEncryptionService.Encrypt(new byte[] { (byte)i }));
+            manifest.Files.Add(new PackFileEntry { OriginalName = $"{i}.png", ObfuscatedName = name, FileType = "image", Extension = ".png" });
+        }
+        PackEncryptionService.SaveEncryptedManifest(Newtonsoft.Json.JsonConvert.SerializeObject(manifest), Path.Combine(Directory.GetParent(dir)!.FullName, ".manifest.enc"));
+        var settings = new AppSettings();
+        var store = new ContentPackStore(() => root, () => settings, () => { }, tempDir: () => Path.Combine(root, "temp"));
+        try
+        {
+            for (int seed = 0; seed < 20; seed++)
+            {
+                var pool = new PackMediaPool(ContentPackStore.ImageType, new Random(seed), () => store);
+                try
+                {
+                    Assert.NotNull(pool.TryDraw(0)); // leave the next batch crossing a cycle boundary
+                    var batch = ChaosGifCascadeOverlay.PickFiles(20, Array.Empty<string>(), pool);
+                    Assert.Equal(4, batch.Count);
+                    Assert.Equal(4, batch.Select(p => File.ReadAllBytes(p)[0]).Distinct().Count());
+                    Assert.Equal(5, pool.TempCount); // duplicate draws do not decrypt
+                }
+                finally { pool.CleanupTemps(); }
+            }
+        }
+        finally { Directory.Delete(root, true); }
     }
 
     [Fact]
@@ -638,6 +721,262 @@ public sealed class ChaosGifCascadeOverlayTests
         finally { CoreSettings.Current.MotionLevel = motion; }
     });
 
+    // Restack b192 (#4003 #4012): WPF AnimatedWebp decode bounds, timing, gate and cancellation.
+    [Theory]
+    [InlineData(4, 40, 400, 60)]       // 120 frames, 96-frame ceiling samples every second frame
+    [InlineData(400, 40, 400, 30)]   // 24 MiB at 400x400 samples every fourth frame
+    [InlineData(4, 340, 400, 55)]    // 1020 frames, but decode stops after the first 600
+    [InlineData(1290, 40, 100, 60)]  // budget uses display size, not the larger source
+    public async Task AnimatedCascadeDecodeRespectsWpfFrameAndMemoryBudgets(int size, int repeats, int pixels, int expected)
+    {
+        var path = Path.Combine(Path.GetTempPath(), "ccp-cascade-" + Guid.NewGuid().ToString("N") + ".gif");
+        File.WriteAllBytes(path, BuildGif(size, repeats));
+        try
+        {
+            await AvaloniaTestDispatcher.RunAsync(() =>
+            {
+                if (Application.Current is null)
+                    global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                        .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                        .SetupWithoutStarting();
+                var (frames, _) = ChaosGifCascadeOverlay.Decode(path, pixels, true);
+                try { Assert.Equal(expected, frames.Count); }
+                finally { foreach (var frame in frames) frame.Dispose(); }
+                return Task.CompletedTask;
+            });
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public async Task OversizedAnimatedCascadeFallsBackToOneStill()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "ccp-cascade-large-" + Guid.NewGuid().ToString("N") + ".gif");
+        File.WriteAllBytes(path, BuildGif(4097, 1));
+        try
+        {
+            await AvaloniaTestDispatcher.RunAsync(() =>
+            {
+                if (Application.Current is null)
+                    global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                        .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                        .SetupWithoutStarting();
+                var (frames, _) = ChaosGifCascadeOverlay.Decode(path, 400, true);
+                try { Assert.Single(frames); }
+                finally { foreach (var frame in frames) frame.Dispose(); }
+                return Task.CompletedTask;
+            });
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Theory]
+    [InlineData(1, 3, 9, 0, 60)]
+    [InlineData(40, 3, 9, 0, 120)] // 120 frames, every second kept
+    [InlineData(1, 1, 1, 0, 100)] // bogus average below 20 ms
+    public async Task CascadeUsesAverageKeptFrameDuration(int repeats, byte first, byte second, byte third, int expectedMs)
+    {
+        var data = BuildGif(4, repeats);
+        var controls = Enumerable.Range(0, data.Length - 7)
+            .Where(i => data[i] == 0x21 && data[i + 1] == 0xF9 && data[i + 2] == 0x04).ToArray();
+        byte[] delays = { first, second, third }; // GIF delays are hundredths of a second
+        for (int i = 0; i < controls.Length; i++) { data[controls[i] + 4] = delays[i % 3]; data[controls[i] + 5] = 0; }
+        var path = Path.Combine(Path.GetTempPath(), "ccp-cascade-timing-" + Guid.NewGuid().ToString("N") + ".gif");
+        File.WriteAllBytes(path, data);
+        try
+        {
+            await AvaloniaTestDispatcher.RunAsync(() =>
+            {
+                if (Application.Current is null)
+                    global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                        .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                        .SetupWithoutStarting();
+                var (frames, delay) = ChaosGifCascadeOverlay.Decode(path, 400, true);
+                try { Assert.True(frames.Count > 1); Assert.Equal(TimeSpan.FromMilliseconds(expectedMs), delay); }
+                finally { foreach (var frame in frames) frame.Dispose(); }
+                return Task.CompletedTask;
+            });
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public async Task StridedCascadeTimingUsesOnlyRetainedFrames()
+    {
+        var data = BuildGif(4, 40); // 120 frames: the 96-frame limit keeps even indices
+        var controls = Enumerable.Range(0, data.Length - 7)
+            .Where(i => data[i] == 0x21 && data[i + 1] == 0xF9 && data[i + 2] == 0x04).ToArray();
+        for (int i = 0; i < controls.Length; i++)
+        {
+            data[controls[i] + 4] = (byte)(i % 2 == 0 ? 3 : 9); // 30 ms kept, 90 ms skipped
+            data[controls[i] + 5] = 0;
+        }
+        var path = Path.Combine(Path.GetTempPath(), "ccp-cascade-stride-" + Guid.NewGuid().ToString("N") + ".gif");
+        File.WriteAllBytes(path, data);
+        try
+        {
+            await AvaloniaTestDispatcher.RunAsync(() =>
+            {
+                if (Application.Current is null)
+                    global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                        .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                        .SetupWithoutStarting();
+                var (frames, delay) = ChaosGifCascadeOverlay.Decode(path, 400, true);
+                try { Assert.Equal(60, frames.Count); Assert.Equal(TimeSpan.FromMilliseconds(60), delay); }
+                finally { foreach (var frame in frames) frame.Dispose(); }
+                return Task.CompletedTask;
+            });
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Theory]
+    [InlineData(false, "panic")]
+    [InlineData(true, "panic")]
+    [InlineData(false, "fall")]
+    [InlineData(true, "fall")]
+    [InlineData(false, "restart")]
+    [InlineData(true, "restart")]
+    public async Task RemovedFallersCancelQueuedDecodes(bool animated, string ending)
+    {
+        const string png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+        var dir = Directory.CreateTempSubdirectory("ccp-cascade-cancel-").FullName;
+        var path = Path.Combine(dir, animated ? "clip.gif" : "still.png");
+        File.WriteAllBytes(path, Convert.FromBase64String(animated ? TinyGif : png));
+        try
+        {
+            await AvaloniaTestDispatcher.RunAsync(async () =>
+            {
+                if (Application.Current is null)
+                    global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                        .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                        .SetupWithoutStarting();
+                var previousSkip = ChaosGifCascadeOverlay.SkipPlatformChecksForTests;
+                var previousManual = ChaosGifCascadeOverlay.ManualFramesForTests;
+                using var entered = new CountdownEvent(2);
+                using var release = new ManualResetEventSlim();
+                Task Hold() => Task.Factory.StartNew(() => SpiralOverlay.RunGatedDecode(() =>
+                {
+                    entered.Signal(); release.Wait(); return 0;
+                }), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+                var holder1 = Hold(); var holder2 = Hold();
+                var queued = new System.Collections.Generic.List<Task>();
+                try
+                {
+                    Assert.True(entered.Wait(TimeSpan.FromSeconds(10)));
+                    ChaosGifCascadeOverlay.SkipPlatformChecksForTests = true;
+                    ChaosGifCascadeOverlay.ManualFramesForTests = true;
+                    void ShowShort() => ChaosGifCascadeOverlay.ShowWithFiles(new() { path }, 1.67, 1, 400, 30, 0.9, 0.45);
+                    ShowShort();
+                    var w = Assert.IsType<ChaosGifCascadeOverlay>(ChaosGifCascadeOverlay.Active);
+                    queued.Add(ChaosGifCascadeOverlay.LastDecode!);
+                    w.Cascade.Step(0.65); // second faller, both decodes waiting for the held permits
+                    queued.Add(ChaosGifCascadeOverlay.LastDecode!);
+                    Assert.NotSame(queued[0], queued[1]);
+                    Assert.Equal(2, w.Cascade.Fallers.Count);
+                    await Task.Delay(200);
+                    Assert.All(queued, t => Assert.False(t.IsCompleted));
+
+                    if (ending == "panic") PanicSurfaces.All.Single(x => x.Id == "gif-cascade").Stop(null);
+                    else if (ending == "fall")
+                    {
+                        for (int i = 0; i < 100 && w.Cascade.IsRaining; i++) w.Cascade.Step(0.1);
+                        Assert.False(w.Cascade.IsRaining);
+                    }
+                    else ShowShort(); // restart clears the old fallers before creating a new one
+
+                    await Task.WhenAll(queued).WaitAsync(TimeSpan.FromSeconds(5)); // no permit has been released
+                    Dispatcher.UIThread.RunJobs();
+                    if (ending != "restart") ShowShort();
+                    var next = ChaosGifCascadeOverlay.LastDecode!;
+                    queued.Add(next);
+                    await Task.Delay(100);
+                    Assert.False(next.IsCompleted); // the new faller is still allowed to wait and decode
+                    release.Set();
+                    await Task.WhenAll(holder1, holder2, next).WaitAsync(TimeSpan.FromSeconds(10));
+                    Dispatcher.UIThread.RunJobs();
+                    var live = Assert.IsType<ChaosGifCascadeOverlay>(ChaosGifCascadeOverlay.Active);
+                    Assert.NotNull(Assert.IsType<Image>(Assert.Single(live.Surface.Children)).Source);
+                }
+                finally
+                {
+                    ChaosGifCascadeOverlay.CloseActive();
+                    release.Set();
+                    await Task.WhenAll(holder1, holder2);
+                    if (queued.Count > 0) await Task.WhenAll(queued).WaitAsync(TimeSpan.FromSeconds(10));
+                    Dispatcher.UIThread.RunJobs();
+                    ChaosGifCascadeOverlay.SkipPlatformChecksForTests = previousSkip;
+                    ChaosGifCascadeOverlay.ManualFramesForTests = previousManual;
+                }
+            });
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CascadeDecodeWaitsForTheSharedTwoPermitGate(bool animated)
+    {
+        var path = Path.Combine(Path.GetTempPath(), "ccp-cascade-gate-" + Guid.NewGuid().ToString("N") + ".gif");
+        File.WriteAllBytes(path, Convert.FromBase64String(TinyGif));
+        try
+        {
+            await AvaloniaTestDispatcher.RunAsync(async () =>
+            {
+                if (Application.Current is null)
+                    global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                        .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                        .SetupWithoutStarting();
+                using var entered = new CountdownEvent(2);
+                using var release = new ManualResetEventSlim();
+                using var started = new ManualResetEventSlim();
+                Task Hold() => Task.Factory.StartNew(() => SpiralOverlay.RunGatedDecode(() =>
+                {
+                    entered.Signal(); release.Wait(); return 0;
+                }), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+                var first = Hold(); var second = Hold();
+                Task<(System.Collections.Generic.List<global::Avalonia.Media.Imaging.Bitmap> Frames, TimeSpan Delay)>? decode = null;
+                try
+                {
+                    Assert.True(entered.Wait(TimeSpan.FromSeconds(10)), "two decodes should enter the gate");
+                    decode = Task.Factory.StartNew(() =>
+                    {
+                        started.Set();
+                        return ChaosGifCascadeOverlay.Decode(path, 400, animated);
+                    }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+                    Assert.True(started.Wait(TimeSpan.FromSeconds(10)));
+                    Assert.False(decode.Wait(TimeSpan.FromMilliseconds(300)), "a third decode must wait");
+                }
+                finally
+                {
+                    release.Set();
+                    await Task.WhenAll(first, second);
+                    if (decode != null)
+                    {
+                        var result = await decode;
+                        foreach (var frame in result.Frames) frame.Dispose();
+                    }
+                }
+            });
+        }
+        finally { File.Delete(path); }
+    }
+
+    private static byte[] BuildGif(int size, int repeats)
+    {
+        var data = Convert.FromBase64String(TinyGif);
+        data[6] = (byte)size; data[7] = (byte)(size >> 8);
+        data[8] = (byte)size; data[9] = (byte)(size >> 8);
+        int firstFrame = Enumerable.Range(0, data.Length - 2)
+            .First(i => data[i] == 0x21 && data[i + 1] == 0xF9 && data[i + 2] == 0x04);
+        using var result = new MemoryStream();
+        result.Write(data, 0, firstFrame);
+        for (int i = 0; i < repeats; i++) result.Write(data, firstFrame, data.Length - firstFrame - 1);
+        result.WriteByte(0x3B);
+        return result.ToArray();
+    }
+
     [Fact]
     public void ClosingCancelsPendingImagePick()
     {
@@ -675,6 +1014,196 @@ public sealed class ChaosGifCascadeOverlayTests
             });
         }
         finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void WebpAnimationFlagDistinguishesStillsAndMissingFiles()
+    {
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".webp");
+        try
+        {
+            var head = new byte[21];
+            System.Text.Encoding.ASCII.GetBytes("RIFF").CopyTo(head, 0);
+            System.Text.Encoding.ASCII.GetBytes("WEBPVP8X").CopyTo(head, 8);
+            File.WriteAllBytes(path, head);
+            Assert.False(ChaosGifCascadeOverlay.IsAnimatedWebp(path));
+            head[20] = 2;
+            File.WriteAllBytes(path, head);
+            Assert.True(ChaosGifCascadeOverlay.IsAnimatedWebp(path));
+            head[0] = 0;
+            File.WriteAllBytes(path, head);
+            Assert.False(ChaosGifCascadeOverlay.IsAnimatedWebp(path));
+        }
+        finally { File.Delete(path); }
+        Assert.False(ChaosGifCascadeOverlay.IsAnimatedWebp(path));
+    }
+
+    [Fact]
+    public async Task WebpFallersReserveSlotsOnlyForAnimatedImages()
+    {
+        // Valid 2x2 still and two-frame animated WebPs. Replace the file only after each decode
+        // completes, so every spawn picks deterministically without racing the background reader.
+        const string still = "UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoCAAIAAUAmJaACdLoB+AADsAD+8ut//NgVzXPv9//S4P0uD9Lg/9KQAAA=";
+        const string animated = "UklGRsQAAABXRUJQVlA4WAoAAAACAAAAAQAAAQAAQU5JTQYAAAAAAAAAAABBTk1GSgAAAAAAAAAAAAEAAAEAAGQAAAJWUDggMgAAADABAJ0BKgIAAgABQCYloAADcAD+8ut///mwP/bz/wR6Af//0uD//pcH//S4P/SkAAAAQU5NRkYAAAAAAAAAAAABAAABAABkAAAAVlA4IC4AAAA0AQCdASoCAAIAAAAmJaAAA3AA/vtV4///S4P/+lwf/9Lg/9Lg//rV5Vesq6AA";
+        var dir = Directory.CreateTempSubdirectory("ccp-cascade-webp-").FullName;
+        var path = Path.Combine(dir, "image.webp");
+        File.WriteAllBytes(path, Convert.FromBase64String(still));
+        try
+        {
+            await AvaloniaTestDispatcher.RunAsync(async () =>
+            {
+                if (Application.Current is null)
+                    AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                        .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                        .SetupWithoutStarting();
+                var clock = new SteppedClock();
+                try
+                {
+                    ChaosGifCascadeOverlay.CloseActive();
+                    ChaosGifCascadeOverlay.Clock = clock;
+                    ChaosGifCascadeOverlay.SkipPlatformChecksForTests = true;
+                    ChaosGifCascadeOverlay.ManualFramesForTests = true;
+                    Show(path);
+                    var w = ChaosGifCascadeOverlay.Active!;
+                    await Decoded();
+                    for (int i = 1; i < 3; i++) { clock.Advance(0.6); w.Frame(); await Decoded(); }
+                    Assert.Equal(3, w.Cascade.Fallers.Count);
+                    Assert.All(w.Cascade.Fallers, f => Assert.False(f.Animated));
+                    Assert.Equal(0, w.Cascade.AnimatedAlive);
+
+                    File.WriteAllBytes(path, Convert.FromBase64String(animated));
+                    for (int i = 0; i < 4; i++) { clock.Advance(0.6); w.Frame(); await Decoded(); }
+                    Assert.Equal(7, w.Cascade.Fallers.Count);
+                    Assert.All(w.Cascade.Fallers.Skip(3).Take(3), f => Assert.True(f.Animated));
+                    Assert.False(w.Cascade.Fallers[6].Animated);
+                    Assert.Equal(GifCascade.MaxAnimated, w.Cascade.AnimatedAlive);
+                    w.Cascade.Clear();
+                    Assert.Equal(0, w.Cascade.AnimatedAlive);
+                }
+                finally
+                {
+                    ChaosGifCascadeOverlay.CloseActive();
+                    ChaosGifCascadeOverlay.Clock = TimeProvider.System;
+                    ChaosGifCascadeOverlay.SkipPlatformChecksForTests = false;
+                    ChaosGifCascadeOverlay.ManualFramesForTests = false;
+                }
+            });
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    // Restack b62 (#3762): WPF ChaosModeService.cs:2164-2174,2260,2308-2309. A mandatory video that ends
+    // mid-run keeps the heavy gate shut 3 s more, never shortens a floor, and a dropped detonation says so.
+    private sealed class GateVideoHost : global::ConditioningControlPanel.Services.IMandatoryVideoHost
+    {
+        public int FloatingLimit => 1; public int FloatingUp => 0;
+        public void Show(string path, bool strict) { }
+        public double CloseAll() => 0;
+        public void ShowMessage(global::ConditioningControlPanel.Services.AttentionVerdict verdict, int ms, Action then) => then();
+    }
+
+    private static async Task WithCountingRun(global::ConditioningControlPanel.Services.MandatoryVideoScheduler? video,
+        Func<Func<DateTime>, Action<DateTime>, Func<int>, Task> body)
+    {
+        await AvaloniaTestDispatcher.RunAsync(async () =>
+        {
+            if (Application.Current is null)
+                global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                    .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                    .SetupWithoutStarting();
+            var now = DateTime.UnixEpoch;
+            var previousClock = BubbleOverlay.Field.Clock;
+            var previousFirer = EffectPayload.Firer;
+            var previousVideo = CoreEngine.Video;
+            int fired = 0;
+            try
+            {
+                ChaosRunHost.ForceShutdown();
+                BubbleOverlay.Field.Clock = () => now;
+                EffectPayload.Firer = _ => fired++;
+                if (video != null) CoreEngine.Video = video;
+                ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3 });
+                ChaosRunHost.Overlay!.FinishCountdown();
+                ChaosRunHost.StopTimerForTests();
+                await body(() => now, t => now = t, () => fired);
+            }
+            finally
+            {
+                ChaosRunHost.ForceShutdown();
+                video?.ForceCleanup();
+                BubbleOverlay.Field.Clock = previousClock;
+                EffectPayload.Firer = previousFirer;
+                CoreEngine.Video = previousVideo;
+            }
+        });
+    }
+
+    private static void DetonateSpec(EffectPayload payload) =>
+        ChaosRunHost.FirePayloadForDetonation(new EffectBubbleSpec { Payload = payload });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Video_end_quarantines_heavy_detonations_for_three_seconds(bool forced)
+    {
+        var video = new global::ConditioningControlPanel.Services.MandatoryVideoScheduler(new GateVideoHost());
+        await WithCountingRun(video, (getNow, setNow, fired) =>
+        {
+            Assert.True(video.Trigger(path: "gate-test.mp4"));
+            if (forced) video.ForceCleanup(); else video.End();
+            Assert.False(video.IsPlaying);
+            DetonateSpec(new GifCascadePayload());
+            Assert.Equal(0, fired());
+            Assert.Contains(ConditioningControlPanel.Localization.Loc.GetF("chaos_heavy_fizzle", new GifCascadePayload().DisplayName),
+                ChaosRunHost.State!.RecentEvents);
+            setNow(getNow().AddMilliseconds(2999));
+            DetonateSpec(new GifCascadePayload());
+            Assert.Equal(0, fired());
+            setNow(getNow().AddMilliseconds(1));
+            DetonateSpec(new GifCascadePayload());
+            Assert.Equal(1, fired());
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task Video_end_never_shortens_an_existing_heavy_reservation()
+    {
+        var video = new global::ConditioningControlPanel.Services.MandatoryVideoScheduler(new GateVideoHost());
+        await WithCountingRun(video, (getNow, setNow, fired) =>
+        {
+            var start = getNow();
+            DetonateSpec(new GifCascadePayload());   // reserves DURATION_SEC + 5 = 11 s
+            Assert.Equal(1, fired());
+            Assert.True(video.Trigger(path: "gate-test.mp4"));
+            video.End();
+            setNow(start.AddSeconds(10.999));
+            DetonateSpec(new GifCascadePayload());
+            Assert.Equal(1, fired());
+            setNow(start.AddSeconds(11));
+            DetonateSpec(new GifCascadePayload());
+            Assert.Equal(2, fired());
+            return Task.CompletedTask;
+        });
+    }
+
+    [Theory]
+    [InlineData("stop")]
+    [InlineData("panic")]
+    public async Task Run_teardown_unsubscribes_from_the_original_video_scheduler(string ending)
+    {
+        var video = new global::ConditioningControlPanel.Services.MandatoryVideoScheduler(new GateVideoHost());
+        await WithCountingRun(video, (getNow, setNow, fired) =>
+        {
+            CoreEngine.Video = new global::ConditioningControlPanel.Services.MandatoryVideoScheduler(new GateVideoHost());
+            if (ending == "stop") ChaosRunHost.RequestStop();
+            else ChaosRunHost.ForceShutdown();
+            Assert.True(video.Trigger(path: "gate-test.mp4"));
+            video.End();   // the old publisher must not re-arm the ended run's gate
+            DetonateSpec(new GifCascadePayload());
+            Assert.Equal(1, fired());
+            return Task.CompletedTask;
+        });
     }
 
     private static void Show(string gif) => ChaosGifCascadeOverlay.ShowWithFiles(new() { gif },

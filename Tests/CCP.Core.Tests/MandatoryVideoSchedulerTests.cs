@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Fyp.Online;
+using ConditioningControlPanel.Services.Haptics.Core;
 using Xunit;
 using FakeClock = CCP.Core.Tests.PopQuizSchedulerTests.FakeClock;
 
@@ -15,10 +17,13 @@ public sealed class MandatoryVideoSchedulerTests
 {
     private sealed class Host : IMandatoryVideoHost
     {
+        public int FloatingLimit => 1; public int FloatingUp => 0;
         public readonly List<(string Path, bool Strict)> Shown = new();
         public bool Floating;
         public bool Lockdown;
         public bool IsFloating(bool strict) => Floating && !strict && !Lockdown;
+        public int FloatingTriggers;
+        public bool TryFloatingTrigger(bool userInitiated) { FloatingTriggers++; return userInitiated; }
         public bool BubbleCountActive { get; set; }
         public int Closes, Freezes;
         public bool ThrowOnFreeze;
@@ -28,16 +33,94 @@ public sealed class MandatoryVideoSchedulerTests
         public double Watched;
         public bool ThrowOnClose;
         public readonly List<bool> FlashesAtShow = new();
+        public Action<string>? OnShow;
+        public Action? PendingStart;
+        public bool DeferStart;
+        public void Show(string path, bool strict, Action started) { Show(path, strict); if (DeferStart) PendingStart = started; else started(); }
         public void Show(string path, bool strict)
         {
             FlashesAtShow.Add(CoreFlash.IsRunning);
             Shown.Add((path, strict));
+            OnShow?.Invoke(path);
         }
         public double CloseAll() { Closes++; if (ThrowOnClose) throw new InvalidOperationException(); return Watched; }
         public readonly List<AttentionVerdict> Messages = new();
         public Action? Then;
         public void ShowMessage(AttentionVerdict verdict, int ms, Action then) { Messages.Add(verdict); Then = then; }
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void VideoAnnouncementPrecedesEveryClipAndStopCancelsThePendingClip(bool freeze) => With(20, false, () =>
+    {
+        var saved = CoreSubliminal.BambiFreezeProvider;
+        var attention = CoreSettings.Current.AttentionChecksEnabled;
+        CoreSubliminal.BambiFreezeProvider = freeze ? () => { } : null;
+        CoreSettings.Current.AttentionChecksEnabled = false;
+        var clock = new FakeClock(); var host = new Host();
+        var video = new MandatoryVideoScheduler(host, clock, () => Clips);
+        var announced = 0;
+        video.VideoAboutToStart += () => announced++;
+        try
+        {
+            Assert.True(video.Trigger());
+            Assert.Equal(freeze ? 0 : 1, announced);
+            if (freeze) clock.Advance(MandatoryVideoScheduler.FreezeLead);
+            Assert.Equal(1, announced);
+            clock.Advance(MandatoryVideoScheduler.PreRoll - TimeSpan.FromMilliseconds(1));
+            Assert.Empty(host.Shown);
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+            Assert.Single(host.Shown);
+            video.End();
+            Assert.True(video.Trigger());
+            if (freeze) clock.Advance(MandatoryVideoScheduler.FreezeLead);
+            Assert.Equal(2, announced);
+            video.ForceCleanup();
+            clock.Advance(MandatoryVideoScheduler.PreRoll);
+            Assert.Single(host.Shown);
+        }
+        finally { video.ForceCleanup(); CoreSubliminal.BambiFreezeProvider = saved; CoreSettings.Current.AttentionChecksEnabled = attention; }
+    });
+
+    [Fact]
+    public void StopDuringAnnouncementCannotRearmFrozenPreroll() => With(20, false, () =>
+    {
+        var saved = CoreSubliminal.BambiFreezeProvider;
+        var attention = CoreSettings.Current.AttentionChecksEnabled;
+        CoreSubliminal.BambiFreezeProvider = () => { };
+        CoreSettings.Current.AttentionChecksEnabled = false;
+        var clock = new FakeClock(); var host = new Host();
+        var video = new MandatoryVideoScheduler(host, clock, () => Clips);
+        video.VideoAboutToStart += video.ForceCleanup;
+        try
+        {
+            Assert.True(video.Trigger());
+            clock.Advance(MandatoryVideoScheduler.FreezeLead + MandatoryVideoScheduler.PreRoll);
+            Assert.False(video.IsPlaying);
+            Assert.Empty(host.Shown);
+        }
+        finally { video.ForceCleanup(); CoreSubliminal.BambiFreezeProvider = saved; CoreSettings.Current.AttentionChecksEnabled = attention; }
+    });
+
+    [Theory]
+    [InlineData(true, false, false, 1)]
+    [InlineData(false, false, false, 0)]
+    [InlineData(true, true, false, 0)]
+    [InlineData(true, false, true, 0)]
+    public void Playing_trigger_only_reaches_floating_host(bool floating, bool strict, bool lockdown, int calls)
+        => With(20, strict, () =>
+    {
+        var host = new Host { Floating = floating, Lockdown = lockdown };
+        var video = new MandatoryVideoScheduler(host, new FakeClock(), () => Clips);
+        try
+        {
+            Assert.True(video.Trigger());
+            Assert.Equal(calls == 1, video.Trigger(userInitiated: true));
+            Assert.Equal(calls, host.FloatingTriggers);
+        }
+        finally { video.ForceCleanup(); }
+    });
 
     [Theory]
     [InlineData(false, false, false)]
@@ -109,6 +192,33 @@ public sealed class MandatoryVideoSchedulerTests
     });
 
     [Theory]
+    [InlineData(true, false, 0)]
+    [InlineData(false, false, 1)]
+    [InlineData(true, true, 1)]
+    public void Bubbles_follow_presentation_at_show(bool floating, bool strict, int expected) => With(20, strict, () =>
+    {
+        var pause = CoreBubbles.PauseAction;
+        var freeze = CoreSubliminal.BambiFreezeProvider;
+        var pauses = 0;
+        CoreBubbles.PauseAction = () => pauses++;
+        CoreSubliminal.BambiFreezeProvider = null;
+        var clock = new FakeClock();
+        var video = new MandatoryVideoScheduler(new Host { Floating = floating }, clock, () => Clips);
+        try
+        {
+            Assert.True(video.Trigger());
+            clock.Advance(MandatoryVideoScheduler.PreRoll);
+            Assert.Equal(expected, pauses);
+        }
+        finally
+        {
+            video.ForceCleanup();
+            CoreBubbles.PauseAction = pause;
+            CoreSubliminal.BambiFreezeProvider = freeze;
+        }
+    });
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void Full_screen_decided_during_pre_roll_stops_flashes_before_show(bool lockStarts)
@@ -171,6 +281,39 @@ public sealed class MandatoryVideoSchedulerTests
     });
 
     private static readonly string[] Clips = { "/v/a.mp4", "/v/b.mkv" };
+
+    [Theory]
+    [InlineData("end")]
+    [InlineData("ended")]
+    [InlineData("force")]
+    [InlineData("stop")]
+    [InlineData("retry")]
+    public void VideoEnded_fires_once_after_the_clip_closes(string ending) => With(6, false, () =>
+    {
+        var attention = CoreSettings.Current.AttentionChecksEnabled;
+        CoreSettings.Current.AttentionChecksEnabled = true;
+        try
+        {
+            var host = new Host();
+            var video = new MandatoryVideoScheduler(host, new FakeClock(), () => Clips);
+            int ended = 0;
+            video.VideoEnded += () =>
+            {
+                Assert.False(video.IsPlaying);
+                Assert.Equal(1, host.Closes);
+                ended++;
+            };
+            Assert.True(video.Trigger());
+            if (ending == "retry") video.NoteSpawn();
+            if (ending == "end") video.End();
+            else if (ending is "ended" or "retry") video.Ended(); // natural end or an attention retry
+            else if (ending == "force") video.ForceCleanup();
+            else video.Stop();
+            video.End(); video.ForceCleanup(); // idle cleanup must not notify twice
+            Assert.Equal(1, ended);
+        }
+        finally { CoreSettings.Current.AttentionChecksEnabled = attention; }
+    });
 
     [Fact]
     public void Idle_panic_contains_a_host_close_failure()
@@ -314,6 +457,123 @@ public sealed class MandatoryVideoSchedulerTests
     });
 
     [Fact]
+    public void ChaosSegmentIsBoundToItsTokenAndLeavesFifteenSeconds() => With(6, false, () =>
+    {
+        var clock = new FakeClock(); var host = new Host();
+        var v = new MandatoryVideoScheduler(host, clock, () => Clips);
+        int token = v.ClaimChaosVideoToken();
+        v.ArmRandomSegment(token, 15);
+        Assert.True(v.Trigger(userEarned: true, chaosToken: token));
+        Assert.Equal(15, v.RandomSegmentSeconds);
+        var random = new Random(41);
+        for (int i = 0; i < 100; i++)
+            Assert.InRange(ConditioningControlPanel.Services.Video.VideoLengthCapRules.StartOffsetMs(v.RandomSegmentSeconds, 120000, random), 0, 105000);
+        v.CancelChaosVideo(token);
+        Assert.True(v.Trigger(path: Clips[0]));
+        Assert.Equal(0, v.RandomSegmentSeconds);
+        v.ForceCleanup();
+        host.BubbleCountActive = true; int notices = 0; var empty = new MandatoryVideoScheduler(host, clock, () => Array.Empty<string>()); empty.NoVideos += () => notices++;
+        int nextToken = empty.ClaimChaosVideoToken(); Assert.True(empty.Trigger(userEarned: true, silentIfEmpty: true, chaosToken: nextToken));
+        host.BubbleCountActive = false; clock.Advance(BubbleCountScheduler.QueuePoll); Assert.Equal(0, notices); empty.ForceCleanup();
+    });
+    [Theory]
+    [InlineData("preroll")] [InlineData("cascade")] [InlineData("cascade-preroll")] [InlineData("bubble")] [InlineData("lock")]
+    public void CancelledChaosRequestCannotPlayAfterADefer(string stage) => With(6, false, () =>
+    {
+        var clock = new FakeClock(); var host = new Host { BubbleCountActive = stage == "bubble" };
+        bool rain = stage is "cascade" or "cascade-preroll";
+        Action? held = null;
+        var v = new MandatoryVideoScheduler(host, clock, () => Clips)
+        {
+            CascadeIsRaining = () => rain,
+            DeferTrigger = action => { if (stage != "lock") return false; held = action; return true; }
+        };
+        int token = v.ClaimChaosVideoToken();
+        Assert.True(v.Trigger(userEarned: true, chaosToken: token));
+        if (stage == "cascade-preroll")
+        {
+            rain = false; clock.Advance(TimeSpan.FromMilliseconds(250));
+            Assert.True(v.IsPlaying);
+        }
+        v.CancelChaosVideo(token);
+        rain = false; host.BubbleCountActive = false;
+        v.DeferTrigger = null;
+        held?.Invoke();
+        clock.Advance(TimeSpan.FromSeconds(5));
+        Assert.False(v.IsPlaying);
+        Assert.Empty(host.Shown);
+        v.ForceCleanup();
+    });
+    [Theory]
+    [InlineData("cascade")] [InlineData("bubble")]
+    public void CancelledChaosReleasesTheDeferredSlot(string stage) => With(6, false, () =>
+    {
+        var clock = new FakeClock(); var host = new Host { BubbleCountActive = stage == "bubble" };
+        bool rain = stage == "cascade";
+        var v = new MandatoryVideoScheduler(host, clock, () => Clips) { CascadeIsRaining = () => rain };
+        int token = v.ClaimChaosVideoToken();
+        Assert.True(v.Trigger(userEarned: true, chaosToken: token));
+        v.CancelChaosVideo(token);
+        rain = false; host.BubbleCountActive = false;
+        Assert.True(v.Trigger(path: Clips[1]));
+        clock.Advance(MandatoryVideoScheduler.PreRoll);
+        Assert.Equal(Clips[1], Assert.Single(host.Shown).Path);
+        v.ForceCleanup();
+    });
+    [Fact]
+    public void CancellingOwnedTapeStopsItOnlyOnce() => With(6, false, () =>
+    {
+        var clock = new FakeClock(); var host = new Host();
+        var v = new MandatoryVideoScheduler(host, clock, () => Clips);
+        int token = v.ClaimChaosVideoToken();
+        Assert.True(v.Trigger(userEarned: true, chaosToken: token));
+        clock.Advance(MandatoryVideoScheduler.PreRoll);
+        Assert.Single(host.Shown);
+        v.CancelChaosVideo(token);
+        Assert.False(v.IsPlaying);
+        Assert.Equal(1, host.Closes);
+        Assert.True(v.Trigger(path: Clips[1]));
+        clock.Advance(MandatoryVideoScheduler.PreRoll);
+        v.CancelChaosVideo(token);
+        Assert.True(v.IsPlaying);
+        Assert.Equal(1, host.Closes);
+        v.ForceCleanup();
+    });
+    [Fact]
+    public void CancellingChaosDoesNotCloseAnUnrelatedVideo() => With(6, false, () =>
+    {
+        var clock = new FakeClock(); var host = new Host(); Action? held = null;
+        var v = new MandatoryVideoScheduler(host, clock, () => Clips)
+        { DeferTrigger = action => { held = action; return true; } };
+        int token = v.ClaimChaosVideoToken();
+        Assert.True(v.Trigger(userEarned: true, chaosToken: token));
+        v.DeferTrigger = null;
+        Assert.True(v.Trigger(path: Clips[0]));
+        clock.Advance(MandatoryVideoScheduler.PreRoll);
+        v.CancelChaosVideo(token);
+        held!();
+        Assert.True(v.IsPlaying);
+        Assert.Single(host.Shown);
+        Assert.Equal(0, host.Closes);
+        v.ForceCleanup();
+    });
+    [Fact]
+    public void ForceCleanupInvalidatesChaosRequestHeldByAnotherSurface() => With(6, false, () =>
+    {
+        var clock = new FakeClock(); var host = new Host(); Action? held = null;
+        var v = new MandatoryVideoScheduler(host, clock, () => Clips)
+        { DeferTrigger = action => { held = action; return true; } };
+        int token = v.ClaimChaosVideoToken();
+        Assert.True(v.Trigger(userEarned: true, chaosToken: token));
+        v.ForceCleanup();
+        v.DeferTrigger = null;
+        held!();
+        clock.Advance(TimeSpan.FromSeconds(5));
+        Assert.Empty(host.Shown);
+        Assert.False(v.IsPlaying);
+    });
+
+    [Fact]
     public void CascadeHoldsAndCoalescesEarnedClipThenReplaysWithOriginalStrictness() => With(6, false, () =>
     {
         var clock = new FakeClock(); var host = new Host(); var rain = true;
@@ -368,6 +628,23 @@ public sealed class MandatoryVideoSchedulerTests
         v.Trigger(); // a stopped deferred request cannot latch future earned triggers
         clock.Advance(MandatoryVideoScheduler.PreRoll);
         Assert.Single(host.Shown);
+        v.Stop();
+    });
+
+    [Theory]   // WPF ChaosGifCascadeOverlay.cs:173-182: a poll at the deadline replays when the rain has cleared
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CascadeClearingExactlyAtTheDeadlineStillReplays(bool clearAtDeadline) => With(6, false, () =>
+    {
+        var clock = new FakeClock(); var host = new Host();
+        var deadline = clock.GetUtcNow() + TimeSpan.FromSeconds(90);
+        var v = new MandatoryVideoScheduler(host, clock, () => Clips)
+        { CascadeIsRaining = () => !clearAtDeadline || clock.GetUtcNow() < deadline };
+        Assert.True(v.Trigger(path: Clips[0]));
+        clock.Advance(TimeSpan.FromSeconds(90));
+        Assert.Equal(clearAtDeadline, v.IsPlaying);
+        clock.Advance(MandatoryVideoScheduler.PreRoll);
+        Assert.Equal(clearAtDeadline ? 1 : 0, host.Shown.Count);
         v.Stop();
     });
 
@@ -591,6 +868,86 @@ public sealed class MandatoryVideoSchedulerTests
         }
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReplacedClipDoesNotAnnounceOrStartBeforeTheReplacementPreRoll(bool throwAfterReplace) => With(20, false, () =>
+    {
+        var clock = new FakeClock(); var host = new Host();
+        var v = new MandatoryVideoScheduler(host, clock, () => Clips); var started = new List<string?>();
+        v.VideoStarted += () => started.Add(v.LastVideoPath);
+        host.OnShow = path =>
+        {
+            if (path != "/old.mp4") return;
+            v.End(); Assert.True(v.Trigger(path: "/new.mp4"));
+            if (throwAfterReplace) throw new InvalidOperationException("old host failed");
+        };
+        Assert.True(v.Trigger(path: "/old.mp4")); clock.Advance(MandatoryVideoScheduler.PreRoll);
+        Assert.True(v.IsPlaying); Assert.Null(v.LastVideoPath); Assert.Empty(started);
+        clock.Advance(MandatoryVideoScheduler.PreRoll);
+        Assert.Equal(new[] { "/new.mp4" }, started); v.ForceCleanup();
+    });
+
+    [Fact]
+    public void DeferredStartDoesNotAnnounceBeforeSuccessOrAfterCleanup() => With(20, false, () =>
+    {
+        var clock = new FakeClock(); var host = new Host { DeferStart = true };
+        var video = new MandatoryVideoScheduler(host, clock, () => Clips); var starts = 0;
+        video.VideoStarted += () => starts++;
+        Assert.True(video.Trigger(path: "/first.mp4")); clock.Advance(MandatoryVideoScheduler.PreRoll);
+        Assert.Null(video.LastVideoPath); Assert.Equal(0, starts);
+        host.PendingStart!(); Assert.Equal("/first.mp4", video.LastVideoPath); Assert.Equal(1, starts);
+        video.End(); Assert.True(video.Trigger(path: "/second.mp4")); clock.Advance(MandatoryVideoScheduler.PreRoll);
+        var stale = host.PendingStart!; video.ForceCleanup(); stale();
+        Assert.Equal("/first.mp4", video.LastVideoPath); Assert.Equal(1, starts);
+    });
+
+    [Fact]
+    public void DeferredStartKeepsVideoHapticsAndScriptStoppedUntilReady() => With(20, false, () =>
+    {
+        using var h = new HapticService(new ConditioningControlPanel.Models.HapticSettings { VideoEnabled = true, VideoIntensity = 0.8, FunScriptEnabled = true });
+        var old = CoreHaptics.Service; var oldPremium = CoreEntitlement.HasPremiumProvider;
+        CoreHaptics.Service = h; CoreEntitlement.HasPremiumProvider = () => true;
+        try
+        {
+            var seq = typeof(ConditioningControlPanel.Services.Haptics.FunScriptService).GetField("_loadSeq", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            var before = (long)seq.GetValue(h.FunScript)!;
+            var clock = new FakeClock(); var host = new Host { DeferStart = true };
+            var video = new MandatoryVideoScheduler(host, clock, () => Clips);
+            var starts = 0; video.VideoStarted += () => starts++;
+            Assert.True(video.Trigger(path: "/first.mp4")); clock.Advance(MandatoryVideoScheduler.PreRoll);
+            Assert.Equal(0, h.GetLayer(HapticLayer.Video)); Assert.Equal(before, (long)seq.GetValue(h.FunScript)!);
+            Assert.True(video.IsPlaying); Assert.Same(h, CoreHaptics.Service); Assert.True(h.Settings.VideoEnabled); Assert.True(h.Mixer.IsGateOpen);
+            host.PendingStart!();
+            Assert.Equal(1, starts); Assert.True(video.IsPlaying); Assert.Same(h, CoreHaptics.Service);
+            Assert.True(h.GetLayer(HapticLayer.Video) > 0, "video background haptics did not start");
+            Assert.True((long)seq.GetValue(h.FunScript)! > before, "video script did not start");
+            video.ForceCleanup();
+        }
+        finally { CoreHaptics.Service = old; CoreEntitlement.HasPremiumProvider = oldPremium; }
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void StopDuringStartCallbacksDoesNotLeaveVideoHapticsOrStartAScript(bool stopOnVideoStarted) => With(20, false, () =>
+    {
+        using var h = new HapticService(new ConditioningControlPanel.Models.HapticSettings { VideoEnabled = true, VideoIntensity = 0.8, FunScriptEnabled = true });
+        var old = CoreHaptics.Service; CoreHaptics.Service = h;
+        try
+        {
+            var seq = typeof(ConditioningControlPanel.Services.Haptics.FunScriptService).GetField("_loadSeq", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            var before = (long)seq.GetValue(h.FunScript)!;
+            var clock = new FakeClock(); var v = new MandatoryVideoScheduler(new Host(), clock, () => Clips);
+            if (stopOnVideoStarted) v.VideoStarted += v.End;
+            else h.HapticTriggered += (_, m) => { if (m.StartsWith("Video Background")) v.End(); };
+            Assert.True(v.Trigger()); clock.Advance(MandatoryVideoScheduler.PreRoll);
+            Assert.False(v.IsPlaying); Assert.Equal(0, h.GetLayer(HapticLayer.Video));
+            Assert.Equal(before + 1, (long)seq.GetValue(h.FunScript)!); // stop only, no asynchronous script load
+        }
+        finally { CoreHaptics.Service = old; }
+    });
+
     [Fact]
     public void ForceCleanup_does_not_rearm_and_cancels_a_pending_pre_roll() => With(20, true, () =>
     {
@@ -626,11 +983,82 @@ public sealed class MandatoryVideoSchedulerTests
     });
 
     [Fact]
+    public void Scrolller_clip_requires_a_cached_file_and_plays_that_file() => With(20, false, () =>
+    {
+        var clock = new FakeClock(); var host = new Host();
+        var v = new MandatoryVideoScheduler(host, clock, () => Clips);
+        const string url = "https://cdn.scrolller.com/video.mp4";
+        string? cached = null;
+        v.CachedScrolllerPath = _ => cached;
+        var enabled = ScrolllerPolicy.Enabled; var cap = ScrolllerPolicy.MaxClipShortSide;
+        try
+        {
+            ScrolllerPolicy.Apply(true, null);
+            Assert.True(v.Trigger(path: url));
+            clock.Advance(MandatoryVideoScheduler.PreRoll);
+            Assert.Contains(Assert.Single(host.Shown).Path, Clips);
+            v.End();
+            host.Shown.Clear();
+            cached = "/cache/video.mp4";
+            Assert.True(v.Trigger(path: url));
+            clock.Advance(MandatoryVideoScheduler.PreRoll);
+            Assert.Equal(cached, Assert.Single(host.Shown).Path);
+            v.End();
+        }
+        finally { ScrolllerPolicy.Apply(enabled, cap); }
+    });
+
+    [Fact]
+    public void Scrolller_licence_is_rechecked_after_preroll() => With(20, false, () =>
+    {
+        var clock = new FakeClock(); var host = new Host();
+        var v = new MandatoryVideoScheduler(host, clock, () => Clips)
+            { CachedScrolllerPath = _ => "/cache/video.mp4" };
+        var enabled = ScrolllerPolicy.Enabled; var cap = ScrolllerPolicy.MaxClipShortSide;
+        try
+        {
+            ScrolllerPolicy.Apply(true, null);
+            Assert.True(v.Trigger(path: "https://cdn.scrolller.com/video.mp4"));
+            ScrolllerPolicy.Apply(false, null);
+            clock.Advance(MandatoryVideoScheduler.PreRoll);
+            Assert.Empty(host.Shown);
+            Assert.False(v.IsPlaying);
+            Assert.True(v.Trigger(path: "https://cdn.scrolller.com/video.mp4"));
+            clock.Advance(MandatoryVideoScheduler.PreRoll);
+            Assert.Contains(Assert.Single(host.Shown).Path, Clips);
+            v.End();
+        }
+        finally { ScrolllerPolicy.Apply(enabled, cap); }
+    });
+
+    [Fact]
+    public void Uncached_Scrolller_with_empty_library_does_not_start() => With(20, false, () =>
+    {
+        var clock = new FakeClock(); var host = new Host();
+        var v = new MandatoryVideoScheduler(host, clock, () => Array.Empty<string>())
+            { CachedScrolllerPath = _ => null };
+        Assert.False(v.Trigger(path: "https://cdn.scrolller.com/video.mp4"));
+        clock.Advance(MandatoryVideoScheduler.PreRoll);
+        Assert.False(v.IsPlaying);
+        Assert.Empty(host.Shown);
+    });
+
+    [Fact]
+    public void Attention_plan_fits_the_full_default_lifespan()
+    {
+        var times = MandatoryVideoScheduler.AttentionSpawnTimes(8, 30, new Random(1));
+        Assert.NotEmpty(times);
+        Assert.All(times, t => Assert.InRange(t, 3, 17));
+        Assert.Empty(MandatoryVideoScheduler.AttentionSpawnTimes(8, 10, new Random(1)));
+        Assert.Empty(MandatoryVideoScheduler.AttentionSpawnTimes(8, 30, new Random(1), 27));
+    }
+
+    [Fact]
     public void Attention_rules_match_WPF()
     {
         var r = new Random(1);
         var t = MandatoryVideoScheduler.AttentionSpawnTimes(8, 30, r);
-        Assert.Equal(8, t.Count);
+        Assert.InRange(t.Count, 1, 8);
         Assert.True(t[0] >= 3);
         for (var i = 1; i < t.Count; i++) Assert.True(t[i] - t[i - 1] >= 3 - 1e-9, "3 s apart");
         Assert.Equal(3, MandatoryVideoScheduler.AttentionTargetCount(3, false, r));
@@ -856,6 +1284,8 @@ public sealed class MandatoryVideoSchedulerTests
         var v = new MandatoryVideoScheduler(new Host(), new FakeClock(), () => Array.Empty<string>());
         var n = 0;
         v.NoVideos += () => n++;
+        Assert.False(v.Trigger(silentIfEmpty: true)); Assert.False(v.Trigger(silentIfEmpty: true));
+        Assert.Equal(0, n);
         v.Trigger(); v.Trigger();
         Assert.Equal(1, n);
     }
@@ -1018,6 +1448,41 @@ public sealed class MandatoryVideoSchedulerTests
         Assert.False(MandatoryVideoScheduler.GuardHeals("max length", false));
     }
 
+    [Fact]
+    public void RemoteClipGuardWaitsTwentySecondsForTheFirstFrame()
+    {
+        string? G(double show, bool framed, double sinceFrame, bool remote) =>
+            MandatoryVideoScheduler.Guard(show, 0, framed, true, 0, sinceFrame, 0, remote: remote);
+        Assert.Null(G(7.99, false, 0, false));
+        Assert.Equal("no frame", G(8, false, 0, false));
+        Assert.Null(G(8, false, 0, true));
+        Assert.Null(G(19.99, false, 0, true));
+        Assert.Equal("no frame", G(20, false, 0, true));
+    }
+
+    [Fact]
+    public void RemoteClipWithNoReportedVideoTrackStillTimesOut()
+    {
+        Assert.Null(MandatoryVideoScheduler.Guard(19.99, 0, false, false, 0, 0, 0, remote: true));
+        Assert.Equal("no frame", MandatoryVideoScheduler.Guard(20, 0, false, false, 0, 0, 0, remote: true));
+        Assert.Null(MandatoryVideoScheduler.Guard(20, 0, false, false, 0, 0, 0)); // local audio-only
+    }
+
+    [Fact]
+    public void RemoteClipOutputFailuresEndWithoutReplay()
+    {
+        string? G(double show, bool framed, double sinceFrame, bool remote) =>
+            MandatoryVideoScheduler.Guard(show, 0, framed, true, 0, sinceFrame, 0, remote: remote);
+        Assert.Null(G(25, true, 4.99, true));
+        Assert.Equal("output lost", G(25, true, 5, true));
+        foreach (var why in new[] { "no frame", "output lost" })
+        {
+            Assert.True(MandatoryVideoScheduler.GuardHeals(why, false));
+            Assert.False(MandatoryVideoScheduler.GuardHeals(why, false, remote: true));
+            Assert.False(MandatoryVideoScheduler.GuardHeals(why, true));
+        }
+    }
+
     // WPF CompanionService.OnAttentionCheckFailed: only the Trainer's perk costs 25 XP, floored at 0.
     [Fact]
     public void TrainerPerkPaysForAFailedCheck()
@@ -1070,6 +1535,26 @@ public sealed class MandatoryVideoSchedulerTests
         clock.Advance(TimeSpan.FromSeconds(1.3));
         Assert.Equal(new[] { ("/ai/named.mp4", false) }, host.Shown);
         Assert.False(v.Trigger(path: "/ai/other.mp4"));      // one already playing
+    });
+
+    [Fact]   // WPF VideoService.cs:2948: an open browser media session skips the tick and retries in SkipRetrySeconds
+    public void Browser_media_session_holds_the_scheduled_clip() => With(60, false, () =>
+    {
+        var media = ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared;
+        try
+        {
+            media.OnMediaPlaying(0);
+            var clock = new FakeClock(); var host = new Host();
+            var v = new MandatoryVideoScheduler(host, clock, () => Clips);
+            v.Start();
+            clock.Advance(TimeSpan.FromHours(2));
+            Assert.Empty(host.Shown);
+            media.OnMediaStopped("ended");
+            clock.Advance(TimeSpan.FromSeconds(MandatoryVideoScheduler.SkipRetrySeconds + 5));
+            Assert.Single(host.Shown);
+            v.Stop();
+        }
+        finally { media.OnMediaStopped("test"); }
     });
 
     [Fact]   // WPF VideoService :3007: a do-not-disturb app in front reschedules (SkipRetrySeconds), never drops

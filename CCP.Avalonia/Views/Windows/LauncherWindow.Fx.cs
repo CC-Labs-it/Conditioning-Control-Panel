@@ -4,7 +4,7 @@
 // Services/Launcher/LauncherSfx.cs (the cues; the melody is Core's LauncherMelody).
 // WPF runs one storyboard per tween; here ONE frame clock steps every tween, and only while the launcher is shown
 // and not minimised (P01) and something is moving. It stops the moment nothing is. No allocation per frame.
-// Not ported (docs/avalonia-parity.html win-launcher): sparkle trail, wordmark sheen, running-dot breath, embers layer.
+// Not ported (docs/avalonia-parity.html win-launcher): sparkle trail, running-dot breath.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -151,14 +151,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // Every button clicks (WPF LauncherSfx.Click in each handler); a tile's Play has its own cue.
             AddHandler(Button.ClickEvent, (_, e) =>
             {
-                if (e.Source is Visual v && !GamesGrid.IsVisualAncestorOf(v)) LauncherSfx.Click();
+                // A door has its own cue (Edge on open); Continue's is Play's (LauncherWindow.Doors.cs).
+                if (e.Source is Visual v && !GamesGrid.IsVisualAncestorOf(v) && !DoorsHost.IsVisualAncestorOf(v)) LauncherSfx.Click();
             }, RoutingStrategies.Bubble, handledEventsToo: true);
             PropertyChanged += (_, e) =>
             {
                 if (e.Property == IsVisibleProperty) { if (IsVisible) FxOnShown(); else FxPark(); }
                 else if (e.Property == WindowStateProperty)
                 {
-                    if (FxLive) { EnsureFxClock(); QueuePanelComet(); } else FxPark();
+                    if (FxLive)
+                    {
+                        EnsureFxClock(); QueuePanelComet();
+                        if (_fxActive && WordmarkSheenGap is null) ArmWordmarkSheenGap();   // FxPark stopped the gap
+                    }
+                    else FxPark();
                     // The DWM squares a maximised window's corners; the frame's clip follows.
                     WindowFrame.CornerRadius = new CornerRadius(WindowState == WindowState.Normal ? 8 : 0);
                 }
@@ -186,7 +192,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (Env.AllowAmbientLoops)
                     Ambient.StartLayers(new AmbientFxConfig
                     {
-                        Layers = AmbientFxLayers.FogDrift | AmbientFxLayers.DustField | AmbientFxLayers.AuroraWash,
+                        Layers = AmbientFxLayers.FogDrift | AmbientFxLayers.DustField | AmbientFxLayers.AuroraWash | AmbientFxLayers.Embers,
                         Intensity = 0.95, FogPuffs = 4, DustDensity = 1.4,
                     });
                 else Ambient.Stop();
@@ -210,6 +216,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     if (!first) WelcomeBack();
                     RefreshPanelComet();
                 }, DispatcherPriority.Loaded);
+                StartWordmarkSheen();
                 StartSheens();
                 EnsureFxClock();
             }
@@ -220,8 +227,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// pending exit runs at once (WPF Crossfade: RootGrid never stays under 1, the hide still happens).</summary>
         private void FxPark()
         {
+            SettleEntrance();
+            ParkDoors();
             ParkComets();
+            StopWordmarkSheen();
             _fxClock.Stop();
+            StopSpTween();
             StopSheens();
             SettleStats();
             ParkBadgeMotion();
@@ -270,12 +281,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         SpiralSmallTurn.Angle = _spiralSmall;
                     }
                 }
+                busy |= StepEntrance(dt);
+                busy |= StepDoors(dt);
+                busy |= StepWordmarkSheen(dt);
                 busy |= StepDepth(dt);
                 // WPF Edge.cs:124 gates the breath on transitions only. On the CPU path it repaints the whole
                 // launcher 30 times a second (render thread pinned, lane perf): between flares and glints the
                 // edge holds at rest there (Env.SoftwareFloorHoldsIdleLoops).
                 if (Env.AllowTransitions && (!Env.SoftwareFloorHoldsIdleLoops || _edgeFlareT >= 0 || _glintT >= 0))
                 { busy = true; StepEdge(dt); }
+                if (_spTween.On)
+                {
+                    if (!Env.AllowTransitions) StopSpTween();
+                    else { SpReadout.Text = _spTween.Step(dt).ToString("N0"); busy |= _spTween.On; }
+                }
                 if (_fade.On) { busy = true; RootGrid.Opacity = _fade.Step(dt); if (!_fade.On) FinishFade(); }
                 if (_glow.On) { busy = true; GlowLayer.Opacity = _glow.Step(dt); }
                 if (_shakeT >= 0) { busy = true; StepShake(dt); }
@@ -345,6 +364,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         internal void OnFxActivated(bool active)
         {
+            if (active != _fxActive)
+            {
+                if (active) ResetWordmarkSheenGap(); else StopWordmarkSheen();
+            }
             _fxActive = active;
             if (!active) ClearHoverComet();
             RefreshPanelComet();
@@ -408,7 +431,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var fx = new TileFx { Tile = tile, Hue = hue, Title = title, TitleRest = title.Color, ArtSlide = artSlide };
             if (art != null) DecorateArt(art);
             tile.RenderTransformOrigin = RelativePoint.Center;
-            tile.RenderTransform = new TransformGroup { Children = { fx.Scale, fx.Tilt } };
+            tile.RenderTransform = new TransformGroup { Children = { fx.Scale, fx.Tilt, new TranslateTransform() } };
             if (Env.AllowGlow(Env.CurrentTier))
             {
                 fx.Glow = shadow;

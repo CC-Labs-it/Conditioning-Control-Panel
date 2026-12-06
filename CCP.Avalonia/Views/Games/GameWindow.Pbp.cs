@@ -1,8 +1,7 @@
 // PORTED from ConditioningControlPanel/Services/PieceByPiece/PieceByPieceHostService.cs (WPF 7.1.5).
 // The pure half (net whitelist, frames, reservoir, watchdog ladder) is Core Services/PieceByPiece/PbpHostRules;
-// this is the window glue. Not here yet (game-pbp-b): online pictures (.Media.cs: pbp:media-state /
-// media-flavour / media-more / online-media), Lobby intents (.Friends.cs),
-// MergedAccountRecovery.
+// this is the window glue. Online pictures live in GameWindow.Pbp.Media.cs. Not here yet (game-pbp-b):
+// Lobby intents (.Friends.cs), MergedAccountRecovery.
 
 using System;
 using System.Collections.Generic;
@@ -11,12 +10,15 @@ using System.IO;
 using System.Net.Http;
 using System.Threading.Tasks;
 using Avalonia.Threading;
+using Avalonia.Platform;
+using Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Chaos;
 using ConditioningControlPanel.Services.Friends;
 using ConditioningControlPanel.Services.PieceByPiece;
+using ConditioningControlPanel.Services.PieceByPieceMedia;
 using ConditioningControlPanel.Services.Quiz;
 using ConditioningControlPanel.Services.Stakes;
 using Newtonsoft.Json.Linq;
@@ -48,6 +50,30 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
 
         internal const string PbpId = "piecebypiece";
 
+        // WPF PieceByPieceHostService.cs:200-215: isolate the board from other web surfaces
+        // and let its effects stingers play before a click. Linux adapters expose profile paths
+        // but no autoplay-policy setting; do not claim that policy there.
+        private static void ConfigurePbpEnvironment(WebViewEnvironmentRequestedEventArgs args)
+        {
+            var folder = Path.Combine(CorePaths.UserData, "browser_data_piecebypiece_avalonia");
+            try { Directory.CreateDirectory(folder); } catch (Exception ex) { Diag.Swallowed(ex); }
+            switch (args)
+            {
+                case WindowsWebView2EnvironmentRequestedEventArgs windows:
+                    windows.UserDataFolder = folder;
+                    windows.AdditionalBrowserArguments = "--autoplay-policy=no-user-gesture-required";
+                    break;
+                case GtkWebViewEnvironmentRequestedEventArgs gtk:
+                    gtk.BaseDataDirectory = folder;
+                    gtk.BaseCacheDirectory = Path.Combine(folder, "cache");
+                    break;
+                case LinuxWpeWebViewEnvironmentRequestedEventArgs wpe:
+                    wpe.DataDirectory = folder;
+                    wpe.CacheDirectory = Path.Combine(folder, "cache");
+                    break;
+            }
+        }
+
         /// <summary>One client for the app session (WPF :119). 30 s covers the events long poll.</summary>
         private static readonly Lazy<HttpClient> PbpHttp = new(() =>
         {
@@ -69,6 +95,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         private static readonly Random PbpRng = new();
 
         private bool _pbpOpen;
+        private bool _pbpCounterHooked;
         private bool _pbpSettingsPosted, _pbpIdentityPosted;
         private Task? _pbpBootFrames;   // single-flight: settings always precedes identity, even during an OS query
         private bool _pbpPinged;
@@ -107,11 +134,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         {
             if (!_pbpOpen) return;
             _pbpOpen = false;
+            if (_pbpCounterHooked) OpenCounterWindow()?._counterOnClosed.Remove(OnPbpCounterClosed);
+            _pbpCounterHooked = false;
             PrizeOwnership.GrantsChanged -= OnPbpGrantsChanged;
             CoreAccount.UnifiedIdentityChanged -= OnPbpIdentityChanged;
             _pbpEquipLifetime.Cancel();
             try { _pbpWatch?.Stop(); } catch (Exception ex) { Diag.Swallowed(ex); }
             _pbpWatch = null;
+            _pbpOnline?.Dispose();
+            _pbpOnline = null;
             _pbpFriendsReady = false;
             _pbpFriendIntent = null;
             _pbpChallenge?.TrySetResult(null);
@@ -148,17 +179,26 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     case "boot-error":
                         PbpBootFailedThisSession = true;
                         return false;
+                    case "pbp:game-over":
+                        // WPF PieceByPieceHostService.cs:424 (Sparkles B1): vs Computer solo, online with the match id as proof.
+                        DeliverSparkles(ConditioningControlPanel.Services.Sparkles.Claims.SparklesPageResults.Send(ConditioningControlPanel.Services.Sparkles.Claims.SparklesPageResults.Chess(o), SparklesHead.Service));
+                        return true;
                     case "pbp:exit":
                         Close();
                         return true;
                     case "pbp:media-request":
                         OnPbpMediaRequest(o);
                         return true;
+                    case "pbp:media-flavour": OnPbpMediaFlavour(o); return true;
+                    case "pbp:media-more": _pbpOnline?.More(); return true;
                     case PbpLookRules.LookType:
                         PickPbpLook(o);
                         return true;
                     case PbpLookRules.CounterType:
-                        // B3: the Prize Counter is WPF desktop only in 7.2.
+                        Action<string>? hook = _pbpCounterHooked ? null : OnPbpCounterClosed;
+                        _pbpCounterHooked = true;
+                        try { LaunchPrizeCounter(PbpLookRules.CounterFrom, PbpLookRules.CounterTabOf(o), hook); }
+                        catch { _pbpCounterHooked = false; throw; }
                         return true;
                     case "pbp:friend-challenge": OnPbpFriendChallenge(o); return true;
                     case "pbp:net":
@@ -178,6 +218,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 return true;
             }
             return false;
+        }
+
+        private void OnPbpCounterClosed(string reason)
+        {
+            _pbpCounterHooked = false;
+            if (!_pbpOpen || _closing) return;
+            PostPbpWardrobe();
+            PbpStockPending = PullPbpStock();
+            if (PbpLookRules.CounterHandsFocusBack(reason)) { Activate(); Web.FocusPage(); }
         }
 
         /// <summary>The web engine reads the OS motion preference on both platforms. Tests supply the same answer.</summary>
@@ -212,7 +261,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 : !osAnimations ? MotionLevel.Reduced : s.MotionLevel;
             var frame = PbpHostRules.SettingsFrame(s.VideoMinDurationSeconds,
                 withoutGentle != MotionLevel.Full || s.GentleVisuals, PbpWhispers());
-            frame["prizeCounter"] = false;
             frame["letPeopleWatch"] = PbpWatchRules.LetPeopleWatch(s);
             frame["watchEffects"] = PbpWatchRules.WatchEffects(s);
             frame["watchAmount"] = PbpWatchRules.WatchAmount(s);
@@ -220,9 +268,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             if (_spectateInit != null) frame["spectateMatchId"] = _spectateInit;
             _spectateInit = null;
             _pbpSettingsPosted = true;
+            _pbpSessionOptIn = PbpMediaRules.SavedOptIn(s.PbpMediaOnline, s.PbpMediaFlavour);
+            frame["mediaAvailable"] = PbpMediaAvailable();
             Post(frame);
             Post(PbpHostRules.IdentityFrame(CoreAccount.UnifiedUserId, PbpAuthToken(),
                 s.UserDisplayName, CoreReleaseContent.AppVersion));
+            PostPbpMediaState();
+            StartPbpOnline();
             _pbpFriendsReady = true;
             PostPbpFriendIntent();
             _pbpIdentityPosted = true;
@@ -231,6 +283,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             PostPbpWardrobe();
             PbpEquipPending = PullPbpEquip();
             RefreshPbpOwnership();
+            PbpStockPending = PullPbpStock();
         }
 
         /// <summary>WPF SafeWhisperClips: own brain drain first, then the mod's permitted fallback.</summary>

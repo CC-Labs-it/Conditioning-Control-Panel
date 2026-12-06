@@ -6,15 +6,25 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Data;
+using Avalonia.Diagnostics;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk;
+using ConditioningControlPanel.Services.EmiDesk;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using ConditioningControlPanel.Localization;
 using Avalonia.Threading;
+using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Avalonia.Controls;
 using Avalonia.VisualTree;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
+using System.Collections.Generic;
 using ConditioningControlPanel.Avalonia.Views.Games;
 using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Avalonia.Views.Windows;
@@ -119,6 +129,42 @@ public sealed class TakeawayShelfTests
         Assert.Equal(prior, shell.WindowState);
     });
 
+    [Fact]
+    public Task NativeOwnershipFollowsVisiblePanelAndUnsubscribesOnClose() => InShell(async shell =>
+    {
+        shell.ShowTab("presets"); await shell.TakeawayLoad;
+        var owners = new System.Collections.Generic.List<Window?>();
+        NativeWindowOwner.SetForTests = (_, owner) => { owners.Add(owner); return true; };
+        // WPF JustDropHostService.cs:68-75: the shop stays windowed.
+        shell.OpenJustDrop();
+        var shop = GameWindow.OpenForTests(GameWindow.JustDropId)!;
+        Assert.NotEqual(WindowState.FullScreen, shop.WindowState);
+        Assert.True(shop.JustDropOwnerLinked);
+        Assert.Same(shell, owners[^1]);
+        shop.WindowState = WindowState.Maximized;
+        shell.WindowState = WindowState.Minimized;
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(shop.JustDropOwnerLinked);
+        Assert.Null(owners[^1]);
+        Assert.True(shop.IsVisible);
+        Assert.Equal(WindowState.Maximized, shop.WindowState); // owner changes preserve the player state
+        shop.WindowState = WindowState.Normal;
+        shell.WindowState = WindowState.Normal;
+        Assert.True(shop.JustDropOwnerLinked);
+        shell.Hide();
+        Assert.False(shop.JustDropOwnerLinked);
+        shell.Show();
+        Assert.True(shop.JustDropOwnerLinked);
+        shop.Close();
+        int closedCalls = owners.Count;
+        shell.WindowState = WindowState.Maximized;
+        Assert.Equal(closedCalls, owners.Count);
+        var replay = GameWindow.LaunchJustDropReplay("kept", shell)!;
+        Assert.False(replay.JustDropOwnerLinked);
+        Assert.Null(owners[^1]);
+        replay.Close();
+    });
+
     /// <summary>ccp-bugs #1499 (WPF JustDropHostService.cs:176-188): a refused sign-in handoff opens the
     /// signed-out destination once; the site's own pages never trip it.</summary>
     [Fact]
@@ -206,6 +252,90 @@ public sealed class TakeawayShelfTests
         }
     });
 
+    public Task CachedArrivalStaggersTheRefreshedReceipts() => InShell(async shell =>
+    {
+        CoreSettings.Current.MotionLevel = MotionLevel.Full;
+        CoreSettings.Current.PerformanceMode = false;
+        AmbientFxCanvas.Env.RaiseMotionGateChanged();
+        shell.ShowTab("presets"); await shell.TakeawayLoad;
+        var shelf = shell.Named<PresetsTabView>("PresetsTab")!.FindControl<StackPanel>("TakeawayShelf")!;
+        var previous = shelf.Children[0];
+        shell.ShowTab("quests");
+        // The live drawer is cached. A synchronous repaint must precede the entrance,
+        // as in WPF MainWindow.TabFxPresetsQuestsAchievements.cs:286-289.
+        shell.ShowTab("presets");
+        Assert.True(shell.TakeawayLoad.IsCompletedSuccessfully);
+        var refreshed = shelf.Children.OfType<Border>()
+            .Where(c => c.Tag is JustDropOrdersService.Order).ToArray();
+        Assert.Equal(3, refreshed.Length);
+        Assert.NotSame(previous, refreshed[0]);
+        // Inspect the actual animation bindings before advancing the render clock. This
+        // checks the refreshed controls, without depending on shell layout/render timing.
+        Assert.All(refreshed, receipt =>
+        {
+            var diagnostic = receipt.GetValueStoreDiagnostic();
+            // AppliedFrames is diagnostic-only and omitted from Avalonia's reference assembly.
+            var frames = (System.Collections.IEnumerable)diagnostic.GetType()
+                .GetProperty("AppliedFrames")!.GetValue(diagnostic)!;
+            Assert.Contains(frames.Cast<object>(), frame =>
+                (BindingPriority)frame.GetType().GetProperty("Priority")!.GetValue(frame)! == BindingPriority.Animation);
+        });
+    });
+
+    [Fact]
+    public Task ArrivalKeepsReceiptsUntilTheRealDrawerRefreshLands() => InShell(async shell =>
+    {
+        shell.ShowTab("presets"); await shell.TakeawayLoad;
+        var tab = shell.Named<PresetsTabView>("PresetsTab")!;
+        var shelf = tab.FindControl<StackPanel>("TakeawayShelf")!;
+        var receipt = shelf.Children[0];
+        shell.ShowTab("quests");
+        var pending = new TaskCompletionSource<HttpResponseMessage>();
+        using var client = new HttpClient(new PendingDrawer(pending.Task));
+        JustDropOrdersService.Http = client;
+        JustDropOrdersService.Invalidate();
+        try
+        {
+            shell.ShowTab("presets");
+            Assert.False(shell.TakeawayLoad.IsCompleted);
+            Assert.Same(receipt, shelf.Children[0]);
+            Assert.True(shelf.IsVisible);
+            Assert.False(tab.FindControl<TextBlock>("TxtTakeawayEmpty")!.IsVisible);
+        }
+        finally
+        {
+            pending.TrySetResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"orders\":[{\"code\":\"fresh\",\"name\":\"Fresh\"}]}") });
+            await shell.TakeawayLoad;
+        }
+        Assert.Equal("fresh", ((JustDropOrdersService.Order)shelf.Children[0].Tag!).Code);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ReceiptAndShopHoverUseTheExistingChipLift(bool shop) => InShell(async shell =>
+    {
+        CoreSettings.Current.MotionLevel = MotionLevel.Off;
+        AmbientFxCanvas.Env.RaiseMotionGateChanged();
+        shell.ShowTab("presets"); await shell.TakeawayLoad;
+        Dispatcher.UIThread.RunJobs();
+        var shelf = shell.Named<PresetsTabView>("PresetsTab")!.FindControl<StackPanel>("TakeawayShelf")!;
+        foreach (var chip in new[] { shop ? shelf.Children[^1] : shelf.Children[0] })
+        {
+            var point = chip.TranslatePoint(new Point(chip.Bounds.Width / 2, chip.Bounds.Height / 2), shell)!.Value;
+            shell.MouseMove(point); Dispatcher.UIThread.RunJobs();
+            var scale = Assert.IsType<TransformGroup>(chip.RenderTransform).Children.OfType<ScaleTransform>().Single();
+            Assert.Equal(1.02, scale.ScaleX); Assert.Equal(1.02, scale.ScaleY);
+            shell.MouseMove(new Point(1, 1)); Dispatcher.UIThread.RunJobs();
+            Assert.Equal(1, scale.ScaleX); Assert.Equal(1, scale.ScaleY);
+        }
+    });
+
+    private sealed class PendingDrawer(Task<HttpResponseMessage> response) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => response;
+    }
+
     private sealed class Drawer : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct)
@@ -220,6 +350,15 @@ public sealed class TakeawayShelfTests
         if (Application.Current is null)
             global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
                 .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        var state = EmiState.Current;
+        var usage = new Dictionary<string, int>(state.Usage);
+        var score = new Dictionary<string, double>(state.OpenScore);
+        var usageAt = new Dictionary<string, long>(state.UsageAt);
+        var motion = CoreSettings.Current.MotionLevel;
+        var getHandle = NativeWindowOwner.HandleForTests;
+        var nativeOwner = NativeWindowOwner.SetForTests;
+        NativeWindowOwner.HandleForTests = _ => new PlatformHandle(new IntPtr(42), "HWND");
+        NativeWindowOwner.SetForTests = (_, _) => true;
         var get = CoreSecrets.RetrieveProvider;
         var id = CoreAccount.UnifiedUserId;
         var http = JustDropOrdersService.Http;
@@ -239,6 +378,12 @@ public sealed class TakeawayShelfTests
         finally
         {
             GameWindow.CloseAllForPanic(); shell?.Close();
+            CoreSettings.Current.MotionLevel = motion;
+            NativeWindowOwner.HandleForTests = getHandle;
+            NativeWindowOwner.SetForTests = nativeOwner;
+            state.Usage.Clear(); foreach (var entry in usage) state.Usage[entry.Key] = entry.Value;
+            state.OpenScore.Clear(); foreach (var entry in score) state.OpenScore[entry.Key] = entry.Value;
+            state.UsageAt.Clear(); foreach (var entry in usageAt) state.UsageAt[entry.Key] = entry.Value;
             JustDropOrdersService.Http = http; JustDropOrdersService.Invalidate();
             CoreSecrets.RetrieveProvider = get; CoreAccount.UnifiedUserId = id;
             JustDropService.SetServerEnabledForTests(available);

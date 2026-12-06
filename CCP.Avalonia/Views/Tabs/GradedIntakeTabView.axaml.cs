@@ -201,9 +201,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
             // WPF Lab.cs:195/198: a first-ever run does not duck the control panel (it reads as a crash). The live
             // service first: a finished intake reaches the file only on its next (up to 30 s) save.
-            OpenIntake(owner, duckMain: App.IntakePunchCard?.HasEverCompletedIntake
+            LaunchIntake(owner, App.IntakePunchCard?.HasEverCompletedIntake
                 ?? IntakePunchCardState.ReadEverCompletedIntake(CorePaths.UserData));
         }
+
+        internal static void LaunchIntake(Window? owner, bool duckMain)
+        {
+            try { OpenIntake(owner, duckMain); }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "BtnStartIntake_Click failed");
+                Windows.IntakeHostWindow.ShowWarning(owner, Loc.GetF("intake_launch_failed_body", ex.Message));
+            }
+        }
+
+        internal static Action<Windows.IntakeHostWindow> LoadAndShowIntake = intake =>
+        {
+            intake.Load(Platform.WebAssetServer.Shared);
+            intake.Show();
+        };
 
         /// <summary>WPF IntakeHostService.Launch: one live run at a time, focused if already open;
         /// built in the remembered window mode unless this is a recovery relaunch.</summary>
@@ -216,12 +232,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 live.Activate();
                 return live;
             }
-            var intake = new Windows.IntakeHostWindow { DuckTarget = duckMain ? owner : null };
+            // WPF IntakeHostService.Launch: the opening moment and the intakeRunning hold come first; the
+            // window's close (or a failed launch) releases the hold.
+            var emi = Windows.EmiDesk.EmiDeskService.Instance;
+            emi.BeginIntake();
+            Windows.IntakeHostWindow intake;
+            try
+            {
+                intake = new Windows.IntakeHostWindow { DuckTarget = duckMain ? owner : null, WarningOwner = owner };
+            }
+            catch { emi.EndIntake(); throw; }
             if (!recovery && CoreSettings.Current.IntakeFullscreen) intake.WindowState = WindowState.FullScreen;
             intake.Relaunch = () => OpenIntake(owner, duckMain, recovery: true);
             intake.Drafted += (session, path) => OnSessionDrafted(shell, session, path);
-            intake.Load(Platform.WebAssetServer.Shared);
-            intake.Show();
+            try
+            {
+                LoadAndShowIntake(intake);
+                if (owner != null) intake.AttachIntakeOwner(owner);
+            }
+            catch { intake.Close(); emi.EndIntake(); throw; }
             return intake;
         }
 
@@ -382,15 +411,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             CoreSettings.Save();
         }
 
-        /// <summary>Gate CTA. Serves both closed states: the shared App Info &amp; Data popup is
-        /// where signing in lives as well as where the tiers are, so NeedsLogin and Spent can share
-        /// one destination even though their button labels differ. WPF's <c>BtnGateUnlock_Click</c>
-        /// is <c>ShowAppInfoPopup()</c> → <c>ShowTab("appsettings")</c> + FocusSection("account"),
-        /// which is exactly <see cref="Windows.MainShellWindow.OpenAppSettingsSection"/> here.
-        ///
-        /// <para>The gate itself is left hidden by the markup until RefreshGradedIntakeGate exists
-        /// (see the class note), so today this is reachable only from a preview.</para></summary>
+        /// <summary>Forward both closed gate states to the shared padlock handler, as in WPF.</summary>
         private void BtnGI_GateUnlock_Click(object? sender, RoutedEventArgs e)
-            => (TopLevel.GetTopLevel(this) as Windows.MainShellWindow)?.OpenAppSettingsSection("account");
+            => (TopLevel.GetTopLevel(this) as Windows.MainShellWindow)?.BtnGateUnlock_Click(sender, e);
     }
 }

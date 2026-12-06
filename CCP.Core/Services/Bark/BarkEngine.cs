@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using ConditioningControlPanel.Services.Companion;
+using ConditioningControlPanel.Services.Awareness;
+using ConditioningControlPanel.Services.EmiDesk;
 using Serilog;
 
 namespace ConditioningControlPanel.Services.Bark
@@ -17,7 +19,7 @@ namespace ConditioningControlPanel.Services.Bark
     /// cooldown, chance), the no-repeat variant rotation persisted in AppSettings (:1793-1941) and the
     /// {0}/{key} substitutions (:2000). The head owns the event subscriptions and the mouth.
     /// ponytail: the awareness arbiter lands with its host;
-    /// the Chaos-narrator gate with a source; tier latches key on "None" until a tier reaches Core.
+    /// the Chaos-narrator gate with a source; tier latches key on the raw account tier (CoreAccount.CurrentTier).
     /// </summary>
     public sealed class BarkEngine
     {
@@ -40,7 +42,7 @@ namespace ConditioningControlPanel.Services.Bark
         public static readonly HashSet<string> WhisperExemptTriggers = new(StringComparer.OrdinalIgnoreCase)
         {
             "PossessionEffect", "PossessionTripwire", "PossessionWarden", "PossessionRungChanged",
-            "PossessionTimerRestarted", "PossessionRemember", "EmergencyExitOpened", "EmergencyExitVerdict",
+            "PossessionTimerRestarted", "PossessionRemember", "LockdownConscript", "EmergencyExitOpened", "EmergencyExitVerdict",
         };
 
         // WPF AudioService._whisperBusyUntilTicks (:933-955): an audible whisper holds the floor.
@@ -85,6 +87,15 @@ namespace ConditioningControlPanel.Services.Bark
         private DateTime _safetyHoldUntilUtc = DateTime.MinValue;
         private DateTime _lastUserMessageUtc = DateTime.MinValue;
 
+        // WPF BarkState.cs:30-45: cumulative blinks and the current face-loss interval.
+        private long _blinkCount;
+        private DateTime? _faceLostSinceUtc;
+        public long BlinkCount => System.Threading.Interlocked.Read(ref _blinkCount);
+        public void RegisterBlink() => System.Threading.Interlocked.Increment(ref _blinkCount);
+        public void FaceLost() { lock (_gate) _faceLostSinceUtc ??= Now; }
+        public void FaceFound() { lock (_gate) _faceLostSinceUtc = null; }
+        public double FaceLostSeconds { get { lock (_gate) return _faceLostSinceUtc is { } since ? (Now - since).TotalSeconds : 0; } }
+
         // WPF BarkState's rolling mod-switch and avatar-click windows, the counters a source on this head feeds.
         private readonly List<DateTime> _modSwitches = new(), _avatarClicks = new();
         public void RegisterModSwitch() => Register(_modSwitches, 64);
@@ -100,6 +111,11 @@ namespace ConditioningControlPanel.Services.Bark
 
         // Head seams; unseeded = WPF's answer for a missing service. No mouth = nothing said, nothing spent.
         public Action<BarkSpeech>? Speak;
+        public Action? NoteAwarenessReaction;
+        public IReactionArbiter? AwarenessArbiter;
+        private readonly System.Threading.AsyncLocal<bool> _inAwarenessBark = new();
+        /// <summary>A flash voice is starting but has not reported its length yet (WPF holds the floor from Play).</summary>
+        public Func<bool>? IsWhisperStarting;
         public Func<bool>? IsSpeaking;                 // App.AvatarWindow.IsSpeaking
         public Func<int, bool>? IsCompanionBusy;       // App.AvatarWindow.IsCompanionBusy(windowMs)
         public Func<bool>? EmiDeskAvatarMuted;         // App.EmiDesk.AvatarMuted
@@ -166,11 +182,34 @@ namespace ConditioningControlPanel.Services.Bark
         { try { return _loadRules() ?? BarkRuleSet.Empty; } catch (Exception ex) { Log.Warning(ex, "BarkEngine: rule load failed"); return BarkRuleSet.Empty; } }
 
         public void NoteUserMessage() { lock (_gate) _lastUserMessageUtc = Now; }   // WPF :806, chat suppression
+        /// <summary>WPF BarkService.NotifyExternalLineSpoken (:337): an EMI desk line counts against the global gap.</summary>
+        public void NotifyExternalLineSpoken() { lock (_gate) _globalLastFireUtc = Now; }
 
-        /// <summary>WPF Raise (:1096): the first passing rule (priority order) wins; the gate decides under the
+        /// <summary>WPF RaiseAwarenessBark (:289): the arbiter already accounts for this delivery.</summary>
+        public bool RaiseAwarenessBark(ContextFrame frame)
+        {
+            if (frame == null) return false;
+            try { NoteAwarenessReaction?.Invoke(); } catch { }
+            bool previous = _inAwarenessBark.Value;
+            _inAwarenessBark.Value = true;
+            try
+            {
+                if (frame.Transition == TransitionKind.Milestone)
+                    return Raise("StillOnActivity", c => c.Set("activity", frame.ServiceName ?? "")
+                        .Set("still_minutes", Math.Floor(Math.Max(0, frame.DwellSeconds) / 60.0))
+                        .Set("app_cluster", frame.AppCluster ?? "").Set("app", frame.AppId ?? ""));
+                return Raise("ActivityChanged", c => c.Set("activity", frame.ServiceName ?? "")
+                    .Set("category", frame.Category.ToString()).Set("app_cluster", frame.AppCluster ?? "")
+                    .Set("app", frame.AppId ?? ""));
+            }
+            finally { _inAwarenessBark.Value = previous; }
+        }
+
+        /// <summary>WPF Raise (:1096): the first passing rule wins; the gate decides under the
         /// lock, the mouth speaks after it. True when it spoke.</summary>
         public bool Raise(string trigger, Action<BarkContext>? fill = null, bool guaranteed = false)
         {
+            EmiBarkBridge.Mirror(trigger, fill);
             try
             {
                 IReadOnlyList<BarkRule> rules;
@@ -188,9 +227,10 @@ namespace ConditioningControlPanel.Services.Bark
                     if (winner == null) { Log.Debug("[BARK] trigger={Trigger} no rule matched conditions", trigger); return false; }
                     pool = ResolvePool(winner);
                     (var fire, idx, var reason) = EvaluateGate(winner, pool, guaranteed);
-                    if (!fire) { Log.Debug("[BARK] blocked trigger={Trigger} rule={Rule} reason={Reason}", trigger, winner.Id, reason); return false; }
-                    Log.Information("[BARK] {Decision} trigger={Trigger} rule={Rule} class={Class} variant#={Idx}", DryRun ? "dry-run WOULD FIRE" : "FIRE", trigger, winner.Id, winner.Class, idx);
-                    if (Speak == null) return false;
+                    if (!fire) { LogDecision(trigger, winner, pool, false, idx, reason); return false; }
+                    LogDecision(trigger, winner, pool, true, idx, reason);
+                    // WPF BarkService.cs:180-184: dry-run decides and spends the session even with no mouth.
+                    if (!DryRun && Speak == null) return false;
                     CommitFire(winner, idx, pool);
                 }
                 return !DryRun && SpeakLine(winner, pool[idx], ctx);
@@ -229,8 +269,10 @@ namespace ConditioningControlPanel.Services.Bark
                 var picks = gated.Count > 0 && _rng.NextDouble() < 0.35 ? gated : unused;
                 winner = picks[_rng.Next(picks.Count)];
                 pool = ResolvePool(winner);
-                (var fire, idx, _) = EvaluateGate(winner, pool, false);
-                if (!fire || Speak == null) return false;
+                (var fire, idx, var reason) = EvaluateGate(winner, pool, false);
+                LogDecision("Idle", winner, pool, fire, idx, reason);
+                // WPF BarkService.cs:1196 (DecideLocked :1165): a dry run commits even with no mouth, as Raise.
+                if (!fire || (!DryRun && Speak == null)) return false;
                 CommitFire(winner, idx, pool);
             }
             return !DryRun && SpeakLine(winner, pool[idx], ctx);
@@ -241,6 +283,21 @@ namespace ConditioningControlPanel.Services.Bark
             if (DryRun) return;
             CoreSettings.Current.BarkIdleRotation = new List<string>(_usedIdleRules);
             CoreSettings.Save(suppressCloudBackup: true);
+        }
+
+        /// <summary>WPF LogDecision (BarkService.cs:2006): metadata and the line's length, never its text.</summary>
+        private void LogDecision(string trigger, BarkRule rule, List<BarkVariant> pool, bool fire, int idx, string reason)
+        {
+            if (fire)
+                Log.Information("[BARK] {Decision} trigger={Trigger} rule={Rule} class={Class} mood={Mood} priority={Priority} variant#={Idx} lineChars={Chars}",
+                    DryRun ? "dry-run WOULD FIRE" : "FIRE", trigger, rule.Id, rule.Class, rule.Mood, rule.Priority, idx,
+                    idx >= 0 && idx < pool.Count ? pool[idx].Text?.Length ?? 0 : -1);
+            else
+                // WPF BarkService.cs:2024-2028 logs blocks at Debug; a dry run raises them to the Avalonia
+                // default floor (Information) so its block reasons are readable.
+                Log.Write(DryRun ? Serilog.Events.LogEventLevel.Information : Serilog.Events.LogEventLevel.Debug,
+                    "[BARK] {Decision} trigger={Trigger} rule={Rule} class={Class} priority={Priority} reason={Reason}",
+                    DryRun ? "dry-run blocked" : "blocked", trigger, rule.Id, rule.Class, rule.Priority, reason);
         }
 
         public bool ConditionsPass(BarkRule rule, BarkContext ctx) =>
@@ -274,12 +331,21 @@ namespace ConditioningControlPanel.Services.Bark
                 case "achievements_all_unlocked":
                 case "all_skills_unlocked":
                     try { return LiveField?.Invoke(field.ToLowerInvariant()) ?? false; } catch { return false; }
+                case "blink_count": return (double)BlinkCount;
+                case "face_lost_sec": return FaceLostSeconds;
                 case "session_running": return CoreSession.IsSessionRunning;
                 case "mod_switches_60s": return ModSwitchesWithin(RapidModSwitchWindow);
                 case "clicks_60s": return AvatarClicksWithin(RapidClickWindow);
-                // ponytail: session_elapsed_sec, phase_*, blink_count, face_lost_sec, pauses/refocus, setup_idle_sec,
-                // days_away and instant_relaunch are read only by triggers with no source here (session engine,
-                // webcam, SessionSetupReady, SessionStarted); they land with those sources.
+                // WPF :1428-1482: the session reads are live, never the fire's context (the head's runner).
+                case "session_elapsed_sec":
+                case "session_phase_index":
+                case "session_planned_min":
+                case "pauses_this_session":
+                case "phase_name":
+                case "phase_is_deepener":
+                    try { return LiveField?.Invoke(field.ToLowerInvariant()); } catch { return null; }
+                // ponytail: refocus, setup_idle_sec, days_away and instant_relaunch are read only by
+                // triggers with no source here (SessionSetupReady, SessionRefocused); they land with those sources.
                 case "master_volume": return (double)s.MasterVolume;
                 case "mute": return s.MasterVolume == 0;
                 case "player_level": return (double)s.PlayerLevel;
@@ -354,7 +420,7 @@ namespace ConditioningControlPanel.Services.Bark
                 if (now < _safetyHoldUntilUtc) return (false, -1, "safety-active");
                 // WPF :1668: never talk over an audible whisper (two voices at once); safety and guaranteed
                 // barks bypass it above, and the text-only attributions may name the haunt or the exit.
-                if (IsWhisperAudioPlaying && !WhisperExemptTriggers.Contains(rule.Trigger))
+                if ((IsWhisperAudioPlaying || Safe(IsWhisperStarting)) && !WhisperExemptTriggers.Contains(rule.Trigger))
                     return (false, -1, "whisper-active");
                 int window = s.BarkChatSuppressionMs;
                 if (Safe(() => IsCompanionBusy?.Invoke(window) == true)
@@ -390,12 +456,21 @@ namespace ConditioningControlPanel.Services.Bark
             _firedOnceSession.Contains(rule.Id)
             || (rule.Scope != BarkScope.Session && CoreSettings.Current.IsBarkFired(LatchKey(rule)));
 
-        private static string LatchKey(BarkRule rule) => rule.Scope == BarkScope.Tier ? rule.Id + "@None" : rule.Id;
+        private static string LatchKey(BarkRule rule) => rule.Scope == BarkScope.Tier ? rule.Id + "@" + CoreAccount.CurrentTier : rule.Id;
 
         /// <summary>WPF CommitFire (:1793). Caller holds the lock.</summary>
         private void CommitFire(BarkRule rule, int idx, List<BarkVariant> pool)
         {
             var now = Now;
+            if (!_inAwarenessBark.Value && !DryRun && rule.Class != BarkClass.Safety)
+            {
+                try
+                {
+                    if (WindowAwarenessService.V2OwnsReactionsProvider?.Invoke() == true)
+                        (AwarenessArbiter ?? AwarenessV2Routing.Arbiter)?.RecordExternalLine(ReactionSource.Bark);
+                }
+                catch (Exception ex) { Log.Debug(ex, "BarkEngine: arbiter report failed"); }
+            }
             _lastFiredUtc[rule.Id] = now;
             _globalLastFireUtc = now;
             RememberSpoken(pool[idx].Audio);

@@ -15,6 +15,8 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Controls;
+using ConditioningControlPanel.Avalonia.Controls.Rows;
+using ConditioningControlPanel.Emblems;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
@@ -33,7 +35,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
     /// (WPF MainWindow.Presets.cs:515-636, applied at start :1586 and live during a run, #474), and
     /// so are the focal tab FX in PresetsTabView.Fx.cs (selected-card sheen, entrances, press scale;
     /// WPF MainWindow.TabFxPresetsQuestsAchievements.cs, OnPresetsTabVisibilityChanged / RefreshCardSheen).
-    /// ponytail: the Takeaway shelf needs JustDropOrdersService (row shell-takeaway).
     /// </summary>
     public partial class PresetsTabView : UserControl
     {
@@ -47,6 +48,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             CmbRackSort.SelectionChanged += CmbRackSort_SelectionChanged;
             TxtRackSearch.TextChanged += TxtRackSearch_TextChanged;
             BtnExportPreset.Click += BtnExportPreset_Click;
+            BtnImportPreset.Click += BtnImportPreset_Click;
             // WPF BtnSharePreset_Click (MainWindow.PresetIO.cs:192).
             BtnSharePreset.Click += async (_, _) =>
             {
@@ -94,13 +96,37 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         {
             base.OnAttachedToVisualTree(e);
             LocalizationManager.Instance.LanguageChanged += OnLanguageChanged;
+            CoreMods.ModChanged += OnPresetsModChanged;
+            _presetsVisibilityWatch = EffectiveVisibility.Watch(this, DrainPresetsModRefresh);
             RefreshLocalizedDetails();
+            QueuePresetsModRefresh();
             AttachFocalFx();
+            PaintInks();
+        }
+
+        /// <summary>
+        /// The two label inks of the 7.4.1 lift (WPF 43c014f363), the RowLabel mix (70% TextLight +
+        /// 30% the zone hue): <c>SdPresetInk</c> for preset chip names (Studio pink) and
+        /// <c>SdSessionInk</c> for session row names (SectionHueNotifications blue). Code-built chips
+        /// and rows reach them through the tab's themes by DynamicResource; re-mixed each time the
+        /// tab is attached, so a mod retheme lands.
+        /// </summary>
+        internal void PaintInks()
+        {
+            uint light = this.TryFindResource("TextLightBrush", ActualThemeVariant, out var l) && l is ISolidColorBrush lb
+                ? RowHue.ToArgb(lb.Color) : EmblemPalette.TextLight;
+            uint Hue(string key) => this.TryFindResource(key, ActualThemeVariant, out var c) && c is Color col
+                ? RowHue.ToArgb(col) : EmblemPalette.Pink;
+            Resources["SdPresetInk"] = RowHue.Brush(EmblemPalette.LabelTint(light, Hue("SectionHueStudio")));
+            Resources["SdSessionInk"] = RowHue.Brush(EmblemPalette.LabelTint(light, Hue("SectionHueNotifications")));
         }
 
         protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
         {
             LocalizationManager.Instance.LanguageChanged -= OnLanguageChanged;
+            CoreMods.ModChanged -= OnPresetsModChanged;
+            _presetsVisibilityWatch?.Dispose();
+            _presetsVisibilityWatch = null;
             DetachFocalFx();
             base.OnDetachedFromVisualTree(e);
         }
@@ -110,10 +136,57 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             {
                 if (VisualRoot is null) return;
                 RefreshLocalizedDetails();
+                QueuePresetsModRefresh();
             });
+
+        private bool _presetsModRefreshQueued;
+        private bool _presetsModDirty;
+        private bool _presetsRackModDirty;
+        private IDisposable? _presetsVisibilityWatch;
+
+        private void OnPresetsModChanged(object? sender, ModPackage mod)
+        {
+            if (Dispatcher.UIThread.CheckAccess()) QueuePresetsModRefresh(modChanged: true);
+            else Dispatcher.UIThread.Post(() => QueuePresetsModRefresh(modChanged: true));
+        }
+
+        // WPF UiUpdates.cs:252-259 queues behind the palette and coalesces mod/language changes.
+        private void QueuePresetsModRefresh(bool modChanged = false)
+        {
+            _presetsRackModDirty |= modChanged;
+            if (_presetsModRefreshQueued) return;
+            _presetsModRefreshQueued = true;
+            Dispatcher.UIThread.Post(() =>
+            {
+                _presetsModRefreshQueued = false;
+                if (VisualRoot is null) return;
+                if (!IsEffectivelyVisible) { _presetsModDirty = true; return; }
+                _presetsModDirty = false;
+                RefreshPresetsModVisuals(_presetsRackModDirty);
+            }, DispatcherPriority.Background);
+        }
+
+        private void DrainPresetsModRefresh()
+        {
+            if (!_presetsModDirty || !IsEffectivelyVisible) return;
+            _presetsModDirty = false;
+            RefreshPresetsModVisuals(_presetsRackModDirty);
+        }
+
+        // WPF Presets.cs:304-319 keeps the session detail pane intact.
+        private void RefreshPresetsModVisuals(bool refreshRack)
+        {
+            _presetsRackModDirty = false;
+            RefreshPresetsList();
+            if (refreshRack) RepaintSessionRack();
+            if (_selectedPreset is not { } preset || !PresetDetailScroller.IsVisible) return;
+            TxtDetailTitle.Text = PresetNaming.DisplayName(preset);
+            TxtDetailSubtitle.Text = CoreMods.MakeModAware(preset.Description);
+        }
 
         private void RefreshLocalizedDetails()
         {
+            RefreshPresetsList();
             RefreshLocalizedRack();
 
             if (_selectedSession is Session selected)
@@ -137,13 +210,36 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             TxtSessionDifficulty.Text = Loc.Get("label_easy_2");
         }
 
-        /// <summary>
-        /// Refreshes the code-built catalogue in place. Language changes must not rebuild rows:
-        /// their Session tags, focused row and either ScrollViewer's offset belong to the live view,
-        /// not to a newly loaded catalogue.
-        /// </summary>
+        /// <summary>Reapply the WPF rack query after a language change, retaining rows that still
+        /// match so their focus and the scroll position survive where possible.</summary>
         private void RefreshLocalizedRack()
         {
+            var shown = SessionRackQuery.SortRackSessions(_availableSessions.Where(RackAccepts).ToArray(), _availableSessions, _rackSort);
+            var rows = SessionRackPanel.Children.OfType<Border>().ToArray();
+            if (!shown.SequenceEqual(rows.Select(row => row.Tag as Session)))
+            {
+                DetachCardSheen();
+                DetachRowSweep();
+                for (var i = SessionRackPanel.Children.Count - 1; i >= 0; i--)
+                    if (SessionRackPanel.Children[i] is not Border { Tag: Session session } || !shown.Contains(session))
+                        SessionRackPanel.Children.RemoveAt(i);
+                for (var i = 0; i < shown.Count; i++)
+                {
+                    var session = shown[i];
+                    var row = rows.FirstOrDefault(r => ReferenceEquals(r.Tag, session));
+                    if (row == null) SessionRackPanel.Children.Insert(i, RackRow(session));
+                    else
+                    {
+                        var index = SessionRackPanel.Children.IndexOf(row);
+                        if (index != i) SessionRackPanel.Children.Move(index, i);
+                    }
+                }
+                if (shown.Count == 0)
+                    SessionRackPanel.Children.Add(new TextBlock { Theme = TabTheme("SdRackEmpty"), Text = Loc.Get("rack_empty") });
+                RefreshSessionRackSelection();
+                RefreshCardSheen();
+            }
+
             foreach (var row in SessionRackPanel.Children.OfType<Border>())
             {
                 if (row.Tag is not Session session || row.Child is not Grid grid) continue;
@@ -299,6 +395,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             var lib = SessionLibrary();
             if (lib.GetSession(session.Id) == null) lib.AddNewSession(session, filePath);
             UseSessionManager(lib);
+            SelectSession(lib.GetSession(session.Id) ?? session);
+            ShowDropZoneStatus($"Session loaded: {session.Name}", isError: false);
+        }
+
+        internal void SaveEditorSession(Session session, string filePath)
+        {
+            var lib = SessionLibrary();
+            lib.AddNewSession(session, filePath);
+            UseSessionManager(lib);
+            SelectSession(session);
+            ShowDropZoneStatus($"Session loaded: {session.Name}", isError: false);
         }
 
         /// <summary>WPF MainWindow/MainWindow.CompanionAsks.cs:14-30: preserve order and recheck the live rack.</summary>
@@ -316,7 +423,36 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         internal Session? RevealSession(string sessionId)
         {
             var found = _availableSessions.FirstOrDefault(s => s.Id == sessionId);
-            if (found != null) SelectSession(found);
+            if (found != null)
+            {
+                if (!SessionRackPanel.Children.OfType<Border>().Any(row => (row.Tag as Session)?.Id == sessionId))
+                {
+                    _rackToolbarSyncing = true;
+                    try
+                    {
+                        _rackSourceFilter = RackSourceAll;
+                        _rackDifficulties.Clear();
+                        foreach (SessionDifficulty difficulty in Enum.GetValues<SessionDifficulty>())
+                            _rackDifficulties.Add(difficulty);
+                        _rackSearch = "";
+                        TxtRackSearch.Text = "";
+                        foreach (var chip in RackSourceChips.Children.OfType<ToggleButton>())
+                            chip.IsChecked = (chip.Tag as string) == RackSourceAll;
+                        foreach (var dot in RackDifficultyChips.Children.OfType<ToggleButton>())
+                            dot.IsChecked = true;
+                    }
+                    finally { _rackToolbarSyncing = false; }
+                    if (CoreSettings.HasProvider)
+                    {
+                        CoreSettings.Current.SessionRackSourceFilter = RackSourceAll;
+                        CoreSettings.Save();
+                    }
+                    RepaintSessionRack();
+                }
+                SelectSession(found);
+                SessionRackPanel.Children.OfType<Border>()
+                    .FirstOrDefault(row => (row.Tag as Session)?.Id == sessionId)?.BringIntoView();
+            }
             return found;
         }
 
@@ -336,8 +472,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         // ---- Takeaway empty state + Core-backed session rack --------------------
         //
-        // The Takeaway strip paints WPF's empty state until the order drawer moves. The preset rail and
-        // the session rack read Core (Preset, AppSettings.UserPresets, Session).
+        // The preset rail and session rack read Core; the shell wires the Takeaway shelf.
 
         private void SeedRailRackAndTakeaway()
         {
@@ -380,7 +515,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             SessionDetailScroller.IsVisible = false;
             SessionButtonsPanel.IsVisible = false;
 
-            TxtDetailTitle.Text = CoreMods.MakeModAware(preset.Name);
+            TxtDetailTitle.Text = PresetNaming.DisplayName(preset);
             TxtDetailSubtitle.Text = CoreMods.MakeModAware(preset.Description);
             TxtDetailFlash.Text = preset.FlashEnabled
                 ? $"Enabled | {preset.FlashFrequency}/hr | ×{preset.SimultaneousImages} | Opacity: {preset.FlashOpacity}%"
@@ -442,6 +577,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             ConditioningControlPanel.Services.LockdownPanicHold.RestoreAfterApply(cur, panicBefore);
             CoreSettings.Save();
             CoreEngine.Reconcile();
+            Controls.AppSettings.AudioSettingsBinder.RaiseChanged(); // WPF LoadSettings mirrors audio to Home.
             RefreshPresetsList();
             Serilog.Log.Information("Loaded preset: {Name}", preset.Name);
             return true;
@@ -568,6 +704,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             }
         }
 
+        /// <summary>
+        /// The Import button (ccp-bugs #1743, WPF MainWindow.BtnImportPreset_Click): a picked file goes
+        /// through <see cref="HandlePresetDrop"/>, the same path as a file dropped on the window, so
+        /// the checks, the id de-dup, the copy to the custom folder and the toasts are one code path.
+        /// </summary>
+        private async void BtnImportPreset_Click(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
+        {
+            if (TopLevel.GetTopLevel(this) is not { } top) return;
+            var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = Loc.Get("sd_import_tip"),
+                AllowMultiple = false,
+                FileTypeFilter = new[] { new FilePickerFileType("Preset files") { Patterns = new[] { "*.preset.json", "*.json" } } },
+            });
+            if (files.Count == 0 || files[0].TryGetLocalPath() is not { } path) return;
+            HandlePresetDrop(path);
+        }
+
         /// <summary>WPF's HandlePresetDrop: validate, import, de-dup the id, add to UserPresets,
         /// keep a provenance copy, save, repaint. Called from MainShellWindow's Window_Drop.</summary>
         internal void HandlePresetDrop(string filePath)
@@ -619,7 +773,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         private Border PresetChip(Preset preset)
         {
-            var name = CoreMods.MakeModAware(preset.Name);
+            var name = PresetNaming.DisplayName(preset);
             var isDefault = preset.IsDefault;
             var selected = _selectedPreset?.Id == preset.Id;
 
@@ -1028,11 +1182,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 _ => ("rack_src_builtin", "SessionSrcBuiltInBrush", "SessionSrcBuiltInWashBrush")
             };
 
-        private static string SessionName(Session session) =>
-            LocalizedOrFallback(session.LocalizedName, $"session_{session.Id}_name", session.GetModeAwareName());
+        private static string SessionName(Session session) => session.GetModeAwareName();
 
-        private static string SessionDescription(Session session) =>
-            LocalizedOrFallback(session.LocalizedDescription, $"session_{session.Id}_desc", session.GetModeAwareDescription());
+        private static string SessionDescription(Session session) => session.GetModeAwareDescription();
 
         private static string LocalizedOrFallback(string localized, string key, string fallback) =>
             string.IsNullOrWhiteSpace(localized) || string.Equals(localized, key, StringComparison.Ordinal)
@@ -1141,7 +1293,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 (global::Avalonia.Data.Binding)new global::ConditioningControlPanel.Avalonia.Localization.StrExtension(key).ProvideValue(null!));
 
         /// <summary>WPF BtnRevealSpoilers_Click (MainWindow.Presets.cs:641): hide at once, or three
-        /// sequential warnings before the spoilers show. Enter keeps the mystery (safe answer).</summary>
+        /// sequential warnings before the spoilers show.</summary>
         private async void BtnRevealSpoilers_Click(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
         {
             if (SessionSpoilerPanel.IsVisible)
@@ -1153,10 +1305,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             if (TopLevel.GetTopLevel(this) is not Window owner) return;
             for (var i = 1; i <= 3; i++)
             {
-                if (!await Dialogs.MessageDialog.ConfirmAsync(owner, Loc.Get($"spoiler_warning{i}_title"),
-                        Loc.Get($"spoiler_warning{i}_body"), defaultToCancel: true,
-                        okText: Loc.Get($"spoiler_warning{i}_yes"), cancelText: Loc.Get($"spoiler_warning{i}_no")))
-                    return;
+                var dialog = new Dialogs.MessageDialog(Loc.Get($"spoiler_warning{i}_title"),
+                    Loc.Get($"spoiler_warning{i}_body"), showCancel: true,
+                    okText: Loc.Get($"spoiler_warning{i}_yes"), cancelText: Loc.Get($"spoiler_warning{i}_no"));
+                dialog.UseStyledYesNoOrder();
+                if (await dialog.ShowDialogSafe<bool?>(owner) != true) return;
             }
             SessionSpoilerPanel.IsVisible = true;
             SetRevealLabel("btn_hide_details");
@@ -1223,9 +1376,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
             try
             {
-                var lib = SessionLibrary();
-                lib.AddNewSession(session, path);
-                UseSessionManager(lib);
+                SaveEditorSession(session, path);
             }
             catch (Exception ex)
             {
@@ -1251,9 +1402,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 if (await PickSessionSavePath(owner, "title_save_as_new_custom_session", edited) is not { } path) return;
                 try
                 {
-                    var lib = SessionLibrary();
-                    lib.AddNewSession(edited, path);
-                    UseSessionManager(lib);
+                    SaveEditorSession(edited, path);
                 }
                 catch (Exception ex)
                 {
@@ -1348,6 +1497,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             var (success, message, session) = lib.ImportSession(filePath);
             if (!success) { ShowDropZoneStatus($"Failed: {message}", isError: true); return; }
             UseSessionManager(lib);
+            if (session != null) SelectSession(session);
             ShowDropZoneStatus($"Session loaded: {session?.Name}", isError: false);
             Serilog.Log.Information("Session imported via drag-drop: {Name}", session?.Name);
         }
@@ -1431,11 +1581,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             return file?.TryGetLocalPath();
         }
 
-        /// <summary>WPF PaintTakeawayShelf (MainWindow.Takeaway.cs:107) with an empty drawer and the
-        /// door withheld: no chips, no tray rows, no count, the shelf collapsed and the empty sentence
-        /// shown. This head has neither JustDropOrdersService (the device-token order drawer) nor
-        /// JustDropService.DoorAvailable, so that is exactly what WPF paints for it - never sample
-        /// orders. The Community Catalogue chip and Export stay live on the same line.</summary>
+        /// <summary>Initial empty state for a standalone view. On shell visits the existing receipts
+        /// stay visible while the drawer refreshes (WPF MainWindow.Takeaway.cs:72-84).</summary>
         private void SeedTakeaway()
         {
             TakeawayShelf.Children.Clear();

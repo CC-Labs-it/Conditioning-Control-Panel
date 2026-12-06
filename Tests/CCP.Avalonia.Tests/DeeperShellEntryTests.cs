@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Localization;
@@ -97,6 +98,43 @@ public sealed partial class DeeperFollowupTests
         }
         return Task.CompletedTask;
     });
+    // A second launch during a cold start is acked at once and opens its file once the shell has opened.
+    [Fact]
+    public Task AMediaHandoffBeforeTheShellOpensIsRoutedOnceItOpens() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        var savedPerformance = CoreSettings.Current.PerformanceMode;
+        CoreSettings.Current.PerformanceMode = true;
+        var shell = new MainShellWindow();
+        var media = Path.Combine(TestUserDataProfile.Root, "early.mp3");
+        File.WriteAllText(media, "test");
+        var saved = ConditioningControlPanel.Avalonia.App.Handoffs;
+        var queue = new ConditioningControlPanel.Avalonia.Platform.HandoffQueue();
+        ConditioningControlPanel.Avalonia.App.Handoffs = queue;
+        try
+        {
+            Assert.True(queue.Enqueue(DeeperFileOpen.Encode(new[] { "--edit", media })).IsCompleted);
+            ConditioningControlPanel.Avalonia.App.RouteHandoffsOnceOpened(shell);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(DeeperEditorWindow.OpenEditors);
+            shell.Show();
+            Dispatcher.UIThread.RunJobs();
+            var editor = Assert.Single(shell.OwnedWindows.OfType<DeeperEditorWindow>());
+            var enhancement = (Enhancement)typeof(DeeperEditorWindow).GetField("_enhancement", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(editor)!;
+            Assert.Equal(media, enhancement.MediaSource);
+            Assert.Equal(MediaTypes.Audio, enhancement.MediaType);
+        }
+        finally
+        {
+            ConditioningControlPanel.Avalonia.App.Handoffs = saved;
+            foreach (var window in shell.OwnedWindows.ToArray()) window.Close();
+            LauncherWindow.Instance?.Close();
+            shell.Close();
+            CoreSettings.Current.PerformanceMode = savedPerformance;
+        }
+        return Task.CompletedTask;
+    });
+
     [Theory]
     [InlineData("edit")]
     [InlineData("play")]
@@ -175,6 +213,25 @@ public sealed partial class DeeperFollowupTests
         return Task.CompletedTask;
     });
 
+    [Fact]
+    public Task EditorFailureShowsDeeperError() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        var shell = new MainShellWindow();
+        try
+        {
+            shell.Show();
+            shell.OpenDeeperEditor(null!, null);
+            var dialog = Assert.Single(shell.OwnedWindows.OfType<MessageDialog>());
+            Assert.Equal("Deeper", dialog.Title);
+            Assert.False(string.IsNullOrWhiteSpace(dialog.FindControl<TextBlock>("TxtMessage")!.Text));
+            PanicSurfaces.All.Single(surface => surface.Id == "deeper-editor-error").Stop(shell);
+            Assert.False(dialog.IsVisible);
+        }
+        finally { shell.Close(); }
+        return Task.CompletedTask;
+    });
+
     [Theory]
     [InlineData("en")]
     [InlineData("de")]
@@ -214,6 +271,34 @@ public sealed partial class DeeperFollowupTests
             }
         }
         finally { shell.Close(); localization.SetLanguage(previous); }
+        return Task.CompletedTask;
+    });
+
+    // WPF MainWindow.DeeperTab.cs:613-616,664-667 shows the box even with the panel hidden (first launch
+    // behind the launcher, tray): here it opens ownerless, centred on screen, instead of only being logged.
+    [Fact]
+    public Task OpenErrorsShowWithThePanelHidden() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        var savedPerformance = CoreSettings.Current.PerformanceMode;
+        CoreSettings.Current.PerformanceMode = true;
+        var shell = new MainShellWindow();
+        MessageDialog? shown = null;
+        void OnOpened(object? s, RoutedEventArgs e) => shown ??= s as MessageDialog;
+        using var hook = Window.WindowOpenedEvent.AddClassHandler<MessageDialog>(OnOpened);
+        try
+        {
+            Assert.False(shell.IsVisible);
+            typeof(MainShellWindow).GetMethod("ReportDeeperOpenError", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(shell, new object[] { new IOException("test detail"), "Editor" });
+            Dispatcher.UIThread.RunJobs();
+            Assert.NotNull(shown);
+            Assert.True(shown!.IsVisible);
+            Assert.Null(shown.Owner);
+            Assert.Equal(Loc.Get("deeper_open_editor_failed_title"), shown.Title);
+            Assert.Contains("IOException: test detail", shown.FindControl<TextBlock>("TxtMessage")!.Text);
+        }
+        finally { shown?.Close(); shell.Close(); CoreSettings.Current.PerformanceMode = savedPerformance; }
         return Task.CompletedTask;
     });
 
@@ -263,4 +348,109 @@ public sealed partial class DeeperFollowupTests
         return Task.CompletedTask;
     });
 
+}
+
+public sealed partial class DeeperFollowupTests
+{
+    [Fact]
+    public Task FreshWelcomeDemoIsSeededAndOpensInEditor() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        CoreSettings.Current.PerformanceMode = true;
+        CoreSettings.Current.HasSeededDeeperDemos = false;
+        CoreSettings.Current.HasSeenDeeperWelcome = false;
+        var path = Path.Combine(DeeperLocalLibrary.DefaultFolder, "welcome.ccpenh.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var previous = File.Exists(path) ? File.ReadAllBytes(path) : null;
+        File.Delete(path);
+        var shell = new MainShellWindow();
+        try
+        {
+            shell.Show();
+            shell.ShowTab("deeper");
+            Assert.True(File.Exists(path));
+            Assert.True(CoreSettings.Current.HasSeededDeeperDemos);
+            var view = shell.Named<DeeperTabView>("DeeperTab")!;
+            Click(view, "BtnDeeperWelcomeDemo");
+            Assert.True(CoreSettings.Current.HasSeenDeeperWelcome);
+            var editor = Assert.Single(shell.OwnedWindows.OfType<DeeperEditorWindow>());
+            Assert.Equal(path, editor.LoadedFilePath);
+
+            editor.Close();
+            File.Delete(path);
+            using (var library = new EnhancementLibrary())
+                Assert.False(File.Exists(path)); // a deleted demo stays deleted
+            File.WriteAllText(path, "user edit");
+            CoreSettings.Current.HasSeededDeeperDemos = false;
+            using (var library = new EnhancementLibrary())
+                Assert.Equal("user edit", File.ReadAllText(path)); // existing files win
+        }
+        finally
+        {
+            foreach (var window in shell.OwnedWindows.ToArray()) window.Close();
+            shell.Close();
+            if (previous == null) File.Delete(path); else File.WriteAllBytes(path, previous);
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task FirstRunKeepsAndOpensTheEditedMixedCaseWelcomeDemo() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        var folder = DeeperLocalLibrary.DefaultFolder;
+        Directory.CreateDirectory(folder);
+        bool IsWelcome(string path) => string.Equals(Path.GetFileName(path), "welcome.ccpenh.json", StringComparison.OrdinalIgnoreCase);
+        var previous = Directory.GetFiles(folder).Where(IsWelcome).Select(path => (path, bytes: File.ReadAllBytes(path))).ToArray();
+        var editedPath = Path.Combine(folder, "WELCOME.CCPENH.JSON");
+        MainShellWindow? shell = null;
+        try
+        {
+            foreach (var (path, _) in previous) File.Delete(path);
+            var demo = EnhancementSerializer.LoadFromFile(Path.Combine(AppContext.BaseDirectory, "Resources", "DeeperDemos", "welcome.ccpenh.json"));
+            demo.Metadata.Name = "Edited welcome";
+            var editedJson = EnhancementSerializer.Save(demo);
+            File.WriteAllText(editedPath, editedJson);
+            CoreSettings.Current.HasSeededDeeperDemos = false;
+            CoreSettings.Current.HasSeenDeeperWelcome = false;
+            CoreSettings.Current.PerformanceMode = true;
+            ConditioningControlPanel.Avalonia.App.StartDeeperLibrary();
+            Assert.True(CoreSettings.Current.HasSeededDeeperDemos);
+            Assert.Equal(editedJson, File.ReadAllText(editedPath));
+            Assert.Single(Directory.GetFiles(folder), IsWelcome);
+
+            shell = new MainShellWindow();
+            shell.Show();
+            shell.ShowTab("deeper");
+            var view = shell.Named<DeeperTabView>("DeeperTab")!;
+            Click(view, "BtnDeeperWelcomeDemo");
+            Assert.Equal(editedPath, Assert.Single(shell.OwnedWindows.OfType<DeeperEditorWindow>()).LoadedFilePath);
+        }
+        finally
+        {
+            if (shell != null) { foreach (var window in shell.OwnedWindows.ToArray()) window.Close(); shell.Close(); }
+            ConditioningControlPanel.Avalonia.App.StopDeeperLibrary();
+            foreach (var path in Directory.GetFiles(folder).Where(IsWelcome)) File.Delete(path);
+            foreach (var (path, bytes) in previous) File.WriteAllBytes(path, bytes);
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task WelcomeCardUsesTheWpfDemoCopy() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        CoreSettings.Current.PerformanceMode = true;
+        var shell = new MainShellWindow();
+        try
+        {
+            shell.Show();
+            shell.ShowTab("deeper");
+            var card = shell.Named<DeeperTabView>("DeeperTab")!.FindControl<Border>("DeeperWelcomeCard")!;
+            var text = card.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text);
+            Assert.Contains(Loc.Get("deeper_welcome_card_body"), text);
+        }
+        finally { shell.Close(); }
+        return Task.CompletedTask;
+    });
 }

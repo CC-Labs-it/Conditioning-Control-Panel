@@ -29,6 +29,42 @@ public sealed class AchievementEngineTests : IDisposable
     private static bool OnDisk(string path, string id) =>
         new AchievementStore(path).Load().IsUnlocked(id);
 
+    // Restack b164 (#3712): WPF ProfileSyncService.cs:2099-2118.
+    [Fact]
+    public void CloudRestoreUnionsPersistsUnknownAndExclusiveIdsWithoutAnnouncing()
+    {
+        var engine = new AchievementEngine(new AchievementStore(MainPath));
+        engine.TryUnlock(FreeId);
+        engine.Progress.TotalBubblesPopped = 7;
+        var notices = 0;
+        engine.Unlocked += (_, _) => notices++;
+        engine.RestoreCloudAchievements(new[] { ExclusiveId, "future-cloud-id", FreeId, ExclusiveId });
+        engine.RestoreCloudAchievements(Array.Empty<string>());
+        var saved = new AchievementStore(MainPath).Load();
+        Assert.True(saved.IsUnlocked(FreeId));
+        Assert.True(saved.IsUnlocked(ExclusiveId));
+        Assert.True(saved.IsUnlocked("future-cloud-id"));
+        Assert.Equal(7, saved.TotalBubblesPopped);
+        Assert.Equal(0, notices);
+        Assert.False(engine.SuppressPopups);
+        Assert.False(engine.IsDirty);
+    }
+
+    [Theory]
+    [InlineData(6, false, false)]
+    [InlineData(7, true, false)]
+    [InlineData(30, true, true)]
+    public void DailyMaintenanceUsesLaunchStreakThresholds(int days, bool daily, bool thirty)
+    {
+        var engine = new AchievementEngine(new AchievementStore(MainPath));
+        engine.Progress.ConsecutiveDays = days;
+        engine.CheckDailyMaintenance();
+        Assert.Equal(daily, engine.Progress.IsUnlocked("daily_maintenance"));
+        Assert.Equal(thirty, engine.Progress.IsUnlocked("thirty_day_doll"));
+        Assert.Equal(daily, OnDisk(MainPath, "daily_maintenance"));
+        Assert.Equal(thirty, OnDisk(MainPath, "thirty_day_doll"));
+    }
+
     [Fact]
     public void CompanionMessagesUnlockAtWpfThresholdAndKeepCounting()
     {
@@ -59,9 +95,12 @@ public sealed class AchievementEngineTests : IDisposable
             engine.TrackBubblePopped();
             Assert.Equal(950, new AchievementStore(path).Load().TotalBubblesPopped);
             Assert.Equal(points, s.SkillPoints);
+            var milestones = new System.Collections.Generic.List<int>();
+            engine.BubbleMilestone += milestones.Add;
             for (var i = 0; i < 50; i++) engine.TrackBubblePopped();
             Assert.True(engine.Progress.IsUnlocked("pop_the_thought"));
             Assert.Equal(points + 1, s.SkillPoints);
+            Assert.Equal(new[] { 1000 }, milestones);   // WPF ShowBubbleMilestoneNotification, once per hundred
         }
         finally { s.SkillPoints = points; dir.Delete(true); }
     }
@@ -200,6 +239,32 @@ public sealed class AchievementEngineTests : IDisposable
         Assert.False(p.IsUnlocked("word_perfect"));
         engine.TrackLockCardCompletion(seconds: 60, errors: 1, phrases: 3);   // the 50th card
         Assert.True(OnDisk(MainPath, "word_perfect"));
+    }
+
+    [Fact]
+    public void KeywordFiresCountAndUnlockOnlyWithPremiumAtWpfThresholds()
+    {
+        var previous = CoreEntitlement.HasPremiumProvider;
+        try
+        {
+            var engine = new AchievementEngine(new AchievementStore(MainPath)) { SuppressPopups = true };
+            CoreEntitlement.HasPremiumProvider = () => false;
+            engine.TrackKeywordTrigger();
+            Assert.Equal(1, engine.Progress.KeywordTriggersFired);
+            Assert.True(engine.IsDirty);
+            Assert.False(engine.Progress.IsUnlocked("magic_word"));
+            CoreEntitlement.HasPremiumProvider = () => true;
+            engine.Progress.KeywordTriggersFired = 498;
+            engine.TrackKeywordTrigger();
+            Assert.Equal(499, engine.Progress.KeywordTriggersFired);
+            Assert.True(OnDisk(MainPath, "magic_word"));
+            Assert.False(engine.Progress.IsUnlocked("pavlov"));
+            engine.TrackKeywordTrigger();
+            Assert.Equal(500, engine.Progress.KeywordTriggersFired);
+            Assert.True(OnDisk(MainPath, "magic_word"));
+            Assert.True(OnDisk(MainPath, "pavlov"));
+        }
+        finally { CoreEntitlement.HasPremiumProvider = previous; }
     }
 
     [Fact]

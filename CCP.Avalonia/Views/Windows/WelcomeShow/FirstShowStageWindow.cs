@@ -61,7 +61,7 @@ internal sealed partial class FirstShowStageWindow : Window
     private readonly TextBlock _loadingStatus = new() { Foreground = Brushes.LightGray, FontSize = 13, Margin = new Thickness(0, 7, 0, 0), TextWrapping = TextWrapping.Wrap };
     private readonly WrapPanel _choices = new() { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 14, 0, 0) };
     private readonly Border _logo = new() { Width = 460, CornerRadius = new CornerRadius(22), Padding = new Thickness(5), BorderThickness = new Thickness(3), Opacity = 0, IsHitTestVisible = false };
-    private readonly FirstShowAudio _audio = new();
+    private readonly FirstShowAudio _audio;
     private readonly FrameClock _clock;
     private readonly Stopwatch _life = Stopwatch.StartNew();
     private readonly List<string> _files = new();
@@ -71,6 +71,12 @@ internal sealed partial class FirstShowStageWindow : Window
     private double _scale;
     private readonly bool _redirected;
     private FirstShowEffects? _effects;
+    private IDisposable? _stageCaptureLayer, _emiCaptureLayer, _speechCaptureLayer;
+    private double _captureRetryAt;
+    private bool _captureExclusionEstablished;
+    internal Func<Window, bool> CaptureExcluded = FirstShowCapture.CanCapture;
+    internal Func<Window, IDisposable?> LayerForCapture = Win32Overlay.CaptureLayer;
+    internal Window SpeechWindow => _speechWindow;
     private CancellationTokenSource? _load;
     internal Func<(PixelPoint At, bool Pressed, bool Escape)?> ReadDesktopInput = X11Pointer.Read;
     private PixelRect[] _inputBuf = new PixelRect[64];   // reused every frame
@@ -78,6 +84,9 @@ internal sealed partial class FirstShowStageWindow : Window
     internal int InputPushes { get; private set; }
     internal PixelRect[] InputRects => _inputBuf[..InputRectCount];
     internal FirstShowEffects? Effects => _effects;
+    // Headless tests can exercise the Windows event path without installing a native hook.
+    internal static bool TestWindowsKeys;
+    private bool _windowsKeys;
     private bool _closed, _greeted, _centered, _playing, _ending, _serious, _moving, _bundled;
     private double _last, _moveAt, _showStart = double.NaN, _showFrozen, _settledAt, _x, _y;
     private int _beat = -1;
@@ -113,8 +122,9 @@ internal sealed partial class FirstShowStageWindow : Window
     internal double LogoOpacity => _logo.Opacity;
     /// <summary>--render-all: the stage at the reveal (logo up), nothing else on it.</summary>
     internal FirstShowStageWindow() : this(null) => _logo.Opacity = 1;
-    public FirstShowStageWindow(MainShellWindow? main)
+    public FirstShowStageWindow(MainShellWindow? main, bool preview = false)
     {
+        _audio = new FirstShowAudio(preview);
         Clock = () => _life.Elapsed.TotalSeconds;
         _main = main;
         _panic = CoreSettings.Current?.PanicKey ?? "Escape";
@@ -168,7 +178,8 @@ internal sealed partial class FirstShowStageWindow : Window
         catch (Exception ex) { ok = false; Log.Debug(ex, "First show stage: click-through failed"); }
         Show();
         // WPF ran its own keyboard hook so Esc stops the show even with the panic key off (:52, :92).
-        if (OperatingSystem.IsWindows()) Win32PanicKey.KeyDown += OnGlobalKey;
+        _windowsKeys = OperatingSystem.IsWindows() || TestWindowsKeys;
+        if (_windowsKeys) Win32PanicKey.KeyDown += OnGlobalKey;
         return ok;
     }
     private void OnGlobalKey(int vk, string? name)
@@ -281,7 +292,8 @@ internal sealed partial class FirstShowStageWindow : Window
             if (!yes) { await Bundled(); return; }
             FirstShowPresets.AcceptRemoteMedia(s);
             FypOnlineCoordinator.ResetAllChannels();   // as the source chip does
-            CoreSettings.Save();
+            ConditioningControlPanel.Avalonia.Views.Tabs.AssetsTabView.InvalidateAssetPoolsAfterSelectionChange();
+            _main?.Named<ConditioningControlPanel.Avalonia.Views.Tabs.AssetsTabView>("AssetsTab")?.RefreshRemoteMediaPicker();
             OnlineMeterHead.Poke();
             Log.Information("[remote media] first show: consent given, source -> {Source}", s.MediaSource);
         }
@@ -387,7 +399,7 @@ internal sealed partial class FirstShowStageWindow : Window
             finally { loading = false; }
             if (paths.Count == 0) throw new IOException("No demo images available");
             ShowPreparing();
-            candidate = new FirstShowEffects(_audio.Cue);
+            candidate = new FirstShowEffects(_audio.Cue, screen: _screenPx, captureAllowed: EnsureCaptureExclusion);
             await candidate.LoadAsync(paths);
             request.Token.ThrowIfCancellationRequested();
             if (_closed || _load != request) return;
@@ -419,7 +431,7 @@ internal sealed partial class FirstShowStageWindow : Window
     {
         _load?.Cancel(); _load?.Dispose(); _load = null;
         Ask(Text("loading")); ShowPreparing(); AddButton(Text("later"), Close);
-        var effects = new FirstShowEffects(_audio.Cue);
+        var effects = new FirstShowEffects(_audio.Cue, screen: _screenPx, captureAllowed: EnsureCaptureExclusion);
         try
         {
             await effects.LoadAsync(BundledPictures());
@@ -432,6 +444,35 @@ internal sealed partial class FirstShowStageWindow : Window
     {
         if (_effects != null) { _stage.Children.Remove(_effects); _effects.Dispose(); }
         effects.Width = Width; effects.Height = Height; _stage.Children.Insert(0, effects); _effects = effects;
+    }
+    // WPF excludes stage, EMI and speech from the capture.
+    private bool EnsureCaptureExclusion()
+    {
+        try
+        {
+            if (_emi == null) { ReleaseCaptureLayers(); return false; }
+            // A changed handle or lost affinity invalidates a live frame. Stop this pump before retrying.
+            if (_captureExclusionEstablished && !FirstShowCapture.CanCapture(this, _emi, _speechWindow, CaptureExcluded))
+            { ReleaseCaptureLayers(); return false; }
+            if (Clock() < _captureRetryAt) return false;
+            if (!CaptureExcluded(this)) _stageCaptureLayer = LayerForCapture(this);
+            if (!CaptureExcluded(_emi)) _emiCaptureLayer = LayerForCapture(_emi);
+            if (!CaptureExcluded(_speechWindow)) _speechCaptureLayer = LayerForCapture(_speechWindow);
+            if (FirstShowCapture.CanCapture(this, _emi, _speechWindow, CaptureExcluded)) { _captureExclusionEstablished = true; _captureRetryAt = 0; return true; }
+        }
+        catch (Exception ex) { Log.Debug(ex, "First show capture exclusion unavailable"); }
+        _captureRetryAt = Clock() + 1; // WPF BrainDrainCapturePump.cs:358-374 also backs off failed capture setup
+        ReleaseCaptureLayers(); return false;
+    }
+    private void ReleaseCaptureLayers()
+    {
+        _captureExclusionEstablished = false;
+        var stage = _stageCaptureLayer; _stageCaptureLayer = null;
+        var speech = _speechCaptureLayer; _speechCaptureLayer = null;
+        var emi = _emiCaptureLayer; _emiCaptureLayer = null;
+        try { stage?.Dispose(); } catch (Exception ex) { Log.Debug(ex, "First show stage exclusion cleanup failed"); }
+        try { speech?.Dispose(); } catch (Exception ex) { Log.Debug(ex, "First show speech layer cleanup failed"); }
+        try { emi?.Dispose(); } catch (Exception ex) { Log.Debug(ex, "First show EMI layer cleanup failed"); }
     }
     // WPF Confirm :222-231: the warning, with the stop key in red.
     private void Confirm()
@@ -461,6 +502,7 @@ internal sealed partial class FirstShowStageWindow : Window
         if (_playing)
         {
             _effects?.Tick(time, dt);
+            if (time >= S.WordsAt) ReleaseCaptureLayers();
             UpdateBubbleInput();
             while (_beat + 1 < S.Beats.Length && time >= S.Beats[_beat + 1])
             {
@@ -581,10 +623,11 @@ internal sealed partial class FirstShowStageWindow : Window
         ClearGuideTarget();
         _closed = true;
         if (_main != null) _main.Activated -= OnShellActivated;
-        if (OperatingSystem.IsWindows()) Win32PanicKey.KeyDown -= OnGlobalKey;
+        if (_windowsKeys) Win32PanicKey.KeyDown -= OnGlobalKey;
         _clock.Stop();
+        _effects?.Dispose(); _effects = null; ReleaseCaptureLayers();
         try { _speechWindow.Close(); } catch (Exception ex) { Log.Debug(ex, "First show speech window close failed"); }
         _load?.Cancel(); _load?.Dispose(); _load = null;
-        _effects?.Dispose(); _effects = null; _audio.Dispose(); ReleaseFiles();
+        _audio.Dispose(); ReleaseFiles();
     }
 }

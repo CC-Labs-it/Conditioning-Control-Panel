@@ -38,6 +38,8 @@ namespace ConditioningControlPanel.Services.Audio
 
         public sealed record Entry(DateTime At, string Player, string File, bool EngineRunning, bool Asked, int Count);
 
+        public Action<string>? TraceSink { get; set; }
+        private readonly EngineOffAudioLine _trace = new();
         private readonly Queue<Entry> _ring = new();
         private Entry? _newest;
         private readonly object _gate = new();
@@ -45,6 +47,12 @@ namespace ConditioningControlPanel.Services.Audio
         /// <summary>A sound just started. <paramref name="path"/> is reduced to its file name here.</summary>
         public void Note(string player, string? path, bool engineRunning, bool asked, DateTime now)
         {
+            try
+            {
+                var sink = TraceSink;
+                if (sink != null && _trace.LineFor(player, path, engineRunning, asked, now) is { } line) sink(line);
+            }
+            catch { } // Diagnostics must never interrupt playback.
             if (string.IsNullOrEmpty(player)) player = "audio";
             var file = CleanName(path);
 
@@ -132,6 +140,20 @@ namespace ConditioningControlPanel.Services.Audio
             var cut = name.IndexOfAny(new[] { '?', '#' });
             if (cut > 0) name = name.Substring(0, cut);
             return name.Length <= MaxNameChars ? name : name.Substring(0, MaxNameChars);
+        }
+
+        /// <summary>
+        /// Pure: "FlashService.ShowImages" from a caller's source path and member (ccp-bugs #1564).
+        /// The type file's name only, never the build machine's path.
+        /// </summary>
+        public static string DuckCaller(string? callerFile, string? callerMember)
+        {
+            var file = callerFile ?? "";
+            var slash = file.LastIndexOfAny(new[] { '\\', '/' });
+            if (slash >= 0) file = file.Substring(slash + 1);
+            if (file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)) file = file.Substring(0, file.Length - 3);
+            if (string.IsNullOrEmpty(file)) file = "unknown";
+            return string.IsNullOrEmpty(callerMember) ? file : file + "." + callerMember;
         }
 
         /// <summary>Test seam.</summary>

@@ -31,6 +31,7 @@ public sealed class PlayWallTests
     [Theory]
     [InlineData("BtnPlayDtrh", "dtrh")]
     [InlineData("BtnPlayRacingThoughts", "glassroad")]
+    [InlineData("BtnPlayRacingThoughtsClassic", "raceclassic")]
     public void AvailableGameCardUsesTheExistingLauncherDoor(string buttonName, string gameId)
     {
         AvaloniaTestDispatcher.Run(() =>
@@ -49,7 +50,7 @@ public sealed class PlayWallTests
             try
             {
                 shell.Show();
-                shell.ShowTab("play");
+                shell.ShowTab("playeyes");
                 Dispatcher.UIThread.RunJobs();
                 var play = shell.Named<Control>("PlayTab")!;
                 var button = play.FindControl<Button>(buttonName)!;
@@ -81,7 +82,7 @@ public sealed class PlayWallTests
             try
             {
                 shell.Show();
-                shell.ShowTab("play");
+                shell.ShowTab("playeyes");
                 shell.Named<Control>("PlayTab")!.FindControl<Button>(buttonName)!
                     .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Dispatcher.UIThread.RunJobs();
@@ -112,7 +113,7 @@ public sealed class PlayWallTests
             try
             {
                 shell.Show();
-                shell.ShowTab("play");
+                shell.ShowTab("playeyes");
                 Dispatcher.UIThread.RunJobs();
                 var play = shell.Named<Control>("PlayTab")!;
                 var band = play.FindControl<Border>("PlayLockRacingThoughts");
@@ -155,7 +156,7 @@ public sealed class PlayWallTests
             shell.Show();
             try
             {
-                shell.ShowTab("play");
+                shell.ShowTab("playeyes");
                 Dispatcher.UIThread.RunJobs();
                 var play = shell.Named<Control>("PlayTab")!;
                 var button = play.FindControl<Button>("BtnPlayWebApp")!;
@@ -170,7 +171,7 @@ public sealed class PlayWallTests
                 prompt.Close();
                 Dispatcher.UIThread.RunJobs();
                 Assert.Contains(MainShellWindow.WebBannerSeenKey, seen);
-                Assert.Equal("play", shell.CurrentTab);
+                Assert.Equal("playeyes", shell.CurrentTab);
 
                 // The browser opens: no prompt, and the beat retires.
                 seen.Remove(MainShellWindow.WebBannerSeenKey);
@@ -180,7 +181,7 @@ public sealed class PlayWallTests
                 Assert.Equal(2, opened.Count);
                 Assert.Empty(shell.OwnedWindows.OfType<ConditioningControlPanel.Avalonia.Views.Dialogs.MessageDialog>());
                 Assert.Contains(MainShellWindow.WebBannerSeenKey, seen);
-                Assert.Equal("play", shell.CurrentTab);
+                Assert.Equal("playeyes", shell.CurrentTab);
             }
             finally
             {
@@ -211,7 +212,7 @@ public sealed class PlayWallTests
             }
             var games = (Panel)C<Grid>("SlotBackRoom").Parent!;
             Assert.Equal(3, ((global::Avalonia.Controls.Primitives.UniformGrid)games).Columns);
-            Assert.Equal(new[] { "SlotBackRoom", "SlotDtrh", "SlotArcademy", "SlotRacingThoughts", "SlotWebApp" },
+            Assert.Equal(new[] { "SlotBackRoom", "SlotDtrh", "SlotArcademy", "SlotRacingThoughts", "SlotRacingThoughtsClassic", "SlotWebApp" },
                 games.Children.Skip(4).Select(c => c.Name));
             foreach (var name in new[] { "BackRoom", "Dtrh", "Arcademy", "RacingThoughts", "WebApp" })
                 Assert.NotNull(C<Border>("Play" + name + "HeroPlate").Background);
@@ -249,7 +250,7 @@ public sealed class PlayWallTests
             shell.Show();
             try
             {
-                shell.ShowTab("play");
+                shell.ShowTab("playeyes");
                 Dispatcher.UIThread.RunJobs();
                 var play = shell.Named<Control>("PlayTab")!;
                 T C<T>(string n) where T : Control => play.FindControl<T>(n)!;
@@ -320,7 +321,7 @@ public sealed class PlayWallTests
                 Assert.True(shell.AppSettingsPage!.FindControl<RadioButton>("SectionPillDevices")!.IsChecked);
 
                 // Loom opens the Studio on the Spiral module (WPF OpenStudioModule("spiral")).
-                shell.ShowTab("play");
+                shell.ShowTab("playeyes");
                 C<Button>("BtnPlayLoom").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Dispatcher.UIThread.RunJobs();
                 Assert.Equal("studio", shell.CurrentTab);
@@ -362,7 +363,7 @@ public sealed class PlayWallTests
             try
             {
                 shell.Show();
-                shell.ShowTab("play");
+                shell.ShowTab("playeyes");
                 Dispatcher.UIThread.RunJobs();
                 var button = shell.Named<Control>("PlayTab")!.FindControl<Button>(buttonName)!;
                 Assert.True(button.IsEnabled);
@@ -435,7 +436,7 @@ public sealed class PlayWallTests
             shell.Show();
             try
             {
-                shell.ShowTab("play");
+                shell.ShowTab("playeyes");
                 Dispatcher.UIThread.RunJobs();
                 var play = shell.Named<Control>("PlayTab")!;
                 T C<T>(string n) where T : Control => play.FindControl<T>(n)!;
@@ -444,7 +445,7 @@ public sealed class PlayWallTests
                 var grid = C<global::Avalonia.Controls.Primitives.UniformGrid>("GamesGrid");
                 Assert.Equal(3, grid.Columns);
                 Assert.Equal(new[] { "SlotBreakoutDemo", "SlotBreakout", "SlotGoon", "SlotPieceByPiece", "SlotBackRoom",
-                    "SlotDtrh", "SlotArcademy", "SlotRacingThoughts", "SlotWebApp" }, grid.Children.Select(c => c.Name));
+                    "SlotDtrh", "SlotArcademy", "SlotRacingThoughts", "SlotRacingThoughtsClassic", "SlotWebApp" }, grid.Children.Select(c => c.Name));
                 var wall = (StackPanel)C<ScrollViewer>("WallScroll").Content!;
                 Assert.Equal(Loc.Get("pl6_play_subtitle"), Assert.IsType<TextBlock>(wall.Children[0]).Text);
 
@@ -546,39 +547,54 @@ public sealed class PlayWallTests
                 var play = shell.Named<PlayTabView>("PlayTab")!;
                 Assert.False(play.IsVisible); // hidden startup attach starts no Play-local animation
                 var targets = MainShellWindow.FindStaggerTargets(play).ToArray();
-                Assert.Equal(8, targets.Length);
-                Assert.Equal("GamesGrid", targets[2].Name);
+                Assert.Equal(8, targets.Length);   // capped at 8; the collapsed games zone takes no slot (declutter wave 2)
+                Assert.DoesNotContain(targets, t => t.Name is "GamesGrid" or "ZoneGames");
+                // The compositor draws the entrance (MainShellWindow.TabTransitions.cs); these are the animations it was handed.
+                MainShellWindow.EntranceTrack Track(Control target, string property) =>
+                    Assert.Single(shell.EntranceTracks, t => t.Target == target && t.Property == property);
                 void AtRest(Control target)
                 {
                     Assert.Equal(1, target.Opacity);
-                    Assert.Equal(0, Assert.IsType<global::Avalonia.Media.TranslateTransform>(target.RenderTransform).Y);
+                    Assert.DoesNotContain(shell.EntranceTracks, t => t.Target == target);
                 }
 
-                shell.ShowTab("play");
-                Assert.Same(play, shell.EnteringTab);
-                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-                Dispatcher.UIThread.RunJobs();
-                shell.StepTabTransition(0);
-                // WPF Services/MotionFx.cs:123-138: BeginTime leaves delayed cards at base values.
-                // Rendering is essential: a competing backward-fill animation overrides local values.
-                AtRest(targets[^1]);
-                for (var i = 0; i < targets.Length; i++)
+                using (var time = CompositorTime.Freeze(shell))
                 {
-                    var delay = 40 * Math.Min(i, 6);
-                    if (delay > 0)
+                    shell.ShowTab("playeyes");
+                    Assert.Same(play, shell.EnteringTab);
+                    for (var i = 0; i < targets.Length; i++)
                     {
-                        shell.StepTabTransition(delay - 1);
-                        AtRest(targets[i]);
+                        var delay = 40 * Math.Min(i, 6);
+                        var (fade, rise) = (Track(targets[i], "Opacity"), Track(targets[i], "Translation"));
+                        Assert.Equal((delay, 220, delay, 260), (fade.DelayMs, fade.DurationMs, rise.DelayMs, rise.DurationMs));
                     }
-                    shell.StepTabTransition(delay);
-                    Assert.Equal(0, targets[i].Opacity);
-                    Assert.Equal(10, Assert.IsType<global::Avalonia.Media.TranslateTransform>(targets[i].RenderTransform).Y);
-                    shell.StepTabTransition(delay + 110);
-                    Assert.Equal(0.75, targets[i].Opacity, 5); // half of the 220 ms quadratic fade
+                    // What the compositor draws (WPF Services/MotionFx.cs:123-138): each card holds its base value
+                    // until its BeginTime, then starts at 0 and 10 px low while the card before it is already moving.
+                    (float, double) Drawn(Control c) => (CompositorTime.Opacity(c), CompositorTime.Translation(c).Y);
+                    for (var slot = 0; slot <= 6; slot++)
+                    {
+                        time.RenderAt(40 * slot);
+                        foreach (var later in slot < 6 ? targets.Skip(slot + 1) : Enumerable.Empty<Control>())
+                            Assert.Equal((1f, 0d), Drawn(later));
+                        if (slot > 0)
+                        {
+                            Assert.InRange(CompositorTime.Opacity(targets[slot - 1]), 0.01, 0.99);
+                            Assert.InRange(CompositorTime.Translation(targets[slot - 1]).Y, 0.01, 9.99);
+                        }
+                        time.RenderAt(40 * slot + 1);
+                        Assert.InRange(CompositorTime.Opacity(targets[slot]), 0, 0.02);
+                        Assert.InRange(CompositorTime.Translation(targets[slot]).Y, 9.8, 10);
+                        Assert.Equal(1, targets[slot].Opacity); // the UI thread never animates the client value
+                    }
+                    Assert.Equal(Drawn(targets[6]), Drawn(targets[7])); // the eighth card shares the capped slot
+                    time.RenderAt(350); // six-slot cap: the seventh and eighth cards share 240 ms, half of the 220 ms fade
+                    Assert.Equal(0.75, CompositorTime.Opacity(targets[6]), 3);
+                    Assert.Equal(Drawn(targets[6]), Drawn(targets[7]));
+                    Assert.Equal(0.62, play.FindControl<Border>("PlayFocusCard")!.Opacity);
+                    Assert.Equal(0.62, CompositorTime.Opacity(play.FindControl<Border>("PlayFocusCard")!), 5);
+                    time.RenderAt(620);
+                    Assert.All(targets, t => Assert.Equal((1f, 0d), Drawn(t)));
                 }
-                shell.StepTabTransition(250);
-                Assert.Equal(targets[6].Opacity, targets[7].Opacity); // six-slot cap
-                Assert.Equal(0.62, play.FindControl<Border>("PlayFocusCard")!.Opacity);
 
                 shell.ShowTab("appsettings");
                 AvaloniaHeadlessPlatform.ForceRenderTimerTick();
@@ -586,21 +602,20 @@ public sealed class PlayWallTests
                 Assert.All(targets, AtRest); // WPF ChromeFx.cs:400 cleanup on a new entrance
 
                 settings.MotionLevel = ConditioningControlPanel.Models.MotionLevel.Reduced;
-                shell.ShowTab("play");
+                shell.ShowTab("playeyes");
                 Assert.Same(play, shell.EnteringTab);
                 Assert.All(targets, AtRest);
-                shell.StepTabTransition(100);
-                Assert.Equal(0.75, play.Opacity, 5); // WPF ChromeFx.cs:244 retains the crossfade
+                Assert.Equal(0.75, Track(play, "Opacity").At(100), 5); // WPF ChromeFx.cs:244 retains the crossfade
                 settings.MotionLevel = ConditioningControlPanel.Models.MotionLevel.Off;
                 shell.ShowTab("appsettings");
-                shell.ShowTab("play");
+                shell.ShowTab("playeyes");
                 Assert.Null(shell.EnteringTab);
                 Assert.Equal(1, play.Opacity);
                 Assert.All(targets, AtRest);
 
                 settings.MotionLevel = ConditioningControlPanel.Models.MotionLevel.Full;
                 shell.ShowTab("appsettings");
-                shell.ShowTab("play");
+                shell.ShowTab("playeyes");
                 shell.StepTabTransition(50);
                 shell.Close();
                 Assert.Null(shell.EnteringTab);
@@ -653,6 +668,7 @@ public sealed class PlayWallTests
     [InlineData("PlayBackRoomHeroPlate", "features/backroom.png")]
     [InlineData("PlayDtrhHeroPlate", "features/dtrh.png")]
     [InlineData("PlayArcademyHeroPlate", "features/arcademy.png")]
+    [InlineData("PlayRacingThoughtsClassicHeroPlate", "features/race_classic.png")]
     [InlineData("PlayRacingThoughtsHeroPlate", "features/race.png")]
     [InlineData("PlayWebAppHeroPlate", "billboard/webapp.png")]
     public void AddedGameArtUsesModOverrides_OnAttachAndModChange(string plate, string art)
@@ -687,6 +703,7 @@ public sealed class PlayWallTests
     [Theory]
     [InlineData("BtnPlayDtrh", "game.dtrh")]
     [InlineData("BtnPlayRacingThoughts", "game.race")]
+    [InlineData("BtnPlayRacingThoughtsClassic", "game.raceclassic")]
     public void GameCardsPinAndUnpinThroughTheirContextMenu(string buttonName, string id)
     {
         AvaloniaTestDispatcher.Run(() =>
@@ -699,7 +716,7 @@ public sealed class PlayWallTests
             try
             {
                 shell.Show();
-                shell.ShowTab("play");
+                shell.ShowTab("playeyes");
                 shell.CompleteTabTransition();
                 Dispatcher.UIThread.RunJobs();
                 var play = shell.Named<PlayTabView>("PlayTab")!;
@@ -720,6 +737,7 @@ public sealed class PlayWallTests
                 menu.Close();
                 Dispatcher.UIThread.RunJobs();
                 Assert.Equal(new[] { id }, settings.RailFavorites);
+                Assert.Equal(id.Substring("game.".Length), SettingsPaletteIndex.All.Single(e => e.Id == id).GameId);
 
                 button.RaiseEvent(new ContextRequestedEventArgs());
                 Dispatcher.UIThread.RunJobs();

@@ -53,6 +53,9 @@ public sealed class ChaosWaveTimerWindowTests
             Setup();
             ChaosWaveTimerWindow.SkipPlatformChecksForTests = true;
             CoreSettings.Current.ChaosPinOnTop = true;
+            // The Story backdrop's full-screen frames rasterise on the headless UI thread and starve the 60 ms kick.
+            var backdrop = CoreSettings.Current.BackdropEnabled;
+            CoreSettings.Current.BackdropEnabled = false;
             var originalRaise = ChaosWaveTimerWindow.RaiseWindow;
             int raises = 0;
             ChaosWaveTimerWindow.RaiseWindow = w =>
@@ -63,7 +66,7 @@ public sealed class ChaosWaveTimerWindowTests
             global::Avalonia.Controls.Window? video = null;
             try
             {
-                ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3 });
+                ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3, BoonDraftEnabled = false });
                 ChaosRunHost.State!.ShowWaveTimer = true;
                 ChaosRunHost.Overlay!.FinishCountdown();
                 ChaosRunHost.StopTimerForTests();
@@ -112,6 +115,7 @@ public sealed class ChaosWaveTimerWindowTests
                 video?.Close();
                 ChaosRunHost.ForceShutdown();
                 ChaosWaveTimerWindow.SkipPlatformChecksForTests = false;
+                CoreSettings.Current.BackdropEnabled = backdrop;
             }
         });
     }
@@ -131,14 +135,14 @@ public sealed class ChaosWaveTimerWindowTests
             try
             {
                 // Without the charm: no window at all (WPF :450, :1094).
-                ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3 });
+                ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3, BoonDraftEnabled = false });
                 ChaosRunHost.State!.ShowWaveTimer = false;
                 ChaosRunHost.Overlay!.FinishCountdown();
                 Ticks(8);
                 Assert.Null(ChaosWaveTimerWindow.Active);
                 ChaosRunHost.ForceShutdown();
 
-                ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3 });
+                ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3, BoonDraftEnabled = false });
                 ChaosRunHost.State!.ShowWaveTimer = true;
                 ChaosRunHost.Overlay!.FinishCountdown();
                 var w = ChaosWaveTimerWindow.Active!;   // born at BeginRun, pill still hidden
@@ -170,7 +174,7 @@ public sealed class ChaosWaveTimerWindowTests
                 Assert.False(w.IsVisible);
 
                 // A run that ends on its own (Ticks to RunOver -> EndRun) also takes the watch down.
-                ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3 });
+                ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3, BoonDraftEnabled = false });
                 ChaosRunHost.State!.ShowWaveTimer = true;
                 ChaosRunHost.Overlay!.FinishCountdown();
                 var w2 = ChaosWaveTimerWindow.Active!;

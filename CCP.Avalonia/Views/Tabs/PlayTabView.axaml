@@ -221,12 +221,14 @@
 
         <!-- WPF PlayTabView.xaml:339-607: eight native games and the Web App door.
              Breakout demo and Piece by Piece use the base hosts. Other native doors
-             remain disabled with the unavailable-build tooltip. -->
-        <Grid x:Name="ZoneGames" Margin="2,4,2,8" ColumnDefinitions="Auto,*">
+             remain disabled with the unavailable-build tooltip.
+             Declutter wave 2 (2026-11-15): the games zone is collapsed, not deleted. The games
+             live in the launcher (Games door); the names below stay for the code-behind. -->
+        <Grid x:Name="ZoneGames" Margin="2,4,2,8" ColumnDefinitions="Auto,*" IsVisible="False">
           <TextBlock Grid.Column="0" Text="{loc:Str rf_play_zone_games}" Theme="{StaticResource PlayZoneTag}"/>
           <Border Grid.Column="1" Theme="{StaticResource PlayZoneRule}"/>
         </Grid>
-        <UniformGrid x:Name="GamesGrid" Columns="3">
+        <UniformGrid x:Name="GamesGrid" Columns="3" IsVisible="False">
           <Grid x:Name="SlotBreakoutDemo">
             <Border Theme="{StaticResource PlayCard}">
               <Grid>
@@ -283,7 +285,7 @@
                 </Border>
                 <TextBlock Grid.Row="1" Text="{loc:Str launcher_game_goon_title}" Theme="{StaticResource PlayCardTitle}" Margin="0,0,0,6"/>
                 <TextBlock Grid.Row="2" Text="{loc:Str launcher_game_goon_blurb}" Theme="{StaticResource PlayCardBlurb}" Margin="0,0,0,14"/>
-                <Button Grid.Row="3" x:Name="BtnPlayGoon" IsEnabled="False" HorizontalAlignment="Left" Padding="16,8" CornerRadius="10" Background="{DynamicResource AccentGradientBrush}" Foreground="White" BorderThickness="0" FontWeight="Bold" FontSize="13"
+                <Button Grid.Row="3" x:Name="BtnPlayGoon" Click="BtnPlayGoon_Click" IsEnabled="False" HorizontalAlignment="Left" Padding="16,8" CornerRadius="10" Background="{DynamicResource AccentGradientBrush}" Foreground="White" BorderThickness="0" FontWeight="Bold" FontSize="13"
                         ToolTip.Tip="{loc:Str exclusives_not_on_this_build}" ToolTip.ShowOnDisabled="True">
                   <TextBlock Text="{loc:Str launcher_play}"/>
                 </Button>
@@ -321,7 +323,7 @@
                   </Border>
                   <TextBlock Grid.Row="1" Text="{loc:Str launcher_game_backroom_title}" Theme="{StaticResource PlayCardTitle}" Margin="0,0,0,6"/>
                   <TextBlock Grid.Row="2" Text="{loc:Str launcher_game_backroom_blurb}" Theme="{StaticResource PlayCardBlurb}" Margin="0,0,0,14"/>
-                  <Button Grid.Row="3" x:Name="BtnPlayBackRoom" IsEnabled="False" ToolTip.Tip="{loc:Str exclusives_not_on_this_build}" ToolTip.ShowOnDisabled="True"
+                  <Button Grid.Row="3" x:Name="BtnPlayBackRoom" Click="BtnPlayBackRoom_Click" IsEnabled="False" ToolTip.Tip="{loc:Str exclusives_not_on_this_build}" ToolTip.ShowOnDisabled="True"
                           HorizontalAlignment="Left" Padding="16,8" CornerRadius="10"
                           Background="{DynamicResource AccentGradientBrush}" Foreground="White"
                           BorderThickness="0" FontWeight="Bold" FontSize="13">
@@ -365,7 +367,7 @@
                   </Border>
                   <TextBlock Grid.Row="1" Text="{loc:Str launcher_game_arcademy_title}" Theme="{StaticResource PlayCardTitle}" Margin="0,0,0,6"/>
                   <TextBlock Grid.Row="2" Text="{loc:Str launcher_game_arcademy_blurb}" Theme="{StaticResource PlayCardBlurb}" Margin="0,0,0,14"/>
-                  <Button Grid.Row="3" x:Name="BtnPlayArcademy" IsEnabled="False" ToolTip.Tip="{loc:Str exclusives_not_on_this_build}" ToolTip.ShowOnDisabled="True"
+                  <Button Grid.Row="3" x:Name="BtnPlayArcademy" Click="BtnPlayArcademy_Click" IsEnabled="False" ToolTip.Tip="{loc:Str exclusives_not_on_this_build}" ToolTip.ShowOnDisabled="True"
                           HorizontalAlignment="Left" Padding="16,8" CornerRadius="10"
                           Background="{DynamicResource AccentGradientBrush}" Foreground="White"
                           BorderThickness="0" FontWeight="Bold" FontSize="13">
@@ -406,6 +408,23 @@
                   </StackPanel>
                 </Border>
                 <fx:TierBadge x:Name="PlayBadgeRacingThoughts" Theme="{StaticResource PlayTierBadge}" Tier="2"/>
+              </Grid>
+            </Border>
+          </Grid>
+          <Grid x:Name="SlotRacingThoughtsClassic">
+            <Border Theme="{StaticResource PlayCard}">
+              <Grid RowDefinitions="Auto,Auto,*,Auto">
+                <Border Grid.Row="0" Theme="{StaticResource PlayCardArtPlate}">
+                  <Border x:Name="PlayRacingThoughtsClassicHeroPlate" CornerRadius="16,16,0,0"/>
+                </Border>
+                <TextBlock Grid.Row="1" Text="{loc:Str launcher_game_raceclassic_title}" Theme="{StaticResource PlayCardTitle}" Margin="0,0,0,6"/>
+                <TextBlock Grid.Row="2" Text="{loc:Str launcher_game_raceclassic_blurb}" Theme="{StaticResource PlayCardBlurb}" Margin="0,0,0,14"/>
+                <Button Grid.Row="3" x:Name="BtnPlayRacingThoughtsClassic" Click="BtnPlayRacingThoughtsClassic_Click"
+                        HorizontalAlignment="Left" Padding="16,8" CornerRadius="10"
+                        Background="{DynamicResource AccentGradientBrush}" Foreground="White"
+                        BorderThickness="0" FontWeight="Bold" FontSize="13">
+                  <TextBlock Text="{loc:Str launcher_play}"/>
+                </Button>
               </Grid>
             </Border>
           </Grid>

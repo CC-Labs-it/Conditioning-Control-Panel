@@ -46,6 +46,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
             // The hero plates, and the repaint that keeps them honest across a mod switch. Not
             // deferred to attach: a card that draws its scrim first and its art a frame later flickers.
+            RefreshGameDoors();
             RefreshHeroArt();
             RefreshWebcamStatus();
         }
@@ -60,6 +61,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             Gaze.ActiveChanged += OnGazeActiveChanged;
             SyncFocusGazeToggle(CoreSettings.Current.FocusGazeEnabled);
             CoreMods.ModChanged += OnModChangedRepaintArt;
+            if (_heroArtRevision != CoreMods.ModRevision) RefreshHeroArt();   // only a mod change missed while detached
             App.IntakePass.PassStateChanged += OnIntakePassStateChanged;
             LocalizationManager.Instance.LanguageChanged += OnIntakePassStateChanged;
             RefreshPlayCards();
@@ -97,7 +99,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         // The pass is spent (or entitlement lands) off the UI thread.
         private void OnIntakePassStateChanged(object? sender, EventArgs e) =>
-            Dispatcher.UIThread.Post(() => { RefreshPlayCards(); RefreshWebcamStatus(); });
+            Dispatcher.UIThread.Post(() => { RefreshPlayCards(); RefreshWebcamStatus(); RefreshGameDoors(); });
 
         // The shell owns the one entrance: WPF MainWindow/MainWindow.ChromeFx.cs:248,375.
         // MainShellWindow.TabTransitions.cs keeps delayed sections at base values until BeginTime.
@@ -114,6 +116,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             ("PlayBackRoomHeroPlate", "features/backroom.png", Stretch.UniformToFill, null),
             ("PlayDtrhHeroPlate", "features/dtrh.png", Stretch.UniformToFill, null),
             ("PlayArcademyHeroPlate", "features/arcademy.png", Stretch.UniformToFill, null),
+            ("PlayRacingThoughtsClassicHeroPlate", "features/race_classic.png", Stretch.UniformToFill, null),
             ("PlayRacingThoughtsHeroPlate", "features/race.png", Stretch.UniformToFill, null),
             ("PlayWebAppHeroPlate", "billboard/webapp.png", Stretch.UniformToFill, null),
             ("PlayGoonHeroPlate",     "features/goon_game_tile.png",    Stretch.UniformToFill, 512),
@@ -135,15 +138,42 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// Paints each hero plate, mod override first (<see cref="ModArt.TryLoad"/>), this head's
         /// shipped avares:// copy second. A null resolve LEAVES the plate as it is.
         /// </summary>
+        private long _heroArtRevision = -1;
         private void RefreshHeroArt()
         {
+            _heroArtRevision = CoreMods.ModRevision;
             foreach (var (plateName, art, fit, decodeWidth) in HeroPlates)
             {
                 try
                 {
                     if (this.FindControl<Border>(plateName) is not { } plate) continue;
-                    if (ModArt.TryLoad(art, decodeWidth) is not { } bmp) continue;
-                    plate.Background = new ImageBrush(bmp) { Stretch = fit };
+                    if (ModArt.TryLoad(art, out var modApplied, decodeWidth) is not { } bmp) continue;
+                    var brush = new ImageBrush(bmp) { Stretch = fit };
+                    // WPF MainWindow.xaml.cs:2954-2989 maps only these Play surfaces.
+                    string? surface = art switch
+                    {
+                        "features/piecebypiece.png" or "features/dtrh.png" => null,
+                        "features/remote_control.png" => ModArtFramingRegistry.SurfacePlayCardTall,
+                        "features/loom.png" => ModArtFramingRegistry.SurfaceLoomStrip,
+                        _ => ModArtFramingRegistry.SurfacePlayCard,
+                    };
+                    if (surface != null)
+                    {
+                        ModArtFraming? framing = null;
+                        var map = modApplied ? CoreMods.ActiveModPackage?.Manifest.ArtFraming : null;
+                        if (map != null)
+                            foreach (var entry in map)
+                            {
+                                if (entry.Value == null || !string.Equals(entry.Key.Replace('\\', '/'), art, StringComparison.OrdinalIgnoreCase)) continue;
+                                foreach (var item in entry.Value)
+                                    if (string.Equals(item.Key, surface, StringComparison.OrdinalIgnoreCase)) { framing = item.Value; break; }
+                                break;
+                            }
+                        var aspect = bmp.Size.Height > 0 ? bmp.Size.Width / bmp.Size.Height : 0;
+                        var viewbox = ModArtFramingRegistry.ResolveViewbox(art, surface, modApplied, aspect, framing);
+                        brush.SourceRect = new RelativeRect(viewbox.X, viewbox.Y, viewbox.Width, viewbox.Height, RelativeUnit.Relative);
+                    }
+                    plate.Background = brush;
                 }
                 catch (Exception ex)
                 {
@@ -162,6 +192,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             "eyes" => ZoneEyes,
             _ => null,
         };
+
+        /// <summary>Declutter wave 2 (WPF MainWindow.PlayTab.cs ScrollPlayZone "top"): the page from
+        /// its subtitle, no glow. A rail door or the default landing on Eyes arrives here.</summary>
+        internal void ScrollToTop()
+        {
+            try { WallScroll.Offset = new Vector(WallScroll.Offset.X, 0); }
+            catch (Exception ex) { Log.Debug("Play ScrollToTop: {E}", ex.Message); }
+        }
 
         /// <summary>WPF PlayTabView.ScrollToZone (:51), after layout: Games goes to the top so the
         /// intro line shows too; any other zone's header lands ZoneTopGap under the strip, then the
@@ -242,9 +280,26 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         // Launch shims (WPF PlayTabView.Cards.cs). Every name below is the MainWindow handler the
         // WPF card forwards to. GAMES: the Breakout demo, Piece by Piece, DtRH and Racing Thoughts open their
         // GameWindow as the launcher does (LauncherWindow.Destinations). Full Breakout uses the same host
-        // with a Lab gate. Goon has no host on this head, so its button stays disabled in the markup with the
-        // exclusives_not_on_this_build tooltip and carries no shim.
+        // with a Lab gate. Goon, Back Room and Arcademy doors activate when their hosts register.
         // ==================================================================================
+
+        internal void RefreshGameDoors()
+        {
+            SetGameDoor(BtnPlayGoon, "goon");
+            SetGameDoor(BtnPlayBackRoom, "backroom");
+            SetGameDoor(BtnPlayArcademy, "arcademy");
+        }
+
+        private static void SetGameDoor(Button button, string id)
+        {
+            button.IsEnabled = Games.GameWindow.Games.ContainsKey(id);
+            if (button.IsEnabled) ToolTip.SetTip(button, null);
+            else ToolTip.SetTip(button, Loc.Get("exclusives_not_on_this_build"));
+        }
+
+        private void BtnPlayGoon_Click(object? sender, RoutedEventArgs e) => Owner?.LaunchPlayGoon();
+        private void BtnPlayBackRoom_Click(object? sender, RoutedEventArgs e) => Owner?.LaunchPlayBackRoom();
+        private void BtnPlayArcademy_Click(object? sender, RoutedEventArgs e) => Owner?.LaunchPlayLauncherGame("arcademy");
 
         // WPF MainWindow.PlayTab.cs:79-86.
         private void BtnPlayWebApp_Click(object? sender, RoutedEventArgs e) => Owner?.OpenPlayWebApp();
@@ -265,6 +320,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         // WPF PlayTabView.Cards.cs:59-66 -> LaunchExclusiveGame: sign-in first, then DtRH's Basic gate, before any focus.
         private void BtnPlayDtrh_Click(object? sender, RoutedEventArgs e) => Owner?.LaunchPlayLauncherGame(Games.GameWindow.DtrhId);
 
+        private void BtnPlayRacingThoughtsClassic_Click(object? sender, RoutedEventArgs e) => Owner?.LaunchPlayLauncherGame("raceclassic");
         private void BtnPlayRacingThoughts_Click(object? sender, RoutedEventArgs e) => Owner?.LaunchPlayLauncherGame("race");
 
         // ---- TOGETHER --------------------------------------------------------------------

@@ -126,6 +126,45 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             Attach();
         }
 
+        private bool _chaosRunActive, _reattachAfterChaos, _hiddenForChaos;
+
+        // WPF AvatarTubeWindow.Windowing.cs:1624-1688.
+        public void SetChaosRunActive(bool active) => RunOnAvatar(() =>
+        {
+            if (_chaosRunActive == active) return;
+            _chaosRunActive = active;
+            try
+            {
+                if (active)
+                {
+                    if (Views.Chaos.ChaosHubWindow.IsStoryModeEnabled &&
+                        Views.Chaos.ChaosRunHost.ActiveMode == ConditioningControlPanel.Services.Chaos.ChaosPlayMode.Story)
+                    {
+                        _hiddenForChaos = IsVisible;
+                        if (_hiddenForChaos) Hide();
+                    }
+                    else if (_isAttached)
+                    {
+                        _reattachAfterChaos = true;
+                        SetAttached(false);
+                        var screen = Screens.Primary;
+                        if (screen != null)
+                        {
+                            var wa = screen.WorkingArea;
+                            var margin = (int)Math.Round(12 * screen.Scaling);
+                            Position = new PixelPoint(wa.X + margin, wa.Bottom - (int)Math.Round(Math.Max(120, Bounds.Height) * screen.Scaling) - margin);
+                        }
+                    }
+                }
+                else
+                {
+                    if (_hiddenForChaos) { _hiddenForChaos = false; Show(); }
+                    if (_reattachAfterChaos) { _reattachAfterChaos = false; SetAttached(true); }
+                }
+            }
+            catch (Exception ex) { Log.Debug("Chaos companion handoff: {E}", ex.Message); }
+        });
+
         public void Detach() => RunOnAvatar(() => SetAttached(false));
 
         public void Attach() => RunOnAvatar(() => SetAttached(true));
@@ -236,7 +275,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// WPF-written file and a mixed-DPI desk both read back right.</summary>
         internal void PersistTubePlacement()
         {
-            if (_isAttached || _restoringPlacement || _restorePending || !IsVisible) return;
+            if (_possessionHome != null || _isAttached || _restoringPlacement || _restorePending || !IsVisible) return;
             var k = Screens.ScreenFromWindow(this)?.Scaling ?? DesktopScaling;
             var s = CoreSettings.Current;
             double left = Position.X / k, top = Position.Y / k;
@@ -268,7 +307,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// PositionChanged as before.</param>
         internal void UpdatePosition(PixelPoint? parentAt = null)
         {
-            if (_applyingRoom || !_isAttached || _parentWindow is not { } p || p.WindowState == WindowState.Minimized) return;
+            if (_possessionHome != null || _applyingRoom || !_isAttached || _parentWindow is not { } p || p.WindowState == WindowState.Minimized) return;
             var pr = new PixelRect(parentAt ?? p.Position, PixelSize.FromSize(p.ClientSize, p.DesktopScaling));
             if (pr.Width <= 0 || pr.Height <= 0) return;
             var screen = parentAt != null ? p.Screens.ScreenFromBounds(pr) : p.Screens.ScreenFromWindow(p);

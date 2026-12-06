@@ -32,6 +32,108 @@ namespace CCP.Avalonia.Tests;
 public sealed class ModChoiceTests
 {
     [Fact]
+    public Task FirstRunTracksExternalPackEventsAndDetachesOnClose() => Run(async (shell, svc, server) =>
+    {
+        var wizard = Wizard(shell);
+        var card = Card(wizard, BuiltInMods.BambiSleepId);
+        var progress = typeof(ReleaseContentService).GetField("PackProgressChanged", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var availability = typeof(CoreMods).GetField("ModAvailabilityChanged", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        ((EventHandler<PackProgressEventArgs>)progress.GetValue(svc)!).Invoke(svc, new PackProgressEventArgs { PackId = "mod-bambi", Percent = 43 });
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(43, card.Percent);
+        ((EventHandler<string>)availability.GetValue(null)!).Invoke(null, BuiltInMods.BambiSleepId);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(card.IsInstalled);
+        wizard.Close();
+        Assert.DoesNotContain(((Delegate?)progress.GetValue(svc))?.GetInvocationList() ?? Array.Empty<Delegate>(), d => d.Target == wizard);
+        Assert.DoesNotContain(((Delegate?)availability.GetValue(null))?.GetInvocationList() ?? Array.Empty<Delegate>(), d => d.Target == wizard);
+        await Task.CompletedTask;
+    });
+
+    // Restack b164 (#4129): WPF MainWindow.xaml.cs:2455-2458, the support card names the active takeover.
+    [Fact]
+    public Task AccountSupportCopyTracksTakeoverName() => Run(async (shell, svc, server) =>
+    {
+        shell.ShowTab("appsettings");
+        var section = shell.AppSettingsPage!.FindControl<ConditioningControlPanel.Avalonia.Views.Controls.AppSettings.AccountSettingsSection>("SectionAccount")!;
+        AvApp.Mods!.ActivateMod(BuiltInMods.DronificationId);
+        Dispatcher.UIThread.RunJobs();
+        var drone = ConditioningControlPanel.Localization.Loc.GetF("label_patreon_features", AvApp.Mods.GetTakeoverLabel());
+        Assert.Equal(drone, section.SupportFeaturesText);
+        AvApp.Mods.ActivateMod(BuiltInMods.CCPDefaultId);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(ConditioningControlPanel.Localization.Loc.GetF("label_patreon_features", AvApp.Mods.GetTakeoverLabel()), section.SupportFeaturesText);
+        Assert.NotEqual(drone, section.SupportFeaturesText);
+        await Task.CompletedTask;
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task WelcomeBackOffersTheBackupsMissingFlavourAndHonoursTheChoice(bool restore) => Run(async (shell, svc, server) =>
+    {
+        var dir = Directory.CreateTempSubdirectory("welcome-flavour-");
+        var backup = new AppSettings { ActiveModId = BuiltInMods.BambiSleepId, FlashEnabled = false };
+        var settings = CoreSettings.Current;
+        settings.FlashEnabled = true;
+        var old = (CoreAccount.UnifiedUserId, settings.UnifiedId,
+            ConditioningControlPanel.Avalonia.Platform.WelcomeBackOffer.NewBackup,
+            ConditioningControlPanel.Avalonia.Platform.WelcomeBackOffer.Choose,
+            ConditioningControlPanel.Avalonia.Platform.WelcomeBackOffer.Present,
+            ConditioningControlPanel.Avalonia.Platform.WelcomeBackOffer.Shell);
+        try
+        {
+            settings.UnifiedId = CoreAccount.UnifiedUserId = "welcome-test";
+            ConditioningControlPanel.Avalonia.Platform.WelcomeBackOffer.ResetForTests();
+            ConditioningControlPanel.Avalonia.Platform.WelcomeBackOffer.RunModal = show => show();
+            ConditioningControlPanel.Avalonia.Platform.WelcomeBackOffer.Shell = () => shell;
+            ConditioningControlPanel.Avalonia.Platform.WelcomeBackOffer.NewBackup = () => WelcomeBackRestoreTests.ClientFor(backup);
+            ConditioningControlPanel.Avalonia.Platform.WelcomeBackOffer.Choose = content =>
+            {
+                Assert.True(content.Plan.ShowFlavourRow);
+                Assert.Equal("mod-bambi", content.Plan.FlavourPackId);
+                Assert.False(string.IsNullOrWhiteSpace(content.BackupModName));
+                Assert.Equal(content.BackupModName, content.FlavourModName);
+                Assert.False(string.IsNullOrWhiteSpace(content.FlavourSizeText));
+                return Task.FromResult((restore, true));
+            };
+            ConditioningControlPanel.Avalonia.Platform.WelcomeBackOffer.Arm(true, dir.FullName);
+            await ConditioningControlPanel.Avalonia.Platform.WelcomeBackOffer.TryOfferAsync("test");
+            await WaitFor(() => svc.IsInstalled("mod-bambi") && AvApp.Mods!.ActiveModId == BuiltInMods.BambiSleepId);
+            Assert.Equal(!restore, CoreSettings.Current.FlashEnabled);
+            Assert.Equal(1, server.PackGets);
+            Assert.Null(PendingModChoice.Pending);
+            shell.ActivateChosenMod(BuiltInMods.CCPDefaultId, MainShellWindow.ModChoiceTrigger.Immediate);
+            await ConditioningControlPanel.Avalonia.Platform.WelcomeBackOffer.BringFlavourAsync(BuiltInMods.BambiSleepId, "mod-bambi");
+            Assert.Equal(BuiltInMods.BambiSleepId, AvApp.Mods!.ActiveModId); // installed: immediate, no second download
+            Assert.Equal(1, server.PackGets);
+        }
+        finally
+        {
+            ConditioningControlPanel.Avalonia.Platform.WelcomeBackOffer.ResetForTests();
+            (CoreAccount.UnifiedUserId, settings.UnifiedId,
+                ConditioningControlPanel.Avalonia.Platform.WelcomeBackOffer.NewBackup,
+                ConditioningControlPanel.Avalonia.Platform.WelcomeBackOffer.Choose,
+                ConditioningControlPanel.Avalonia.Platform.WelcomeBackOffer.Present,
+                ConditioningControlPanel.Avalonia.Platform.WelcomeBackOffer.Shell) = old;
+            dir.Delete(true);
+        }
+    });
+
+    // WPF App.xaml.cs:5183-5214: a welcome-back choice uses the wizard's pending activation path.
+    [Fact]
+    public Task WelcomeBackFlavourRecordsDownloadsAndActivates() => Run(async (shell, svc, server) =>
+    {
+        var task = ConditioningControlPanel.Avalonia.Platform.WelcomeBackOffer.BringFlavourAsync(BuiltInMods.BambiSleepId, "mod-bambi");
+        Assert.Equal(BuiltInMods.BambiSleepId, PendingModChoice.Pending);
+        await task;
+        await WaitFor(() => AvApp.Mods!.ActiveModId == BuiltInMods.BambiSleepId);
+        Assert.True(svc.IsInstalled("mod-bambi"));
+        Assert.Equal(1, server.PackGets);
+        Assert.Null(PendingModChoice.Pending);
+    });
+
+    [Fact]
     public Task HeaderComboSwitchesTheModSavesAndRethemes() => Run(async (shell, svc, server) =>
     {
         var combo = shell.FindControl<ComboBox>("ModSelectorCombo")!;
@@ -177,6 +279,85 @@ public sealed class ModChoiceTests
         manager.Close();
         await WaitFor(() => !shell.OwnedWindows.OfType<ModManagerDialog>().Any());
         Assert.Equal(active, ((ModSelectorItem)combo.SelectedItem!).Id);
+    });
+
+    [Fact]   // WPF MainWindow.xaml.cs:3869: the palette hangs off ModChanged too (restack b78, from #3465)
+    public Task ExternalModChangeRethemesWithoutApplyActiveModChange() => Run(async (shell, svc, server) =>
+    {
+        AvApp.Mods!.ActivateMod(BuiltInMods.DronificationId);   // the uninstall route: no ApplyActiveModChange
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(Color.Parse(AvApp.Mods.GetAccentColorHex()), (Color)Application.Current!.Resources["PinkColor"]!);
+        AvApp.Mods.ActivateMod(BuiltInMods.CCPDefaultId);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(Color.Parse(AvApp.Mods.GetAccentColorHex()), (Color)Application.Current.Resources["PinkColor"]!);
+        await Task.CompletedTask;
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task ManagerSwitchRepaintsLeaderboardAfterPalette(bool allTime) => Run(async (shell, svc, server) =>
+    {
+        CoreSettings.Current.OfflineMode = true;
+        shell.ShowTab("leaderboard");
+        Dispatcher.UIThread.RunJobs();
+        var board = shell.FindControl<ConditioningControlPanel.Avalonia.Views.Tabs.LeaderboardTabView>("LeaderboardTab")!;
+        await board.SetLeaderboardMode(allTime);
+        Dispatcher.UIThread.RunJobs();
+        var monthly = board.FindControl<Button>("BtnLeaderboardMonthly")!;
+        var all = board.FindControl<Button>("BtnLeaderboardAllTime")!;
+        var inactive = allTime ? monthly : all;
+        var before = ((ISolidColorBrush)inactive.Background!).Color;
+        Assert.Equal(((ISolidColorBrush)Application.Current!.Resources["AccentTintedBgBrush"]!).Color, before);
+
+        shell.FindControl<Button>("BtnManageMods")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var manager = await Owned<ModManagerDialog>(shell);
+        var list = manager.FindControl<ListBox>("ModList")!;
+        list.SelectedItem = list.Items.OfType<ListBoxItem>().Single(i => (string?)i.Tag == BuiltInMods.DronificationId);
+        manager.FindControl<Button>("BtnActivate")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs(); // the mod event runs while the manager is still open
+        Assert.Equal(BuiltInMods.DronificationId, AvApp.Mods!.ActiveModId);
+        var during = ((ISolidColorBrush)Application.Current!.Resources["AccentTintedBgBrush"]!).Color;
+        Assert.NotEqual(before, during);
+        Assert.Equal(during, ((ISolidColorBrush)inactive.Background!).Color);
+        manager.Close();
+        await WaitFor(() => (Color)Application.Current!.Resources["PinkColor"]! == Color.Parse(AvApp.Mods.GetAccentColorHex()));
+        Dispatcher.UIThread.RunJobs();
+        var expected = ((ISolidColorBrush)Application.Current!.Resources["AccentTintedBgBrush"]!).Color;
+        Assert.NotEqual(before, expected);
+        Assert.Equal(expected, ((ISolidColorBrush)inactive.Background!).Color);
+        if (allTime) Assert.Equal(((ISolidColorBrush)Application.Current.Resources["DarkerBgBrush"]!).Color, ((ISolidColorBrush)all.Foreground!).Color);
+        Assert.Equal(allTime, board.IsAllTimeMode);
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task LateActivePackageRepaintsPaletteAndLeaderboard(bool allTime) => Run(async (shell, svc, server) =>
+    {
+        CoreSettings.Current.OfflineMode = true;
+        shell.ShowTab("leaderboard");
+        Dispatcher.UIThread.RunJobs();
+        var board = shell.FindControl<ConditioningControlPanel.Avalonia.Views.Tabs.LeaderboardTabView>("LeaderboardTab")!;
+        await board.SetLeaderboardMode(allTime);
+        Dispatcher.UIThread.RunJobs();
+        var inactive = board.FindControl<Button>(allTime ? "BtnLeaderboardMonthly" : "BtnLeaderboardAllTime")!;
+        var before = ((ISolidColorBrush)inactive.Background!).Color;
+        var mods = AvApp.Mods!;
+        var id = mods.ActiveModId;
+        var manifest = new ModManifest { Id = id, Name = "Adopted", Theme = new ModTheme { AccentColor = "#1267A3", BackgroundColor = "#152635" } };
+        var package = new ModPackage(manifest, null, true);
+        // Invoke the registry's real late-adoption path: same active id, new manifest, ModChanged.
+        typeof(ModService).GetMethod("AdoptBuiltInPackage", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(mods, new object[] { id, package });
+        Assert.Same(package, mods.ActiveMod);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(id, mods.ActiveModId);
+        Assert.Equal(Color.Parse("#1267A3"), (Color)Application.Current!.Resources["PinkColor"]!);
+        var expected = ((ISolidColorBrush)Application.Current.Resources["AccentTintedBgBrush"]!).Color;
+        Assert.NotEqual(before, expected);
+        Assert.Equal(expected, ((ISolidColorBrush)inactive.Background!).Color);
+        Assert.Equal(allTime, board.IsAllTimeMode);
     });
 
     [Fact]
@@ -466,7 +647,9 @@ public sealed class ModChoiceTests
 
     private static async Task WaitFor(Func<bool> condition)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(10);
+        // A hang guard, not a tolerance: it returns on completion. The pack service itself retries a
+        // download after 3 s and an install after 5 s, so one transient retry on a loaded runner outlasts 10 s.
+        var deadline = DateTime.UtcNow.AddSeconds(30);
         while (!condition() && DateTime.UtcNow < deadline)
         {
             Dispatcher.UIThread.RunJobs();
@@ -516,7 +699,7 @@ public sealed class ModChoiceTests
         CoreSettings.ServiceProvider = () => settings;
         CoreReleaseContent.AppVersionProvider = () => "6.6.3";   // cycle v6.6.0
         using var svc = new ReleaseContentService(server.Prefix + "{0}/", handler);
-        var oldResources = Application.Current!.Resources.Keys.ToHashSet();
+        var oldResources = Application.Current!.Resources.ToDictionary(x => x.Key, x => x.Value);
         MainShellWindow? shell = null;
         try
         {
@@ -541,8 +724,9 @@ public sealed class ModChoiceTests
             foreach (var w in shell?.OwnedWindows.ToList() ?? new()) w.Close();
             shell?.RequestExit();
             Dispatcher.UIThread.RunJobs();
-            foreach (var key in Application.Current.Resources.Keys.Where(k => !oldResources.Contains(k)).ToList())
+            foreach (var key in Application.Current.Resources.Keys.Where(k => !oldResources.ContainsKey(k)).ToList())
                 Application.Current.Resources.Remove(key);   // the palette must not leak into later tests
+            foreach (var entry in oldResources) Application.Current.Resources[entry.Key] = entry.Value;   // nor overwrite an earlier value
             settings.SaveImmediate();
             settings.SealForReset();
             CoreSettings.ServiceProvider = oldSettings;

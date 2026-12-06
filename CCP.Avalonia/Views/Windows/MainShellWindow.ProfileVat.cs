@@ -61,20 +61,28 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 if (e.Property == IsVisibleProperty) OnProfileVatVisibilityChanged(page.IsEffectivelyVisible);
             };
-            Activated += (_, _) => EvaluateVatPoll();
+            Activated += (_, _) => { if (_vatArmed) UpdateFaucetPresentation(); EvaluateVatPoll(); }; // the waiting tap wakes with the window (restack b168)
             Deactivated += (_, _) => { _faucetKeyHeld = false; CancelFaucetCharge(); EvaluateVatPoll(); };
             PropertyChanged += (_, e) =>
             {
                 if (e.Property == WindowStateProperty) EvaluateVatPoll();
             };
+            // A motion level or performance change starts or parks the waiting tap and swaps its badge (restack b204, from #3931).
+            AmbientFxCanvas.Env.MotionGateChanged += OnFaucetMotionGate;
             Closed += (_, _) =>
             {
+                AmbientFxCanvas.Env.MotionGateChanged -= OnFaucetMotionGate;
                 _vatPollTimer?.Stop();
                 CancelFaucetCharge();
                 if (VatGlass is { } glass) glass.FillPercentChanged -= OnVatFillPercentChanged;
                 if (_vatDescent != null) _vatDescent.BlockChanged -= OnDescentBlockChanged;
             };
             if (page.IsEffectivelyVisible) OnProfileVatVisibilityChanged(true);
+        }
+
+        private void OnFaucetMotionGate()
+        {
+            if (_vatArmed) UpdateFaucetPresentation();
         }
 
         internal void OnProfileVatVisibilityChanged(bool onScreen)
@@ -255,7 +263,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             EvaluateVatPoll();
 
             CancelFaucetCharge();
-            foreach (var name in new[] { "ProfileVatFaucet", "ProfileVatChip", "ProfileVatFaucetBadge" })
+            StopFaucetAmbient();
+            foreach (var name in new[] { "ProfileVatFaucet", "ProfileVatChip", "ProfileVatFaucetBadge", "ProfileVatTickDrain", "ProfileVatTickCap", "ProfileVatTickMax" })
                 if (FaucetControl<Control>(name) is { } control) control.IsVisible = false;
             if (glass != null) glass.ExternalSpoutXFraction = null;
         }

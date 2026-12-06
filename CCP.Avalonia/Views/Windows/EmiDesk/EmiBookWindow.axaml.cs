@@ -897,7 +897,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             // UI-thread exception handler, so a throw here would take the app down.
             try
             {
-                if (card.Target != null) { EmiTargets.Find(card.Target)?.Open(); return; }
+                if (card.Target != null)
+                {
+                    var target = EmiTargets.Find(card.Target);
+                    if (target == null || !target.Available) return;
+                    target.Open();
+                    EmiTargets.Moment("effectFired", new { channel = "bookGo", target = card.Target });
+                    return;
+                }
                 if (card.Tour == null || !TourReady()) return;
                 if (!Enum.TryParse<TutorialType>(card.Tour, out var type) || !Enum.IsDefined(type))
                 {
@@ -906,12 +913,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 }
                 CloseBook();
                 CoreTutorial.Start(card.Tour);
+                if (CoreTutorial.IsActive)
+                    EmiTargets.Moment("effectFired", new { channel = "bookTour", tour = card.Tour });
             }
             catch (Exception ex)
             {
                 Log.Warning(ex, "[EmiDesk] book detour failed for {Card}", card.Id);
             }
-            // ponytail: bookGo/bookTour moments need the desk's moment bus (wire-win-emi-book-b).
         }
 
         private void RenderTabs()
@@ -1037,20 +1045,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             }
         }
 
-        /// <summary>
-        /// Her line in the margin: a comment ON the card, not a reading of it.
-        ///
-        /// <para>ponytail: the OWNER is here now, so this is one member away. What is missing is
-        /// <c>EmiDeskWindow.SpeakLine</c> and the <c>LineDraw</c> record, and those are blocked on
-        /// <c>EmiLineEngine</c> + <c>EmiChainPlayer</c> (WPF head).
-        /// EmiLineEngine is in Core now (CCP.Core/Services/EmiDesk, WPF seeds its ask probes;
-        /// unset here means no offers);
-        /// EmiChains is still WPF-only, its whole head coupling is Player's DispatcherTimer, one
-        /// seam swap. Meanwhile the widget's <c>Say</c> and
-        /// <c>PlayChain</c> are still no-ops on this head, so a line handed over would be swallowed
-        /// rather than spoken. Priority 2, keyed "book.margin.&lt;id&gt;", face from the card - all
-        /// of that is data this stub already carries, so only the delivery is missing.</para>
-        /// </summary>
+        /// <summary>Her line in the margin: a comment ON the card, not a reading of it. Priority 2,
+        /// keyed "book.margin.&lt;id&gt;", face from the card, through her one speech path (#3797, WPF
+        /// EmiBookWindow.xaml.cs:965-982).</summary>
         private void SpeakMargin()
         {
             try
@@ -1059,7 +1056,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 if (_index < 0 || _index >= cards.Count) return;
                 var card = cards[_index];
                 if (string.IsNullOrWhiteSpace(card.MarginEn)) return;
-                Log.Verbose("[EmiDesk] book margin {Id}: {Line} {Face}", card.Id, card.MarginEn, card.MarginFace);
+                _owner?.SpeakLine(new LineDraw("book.margin." + card.Id, "book", card.MarginEn,
+                    card.MarginFace, null, 2, false, 0), EmiDeskService.Instance.LineEngine);
             }
             catch (Exception ex)
             {
@@ -1176,12 +1174,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
 
                 _sweepHost.RenderTransformOrigin = new RelativePoint(_onHerLeft ? 1 : 0, 0.5, RelativeUnit.Relative);
 
-                // ponytail: needs EmiBook.NoteSideChanged (her bubble dodges to the side the panel
-                // is NOT on). The event itself is trivial, but its one subscriber is the bubble's
-                // LayoutBubble dodge in EmiDeskWindow.Bubble.cs, which is not ported on this head -
-                // so an event raised here today would have nobody listening.
+                // WPF EmiBook.NoteSideChanged: her bubble dodges to the side the panel is NOT on.
                 if (wasOnHerLeft != _onHerLeft)
+                {
                     Log.Debug("[EmiDesk] book changed side, now {Side}", SideOfHer);
+                    _owner?.OnBookSideChanged();
+                }
             }
             catch (Exception ex)
             {

@@ -57,18 +57,6 @@ public sealed class NavRailLobbyBadgeTests
                 Assert.Equal(1, timer.Starts);
                 seats = 0; timer.Fire(); Dispatcher.UIThread.RunJobs();
                 Assert.False(social.Badge.IsVisible);
-                // The launcher dropdown uses the same poll and does not start another timer.
-                var launcher = new LauncherWindow { LobbyForTest = poll };
-                try
-                {
-                    launcher.Show();
-                    launcher.FindControl<Button>("LobbyChip")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    Assert.True(launcher.FindControl<Popup>("LobbyDrop")!.IsOpen);
-                    Assert.Equal(1, timer.Starts);
-                    launcher.Hide();
-                    Assert.True(timer.Running);
-                }
-                finally { launcher.Close(); }
                 shell.WindowState = WindowState.Minimized;
                 Assert.False(timer.Running);
                 shell.WindowState = WindowState.Normal;

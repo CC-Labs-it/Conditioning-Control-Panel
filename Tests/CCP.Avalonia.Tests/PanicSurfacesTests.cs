@@ -17,20 +17,108 @@ namespace CCP.Avalonia.Tests;
 /// capture, a player or a host is in that registry (or allowlisted with the reason it needs no entry).</summary>
 public sealed class PanicSurfacesTests
 {
+    internal sealed class CountHost : ConditioningControlPanel.Services.IBubbleCountHost
+    {
+        public Action<bool>? Done;
+        public double LastVideoDurationSeconds => 60;
+        public void Show(string path, int difficulty, bool strict, Action<bool> done) => Done = done;
+        public void ShowMessage(string text, int ms, Action then) { }
+        public void CloseAll() { }
+    }
+
+    [Fact]
+    public void EnginePanicSuppressesLateBubbleCountResults() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var clock = new BubbleCountQueueTests.Clock(); var host = new CountHost();
+        var previous = CoreEngine.BubbleCount;
+        using var game = new ConditioningControlPanel.Services.BubbleCountScheduler(host, clock, () => new[] { "/test.mp4" });
+        int events = 0; game.GameCompleted += () => events++; game.GameFailed += () => events++;
+        CoreEngine.BubbleCount = game;
+        try
+        {
+            game.Trigger(true); clock.Advance(ConditioningControlPanel.Services.BubbleCountScheduler.LeadIn);
+            Assert.NotNull(host.Done);
+            PanicSurfaces.All.Single(s => s.Id == "engine").Stop(null!);
+            host.Done!(true); host.Done!(false);
+            Assert.False(game.IsBusy); Assert.Equal(0, events);
+        }
+        finally { game.ForceCleanup(); CoreEngine.BubbleCount = previous; }
+    });
+
+    [Fact]
+    public void Remote_haptics_panic_surface_invalidates_pending_remote_commands()
+    {
+        var generation = ConditioningControlPanel.Services.RemoteCommands.PanicGeneration;
+        PanicSurfaces.All.Single(s => s.Id == "remote-haptics").Stop(null);
+        Assert.NotEqual(generation, ConditioningControlPanel.Services.RemoteCommands.PanicGeneration);
+    }
+
+    [Fact]
+    public void Bubble_surface_clears_variant_bubbles_on_panic() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var overlay = typeof(ConditioningControlPanel.Avalonia.Views.Overlays.BubbleOverlay);
+        var field = ConditioningControlPanel.Avalonia.Views.Overlays.BubbleOverlay.Field;
+        var faces = ConditioningControlPanel.Avalonia.Views.Overlays.BubbleOverlay.TeaseFaces;
+        // Stop on an idle overlay only clears these; a live overlay belongs to another test.
+        Assert.Equal(0, ConditioningControlPanel.Avalonia.Views.Overlays.BubbleOverlay.WindowCount);
+        var lists = new[] { "ChaosRipples", "ChaosResidues" }
+            .Select(n => (System.Collections.IList)overlay.GetField(n, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!)
+            .Select(l => (List: l, Items: l.Cast<object>().ToArray())).ToArray();
+        var (savedBubbles, savedFaces) = (field.Bubbles.ToArray(), faces.ToArray());
+        faces.Clear();   // held aside so Stop's prune cannot dispose their frames
+        field.Bubbles.Clear();
+        field.Bubbles.Add(new ConditioningControlPanel.Services.AmbientBubble
+        {
+            Spec = new ConditioningControlPanel.Services.Chaos.EffectBubbleSpec { VariantId = "pink" }
+        });
+        try
+        {
+            PanicSurfaces.All.Single(s => s.Id == "bubble-host").Stop(null!);
+            Assert.Empty(field.Bubbles);
+        }
+        finally
+        {
+            field.Bubbles.Clear();
+            field.Bubbles.AddRange(savedBubbles);
+            foreach (var (key, value) in savedFaces) faces[key] = value;
+            foreach (var (list, items) in lists) { list.Clear(); foreach (var item in items) list.Add(item); }
+        }
+    });
+
+    /// <summary>Every Lights Down dim window is gone before the engine stops (folded from #5343): the dim
+    /// never outlives the video it sits under on a panic.</summary>
+    [Fact]
+    public void StopAllClosesEveryLightsDownWindowBeforeEngine() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var video = new global::Avalonia.Controls.Window();
+        var prev = PanicSurfaces.All;
+        var lights = prev.Single(s => s.Id == "lights-down");
+        var engine = prev.Single(s => s.Id == "engine");
+        try
+        {
+            Assert.Contains("lights-down", engine.After!);
+            for (var i = 0; i < 2; i++)
+                Assert.True(ConditioningControlPanel.Avalonia.Views.Overlays.LightsDownOverlay.TryOpen(video,
+                    new PixelRect(0, 0, 100, 100), 1, _ => true, _ => true, _ => true, (_, _) => true));
+            var countAtEngine = -1;
+            PanicSurfaces.All = new[] { lights, new PanicSurfaces.Surface("engine", _ =>
+                countAtEngine = ConditioningControlPanel.Avalonia.Views.Overlays.LightsDownOverlay.Count) };
+            PanicSurfaces.StopAll("test", aftermathArmed: true);
+            Assert.Equal(0, countAtEngine);
+            Assert.Equal(0, ConditioningControlPanel.Avalonia.Views.Overlays.LightsDownOverlay.Count);
+        }
+        finally
+        {
+            PanicSurfaces.All = prev;
+            ConditioningControlPanel.Avalonia.Views.Overlays.LightsDownOverlay.CloseAll();
+            video.Close();
+        }
+    });
+
     [Fact]
     public void EachPanicRouteCallsStopAllExactlyOnce() => AvaloniaTestDispatcher.Run(() =>
     {
-        if (Application.Current is null)
-            // Use the shipped bootstrap, including Inter and AppFonts: the first app setup
-            // decides process-wide fonts, including the subliminal card closed by panic.
-            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
-                .With(new global::Avalonia.Media.FontManagerOptions {
-                    DefaultFamilyName = global::ConditioningControlPanel.Avalonia.Platform.AppFonts.Inter,
-                    FontFamilyMappings = new System.Collections.Generic.Dictionary<string, global::Avalonia.Media.FontFamily> {
-                        ["Segoe UI"] = new(global::ConditioningControlPanel.Avalonia.Platform.AppFonts.Inter),
-                        ["Segoe UI Black"] = new(global::ConditioningControlPanel.Avalonia.Platform.AppFonts.Inter) } })
-                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
-                .SetupWithoutStarting();
+        EnsureApp();
         var s = CoreSettings.Current;
         var (enabled, key) = (s.PanicKeyEnabled, s.PanicKey);
         (s.PanicKeyEnabled, s.PanicKey) = (true, "F8");
@@ -62,6 +150,62 @@ public sealed class PanicSurfacesTests
         }
     });
 
+    private static void EnsureApp()
+    {
+        if (Application.Current is null)
+            // Use the shipped bootstrap, including Inter and AppFonts: the first app setup
+            // decides process-wide fonts, including the subliminal card closed by panic.
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                .With(new global::Avalonia.Media.FontManagerOptions {
+                    DefaultFamilyName = global::ConditioningControlPanel.Avalonia.Platform.AppFonts.Inter,
+                    FontFamilyMappings = new System.Collections.Generic.Dictionary<string, global::Avalonia.Media.FontFamily> {
+                        ["Segoe UI"] = new(global::ConditioningControlPanel.Avalonia.Platform.AppFonts.Inter),
+                        ["Segoe UI Black"] = new(global::ConditioningControlPanel.Avalonia.Platform.AppFonts.Inter) } })
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+    }
+
+    /// <summary>Hard rule 6 with the owner call 2026-10-10 (restack fixkwstop): every "stop everything" route,
+    /// the hands-free ones included, switches keyword triggers off through the one <c>keyword-triggers</c> row,
+    /// as the panic key's full press does. The 6-blink stop is a recalibration subset otherwise (decision
+    /// 2026-10-12). The key's pause, lock-card, palette and grace rungs are partial by design and not listed.</summary>
+    [Fact]
+    public void EveryStopEverythingRouteReachesTheKeywordTriggerRow() => AvaloniaTestDispatcher.Run(() =>
+    {
+        EnsureApp();
+        var s = CoreSettings.Current;
+        var old = (s.PanicKeyEnabled, s.PanicKey, s.BlinkRecalibrateShortcutEnabled, s.StrictLockEnabled);
+        (s.PanicKeyEnabled, s.PanicKey, s.BlinkRecalibrateShortcutEnabled, s.StrictLockEnabled) = (true, "F8", true, false);
+        var prev = PanicSurfaces.All;
+        var stopped = new List<string>();
+        PanicSurfaces.All = prev.Select(x => new PanicSurfaces.Surface(x.Id, _ => stopped.Add(x.Id))).ToArray();
+        var shell = new MainShellWindow { BlinkRecalOfferForTests = () => System.Threading.Tasks.Task.CompletedTask };
+        shell.Show();
+        try
+        {
+            var t = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+            foreach (var (name, stop) in new (string, Action)[]
+            {
+                ("panic key", () => shell.HandlePanicKeyPress(new DateTime(2026, 1, 1))),
+                ("tray", MainShellWindow.StopEverything),
+                ("voice", shell.VoicePanic),
+                ("6-blink", () => { for (var i = 0; i < MainShellWindow.RapidBlinkRecalCount; i++) shell.OnRapidBlink(t = t.AddMilliseconds(500)); }),
+            })
+            {
+                stopped.Clear();
+                stop();
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                Assert.True(stopped.Contains("keyword-triggers"), $"{name} left keyword triggers on ({stopped.Count} rows stopped)");
+            }
+        }
+        finally
+        {
+            PanicSurfaces.All = prev;
+            shell.Close();
+            (s.PanicKeyEnabled, s.PanicKey, s.BlinkRecalibrateShortcutEnabled, s.StrictLockEnabled) = old;
+        }
+    });
+
     [Fact]
     public void OneFailingStopNeverSkipsTheRest()
     {
@@ -88,21 +232,28 @@ public sealed class PanicSurfacesTests
     /// ordering pairs below retain both lanes' safety contracts.</summary>
     private static readonly string[] SafetyCritical =
     {
+        "foreground-grab",
+        "lights-down",
         "emergency-exit",
         "companion-audio",
         "audio-playlist",
         "emi-ring",
         "launcher-notes",
         "launcher-friends",
+        "launcher-lobby-claim",
         "event-fx",
         "perfect-week-bonus",
         "brain-drain-audio",
+        "undertow",
         "roster-personality",
         "intake",
         "leash-task",
+        "personality-studio",
+        "deeper-editor-error",
         "deeper-tutorial",
         "workshop-trigger-editor",
         "awareness-companion",
+        "awareness-observer",
         "tour",
         "games",
         "upgrade-intro",
@@ -117,6 +268,7 @@ public sealed class PanicSurfacesTests
         "help-tooltips",
         "chaster-hold",
         "chaos",
+        "chaos-hub-music",
         "chaos-flash",
         "gif-cascade",
         "chaos-announcer",
@@ -131,6 +283,8 @@ public sealed class PanicSurfacesTests
         "settings-palette",
         "perfect-week-bonus",
         "keyword-triggers",
+        "keyword-highlights",
+        "audio-sync",
         "haptics",
         "help-video",
         "intake",
@@ -148,12 +302,16 @@ public sealed class PanicSurfacesTests
         "program-moments",
         "program-session",
         "remote-haptics",
+        "wallpaper",
         "takeover",
         "program-session",
         "browser-media",
         "deeper-player",
         "scheduler",
         "engine",
+        "bubble-host",
+        "super-stage",
+        "brain-drain",
         "flash",
         "pink-rush",
         "corner-gif",
@@ -168,12 +326,15 @@ public sealed class PanicSurfacesTests
         "video-test-error",
         "chaster-booked-pop",
         "attention-test",
+        "inbox-notice",
         "audio-duck",
         "descent-fuse",
         "deeper-player-fullscreen",
         "deeper-editor-audio",
         "discord-share-prompt",
         "friend-notices", "knock-cards",
+        "gaze-debug-cursor",
+        "gaze-refine",
         "quick-recal",
         "mod-creator-preview",
         "asset-preview",
@@ -202,6 +363,8 @@ public sealed class PanicSurfacesTests
         ("chaos", "engine", "WPF GameSurfaces.cs:50 'chaos' closes before the tail"),
         // WPF :1808 KillAllAudio (App.xaml.cs:1780 Mantra.Dispose) runs before StopEngine (:1827).
         ("mantra", "engine", "audio killed before the engine stop"),
+        // Cancel pending audio-sync preparation before the hardware panic stop.
+        ("audio-sync", "haptics", "audio-sync work ends before toys are zeroed"),
         // WPF :1786 remote haptics and :1992 haptics PanicStop come before StopEngine (:1827).
         ("haptics", "engine", "toys to zero before the engine stop"),
         ("remote-haptics", "engine", "toys to zero before the engine stop"),
@@ -276,6 +439,7 @@ public sealed class PanicSurfacesTests
         "intake>voice-capture",
         "leash-task>engine",
         "leash-task>lock-cards",
+        "lights-down>engine",
         "mantra>engine",
         "remote-haptics>engine",
         "scheduler>engine",
@@ -311,6 +475,7 @@ public sealed class PanicSurfacesTests
         ["BlinkTrainerTabView"] = "camera: the 'camera' and 'blink-trainer' surfaces",
         ["VideoThumbnail"] = "WPF MainWindow.Assets.cs:799-807,910-948: off-screen poster extraction, no sound or window; 5 s deadline, joined Stop and disposal (VideoThumbnailTests pins silence, no opened windows and cleanup)",
         ["LibVlcAudio"] = "the CoreAudio sink: Core services stop their clips on the 'engine' surface",
+        ["FlashClipPlayer"] = "owned by flash windows: the 'flash' surface closes them and releases leases, verified by FlashClipPlayerTests.CloseAllAndStopReleaseLeases",
         ["SharedOverlayHost"] = "subliminal leases: engine StopDesktopOverlays calls SubliminalOverlay.CloseAll; tested by SubliminalSolidHostTests",
         ["MandatoryVideoOverlay"] = "Core video sink: the 'engine' surface (CoreEngine.Stop) closes it",
         ["BubbleCountWindow"] = "Core bubble-count sink: the 'engine' surface closes it",
@@ -330,6 +495,8 @@ public sealed class PanicSurfacesTests
         ["SpiralRailHost"] = "a rail chip, not a surface: no audio, window or device; it only draws the shared glyph (WPF parity)",
         ["MediaHistoryWindow"] = "WPF parity: the Media Log's muted preview of a user-picked row; WPF panic leaves that window alone",
         ["HelpVideoWindow"] = "WPF parity: the help window's muted tutorial clip (freed on close); WPF panic leaves that window alone",
+        ["LinuxRaceHost"] = "owned by its GameWindow (GameWindow.FirstRace.cs:119 disposes it on Closed); panic closes it through the 'games' surface (GameWindow.CloseAllForPanic), see GameWindowTests.LinuxShell_PanicAfterWatchdogKillIsAFullPanicNotAPause",
+        ["SpeakPromptRuntime"] = "the Deeper player's speak sessions (cue timer, mic capture): the 'deeper-player' surface (EnhancementPlayerWindow.PanicPauseAll -> StopDeeper) cancels them, see SpeakPlayerTests.PlayerDispatchesSpeakAndStopsOnBandExitOrPanic",
     };
 
     [Fact]

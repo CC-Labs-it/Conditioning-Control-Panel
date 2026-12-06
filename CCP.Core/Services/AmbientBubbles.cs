@@ -51,14 +51,18 @@ namespace ConditioningControlPanel.Services
     /// <see cref="Step"/>. Positions are WPF's: DIPs of the bubble's own screen (screen px / scaling),
     /// top-left of the <see cref="Size"/> box. The head only draws and hit-tests.
     /// </summary>
-    public sealed class AmbientBubble
+    public sealed partial class AmbientBubble
     {
         public int Screen;
         public double X, Y, Size, Angle, Scale = 1, Fade = 1;
         public bool Clickable, Popping, Lucky;
+        public bool AmbientTrigger;
+        private double _treatMs;
         /// <summary>A Chaos run's bubble (WPF Bubble with a spec); null for a plain ambient one.</summary>
         public Chaos.EffectBubbleSpec? Spec;
-        private double _startX, _top, _bottom, _speed, _wobbleOffset, _timeAlive;
+        private double _startX, _top, _bottom, _speed, _wobbleOffset, _timeAlive, _treatLifeMs;
+        private double _teaseCenterX, _teaseCenterY, _teaseLifeMs;
+        private bool _dissolving;
         private int _animType;
 
         /// <summary>The concrete Bubbles v2 motion this bubble flies (never Mix).</summary>
@@ -67,6 +71,31 @@ namespace ConditioningControlPanel.Services
         public double MotionFade { get; private set; } = 1.0;
         private double _spiralCx, _spiralCy, _spiralR0, _spiralRadial, _spiralTurns, _spiralDir;
         private BubbleSpiralPath.State _spiral;
+        // WPF BubbleService.cs:4430-4472. Coordinates are local to the unscaled bubble.
+        public struct Sparkle
+        {
+            public double X, Y, VelX, VelY, Alpha, Size;
+        }
+        public Sparkle[] Sparkles { get; private set; } = Array.Empty<Sparkle>();
+        /// <summary>WPF Bubble.SetLucky's gold glow radius, chosen by the head at the pop; 0 = none.</summary>
+        public double LuckyGlowBlur;
+
+        internal void StartSparkles(Random random, bool boost)
+        {
+            if (!Lucky && !boost) return;
+            Sparkles = new Sparkle[Lucky ? 16 : 8];
+            for (var i = 0; i < Sparkles.Length; i++)
+            {
+                var angle = random.NextDouble() * Math.PI * 2;
+                var speed = 2 + random.NextDouble() * 4;
+                Sparkles[i] = new Sparkle
+                {
+                    X = Size / 2, Y = Size / 2,
+                    VelX = Math.Cos(angle) * speed, VelY = Math.Sin(angle) * speed,
+                    Alpha = 1, Size = Lucky ? 4 + random.NextDouble() * 4 : 3 + random.NextDouble() * 3
+                };
+            }
+        }
 
         // ---- live chaos bubble (WPF Bubble _fuseRemainingMs / _isChanneling / TickChannel) ----
         /// <summary>WPF's fuse tick: 32 ms per logical step (BubbleService.cs:4149).</summary>
@@ -81,14 +110,51 @@ namespace ConditioningControlPanel.Services
         /// <summary>The bubble deflates (a snap) instead of bursting.</summary>
         public bool Deflating { get; private set; }
         private double _channelMs, _channelStartFuseSec;
+        private double _brittleArmMs = Chaos.ChaosTuning.BRITTLE_ARM_MS;
         private DateTime _channelStartUtc;
+        // WPF Bubble motion rows (:3334-3361, :4095-4122); FloatUp needs only _top.
+        // Ambient trigger bubbles fly their spec's chaos motion row; plain ambient bubbles use Motion (Bubbles v2).
+        public Chaos.ChaosMotion TriggerMotion { get; private set; }
+        private double _vx, _vy, _startY, _left, _right;
+        private double _darterTelegraphMs, _darterLifeMs, _darterPhase, _darterPunch;
+        private int _darterBounces;
+        private bool _darterEscaping;
 
-        public enum Result { Alive, Missed, Done, Detonated, Defused }
+        public enum Result { Alive, Missed, Done, Detonated, Defused, Shattered, TeaseDenied, TreatExpired }
 
         /// <summary>The linked shield-bearer (WPF BubbleService.cs:2708-2709,2730).</summary>
         public AmbientBubble? Escort { get; set; }
+        public AmbientBubble? OrbitTarget { get; set; }
+        public int OrbitFrames { get; private set; }
+        private double _orbitPhase;
+        private double _roamLeft, _roamRight, _roamTop, _roamBottom, _shieldFlashMs;
+        private DateTime _bounceCueUtc;
+        /// <summary>The drawn opacity: the Brain Drain bubble breathes on top of its fade (BrainDrainBubble.PulseAt).</summary>
+        public double DisplayFade => Fade * (Spec?.VariantId == Chaos.BrainDrainBubble.VariantId && !Popping ? Chaos.BrainDrainBubble.PulseAt(_timeAlive) : 1);
+        public double ShieldOpacity => _shieldFlashMs > 0 && !Safety.GentleVisuals.On ? 0.95 : 0.45 + 0.10 * Math.Sin(_timeAlive * 4);
+        public bool BounceShield(DateTime now)
+        {
+            _shieldFlashMs = 320;
+            if ((now - _bounceCueUtc).TotalMilliseconds < 200) return false;
+            _bounceCueUtc = now;
+            return true;
+        }
+
+        /// <summary>WPF BubbleService.cs:2716: reserve the escort orbit inside the work area.</summary>
+        public void InsetChaperoneBounds(double escortSize)
+        {
+            double ring = Math.Max(Chaos.ChaosTuning.CHAPERONE_ORBIT_RADIUS_DIP,
+                (Size + escortSize) / 2 + Chaos.ChaosTuning.CHAPERONE_ORBIT_GAP_DIP);
+            double inset = ring + escortSize / 2 - Size / 2;
+            _roamLeft += inset; _roamRight -= inset;
+            _roamTop += inset; _roamBottom -= inset;
+            if (_roamRight < _roamLeft) _roamLeft = _roamRight = (_roamLeft + _roamRight) / 2;
+            if (_roamBottom < _roamTop) _roamTop = _roamBottom = (_roamTop + _roamBottom) / 2;
+            X = Math.Clamp(X, _roamLeft, _roamRight);
+            Y = Math.Clamp(Y, _roamTop, _roamBottom);
+        }
         /// <summary>A live threat the player defuses by holding (WPF NeedsHoldDefuse for the plain lives).</summary>
-        public bool IsLiveThreat => Spec is { IsLive: true, IsDarter: false, IsFreeze: false };
+        public bool IsLiveThreat => Spec is { IsLive: true, IsDarter: false, IsFreeze: false, IsTease: false };
         public double FuseSecLeft => Math.Max(0, FuseRemainingMs) / 1000.0;
         /// <summary>WPF DefuseJudgeFuseSec: a held snap is judged at the channel's start (the fuse pauses).</summary>
         public double DefuseJudgeFuseSec => DefusedViaChannel ? _channelStartFuseSec : FuseSecLeft;
@@ -116,7 +182,7 @@ namespace ConditioningControlPanel.Services
         {
             if (Popping || !IsLiveThreat) return false;
             Channeling = false;
-            Popping = Deflating = true;
+            Popping = true;   // WPF BubbleService.cs:4672,3786: a swept Pop bursts; only a held defuse deflates (#3502).
             return true;
         }
 
@@ -166,6 +232,8 @@ namespace ConditioningControlPanel.Services
             b.Angle = r.Next(360);
             b._top = areaY / scaling - b.Size - 50;
             b.X = b._startX = (areaX + r.Next(50, (int)Math.Max(100, areaW - b.Size - 50))) / scaling;
+            b._left = areaX / scaling;   // WPF _screenLeft/_screenRight: Froth never pushes it off its screen
+            b._right = (areaX + areaW) / scaling - b.Size;
             b._bottom = (areaY + areaH) / scaling + 50;
             b.Y = motion == BubbleMotionStyle.Rain
                 ? areaY / scaling - b.Size          // Rain: start just above the top
@@ -185,23 +253,106 @@ namespace ConditioningControlPanel.Services
             return b;
         }
 
-        /// <summary>WPF Bubble ctor with a Chaos spec, FloatUp only: the spec's size, the chaos
+        /// <summary>WPF Bubble ctor with a Chaos spec on its motion row (chaos runs pass FloatUp; a Chaperone roams): the spec's size, the chaos
         /// pace (bigger drifts slower, SpeedMult, CHAOS_SPEED_MULT), the ambient wobble and rise.</summary>
         public static AmbientBubble SpawnChaos(Random r, int screen, double areaX, double areaY, double areaW, double areaH,
-            double scaling, Chaos.EffectBubbleSpec spec)
+            double scaling, Chaos.EffectBubbleSpec spec, Chaos.ChaosMotion motion = Chaos.ChaosMotion.FloatUp, int ambientSpeedBoost = 0)
         {
             var b = new AmbientBubble { Screen = screen, Clickable = true, Spec = spec, Size = spec.SizePx };
+            // An ambient trigger spec (Payload.Ambient) keeps its own deflate clock (AmbientTrigger, Spec.TreatLifeMs):
+            // the chaos treat clock skips it whether or not the caller has set the flag yet (restack b115, from #4186).
+            if (!spec.IsLive && !spec.IsDarter && !spec.IsFreeze && !spec.IsHeart && !spec.IsDroplet
+                && !spec.IsEscort && !spec.IsTease && !spec.IsBrittle && spec.Payload?.Ambient != true)
+                b._treatLifeMs = spec.TreatLifeMs > 0 ? spec.TreatLifeMs : 5000; // WPF :3239-3252
             if (spec.IsLive) b.FuseTotalMs = b.FuseRemainingMs = Math.Max(1, spec.FuseMs);   // WPF :3362
             b._speed = (1.0 + r.NextDouble()) * Math.Clamp(1.4 - (b.Size - 150) / 220.0, 0.6, 1.4)
                        * Math.Max(0.1, spec.SpeedMult) * Chaos.ChaosTuning.CHAOS_SPEED_MULT;
+            // WPF BubbleService.cs:3308: ambient boost precedes motion velocity calculation.
+            b._speed *= 1.0 + Math.Clamp(ambientSpeedBoost, 0, 500) / 100.0;
             b._animType = r.Next(4);
             b._wobbleOffset = r.NextDouble() * 100;
             b.Angle = r.Next(360);
             b._top = areaY / scaling - b.Size - 50;
             b.X = b._startX = (areaX + r.Next(50, (int)Math.Max(100, areaW - b.Size - 50))) / scaling;
             b.Y = (areaY + areaH) / scaling;
+            b.TriggerMotion = motion;
+            b._left = areaX / scaling;
+            b._right = (areaX + areaW) / scaling - b.Size;
+            b._bottom = (areaY + areaH) / scaling + 50;
+            switch (motion)
+            {
+                case Chaos.ChaosMotion.RainDown: b.Y = areaY / scaling - b.Size; break;
+                case Chaos.ChaosMotion.RoamBounce:
+                    b.Y = (areaY + r.Next(50, (int)Math.Max(100, areaH - b.Size - 50))) / scaling;
+                    var ang = r.NextDouble() * Math.PI * 2;
+                    b._vx = Math.Cos(ang) * b._speed * 1.4;
+                    b._vy = Math.Sin(ang) * b._speed * 1.4;
+                    break;
+                case Chaos.ChaosMotion.SideDrift:
+                    b.Y = b._startY = (areaY + r.Next(120, (int)Math.Max(240, areaH - b.Size - 120))) / scaling;
+                    var fromLeft = r.Next(2) == 0;
+                    b.X = b._startX = fromLeft ? b._left - b.Size : b._right + b.Size;
+                    b._vx = (fromLeft ? 1 : -1) * b._speed * 1.15;
+                    break;
+            }
+            if (spec.SpawnAtPxX is double px && spec.SpawnAtPxY is double py)
+            {
+                b.X = b._startX = px / scaling - b.Size / 2;
+                b.Y = py / scaling - b.Size / 2;
+            }
+            if (spec.IsDarter)
+            {
+                b._darterTelegraphMs = Math.Max(0, spec.TelegraphMs);
+                b._darterLifeMs = Math.Max(1, spec.LifetimeMs);
+                if (motion != Chaos.ChaosMotion.RoamBounce)
+                {
+                    double a = r.NextDouble() * Math.PI * 2;
+                    b._vx = Math.Cos(a); b._vy = Math.Sin(a);
+                }
+                double magnitude = Math.Sqrt(b._vx * b._vx + b._vy * b._vy);
+                if (magnitude < 0.001) { b._vx = 1; b._vy = 0; magnitude = 1; }
+                b._vx = b._vx / magnitude * spec.DarterSpeed;
+                b._vy = b._vy / magnitude * spec.DarterSpeed;
+            }
+            if (spec.IsTease)
+            {
+                b.Y = (areaY + r.Next(50, (int)Math.Max(100, areaH - b.Size - 50))) / scaling;
+                b._teaseCenterX = (areaX / scaling + (areaX + areaW) / scaling - b.Size) / 2;
+                b._teaseCenterY = (areaY / scaling - b.Size - 50 + (areaY + areaH) / scaling + 50) / 2;
+                b._teaseLifeMs = Chaos.ChaosTuning.TEASE_LIFE_MS;
+            }
+            if (spec.IsChaperoneLive)
+            {
+                b._roamLeft = areaX / scaling;
+                b._roamRight = (areaX + areaW) / scaling - b.Size;
+                b._roamTop = areaY / scaling;
+                b._roamBottom = (areaY + areaH) / scaling - b.Size;
+                b.Y = b._roamTop + r.NextDouble() * Math.Max(0, b._roamBottom - b._roamTop);
+                double a = r.NextDouble() * 2 * Math.PI;
+                b._vx = Math.Cos(a) * b._speed * 1.4;
+                b._vy = Math.Sin(a) * b._speed * 1.4;
+            }
             return b;
         }
+
+        /// <summary>WPF BubbleService.cs:2743: a surviving Bound half becomes faster and more urgent.</summary>
+        public void Enrage()
+        {
+            if (Popping || Spec is not { IsLive: true }) return;
+            FuseRemainingMs = Math.Max(600, FuseRemainingMs / 2);
+            _speed *= Chaos.ChaosTuning.BOUND_ENRAGE_SPEED_MULT;
+            _vx *= Chaos.ChaosTuning.BOUND_ENRAGE_SPEED_MULT;   // WPF BubbleService.cs:2751-2752: roaming halves move by velocity
+            _vy *= Chaos.ChaosTuning.BOUND_ENRAGE_SPEED_MULT;
+            Enraged = true;
+        }
+
+        /// <summary>WPF Bubble.Enrage red flare (BubbleService.cs:2756): the renderer draws it.</summary>
+        public bool Enraged { get; private set; }
+
+        /// <summary>WPF MirrorVelocityFrom (BubbleService.cs:2738): the second Bound half pulls against the first.</summary>
+        public void MirrorVelocityFrom(AmbientBubble other) { _vx = -other._vx; _vy = -other._vy; }
+
+        internal (double X, double Y) Velocity => (_vx, _vy);
 
         /// <summary>WPF DANGER_TELEGRAPH_MS: the last stretch of a live fuse breathes faster and deeper.</summary>
         public const double DangerTelegraphMs = 1200;
@@ -224,6 +375,8 @@ namespace ConditioningControlPanel.Services
         {
             get
             {
+                if (Spec?.IsDarter == true) return Scale;
+                if (Spec?.IsTease == true) return Scale + 0.10 * Math.Sin(_timeAlive * 5.2);
                 double calm = Spec?.VariantId is "video" or "htlink" ? 0.4 : 1.0, d = DangerFactor;
                 return Scale + (0.06 + d * 0.0225 * calm) * Math.Sin(_timeAlive * (7.5 + d * 9.0 * calm) + _wobbleOffset);
             }
@@ -255,36 +408,157 @@ namespace ConditioningControlPanel.Services
         private static uint Argb(double opacity, byte r, byte g, byte b) =>
             ((uint)Math.Round(Math.Clamp(opacity, 0, 1) * 255) << 24) | ((uint)r << 16) | ((uint)g << 8) | b;
 
-        public double CenterX => X + Size / 2;
-        public double CenterY => Y + Size / 2;
+        public double FreezeOffsetX, FreezeOffsetY;
+        public double CenterX => X + Size / 2 + FreezeOffsetX;
+        public double CenterY => Y + Size / 2 + FreezeOffsetY;
+
+        /// <summary>WPF BubbleService.cs:3277-3286 hit disc for a chaos bubble: plain bubbles grow with
+        /// the run's hitbox scale (and x1.4 for a live one under the magnet), clamped 1-2; precision
+        /// pickups keep their natural disc.</summary>
+        public static double ChaosHitSize(Chaos.EffectBubbleSpec spec, double size, double hitboxScale, bool liveMagnet)
+        {
+            bool plain = !spec.IsDarter && !spec.IsFreeze && !spec.IsGolden && !spec.IsHeart
+                && !spec.IsDroplet && !spec.IsPrism && !spec.IsEscort && !spec.IsTease && !spec.IsBrittle;
+            if (!plain) return size;
+            double mult = Math.Clamp(hitboxScale, 1, 2);
+            if (liveMagnet && spec.IsLive) mult = Math.Clamp(mult * 1.4, 1, 2);
+            return Math.Max(size, Math.Round(size * mult));
+        }
+
+        private double _hitSize;
+        /// <summary>WPF _hitSize: sampled at spawn, independent of later sprite animation. Unset = the sprite size.</summary>
+        public double HitSize => _hitSize > 0 ? _hitSize : Size;
+
+        /// <summary>WPF ChaosModeService.cs:371,378: the spawn samples the current boon and upgrade.</summary>
+        public void ApplyChaosHitbox(double hitboxScale, bool liveMagnet)
+        {
+            if (Spec == null) return;
+            var hit = ChaosHitSize(Spec, Size, hitboxScale, liveMagnet);
+            _hitSize = hit > Size ? hit : 0;
+        }
 
         /// <summary>WPF ContainsPx: inside the hit disc (the sprite's own size for a plain bubble).</summary>
         public bool Contains(double x, double y)
         {
-            double dx = x - CenterX, dy = y - CenterY, r = Size / 2;
+            double dx = x - CenterX, dy = y - CenterY, r = HitSize / 2 * _frothShown;   // WPF :3177: a merged bubble is hit at its grown size
             return dx * dx + dy * dy <= r * r;
         }
 
         /// <summary>One logical step. <paramref name="held"/> and the cursor (global DIPs) feed a
-        /// running defuse channel; a channel pins the bubble and pauses the fuse (WPF :3796).</summary>
-        public Result Step(bool held = false, double cursorX = 0, double cursorY = 0, DateTime nowUtc = default)
+        /// running defuse channel; a channel pins the bubble and pauses the fuse (WPF :3796).
+        /// <paramref name="timeScale"/> below 1 is the chaos slow-mo (WPF TimeScale, BubbleService.cs:2612):
+        /// it slows a chaos bubble's travel and fuse, never an ambient one.</summary>
+        public Result Step(bool held = false, double cursorX = 0, double cursorY = 0, DateTime nowUtc = default, double timeScale = 1.0)
         {
+            double ts = Spec == null ? 1.0 : Math.Max(0, timeScale);
             if (Popping)
             {
+                // WPF BubbleService.cs:3791-3814: particles move before gravity and fade.
+                for (var i = 0; i < Sparkles.Length; i++)
+                {
+                    ref var sp = ref Sparkles[i];
+                    sp.X += sp.VelX;
+                    sp.Y += sp.VelY;
+                    sp.VelY += 0.15;
+                    sp.Alpha -= Lucky ? 0.04 : 0.06;
+                }
                 // Pop animation - expand and fade; lucky pops linger ~50% longer.
-                Scale += Deflating ? -0.03 : 0.04;
-                Fade -= Lucky ? 0.044 : 0.066;
-                Angle += 2;
+                Scale = _dissolving ? Math.Max(0.1, Scale - 0.02) : Scale + (Deflating ? -0.03 : 0.04);
+                Fade -= _dissolving ? 0.05 : Lucky ? 0.044 : 0.066;
+                if (!_dissolving) Angle += 2;
                 return Fade <= 0 ? Result.Done : Result.Alive;
+            }
+            if (Spec is { IsEscort: true })
+            {
+                _timeAlive += 0.02;   // WPF BubbleService.cs:3957: breathe while orbiting
+                var target = OrbitTarget;
+                if (target == null || target.Popping)
+                {
+                    Popping = Deflating = true;
+                    return Result.Alive;
+                }
+                _orbitPhase += 2 * Math.PI * 0.032 / Chaos.ChaosTuning.CHAPERONE_ORBIT_PERIOD_SEC * Math.Max(ts, 0.15);
+                double radius = Math.Max(Chaos.ChaosTuning.CHAPERONE_ORBIT_RADIUS_DIP,
+                    (target.Size + Size) / 2 + Chaos.ChaosTuning.CHAPERONE_ORBIT_GAP_DIP);
+                X = target.CenterX + Math.Cos(_orbitPhase) * radius - Size / 2;
+                Y = target.CenterY + Math.Sin(_orbitPhase) * radius - Size / 2;
+                OrbitFrames++;
+                return Result.Alive;
+            }
+            if (_shieldFlashMs > 0) _shieldFlashMs = Math.Max(0, _shieldFlashMs - FuseStepMs);
+            if (Spec?.IsBrittle == true)
+            {
+                // WPF BubbleService.cs:4156-4170: the natural disc is touch-only.
+                if (_brittleArmMs > 0) _brittleArmMs -= FuseStepMs;
+                else if (Contains(cursorX, cursorY)) { Popping = true; return Result.Shattered; }
             }
             if (Channeling) return TickChannel(held, cursorX, cursorY, nowUtc);
             // WPF :4147-4193: the fuse burns 32 ms a step; fuse-out detonates.
             if (Spec is { IsLive: true } && FuseRemainingMs > 0)
             {
-                FuseRemainingMs -= FuseStepMs;
+                FuseRemainingMs -= FuseStepMs * ts;   // WPF :4227: slow-mo makes live fuses last longer
                 if (FuseRemainingMs <= 0) return GoOff(null);
             }
+            if (AmbientTrigger && Spec is { TreatLifeMs: > 0 })
+            {
+                _treatMs += FuseStepMs;
+                if (_treatMs >= Spec.TreatLifeMs) { Popping = Deflating = true; return Result.Alive; }
+            }
+            // WPF BubbleService.cs:3239-3252 / Dissolve :4864: a chaos treat nobody pops fades out.
+            else if (_treatLifeMs > 0)
+            {
+                _treatLifeMs -= FuseStepMs;
+                if (_treatLifeMs <= 0)
+                {
+                    Popping = _dissolving = true;
+                    return Result.TreatExpired;
+                }
+            }
             _timeAlive += 0.02;
+            if (Spec?.IsTease == true)
+            {
+                double dx = _teaseCenterX - X, dy = _teaseCenterY - Y, d = Math.Sqrt(dx * dx + dy * dy);
+                if (d > 8) { X += dx / d * Chaos.ChaosTuning.TEASE_CENTER_PULL_DIP * Chaos.ChaosTuning.FIELD_PACE * ts; Y += dy / d * Chaos.ChaosTuning.TEASE_CENTER_PULL_DIP * Chaos.ChaosTuning.FIELD_PACE * ts; }
+                X += Math.Sin(_timeAlive * 9) * 1.6;
+                Y += Math.Cos(_timeAlive * 7) * 1.2;
+                _teaseLifeMs -= FuseStepMs * Chaos.ChaosTuning.FIELD_PACE * ts;
+                if (_teaseLifeMs <= 0) { Popping = Deflating = true; return Result.TeaseDenied; }
+                return Result.Alive;
+            }
+            if (Spec is { IsDarter: true })
+            {
+                // WPF BubbleService.cs:3842-3918, 3956-3960.
+                _darterPhase += 0.5 * Math.Max(ts, 0.4);
+                _darterPunch = Math.Max(0, _darterPunch - 0.05);
+                Scale = 1 + 0.10 * Math.Sin(_darterPhase) + _darterPunch;
+                if (_darterTelegraphMs > 0) _darterTelegraphMs -= FuseStepMs;
+                else
+                {
+                    X += _vx * ts; Y += _vy * ts;
+                    double top = _top + Size + 50, bottom = _bottom - Size - 50;
+                    if (!_darterEscaping)
+                    {
+                        bool hit = false;
+                        if (X < _left) { X = _left; _vx = Math.Abs(_vx); hit = true; }
+                        else if (X > _right) { X = _right; _vx = -Math.Abs(_vx); hit = true; }
+                        if (Y < top) { Y = top; _vy = Math.Abs(_vy); hit = true; }
+                        else if (Y > bottom) { Y = bottom; _vy = -Math.Abs(_vy); hit = true; }
+                        if (hit)
+                        {
+                            _darterPunch = 0.22;
+                            _darterEscaping = ++_darterBounces >= Chaos.ChaosBubbleVariants.DARTER_MAX_BOUNCES;
+                        }
+                    }
+                    else
+                    {
+                        double pad = Size + 80;
+                        if (X < _left - pad || X > _right + pad || Y < top - pad || Y > bottom + pad)
+                            return Result.Done;
+                    }
+                }
+                _darterLifeMs -= FuseStepMs * Math.Max(ts, 0.15);
+                return _darterLifeMs <= 0 ? Result.Done : Result.Alive;
+            }
             double offset = 0;
             switch (_animType)
             {
@@ -293,24 +567,51 @@ namespace ConditioningControlPanel.Services
                 case 2: offset = Math.Cos(_timeAlive * 5.4) * 25; Angle = (Angle - 0.66) % 360; break;
                 case 3: offset = Math.Sin(_timeAlive * 3) * 30 + Math.Cos(_timeAlive * 6) * 15; Angle = (Angle + 0.54) % 360; break;
             }
-            switch (Motion)
+            if (Spec is { IsChaperoneLive: true })
             {
-                case BubbleMotionStyle.SpiralIn:
-                    // Reaching the core is an exit like floating off the top: never a pop.
-                    _spiral = BubbleSpiralPath.Step(_spiral, _spiralR0, _spiralRadial, _spiralTurns, _spiralDir, 1);
-                    PlaceOnSpiral();
-                    MotionFade = _spiral.Fade;
-                    return _spiral.Done ? Result.Missed : Result.Alive;
-                case BubbleMotionStyle.Rain:
-                    Y += _speed;
-                    X = _startX + offset;
-                    return Y > _bottom ? Result.Missed : Result.Alive;
-                default:
-                    Y -= _speed;
-                    X = _startX + offset;
-                    if (Y >= _top) return Result.Alive;
-                    return Spec is { IsLive: true } ? GoOff(null) : Result.Missed;
+                X += _vx * ts; Y += _vy * ts;
+                if (X < _roamLeft) { X = _roamLeft; _vx = Math.Abs(_vx); }
+                else if (X > _roamRight) { X = _roamRight; _vx = -Math.Abs(_vx); }
+                if (Y < _roamTop) { Y = _roamTop; _vy = Math.Abs(_vy); }
+                else if (Y > _roamBottom) { Y = _roamBottom; _vy = -Math.Abs(_vy); }
+                return Result.Alive;
             }
+            bool exited;
+            switch (TriggerMotion)
+            {
+                case Chaos.ChaosMotion.RainDown:
+                    Y += _speed * ts * _frothDrift; X = _startX + offset; exited = Y > _bottom; break;
+                case Chaos.ChaosMotion.RoamBounce:
+                    X += _vx * ts; Y += _vy * ts;
+                    if (X < _left) { X = _left; _vx = Math.Abs(_vx); }
+                    else if (X > _right) { X = _right; _vx = -Math.Abs(_vx); }
+                    double topB = _top + Size + 50, botB = _bottom - Size - 50;
+                    if (Y < topB) { Y = topB; _vy = Math.Abs(_vy); }
+                    else if (Y > botB) { Y = botB; _vy = -Math.Abs(_vy); }
+                    exited = false; break;
+                case Chaos.ChaosMotion.SideDrift:
+                    X += _vx * ts * _frothDrift; Y = _startY + offset;
+                    exited = _vx > 0 ? X > _right + Size : X < _left - Size; break;
+                default:
+                    switch (Motion)
+                    {
+                        case BubbleMotionStyle.SpiralIn:
+                            // Reaching the core is an exit like floating off the top: never a pop.
+                            _spiral = BubbleSpiralPath.Step(_spiral, _spiralR0, _spiralRadial, _spiralTurns, _spiralDir, 1);
+                            PlaceOnSpiral();
+                            MotionFade = _spiral.Fade;
+                            return _spiral.Done ? Result.Missed : Result.Alive;
+                        case BubbleMotionStyle.Rain:
+                            Y += _speed * _frothDrift;
+                            X = _startX + offset;
+                            return Y > _bottom ? Result.Missed : Result.Alive;
+                        default:
+                            Y -= _speed * ts * _frothDrift; X = _startX + offset; exited = Y < _top; break;
+                    }
+                    break;
+            }
+            if (!exited) return Result.Alive;
+            return Spec is { IsLive: true } ? GoOff(null) : Result.Missed;   // WPF :4212: a live that escapes detonates
         }
 
         private void PlaceOnSpiral()
@@ -325,7 +626,7 @@ namespace ConditioningControlPanel.Services
     /// pop reward (lucky roll, daily XP bucket) and one logical step for every bubble. Not a
     /// singleton on purpose: the head owns one per run. UI-thread only.
     /// </summary>
-    public sealed class AmbientBubbleField
+    public sealed partial class AmbientBubbleField
     {
         /// <summary>WPF MAX_BUBBLES_HOST: the shared-host cap, which is how every bubble renders here.
         /// Solid mode off is WPF's per-window path, capped at 3 (MAX_BUBBLES).</summary>
@@ -344,15 +645,35 @@ namespace ConditioningControlPanel.Services
         public Action<int>? LuckyProc;
         /// <summary>WPF SetChaosFrozen: a held Chaos run's live bubbles do not move (a pop burst still plays).</summary>
         public bool HoldChaos;
+        /// <summary>Freeze holds motion and fuses while allowing defuse channels and pop animations.</summary>
+        public bool FreezeChaos;
+        /// <summary>WPF BubbleService.cs:255,4323: 200 ms impact jitter in DIPs.</summary>
+        public double FreezeVibrateRemainingMs;
+        private double _freezePulsePhase;
+        public double FreezeAuraOpacity => FreezeChaos ? 0.1125 + 0.0875 * Math.Sin(_freezePulsePhase) : 0;
+        /// <summary>WPF SetChaosTimeScale (BubbleService.cs:257): the chaos slow-mo, clamped 0.05-1.
+        /// Chaos bubbles only; ambient bubbles keep their pace.</summary>
+        public double ChaosTimeScale { get => _chaosTimeScale; set => _chaosTimeScale = Math.Clamp(value, 0.05, 1.0); }
+        private double _chaosTimeScale = 1.0;
+
+        public void ClearFreezeVisuals()
+        {
+            FreezeVibrateRemainingMs = 0;
+            _freezePulsePhase = 0;
+            foreach (var bubble in Bubbles) bubble.FreezeOffsetX = bubble.FreezeOffsetY = 0;
+        }
         /// <summary>WPF ChaosMouseHeld + CursorPx: the player's press, in global DIPs, for a defuse channel.</summary>
         public bool Held;
-        public double CursorX, CursorY;
+        public double CursorX = double.PositiveInfinity, CursorY = double.PositiveInfinity;
+        public Action<AmbientBubble>? ChaosBrittleShattered;
         /// <summary>The wall clock a defuse hold is measured on (WPF DateTime.UtcNow); tests step it.</summary>
         public Func<DateTime> Clock = () => DateTime.UtcNow;
         /// <summary>A live chaos bubble went off (fuse-out, escape, or a broken hold: see BrokenReason).</summary>
         public Action<AmbientBubble>? ChaosDetonated;
         /// <summary>A live chaos bubble was snapped (held to the end, or swept).</summary>
         public Action<AmbientBubble>? ChaosDefused;
+        public Action<AmbientBubble>? ChaosTeaseDenied;
+        public Action<AmbientBubble>? ChaosTreatExpired;
 
         /// <summary>A press on a live bubble (WPF OnPlayerPress): starts its channel, or sets it off.</summary>
         public void PressLive(AmbientBubble b, bool canChannel, double cursorX, double cursorY)
@@ -363,10 +684,18 @@ namespace ConditioningControlPanel.Services
         }
 
         /// <summary>WPF DefuseAllLive: snap every live chaos bubble on the field (full pay).</summary>
-        public void DefuseAllLive()
+        public void DefuseAllLive(Action<AmbientBubble>? onShielded = null)
         {
             foreach (var b in Bubbles.ToArray())
+            {
+                if (b.Popping || !b.IsLiveThreat) continue;
+                if (b.Spec is { IsChaperoneLive: true } && b.Escort is { Popping: false } escort && Bubbles.Contains(escort))
+                {
+                    onShielded?.Invoke(b);
+                    continue;
+                }
                 if (b.Snap()) ChaosDefused?.Invoke(b);
+            }
         }
 
         public bool CanSpawn(AppSettings s) => Bubbles.Count < Cap(s);
@@ -382,6 +711,10 @@ namespace ConditioningControlPanel.Services
             if (multiplier > 1) LuckyProc?.Invoke(multiplier);
             var paid = AmbientBubbleXp.Take(s, 5 * multiplier);
             b.Lucky = multiplier > 1 && paid > 0;
+            // WPF BubbleService.cs:1105-1111: dry lucky rolls lose gold, boost respects FlashGlow,
+            // and Perk effects Off is a plain pop with no burst (the XP above is paid either way).
+            if (PerkEffectsRules.ShowsVisuals(s.PerkEffects))
+                b.StartSparkles(Random, SkillTreeRules.GetSparkleBoostTier(s) > 0 && s.FlashGlowEnabled);
             return paid;
         }
 
@@ -402,18 +735,32 @@ namespace ConditioningControlPanel.Services
         {
             var missed = 0;
             var now = Clock();
+            if (FreezeChaos) _freezePulsePhase += 0.18;
             for (var i = Bubbles.Count - 1; i >= 0; i--)
             {
                 if (i >= Bubbles.Count) continue;   // a callback cleared the field
                 var b = Bubbles[i];
-                if (HoldChaos && b.Spec != null && !b.Popping) { b.CancelChannel(); continue; }
-                var r = b.Step(Held, CursorX, CursorY, now);
+                if (FreezeChaos && FreezeVibrateRemainingMs > 0 && b.Spec != null && !b.AmbientTrigger && !Safety.GentleVisuals.On)
+                {
+                    b.FreezeOffsetX = (Random.NextDouble() - 0.5) * 8;
+                    b.FreezeOffsetY = (Random.NextDouble() - 0.5) * 8;
+                }
+                else b.FreezeOffsetX = b.FreezeOffsetY = 0;
+                if (HoldChaos && b.Spec != null && !b.AmbientTrigger && !b.Popping) { b.CancelChannel(); continue; }
+                if (b.Spec is { IsEscort: true } && b.OrbitTarget != null && !Bubbles.Contains(b.OrbitTarget))
+                    b.OrbitTarget = null;
+                if (FreezeChaos && b.Spec != null && !b.AmbientTrigger && !b.Popping && !b.Channeling) continue;
+                var r = b.Step(Held, CursorX, CursorY, now, _chaosTimeScale);
                 if (r == AmbientBubble.Result.Alive) continue;
+                if (r == AmbientBubble.Result.Shattered) { ChaosBrittleShattered?.Invoke(b); continue; }
                 if (r == AmbientBubble.Result.Detonated) { ChaosDetonated?.Invoke(b); continue; }
                 if (r == AmbientBubble.Result.Defused) { ChaosDefused?.Invoke(b); continue; }
+                if (r == AmbientBubble.Result.TeaseDenied) { ChaosTeaseDenied?.Invoke(b); continue; }
+                if (r == AmbientBubble.Result.TreatExpired) { ChaosTreatExpired?.Invoke(b); continue; }
                 if (r == AmbientBubble.Result.Missed) missed++;
                 Bubbles.RemoveAt(i);
             }
+            FreezeVibrateRemainingMs = Math.Max(0, FreezeVibrateRemainingMs - 32);
             return missed;
         }
     }
@@ -425,6 +772,9 @@ namespace ConditioningControlPanel.Services
         public static volatile Action? StartAction;
         public static volatile Action? StopAction;
         public static volatile Action? RefreshFrequencyAction;
+        /// <summary>The head's bubble field runs (WPF App.Bubbles.IsRunning, for the remote status).</summary>
+        public static volatile Func<bool>? IsRunningProvider;
+        public static bool IsRunning { get { try { return IsRunningProvider?.Invoke() ?? false; } catch { return false; } } }
 
         public static void Start() { try { StartAction?.Invoke(); } catch { } }
         public static void Stop() { try { StopAction?.Invoke(); } catch { } }

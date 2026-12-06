@@ -32,6 +32,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
         /// <summary>Warm motes rising from the bottom edge on a slow sine sway, budgeted by the tier.</summary>
         Embers = 1 << 5,
         EdgeDrift = 1 << 6,
+        EdgeFog = 1 << 7,      // WPF :47, the section edge fog (AmbientFxCanvas.EdgeFog.cs)
         VaultMotes = 1 << 8,   // WPF AmbientFxCanvas.cs:54 (EdgeFog holds 1 << 7)
     }
 
@@ -78,6 +79,13 @@ namespace ConditioningControlPanel.Avalonia.Controls
         public Color? Tint { get; set; }
         public EdgeSide EdgeSide { get; set; }
 
+        /// <summary>Depth the EdgeDrift motes keep to on a thicker strip (WPF :180); 0 = the whole strip.</summary>
+        public double EdgeDriftBandPx { get; set; }
+        /// <summary>EdgeFog at Reduced: half the puffs at half the speed (WPF :184).</summary>
+        public bool EdgeFogReduced { get; set; }
+        /// <summary>Alpha gain on the fog, 0-1.5 (WPF :187).</summary>
+        public double EdgeFogGain { get; set; } = 1.0;
+
         /// <summary>
         /// Keep ticking while the host window is NOT the active window (WPF polish wave 13). Only for
         /// the companion tube, which is almost never the active window. Minimised, hidden, Motion and
@@ -108,20 +116,8 @@ namespace ConditioningControlPanel.Avalonia.Controls
     /// Viewbox-agnostic, while the two one-shot entry points (<see cref="Burst"/> and
     /// <see cref="BankTokens"/>) take plain element-local coordinates.</para>
     ///
-    /// <para><b>What changed in the port.</b> The WPF original hosted a SkiaSharp <c>SKElement</c>
-    /// as its <c>Decorator.Child</c> and painted every layer as one white radial <c>SKImage</c>
-    /// re-tinted by an <c>SKColorFilter</c> under <c>SKBlendMode.Plus</c>. Avalonia's
-    /// <see cref="DrawingContext"/> draws the same shapes natively - a <see cref="RadialGradientBrush"/>
-    /// stretched over an ellipse IS the soft sprite - so the port drops SkiaSharp entirely and
-    /// overrides <see cref="Render"/> on the control itself, keeping the head free of a Skia
-    /// dependency it otherwise does not need.</para>
-    ///
-    /// <para>ponytail: Avalonia's DrawingContext has no additive blend mode, so the layers composite
-    /// source-over where WPF composited Plus. Overlapping puffs therefore read a shade flatter
-    /// instead of blooming. The upgrade path is an <c>ICustomDrawOperation</c> holding an
-    /// <c>ISkiaSharpApiLease</c>, which buys back <c>SKBlendMode.Plus</c> at the cost of pulling
-    /// SkiaSharp into this project and of only working on the Skia backend; not worth it until the
-    /// owner says the bloom is missed.</para>
+    /// <para>Fog puffs use a Skia Plus operation when available. Other layers and the
+    /// non-Skia fallback still use DrawingContext compositing.</para>
     /// </summary>
     public partial class AmbientFxCanvas : Decorator
     {
@@ -168,6 +164,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
         /// the WPF original's one white sprite plus four <c>SKColorFilter</c>s: a gradient brush
         /// already carries its colour, so the tint IS the brush and no filter is needed.
         /// </summary>
+        private Color _mistColor;
         private IBrush? _mistDot, _particleDot, _glowDot, _flashDot, _glowSoft, _emberDot;
         private IBrush? _burstDot, _tokDot;
 
@@ -358,6 +355,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
             _dustN = 0;
             _emberN = 0;
             _edgeN = 0;
+            _fogN = _grainN = 0;
             _vaultN = 0;
             InvalidateVisual();
         }
@@ -633,6 +631,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
                     glow = tint;
                 }
 
+                _mistColor = mist;
                 _mistDot = MakeDot(mist, 0f);
                 _flashDot = MakeDot(flash, 0f);
                 ApplyAccent(particle, glow);
@@ -680,6 +679,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
                 : Array.Empty<EdgeMote>();
             _edgeN = 0;
             _edgeT = 0f;
+            ReseedFog();
             _vaultN = 0;
             _vaultT = 0;
             _fogT = _dustT = _sheenT = _breathT = _auroraT = 0f;
@@ -708,6 +708,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
                 StopClock();
                 UnhookWindow();
                 if (_modHooked) { CoreMods.ModChanged -= OnModChanged; Env.MotionGateChanged -= OnMotionGate; _modHooked = false; }
+                DisposeFogDots();
             }
             catch (Exception ex) { Log.Debug("AmbientFxCanvas.OnDetachedFromVisualTree: {E}", ex.Message); }
             base.OnDetachedFromVisualTree(e);
@@ -807,7 +808,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
             if (!oneShotLive)
             {
                 if (_targetFps <= 0) return false;
-                if (!Env.AllowAmbientLoops && !ReducedVaultMayRun()) return false;
+                if (!Env.AllowAmbientLoops && !ReducedFogMayRun() && !ReducedVaultMayRun()) return false;
             }
             var w = _window;
             if (w != null)
@@ -854,6 +855,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
                 StepDust(dt);
                 StepEmbers(dt);
                 StepEdge(dt);
+                StepFog(dt);
                 StepVault(dt);
                 StepBurst(dt);
                 StepTokens(dt);
@@ -1171,12 +1173,13 @@ namespace ConditioningControlPanel.Avalonia.Controls
                 var layers = _config.Layers;
 
                 if (!_fogOnly && (layers & AmbientFxLayers.AuroraWash) != 0) DrawAurora(context, w, h, intensity);
-                if ((layers & AmbientFxLayers.FogDrift) != 0) DrawFog(context, w, h, min, intensity);
+                if ((layers & AmbientFxLayers.FogDrift) != 0) DrawFogPlus(context, w, h, min, intensity);
                 if (!_fogOnly && (layers & AmbientFxLayers.GlowBreath) != 0) DrawGlowBreath(context, w, h, min, intensity);
                 if (!_fogOnly && (layers & AmbientFxLayers.DustField) != 0) DrawDust(context, w, h, min, intensity);
                 if (!_fogOnly && (layers & AmbientFxLayers.Embers) != 0) DrawEmbers(context, w, h, min, intensity);
-                if (!_fogOnly && (layers & AmbientFxLayers.SheenSweep) != 0) DrawSheen(context, w, h, intensity);
+                if ((layers & AmbientFxLayers.EdgeFog) != 0) DrawEdgeFog(context);
                 if (!_fogOnly && (layers & AmbientFxLayers.EdgeDrift) != 0) DrawEdge(context, w, h, intensity);
+                if (!_fogOnly && (layers & AmbientFxLayers.SheenSweep) != 0) DrawSheen(context, w, h, intensity);
                 DrawVault(context, w, h);
                 DrawBurst(context, w, h, min);
                 DrawTokens(context, w, h, min);
@@ -1199,23 +1202,6 @@ namespace ConditioningControlPanel.Avalonia.Controls
 
             DrawSprite(ctx, _mistDot, cx, cy, bw, bh, 0.13f * intensity * _mistAlpha);
             DrawSprite(ctx, _glowDot, w - cx, h - cy, bw * 0.8f, bh * 0.8f, 0.10f * intensity * _mistAlpha);
-        }
-
-        private void DrawFog(DrawingContext ctx, float w, float h, float min, float intensity)
-        {
-            for (int i = 0; i < _puffs.Length; i++)
-            {
-                var p = _puffs[i];
-                // Position is a pure function of the clock — no integration state to drift, and a
-                // paused/resumed canvas picks up exactly where the elapsed time says it should.
-                float px = Frac2(p.X + p.VX * _fogT);
-                float py = Frac2(p.Y + p.VY * _fogT);
-                float a = p.BaseA * (0.70f + 0.30f * (float)Math.Sin(p.Phase + _fogT * p.PhaseSpd))
-                          * intensity * _mistAlpha;
-                if (a <= 0.004f) continue;
-                float d = p.R * min * 2f;
-                DrawSprite(ctx, _mistDot, px * w, py * h, d, d, a);
-            }
         }
 
         private void DrawGlowBreath(DrawingContext ctx, float w, float h, float min, float intensity)
@@ -1265,12 +1251,16 @@ namespace ConditioningControlPanel.Avalonia.Controls
             double aw = Bounds.Width;
             float px = aw > 1 ? (float)(w / aw) : 1f;
             var side = _config.EdgeSide;
+            // On the fog's 56 px strip the embers keep their 30 px band (WPF :1316).
+            double thick = side is EdgeSide.Top or EdgeSide.Bottom ? Bounds.Height : aw;
+            float band = _config.EdgeDriftBandPx > 0 && thick > _config.EdgeDriftBandPx
+                ? (float)(_config.EdgeDriftBandPx / thick) : 1f;
             for (int i = 0; i < _edgeN; i++)
             {
                 var m = _edge[i];
                 float a = (float)EdgeDriftMath.Alpha(m.Along, m.Life, m.Max, m.Phase, intensity);
                 if (a <= 0.004f) continue;
-                var (x, y) = EdgeDriftMath.Position(side, m.Along, m.Depth);
+                var (x, y) = EdgeDriftMath.Position(side, m.Along, m.Depth * band);
                 float size = m.SizePx * px;
                 DrawSprite(ctx, _particleDot, (float)x * w, (float)y * h, size, size, a);
             }
@@ -1448,7 +1438,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
 
             /// <summary>WPF PerformanceProfile.HeavyElementCount: live flash windows + ambient bubbles.</summary>
             public static int HeavyElementCount =>
-                Views.Overlays.FlashOverlay.Active.Count + Views.Overlays.BubbleOverlay.Field.Bubbles.Count;
+                Views.Overlays.FlashOverlay.OnScreen + Views.Overlays.BubbleOverlay.Field.Bubbles.Count;
 
             /// <summary>PerformanceProfile.MaxAmbientParticles, verbatim.</summary>
             public static int MaxAmbientParticles(PerformanceTier tier) => tier switch

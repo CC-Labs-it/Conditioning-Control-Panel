@@ -23,6 +23,7 @@ using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Services;
 namespace CCP.Avalonia.Tests;
 
+[Collection(RunsAloneCollection.Name)]
 public sealed class SharedDeeperThemeTests
 {
     [Fact]
@@ -168,6 +169,247 @@ public sealed class SharedDeeperThemeTests
         await Task.CompletedTask;
     });
 
+    // WPF Controls.xaml:262-267,298-303; real consumer Features/SpiralFeatureControl.xaml:102-105.
+    [Fact]
+    public Task SpiralToggleUsesDirectionalKnobTimingAndOvershoot() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        Setup();
+        CoreSettings.Current.SpiralRandomize = false;
+        var view = new global::ConditioningControlPanel.Avalonia.Views.Features.SpiralFeatureControl();
+        var window = new Window { Content = view, Width = 1000, Height = 800 };
+        window.Show(); Dispatcher.UIThread.RunJobs();
+        try
+        {
+            var toggle = view.FindControl<CheckBox>("ChkRandomize")!;
+            Assert.Same(Theme("ToggleStyle"), toggle.Theme);
+            var thumb = toggle.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "thumb");
+            var clock = new StepClock();
+            thumb.SetValue(StepClock.Property, clock.Instance);
+            double X() => thumb.RenderTransform!.Value.M31;
+            void CheckTransition(double milliseconds, double amplitude)
+            {
+                var tween = Assert.IsType<TransformOperationsTransition>(Assert.Single(thumb.Transitions!));
+                Assert.Equal(TimeSpan.FromMilliseconds(milliseconds), tween.Duration);
+                Assert.Equal(amplitude, Assert.IsType<global::ConditioningControlPanel.Avalonia.Theme.BackEaseOutAmplitude>(tween.Easing).Amplitude);
+            }
+            // Space exercises the same CheckBox event and persisted setting as a pointer click.
+            Assert.True(toggle.Focus());
+            window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
+            window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " "); Dispatcher.UIThread.RunJobs();
+            Assert.True(toggle.IsChecked);
+            Assert.True(CoreSettings.Current.SpiralRandomize);
+            CheckTransition(340, 0.6);
+            clock.Step(0); clock.Step(170);
+            Assert.Equal(22 * 1.175, X(), 4);
+            clock.Step(340);
+            Assert.Equal(22, X(), 4);
+            window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
+            window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " "); Dispatcher.UIThread.RunJobs();
+            Assert.False(toggle.IsChecked);
+            Assert.False(CoreSettings.Current.SpiralRandomize);
+            CheckTransition(300, 0.35);
+            clock.Step(340); clock.Step(490);
+            Assert.Equal(22 * (1 - 1.05), X(), 4);
+            clock.Step(640);
+            Assert.Equal(0, X(), 4);
+        }
+        finally { window.Close(); }
+        await Task.CompletedTask;
+    });
+
+    // WPF Controls.xaml:257,295 SnapshotAndReplace starts a reversal at the visible position.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ToggleReversesFromItsAnimatedPosition(bool reverseToOn) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        Setup();
+        var toggle = new CheckBox { Theme = Theme("ToggleStyle"), IsChecked = false };
+        var other = new CheckBox { Theme = Theme("ToggleStyle"), IsChecked = false };
+        var window = new Window { Content = new StackPanel { Children = { toggle, other } }, Width = 200, Height = 100 };
+        window.Show(); Dispatcher.UIThread.RunJobs();
+        try
+        {
+            Border Thumb(CheckBox box) => box.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "thumb");
+            var thumb = Thumb(toggle);
+            var transitions = thumb.Transitions;
+            var original = Assert.Single(transitions!);
+            var clock = new StepClock();
+            thumb.SetValue(StepClock.Property, clock.Instance);
+            double X() => thumb.RenderTransform!.Value.M31;
+            toggle.IsChecked = true; Dispatcher.UIThread.RunJobs();
+            clock.Step(0);
+            double now = 85;
+            if (reverseToOn)
+            {
+                clock.Step(340);
+                toggle.IsChecked = false; Dispatcher.UIThread.RunJobs();
+                clock.Step(340);
+                now = 415;
+            }
+            clock.Step(now);
+            var before = X();
+            Assert.InRange(before, 1, 21); // interrupt travel, not a settled endpoint
+            toggle.IsChecked = reverseToOn; Dispatcher.UIThread.RunJobs();
+            Assert.Equal(before, X(), 6);
+            var tween = Assert.IsType<TransformOperationsTransition>(Assert.Single(thumb.Transitions!));
+            Assert.Equal(TimeSpan.FromMilliseconds(reverseToOn ? 340 : 300), tween.Duration);
+            Assert.Equal(0.35, Assert.IsType<global::ConditioningControlPanel.Avalonia.Theme.BackEaseOutAmplitude>(
+                Assert.IsType<TransformOperationsTransition>(Assert.Single(Thumb(other).Transitions!)).Easing).Amplitude);
+            clock.Step(now);
+            Assert.Equal(before, X(), 6);
+            clock.Step(now + (reverseToOn ? 170 : 150));
+            var target = reverseToOn ? 22 : 0;
+            Assert.Equal(before + (target - before) * (reverseToOn ? 1.175 : 1.05), X(), 4);
+            clock.Step(now + (reverseToOn ? 340 : 300));
+            Assert.Equal(target, X(), 4);
+            Assert.Same(transitions, thumb.Transitions);
+            Assert.Same(original, tween);
+            Assert.NotSame(thumb.Transitions, Thumb(other).Transitions);
+        }
+        finally { window.Close(); }
+        await Task.CompletedTask;
+    });
+
+    // Restack b179 (#3773 #3989).
+    // WPF Controls.xaml:272-277,308-314. Exercise a real click on the shared toggle.
+    [Fact]
+    public Task ToggleSparkSnapshotsTheOnDecayAndFadesOutOver80ms() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        Setup();
+        var toggle = new CheckBox { Theme = Theme("ToggleStyle"), Width = 44, Height = 22 };
+        var window = new Window { Content = toggle, Width = 200, Height = 100 };
+        window.Show(); Dispatcher.UIThread.RunJobs();
+        try
+        {
+            var spark = toggle.GetVisualDescendants().OfType<global::Avalonia.Controls.Shapes.Ellipse>().Single(b => b.Name == "spark");
+            var clock = new StepClock();
+            spark.SetValue(StepClock.Property, clock.Instance);
+            void Click()
+            {
+                window.MouseDown(new Point(100, 50), MouseButton.Left);
+                window.MouseUp(new Point(100, 50), MouseButton.Left); Dispatcher.UIThread.RunJobs();
+            }
+            Click(); Assert.True(toggle.IsChecked);
+            clock.Step(0); clock.Step(60);
+            Assert.Equal(0.9, spark.Opacity, 4);
+            clock.Step(100);
+            double visible = spark.Opacity;
+            Assert.InRange(visible, 0.7, 0.9);
+            Click(); Assert.False(toggle.IsChecked);
+            clock.Step(100); // Replacement starts at the visible ON value, without a snap.
+            Assert.Equal(visible, spark.Opacity, 4);
+            clock.Step(140);
+            Assert.Equal(visible / 2, spark.Opacity, 4);
+            clock.Step(180);
+            Assert.Equal(0, spark.Opacity, 4);
+            // A fresh ON restarts the one-shot; a settled OFF stays dark.
+            Click(); clock.Step(200); clock.Step(260);
+            Assert.Equal(0.9, spark.Opacity, 4);
+            clock.Step(650);
+            Assert.Equal(0, spark.Opacity, 4);
+            Click(); clock.Step(700); clock.Step(780);
+            Assert.Equal(0, spark.Opacity, 4);
+            Click(); clock.Step(800); clock.Step(860);
+            Assert.Equal(0.9, spark.Opacity, 4);
+            window.Content = null; Dispatcher.UIThread.RunJobs();
+            clock.Step(900);
+            Assert.Equal(0, spark.Opacity, 4);
+        }
+        finally { window.Close(); }
+        await Task.CompletedTask;
+    });
+
+    // WPF Controls.xaml:278-290,295-314: OFF leaves the scale clock alone; ON starts at 0.4.
+    [Fact]
+    public Task ToggleSparkGrowthContinuesOnOffAndRestartsOnEachOn() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        Setup();
+        var toggle = new CheckBox { Theme = Theme("ToggleStyle"), Width = 44, Height = 22 };
+        var window = new Window { Content = toggle, Width = 200, Height = 100 };
+        window.Show(); Dispatcher.UIThread.RunJobs();
+        try
+        {
+            var spark = toggle.GetVisualDescendants().OfType<global::Avalonia.Controls.Shapes.Ellipse>().Single(b => b.Name == "spark");
+            var clock = new StepClock();
+            spark.SetValue(StepClock.Property, clock.Instance);
+            void Click()
+            {
+                window.MouseDown(new Point(100, 50), MouseButton.Left);
+                window.MouseUp(new Point(100, 50), MouseButton.Left); Dispatcher.UIThread.RunJobs();
+            }
+            double Scale() => spark.RenderTransform!.Value.M11;
+            Click(); clock.Step(0); clock.Step(100);
+            Assert.Equal(0.4 + 2.6 * (1 - Math.Pow(350.0 / 450, 2)), Scale(), 4);
+            Click(); clock.Step(200);
+            Assert.Equal(0.4 + 2.6 * (1 - Math.Pow(250.0 / 450, 2)), Scale(), 4);
+            Click(); clock.Step(200);
+            Assert.Equal(0.4, Scale(), 4);
+            clock.Step(425);
+            Assert.Equal(2.35, Scale(), 4);
+            clock.Step(650);
+            Assert.Equal(3, Scale(), 4);
+            Click(); clock.Step(900);
+            Assert.Equal(3, Scale(), 4);
+        }
+        finally { window.Close(); }
+        await Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task BlinkTrainerIncludeVideosUsesTheSparkOnItsLiveToggle() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        Setup();
+        var settings = CoreSettings.Current;
+        var old = settings.BlinkTrainerIncludeVideos;
+        var premium = CoreEntitlement.HasPremiumProvider;
+        CoreEntitlement.HasPremiumProvider = () => true;
+        settings.BlinkTrainerIncludeVideos = false;
+        var tab = new BlinkTrainerTabView { IsVisible = false };
+        var window = new Window { Content = tab, Width = 1400, Height = 1800 };
+        try
+        {
+            window.Show(); tab.IsVisible = true; Dispatcher.UIThread.RunJobs();
+            var toggle = tab.FindControl<CheckBox>("ToggleBlinkTrainerIncludeVideos")!;
+            Assert.Same(Theme("ToggleStyle"), toggle.Theme);
+            Assert.True(toggle.Focus());
+            var spark = toggle.GetVisualDescendants().OfType<global::Avalonia.Controls.Shapes.Ellipse>().Single(b => b.Name == "spark");
+            var clock = new StepClock();
+            spark.SetValue(StepClock.Property, clock.Instance);
+            void Press()
+            {
+                window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
+                window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
+                Dispatcher.UIThread.RunJobs();
+            }
+            Press(); Assert.True(settings.BlinkTrainerIncludeVideos);
+            clock.Step(0); clock.Step(100);
+            Press(); Assert.False(settings.BlinkTrainerIncludeVideos);
+            clock.Step(200);
+            Assert.Equal(0.4 + 2.6 * (1 - Math.Pow(250.0 / 450, 2)), spark.RenderTransform!.Value.M11, 4);
+        }
+        finally
+        {
+            window.Close(); CoreEntitlement.HasPremiumProvider = premium;
+            settings.BlinkTrainerIncludeVideos = old;
+        }
+        await Task.CompletedTask;
+    });
+
+    /// <summary>Hand-stepped animation clock, so transitions advance only when the test says so. Avalonia 12 made
+    /// IClock internal, and the headless render clock is real time, so this reaches Avalonia's own ClockBase by
+    /// reflection; a rename there fails loudly here instead of silently passing.</summary>
+    private sealed class StepClock
+    {
+        private const System.Reflection.BindingFlags Any = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+        private static readonly Type Base = typeof(Animatable).Assembly.GetType("Avalonia.Animation.ClockBase", throwOnError: true)!;
+        private static readonly System.Reflection.MethodInfo Pulse = Base.GetMethod("Pulse", Any | System.Reflection.BindingFlags.Instance)!;
+        public static readonly AvaloniaProperty Property =
+            (AvaloniaProperty)typeof(Animatable).GetField("ClockProperty", Any | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+        public readonly object Instance = Activator.CreateInstance(Base, nonPublic: true)!;
+        public void Step(double ms) => Pulse.Invoke(Instance, new object[] { TimeSpan.FromMilliseconds(ms) });
+    }
+
     [Fact]
     public Task EditorPlayerAndHubUseTheSharedThemes() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
@@ -259,14 +501,33 @@ public sealed class SharedDeeperThemeTests
     }
 
     [Fact]
+    public Task HudPlankFullMotionIsIndependentOfPriorGentleSetting() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var oldGentle = CoreSettings.Current.GentleVisuals;
+        try
+        {
+            CoreSettings.Current.GentleVisuals = true;
+            await HudPlanksRaiseTheStartRowAndTravelOnHoverPressRelease();
+        }
+        finally { CoreSettings.Current.GentleVisuals = oldGentle; }
+    });
+
+    [Fact]
     public Task HudPlanksRaiseTheStartRowAndTravelOnHoverPressRelease() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         Setup();
-        var oldMotion = CoreSettings.Current.MotionLevel;
-        CoreSettings.Current.MotionLevel = MotionLevel.Full;
+        var settings = CoreSettings.Current;
+        var oldMotion = settings.MotionLevel;
+        var oldGentle = settings.GentleVisuals;
+        var oldProbe = ConditioningControlPanel.Avalonia.Platform.UiMotionPreference.OsProbe;
+        settings.MotionLevel = MotionLevel.Full;
+        settings.GentleVisuals = false;
+        ConditioningControlPanel.Avalonia.Platform.UiMotionPreference.OsProbe = () => true;
+        ConditioningControlPanel.Avalonia.Platform.UiMotionPreference.CacheStamp = long.MinValue;
         static double Base(AvaloniaObject o, StyledProperty<double> p) => o.GetBaseValue(p) is { HasValue: true } v ? v.Value : double.NaN;
         try
         {
+            Assert.Equal(MotionLevel.Full, HudPlank.Level);
             foreach (var (key, kind) in new[]
             {
                 ("PinkButton", HudPlankKind.None), ("PinkButton", HudPlankKind.Plank), ("PinkButton", HudPlankKind.Chunky),
@@ -335,9 +596,15 @@ public sealed class SharedDeeperThemeTests
                     // Disabled: flat, no shadow.
                     button.IsEnabled = false; Dispatcher.UIThread.RunJobs();
                     Assert.Equal(0, Travel(), 3); Assert.Equal(0, Drop(), 3);
-                    // Off changes the actual transform immediately, with no animation collection.
+                    // The headless Windows backend may clear hover on disable. Move outside,
+                    // re-enable, then enter explicitly so this tests Off with a known pointer state.
+                    window.MouseMove(new Point(5, 5)); Dispatcher.UIThread.RunJobs();
                     CoreSettings.Current.MotionLevel = MotionLevel.Off;
                     button.IsEnabled = true; Dispatcher.UIThread.RunJobs();
+                    Assert.False(button.IsPointerOver);
+                    Assert.Equal(0, slide.Y, 3);
+                    window.MouseMove(new Point(100, 50)); Dispatcher.UIThread.RunJobs();
+                    Assert.True(button.IsPointerOver);
                     Assert.Equal(-2, slide.Y, 3);
                     Assert.Null(slide.Transitions);
                     Assert.Equal(h, ((ScaleTransform)drop.RenderTransform!).ScaleY * h, 3);
@@ -391,7 +658,13 @@ public sealed class SharedDeeperThemeTests
             }
             finally { shell?.Close(); CoreSettings.ServiceProvider = oldProvider; }
         }
-        finally { CoreSettings.Current.MotionLevel = oldMotion; }
+        finally
+        {
+            settings.MotionLevel = oldMotion;
+            settings.GentleVisuals = oldGentle;
+            ConditioningControlPanel.Avalonia.Platform.UiMotionPreference.OsProbe = oldProbe;
+            ConditioningControlPanel.Avalonia.Platform.UiMotionPreference.CacheStamp = long.MinValue;
+        }
         await Task.CompletedTask;
     });
 }

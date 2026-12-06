@@ -30,7 +30,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
     /// here: the primary screen's scaling), each window draws the part on its screen.</para>
     ///
     /// </summary>
-    internal static class BouncingTextOverlay
+    internal static partial class BouncingTextOverlay
     {
         internal static readonly BouncingTextEngine Engine = new();
         private static double _zAccum;
@@ -42,6 +42,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static Action RaiseAll = () => { foreach (var w in Windows) X11Overlay.Raise(w); };
         private static readonly List<BouncingTextOverlayWindow> Windows = new();
         private static bool _running, _paused;
+        private static double _screenScale = 1;
         private static int _chain;   // bumped by PauseForVideo: a frame requested before it is dropped
         private static TimeSpan? _last;
         private static Visual? _host;
@@ -53,6 +54,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private static TimeSpan _cpuAtStart;
 
         public static bool IsRunning => _running;
+        internal static bool SkipPlatformChecksForTests;
+        internal static bool ManualFramesForTests;
+        internal static event Action? Bounced;
+        internal static event Action? Stopped;
+
+        // WPF BouncingTextService.cs:58: physical pixels, padded for motion and transforms.
+        internal static IReadOnlyList<System.Drawing.Rectangle> ActiveTextRects()
+        {
+            if (!_running) return Array.Empty<System.Drawing.Rectangle>();
+            return Engine.Logos.Select(l =>
+            {
+                var pad = (l.TextWidth + l.TextHeight) / 2 + 80;
+                var left = (int)Math.Floor((l.PosX - pad) * _screenScale);
+                var top = (int)Math.Floor((l.PosY - pad) * _screenScale);
+                var right = (int)Math.Ceiling((l.PosX + l.TextWidth + pad) * _screenScale);
+                var bottom = (int)Math.Ceiling((l.PosY + l.TextHeight + pad) * _screenScale);
+                return new System.Drawing.Rectangle(left, top, right - left, bottom - top);
+            }).Concat(ScrawlRects()).ToArray();
+        }
 
         /// <summary>Is a logo (engine DIPs) close enough to this screen to draw on it? Padded the way
         /// WPF pads its OCR rects, (w+h)/2 + 80, which covers the scale/rotate effects; plus the
@@ -77,13 +97,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         public static void Start(Visual host, IReadOnlyList<string>? pool = null)
         {
             if (_running) return;
-            if (!X11Overlay.IsAvailable) { Log.Warning("Bouncing text: this platform cannot show click-through overlays; skipped"); return; }
+            if (!SkipPlatformChecksForTests && !X11Overlay.IsAvailable) { Log.Warning("Bouncing text: this platform cannot show click-through overlays; skipped"); return; }
             var screens = ScreenList.Enumerate(host);
             if (screens.Count == 0) return;
 
             var s = CoreSettings.Current;
             var primary = Math.Max(0, screens.ToList().FindIndex(x => x.IsPrimary));
             var k = screens[primary].Scaling > 0 ? screens[primary].Scaling : 1.0;
+            _screenScale = k;
             var targets = PinkFilterOverlay.ResolveScreenIndices(MonitorTarget.FollowGlobal, s.GlobalTargetMonitor, s.DualMonitorEnabled, screens.Count, primary)
                 .Select(i => screens[i]).ToList();
 
@@ -95,7 +116,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             foreach (var screen in targets)
             {
                 var w = new BouncingTextOverlayWindow(screen.Bounds, k, Engine.FontSize, s.BouncingTextOpacity, Engine.Logos.Count, s.BouncingTextOutline);
-                if (!X11Overlay.SetClickThrough(w, true) || !X11Overlay.SetOpacity(w, 0) || !X11Overlay.SetOverrideRedirect(w, screen.Bounds))
+                if (!SkipPlatformChecksForTests && (!X11Overlay.SetClickThrough(w, true) || !X11Overlay.SetOpacity(w, 0) || !X11Overlay.SetOverrideRedirect(w, screen.Bounds)))
                 {
                     Log.Warning("Bouncing text: the platform refused a click-through topmost overlay window; skipped");
                     w.Close();
@@ -111,25 +132,30 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _host = host;
             _running = true;
             _last = null;
+            StartScrawl();
             for (var i = 0; i < Engine.Logos.Count; i++)
             {
                 UpdateText(i);
                 var l = Engine.Logos[i];
                 foreach (var w in Windows) w.Move(i, l.PosX, l.PosY, 1, 1, 0);   // placed before the first paint
             }
-            NextFrame();
+            if (!ManualFramesForTests) NextFrame();
             if (Stats) { FrameMs.Clear(); Cpu.Restart(); _cpuAtStart = Process.GetCurrentProcess().TotalProcessorTime; }
             Log.Information("Bouncing text started - Logos: {Count}", Engine.Logos.Count);
         }
 
-        public static void Stop()
+        public static void Stop() => Stop(rebuilding: false);
+
+        private static void Stop(bool rebuilding)
         {
             _running = false;
             _paused = false;
             _zAccum = 0;
+            StopScrawl();
             foreach (var w in Windows) w.Close();
             Windows.Clear();
             Engine.Stop();
+            if (!rebuilding) Stopped?.Invoke();
         }
 
         /// <summary>WPF Restart: rebuild for the settings that change the element (outline, second logo).</summary>
@@ -137,8 +163,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             if (!_running || _host is not { } host) return;
             var pool = Engine.PoolOverride?.ToList();
-            Stop();
+            // WPF BouncingTextService.cs:165-170 and EffectPayloadFiring.cs:190-203:
+            // rebuilding retains the payload timer and accumulated bounces.
+            Stop(rebuilding: true);
             Start(host, pool);
+            if (!_running) Stopped?.Invoke(); // a refused rebuild releases ownership
         }
 
         /// <summary>WPF Refresh: speed, size, family, opacity, fixed colour - live.</summary>
@@ -149,15 +178,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             Engine.RefreshSpeed(s);
             Engine.RefreshFontSize(s);   // both re-measure the logos when their setting moved
             Engine.RefreshFont(s);
+            ResetScrawlForFont();
             foreach (var w in Windows) w.Restyle(Engine.FontSize, Family(), s.BouncingTextOpacity);
             if (s.BouncingTextColorMode == 1) Engine.ApplyFixedColor(s);
             for (var i = 0; i < Engine.Logos.Count; i++) UpdateText(i);
         }
 
+        /// <summary>The word and Scrawl stamp face: the picked font, then Segoe UI (Windows), then the bundled
+        /// CCP Sans (Selawik with Segoe UI's line height), so Linux never falls to whatever fontconfig picks.</summary>
         internal static FontFamily Family()
         {
             var f = CoreSettings.Current.BouncingTextFont;
-            return new FontFamily(string.IsNullOrWhiteSpace(f) ? "Segoe UI" : f + ", Segoe UI");
+            return new FontFamily(string.IsNullOrWhiteSpace(f) ? $"Segoe UI, {AppFonts.UiSans}" : $"{f}, Segoe UI, {AppFonts.UiSans}");
         }
 
         private static (double, double) Measure(string text, int size)
@@ -222,11 +254,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             var s = CoreSettings.Current;
             Engine.Tick(dt);
+            if (_running) SyncScrawl(); // tier events may not be available in this head
             var logos = Engine.Logos;
             for (var i = 0; i < logos.Count; i++)
             {
                 var l = logos[i];
+                if (StepScrawlSlam(l, dt)) continue;
+                RelaxScrawl(l, dt);
+                if (StepScrawlStage(l, dt)) continue;   // caught by the pool: it moves the word this frame
                 var step = Engine.Step(l, dt, s);
+                ScrawlBounce(l, step);
                 if (step.CornerHit) { CornerHit(); Platform.BarkHead.Engine?.Raise("BouncingTextCorner"); }   // WPF BarkService.cs:731
                 if (step.CornerHit && s.BouncingTextFxCornerBurst)
                 {
@@ -238,6 +275,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     _ = CoreHaptics.Service?.BouncingTextBounceAsync();   // WPF BouncingTextService.cs:372
                     Platform.BarkHead.Engine?.Raise("BouncingTextBounce");   // WPF BarkService.cs:728
                     UpdateText(i);
+                    Bounced?.Invoke(); // WPF BouncingTextService.cs:381, EffectPayloadFiring.cs:201
+                    // A bounce callback may stop or rebuild the renderer and replace its logos.
+                    if (i >= logos.Count || !ReferenceEquals(logos[i], l)) return;
                 }
             }
             _zAccum += realDt ?? dt;
@@ -246,9 +286,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             {
                 var l = logos[i];
                 var (sx, sy, angle) = Engine.ComputeEffectTransform(l, s);
+                var slamScale = ScrawlScale(l); sx *= slamScale; sy *= slamScale;
                 foreach (var w in Windows) w.Move(i, l.PosX, l.PosY, sx, sy, angle, l.TextWidth, l.TextHeight);
             }
             foreach (var w in Windows) w.AgeBursts(dt);
+            TickScrawl(dt);   // WPF ticks the stamps after the words moved
         }
 
         private static void Sample(double dt)
@@ -271,7 +313,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
     /// shadow (blur 10, depth 3) or - BouncingTextOutline - WPF OutlinedText's black stroke of
     /// max(2, size/22). Scale then rotate about the centre, as WPF's TransformGroup.
     /// </summary>
-    internal sealed class BouncingTextOverlayWindow : Window
+    internal sealed partial class BouncingTextOverlayWindow : Window
     {
         private sealed record Logo(Control Element, TextBlock? Tb, OutlinedTextBlock? Ot, ScaleTransform Scale, RotateTransform Rotate);
 

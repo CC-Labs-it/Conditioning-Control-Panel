@@ -1,5 +1,11 @@
 using System;
 using System.Linq;
+using System.Threading.Tasks;
+using System.Collections.Generic;
+using ConditioningControlPanel.Services.Lobby;
+using ConditioningControlPanel.Services.Friends;
+using ConditioningControlPanel.Services.GoonGame;
+using Avalonia.Interactivity;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -58,6 +64,258 @@ public sealed class LauncherWindowTests
         });
     }
 
+    private sealed class LobbyTimer : IUiTimer
+    {
+        public TimeSpan Interval { get; set; }
+        public event EventHandler? Tick { add { } remove { } }
+        public void Start() { }
+        public void Stop() { }
+        public void OnUiThread(Action action) => action();
+    }
+
+    private static Button JoinButton(MenuItem row) =>
+        (Button)((Grid)((Border)row.Header!).Child!).Children[2];
+
+    [Fact]
+    public void LobbyChipRefreshesOnShowAndOpensLobby() => Run(shell =>
+    {
+        var calls = 0;
+        var launcher = new LauncherWindow();
+        typeof(LauncherWindow).GetField("_panel", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(launcher, shell);
+        launcher.CreateLobby = () => new LobbyPoll(new LobbyTimer(), () => true, () => Array.Empty<Friend>(),
+            () => { calls++; return Task.FromResult(new PbpLobbyReply(new[] { new PbpOpenSeat("p_table", "Host", 300000, 0, 0) }, Array.Empty<PbpPlayingGame>(), true)); },
+            () => Task.FromResult(OpenTablesReply.Empty),
+            () => Task.FromResult(((IReadOnlyList<RemoteSeat>)Array.Empty<RemoteSeat>(), true)));
+        try
+        {
+            launcher.Show();
+            Assert.Equal(1, calls);
+            Assert.Equal(Loc.GetF("launcher_lobby_open", 1), launcher.FindControl<TextBlock>("LobbyChipText")!.Text);
+            launcher.Hide();
+            launcher.Show();
+            Assert.Equal(2, calls);
+            launcher.FindControl<Button>("LobbyChip")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(launcher.IsVisible);
+            var menu = launcher.FindControl<Button>("LobbyChip")!.ContextMenu!;
+            Assert.True(menu.IsOpen);
+            var card = Assert.IsType<Border>(((MenuItem)menu.Items[0]!).Header);
+            var grid = Assert.IsType<Grid>(card.Child);
+            Assert.NotNull(Assert.IsType<Image>(grid.Children[0]).Source);
+            var words = Assert.IsType<StackPanel>(grid.Children[1]);
+            Assert.Contains(words.Children.OfType<TextBlock>(), text => text.Text!.Contains("Host"));
+            Assert.IsType<Button>(grid.Children[2]);
+            Assert.True(calls >= 3);
+            ((MenuItem)menu.Items[1]!).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Equal("availablesubjects", shell.CurrentTab);
+            Assert.False(launcher.IsVisible);
+        }
+        finally { launcher.Close(); }
+    });
+
+    [Fact]
+    public void LobbyCardsHaveGlassShellHoverLiftAndJoinTravel() => Run(shell =>
+    {
+        var launcher = new LauncherWindow();
+        launcher.CreateLobby = () => new LobbyPoll(new LobbyTimer(), () => true, () => Array.Empty<Friend>(),
+            () => Task.FromResult(new PbpLobbyReply(new[] { new PbpOpenSeat("p_table", "Host", 300000, 0, 0) }, Array.Empty<PbpPlayingGame>(), true)),
+            () => Task.FromResult(OpenTablesReply.Empty),
+            () => Task.FromResult(((IReadOnlyList<RemoteSeat>)Array.Empty<RemoteSeat>(), true)));
+        try
+        {
+            launcher.Show();
+            var chip = launcher.FindControl<Button>("LobbyChip")!;
+            chip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var menu = chip.ContextMenu!;
+            Assert.Equal(global::Avalonia.Media.Color.Parse("#F2160B22"), Assert.IsType<global::Avalonia.Media.SolidColorBrush>(menu.Background).Color);
+            var row = (MenuItem)menu.Items[0]!;
+            var frame = (Border)row.Header!;
+            var scale = Assert.IsType<global::Avalonia.Media.ScaleTransform>(frame.RenderTransform);
+            var pointer = new Pointer(1, PointerType.Mouse, true);
+            frame.RaiseEvent(new PointerEventArgs(InputElement.PointerEnteredEvent, frame, pointer, launcher, default, 0, PointerPointProperties.None, KeyModifiers.None));
+            Assert.Equal(1.02, scale.ScaleX);
+            frame.RaiseEvent(new PointerEventArgs(InputElement.PointerExitedEvent, frame, pointer, launcher, default, 0, PointerPointProperties.None, KeyModifiers.None));
+            Assert.Equal(1, scale.ScaleX);
+            var join = JoinButton(row);
+            var travel = Assert.IsType<global::Avalonia.Media.TranslateTransform>(join.RenderTransform);
+            join.RaiseEvent(new PointerPressedEventArgs(join, pointer, launcher, default, 0,
+                new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed), KeyModifiers.None));
+            Assert.Equal(3, travel.Y);
+            join.RaiseEvent(new PointerEventArgs(InputElement.PointerExitedEvent, join, pointer, launcher, default, 0, PointerPointProperties.None, KeyModifiers.None));
+            Assert.Equal(0, travel.Y);
+        }
+        finally { launcher.Close(); }
+    });
+
+    [Fact]
+    public void LobbyDropClosesOnLockdownAndStalePageActionCannotOpenPanel() => Run(shell =>
+    {
+        var ld = LockdownService.Current = new LockdownService();
+        var launcher = new LauncherWindow();
+        typeof(LauncherWindow).GetField("_panel", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(launcher, shell);
+        launcher.CreateLobby = () => new LobbyPoll(new LobbyTimer(), () => false, () => Array.Empty<Friend>(),
+            () => Task.FromResult(PbpLobbyReply.Empty), () => Task.FromResult(OpenTablesReply.Empty),
+            () => Task.FromResult(((IReadOnlyList<RemoteSeat>)Array.Empty<RemoteSeat>(), true)));
+        try
+        {
+            shell.Hide(); launcher.Show();
+            var chip = launcher.FindControl<Button>("LobbyChip")!;
+            chip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var menu = chip.ContextMenu!;
+            var page = (MenuItem)menu.Items[^1]!;
+            Assert.True(menu.IsOpen);
+            ld.Activate(TimeSpan.FromMinutes(30));
+            Assert.False(menu.IsOpen);
+            page.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.True(launcher.IsVisible); Assert.False(shell.IsVisible);
+        }
+        finally { ld.Deactivate(); launcher.Close(); }
+    });
+
+    [Fact]
+    public void LobbyPageHandoffRechecksLockdownAfterFade() => Run(shell =>
+    {
+        var ld = LockdownService.Current = new LockdownService();
+        var launcher = new LauncherWindow();
+        typeof(LauncherWindow).GetField("_panel", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(launcher, shell);
+        launcher.CreateLobby = () => new LobbyPoll(new LobbyTimer(), () => false, () => Array.Empty<Friend>(),
+            () => Task.FromResult(PbpLobbyReply.Empty), () => Task.FromResult(OpenTablesReply.Empty),
+            () => Task.FromResult(((IReadOnlyList<RemoteSeat>)Array.Empty<RemoteSeat>(), true)));
+        try
+        {
+            shell.Hide(); launcher.Show();
+            var chip = launcher.FindControl<Button>("LobbyChip")!;
+            chip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            CoreSettings.Current.MotionLevel = MotionLevel.Full;
+            ((MenuItem)chip.ContextMenu!.Items[^1]!).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.True(launcher.IsVisible);
+            ld.Activate(TimeSpan.FromMinutes(30));
+            launcher.FinishExit();
+            Assert.True(launcher.IsVisible); Assert.False(shell.IsVisible);
+        }
+        finally { ld.Deactivate(); launcher.Close(); }
+    }, pumpUntilIdle: false);
+
+    [Fact]
+    public void LobbyChessJoinHonorsLeashAndReturnsAfterGameCloses() => Run(shell =>
+    {
+        var oldDue = MainShellWindow.LeashGateDueProvider;
+        var oldPresent = MainShellWindow.PresentLeashGateProvider;
+        var due = true; var presented = 0; var launches = 0;
+        MainShellWindow.LeashGateDueProvider = () => due;
+        MainShellWindow.PresentLeashGateProvider = _ => presented++;
+        var launcher = new LauncherWindow();
+        typeof(LauncherWindow).GetField("_panel", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(launcher, shell);
+        launcher.ReadLobbyGates = () => LobbyGates.From(true, true, true);
+        launcher.CreateLobby = () => new LobbyPoll(new LobbyTimer(), () => true, () => Array.Empty<Friend>(),
+            () => Task.FromResult(new PbpLobbyReply(new[] { new PbpOpenSeat("p_table", "Host", 300000, 0, 0) }, Array.Empty<PbpPlayingGame>(), true)),
+            () => Task.FromResult(OpenTablesReply.Empty),
+            () => Task.FromResult(((IReadOnlyList<RemoteSeat>)Array.Empty<RemoteSeat>(), true)));
+        var game = new Window();
+        launcher.OpenLobbyGame = _ => { launches++; game.Show(); return game; };
+        void Join()
+        {
+            var chip = launcher.FindControl<Button>("LobbyChip")!;
+            chip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            JoinButton((MenuItem)chip.ContextMenu!.Items[0]!).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
+        try
+        {
+            shell.Hide(); launcher.Show(); Join();
+            Assert.Equal(1, presented); Assert.Equal(0, launches);
+            due = false; shell.Hide(); launcher.Show(); Join();
+            Assert.Equal(1, launches); Assert.False(launcher.IsVisible);
+            game.Close(); Assert.True(launcher.IsVisible);
+        }
+        finally
+        {
+            MainShellWindow.LeashGateDueProvider = oldDue;
+            MainShellWindow.PresentLeashGateProvider = oldPresent;
+            game.Close(); launcher.Close();
+        }
+    });
+
+    [Fact]
+    public void LobbyRemoteJoinClaimsAndOpensTheReturnedSession() => Run(shell =>
+    {
+        var launcher = new LauncherWindow();
+        typeof(LauncherWindow).GetField("_panel", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(launcher, shell);
+        launcher.ReadLobbyGates = () => LobbyGates.From(true, true, true);
+        launcher.CreateLobby = () => new LobbyPoll(new LobbyTimer(), () => true, () => Array.Empty<Friend>(),
+            () => Task.FromResult(PbpLobbyReply.Empty), () => Task.FromResult(OpenTablesReply.Empty),
+            () => Task.FromResult(((IReadOnlyList<RemoteSeat>)new[] { new RemoteSeat("subject", "Host", 1, "light", Array.Empty<string>(), false) }, true)));
+        string? claimed = null; string? opened = null;
+        launcher.ClaimLobbySubject = (key, _) => { claimed = key; return Task.FromResult<string?>("https://example.invalid/#pin"); };
+        launcher.OpenLobbyUrl = url => { opened = url; return true; };
+        try
+        {
+            launcher.Show();
+            var chip = launcher.FindControl<Button>("LobbyChip")!;
+            chip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var row = (MenuItem)chip.ContextMenu!.Items[0]!;
+            var join = JoinButton(row);
+            Assert.True(join.IsEnabled);
+            join.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal("subject", claimed);
+            Assert.Equal("https://example.invalid/#pin", opened);
+        }
+        finally { launcher.Close(); }
+    });
+
+    [Fact]
+    public void LobbyRemoteClaimInFlightWhenLockdownStarts_IsCancelledAndNeverOpens() => Run(shell =>
+    {
+        var launcher = new LauncherWindow();
+        typeof(LauncherWindow).GetField("_panel", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(launcher, shell);
+        launcher.ReadLobbyGates = () => LobbyGates.From(true, true, true);
+        launcher.CreateLobby = () => new LobbyPoll(new LobbyTimer(), () => true, () => Array.Empty<Friend>(),
+            () => Task.FromResult(PbpLobbyReply.Empty), () => Task.FromResult(OpenTablesReply.Empty),
+            () => Task.FromResult(((IReadOnlyList<RemoteSeat>)new[] { new RemoteSeat("subject", "Host", 1, "light", Array.Empty<string>(), false) }, true)));
+        var reply = new TaskCompletionSource<string?>();
+        var token = System.Threading.CancellationToken.None; string? opened = null;
+        launcher.ClaimLobbySubject = (_, ct) => { token = ct; return reply.Task; };
+        launcher.OpenLobbyUrl = url => { opened = url; return true; };
+        var ld = LockdownService.Current = new LockdownService();
+        try
+        {
+            launcher.Show();
+            var chip = launcher.FindControl<Button>("LobbyChip")!;
+            chip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            JoinButton((MenuItem)chip.ContextMenu!.Items[0]!).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.False(token.IsCancellationRequested);
+            ld.Activate(TimeSpan.FromMinutes(30));
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(token.IsCancellationRequested);
+            reply.SetResult("https://example.invalid/#pin");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(opened);
+        }
+        finally { ld.Deactivate(); launcher.Close(); }
+    });
+
+    [Fact]
+    public void PanicCancelsInFlightLobbyClaimAndIgnoresLateReply() => Run(shell =>
+    {
+        LauncherWindow.BackToLauncher(shell);
+        var launcher = LauncherWindow.Instance!;
+        launcher.ReadLobbyGates = () => LobbyGates.From(true, true, true);
+        var reply = new TaskCompletionSource<string?>();
+        var token = System.Threading.CancellationToken.None; string? opened = null;
+        launcher.ClaimLobbySubject = (_, ct) => { token = ct; return reply.Task; };
+        launcher.OpenLobbyUrl = url => { opened = url; return true; };
+        var row = new LobbyRow { Game = LobbyGame.Remote, State = LobbyRowState.Open, Key = "subject" };
+        typeof(LauncherWindow).GetMethod("JoinLobbyRow", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(launcher, new object[] { row });
+        Assert.True(token.CanBeCanceled);
+        PanicSurfaces.StopAll("lobby test", shell);
+        Assert.True(token.IsCancellationRequested);
+        reply.SetResult("https://example.invalid/#pin");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Null(opened);
+        launcher.ClaimLobbySubject = (_, ct) => { token = ct; return Task.FromResult<string?>("https://example.invalid/#new"); };
+        typeof(LauncherWindow).GetMethod("JoinLobbyRow", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(launcher, new object[] { row });
+        Assert.False(token.IsCancellationRequested);
+        Assert.Equal("https://example.invalid/#new", opened);
+    });
+
     [Fact]
     public void HiddenBoot_ConcealsTheWholeWindowUntilRoutingCompletes() => Run(shell =>
     {
@@ -98,6 +356,33 @@ public sealed class LauncherWindowTests
             Key = "panel-offer-test", Open = () => opened = true,
         });
         Assert.True(opened);
+    }, pumpUntilIdle: false);
+
+    private sealed class HideThrowsShell : MainShellWindow
+    {
+        internal bool ThrowOnHide = true;
+        public override void Hide()
+        {
+            if (ThrowOnHide) { ThrowOnHide = false; throw new InvalidOperationException("hide failed"); }
+            base.Hide();
+        }
+    }
+
+    [Fact]
+    public void HiddenBoot_RoutingThrows_ReleasesTheStartupLadder() => Run(_ =>
+    {
+        LauncherWindow.Boot = new BootDecision(BootSurface.Launcher, null);
+        var panel = new HideThrowsShell();
+        try
+        {
+            panel.PrepareLauncherBoot();
+            Assert.True(ConditioningControlPanel.Avalonia.Platform.StartupLadder.LauncherHolding);
+            Assert.Throws<InvalidOperationException>(() => panel.Show());
+            Assert.False(ConditioningControlPanel.Avalonia.Platform.StartupLadder.LauncherHolding);
+            Assert.False(panel.BuildingHiddenForBoot);
+            Assert.Equal(1, panel.Opacity);
+        }
+        finally { panel.Close(); }
     }, pumpUntilIdle: false);
 
     [Fact]
@@ -150,6 +435,14 @@ public sealed class LauncherWindowTests
         finally { ConditioningControlPanel.Avalonia.Platform.OsNotifications.Sink = oldSink; }
     }, pumpUntilIdle: false);
 
+    /// <summary>Declutter 2026-11-15: the tiles live behind the Games door; open its page at once.</summary>
+    private static LauncherWindow Seat(LauncherWindow w)
+    {
+        w.SeatDoorPage(LauncherDoor.Games);
+        Dispatcher.UIThread.RunJobs();
+        return w;
+    }
+
     private static string[] Tiles(LauncherWindow w) =>
         w.FindControl<UniformGrid>("GamesGrid")!.Children.Select(c => (string)c.Tag!).ToArray();
 
@@ -171,7 +464,7 @@ public sealed class LauncherWindowTests
             LauncherWindow.BackToLauncher(shell);
             shell.StepLauncherFade(1);
             Dispatcher.UIThread.RunJobs();
-            var w = LauncherWindow.Instance!;
+            var w = Seat(LauncherWindow.Instance!);
             var tile = (Border)w.FindControl<UniformGrid>("GamesGrid")!.Children[^1];
             Assert.True(global::ConditioningControlPanel.Avalonia.Controls.TierFxBorder.HasBand(tile));
             CoreAccount.IsLoggedInProvider = () => false;
@@ -397,9 +690,12 @@ public sealed class LauncherWindowTests
         Assert.True(launcher.IsVisible);
         Assert.False(shell.IsVisible);
 
-        // Only the destinations this head has: the Breakout demo, Piece by Piece, Racing Thoughts and Down the Rabbit Hole game hosts,
-        // then the intake tab.
-        Assert.Equal(new[] { "breakoutdemo", "piecebypiece", "race", "dtrh", "intake" }, Tiles(launcher));
+        // Declutter 2026-11-15: the launcher opens on its two doors and no tiles; the Games door's page holds
+        // the destinations this head has: the one Breakout card, Piece by Piece, Racing Thoughts and Down the
+        // Rabbit Hole game hosts, then the intake tab.
+        Assert.Empty(Tiles(launcher));
+        Seat(launcher);
+        Assert.Equal(new[] { "breakout", "piecebypiece", "race", "raceclassic", "dtrh", "intake" }, Tiles(launcher));
         var tile = launcher.FindControl<UniformGrid>("GamesGrid")!.Children[^1];
         Assert.Contains(Loc.Get("launcher_game_intake_title"), Texts(tile));
         Assert.Contains(Loc.Get("launcher_play"), Texts(tile));
@@ -411,20 +707,6 @@ public sealed class LauncherWindowTests
         Assert.Equal("gradedintake", shell.CurrentTab);
     });
 
-    [Fact]
-    public void LobbyDropdownOpensTheLobbyPage() => Run(shell =>
-    {
-        Assert.True(LauncherWindow.BackToLauncher(shell));
-        var launcher = LauncherWindow.Instance!;
-        launcher.FindControl<Button>("LobbyChip")!.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-        var rows = launcher.FindControl<StackPanel>("LobbyDropRows")!;
-        Assert.True(launcher.FindControl<Popup>("LobbyDrop")!.IsOpen);
-        ((Button)rows.Children[^1]).RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-        Assert.True(shell.IsVisible);
-        Assert.Equal("availablesubjects", shell.CurrentTab);
-        Assert.False(launcher.IsVisible);
-    });
-
     /// <summary>WPF 7.1.5 Tiles.cs:220: a press and release anywhere on the card runs Play; a press
     /// that ends off the card does not.</summary>
     [Fact]
@@ -434,7 +716,7 @@ public sealed class LauncherWindowTests
         CoreEntitlement.HasLabProvider = () => true;
         LauncherWindow.BackToLauncher(shell);
         Dispatcher.UIThread.RunJobs();
-        var w = LauncherWindow.Instance!;
+        var w = Seat(LauncherWindow.Instance!);
         var tile = w.FindControl<UniformGrid>("GamesGrid")!.Children[^1];
         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
         var art = tile.TranslatePoint(new Point(tile.Bounds.Width / 2, tile.Bounds.Height / 4), w)!.Value;
@@ -461,7 +743,7 @@ public sealed class LauncherWindowTests
         CoreAccount.IsLoggedInProvider = () => true;
         LauncherWindow.BackToLauncher(shell);
         Dispatcher.UIThread.RunJobs();
-        var w = LauncherWindow.Instance!;
+        var w = Seat(LauncherWindow.Instance!);
         var grid = w.FindControl<UniformGrid>("GamesGrid")!;
         // One tile fits: the block sits centred (WPF FitTiles).
         Assert.Equal(global::Avalonia.Layout.VerticalAlignment.Center, grid.VerticalAlignment);
@@ -492,7 +774,7 @@ public sealed class LauncherWindowTests
         CoreEntitlement.HasLabProvider = () => true;
         LauncherWindow.BackToLauncher(shell);
         Dispatcher.UIThread.RunJobs();
-        var launcher = LauncherWindow.Instance!;
+        var launcher = Seat(LauncherWindow.Instance!);
         var ld = LockdownService.Current = new LockdownService();
         try
         {
@@ -517,7 +799,7 @@ public sealed class LauncherWindowTests
         CoreAccount.IsLoggedInProvider = () => false;
         LauncherWindow.BackToLauncher(shell);
         Dispatcher.UIThread.RunJobs();
-        var w = LauncherWindow.Instance!;
+        var w = Seat(LauncherWindow.Instance!);
         var tile = w.FindControl<UniformGrid>("GamesGrid")!.Children[^1];
         // A real press/release on the art plate (not the Play button), as a user taps the card.
         void Press()
@@ -577,7 +859,7 @@ public sealed class LauncherWindowTests
         CoreAccount.IsLoggedInProvider = () => false;
         LauncherWindow.BackToLauncher(shell);
         Dispatcher.UIThread.RunJobs();
-        var tile = LauncherWindow.Instance!.FindControl<UniformGrid>("GamesGrid")!.Children[^1];
+        var tile = Seat(LauncherWindow.Instance!).FindControl<UniformGrid>("GamesGrid")!.Children[^1];
         Assert.Contains(Loc.Get("launcher_sign_in"), Texts(tile));
         Assert.Contains(Loc.Get("launcher_pill_sign_in"), Texts(tile));
         Assert.False(shell.IsVisible);
@@ -670,6 +952,11 @@ public sealed class LauncherWindowTests
         Dispatcher.UIThread.RunJobs();
         Assert.False(shell.IsVisible);
         Assert.True(LauncherWindow.Instance!.IsVisible);
+        Assert.True(global::ConditioningControlPanel.Avalonia.Platform.StartupLadder.LauncherHolding);
+        // restack b07 (#4413): a panel shown by a door other than the launcher's own OpenPanel still lets go.
+        LauncherWindow.Instance!.Hide();
+        shell.ShowFromTray();
+        Assert.False(global::ConditioningControlPanel.Avalonia.Platform.StartupLadder.LauncherHolding);
     });
 
     [Fact]
@@ -811,7 +1098,7 @@ public sealed class LauncherWindowTests
         Assert.False(w.FindControl<Button>("SignInPill")!.IsVisible);
         Assert.Equal("bambi", Text(w, "AccountName"));
         Assert.Equal("B", Text(w, "AvatarInitial"));
-        Assert.True(w.FindControl<StackPanel>("SpChip")!.IsVisible);
+        Assert.True(w.FindControl<Button>("SpChip")!.IsVisible);
         Assert.Equal(1234.ToString("N0"), Text(w, "SpReadout"));
         Assert.False(w.FindControl<Image>("TierBadge")!.IsVisible);   // no Patreon tier here
 
@@ -819,8 +1106,62 @@ public sealed class LauncherWindowTests
         w.RefreshAccount();
         Assert.False(w.FindControl<Button>("AccountChipButton")!.IsVisible);
         Assert.True(w.FindControl<Button>("SignInPill")!.IsVisible);
-        Assert.False(w.FindControl<StackPanel>("SpChip")!.IsVisible);
+        Assert.False(w.FindControl<Button>("SpChip")!.IsVisible);
     });
+
+    [Fact]
+    public void WalletChip_TracksBalanceAndSignIn() => Run(shell =>
+    {
+        CoreAccount.IsLoggedInProvider = () => false;
+        LauncherWindow.BackToLauncher(shell);
+        Dispatcher.UIThread.RunJobs();
+        var w = LauncherWindow.Instance!;
+        var chip = w.FindControl<Button>("SpChip")!;
+        Assert.False(chip.IsVisible);
+        CoreSettings.Current.SkillPoints = 1234;
+        CoreAccount.IsLoggedInProvider = () => true;
+        w.RefreshAccount();
+        Assert.True(chip.IsVisible);
+        Assert.Equal(1234.ToString("N0"), Text(w, "SpReadout"));
+        CoreSettings.Current.SkillPoints = 5678;
+        w.RefreshAccount();
+        Assert.Equal(5678.ToString("N0"), Text(w, "SpReadout"));
+        CoreAccount.IsLoggedInProvider = () => false;
+        w.RefreshAccount();
+        Assert.False(chip.IsVisible);
+    });
+
+    [Fact]
+    public void WalletReadout_AnimatesOnShowAndChange_AndParks() => Run(shell =>
+    {
+        CoreAccount.IsLoggedInProvider = () => true;
+        CoreSettings.Current.SkillPoints = 1000;
+        LauncherWindow.BackToLauncher(shell);
+        var w = LauncherWindow.Instance!;
+        CoreSettings.Current.MotionLevel = MotionLevel.Full;
+        w.Hide();
+        w.Show();
+        Assert.Equal(0.ToString("N0"), Text(w, "SpReadout"));
+        w.StepFx(0.45);
+        Assert.Equal(750.ToString("N0"), Text(w, "SpReadout"));
+        w.StepFx(0.45);
+        Assert.Equal(1000.ToString("N0"), Text(w, "SpReadout"));
+        CoreSettings.Current.SkillPoints = 2000;
+        w.RefreshAccount();
+        w.StepFx(0.3);
+        Assert.Equal(1750.ToString("N0"), Text(w, "SpReadout"));
+        CoreSettings.Current.MotionLevel = MotionLevel.Off;
+        w.StepFx(0.01);
+        Assert.Equal(2000.ToString("N0"), Text(w, "SpReadout"));
+        CoreSettings.Current.MotionLevel = MotionLevel.Reduced;
+        CoreSettings.Current.SkillPoints = 3000;
+        w.RefreshAccount();
+        w.StepFx(0.3);
+        Assert.Equal(2750.ToString("N0"), Text(w, "SpReadout"));
+        w.Hide();
+        Assert.Equal(3000.ToString("N0"), Text(w, "SpReadout"));
+        Assert.False(w.FxTicking);
+    }, pumpUntilIdle: false);
 
     [Fact]
     public void PanelCard_ShowsStatsAndRunningStatus_StopLinkStopsTheEngine() => Run(shell =>
@@ -861,10 +1202,47 @@ public sealed class LauncherWindowTests
     });
 
     [Fact]
+    public void EngineStoppedOutsideLauncher_ImmediatelyRefreshesThePanelCard() => Run(shell =>
+    {
+        var oldHook = CoreEngine.StoppedHook;
+        CoreEngine.StoppedHook = shell.OnEngineStopped;
+        try
+        {
+            shell.StartEngine();
+            Assert.True(CoreEngine.IsRunning);
+            LauncherWindow.BackToLauncher(shell);
+            var w = LauncherWindow.Instance!;
+            Assert.True(w.FindControl<Button>("StopLink")!.IsVisible);
+            Assert.Equal(Loc.Get("launcher_panel_open"), Text(w, "PanelCtaText"));
+
+            CoreEngine.Stop(); // session or panic path, not the launcher's Stop button
+            Assert.False(w.FindControl<Button>("StopLink")!.IsVisible);
+            Assert.Equal(Loc.Get("launcher_panel_idle"), Text(w, "StatusText"));
+            Assert.Equal(Loc.Get("launcher_panel_launch"), Text(w, "PanelCtaText"));
+        }
+        finally { CoreEngine.StoppedHook = oldHook; CoreEngine.Stop(); }
+    });
+
+    [Fact]
+    public void BreakoutDemoTile_UsesTheBuiltInCover() => Run(shell =>
+    {
+        LauncherWindow.BackToLauncher(shell);
+        // Declutter 2026-11-15: the one Breakout card on the Games page wears the demo's built-in cover.
+        var w = Seat(LauncherWindow.Instance!);
+        var tile = w.FindControl<UniformGrid>("GamesGrid")!.Children.Single(c => (string?)c.Tag == "breakout");
+        // The art sits in the tile's sliding art host, under the tilt and sheen layers.
+        var cover = Assert.Single(global::Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants((Border)tile).OfType<Image>());
+        Assert.Same(ConditioningControlPanel.Avalonia.Helpers.BreakoutCardArt.Demo, cover.Source);
+        Assert.Equal(global::Avalonia.Media.Stretch.UniformToFill, cover.Stretch);
+    });
+
+    [Fact]
     public void ModPill_ReadsTheActiveMod_ASwitchRepaintsThePillAndRedrawsTheTiles() => Run(shell =>
     {
         var snapshot = new CoreModsSnapshot();
-        var oldResources = Application.Current!.Resources.Keys.ToHashSet();
+        // Values too, not only keys: an earlier repaint may already own PinkColor at the top level, and the
+        // switch below would leave the Dronification green there for every later test.
+        var oldResources = Application.Current!.Resources.ToDictionary(x => x.Key, x => x.Value);
         try
         {
             CoreSettings.Current.ActiveModId = BuiltInMods.CCPDefaultId;
@@ -872,7 +1250,7 @@ public sealed class LauncherWindowTests
             var mods = global::ConditioningControlPanel.Avalonia.App.Mods!;
             LauncherWindow.BackToLauncher(shell);
             Dispatcher.UIThread.RunJobs();
-            var w = LauncherWindow.Instance!;
+            var w = Seat(LauncherWindow.Instance!);
             string Label() => LauncherModMenu.Label(Loc.Get("launcher_mod_label"), mods.ActiveMod.Name, "-");
             Assert.Equal(Label(), Text(w, "ModPillText"));
             var tileBefore = w.FindControl<UniformGrid>("GamesGrid")!.Children[^1];
@@ -885,8 +1263,9 @@ public sealed class LauncherWindowTests
         }
         finally
         {
-            foreach (var key in Application.Current.Resources.Keys.Where(k => !oldResources.Contains(k)).ToList())
+            foreach (var key in Application.Current.Resources.Keys.Where(k => !oldResources.ContainsKey(k)).ToList())
                 Application.Current.Resources.Remove(key);
+            foreach (var entry in oldResources) Application.Current.Resources[entry.Key] = entry.Value;
             snapshot.Dispose();
             global::ConditioningControlPanel.Avalonia.App.ResetReleaseContent();
             CoreSettings.Current.ActiveModId = BuiltInMods.CCPDefaultId;
@@ -914,7 +1293,9 @@ public sealed class LauncherWindowTests
     public void Lockdown_ModPillOpensNoMenu_AndSwitchModRefuses() => Run(shell =>
     {
         var snapshot = new CoreModsSnapshot();
-        var oldResources = Application.Current!.Resources.Keys.ToHashSet();
+        // Values too, not only keys: an earlier repaint may already own PinkColor at the top level, and the
+        // switch below would leave the Dronification green there for every later test.
+        var oldResources = Application.Current!.Resources.ToDictionary(x => x.Key, x => x.Value);
         var ld = LockdownService.Current = new LockdownService();
         try
         {
@@ -934,8 +1315,9 @@ public sealed class LauncherWindowTests
         finally
         {
             ld.Deactivate();
-            foreach (var key in Application.Current.Resources.Keys.Where(k => !oldResources.Contains(k)).ToList())
+            foreach (var key in Application.Current.Resources.Keys.Where(k => !oldResources.ContainsKey(k)).ToList())
                 Application.Current.Resources.Remove(key);
+            foreach (var entry in oldResources) Application.Current.Resources[entry.Key] = entry.Value;
             snapshot.Dispose();
             global::ConditioningControlPanel.Avalonia.App.ResetReleaseContent();
             CoreSettings.Current.ActiveModId = BuiltInMods.CCPDefaultId;

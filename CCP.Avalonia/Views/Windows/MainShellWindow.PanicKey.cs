@@ -7,8 +7,12 @@
 // a queued stop the UI thread never runs is torn down off-thread after 2 s.
 // The optional Pause key and the EscapeClaim surfaces ride Platform/Win32Input (Windows only).
 // Windows: Platform/Win32PanicKey (WH_KEYBOARD_LL on its own thread) feeds the same HandlePanicKeyPress.
-// ponytail: a rebind while a portal session is open keeps the OLD trigger until the effects stop and
-// the next effect re-binds; re-bind on PanicKey change if that matters.
+// A rebind applies while a portal session is open, as WPF's hook reads the key per press: the 2 s portal
+// watch closes the session and binds the new key (RebindPortalIfKeyChanged). A key X cannot hear warns the
+// user once (X11PanicKey.Unhearable) instead of going silently dead.
+// ccp-bugs #1752: each key binds its own portal shortcut id (PortalPanicShortcut.IdFor), a report for a key that
+// is no longer the setting is dropped (PortalReportIsCurrent), and a desktop that binds another key than the
+// chosen one has its grab released with a notice (panic_portal_wrong_key); XInput2 keeps the chosen key.
 
 using System;
 using System.ComponentModel;
@@ -39,10 +43,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _portalAllowed = true;
             SeedPanicAftermath();
             // WPF EscapeClaim surfaces (TAB-8 / DESK-3): the focus snapshot the hook thread reads.
-            EscapeClaim.MarkType(typeof(Views.Controls.FriendsDrawer));
             EscapeClaim.StartTracking();
             if (OperatingSystem.IsWindows()) return Win32Input.Start(() => HandlePanicKeyPress(DateTime.Now));   // WH_KEYBOARD_LL twin
-            return X11PanicKey.Start(() => CoreSettings.Current.PanicKey, OnX11PanicPress);
+            X11PanicKey.Unhearable = WarnUnhearable;
+            var started = X11PanicKey.Start(() => CoreSettings.Current.PanicKey, OnX11PanicPress);
+            if (started) KeywordTriggerHead.AttachKeyboard(); // constructor sync precedes the X11 listener
+            return started;
         }
 
         /// <summary>One X11 raw press of the panic key (listener thread): the panic, then the leash hold,
@@ -97,30 +103,40 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>One press of the configured key (UI thread). A foreground board or DTRH may keep the first
         /// Escape as pause; unclaimed presses stop everything. A second
         /// counted press within 2 s exits the app, as WPF does when no engine is running.</summary>
-        internal void HandlePanicKeyPress(DateTime now)
+        internal void HandlePanicKeyPress(DateTime now) => HandlePanicKeyPress(now, false);
+
+        private void HandlePanicKeyPress(DateTime now, bool fromStopButton)
         {
             var s = CoreSettings.Current;
             // WPF MainWindow.xaml.cs:914: a Pause-key capture takes the press before the panic branch, so the
             // Escape that unbinds Pause (the default panic key) is never also a panic.
-            if (CapturingPanicKey || Controls.AppSettings.DevicesSettingsSection.CapturingPauseKey) return;
+            if (!fromStopButton && (CapturingPanicKey || Controls.AppSettings.DevicesSettingsSection.CapturingPauseKey)) return;
             // WPF MainWindow.xaml.cs:888: Lockdown ignores every GLOBAL key, whatever LockdownDisablePanicKey
             // says. Only this listener layer: window and TextBox input (the secret phrase) are untouched.
             // Panic off is the same refusal. Both share Core VoicePanicReach.PanicKeyRuns with the voice
-            // panic and the blink stop (hard rule 6: no stop is more permissive than this key).
+            // panic and the blink stop (hard rule 6: no stop is more permissive than this key). The Remote HUD
+            // Stop goes through it too: WPF HandlePanicFromStopButton (MainWindow.xaml.cs:1597) skips the hook's
+            // Lockdown check, against its own RemoteHudRules.LocalPanicAllowed (avalonia-decisions.html 2026-11-04).
             if (!VoicePanicReach.PanicKeyRuns(LockdownActive, s.PanicKeyEnabled))
             {
                 if (LockdownActive) Serilog.Log.Information("Panic key ignored under Lockdown");
                 // WPF LeashPanicKeyWhilePanicOff: panic always works on a leash. The leash part alone runs
                 // (the task parks, a lines card it opened closes, its window closes, the gate stands back);
                 // the session, effects and exit ladder are untouched. The hold-to-cut rides LeashHoldPressed.
-                if (LeashHoldLeashed) PanicKeyLeashOnly(fromKey: true);
+                if (LeashHoldLeashed) PanicKeyLeashOnly(fromKey: !fromStopButton);
                 return;
             }
             // WPF MainWindow.xaml.cs:1557: a game's pause, BEFORE everything below: a pause is not a panic.
-            if (TryGamePauseOnEscape(now)) return;
+            // A Stop button click is never a game's Escape (WPF MainWindow.xaml.cs:1548,1597-1607).
+            if (TryGamePauseOnEscape(now, fromPanicKey: !fromStopButton)) return;
             // Every press, before the lock-card stop or the capture abort reads as silence.
             try { IntakeHostWindow.StopMicsForPanic(); } catch (Exception ex) { Serilog.Log.Warning(ex, "Panic: stopping the mics failed"); }
             CancelPendingAi();   // every press, even one a lock card or the palette consumes
+            // WPF MainWindow.xaml.cs:1655: the welcome show stops before EMI's panic hold, so the hold face is not
+            // swallowed by a presentation still on screen. The stop pass's "first-show" row repeats it (idempotent).
+            try { WelcomeShow.FirstShowService.Stop(); } catch (Exception ex) { Serilog.Log.Warning(ex, "Panic: first show stop failed"); }
+            // WPF MainWindow.xaml.cs:1635: the weekly Super try ends here too, before any rung below returns early.
+            try { global::ConditioningControlPanel.Avalonia.Controls.Super.SuperPreview.End(panic: true); } catch (Exception ex) { Serilog.Log.Warning(ex, "Panic: super preview end failed"); }
             try { EmiDesk.EmiDeskService.Instance.PanicSilence(); } catch (Exception ex) { Serilog.Log.Warning(ex, "EMI panic silence failed"); } // WPF MainWindow.xaml.cs:1620
             // WPF MainWindow.xaml.cs:1620: Circe's Tab safety hold, armed up here because the lock-card, palette and
             // grace-pause rungs below return before the stop pass ("chaster-hold"). A game's pause above is no panic.
@@ -128,11 +144,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // WPF MainWindow.xaml.cs:1567 LeashOnPanicPress, before the lock-card rung: the leash task parks first,
             // or a Lines task reopens the card the press just dismissed. fromKey: only this physical press may be the
             // Escape that closes the Ctrl+K palette (the stop pass's own "leash-task" never skips).
-            try { Platform.LeashTaskHost.OnPanicPress(this, fromKey: true); } catch (Exception ex) { Serilog.Log.Warning("Leash panic failed: {E}", ex.Message); }
+            try { Platform.LeashTaskHost.OnPanicPress(this, fromKey: !fromStopButton); } catch (Exception ex) { Serilog.Log.Warning("Leash panic failed: {E}", ex.Message); }
 
             // Same evaluation order as WPF: asking the palette closes it, so never ask with a card up.
             bool lockCardOpen = LockCardWindow.IsAnyOpen();
-            bool paletteClaimed = !lockCardOpen
+            bool paletteClaimed = !fromStopButton && !lockCardOpen
                 && string.Equals(s.PanicKey, "Escape", StringComparison.OrdinalIgnoreCase)
                 && SettingsPaletteWindow.TryConsumeEscape();
             var rung = PanicPolicy.Decide(lockCardOpen, paletteClaimed, PanicPolicy.OverrideEnabled(s));
@@ -142,6 +158,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (rung != PanicPolicy.Rung.DismissSettingsPalette) PanicAftermath.ArmQuiet();
             if (rung == PanicPolicy.Rung.DismissLockCard) { StopLockCards(); StopCameraForPanic(); }
             if (!PanicPolicy.StopsSurfaces(rung)) return;
+            // WPF MainWindow.xaml.cs:1734: a live Chaos descent outranks both game handoffs.
+            // This head stops Chaos through the normal stop pass, including during its countdown.
+            if (rung == PanicPolicy.Rung.RunLadder && !Chaos.ChaosRunHost.IsActive)
+            {
+                // WPF MainWindow.xaml.cs:1741,1763: DtRH before the Back Room, including Breakout.
+                // WPF :1806-1829: then the For You feed's two rungs (ghost off, then close). Override still stops all.
+                if (Games.GameWindow.HandleDtrhPanic()
+                    || Games.GameWindow.HandleBreakoutPanic(now)
+                    || Games.GameWindow.ForYouTakesPanicKey())
+                {
+                    StopCameraForPanic(); // decision C: every panic that stops a surface stops the camera
+                    return;
+                }
+            }
             // WPF MainWindow.xaml.cs:1709: close the game surface that owns the screen, then the normal
             // stop tail with the exit ladder NOT armed (and no grace pause), in BOTH modes: override
             // (MainWindow.xaml.cs:1627) and ladder (:1720 RunPanicStopTail(advanceExitLadder: false)).
@@ -203,14 +233,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// closes the game through PanicSurfaces "games" / "intake"), and main 251b60807's frontGameReady: a game
         /// whose page is still booting (or on its way out) cannot pause, so its Escape is a full panic. The kept
         /// press is handed to the page as well (each page's host-escape.js), since its own keydown never comes
-        /// while the web view is out of focus. Only a real key press reaches here (the HUD and leash gate buttons
-        /// call PanicSurfaces directly), so fromPanicKey is always true on this head.
+        /// while the web view is out of focus. The Remote HUD Stop passes fromPanicKey false, so a click never pauses
+        /// the game under the non-activating pill (WPF MainWindow.xaml.cs:1548).
         /// Not hosted on this head yet, so never in front: the full Breakout, the Arcademy, the Back Room room, Goon.</summary>
-        internal bool TryGamePauseOnEscape(DateTime now)
+        internal bool TryGamePauseOnEscape(DateTime now, bool fromPanicKey = true)
         {
             try
             {
-                var game = Games.GameWindow.EscapePauseInFront();
+                // The Linux race shell's session window is never shown, so the shell's focus stands in for IsActive.
+                var game = Games.GameWindow.EscapePauseInFront() ?? Games.LinuxRaceHost.InFrontWindow;
                 var page = game?.KeptEscapePage ?? PanicPolicy.KeptEscapePage.None;
                 bool ready = game?.KeptEscapeReady == true;
                 var intake = game == null ? IntakeHostWindow.InFront() : null;
@@ -220,11 +251,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     In(PanicPolicy.KeptEscapePage.Race), ready, In(PanicPolicy.KeptEscapePage.Board), ready,
                     In(PanicPolicy.KeptEscapePage.Breakout), ready, In(PanicPolicy.KeptEscapePage.Dtrh), ready,
                     intakeInFront: intake != null, intakeReady: intakeReady,
+                    counterInFront: In(PanicPolicy.KeptEscapePage.Counter), counterReady: ready,
                     glassroadInFront: In(PanicPolicy.KeptEscapePage.Glassroad), glassroadReady: ready);
                 bool claim = PanicPolicy.GameClaimsEscapeAsPause(CoreSettings.Current.PanicKey,
                     gameInFront: game != null || intake != null, engineRunning: CoreEngine.IsRunning,
                     lockCardOpen: LockCardWindow.IsAnyOpen(), lastClaimUtc: _lastGameEscapeClaim, nowUtc: now,
-                    frontGameReady: Route(true) != PanicPolicy.KeptEscapePage.None, fromPanicKey: true);
+                    frontGameReady: Route(true) != PanicPolicy.KeptEscapePage.None, fromPanicKey: fromPanicKey);
                 if (!claim) { _lastGameEscapeClaim = null; return false; }
                 _lastGameEscapeClaim = now;
                 Serilog.Log.Information("Panic: Escape kept by {Game} as its pause (again within 2 s = full panic)",
@@ -268,6 +300,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private static Task? _portalBind;
         private static bool _portalFailed, _portalAllowed;
         private static DispatcherTimer? _portalWatch;
+        private static readonly System.Collections.Generic.Queue<Action> PortalStartQueue = new();
 
         // The shell's live hold, not PortalPanicShortcut.IsHeld: that stays true after a lost Deactivated.
         internal static bool KeepPortalBound =>
@@ -275,14 +308,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         // WPF MainWindow.xaml.cs:878-881,2329-2330: panic-off and Lockdown retain
         // the leash-only route. Decision C still limits the consuming grab to effects/holds.
-        private static bool PanicRouteWanted => CoreSettings.Current.PanicKeyEnabled || LeashHoldLeashed;
+        internal static bool PanicRouteWanted => CoreSettings.Current.PanicKeyEnabled || LeashHoldLeashed;
 
         // Decision C: unlike WPF's non-consuming hook (MainWindow.Leash.cs:434-437),
         // a portal grab must not last the whole leash. Only finish an already-live hold.
         private static bool PortalLeashSafetyNeeded => PortalHoldLive;
 
         private static bool AnyEffectRunning =>
-            CoreEngine.IsRunning || CoreFlash.IsRunning || CoreSubliminal.IsRunning || BouncingTextOverlay.IsRunning
+            PortalStartQueue.Count > 0 || CoreEngine.IsRunning || CoreFlash.IsRunning || CoreSubliminal.IsRunning || BouncingTextOverlay.IsRunning
             || Views.Overlays.BlinkTrainerSession.IsRunning;
 
         /// <summary>Every desktop-effect start goes through here. <paramref name="start"/> must re-check
@@ -364,57 +397,232 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             finally { PanicBindingSync.Release(); }
         }
 
+        // The head posts to the UI after the portal answers; tests can hold that posted callback.
+        internal static Action<Action> PostPortalStart = start => Dispatcher.UIThread.Post(start);
+
         internal static void StartEffect(Action start)
         {
-            if ((!_portalAllowed && PortalPanicShortcut.BindForTests == null) || PortalPanicShortcut.IsBound || _portalFailed || (!PanicRouteWanted && !PortalLeashSafetyNeeded)
-                || (PortalPanicShortcut.BindForTests == null && (!OperatingSystem.IsLinux() || string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")))))
+            if (PortalStartQueue.Count == 0 && ((!_portalAllowed && PortalPanicShortcut.BindForTests == null)
+                || (PortalPanicShortcut.IsBound && _portalBind is not { IsCompleted: false }) || _portalFailed
+                || (!PanicRouteWanted && !PortalLeashSafetyNeeded)
+                || (PortalPanicShortcut.BindForTests == null && (!OperatingSystem.IsLinux() || string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"))))))
             {
                 start();
                 return;
             }
+            PortalStartQueue.Enqueue(start);
+            if (PortalStartQueue.Count != 1) return;
             _portalBind ??= BindPortalAsync();
-            _portalBind.ContinueWith(_ => Dispatcher.UIThread.Post(start), TaskScheduler.Default);
+            // Post as soon as binding completes, including an already-completed bind. Leaving the
+            // continuation on the thread pool can keep the portal alive after the last effect stops.
+            _portalBind.ContinueWith(_ => PostPortalStart(() =>
+            {
+                while (PortalStartQueue.Count > 0)
+                {
+                    try { PortalStartQueue.Dequeue()(); }
+                    catch (Exception ex) { Serilog.Log.Error(ex, "Deferred effect start failed"); }
+                }
+                // A key chosen while the desktop was asked binds now, with the queue empty (#1752 review).
+                RebindPortalIfKeyChanged();
+            }), System.Threading.CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        }
+
+        /// <summary>The bound panic key cannot fire on this desktop (listener thread): say so, never only in the
+        /// log. The tray's Stop everything still works.</summary>
+        internal static void WarnUnhearable(string? key) => Dispatcher.UIThread.Post(() =>
+            App.Notifications.Show(Loc.GetF("panic_key_unhearable", key ?? ""), Helpers.NotificationType.Warning, TimeSpan.FromSeconds(12)));
+
+        // The key the open (or opening) portal session was asked for.
+        private static string? _portalKey;
+        private static bool _portalRebinding;
+        internal static string? PortalKeyForTest => _portalKey;
+
+        // #1752: the desktop bound another key than the chosen one, so this session's reports are not the panic key.
+        private static volatile bool _portalWrongKey;
+
+        /// <summary>A portal report counts only for the key the session was opened for while that key is still
+        /// the setting, and never for a session the desktop bound to another key (#1752). WPF's hook reads the
+        /// key per press, so a key the user replaced stops at once; the 2 s watch re-binds the new one.</summary>
+        internal static bool PortalReportIsCurrent(string? sessionKey) =>
+            !_portalWrongKey && string.Equals(sessionKey, CoreSettings.Current.PanicKey, StringComparison.Ordinal);
+
+        // #1752 review: a report can arrive between BindShortcuts returning and the trigger check posted to the UI
+        // thread. Until that check ran (false only while a bind is being answered), a report is HELD, not handled:
+        // a wrong key never panics before its grab is released, and the chosen key's press is replayed by the check
+        // a few milliseconds later instead of being lost. XInput2 hears the chosen key in CCP's windows throughout,
+        // and the effect queued behind this bind starts only after the check, so the chosen key still panics.
+        private static volatile bool _portalChecked = true;
+        private static int _portalEarlyPress;
+        private static MainShellWindow? _portalEarlyShell;
+        // Each bind's posted check carries its number; a check from a bind that was reset (tests) does nothing.
+        private static int _portalGeneration;
+
+        /// <summary>One portal Activated for the session opened for <paramref name="sessionKey"/> (D-Bus thread).</summary>
+        internal static void PortalActivated(string? sessionKey, MainShellWindow? shell)
+        {
+            if (!PortalReportIsCurrent(sessionKey))
+            {
+                Serilog.Log.Information("Panic: portal report for '{Key}' dropped, it is no longer the panic key", sessionKey);
+                return;
+            }
+            if (!_portalChecked)
+            {
+                _portalEarlyShell = shell;
+                System.Threading.Interlocked.Exchange(ref _portalEarlyPress, 1);
+                // The check may have run between the two reads: then exactly one side takes the press.
+                if (!_portalChecked || System.Threading.Interlocked.Exchange(ref _portalEarlyPress, 0) == 0)
+                {
+                    Serilog.Log.Information("Panic: portal report held until the desktop's trigger is checked");
+                    return;
+                }
+            }
+            Serilog.Log.Information("Panic trigger: GlobalShortcuts portal Activated");
+            shell?.OnPortalPanicActivated();
+        }
+
+        // The trigger check is done: a held press is replayed (the chosen key) or dropped (anything else).
+        private static void PortalChecked(bool replay)
+        {
+            _portalChecked = true;
+            var shell = _portalEarlyShell ?? Current;
+            _portalEarlyShell = null;
+            if (System.Threading.Interlocked.Exchange(ref _portalEarlyPress, 0) == 0 || !replay) return;
+            Serilog.Log.Information("Panic trigger: GlobalShortcuts portal Activated (held until the trigger check)");
+            shell?.OnPortalPanicActivated();
+            if (!PortalPanicShortcut.IsHeld) shell?.OnPortalPanicReleased();   // released before the replay: no stuck hold
+        }
+
+        /// <summary>Test seam: every static of the portal bookkeeping back to a fresh process, including a check a
+        /// bind posted that has not run yet (it becomes a no-op).</summary>
+        internal static void ResetPortalForTests()
+        {
+            System.Threading.Interlocked.Increment(ref _portalGeneration);
+            _portalWatch?.Stop();
+            _portalWatch = null;
+            _portalBind = null;
+            (_portalFailed, _portalKey, _portalRebinding, _portalWrongKey, _portalChecked) = (false, null, false, false, true);
+            (_portalEarlyPress, _portalEarlyShell) = (0, null);
+            PortalStartQueue.Clear();
+            PortalPanicShortcut.SetSessionForTests(null, null);
         }
 
         private static async Task BindPortalAsync()
         {
-            var trigger = await PortalPanicShortcut.BindAsync(CoreSettings.Current.PanicKey, Loc.Get("panic_portal_description"),
-                () =>
-                {
-                    Serilog.Log.Information("Panic trigger: GlobalShortcuts portal Activated");
-                    Current?.OnPortalPanicActivated();
-                },
-                () => Dispatcher.UIThread.Post(() => Current?.OnPortalPanicReleased()));
+            var key = _portalKey = CoreSettings.Current.PanicKey;
+            var generation = System.Threading.Interlocked.Increment(ref _portalGeneration);
+            _portalWrongKey = false;
+            _portalEarlyPress = 0;
+            _portalChecked = false;
+            string? trigger;
+            try
+            {
+                trigger = await PortalPanicShortcut.BindAsync(key, Loc.Get("panic_portal_description"),
+                    () => PortalActivated(key, Current),
+                    () => Dispatcher.UIThread.Post(() => Current?.OnPortalPanicReleased()));
+            }
+            catch { _portalChecked = true; throw; }
             Dispatcher.UIThread.Post(() =>
             {
+                if (generation != System.Threading.Volatile.Read(ref _portalGeneration)) return;
                 if (trigger == null)
                 {
+                    PortalChecked(replay: false);   // no session: nothing was bound that could report
                     _portalFailed = true;
                     App.Notifications.Show(Loc.Get("panic_portal_unavailable"), Helpers.NotificationType.Warning, TimeSpan.FromSeconds(10));
                     return;
                 }
+                // #1752 review: the user picked another key while the desktop's dialog was open. Whatever the desktop
+                // bound for the old key is neither a refusal nor a wrong key: bind the key that is the setting now.
+                // The old session's reports are already dropped (PortalReportIsCurrent).
+                if (!string.Equals(key, CoreSettings.Current.PanicKey, StringComparison.Ordinal))
+                {
+                    PortalChecked(replay: false);
+                    Serilog.Log.Information("Panic key: changed to '{Now}' while the desktop bound '{Key}'; re-binding", CoreSettings.Current.PanicKey, key);
+                    StartPortalWatch();   // the drain below re-binds once the starts queued behind this bind ran
+                    return;
+                }
+                // #1752: the desktop kept or chose another key for the shortcut. Let the grab go so that key is
+                // neither consumed nor a panic, stay on XInput2 for this run (no second ask), and say so.
+                if (PortalPanicShortcut.MatchTrigger(key, trigger) == PortalPanicShortcut.TriggerMatch.Other)
+                {
+                    _portalWrongKey = true;
+                    PortalChecked(replay: false);
+                    _portalFailed = true;
+                    Serilog.Log.Warning("Panic key: the desktop bound '{Trigger}' for '{Key}'; portal grab released, XInput2 only", trigger, key);
+                    _portalWatch?.Stop();
+                    _portalWatch = null;
+                    _ = PortalPanicShortcut.UnbindAsync();
+                    Current?.PanicRoutes.Forget();
+                    App.Notifications.Show(Loc.GetF("panic_portal_wrong_key", trigger, key), Helpers.NotificationType.Warning, TimeSpan.FromSeconds(12));
+                    return;
+                }
+                PortalChecked(replay: true);   // the chosen key (or a label we cannot read): a held press counts now
                 // trigger_description: what the compositor really bound, which the user may have changed.
                 // Empty = the compositor assigned no key, so never claim the configured one.
                 if (trigger.Length > 0)
                     App.Notifications.Show(Loc.GetF("panic_portal_bound", trigger), Helpers.NotificationType.Info, TimeSpan.FromSeconds(6));
                 else
                     App.Notifications.Show(Loc.Get("panic_portal_unavailable"), Helpers.NotificationType.Warning, TimeSpan.FromSeconds(10));
-                // 2 s poll for the last effect/hold ending rather than a hook in every stop path.
-                _portalWatch ??= new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background,
-                    (_, _) => ReleasePortalWhenUnused());
-                _portalWatch.Start();
+                StartPortalWatch();
             });
+        }
+
+        // 2 s poll for the last effect/hold ending rather than a hook in every stop path.
+        private static void StartPortalWatch()
+        {
+            _portalWatch ??= new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background,
+                (_, _) => ReleasePortalWhenUnused());
+            _portalWatch.Start();
         }
 
         // Shared with the headless tests so they exercise the real idle-release poll.
         internal static void ReleasePortalWhenUnused(MainShellWindow? shell = null)
         {
-            if (KeepPortalBound) return;
+            if (KeepPortalBound) { RebindPortalIfKeyChanged(shell); return; }
             _portalWatch?.Stop();
             _portalWatch = null;
             _portalBind = null;
             _ = PortalPanicShortcut.UnbindAsync();
             (shell ?? Current)?.PanicRoutes.Forget();   // the next press reaches XInput2 alone, inside a fast double press
+        }
+
+        /// <summary>WPF reads the panic key on every press (MainWindow.xaml.cs:943-960), so a rebind is live at once.
+        /// The portal grab holds the key it was opened for: once the capture is over and no hold rides the old key,
+        /// close that session and bind the new one, serialised with <see cref="SyncPanicEnabled"/>. XInput2 keeps
+        /// hearing X11 windows throughout (it re-resolves per event); a refused re-bind is the same notice as a
+        /// first refusal, and the run stays on XInput2 alone.</summary>
+        internal static void RebindPortalIfKeyChanged(MainShellWindow? shell = null)
+        {
+            if (_portalRebinding || !NeedsPortalRebind()) return;
+            _portalRebinding = true;
+            _ = RebindPortalAsync(shell);
+        }
+
+        private static bool NeedsPortalRebind() =>
+            PortalPanicShortcut.IsBound && !_portalFailed && !PortalHoldLive && !CapturingPanicKey
+            && !string.Equals(_portalKey, CoreSettings.Current.PanicKey, StringComparison.Ordinal);
+
+        private static async Task RebindPortalAsync(MainShellWindow? shell)
+        {
+            await PanicBindingSync.WaitAsync();
+            try
+            {
+                if (_portalBind != null) await _portalBind;
+                if (!NeedsPortalRebind() || !KeepPortalBound) return;
+                Serilog.Log.Information("Panic key: rebound to '{Key}' while the portal is bound; re-binding", CoreSettings.Current.PanicKey);
+                _portalWatch?.Stop();
+                _portalWatch = null;
+                await PortalPanicShortcut.UnbindAsync();
+                _portalBind = null;
+                (shell ?? Current)?.PanicRoutes.Forget();   // the old session can no longer echo an XInput2 press
+                StartEffect(() => { });
+            }
+            catch (Exception ex) { Serilog.Log.Warning(ex, "Panic key: portal re-bind failed"); }
+            finally
+            {
+                _portalRebinding = false;
+                PanicBindingSync.Release();
+            }
         }
 
         /// <summary>WPF LockCardService.Stop(dismissOpenCards: true).</summary>

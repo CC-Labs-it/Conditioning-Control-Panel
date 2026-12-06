@@ -140,7 +140,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 return mod != english ? mod : Loc.Get(key);
             }
 
-            TxtBambiTakeoverHeader.Text = CoreMods.Service?.GetTakeoverLabel() ?? Loc.Get("tab_takeover");
+            var takeoverLabel = CoreMods.Service?.GetTakeoverLabel() ?? Loc.Get("tab_takeover");
+            TxtBambiTakeoverHeader.Text = takeoverLabel;
+            TxtTakeoverLocked.Kind = IconKind.Bot;
+            TxtTakeoverLocked.Text = takeoverLabel;
+            ToolTip.SetTip(BtnAutonomyStartStop, Loc.GetF("tooltip_start_stop_takeover", takeoverLabel));
             TxtAutoFlash.Text = Label("Flashes", "tab_flashes");
             TxtAutoVideo.Text = Label("Videos", "tab_videos");
             TxtAutoSubliminal.Text = Label("Subliminals", "tab_subliminals");
@@ -499,7 +503,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         private async void BtnAutonomyStartStop_Click(object? sender, RoutedEventArgs e)
         {
             var s = CoreSettings.Current;
-            var turningOn = !s.AutonomyModeEnabled;
+            var turningOn = Shell?.AutonomyStoppedForPanic == true || !s.AutonomyModeEnabled;
             if (turningOn && !s.AutonomyConsentGiven)
             {
                 var owner = TopLevel.GetTopLevel(this) as Window;
@@ -532,8 +536,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             if (_isLoading) return;
             var s = CoreSettings.Current;
             var on = ChkAutonomyVoice.IsChecked == true;
-            if (s.AutonomyCanTriggerVoiceCommand == on) return;
-
+            // WPF MainWindow.Autonomy.cs:466-492 asks even when a stale saved flag is already on (#3969):
+            // the box shows off without mic consent, so comparing it to the flag would skip the prompt.
             if (on && !s.MicConsentGiven)
             {
                 var owner = TopLevel.GetTopLevel(this) as Window;
@@ -572,11 +576,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             CoreSettings.Save();
             PanelWallpaperDuration.IsVisible = !keep;
             if (keep) Shell?.WarnIfWallpaperLibraryEmpty(); // WPF MainWindow.Autonomy.cs:435
-            // ponytail: WPF MainWindow.Autonomy.cs:430-431 restores the original wallpaper on uncheck; needs a platform wallpaper service.
+            else _ = Platform.WallpaperHead.Service?.DeactivateAsync(); // WPF MainWindow.Autonomy.cs:430-431
         }
 
         /// <summary>WPF MainWindow.Autonomy.cs:329. The folder is saved for Takeover's wallpaper
-        /// action, which this head does not perform yet (no wallpaper service), so it is inert here.</summary>
+        /// action, using the shared local wallpaper host.</summary>
         private async void BtnWallpaperFolder_Click(object? sender, RoutedEventArgs e)
         {
             if (TopLevel.GetTopLevel(this) is not Window owner) return;

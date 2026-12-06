@@ -19,6 +19,7 @@ using ConditioningControlPanel.Models.Deeper;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Deeper;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -87,6 +88,64 @@ public sealed class WindowDropTests
         done.Close();
     });
 
+    private sealed class PackWinsRandom : Random
+    {
+        public readonly System.Collections.Generic.List<int> Bounds = new();
+        public override int Next(int maxValue) { Bounds.Add(maxValue); return maxValue - 1; }
+    }
+
+    // WPF MainWindow.SessionIO.cs:1814-1818 -> VideoService.RefreshVideosPath: a video import clears the
+    // local AND pack dealt queues but keeps every decrypt (restack b199, from #3944 / #4036).
+    [Fact]
+    public Task VideoImportRestartsThePackCycleWithoutDeletingThePlayingDecrypt() => Run(async (shell, root, assets) =>
+    {
+        var packRoot = Path.Combine(root, "pack-root");
+        var packDir = Path.Combine(packRoot, ".packs", "guid");
+        Directory.CreateDirectory(Path.Combine(packDir, "content"));
+        var manifest = new InstalledPackManifest { PackId = "p1", PackGuid = "guid", PackName = "One" };
+        for (var i = 0; i < 3; i++)
+        {
+            var name = $"{i}.enc";
+            File.WriteAllText(Path.Combine(packDir, "content", name), name);
+            manifest.Files.Add(new PackFileEntry
+                { OriginalName = $"{i}.mp4", ObfuscatedName = name, FileType = "video", Extension = ".mp4" });
+        }
+        File.WriteAllText(Path.Combine(packDir, ".manifest.enc"), "manifest");
+        var settings = new ConditioningControlPanel.Models.AppSettings();
+        var store = new ContentPackStore(() => packRoot, () => settings, () => { },
+            loadManifest: _ => Newtonsoft.Json.JsonConvert.SerializeObject(manifest),
+            decryptFile: File.ReadAllBytes, tempDir: () => Path.Combine(root, "temps"));
+        var random = new PackWinsRandom();
+        var pool = new PackMediaPool(ContentPackStore.VideoType, random, () => store);
+        var overlay = ConditioningControlPanel.Avalonia.Views.Overlays.MandatoryVideoOverlay.Instance;
+        var original = overlay.Scheduler;
+        var available = new[] { "old-a.mp4", "old-b.mp4" };
+        var scheduler = new MandatoryVideoScheduler(overlay, library: () => available) { PackVideos = pool };
+        overlay.Scheduler = scheduler;
+        try
+        {
+            var playing = scheduler.PickNext()!;   // one of three pack clips dealt, two locals remain
+            Assert.True(File.Exists(playing));
+            Assert.Equal(5, random.Bounds[0]);     // two local + three pack clips
+            var video = Path.Combine(root, "new.mp4");
+            File.WriteAllBytes(video, new byte[] { 1, 2, 3 });
+            available = new[] { Path.Combine(assets, "videos", "new.mp4") };
+
+            Drop(shell, video);
+            var ask = await WaitFor(() => shell.OwnedWindows.OfType<MediaDropDialog>().SingleOrDefault());
+            Click(ask, "BtnOk");
+            var done = await WaitFor(() => shell.OwnedWindows.OfType<MessageDialog>().SingleOrDefault());
+
+            Assert.True(File.Exists(playing));     // fail-proof: the old sweep deleted the playing decrypt
+            Assert.True(store.TryGetSourceKey(playing, out _));
+            random.Bounds.Clear();
+            Assert.NotNull(scheduler.PickNext());
+            Assert.Equal(4, random.Bounds[0]);     // one refreshed local + all three pack clips
+            done.Close();
+        }
+        finally { overlay.Scheduler = original; pool.CleanupTemps(); }
+    });
+
     // WPF MainWindow.SessionIO.cs:1481; DeeperTab.cs:604-608: reuse player and load media.
     [Fact]
     public Task MediaDropPlayOpensTheFileAndReusesThePlayer() => Run(async (shell, root, assets) =>
@@ -118,6 +177,7 @@ public sealed class WindowDropTests
         public bool RejectStart;
         public int Volume { get; set; }
         public double DurationSeconds => 95;
+        public double? PlaybackDurationSeconds => 95;
         public double PositionSeconds { get; set; }
         public event Action? Ended;
         public event Action? Failed;
@@ -129,10 +189,20 @@ public sealed class WindowDropTests
         public void Dispose() => Disposed = true;
     }
 
+    private sealed class WaveformFixture : IDisposable
+    {
+        private readonly string _dir = Directory.CreateTempSubdirectory("ccp-drop-wave-").FullName;
+        private readonly Func<string, AudioWaveformResult>? _decoder = AudioWaveformCache.Decoder;
+        public WaveformFixture() => AudioWaveformCache.Decoder = _ => new AudioWaveformResult { Peaks = new[] { 0.5f }, DurationSeconds = 95 };
+        public string File(string name) { var path = Path.Combine(_dir, name); System.IO.File.WriteAllBytes(path, new byte[16]); return path; }
+        public void Dispose() { AudioWaveformCache.Decoder = _decoder; Directory.Delete(_dir, true); }
+    }
+
     // WPF EnhancementPlayerWindow.xaml.cs:616,686,836,1017,1180,1223,2621.
     [Fact]
     public Task AudioDropPlaysAndTransportStopsReplaysAndCleansUp() => Run(async (shell, root, _) =>
     {
+        using var waves = new WaveformFixture();
         var path = Path.Combine(root, "track.mp3");
         File.WriteAllBytes(path, new byte[16]);
         var original = DeeperLocalAudio.Open;
@@ -151,6 +221,7 @@ public sealed class WindowDropTests
             Click(ask, "BtnPlay");
             var player = await WaitFor(() => shell.OwnedWindows.OfType<EnhancementPlayerWindow>().SingleOrDefault());
             var first = Assert.Single(opened);
+            await WaitFor(() => first.Playing ? first : null);
             Assert.True(first.Playing);
             Assert.Equal(80, first.Volume);
             Assert.Equal("1:35", player.FindControl<TextBlock>("TxtTotal")!.Text);
@@ -171,10 +242,12 @@ public sealed class WindowDropTests
             Assert.False(first.Subscribed);
             Assert.Equal(Loc.Get("deeper_player_status_ended"), player.FindControl<TextBlock>("TxtStatus")!.Text);
             Click(player, "BtnPlayPause");
+            await WaitFor(() => opened.Count > 1 && opened[1].Playing ? opened[1] : null);
             Assert.True(opened[1].Playing); Assert.Equal(0, opened[1].PositionSeconds);
             Click(player, "BtnStop");
             Assert.True(opened[1].Disposed); Assert.False(opened[1].Playing);
             Click(player, "BtnPlayPause");
+            await WaitFor(() => opened.Count > 2 && opened[2].Playing ? opened[2] : null);
             player.Close();
             Assert.True(opened[2].Disposed); Assert.False(opened[2].Playing);
             Assert.False(opened[2].Subscribed);
@@ -194,6 +267,8 @@ public sealed class WindowDropTests
         if (Application.Current is null)
             global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
                 .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        using var waves = new WaveformFixture();
+        var firstPath = waves.File("first.mp3"); var secondPath = waves.File("second.mp3");
         var pending = new TaskCompletionSource<IDeeperLocalAudio?>();
         var original = DeeperLocalAudio.Open;
         var stale = new ProbeAudio(); var next = new ProbeAudio();
@@ -201,15 +276,15 @@ public sealed class WindowDropTests
         var player = new EnhancementPlayerWindow(null, null);
         try
         {
-            player.Show(); player.OpenLocalMediaFile("/tmp/first.mp3");
+            player.Show(); player.OpenLocalMediaFile(firstPath);
             if (action == "panic") PanicSurfaces.StopAll("test");
             else if (action == "stop") Click(player, "BtnStop");
             else if (action == "close") player.Close();
-            else player.OpenLocalMediaFile(action == "video" ? "/tmp/clip.mp4" : "/tmp/second.mp3");
+            else player.OpenLocalMediaFile(action == "video" ? "/tmp/clip.mp4" : secondPath);
             pending.SetResult(stale);
             await WaitFor(() => stale.Disposed ? player : null);
             Assert.Equal(0, stale.Plays); Assert.False(stale.Subscribed);
-            if (action == "replace") Assert.True(next.Playing);
+            if (action == "replace") { await WaitFor(() => next.Playing ? next : null); Assert.True(next.Playing); }
         }
         finally { player.Close(); DeeperLocalAudio.Open = original; }
         if (action == "replace") { Assert.True(next.Disposed); Assert.False(next.Playing); }
@@ -221,11 +296,13 @@ public sealed class WindowDropTests
     [InlineData("throw")]
     [InlineData("start")]
     [InlineData("late")]
-    public Task FailedAudioOpenReportsFailureAndStopsTheOldClip(string failure) => AvaloniaTestDispatcher.RunAsync(() =>
+    public Task FailedAudioOpenReportsFailureAndStopsTheOldClip(string failure) => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         if (Application.Current is null)
             global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
                 .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        using var waves = new WaveformFixture();
+        var firstPath = waves.File("first.mp3"); var badPath = waves.File("bad.mp3");
         var original = DeeperLocalAudio.Open;
         var audio = new ProbeAudio();
         var player = new EnhancementPlayerWindow(null, null);
@@ -233,23 +310,61 @@ public sealed class WindowDropTests
         {
             player.Show();
             DeeperLocalAudio.Open = _ => Task.FromResult<IDeeperLocalAudio?>(audio);
-            player.OpenLocalMediaFile("/tmp/first.mp3");
+            player.OpenLocalMediaFile(firstPath);
+            await WaitFor(() => audio.Playing ? audio : null);
             var next = new ProbeAudio { RejectStart = failure == "start" };
             DeeperLocalAudio.Open = _ => failure == "throw" ? throw new InvalidOperationException("bad media") : Task.FromResult<IDeeperLocalAudio?>(failure == "null" ? null : next);
-            player.OpenLocalMediaFile("/tmp/bad.mp3");
-            if (failure == "late") { next.Fail(); Dispatcher.UIThread.RunJobs(); }
+            player.OpenLocalMediaFile(badPath);
+            if (failure == "late") { await WaitFor(() => next.Playing ? next : null); next.Fail(); Dispatcher.UIThread.RunJobs(); }
+            await WaitFor(() => player.FindControl<TextBlock>("TxtStatus")!.Text == Loc.Get("deeper_player_status_audio_failed") ? player : null);
             if (failure is "start" or "late") { Assert.True(next.Disposed); Assert.False(next.Playing); Assert.False(next.Subscribed); }
             Assert.True(audio.Disposed); Assert.False(audio.Playing); Assert.False(audio.Subscribed);
             Assert.Equal(Loc.Get("deeper_player_status_audio_failed"), player.FindControl<TextBlock>("TxtStatus")!.Text);
         }
         finally { player.Close(); DeeperLocalAudio.Open = original; }
-        return Task.CompletedTask;
+    });
+
+    // WPF player:686-742: an old video command must not overwrite a replacement transport.
+    [Theory]
+    [InlineData("audio")]
+    [InlineData("panic")]
+    [InlineData("stop")]
+    [InlineData("video")]
+    public Task DelayedVideoPlayDoesNotOverwriteReplacement(string replacement) => Run(async (shell, _, _) =>
+    {
+        var player = new EnhancementPlayerWindow(null, null); player.Show(shell);
+        player.LoadWaveformPeaks = DeeperPlayerAudioTests.NoPeaks;
+        var web = player.FindControl<ConditioningControlPanel.Avalonia.Views.Controls.WebHost>("VideoBrowser")!;
+        var pending = new TaskCompletionSource<string?>(); web.ScriptInvoker = _ => pending.Task;
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        void Set(string name, object value) => typeof(EnhancementPlayerWindow).GetField(name, flags)!.SetValue(player, value);
+        var original = DeeperLocalAudio.Open; var audio = new ProbeAudio();
+        DeeperLocalAudio.Open = _ => Task.FromResult<IDeeperLocalAudio?>(audio);
+        try
+        {
+            Set("_isVideoMode", true); Set("_videoNavigated", true); Set("_durationSec", 10d);
+            if (replacement == "audio") Set("_isPlaying", true);
+            Click(player, "BtnPlayPause");
+            if (replacement == "audio") player.OpenLocalMediaFile("/tmp/track.mp3");
+            else if (replacement == "panic") PanicSurfaces.StopAll("test");
+            else if (replacement == "stop") Click(player, "BtnStop");
+            else player.OpenLocalMediaFile("/tmp/next.mp4");
+            var status = player.FindControl<TextBlock>("TxtStatus")!.Text;
+            var playing = (bool)typeof(EnhancementPlayerWindow).GetField("_isPlaying", flags)!.GetValue(player)!;
+            pending.SetResult("ok");
+            await Task.Yield(); Dispatcher.UIThread.RunJobs();
+            Assert.Equal(status, player.FindControl<TextBlock>("TxtStatus")!.Text);
+            Assert.Equal(playing, (bool)typeof(EnhancementPlayerWindow).GetField("_isPlaying", flags)!.GetValue(player)!);
+        }
+        finally { player.Close(); DeeperLocalAudio.Open = original; }
     });
 
     // WPF player:1325: cancel loading video and discard its outstanding time readback on audio swap.
     [Fact]
     public Task AudioSwapCancelsDelayedVideoAndItsPoll() => Run(async (shell, _, _) =>
     {
+        using var waves = new WaveformFixture();
+        var track = waves.File("track.mp3");
         var player = new EnhancementPlayerWindow(null, null); player.Show(shell);
         var web = player.FindControl<ConditioningControlPanel.Avalonia.Views.Controls.WebHost>("VideoBrowser")!;
         var pending = new TaskCompletionSource<string?>(); web.ScriptInvoker = _ => pending.Task;
@@ -260,9 +375,10 @@ public sealed class WindowDropTests
             player.OpenLocalMediaFile("/tmp/clip.mp4");
             var poll = (Task)typeof(EnhancementPlayerWindow).GetMethod("PollVideoTimeAsync", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(player, null)!;
             PanicSurfaces.StopAll("video test"); Assert.True(web.Source!.IsFile); // WPF panic pauses, preserving the video for resume.
-            player.OpenLocalMediaFile("/tmp/track.mp3");
+            player.OpenLocalMediaFile(track);
             Assert.Equal("about:blank", web.Source!.AbsoluteUri); Assert.False(web.AllowNavigation!(new Uri("file:///tmp/clip.mp4")));
             pending.SetResult("90|100|0"); await poll;
+            await WaitFor(() => audio.Playing ? audio : null);
             Assert.Equal(95d, typeof(EnhancementPlayerWindow).GetField("_durationSec", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(player));
             Assert.True((bool)typeof(EnhancementPlayerWindow).GetField("_isPlaying", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(player)!);
             Assert.True(audio.Playing); Assert.Equal("1:35", player.FindControl<TextBlock>("TxtTotal")!.Text);
@@ -338,6 +454,34 @@ public sealed class WindowDropTests
         Assert.False(shell.Named<Border>("GlobalDropOverlay")!.IsVisible);
         Drop(shell, txt);
         await WaitFor(() => Toast(shell, Loc.Get("drop_not_recognised")));
+    });
+
+    // WPF MainWindow.SessionIO.cs:1090-1092, 1451-1458: the native browser yields to the drop overlay.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task DropOverlayCoversBrowserUntilLeaveOrDrop(bool drop) => Run((shell, root, _) =>
+    {
+        var zip = Path.Combine(root, "pack.zip");
+        File.WriteAllBytes(zip, Array.Empty<byte>());
+        var browser = shell.LeashBrowser!;
+        browser.IsVisible = true;
+        Drop(shell, zip, RawDragEventType.DragEnter);
+        Assert.True(shell.Named<Border>("GlobalDropOverlay")!.IsVisible);
+        Assert.False(browser.IsVisible);
+        Assert.True(shell.BrowserCovered);
+        shell.RestoreBrowser();
+        Assert.False(browser.IsVisible);
+
+        var remote = shell.Named<Border>("RemoteControlOverlay")!;
+        remote.IsVisible = true;
+        Drop(shell, zip, drop ? RawDragEventType.Drop : RawDragEventType.DragLeave);
+        Assert.False(shell.Named<Border>("GlobalDropOverlay")!.IsVisible);
+        Assert.False(browser.IsVisible); // Another cover still owns the browser.
+        remote.IsVisible = false;
+        shell.RestoreBrowser();
+        Assert.True(browser.IsVisible);
+        return Task.CompletedTask;
     });
 
     [Fact]
@@ -448,6 +592,28 @@ public sealed class WindowDropTests
                 if (Directory.Exists(Path.Combine(userData, dir))) Directory.Delete(Path.Combine(userData, dir), recursive: true);
         }
     });
+
+    // WPF MainWindow.DeeperTab.cs:610-616, 662-669: a launch failure names its window, type and message.
+    [Fact]
+    public void DroppedMediaErrorsHaveTranslatedFormatsInEveryLanguage()
+    {
+        try
+        {
+            foreach (var language in new[] { "en", "de", "es", "fr", "it", "pt-BR", "ru", "ja", "ko", "zh-CN" })
+            {
+                LocalizationManager.Instance.SetLanguage(language);
+                foreach (var play in new[] { true, false })
+                {
+                    var error = MainShellWindow.DroppedMediaError(play, new IOException("probe"));
+                    Assert.Contains("IOException", error.Message); Assert.Contains("probe", error.Message);
+                    Assert.DoesNotContain("media_drop_", error.Title);
+                    if (language != "en")
+                    { Assert.DoesNotContain("Could not open", error.Message); Assert.DoesNotContain("Open ", error.Title); }
+                }
+            }
+        }
+        finally { LocalizationManager.Instance.SetLanguage("en"); }
+    }
 
     // ---- harness ----------------------------------------------------------------------
 
