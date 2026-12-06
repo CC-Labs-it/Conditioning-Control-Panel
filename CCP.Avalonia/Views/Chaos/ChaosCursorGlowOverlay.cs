@@ -159,6 +159,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         {
             _halo.IsVisible = true;
             MoveTo(pointer.X, pointer.Y);
+            // WPF Arm (:56) re-stacks the keep-alive halo over a playing video (ChaosWindowZ.RaiseAboveVideo).
+            if (CoreSettings.Current.ChaosPinOnTop && CoreEngine.Video?.IsPlaying == true) ChaosRunHost.RaiseOverlayWindow(this);
             _timer ??= new DispatcherTimer(ChaosCursorGlowMath.FollowInterval, DispatcherPriority.Render, (_, _) => Tick());
             _timer.Start();
             Tick();
