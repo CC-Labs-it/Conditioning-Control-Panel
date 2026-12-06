@@ -1013,8 +1013,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             if (until > _videoQuarantineUntilUtc) _videoQuarantineUntilUtc = until;
         }
 
-        private static void UnhookRunVideo()
+        private static void UnhookRunVideo(string reason = "cleanup")
         {
+            // WPF origin/main:ConditioningControlPanel/Services/Chaos/ChaosModeService.cs:2212-2220:
+            // release only a Chaos-owned HT-link takeover; user-owned browser media stays untouched.
+            try
+            {
+                var media = Services.Browser.BrowserMediaSession.Shared;
+                if (media.Owner == Services.Browser.BrowserMediaSession.MediaOwner.Chaos)
+                {
+                    media.ForceEnd("chaos " + reason);
+                    Log.Information("[Chaos] released the HT-link browser takeover ({Reason})", reason);
+                }
+            }
+            catch (Exception ex) { Log.Debug("Chaos browser takeover release: {E}", ex.Message); }
+
             // Unsubscribe the captured publisher even if CoreEngine.Video has since changed.
             if (_videoGuard?.Stop() == true)
             {
@@ -1069,8 +1082,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             }
             if (payload.Kind == EffectBubblePayloadKind.GifCascade)
                 _heavyUntilUtc = now.AddSeconds(GifCascadePayload.DURATION_SEC + 5);
-            // WPF ChaosModeService.cs:2321-2337: the variant's stinger follows gate acceptance.
+            // WPF origin/main:ConditioningControlPanel/Services/Chaos/ChaosModeService.cs:2328-2338: variant stinger follows gate acceptance.
             if (spec.VariantId == "htlink") ChaosOverlayWindow.ChaosSfx.Play("fx_rain_start", 0.45f);
+            else if (spec.VariantId == "bambifreeze") ChaosOverlayWindow.ChaosSfx.Play("fx_freeze", 0.45f);
             FireScaledPayload(payload);
         }
 
@@ -1536,7 +1550,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             ChaosAnnouncerOverlay.CloseActive();   // WPF :3177; also clears a queue left by an idle caller
             ChaosCursorGlowOverlay.CloseActive();   // WPF ForceShutdown :3183
             ChaosSkiaFxOverlay.CloseActive();   // WPF ChaosModeService.ForceShutdown; before the idle return
-            UnhookRunVideo();   // WPF ChaosModeService.cs:3220
+            UnhookRunVideo("force shutdown");   // WPF origin/main:ConditioningControlPanel/Services/Chaos/ChaosModeService.cs:3173
             _heavyUntilUtc = DateTime.MinValue;
             ChaosGifCascadeOverlay.CloseActive(); // also cancel a pending pick before the idle return
             if (!_active && _hud == null && _overlay == null && _fx == null) return;
@@ -1607,7 +1621,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             ChaosRunLessons.OnChannelEnded(BubbleOverlay.Field.Clock());
             ChaosRunLessons.OnRunCompleted(_state.Shields, _state.Config.Difficulty, ranFullCourse);
             _spawning = false;
-            UnhookRunVideo();   // WPF EndRun :3220
+            UnhookRunVideo("run end");   // WPF origin/main:ConditioningControlPanel/Services/Chaos/ChaosModeService.cs:3224
             _heavyUntilUtc = DateTime.MinValue;
             _draftPaused = false;
             _pendingWave = 0;
