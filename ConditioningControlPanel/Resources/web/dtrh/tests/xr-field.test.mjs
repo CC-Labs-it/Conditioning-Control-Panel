@@ -720,8 +720,8 @@ test('depth: sprite things are layered pictures, soap bubbles are films; one sha
   xf.tick(1 / 72);
   assert.equal(xf.placeOf(dart).mode, 1, 'the rabbit: a layered sprite');
   assert.equal(xf.placeOf(plain).mode, 0, 'a treat: a soap bubble');
-  const logo = xf.root.children.find((o) => o.name === 'xr-logo' && o.visible);
-  assert.ok(logo && logo.material.uniforms.uMode.value === 1, 'the logo: a layered sprite');
+  const logo = xf.root.children.find((o) => (o.name === 'xr-logo' || o.name === 'xr-text3d') && o.visible);
+  assert.ok(logo && (logo.name === 'xr-text3d' || logo.material.uniforms.uMode.value === 1), 'the logo: a layered sprite, or its text3d body (lane T)');
   const programs = new Set();
   xf.root.traverse((o) => { if (o.name === 'xr-bubble' || o.name === 'xr-logo') { programs.add(o.material.fragmentShader); assert.equal(o.geometry.type, 'SphereGeometry'); } });
   assert.equal(programs.size, 1, 'one shader source for all of them');
