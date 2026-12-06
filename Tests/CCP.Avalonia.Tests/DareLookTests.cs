@@ -1,5 +1,7 @@
+using System;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Media;
 using ConditioningControlPanel.Controls.Dares;
 using ConditioningControlPanel.Avalonia.Views.Controls.Dares;
@@ -74,5 +76,231 @@ public class DareLookTests
         Assert.Equal("choice", choice.Tag);
         choice.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         Assert.Equal(1, clicks);
+    }
+
+    // WPF DareLook.Bare :311-338: no chrome (the content is the look), Big/Quiet sit left, disabled fades to 0.45.
+    [Fact]
+    public void ActIsBareLeftAlignedAndFadesWhenDisabled() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>
+    {
+        PanicSurfacesTests.EnsureApp();
+        var act = DareLook.Act("Accept", null, true, () => { }, "dares-accept");
+        var w = new Window { Content = act };
+        w.Show();
+        try
+        {
+            // Fluent's root is PART_ContentPresenter, painting the hover/press box; the bare one is unnamed and stays transparent.
+            var root = Assert.IsType<Border>(Assert.Single(global::Avalonia.VisualTree.VisualExtensions.GetVisualChildren(act)));
+            Assert.Null(root.Name);
+            Assert.Equal(Brushes.Transparent, root.Background);
+            var pseudo = (global::Avalonia.Controls.IPseudoClasses)typeof(StyledElement).GetProperty("PseudoClasses",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(act)!;
+            pseudo.Add(":pressed");
+            Assert.Null(act.RenderTransform); // Fluent shrinks a pressed button to 0.98
+            pseudo.Remove(":pressed");
+            Assert.Equal(global::Avalonia.Layout.HorizontalAlignment.Left, act.HorizontalAlignment);
+            Assert.Equal(1, act.Opacity);
+            act.IsEnabled = false;
+            Assert.Equal(0.45, act.Opacity);
+            act.IsEnabled = true;
+            Assert.Equal(1, act.Opacity);
+        }
+        finally { w.Close(); }
+    });
+
+    // WPF DareLook.cs:965: the outlined face has a Transparent background, so its padding takes the click.
+    [Fact]
+    public void OutlinedActTakesAClickInItsPadding() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>
+    {
+        PanicSurfacesTests.EnsureApp();
+        var clicks = 0;
+        var act = DareLook.Act("Pass", null, false, () => clicks++, "dares-pass");
+        var w = new Window { Content = act, Width = 400, Height = 200 };
+        w.Show();
+        try
+        {
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            // Left padding is 20 px inside a 1.5 px outline: its centre is clear of the words.
+            var at = act.TranslatePoint(new Point(11.5, act.Bounds.Height / 2), w)!.Value;
+            w.MouseDown(at, global::Avalonia.Input.MouseButton.Left);
+            w.MouseUp(at, global::Avalonia.Input.MouseButton.Left);
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.Equal(1, clicks);
+        }
+        finally { w.Close(); }
+    });
+
+    // WPF DareLook.cs:940-942 (Big face presses 4 px onto its ledge), :977-978 (Quiet tints on hover).
+    [Fact]
+    public void BigActPressesAndOutlinedActTintsOnHover() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>
+    {
+        PanicSurfacesTests.EnsureApp();
+        var big = DareLook.Act("Accept", null, true, () => { }, "dares-accept");
+        var quiet = DareLook.Act("Pass", null, false, () => { }, "dares-pass");
+        var row = new StackPanel { Children = { big, quiet } };
+        var w = new Window { Content = row, Width = 400, Height = 300 };
+        w.Show();
+        try
+        {
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.True(big.Focusable);
+            var face = ((Panel)big.Content!).Children[1];
+            double Y() => face.GetBaseValue(Visual.RenderTransformProperty).GetValueOrDefault() is global::Avalonia.Media.Transformation.TransformOperations t ? t.Value.M32 : 0;
+            var at = big.TranslatePoint(new Point(big.Bounds.Width / 2, 10), w)!.Value;
+            w.MouseDown(at, global::Avalonia.Input.MouseButton.Left);
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.Equal(4, Y());
+            w.MouseUp(at, global::Avalonia.Input.MouseButton.Left);
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0, Y());
+
+            var outline = (Border)quiet.Content!;
+            w.MouseMove(quiet.TranslatePoint(new Point(11.5, quiet.Bounds.Height / 2), w)!.Value);
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.Equal(Color.FromArgb(0x14, 255, 255, 255), Assert.IsAssignableFrom<ISolidColorBrush>(outline.Background).Color);
+            w.MouseMove(new Point(390, 290));
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.Equal(Colors.Transparent, Assert.IsAssignableFrom<ISolidColorBrush>(outline.Background).Color);
+        }
+        finally { w.Close(); }
+    });
+
+    // WPF DareLook.cs:1154: the card comes up 12 px and in, then rests at 0.
+    [Fact]
+    public void CardRisesIntoPlaceOnEntry() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>
+    {
+        PanicSurfacesTests.EnsureApp();
+        var s = ConditioningControlPanel.CoreSettings.Current;
+        var saved = (s.MotionLevel, s.GentleVisuals);
+        var clock = new StepClock();
+        var w = new Window();
+        w.SetValue(StepClock.Property, clock.Instance);
+        try
+        {
+            s.MotionLevel = ConditioningControlPanel.Models.MotionLevel.Full;
+            s.GentleVisuals = false;
+            DareLook.Shell(w, 400, "dares-probe");
+            w.Show();
+            var card = (Border)w.Content!;
+            double Y() => card.RenderTransform?.Value.M32 ?? 0;
+            clock.Step(0); clock.Step(1);
+            Assert.True(Y() > 3, $"entry starts low, was {Y()}");
+            Assert.True(card.Opacity < 0.2);
+            clock.Step(1000);
+            Assert.Equal(0, Y(), 3);
+            Assert.Equal(1, card.Opacity, 3);
+        }
+        finally { (s.MotionLevel, s.GentleVisuals) = saved; w.Close(); }
+    });
+
+    // WPF DareLook.cs:1080: BackEase amplitude 0.45*k on the stamp's scale, a linear fade. At t=0.566 the
+    // WPF curve bottoms out near 0.869; Avalonia's BackEaseOut (amplitude 1) would read about 0.59 there.
+    [Fact]
+    public void StampLandsWithTheWpfBounce() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>
+    {
+        PanicSurfacesTests.EnsureApp();
+        var s = ConditioningControlPanel.CoreSettings.Current;
+        var saved = (s.MotionLevel, s.GentleVisuals);
+        var clock = new StepClock();
+        var w = new Window { Width = 400, Height = 300 };
+        w.SetValue(StepClock.Property, clock.Instance);
+        try
+        {
+            s.MotionLevel = ConditioningControlPanel.Models.MotionLevel.Full;
+            s.GentleVisuals = false;
+            w.Show();
+            var stamp = DareLook.Stamp("ON", grey: false);
+            var rest = stamp.Opacity;
+            w.Content = stamp;
+            double Scale() => ((ScaleTransform)((TransformGroup)stamp.RenderTransform!).Children[0]).ScaleX;
+            clock.Step(0);
+            clock.Step(DareLook.StampLandMs * 0.566);
+            Assert.Equal(2.2 - 1.2 * BackOut(0.45, 0.566), Scale(), 2);
+            Assert.Equal(rest * 0.566, stamp.Opacity, 2);
+            clock.Step(1000);
+            Assert.Equal(1, Scale(), 3);
+            Assert.Equal(rest, stamp.Opacity, 3);
+        }
+        finally { (s.MotionLevel, s.GentleVisuals) = saved; w.Close(); }
+    });
+
+    // WPF DareLook.cs:1157: BackEase amplitude 0.35*k; Reduced (k=0.5) rises 6 px and overshoots
+    // about 0.1 px at t=0.722, where amplitude 1 would overshoot about 1.1 px. The fade is linear.
+    [Fact]
+    public void ReducedCardEntryKeepsTheHalvedWpfBounce() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>
+    {
+        PanicSurfacesTests.EnsureApp();
+        var s = ConditioningControlPanel.CoreSettings.Current;
+        var saved = (s.MotionLevel, s.GentleVisuals);
+        var clock = new StepClock();
+        var w = new Window();
+        w.SetValue(StepClock.Property, clock.Instance);
+        try
+        {
+            s.MotionLevel = ConditioningControlPanel.Models.MotionLevel.Reduced;
+            s.GentleVisuals = false;
+            DareLook.Shell(w, 400, "dares-probe");
+            w.Show();
+            var card = (Border)w.Content!;
+            double Y() => card.RenderTransform?.Value.M32 ?? 0;
+            clock.Step(0);
+            clock.Step(220 * 0.722);
+            Assert.Equal(6 * (1 - BackOut(0.35 * 0.5, 0.722)), Y(), 2);
+            Assert.Equal(0.722, card.Opacity, 2);
+        }
+        finally { (s.MotionLevel, s.GentleVisuals) = saved; w.Close(); }
+    });
+
+    // WPF DareLook.cs:530-538,560: the scallops are holes clipped out of the paper, so the desk shows through
+    // them and nothing pokes above the slip. The desk here is green so a drawn #1A1030 disc cannot pass for it.
+    [Fact]
+    public void SlipScallopsAreHolesShowingTheDesk() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>
+    {
+        PanicSurfacesTests.EnsureApp();
+        var desk = Color.FromRgb(0x00, 0xC0, 0x00);
+        var slip = DareLook.Slip(new TextBlock { Text = "HEAD" }, new TextBlock { Text = "body" }, out var paper);
+        var host = new Border { Width = 300, Height = 200, Background = new SolidColorBrush(desk), Padding = new Thickness(20), Child = slip };
+        var w = new Window { Width = 300, Height = 200, Content = host };
+        try
+        {
+            w.Show();
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            using var bmp = new global::Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(300, 200));
+            bmp.Render(host);
+            var px = new byte[300 * 200 * 4];
+            var buffer = System.Runtime.InteropServices.Marshal.AllocHGlobal(px.Length);
+            try
+            {
+                bmp.CopyPixels(new PixelRect(0, 0, 300, 200), buffer, px.Length, 300 * 4);
+                System.Runtime.InteropServices.Marshal.Copy(buffer, px, 0, px.Length);
+            }
+            finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(buffer); }
+            Color At(double x, double y)
+            {
+                var q = paper.TranslatePoint(new Point(x, y), host)!.Value;
+                var i = ((int)q.Y * 300 + (int)q.X) * 4;
+                return Color.FromRgb(px[i + 2], px[i + 1], px[i]);
+            }
+            static bool Near(Color a, Color b) => Math.Abs(a.R - b.R) + Math.Abs(a.G - b.G) + Math.Abs(a.B - b.B) < 24;
+            foreach (var x in new[] { 9.0, 27.0, 45.0 })
+            {
+                Assert.True(Near(desk, At(x, -3.5)), $"desk above the slip at x={x}, was {At(x, -3.5)}");
+                Assert.True(Near(desk, At(x, 1.5)), $"desk through the scallop at x={x}, was {At(x, 1.5)}");
+            }
+            Assert.True(Near(DareLook.SlipPaper, At(18, 6)), $"paper between scallops, was {At(18, 6)}");
+        }
+        finally { w.Close(); }
+    });
+
+    private static double BackOut(double a, double t) { var p = 1 - t; return 1 - (p * p * p - a * p * Math.Sin(Math.PI * p)); }
+
+    private sealed class StepClock
+    {
+        private const System.Reflection.BindingFlags Any = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+        private static readonly Type Base = typeof(global::Avalonia.Animation.Animatable).Assembly.GetType("Avalonia.Animation.ClockBase", throwOnError: true)!;
+        private static readonly System.Reflection.MethodInfo Pulse = Base.GetMethod("Pulse", Any | System.Reflection.BindingFlags.Instance)!;
+        public static readonly AvaloniaProperty Property =
+            (AvaloniaProperty)typeof(global::Avalonia.Animation.Animatable).GetField("ClockProperty", Any | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+        public readonly object Instance = Activator.CreateInstance(Base, nonPublic: true)!;
+        public void Step(double ms) => Pulse.Invoke(Instance, new object[] { TimeSpan.FromMilliseconds(ms) });
     }
 }
