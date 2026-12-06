@@ -42,6 +42,64 @@ public sealed class BubbleCountGameTests
         return Task.CompletedTask;
     });
 
+    [Theory]
+    [InlineData(false, Key.Escape)]
+    [InlineData(false, Key.F12)]
+    [InlineData(true, Key.Escape)]
+    [InlineData(true, Key.F12)]
+    public Task StrictKeysOnlyFallOpenOutsideLockdown(bool answerScreen, Key key) =>
+        AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            if (Application.Current is null)
+                global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                    .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                    .SetupWithoutStarting();
+
+            var settings = CoreSettings.Current;
+            var saved = (settings.PanicKeyEnabled, settings.PanicKey, settings.LockdownDisablePanicKey);
+            var (previousLockdown, previousListener) = (LockdownService.Current, BubbleCountWindow.PanicListenerLive);
+            using var lockdown = new LockdownService();
+            var clip = Path.GetTempFileName();
+            try
+            {
+                (settings.PanicKeyEnabled, settings.PanicKey, settings.LockdownDisablePanicKey) = (true, "F12", false);
+                BubbleCountWindow.PanicListenerLive = () => false;
+                LockdownService.Current = lockdown;
+
+                Window window = answerScreen
+                    ? new BubbleCountResultWindow(42, true, _ => { })
+                    : new BubbleCountWindow(clip, BubbleCountScheduler.Difficulty.Medium, true, _ => { });
+                window.Show();
+                Assert.True(window.IsVisible);
+                var target = answerScreen ? (InputElement)window.FindControl<TextBox>("TxtAnswer")! : window;
+                void Press()
+                {
+                    var e = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key };
+                    target.RaiseEvent(e);
+                    Assert.True(e.Handled);
+                }
+
+                lockdown.Activate(TimeSpan.FromMinutes(10));
+                Press();
+                Assert.True(window.IsVisible, "Active Lockdown keeps the strict window open");
+
+                lockdown.Deactivate();
+                Press();
+                Assert.False(window.IsVisible, "Without Lockdown the key force-stops the strict game");
+            }
+            finally
+            {
+                lockdown.Deactivate();
+                LockdownService.Current = previousLockdown;
+                BubbleCountWindow.PanicListenerLive = previousListener;
+                (settings.PanicKeyEnabled, settings.PanicKey, settings.LockdownDisablePanicKey) = saved;
+                BubbleCountResultWindow.ForceCloseAll();
+                BubbleCountWindow.ForceCloseAll();
+                File.Delete(clip);
+            }
+            return Task.CompletedTask;
+        });
+
     [Fact]
     public async Task PlaysAnswersAndHonoursStrictAndPanic()
     {
