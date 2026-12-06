@@ -241,4 +241,112 @@ public sealed class FlashSharedStageTests
             Assert.Empty(FlashOverlay.Hosted);
             Assert.Equal(classic + 1, FlashOverlay.Active.Count);
         }, stageAvailable: false));
+
+    private static Screen MakeScreen(PixelRect bounds)
+    {
+        var screen = (Screen)Activator.CreateInstance(typeof(PlatformScreen), new object[] { new PlatformHandle(new IntPtr(2), "headless-test") })!;
+        typeof(Screen).GetProperty(nameof(Screen.Bounds))!.SetValue(screen, bounds);
+        typeof(Screen).GetProperty(nameof(Screen.WorkingArea))!.SetValue(screen, bounds);
+        typeof(Screen).GetProperty(nameof(Screen.Scaling))!.SetValue(screen, 1d);
+        return screen;
+    }
+
+    // WPF FlashService.cs:342-375: RaiseAllToFront lifts each visible shared host once for non-fading hosted flashes,
+    // skips hosts whose flashes are all fading out, and ignores stages that are no longer visible.
+    [Fact]
+    public void RaiseAll_raises_each_live_hosted_stage_once_and_skips_fading_or_closed_stages() => AvaloniaTestDispatcher.Run(() =>
+        WithStage((timers, _) =>
+        {
+            var stages = new List<Window>();
+            var prevConfigure = SharedOverlayHost.Configure;
+            SharedOverlayHost.Configure = (w, b) => { stages.Add(w); return prevConfigure(w, b); };
+            var primary = new Window().Screens.All[0];
+            var secondary = MakeScreen(new PixelRect(primary.Bounds.Right + 100, 0, 800, 600));
+
+            Assert.True(ShowOne(lifetimeSeconds: 0.5));
+            Assert.True(ShowOne(lifetimeSeconds: 5));
+            Assert.True(FlashOverlay.Show(Picture(), new PixelRect(secondary.Bounds.X + 50, 50, 300, 200),
+                "second.png", secondary, 0.6, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(10), false, ambient: false, hydraGeneration: 0));
+            Assert.Equal(2, stages.Count);
+
+            var raised = new List<Window>();
+            FlashOverlay.RaiseAll(raised.Add);
+            Assert.Equal(stages, raised);
+
+            // First flash on primary starts fading out while the second stays live: primary stage still raises once.
+            Advance(timers, TimeSpan.FromSeconds(0.6));
+            raised.Clear();
+            FlashOverlay.RaiseAll(raised.Add);
+            Assert.Equal(stages, raised);
+
+            // Both flashes on primary are now fading out (still hosted), while secondary still has a live flash.
+            Advance(timers, TimeSpan.FromSeconds(5.2));
+            Assert.Equal(2, FlashOverlay.Hosted.Count);
+            raised.Clear();
+            FlashOverlay.RaiseAll(raised.Add);
+            Assert.Same(stages[1], Assert.Single(raised));
+
+            // A closed stage is not raised even while a hosted entry still references it.
+            stages[1].Close();
+            raised.Clear();
+            FlashOverlay.RaiseAll(raised.Add);
+            Assert.Empty(raised);
+        }));
+
+    // WPF FlashService.cs:357,364: during a mandatory video, RaiseAllToFront skips the unified compositor host (#497)
+    // but still raises the legacy solid-mode host.
+    [Fact]
+    public void RaiseAll_skips_unified_stage_during_mandatory_video_but_still_raises_solid_host() => AvaloniaTestDispatcher.Run(() =>
+        WithStage((_, stage) =>
+        {
+            var s = CoreSettings.Current;
+            var (liveVideos, stackBelow) = (SharedOverlayHost.LiveVideos, SharedOverlayHost.StackBelow);
+            var video = new Window();
+            var live = new Window[] { video };
+            try
+            {
+                SharedOverlayHost.StackBelow = (_, _) => true;
+                SharedOverlayHost.LiveVideos = () => live;
+
+                Assert.True(ShowOne());
+                var raised = new List<Window>();
+                FlashOverlay.RaiseAll(raised.Add);
+                Assert.Empty(raised);
+
+                live = Array.Empty<Window>();
+                FlashOverlay.RaiseAll(raised.Add);
+                Assert.Same(stage(), Assert.Single(raised));
+
+                FlashOverlay.CloseAll(final: false);
+                (s.UnifiedOverlayHost, s.FlashSolidMode) = (false, true);
+                live = new Window[] { video };
+                Assert.True(ShowOne());
+                raised.Clear();
+                FlashOverlay.RaiseAll(raised.Add);
+                Assert.Same(stage(), Assert.Single(raised));
+            }
+            finally
+            {
+                (SharedOverlayHost.LiveVideos, SharedOverlayHost.StackBelow) = (liveVideos, stackBelow);
+                video.Close();
+            }
+        }));
+
+    // WPF FlashService.cs:2100: legacy solid-mode flashes sit at ZIndex 1000, below hosted subliminal cards at 1200.
+    [Fact]
+    public void Legacy_solid_mode_places_hosted_flashes_at_z_index_1000_below_hosted_subliminal_cards() => AvaloniaTestDispatcher.Run(() =>
+        WithStage((_, stage) =>
+        {
+            var s = CoreSettings.Current;
+            (s.UnifiedOverlayHost, s.FlashSolidMode) = (false, true);
+            Assert.True(ShowOne());
+            var item = Assert.IsType<Border>(Assert.Single(FlashOverlay.Hosted).Item);
+            Assert.Equal(1000, item.ZIndex);
+
+            Assert.True(SubliminalOverlay.ShowHosted(new Window().Screens.All[0].Bounds, "TEST", 0.8, TimeSpan.FromSeconds(30), (_, _) => { }));
+            var canvas = Assert.IsType<Grid>(stage()!.Content);
+            var card = canvas.Children.Single(c => c != item);
+            Assert.Equal(1200, card.ZIndex);
+            Assert.True(card.ZIndex > item.ZIndex);
+        }));
 }
