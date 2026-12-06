@@ -18,8 +18,9 @@ internal sealed class SpeakPromptRuntime
     private readonly Action<string> _show, _flash;
     private Task<bool>? _consentAttempt;
     private readonly Func<TimeSpan, Action, Action> _startCueTimer;
-    // The player and browser runtimes share one session list.
+    // The mic is process-wide, so the player and browser runtimes share one borrow count and one session list.
     private static readonly object Gate = new();
+    private static int _borrowers;
     private static readonly List<WeakReference<SpeakPromptSession>> Live = new();
 
     internal SpeakPromptRuntime(Func<bool> available, Func<bool> consented, Func<Task<bool>> askConsent,
@@ -60,8 +61,17 @@ internal sealed class SpeakPromptRuntime
         bool intermittent = effect.SpeakCueMode == SpeakCueMode.Intermittent;
         SpeakPromptSession? session = null;
         session = new SpeakPromptSession(effect, source, _available, ConsentAsync,
-            () => { if (!_armed()) return false; _stopVoice(); evicted = true; return true; },
-            _restoreVoice,
+            () =>
+            {
+                // Only the first borrower disarms voice; later ones join, so it is restored after the last.
+                lock (Gate)
+                {
+                    if (_borrowers == 0) { if (!_armed()) return false; _stopVoice(); evicted = true; }
+                    _borrowers++;
+                    return true;
+                }
+            },
+            () => { lock (Gate) if (--_borrowers == 0) _restoreVoice(); },
             async (target, ct) =>
             {
                 // Stricter than WPF (consent read once at start): a revoke ends the loop before the next listen.

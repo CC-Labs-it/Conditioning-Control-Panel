@@ -146,7 +146,29 @@ public class SpeakPromptRuntimeTests
         await Task.WhenAll(a.Started.Task, b.Started.Task).WaitAsync(TimeSpan.FromSeconds(5));
         SpeakPromptRuntime.StopAll();
         await Task.WhenAll(runA, runB).WaitAsync(TimeSpan.FromSeconds(5));
-        Assert.Equal((1, 1, 1), (a.Hides, b.Hides, a.Restores));
+        // One process-wide borrow: the last session out restores voice once.
+        Assert.Equal((1, 1, 1), (a.Hides, b.Hides, a.Restores + b.Restores));
+    }
+
+    [Fact]
+    public async Task OverlappingSessionsRestoreVoiceOnlyAfterTheLast()
+    {
+        var f = new Fixture { Consented = true, Armed = true };
+        var runtime = f.Runtime();
+        var first = runtime.CreateSession(Fixture.Effect(), null);
+        var second = runtime.CreateSession(Fixture.Effect(), null);
+        var runFirst = first.RunAsync();
+        var runSecond = second.RunAsync();
+        for (int i = 0; i < 100 && f.Listens < 2; i++) await Task.Delay(20);
+        Assert.Equal((2, 1), (f.Listens, f.Stops));
+        first.Stop();
+        await runFirst.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(0, f.Restores);
+        Assert.False(f.Armed);
+        second.Stop();
+        await runSecond.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(1, f.Restores);
+        Assert.True(f.Armed);
     }
 
     [Fact]
