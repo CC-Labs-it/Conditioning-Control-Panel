@@ -29,7 +29,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.HelpLoops
         public IBrush Border { get; } = Solid("#342a55");
         public IBrush Text { get; } = Solid("#f3ecff");
         public IBrush Dim { get; } = Solid("#a497c4");
-        public IBrush Accent { get; }
+        public IImmutableSolidColorBrush Accent { get; }
         public IBrush Mint { get; } = Solid("#5fffd0");
         public IBrush Panel { get; } = Solid("#1b1530");
         public IBrush Panel2 { get; } = Solid("#241c3d");
@@ -39,7 +39,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.HelpLoops
         public IBrush Red { get; } = Solid("#ff5a6e");
         public IBrush White { get; } = Solid("#ffffff");
 
-        public static IBrush Solid(string css) => new ImmutableSolidColorBrush(Css(css));
+        public static IImmutableSolidColorBrush Solid(string css) => new ImmutableSolidColorBrush(Css(css));
 
         public static Color Css(string css)
         {

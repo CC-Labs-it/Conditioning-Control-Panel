@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using Avalonia;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using static ConditioningControlPanel.Avalonia.Controls.HelpLoops.LoopMath;
 
 namespace ConditioningControlPanel.Avalonia.Controls.HelpLoops.Scenes
@@ -20,8 +21,8 @@ namespace ConditioningControlPanel.Avalonia.Controls.HelpLoops.Scenes
         private static readonly Point EyeAt = new(240, 238);
 
         private static readonly IBrush Veil = LoopPalette.Solid("#07050dcc");
-        private static readonly Pen Faint = new(LoopPalette.Solid("#3b306088"), 1);
-        private static readonly Pen MintRing = new(LoopPalette.Solid("#5fffd0"), 2);   // palette Mint
+        private static readonly IPen Faint = new ImmutablePen(LoopPalette.Solid("#3b306088"), 1);
+        private static readonly IPen MintRing = new ImmutablePen(LoopPalette.Solid("#5fffd0"), 2);   // palette Mint
         // The counter chip's text for 0..16 points read, built once.
         private static readonly string[] Labels = Enumerable.Range(0, 17)
             .Select(n => n >= 16 ? "16 / 16  done" : n.ToString(CultureInfo.InvariantCulture) + " / 16").ToArray();
