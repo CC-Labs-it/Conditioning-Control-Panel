@@ -8,15 +8,14 @@ using Tmds.DBus.Protocol;
 
 namespace ConditioningControlPanel.Avalonia.Platform;
 
-/// <summary>One owned GlobalShortcuts connection for one chord (chat, or the EMI Desk summon).</summary>
+/// <summary>One owned GlobalShortcuts connection for the chat chord.</summary>
 internal sealed class PortalChatHotkey : IDisposable
 {
     private const string Iface = "org.freedesktop.portal.GlobalShortcuts";
     private const string Desktop = "/org/freedesktop/portal/desktop";
-    private readonly string Id;
+    private const string Id = "chat";
     private readonly object _gate = new();
     private readonly Action _pressed;
-    private readonly Action<bool>? _bindFinished;
     private readonly PanicKeyHold _hold = new();
     private DBusConnection? _bus;
     private IDisposable? _down, _up, _closed;
@@ -25,9 +24,7 @@ internal sealed class PortalChatHotkey : IDisposable
     internal string Trigger { get; private set; } = "";
     internal bool IsBound { get { lock (_gate) return _bound && !_disposed; } }
 
-    /// <param name="bindFinished">Called once when <see cref="BindAsync"/> ends, with whether the portal bound the chord.</param>
-    internal PortalChatHotkey(Action pressed, string id = "chat", Action<bool>? bindFinished = null) =>
-        (_pressed, Id, _bindFinished) = (pressed, id, bindFinished);
+    internal PortalChatHotkey(Action pressed) => _pressed = pressed;
     internal static Func<DBusConnection> OpenConnection = () => new DBusConnection(DBusAddress.Session!);
     internal void SetSessionForTests(string session)
     {
@@ -46,12 +43,6 @@ internal sealed class PortalChatHotkey : IDisposable
 
     internal async Task BindAsync(ChordMods mods, string key, string description)
     {
-        try { await BindCoreAsync(mods, key, description); }
-        finally { _bindFinished?.Invoke(IsBound); }
-    }
-
-    private async Task BindCoreAsync(ChordMods mods, string key, string description)
-    {
         // This also initializes SandboxNet from the user-data override before opening a bus.
         if (!OperatingSystem.IsLinux() || SandboxMarker.Active) return;
         try
@@ -63,7 +54,7 @@ internal sealed class PortalChatHotkey : IDisposable
             var (code, result) = await PortalPanicShortcut.RequestAsync(bus, "CreateSession", "a{sv}",
                 (ref MessageWriter w, string token) => w.WriteDictionary(new Dictionary<string, VariantValue>
                 {
-                    ["handle_token"] = token, ["session_handle_token"] = "ccp_" + Id.Replace('-', '_') + "_" + Guid.NewGuid().ToString("N")
+                    ["handle_token"] = token, ["session_handle_token"] = "ccp_chat_" + Guid.NewGuid().ToString("N")
                 }));
             if (code != 0 || !result.TryGetValue("session_handle", out var handle)) { Dispose(); return; }
             var session = handle.Type == VariantValueType.ObjectPath ? handle.GetObjectPathAsString() : handle.GetString();
@@ -100,7 +91,7 @@ internal sealed class PortalChatHotkey : IDisposable
                 _bound = true;
             }
         }
-        catch (Exception ex) { Log.Warning(ex, "Shortcut portal unavailable for {Id}", Id); Dispose(); }
+        catch (Exception ex) { Log.Warning(ex, "Chat shortcut portal unavailable"); Dispose(); }
     }
 
     internal void Route(string session, string id, bool down, DateTime? now = null)

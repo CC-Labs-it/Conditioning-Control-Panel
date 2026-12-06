@@ -37,9 +37,9 @@ public sealed class EmiDeskChordTests
         var svc = EmiDeskService.Instance;
         var (oldReg, oldUnreg, oldAsk) = (svc.RegisterChord, svc.UnregisterChord, svc.AskMute);
         var oldWindows = svc.IsWindows;
-        var oldWayland = svc.IsWayland;
+        var oldPortalRoute = svc.UsesPortal;
         svc.IsWindows = () => false;
-        svc.IsWayland = () => false;
+        svc.UsesPortal = () => false;
         var grabs = new List<Grab>();
         int unregs = 0;
         bool accept = true;
@@ -61,7 +61,7 @@ public sealed class EmiDeskChordTests
             if (svc.IsOut) svc.Dismiss();
             (svc.RegisterChord, svc.UnregisterChord, svc.AskMute) = (oldReg, oldUnreg, oldAsk);
             svc.IsWindows = oldWindows;
-            svc.IsWayland = oldWayland;
+            svc.UsesPortal = oldPortalRoute;
             CoreSettings.ServiceProvider = oldSettings;
         }
     });
@@ -77,7 +77,7 @@ public sealed class EmiDeskChordTests
         int releases = 0;
         try
         {
-            svc.IsWayland = () => true;
+            svc.UsesPortal = () => true;
             svc.RegisterPortalChord = (mods, key, press, bound) =>
             {
                 calls.Add(new Grab(mods, key, press));
@@ -126,7 +126,7 @@ public sealed class EmiDeskChordTests
         int releases = 0;
         try
         {
-            svc.IsWayland = () => true;
+            svc.UsesPortal = () => true;
             svc.RegisterPortalChord = (_, _, _, bound) => { report = bound; return new Release(() => releases++); };
             svc.ApplyHotkey();
             Assert.Empty(grabs);
@@ -152,24 +152,11 @@ public sealed class EmiDeskChordTests
             stale!(false);
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(2, grabs.Count);
-            Assert.True(svc.HotkeyArmed);
+            Assert.True(svc.HotkeyPending);
         }
         finally { svc.RegisterPortalChord = oldPortal; }
         return Task.CompletedTask;
     });
-
-    [Fact]
-    public void EmiPortalSessionOnlyAnswersItsOwnShortcutId()
-    {
-        int presses = 0;
-        using var portal = new ConditioningControlPanel.Avalonia.Platform.PortalChatHotkey(() => presses++, "emi-desk");
-        portal.SetSessionForTests("/s");
-        portal.Route("/s", "chat", true);
-        Assert.Equal(0, presses);
-        portal.Route("/s", "emi-desk", true);
-        portal.Route("/s", "emi-desk", false);
-        Assert.Equal(1, presses);
-    }
 
     [Fact]
     public Task CapturedChordIsValidatedPersistedAndArmed() => Run((svc, grabs, _, accept) =>

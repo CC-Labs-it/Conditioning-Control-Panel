@@ -250,24 +250,35 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
 
         /// <summary>True while the summon chord is grabbed (WPF HotkeyArmed).</summary>
         public bool HotkeyArmed { get; private set; }
+        internal bool HotkeyPending { get; private set; }
+        internal event Action? HotkeyStateChanged;
+        private int _portalGeneration;
 
         private IDisposable? _winHotkey;
-        internal Func<bool> IsWindows = OperatingSystem.IsWindows;
-        internal Func<ChordMods, string, Action, IDisposable?> RegisterWindowsChord = (mods, key, pressed) =>
-            MainShellWindow.Current is { } shell ? Platform.Win32QuickRecalHotkey.RegisterEmi(shell, mods, key, pressed) : null;
-
         // A Wayland session: the X grab only fires while an XWayland window has focus, so the chord goes
         // through the GlobalShortcuts portal, as the camera chord does (MainShellWindow.CameraHotkey.cs).
-        // The last argument reports the bind result; a refusal falls back to the X grab.
-        private IDisposable? _portalHotkey;
-        private int _portalGeneration;
-        internal Func<bool> IsWayland = static () => OperatingSystem.IsLinux() && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"));
-        internal Func<ChordMods, string, Action, Action<bool>, IDisposable?> RegisterPortalChord = (mods, key, pressed, bound) =>
+        // A refusal or a closed portal falls back to the X grab.
+        internal Func<bool> UsesPortal = static () => OperatingSystem.IsLinux() && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"));
+        private bool _portalFallbackGrab;
+        internal Func<ChordMods, string, Action, Action<bool>, IDisposable?> RegisterPortalChord = (mods, key, pressed, stateChanged) =>
         {
-            var portal = new Platform.PortalChatHotkey(pressed, "emi-desk", bound);
+            var portal = new Platform.PortalEmiHotkey(pressed, stateChanged);
             _ = portal.BindAsync(mods, key, ConditioningControlPanel.Localization.Loc.Get("label_emi_desk_hotkey"));
             return portal;
         };
+        private int _hotkeyGeneration;
+        internal void QueueHotkey()
+        {
+            int generation = System.Threading.Volatile.Read(ref _hotkeyGeneration);
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (generation == System.Threading.Volatile.Read(ref _hotkeyGeneration)) Toggle("hotkey");
+            });
+        }
+        internal void CancelQueuedHotkey() => System.Threading.Interlocked.Increment(ref _hotkeyGeneration);
+        internal Func<bool> IsWindows = OperatingSystem.IsWindows;
+        internal Func<ChordMods, string, Action, IDisposable?> RegisterWindowsChord = (mods, key, pressed) =>
+            MainShellWindow.Current is { } shell ? Platform.Win32QuickRecalHotkey.RegisterEmi(shell, mods, key, pressed) : null;
 
         /// <summary>The OS grab. Seams so tests never touch the X server.</summary>
         internal Func<ChordMods, string, Action, bool> RegisterChord = Platform.X11SummonChord.Arm;
@@ -308,59 +319,77 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                         chord, clash.Name, clash.Key);
                     return;
                 }
-                // X delivers the press on the listener thread: marshal before touching UI.
+                // Native callbacks arrive off the UI thread.
+                Disarm();
                 if (IsWindows())
                 {
                     _winHotkey?.Dispose();
-                    _winHotkey = RegisterWindowsChord(parsed.Mods, parsed.Key, () => Dispatcher.UIThread.Post(() => Toggle("hotkey")));
+                    _winHotkey = RegisterWindowsChord(parsed.Mods, parsed.Key, QueueHotkey);
                     HotkeyArmed = _winHotkey != null;
                 }
-                else if (IsWayland())
+                else if (UsesPortal())
                 {
-                    Disarm();
-                    // Armed while the request is pending; OnPortalBound corrects it from the real result.
                     int generation = _portalGeneration;
                     var (mods, key) = (parsed.Mods, parsed.Key);
-                    _portalHotkey = RegisterPortalChord(mods, key, () => Dispatcher.UIThread.Post(() => Toggle("hotkey")),
-                        bound => Dispatcher.UIThread.Post(() => OnPortalBound(generation, bound, mods, key, chord)));
-                    HotkeyArmed = _portalHotkey != null
-                        || RegisterChord(mods, key, () => Dispatcher.UIThread.Post(() => Toggle("hotkey")));
+                    HotkeyPending = true;
+                    _winHotkey = RegisterPortalChord(mods, key, QueueHotkey, bound =>
+                        Dispatcher.UIThread.Post(() => OnPortalBound(generation, bound, mods, key, chord)));
+                    if (_winHotkey == null)
+                    {
+                        HotkeyPending = false;
+                        HotkeyArmed = _portalFallbackGrab = RegisterChord(mods, key, QueueHotkey);
+                    }
                 }
                 else
-                    HotkeyArmed = RegisterChord(parsed.Mods, parsed.Key, () => Dispatcher.UIThread.Post(() => Toggle("hotkey")));
+                    HotkeyArmed = RegisterChord(parsed.Mods, parsed.Key, QueueHotkey);
+                HotkeyStateChanged?.Invoke();
+                if (HotkeyPending) return;
                 if (HotkeyArmed) Log.Information("[EmiDesk] summon hotkey armed: {Chord}", chord);
                 else Log.Warning("[EmiDesk] summon hotkey {Chord} could not be grabbed: another client holds it. " +
                                  "The dock chip in the nav rail still summons her.", chord);
             }
             catch (Exception ex)
             {
+                Disarm();
                 Log.Warning(ex, "[EmiDesk] ApplyHotkey failed");
             }
         }
 
-        /// <summary>The portal's answer. A refusal or missing portal falls back to the X grab, which
-        /// still fires while a CCP window has focus (WPF EmiDeskService.cs:1704 reports the real result).</summary>
+        /// <summary>The portal's answer, again when it closes later. A refusal or a closed portal falls
+        /// back to the X grab, which still fires while a CCP window has focus (WPF EmiDeskService.cs:1704
+        /// reports the real result).</summary>
         private void OnPortalBound(int generation, bool bound, ChordMods mods, string key, string chord)
         {
             if (generation != _portalGeneration) return;
-            if (bound) { HotkeyArmed = true; return; }
-            _portalHotkey?.Dispose();
-            _portalHotkey = null;
-            HotkeyArmed = RegisterChord(mods, key, () => Dispatcher.UIThread.Post(() => Toggle("hotkey")));
-            if (HotkeyArmed) Log.Warning("[EmiDesk] shortcut portal refused {Chord}; armed the X grab, which fires only while a CCP window has focus", chord);
-            else Log.Warning("[EmiDesk] summon hotkey {Chord} could not be bound by the portal or grabbed. " +
-                             "The dock chip in the nav rail still summons her.", chord);
+            HotkeyPending = false;
+            if (bound)
+            {
+                if (_portalFallbackGrab) { UnregisterChord(); _portalFallbackGrab = false; }
+                HotkeyArmed = true;
+            }
+            else if (!_portalFallbackGrab)
+            {
+                _winHotkey?.Dispose();
+                _winHotkey = null;
+                HotkeyArmed = _portalFallbackGrab = RegisterChord(mods, key, QueueHotkey);
+                if (HotkeyArmed) Log.Warning("[EmiDesk] shortcut portal refused {Chord}; armed the X grab, which fires only while a CCP window has focus", chord);
+                else Log.Warning("[EmiDesk] summon hotkey {Chord} could not be bound by the portal or grabbed. " +
+                                 "The dock chip in the nav rail still summons her.", chord);
+            }
+            HotkeyStateChanged?.Invoke();
         }
 
         private void Disarm()
         {
+            CancelQueuedHotkey();
             _portalGeneration++;
+            HotkeyPending = false;
+            _portalFallbackGrab = false;
             _winHotkey?.Dispose();
             _winHotkey = null;
-            _portalHotkey?.Dispose();
-            _portalHotkey = null;
             UnregisterChord();
             HotkeyArmed = false;
+            HotkeyStateChanged?.Invoke();
         }
 
         /// <summary>
