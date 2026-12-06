@@ -1077,6 +1077,7 @@ namespace ConditioningControlPanel.Avalonia
                 && !((CoreSession.IsEngineRunning || CoreSession.IsSessionRunning) && CoreSettings.Current.AutoPerformanceMode);
             Controls.AmbientFxCanvas.Env.MotionGateChanged -= Services.Season.WinterSeason.RaiseChanged;
             Controls.AmbientFxCanvas.Env.MotionGateChanged += Services.Season.WinterSeason.RaiseChanged;
+            Views.Overlays.WinterHats.Wire();
         }
 
         private async Task StartDesktop(Func<double, string, Task> step)
