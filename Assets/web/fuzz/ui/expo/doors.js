@@ -279,7 +279,7 @@ export function createDoors(scene,walker,ctx,camera,play){
       if(s.external){sampleExternal(s);continue;}
       const {d}=s,dx=p.x-d.x,dz=p.z-d.z;
       const normal=d.axis==='x'?dz:-dx,along=d.axis==='x'?dx:dz;
-      const level=(!walker.zone||d.rooms.includes(walker.zone))&&Math.abs(p.y-d.y)<1.08,ready=d.rooms.every(id=>rooms.has(id));
+      const level=(!walker.zone||d.rooms.includes(walker.zone))&&Math.abs(p.y-d.y)<1.08,ready=d.rooms.every(id=>rooms.has(id)&&!rooms.get(id).holding);   // never open onto a room still held undrawn (zones.js settleMounted)
       const towards=d.axis==='x'?heading.z:-heading.x,motion=(d.axis==='x'?mz:-mx)/Math.max(.0001,span);
       const approaching=-Math.sign(normal)*towards>.42||span>.0001&&-Math.sign(normal)*motion>.42;
       const near=level&&Math.abs(normal)<3.7&&Math.abs(along)<d.width*.5+.65&&
