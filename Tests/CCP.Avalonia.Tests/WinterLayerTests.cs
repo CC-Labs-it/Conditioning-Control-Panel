@@ -168,7 +168,8 @@ public sealed class WinterLayerTests
         Assert.True(layer.IdleRunning); Assert.Equal(TimeSpan.FromMilliseconds(250), layer.IdleInterval);
         using (var surf = SKSurface.Create(new SKImageInfo(640, 360, SKColorType.Bgra8888, SKAlphaType.Premul))) { surf.Canvas.Clear(SKColors.Transparent); layer.Draw(surf, surf.Canvas); Assert.True(AlphaSum(surf) > 0); }
         var fl = layer.Ledges.Single(l => ReferenceEquals(l.Key, fade)); var g0 = fl.GroundSrc; Assert.NotNull(g0); Assert.True(fl.Fade < 0.5f);
-        fade.Opacity = 1; now += 1.2; layer.Tick(0.033f); // the due retry is re-measured on the next regular walk (WPF WinterLayer.cs:290,416) Assert.NotSame(g0, fl.GroundSrc); Assert.Equal(1f, fl.Fade);
+        // the due retry is re-measured on the next regular walk (WPF WinterLayer.cs:290,416)
+        fade.Opacity = 1; now += 1.2; layer.Tick(0.033f); Assert.NotSame(g0, fl.GroundSrc); Assert.Equal(1f, fl.Fade);
         WinterSeason.AllowAmbientLoopsProvider = () => false; WinterSeason.RaiseChanged(); Assert.True(layer.IdleRunning && !layer.TimerRunning); Assert.Equal(TimeSpan.FromMilliseconds(1000), layer.IdleInterval);
         // stood down a hidden edge's cap goes at once, never a 1 Hz fade (WPF SnowScene.cs:477-488 Still)
         var cardLedge = layer.Ledges.Single(l => ReferenceEquals(l.Key, card)); Assert.Equal(1f, cardLedge.Alpha);
