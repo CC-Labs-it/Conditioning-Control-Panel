@@ -160,6 +160,26 @@ public sealed class ChaosHubRevealTests
         finally { ChaosHubWindow.PlayCue = old; }
     });
 
+    // WPF Reveals.cs:20,46-49,66-72 and Bench.cs:100,132: walls carry a rich ??? card and the WALL_TIP copy.
+    [Fact]
+    public Task Reveal_walls_carry_rich_tip_cards_and_wall_copy() => Run(() =>
+    {
+        ChaosMeta.State.RunsCompleted = 0;
+        using var hub = new Hub();
+        var w = hub.Window;
+        const string wall = "there's a wall here that isn't quite a wall.";
+        foreach (var name in new[] { "StubToys", "StubAccessories", "TabImprove" })
+        {
+            var lines = Assert.IsType<StackPanel>(ToolTip.GetTip(Part<Control>(w, name))).Children.OfType<TextBlock>().Select(t => t.Text).ToList();
+            Assert.Equal("???", lines[0]);
+            Assert.Equal(wall, lines[1]);
+            Assert.Equal(3, lines.Count);
+        }
+        var reserved = Part<StackPanel>(w, "ImprovementsHost").Children
+            .Single(c => c.GetLogicalDescendants().OfType<TextBlock>().Any(t => t.Text == ChaosBench.ReservedRows[0]));
+        Assert.Equal(wall, ToolTip.GetTip(reserved));
+    });
+
     private static T Part<T>(Control root, string name) where T : Control => root.FindControl<T>(name)!;
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
