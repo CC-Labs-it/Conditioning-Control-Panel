@@ -335,7 +335,7 @@
                             CornerRadius="6" IsHitTestVisible="False" Background="{StaticResource DepthFloatBand}"/>
                   <Border x:Name="WeeklyQuestCard" Background="{DynamicResource PanelBgBrush}"
                           BorderBrush="{StaticResource DepthFloatRim}" BorderThickness="1"
-                          CornerRadius="10" ClipToBounds="True">
+                          CornerRadius="10" ClipToBounds="True" RenderTransformOrigin="50%,50%">
                     <Grid RowDefinitions="Auto,Auto">
                       <!-- ART. Square, like the daily frames: every file in Resources/quests is
                            256x256. -->
@@ -396,6 +396,15 @@
                           </Border>
                           </Grid>
 
+                          <!-- GO HINT (WPF QuestsTabView.xaml:380-387): disc on hover while weekly opens its feature. -->
+                          <Border x:Name="WeeklyGoHint" Width="40" Height="40" CornerRadius="20"
+                                  Background="#D91A1A2E" BorderBrush="#FFD700" BorderThickness="1.5"
+                                  HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,38"
+                                  Opacity="0" IsVisible="False" IsHitTestVisible="False">
+                            <fx:IconGlyph Kind="ArrowRight" Size="22" Foreground="#FFD700"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          </Border>
+
                           <!-- CAPTION -->
                           <StackPanel VerticalAlignment="Bottom" Margin="11,0,11,9" IsHitTestVisible="False">
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
@@ -439,6 +448,11 @@
                                    Foreground="#9370DB" FontSize="12" FontWeight="Bold"
                                    VerticalAlignment="Center"/>
                       </Grid>
+
+                      <!-- HOVER RIM (WPF QuestsTabView.xaml:454-456): gold inner rim on hover while weekly is navigable. -->
+                      <Border x:Name="WeeklyHoverRim" Grid.RowSpan="2"
+                              CornerRadius="9" BorderBrush="#99FFD700" BorderThickness="1.5"
+                              Opacity="0" IsHitTestVisible="False"/>
                     </Grid>
                   </Border>
                   </Grid>

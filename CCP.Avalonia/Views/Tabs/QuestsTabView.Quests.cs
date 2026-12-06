@@ -31,11 +31,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         private static readonly IBrush Gold = new SolidColorBrush(Color.FromRgb(0xFF, 0xD7, 0x00));
         private static readonly IBrush Grey = new SolidColorBrush(Color.FromRgb(0x3D, 0x3D, 0x60));
 
+        private const double WeeklyHoverLiftScale = 1.02, WeeklyGoTravelPx = 4;
+        private const int WeeklyHoverLiftMs = 150, WeeklyGoInMs = 140, WeeklyGoOutMs = 120;
+
         private Windows.QuestCompletePopup? _questCompletePopup;
         private double _weeklyFraction;
         private IDisposable? _bannerTimer;
         private QuestCardDoor[] _dailyDoors = null!;
         private QuestCardDoor _weeklyDoor = null!;
+        private bool _weeklyNavigable, _weeklyHoverOn;
+        private ScaleTransform _weeklyLiftScale = null!;
+        private TranslateTransform _weeklyGoSlide = null!;
+        private Helpers.BeatLoop? _weeklyHoverBeat;
 
         // WPF DailyQuestCard.xaml.cs:99-121 and QuestsTabView.xaml.cs:35-70.
         private sealed class QuestCardDoor
@@ -83,6 +90,94 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         {
             _dailyDoors = _dailyCards.Select(card => new QuestCardDoor(card, OpenQuestDestination)).ToArray();
             _weeklyDoor = new QuestCardDoor(WeeklyQuestCard, OpenQuestDestination);
+            WeeklyQuestCard.RenderTransform = _weeklyLiftScale = new ScaleTransform(1, 1);
+            WeeklyGoHint.RenderTransform = _weeklyGoSlide = new TranslateTransform();
+            WeeklyQuestCard.PointerEntered += (_, _) => { if (_weeklyNavigable) SetWeeklyHover(true); };
+            WeeklyQuestCard.PointerExited += (_, _) => SetWeeklyHover(false);
+        }
+
+        // WPF QuestsTabView.xaml.cs:64-71: plain weekly card keeps no lift, rim or go hint.
+        internal void SetWeeklyNavigable(bool on)
+        {
+            _weeklyNavigable = on;
+            if (!on) SetWeeklyHover(false);
+            else if (WeeklyQuestCard.IsPointerOver) SetWeeklyHover(true);
+        }
+
+        // WPF QuestsTabView.xaml.cs:86-108, QuestGoHint.cs:18-73, MotionFx.cs:136-147.
+        internal void SetWeeklyHover(bool on)
+        {
+            if (on == _weeklyHoverOn) return;
+            _weeklyHoverOn = on;
+            try
+            {
+                _weeklyHoverBeat?.Stop();
+                if (!AmbientFxCanvas.Env.AllowTransitions)
+                {
+                    _weeklyLiftScale.ScaleX = _weeklyLiftScale.ScaleY = on ? WeeklyHoverLiftScale : 1.0;
+                    WeeklyHoverRim.Opacity = on ? 1 : 0;
+                    WeeklyGoHint.Opacity = on ? 1 : 0;
+                    _weeklyGoSlide.X = 0;
+                    WeeklyGoHint.IsVisible = on;
+                    return;
+                }
+
+                double fromScale = _weeklyLiftScale.ScaleX, toScale = on ? WeeklyHoverLiftScale : 1.0;
+                double fromRim = WeeklyHoverRim.Opacity, toRim = on ? 1.0 : 0.0;
+                bool hintActive = on || WeeklyGoHint.IsVisible;
+                if (on)
+                {
+                    WeeklyGoHint.IsVisible = true;
+                    _weeklyGoSlide.X = -WeeklyGoTravelPx;
+                }
+                double fromHintOp = WeeklyGoHint.Opacity, toHintOp = on ? 1.0 : 0.0;
+                double fromHintX = on ? -WeeklyGoTravelPx : _weeklyGoSlide.X;
+                double toHintX = on ? 0.0 : WeeklyGoTravelPx;
+                double hintMs = Services.Safety.GentleVisuals.RiseMs(on ? WeeklyGoInMs : WeeklyGoOutMs);
+
+                void SnapTarget()
+                {
+                    _weeklyHoverBeat?.Stop();
+                    _weeklyLiftScale.ScaleX = _weeklyLiftScale.ScaleY = toScale;
+                    WeeklyHoverRim.Opacity = toRim;
+                    if (!hintActive) return;
+                    WeeklyGoHint.Opacity = toHintOp;
+                    _weeklyGoSlide.X = on ? 0.0 : toHintX;
+                    if (!on) WeeklyGoHint.IsVisible = false;
+                }
+
+                _weeklyHoverBeat = new Helpers.BeatLoop(WeeklyQuestCard, elapsedSec =>
+                {
+                    double ms = elapsedSec * 1000.0;
+                    double uLift = Math.Clamp(ms / WeeklyHoverLiftMs, 0, 1);
+                    double s = fromScale + (toScale - fromScale) * (1 - (1 - uLift) * (1 - uLift));
+                    _weeklyLiftScale.ScaleX = _weeklyLiftScale.ScaleY = s;
+
+                    double uHint = Math.Clamp(ms / hintMs, 0, 1);
+                    WeeklyHoverRim.Opacity = fromRim + (toRim - fromRim) * uHint;
+                    if (hintActive)
+                    {
+                        double k = on ? 1 - Math.Pow(1 - uHint, 3) : uHint;
+                        WeeklyGoHint.Opacity = fromHintOp + (toHintOp - fromHintOp) * k;
+                        _weeklyGoSlide.X = fromHintX + (toHintX - fromHintX) * k;
+                        if (!on && uHint >= 1 && WeeklyGoHint.Opacity <= 0.01) WeeklyGoHint.IsVisible = false;
+                    }
+                    if (uLift >= 1 && uHint >= 1) _weeklyHoverBeat?.Stop();
+                }) { OnParked = SnapTarget };
+                _weeklyHoverBeat.Start();
+            }
+            catch (Exception ex) { Serilog.Log.Debug("Weekly quest hover: {E}", ex.Message); }
+        }
+
+        private void ResetWeeklyHover()
+        {
+            _weeklyHoverBeat?.Stop();
+            _weeklyHoverOn = false;
+            _weeklyLiftScale.ScaleX = _weeklyLiftScale.ScaleY = 1.0;
+            WeeklyHoverRim.Opacity = 0;
+            WeeklyGoHint.Opacity = 0;
+            _weeklyGoSlide.X = 0;
+            WeeklyGoHint.IsVisible = false;
         }
 
         private void OpenQuestDestination(QuestCategory category)
@@ -116,6 +211,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         {
             base.OnDetachedFromVisualTree(e);
             UpdateAmbient(attached: false);
+            ResetWeeklyHover();
             CoreMods.ModChanged -= OnJournalModChanged;
             LocalizationManager.Instance.LanguageChanged -= OnQuestLanguageChanged;
             WatchStreakFixCharges(attached: false);
@@ -262,7 +358,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             var weeklyDef = quests.GetCurrentWeeklyDefinition();
             var weekly = quests.Progress.WeeklyQuest;
             var rerollText = TxtWeeklyReroll;
-            _weeklyDoor.Set(DoorCategory(weekly, weeklyDef));
+            var weeklyCategory = DoorCategory(weekly, weeklyDef);
+            _weeklyDoor.Set(weeklyCategory);
+            SetWeeklyNavigable(weeklyCategory != null);
             if (weeklyDef != null && weekly != null)
             {
                 ImgWeeklyQuest.Source = GetQuestArt(weeklyDef);
