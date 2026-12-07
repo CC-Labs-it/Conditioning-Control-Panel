@@ -132,7 +132,43 @@ namespace ConditioningControlPanel.Services
         // Ambient trigger bubbles fly their spec's chaos motion row; plain ambient bubbles use Motion (Bubbles v2).
         public Chaos.ChaosMotion TriggerMotion { get; private set; }
         private double _vx, _vy, _startY, _left, _right;
-        private double _darterTelegraphMs, _darterLifeMs, _darterPhase, _darterPunch;
+        private double _darterTelegraphMs, _darterLifeMs, _darterActiveMs, _darterPhase, _darterPunch, _spankCooldown;
+        public bool Spanked { get; private set; }
+        public double SpankGrowth { get; private set; } = 1;
+        public bool QuickCatch => !DarterTelegraphing && _darterActiveMs <= (Spec?.QuickWindowMs ?? 0);
+        public double TelegraphFraction => DarterTelegraphing ? Math.Clamp(_darterTelegraphMs / Math.Max(1, Spec?.TelegraphMs ?? 1), 0, 1) : 0;
+        public void Spank(Random random, double growth, double? flingDx = null, double flingDy = 0)
+        {
+            if (Popping || Spec?.IsDarter != true || (flingDx == null && _spankCooldown > 0)) return;
+            _spankCooldown = 250;
+            bool flung = flingDx.HasValue;
+            double speed = Math.Sqrt(_vx * _vx + _vy * _vy);
+            if (speed < 0.01) speed = Spec.DarterSpeed;
+            speed = flung ? Spec.DarterSpeed * Chaos.ChaosTuning.RIPPLE_FLING_SPEED_MULT : Math.Min(speed * 1.18, Spec.DarterSpeed * 2.2);
+            double angle = flingDx is double dx && dx * dx + flingDy * flingDy >= 1
+                ? Math.Atan2(flingDy, dx) : random.NextDouble() * Math.PI * 2;
+            _vx = Math.Cos(angle) * speed;
+            _vy = Math.Sin(angle) * speed;
+            _darterEscaping = false;
+            _darterBounces = 0;
+            _darterPunch = flung ? 0.45 : 0.35;
+            if (!Spanked)
+            {
+                Spanked = true;
+                SpankGrowth = flung ? 1 : Math.Max(1, growth);
+            }
+        }
+        public bool DarterTelegraphing => _darterTelegraphMs > 0;
+        /// <summary>WPF BubbleService.cs:3877-3893 (The Pull): turn toward a point, at most 0.065 rad per frame.</summary>
+        public void SteerToward(double x, double y, double timeScale)
+        {
+            if (Spec?.IsDarter != true || Popping || DarterTelegraphing || _darterEscaping) return;
+            double dx = x - CenterX, dy = y - CenterY;
+            if (dx * dx + dy * dy <= 1) return;
+            double cur = Math.Atan2(_vy, _vx), diff = Math.IEEERemainder(Math.Atan2(dy, dx) - cur, 2 * Math.PI);
+            double maxTurn = 0.065 * Math.Max(timeScale, 0.4), angle = cur + Math.Clamp(diff, -maxTurn, maxTurn), speed = Math.Sqrt(_vx * _vx + _vy * _vy);
+            _vx = Math.Cos(angle) * speed; _vy = Math.Sin(angle) * speed;
+        }
         private int _darterBounces;
         private bool _darterEscaping;
 
@@ -318,6 +354,7 @@ namespace ConditioningControlPanel.Services
             }
             if (spec.IsDarter)
             {
+                b.Spanked = spec.IsSweeper;
                 b._darterTelegraphMs = Math.Max(0, spec.TelegraphMs);
                 b._darterLifeMs = Math.Max(1, spec.LifetimeMs);
                 if (motion != Chaos.ChaosMotion.RoamBounce)
@@ -482,6 +519,7 @@ namespace ConditioningControlPanel.Services
                 // WPF BubbleService.cs:3989-3994: a darter bursts bigger and slower.
                 if (!_dissolving && Spec?.IsDarter == true) { Scale += 0.07; Fade -= 0.030; return Fade <= 0 ? Result.Done : Result.Alive; }
                 // Pop animation - expand and fade; lucky pops linger ~50% longer.
+                if (Spec?.IsDarter == true && !_dissolving) { Scale += 0.07; Fade -= 0.030; return Fade <= 0 ? Result.Done : Result.Alive; }   // WPF :3785-3789
                 Scale = _dissolving ? Math.Max(0.1, Scale - 0.02) : Scale + (Deflating ? -0.03 : 0.04);
                 Fade -= _dissolving ? 0.05 : Lucky ? 0.044 : 0.066;
                 if (!_dissolving) Angle += 2;
@@ -549,10 +587,12 @@ namespace ConditioningControlPanel.Services
                 // WPF BubbleService.cs:3842-3918, 3956-3960.
                 _darterPhase += 0.5 * Math.Max(ts, 0.4);
                 _darterPunch = Math.Max(0, _darterPunch - 0.05);
-                Scale = 1 + 0.10 * Math.Sin(_darterPhase) + _darterPunch;
+                Scale = SpankGrowth + 0.10 * Math.Sin(_darterPhase) + _darterPunch;
+                _spankCooldown = Math.Max(0, _spankCooldown - FuseStepMs);
                 if (_darterTelegraphMs > 0) _darterTelegraphMs -= FuseStepMs;
                 else
                 {
+                    _darterActiveMs += FuseStepMs * Math.Max(ts, 0.15);
                     X += _vx * ts; Y += _vy * ts;
                     double top = _top + Size + 50, bottom = _bottom - Size - 50;
                     if (!_darterEscaping)
