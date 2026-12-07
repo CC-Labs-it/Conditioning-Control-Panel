@@ -46,6 +46,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private static int _chain;   // bumped by PauseForVideo: a frame requested before it is dropped
         private static TimeSpan? _last;
         private static Visual? _host;
+        private static TopLevel? _screenOwner;
 
         // CCP_FRAME_STATS=1: one stdout line per 10 s of animation (frame count and dt spread).
         private static readonly bool Stats = Environment.GetEnvironmentVariable("CCP_FRAME_STATS") == "1";
@@ -131,6 +132,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 Windows.Add(w);
             }
             _host = host;
+            _screenOwner = TopLevel.GetTopLevel(host);
+            if (_screenOwner != null) _screenOwner.Screens.Changed += OnScreensChanged;
             _running = true;
             _last = null;
             StartScrawl();
@@ -150,6 +153,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private static void Stop(bool rebuilding)
         {
             _running = false;
+            if (_screenOwner != null) _screenOwner.Screens.Changed -= OnScreensChanged;
+            _screenOwner = null;
             _paused = false;
             _zAccum = 0;
             StopScrawl();
@@ -157,6 +162,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             Windows.Clear();
             Engine.Stop();
             if (!rebuilding) Stopped?.Invoke();
+        }
+
+        private static void OnScreensChanged(object? sender, EventArgs e)
+        {
+            var paused = _paused;
+            Restart();
+            if (paused) PauseForVideo(true);
         }
 
         /// <summary>WPF Restart: rebuild for the settings that change the element (outline, second logo).</summary>
