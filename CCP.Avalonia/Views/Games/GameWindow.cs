@@ -146,7 +146,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 if (live.Spec.Id == FypId && !live.IsVisible) live.Show();
                 // WPF JustDropHostService.cs:114 and every HostService Launch: a live host is refocused through FocusWeb.
                 if (live.RaceShell != null) live.RaceShell.Focus();
-                else if (live.IsRaceLaunching) { }
+                else if (live.IsRaceLaunching) { }   // still probing: FinishRaceShellAsync shows the shell or card, nothing to focus yet
                 else if (live.Spec.Id == JustDropId) live.FocusJustDropPage();
                 else ActivateAndFocusWeb(live, live.Web);   // the shell's window is never shown
                 if (live.IsRace) live.QueueRaceFocus();
