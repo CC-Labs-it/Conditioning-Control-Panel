@@ -1809,6 +1809,16 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Visible difference: no blur and no melt warp. Bubbles v2 is offered on this head on that basis.</li>
 <li>Alternatives: hold the pop until a self-excluding capture exists (the bubble would pay XP only); a blurred capture that includes the overlays.</li>
 </ul>
+<h2 id="2026-12-06-tc-expo-not-offered">2026-12-06: T&amp;C offers no Llama Expo download on this head (s20-tc-expo; oracle 2026-12-06)</h2>
+<ul>
+<li>Decision: <code>caps.expo</code> stays null in the T&amp;C init and <code>expo-fetch</code> is refused (<code>CCP.Avalonia/Views/Games/GameWindow.Tc.Expo.cs:33,153,170</code>), so the page shows no transmission card and nothing downloads. The download, unpack and serving code is ported and tested behind the <code>TcExpoBaseAccepted</code> seam.</li>
+<li>Why: the page's <code>expoBaseOk</code> (<code>Assets/web/fuzz/ui/edition.js:28-33</code>) accepts only an https base. WPF serves the pack as <code>https://ccp.expo/</code> (a WebView2 virtual host). This head serves pages over http on 127.0.0.1, because Avalonia.Controls.WebView cannot answer a custom scheme on WebKitGTK (<code>CCP.Avalonia/Platform/WebAssetServer.cs:26</code>). Offering the card would download about 131 MB that the page then refuses: the card would stay on "Receiving" on every launch.</li>
+<li>Visible difference: WPF full edition offers the Expo at the llama threshold and opens it after the download; this head never offers it.</li>
+<li>Alternatives: change <code>expoBaseOk</code> upstream to accept a base on the page's own origin on desktop (WPF unchanged, then this head only flips the seam); serve an https base from the head (no custom-scheme support on WebKitGTK).</li>
+<li>Oracle decision A (2026-12-06): keep the Expo un-offered for the preview. Accepting the loopback base needs an edit to the vendored <code>edition.js</code> and its test, so it is not additive; TLS on 127.0.0.1 is out of scope before the 13 December cutoff. Windows users get the WPF head, which keeps <code>https://ccp.expo/</code>.</li>
+<li>Known gap for release notes: on Linux full edition the page still offers The Panel and Llama Expo 2037 (<code>expoHole</code> needs <code>platform !== 'desktop'</code>, <code>edition.js:93</code>), so the menu row stays on wait and the wormhole falls back to the door refusal.</li>
+<li>After the preview, upstream in fuzz: let <code>expoBaseOk</code> accept an <code>http:</code> base on the page's own loopback origin when <code>platform === 'desktop'</code>, update <code>tests/editions.test.mjs</code>, then flip <code>TcExpoBaseAccepted</code>.</li>
+</ul>
 <h2 id="2026-11-28-remote-start-session-strict-lock-full-tier">2026-11-28: Remote start_session switches Strict Lock on only in a Full-tier session (row8 remote-start-session; owner)</h2>
 <ul>
 <li>Decision: <code>MainShellWindow.StartSessionFromRemote</code> writes <code>StrictLockEnabled</code> for a <code>strict_lock</code> flag only when the relay session's <code>RemoteRelay.Tier</code> is <code>&quot;full&quot;</code>, after the leash and Lockdown screens. On a Light or Standard session it drops the flag, still starts the session and logs one line.</li>
