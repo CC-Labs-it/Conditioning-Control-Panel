@@ -16,9 +16,12 @@ import { linkCap, linkRecord } from './run-links.js';
 import { paletteOf } from './palette.js';
 import { earnSticker, noteLife, syncLife } from '../sim/stickers.js';
 import { slotOrder } from './dock.js';
+import { spawnIn, spawnKindFor } from './juice.js';
 import { incomeFeel } from './income-feel.js';
 import { iconFor } from './icons.js';
 import { noteSound, soundOwners } from './dock-volume.js';
+import { PHONE_SHELL } from './perf.js';
+import { toyPaceFor, toyPay, popupPace, popupPay } from './cockpit-rules.js';   // feedback round 1, item 7: a timed toy pays more on the phone; round 2, items B and C
 
 /** A deep read-only view: unlocks read the state and change it only through the verbs. */
 const views = new WeakMap();
@@ -79,7 +82,10 @@ export function makeContext(engine, scope) {
       scope.docks = (scope.docks || 0) + 1;
       const key = `_dock${scope.docks}`;
       const layoutKey = `${item.id}:${key}`;
-      const legacy = bag()[key] || opts.layout || {};
+      /* The phone shell keeps its own layouts (ui/app.js extras.phoneLayouts) and never writes the run's copy: a desktop
+       * run keeps its window layout after a visit on the phone. */
+      const phone = !!ui.phoneShell;
+      const legacy = phone ? {} : bag()[key] || opts.layout || {};
       const saved = ui.getWindowLayout?.(layoutKey, legacy) || legacy;
       const bought = engine.run.order.indexOf(item.id);
       const s = ui.dock.add({
@@ -99,7 +105,11 @@ export function makeContext(engine, scope) {
         min: typeof saved.min === 'boolean' ? saved.min : opts.min,
         onMin: opts.onMin,
         layout: saved,
-        onLayout(value) { bag()[key] = { ...bag()[key], ...value }; ui.saveWindowLayout?.(layoutKey, value); opts.onLayout?.(value); },
+        onLayout(value) { if (!phone) bag()[key] = { ...bag()[key], ...value }; ui.saveWindowLayout?.(layoutKey, value); opts.onLayout?.(value); },
+        owner: item.id,
+        lane: item.lane || '',
+        /* The phone cockpit (handoff-1129/tc-phone-cockpit/BRIEF.md): how this object behaves on a phone. Null = an always-alive prop. */
+        phone: opts.phone || null,
       });
       for (const host of [s.root, s.chip]) {
         const badge = host?.querySelector('.dk-i');
@@ -110,7 +120,7 @@ export function makeContext(engine, scope) {
         ctx.anim(s.root, [{ transform: `translateX(${s.side === 'left' ? -40 : 40}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 300, easing: 'ease-out' });
         if (s.chip) ctx.anim(s.chip, [{ transform: 'scale(.6)' }, { transform: 'scale(1.12)', offset: 0.6 }, { transform: 'none' }], { duration: 300, easing: 'ease-out' });
       }
-      bag()[key] = { ...saved, ...s.layout() };
+      if (!phone) bag()[key] = { ...saved, ...s.layout() };
       s.root.dataset.fzOwner = item.id;
       if (s.chip) s.chip.dataset.fzOwner = item.id;
       incomeFeel(ctx, () => s.body.dock?.visible ? s.root : s.chip);
@@ -131,6 +141,12 @@ export function makeContext(engine, scope) {
       if (text != null) setRich(e, text);
       const host_ = typeof parent === 'string' ? ui.layer(parent) : (parent || ui.layer('floaters'));
       host_.appendChild(e);
+      /* Something a fresh buy puts straight on a layer arrives with an IN (ui/juice.js): a placed thing pops into its
+       * spot, a full-screen layer fades. Not on a reload, and not for what a mount builds inside its own parts. */
+      if (scope.mounting && !scope.restored && !(parent && typeof parent === 'object')) {
+        const kind = spawnKindFor(tag, cssText);
+        if (kind) spawnIn(e, kind, { gentle: !!ui.gentle?.() });
+      }
       return addEl(e);
     },
     css(text) {
@@ -176,7 +192,7 @@ export function makeContext(engine, scope) {
     cleanup(fn) { scope.cleanups.add(fn); },
     emit: (event, data) => engine.emit(event, data),
 
-    pay: (amount, source = item.id, at = null) => engine.pay(amount, source, at, item.id),
+    pay: (amount, source = item.id, at = null) => engine.pay(popupPay(toyPay(amount, item.id, toyPaceFor(item.id, PHONE_SHELL)), popupPace(item.id, PHONE_SHELL)), source, at, item.id),
     spend: (amount, reason = item.id) => engine.spend(amount, reason),
     guardBuy: (fn) => engine.addGuard(fn, scope),
     wallHit: (at) => engine.wallHit(at, item.id),
@@ -199,7 +215,7 @@ export function makeContext(engine, scope) {
       return release;
     },
     toast: (text) => ui.toast(brandTokens(text)),
-    float: (x, y, text, css) => ui.float(x, y, brandTokens(text), css),
+    float: (x, y, text, css, look) => ui.float(x, y, brandTokens(text), css, look),
     /* A card nobody answers lets go of the page. It waits while the player is at it; left alone it takes its last button,
      * the way out, unless the spec says the choice must not be made for them (noDefault). A card with `ms` runs its own time. */
     modal(spec) {
@@ -336,6 +352,8 @@ export function makeContext(engine, scope) {
       ui.modal({ title: AD_ASK.title, front: true, buttons: [{ label: AD_ASK.open, onPress: open }, { label: AD_ASK.stay }] });
       return false;
     },
+    /** The phone cockpit (ui/cockpit.js) when the page runs it, else null: EMI asks it for her phone spot. */
+    get cockpit() { return ui.cockpit || null; },
     get hosted() { return !!host.isHosted; },
     get caps() { return engine.env.caps || {}; },
     /** {displayName} when the host signed the player in (web /tc), else null. Never an id or a token. */
