@@ -477,6 +477,36 @@ public sealed class SessionRunnerTests : IDisposable
         finally { _runner.Stop(); s.BrainDrainEnabled = old; }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StopForceUnducksOnceBeforeRestoringSettings(bool completed)
+    {
+        var settings = CoreSettings.Current;
+        var previousFlash = settings.FlashEnabled;
+        var previousProvider = CoreAudio.ForceUnduckProvider;
+        var calls = 0;
+        var flashAtUnduck = false;
+        try
+        {
+            settings.FlashEnabled = false;
+            CoreAudio.ForceUnduckProvider = () => { calls++; flashAtUnduck = settings.FlashEnabled; };
+            _runner.Start(OneMinute());
+            Assert.True(settings.FlashEnabled);
+            if (completed) _runner.Tick(TimeSpan.FromMinutes(1));
+            else _runner.Stop();
+            Assert.Equal(1, calls);
+            Assert.True(flashAtUnduck);
+            Assert.False(settings.FlashEnabled);
+        }
+        finally
+        {
+            _runner.Stop();
+            CoreAudio.ForceUnduckProvider = previousProvider;
+            settings.FlashEnabled = previousFlash;
+        }
+    }
+
     [Fact]
     public void EarlyStop_IsNotCompleted()
     {
