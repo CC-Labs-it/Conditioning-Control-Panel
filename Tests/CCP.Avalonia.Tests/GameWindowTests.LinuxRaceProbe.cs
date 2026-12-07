@@ -2,8 +2,14 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Games;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Localization;
@@ -59,13 +65,21 @@ public sealed partial class GameWindowTests
     });
 
     [Fact]
-    public void LinuxRaceProbe_FailingProbeMapsToStartFailedCard() => RunGlassroad((_, _, _) =>
+    public void LinuxRaceProbe_FailingProbeMapsToStartFailedCard() => RunGlassroad((shell, _, _) =>
     {
         if (!OperatingSystem.IsLinux()) return;
         var (dir, engine, mainJs, _, started) = MakeFakeRaceEngine();
         var (oldLaunch, oldProbe) = (GameWindow.LaunchRaceShell, LinuxRaceHost.ProbeEngine);
+        var (oldHandle, oldSet) = (NativeWindowOwner.HandleForTests, NativeWindowOwner.SetForTests);
+        var lifetimeField = typeof(Application).GetField("_applicationLifetime", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var oldLifetime = lifetimeField.GetValue(Application.Current);
         try
         {
+            // The late card must still get the panel owner (WPF GlassroadHostService.cs:118 OwnedByMainWindow).
+            NativeWindowOwner.HandleForTests = _ => new PlatformHandle(new IntPtr(42), "HWND");
+            NativeWindowOwner.SetForTests = (_, _) => true;
+            lifetimeField.SetValue(Application.Current, new ClassicDesktopStyleApplicationLifetime { MainWindow = shell, ShutdownMode = ShutdownMode.OnExplicitShutdown });
+            shell.Show();   // the owner link is live only while the panel is up
             GameWindow.UseLinuxRaceCard = () => true;
             LinuxRaceHost.ProbeEngine = async (_, _, _) => { await Task.Delay(20); throw new IOException("missing licence"); };
             GameWindow.LaunchRaceShell = (w, u, ct) => LinuxRaceHost.TryLaunchAsync(w, u, engine, mainJs, ct);
@@ -73,9 +87,22 @@ public sealed partial class GameWindowTests
             PumpUntil(() => w.RaceLaunchPending.IsCompleted);
             Assert.True(w.RaceLaunchPending.IsCompleted && w.IsVisible && w.RaceShell == null && LinuxRaceHost.Current == null && !File.Exists(started));
             Assert.Equal(Loc.Get("rt_engine_start_failed"), w.RaceStatus.Text);
+            Assert.True(w.JustDropOwnerLinked);
         }
-        finally { (GameWindow.LaunchRaceShell, LinuxRaceHost.ProbeEngine) = (oldLaunch, oldProbe); Directory.Delete(dir, true); }
+        finally
+        {
+            (GameWindow.LaunchRaceShell, LinuxRaceHost.ProbeEngine) = (oldLaunch, oldProbe);
+            (NativeWindowOwner.HandleForTests, NativeWindowOwner.SetForTests) = (oldHandle, oldSet);
+            lifetimeField.SetValue(Application.Current, oldLifetime);
+            Directory.Delete(dir, true);
+        }
     });
+
+    [Fact]
+    public void LinuxRaceHost_ProbeScriptShipsInBuildOutput()
+    {
+        if (OperatingSystem.IsLinux()) Assert.True(File.Exists(LinuxRaceHost.ProbeScriptPath), LinuxRaceHost.ProbeScriptPath);
+    }
 
     [Fact]
     public void LinuxRaceProbe_PanicWinsOverSlowProbeWithoutErrorCard() => RunGlassroad((_, _, _) =>
