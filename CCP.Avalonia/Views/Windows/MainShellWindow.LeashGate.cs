@@ -79,7 +79,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 _leashGate.LaterRequested += () => { _leashUnplayablePid = null; HideLeashGate(); };
 
                 var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-                timer.Tick += (_, _) => { RebindLeashAsks(); CheckLeashGate(); };
+                timer.Tick += (_, _) => LeashGateTick();
                 var started = false;
                 Opened += (_, _) =>
                 {
@@ -92,6 +92,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
             catch (Exception ex) { Serilog.Log.Debug("Leash gate init failed: {E}", ex.Message); }
         }
+
+        // WPF MainWindow.Leash.cs:87 rebinds first. Gate first here: GateDue notices a sign-out and clears the
+        // snapshot, so the old account's queued ask cannot open on this tick.
+        internal void LeashGateTick() { CheckLeashGate(); RebindLeashAsks(); }
 
         internal void CheckLeashGate()
         {
