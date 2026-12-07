@@ -11,6 +11,8 @@ using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models.Deeper;
+using ConditioningControlPanel.Avalonia.Platform.Deeper;
+using ConditioningControlPanel.Services.Deeper;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -138,6 +140,62 @@ public class BrowserDiscoveryTests
             shell.Close();
             if (path != null) File.Delete(path);
             CoreSettings.Current.BrowserEnhanceIfPossible = previous;
+            CoreEngine.Stop();
+        }
+    });
+
+    // WPF BrowserAutoDiscovery.cs:167 binds the real dispatcher, so a discovered Speak cue runs
+    // (IActionDispatcher.cs:374); panic stops it without letting the released hold play the video.
+    [Fact]
+    public void DiscoveredSpeakRunsAndPanicStopsItWithoutResumingTheVideo() => AvaloniaTestDispatcher.Run(() =>
+    {
+        ChatThresholdLinksTests.Setup();
+        var shell = new MainShellWindow();
+        var heard = new TaskCompletionSource<ConditioningControlPanel.Services.Speech.PhraseResult>();
+        var scripts = new System.Collections.Generic.List<string>();
+        int shown = 0, stopped = 0;
+        double time = 0;
+        try
+        {
+            shell.Show();
+            var tab = shell.FindControl<SettingsTabView>("SettingsTab")!;
+            var web = tab.FindControl<WebHost>("BrowserWebHost")!;
+            tab.BrowserAutomaticPolling = false;
+            web.ScriptInvoker = script =>
+            {
+                scripts.Add(script);
+                return Task.FromResult<string?>(script.Contains("meta[name=description]")
+                    ? "[\"ccp:https://example.org/speak.json\"]"
+                    : FormattableString.Invariant($"{{\"t\":{time},\"d\":20,\"paused\":false,\"rx\":0,\"ry\":0,\"rw\":1,\"rh\":1}}"));
+            };
+            tab.BrowserSpeakSessionFactory = (effect, source) => new SpeakPromptSession(effect, source,
+                () => true, () => Task.FromResult(true), () => false, () => { }, (_, _) => heard.Task,
+                _ => shown++, () => { }, stopCapture: () => stopped++);
+            tab.BrowserDiscoveryDelay = _ => Task.CompletedTask;
+            var enhancement = new Enhancement { MediaType = MediaTypes.Video, MediaSource = "https://hypnotube.com/video/speak",
+                Metadata = new EnhancementMetadata { Name = "Discovered speak", Creator = "test" } };
+            enhancement.Rules.Add(new EnhancementRule { Trigger = new TimeReachedTrigger { Time = 1 },
+                Action = new TriggerEffectAction { EffectType = EffectTypes.Speak, SpeakTarget = "yes",
+                    SpeakCueMode = SpeakCueMode.Persistent, SpeakHoldMode = SpeakHoldMode.Pause } });
+            tab.BrowserDiscoveryFetch = (_, _) => Task.FromResult<Enhancement?>(enhancement);
+            tab.DiscoverBrowserEnhancementAsync(new Uri("https://hypnotube.com/video/speak")).GetAwaiter().GetResult();
+            Assert.True(tab.BrowserDiscoveryHost.IsRunning);
+            void Poll(double t) { time = t; tab.BrowserDiscoverySource!.PollAsync().GetAwaiter().GetResult(); global::Avalonia.Threading.Dispatcher.UIThread.RunJobs(); }
+            Poll(0); Poll(1.2);
+            Assert.Equal(1, shown);
+            Assert.Contains(scripts, s => s.Contains("v.pause()"));
+            scripts.Clear();
+            PanicSurfaces.All.Single(surface => surface.Id == "browser-discovery").Stop(shell);
+            Assert.Equal(1, stopped);
+            Assert.False(tab.BrowserDiscoveryHost.IsRunning);
+            heard.SetResult(ConditioningControlPanel.Services.Speech.PhraseResult.NotAvailable);
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.DoesNotContain(scripts, s => s.Contains("v.play()"));
+        }
+        finally
+        {
+            heard.TrySetResult(ConditioningControlPanel.Services.Speech.PhraseResult.NotAvailable);
+            shell.Close();
             CoreEngine.Stop();
         }
     });
