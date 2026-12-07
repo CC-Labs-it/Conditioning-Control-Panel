@@ -70,6 +70,11 @@ public partial class MainShellWindow
         Closed += (_, _) => StopQuickRecalHotkey();
     }
 
+    internal void RefreshQuickRecalHotkeyAfterRebind()
+    {
+        if (_quickRecalBindingWatch != null) ApplyQuickRecalHotkey();
+    }
+
     internal void ApplyQuickRecalHotkey()
     {
         var s = CoreSettings.Current;
