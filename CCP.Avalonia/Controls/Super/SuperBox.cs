@@ -11,6 +11,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Metadata;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -62,8 +63,8 @@ public sealed class SuperBox : Border
     private SuperEffect? _helpFor;
     private readonly Button _star;
     private readonly IconGlyph _starGlyph = new() { Kind = IconKind.Star, Variant = IconVariant.Filled, Size = 24 };
-    private static readonly IBrush StarOn = new SolidColorBrush(Gold);
-    private static readonly IBrush StarOff = new SolidColorBrush(Color.FromArgb(0x59, 0xFF, 0xFF, 0xFF));
+    private static readonly IBrush StarOn = new ImmutableSolidColorBrush(Gold);
+    private static readonly IBrush StarOff = new ImmutableSolidColorBrush(Color.FromArgb(0x59, 0xFF, 0xFF, 0xFF));
     private readonly StackPanel _corner = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) };
     private readonly ContentPresenter _body = new();
     private readonly Arc _ringArc = new()
