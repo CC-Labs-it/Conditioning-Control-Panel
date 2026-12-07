@@ -188,6 +188,9 @@ public sealed class EmiPortalHotkeyTests
         svc.UsesPortal = () => true;
         svc.UnregisterChord = () => { };
         svc.RegisterPortalChord = (_, _, _, changed) => { callbacks.Add(changed); return new Registration(); };
+        // The X grab fallback is refused too, so a portal refusal stays unarmed.
+        var oldGrab = svc.RegisterChord;
+        svc.RegisterChord = (_, _, _) => false;
         var section = new EmiDeskSettingsSection();
         var host = new Window { Content = section };
         try
@@ -227,6 +230,7 @@ public sealed class EmiPortalHotkeyTests
         finally
         {
             host.Close();
+            svc.RegisterChord = oldGrab;
 
         }
     });
