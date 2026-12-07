@@ -273,6 +273,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             LayeredAudio.Instance = new LayeredAudio((path, volume) => new LayeredAudio.VlcLayerPlayer(AcquireShared, path, initialVolume: volume));
             CoreAudio.PlayOneShotProvider = (path, volume, tag, started, finished) => PlayOneShot(path, volume, tag, started, finished);
             CoreAudio.PlayStoppableProvider = PlayOneShot;
+            CoreAudio.IsOutputSuppressedProvider = () => IsOutputSuppressed;
             // Windows ducking is seeded by StartDuckJournal (App start-up only): a probe or test must never
             // lower the desk's real apps.
             if (!OperatingSystem.IsLinux()) return;
@@ -289,26 +290,54 @@ namespace ConditioningControlPanel.Avalonia.Platform
         public Action PlayOneShot(string path, float volume, string tag, Action<TimeSpan>? onStarted, Action? onFinished)
         {
             if ((volume <= 0f && !(volume == 0f && tag == "flash-voice")) || string.IsNullOrWhiteSpace(path) || !File.Exists(path)) { Fire(onFinished); return static () => { }; }
+            if (IsOutputSuppressed) { Fire(onFinished); return static () => { }; }
+            // WPF AudioService.Playback.cs:215-220: more than ten open clips is a dead endpoint, not a mix.
+            if (Interlocked.Increment(ref _oneShotsInFlight) > MaxConcurrentOneShots)
+            {
+                Interlocked.Decrement(ref _oneShotsInFlight);
+                NoteOutputFailure(tag);
+                Fire(onFinished);
+                return static () => { };
+            }
 
-            var media = new Media(_vlc, path, FromType.FromPath);
-            media.AddOption(NoVideo);
-            var player = new MediaPlayer(media);
+            Media media;
+            MediaPlayer player;
+            try
+            {
+                media = new Media(_vlc, path, FromType.FromPath);
+                media.AddOption(NoVideo);
+                player = new MediaPlayer(media);
+            }
+            catch { Interlocked.Decrement(ref _oneShotsInFlight); throw; }
             // WPF's zero voice level keeps the clip's clock but cannot leak its samples.
             if (volume == 0f && !player.SetAudioOutput("dummy"))
-            { player.Dispose(); media.Dispose(); Fire(onFinished); return static () => { }; }
+            { Interlocked.Decrement(ref _oneShotsInFlight); player.Dispose(); media.Dispose(); Fire(onFinished); return static () => { }; }
             // WPF's volume is linear sample gain; LibVLC's is cubic, so 0.5 must land at ~-6 dB, not -18.
             var vol = VlcVolume(volume);
             var done = 0;
-            void Finish()
+            int wantPaused = 0;
+            var safetyMs = SafetyFloorMs;
+            ITimer? safety = null;
+            bool Finish()
             {
-                if (Interlocked.Exchange(ref done, 1) != 0) return;
+                if (Interlocked.Exchange(ref done, 1) != 0) return false;
+                safety?.Dispose();
+                Interlocked.Decrement(ref _oneShotsInFlight);
                 // Never dispose a player from inside its own libvlc event: that deadlocks.
                 ThreadPool.QueueUserWorkItem(_ =>
                 {
                     try { lock (player) player.Dispose(); media.Dispose(); } catch (Exception ex) { Log.Debug(ex, "[Audio] {Tag} dispose", tag); }
                     Fire(onFinished);
                 });
+                return true;
             }
+            // WPF AudioService.Playback.cs:268-285: a clip that never reports its end still frees its slot.
+            // A paused clip (world freeze) gets another window instead.
+            safety = _duckClock.CreateTimer(_ =>
+            {
+                if (Volatile.Read(ref wantPaused) != 0) { try { safety?.Change(TimeSpan.FromMilliseconds(Volatile.Read(ref safetyMs)), Timeout.InfiniteTimeSpan); } catch (ObjectDisposedException) { } return; }
+                if (Finish()) NoteOutputFailure(tag);
+            }, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
             long knownLength = 0;
             int playing = 0;
             if (tag == "flash-voice" && onStarted != null)
@@ -319,7 +348,14 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 };
             player.Playing += (_, _) =>
             {
+                if (Volatile.Read(ref done) != 0) return;   // the safety timer already counted this clip as failed
                 Volatile.Write(ref playing, 1);
+                NoteOutputSuccess();
+                // WPF clamps length + 5 s to 10 s - 20 min; an unknown length gets the ceiling, never a cut.
+                var len = player.Length;
+                var ms = len > 0 ? (int)Math.Clamp(len + 5_000, SafetyFloorMs, SafetyCeilingMs) : SafetyCeilingMs;
+                Volatile.Write(ref safetyMs, ms);
+                try { safety?.Change(TimeSpan.FromMilliseconds(ms), Timeout.InfiniteTimeSpan); } catch (ObjectDisposedException) { }
                 // The bug report's last section (#4076): every sound, engine on or off.
                 ConditioningControlPanel.Services.Audio.RecentSounds.Shared.Note("oneshot:" + tag, path, CoreEngine.IsRunning || ConditioningControlPanel.CoreSession.IsSessionRunning, false, DateTime.Now);
                 // Setting volume before Play, or inside this libvlc event, is lost: the pulse
@@ -330,10 +366,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 catch (Exception ex) { Log.Debug(ex, "[Audio] {Tag}: onStarted threw", tag); }
             };
             player.EndReached += (_, _) => Finish();
-            player.EncounteredError += (_, _) => Finish();
+            player.EncounteredError += (_, _) => { NoteOutputFailure(tag); Finish(); };
             player.Stopped += (_, _) => Finish();
             // Pause/resume work items can run out of order, so each applies the latest request, not its own.
-            int wantPaused = 0;
             void ApplyPause() => ThreadPool.QueueUserWorkItem(_ =>
             {
                 try { lock (player) if (done == 0) player.SetPause(Volatile.Read(ref wantPaused) != 0); }
@@ -341,11 +376,124 @@ namespace ConditioningControlPanel.Avalonia.Platform
             });
             // A rapid resume can precede completion of LibVLC's asynchronous pause (as Voice below).
             player.Paused += (_, _) => { if (Volatile.Read(ref wantPaused) == 0) ApplyPause(); };
-            if (!player.Play()) Finish();
+            // Armed before Play: a clip that never starts is released after the floor.
+            safety.Change(TimeSpan.FromMilliseconds(SafetyFloorMs), Timeout.InfiniteTimeSpan);
+            if (!player.Play() && Finish()) NoteOutputFailure(tag);
             // Off the caller's thread: libvlc's Stop must never run inside one of its own events.
             Action stop = () => ThreadPool.QueueUserWorkItem(_ => { lock (player) if (done == 0) player.Stop(); });
             Pausers.AddOrUpdate(stop, paused => { Volatile.Write(ref wantPaused, paused ? 1 : 0); ApplyPause(); });
             return stop;
+        }
+
+        // WPF AudioService.Playback.cs:103-106,142-159,357-394: five failed one-shots in a row
+        // silence new ones for 30 s, so a dead endpoint goes quiet instead of spinning.
+        private const int OutputFailuresToTrip = 5;
+        private static readonly TimeSpan OutputCooldown = TimeSpan.FromSeconds(30);
+        private int _outputFailStreak;
+        private long _outputSuppressedUntil;   // _duckClock UTC ticks; 0 = healthy
+        private const int MaxConcurrentOneShots = 10, SafetyFloorMs = 10_000, SafetyCeilingMs = 20 * 60_000;
+        private int _oneShotsInFlight;
+        internal int OneShotsInFlight => Volatile.Read(ref _oneShotsInFlight);
+
+        internal bool IsOutputSuppressed
+        {
+            get
+            {
+                var until = Interlocked.Read(ref _outputSuppressedUntil);
+                if (until == 0) return false;
+                if (_duckClock.GetUtcNow().UtcTicks < until) return true;
+                if (Interlocked.CompareExchange(ref _outputSuppressedUntil, 0, until) == until)
+                {
+                    Interlocked.Exchange(ref _outputFailStreak, 0);
+                    Log.Information("[Audio] output cooldown expired, retrying playback");
+                }
+                return false;
+            }
+        }
+
+        internal void NoteOutputSuccess()
+        {
+            Interlocked.Exchange(ref _outputFailStreak, 0);
+            Interlocked.Exchange(ref _outputSuppressedUntil, 0);
+        }
+
+        internal void NoteOutputFailure(string tag)
+        {
+            var streak = Interlocked.Increment(ref _outputFailStreak);
+            if (streak < OutputFailuresToTrip) return;
+            var now = _duckClock.GetUtcNow().UtcTicks;
+            var previous = Interlocked.Exchange(ref _outputSuppressedUntil, now + OutputCooldown.Ticks);
+            if (previous == 0 || previous < now)
+                Log.Warning("[Audio] output failed {Streak}x in a row (last: {Tag}); suppressing playback for {Seconds}s", streak, tag, (int)OutputCooldown.TotalSeconds);
+        }
+
+        // WPF AudioService.Playback.cs:466-546: endpoint churn re-arms a tripped breaker at once
+        // instead of after the cooldown. LibVLC resolves devices per player, so there is no device cache to drop.
+        private long _lastEndpointLog;
+        private readonly object _watchGate = new();
+        private bool _watchStopped;
+        private Process? _watchProcess;
+        private IDisposable? _winWatch;
+
+        internal void OnEndpointChanged(string reason)
+        {
+            Interlocked.Exchange(ref _outputFailStreak, 0);
+            Interlocked.Exchange(ref _outputSuppressedUntil, 0);
+            // Endpoint events come in bursts: at most one log line every 2 s.
+            var now = _duckClock.GetUtcNow().UtcTicks;
+            var last = Interlocked.Read(ref _lastEndpointLog);
+            if (now - last > TimeSpan.TicksPerSecond * 2 && Interlocked.CompareExchange(ref _lastEndpointLog, now, last) == last)
+                Log.Information("[Audio] audio endpoint change ({Reason}), playback re-enabled", reason);
+        }
+
+        /// <summary>A <c>pactl subscribe</c> line WPF's IMMNotificationClient would also report:
+        /// a sink added or removed, or a server change (the default sink moved).</summary>
+        internal static bool IsEndpointEvent(string line) =>
+            line.Contains("'new' on sink #", StringComparison.Ordinal) || line.Contains("'remove' on sink #", StringComparison.Ordinal)
+            || line.Contains("'change' on server", StringComparison.Ordinal);
+
+        /// <summary>pactl translates its event lines; <see cref="IsEndpointEvent"/> matches the untranslated text.</summary>
+        internal static ProcessStartInfo PulseSubscribeStartInfo() =>
+            new("pactl", "subscribe") { RedirectStandardOutput = true, UseShellExecute = false, Environment = { ["LC_ALL"] = "C" } };
+
+        /// <summary>App start-up only, beside <see cref="StartDuckJournal"/>; <see cref="Shutdown"/> stops it.</summary>
+        internal void StartEndpointWatcher()
+        {
+            if (OperatingSystem.IsWindows()) { _winWatch = WindowsAudioDevices.WatchEndpoints(OnEndpointChanged); return; }
+            if (OperatingSystem.IsLinux() && PactlInstalled)
+                new Thread(WatchPulse) { IsBackground = true, Name = "AudioEndpointWatcher" }.Start();
+        }
+
+        private void WatchPulse()
+        {
+            while (true)
+            {
+                var started = Stopwatch.StartNew();
+                try
+                {
+                    using var p = Process.Start(PulseSubscribeStartInfo())!;
+                    lock (_watchGate) { if (_watchStopped) { p.Kill(); return; } _watchProcess = p; }
+                    while (p.StandardOutput.ReadLine() is { } line)
+                        if (IsEndpointEvent(line)) OnEndpointChanged(line.Trim());
+                }
+                catch (Exception ex) { Log.Debug("[Audio] pactl subscribe: {Error}", ex.Message); }
+                lock (_watchGate) { _watchProcess = null; if (_watchStopped) return; }
+                // A subscription that ran and then dropped is a sound server restart; one that fails at
+                // once is no server, and must not keep re-arming the breaker.
+                if (started.Elapsed > TimeSpan.FromSeconds(5)) { OnEndpointChanged("sound server restarted"); Thread.Sleep(5_000); }
+                else Thread.Sleep(60_000);   // no sound server: retry slowly instead of a pactl process every 5 s
+            }
+        }
+
+        private void StopEndpointWatcher()
+        {
+            lock (_watchGate)
+            {
+                _watchStopped = true;
+                try { _watchProcess?.Kill(); } catch (Exception ex) { Log.Debug("[Audio] pactl subscribe stop: {Error}", ex.Message); }
+            }
+            try { _winWatch?.Dispose(); } catch (Exception ex) { Log.Debug("[Audio] endpoint watcher stop: {Error}", ex.Message); }
+            _winWatch = null;
         }
 
         /// <summary>WPF AudioPlaybackHandle.Pause/Resume for a one-shot, keyed by the stop it handed back.</summary>
@@ -717,6 +865,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         /// <summary>App exit: never leave other apps ducked behind us.</summary>
         internal void Shutdown()
         {
+            StopEndpointWatcher();
             if (_win != null) { _win.Shutdown(); return; }
             lock (_duckLock) { if (_isDucked) ForceUnduck(); }
             Drain(2000); // Keep app exit bounded, as before.

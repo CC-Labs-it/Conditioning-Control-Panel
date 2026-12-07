@@ -1535,6 +1535,8 @@ namespace ConditioningControlPanel.Avalonia
                     CoreEngine.StartBrainDrain = Platform.BrainDrainPlayer.Instance.Start;
                     // Ducking crash journal (Linux): restore what a dead run left ducked, then journal every duck.
                     vlc.StartDuckJournal(Path.Combine(CorePaths.UserData, Platform.DuckRecovery.PulseFileName));
+                    // A device change re-arms a tripped output breaker at once (WPF AudioService.Playback.cs:466).
+                    vlc.StartEndpointWatcher();
                     // Mind wipe plays through the same LibVLC (WPF App.MindWipe, App.xaml.cs:385).
                     new Platform.MindWipePlayer(vlc.PlayVoice, vlc.PrepareVoice) { CleanSlate = secs => Achievements?.TrackMindWipeDuration(secs) }.Seed();
                     Console.WriteLine("[Audio] LibVLC seeded CoreAudio");
