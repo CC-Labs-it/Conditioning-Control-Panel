@@ -52,6 +52,37 @@ public sealed class MandatoryVideoBrowserTests
     });
 
     [Fact]
+    public Task DecryptedPackClipIsServedWithRanges() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var rig = new Rig();
+        var path = Path.Combine(CorePaths.MediaTemp(), "ccp_temp_0123456789abcdef0123456789abcdef.mp4");
+        File.WriteAllBytes(path, new byte[] { 1, 2, 3, 4 });
+        try
+        {
+            var url = Assert.IsType<string>(BrowserVideoSurface.Map(path));
+            Assert.Contains("ccp.packs/", url);
+            using var client = new System.Net.Http.HttpClient();
+            using var denied = await client.GetAsync(url.Split('?')[0]);
+            Assert.Equal(System.Net.HttpStatusCode.Forbidden, denied.StatusCode);
+            Assert.Null(WebAssetServer.Shared.ResolveFile("/ccp.packs/../settings.json"));
+            using var request = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, url);
+            request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(1, 2);
+            using var response = await client.SendAsync(request);
+            Assert.Equal(System.Net.HttpStatusCode.PartialContent, response.StatusCode);
+            Assert.Equal(new byte[] { 2, 3 }, await response.Content.ReadAsByteArrayAsync());
+        }
+        finally { File.Delete(path); }
+    });
+
+    [Theory]
+    [InlineData("https://example.com/a%20clip.mp4?x=1")]
+    [InlineData("http://example.com/clip.webm")]
+    public void RemoteClipPassesThroughToBrowser(string url)
+    {
+        Assert.Equal(new Uri(url).AbsoluteUri, BrowserVideoSurface.Map(url));
+    }
+
+    [Fact]
     public Task EligibleClipPlaysInTheBrowserAndPanicClosesIt() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         using var rig = new Rig();
