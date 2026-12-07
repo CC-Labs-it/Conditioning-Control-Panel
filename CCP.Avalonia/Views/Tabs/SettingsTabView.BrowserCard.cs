@@ -393,8 +393,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         // A re-shown WebView2 controller can stay hidden (WPF ChaosWebViewHost.cs:1110-1117 KickRenderVisibility):
         // repair it after Avalonia's own show, for the prompt click, a tab switch and a pop-out return.
-        private void RepairBrowserRender() =>
-            Dispatcher.UIThread.Post(BrowserWebHost.RepairWindowsRenderVisibility, DispatcherPriority.Background);
+        // WPF :1169: a host hidden by the time the queued repair runs is not ours to show.
+        private void RepairBrowserRender() => Dispatcher.UIThread.Post(() =>
+        {
+            if (BrowserWebHost.IsEffectivelyVisible) BrowserWebHost.RepairWindowsRenderVisibility();
+        }, DispatcherPriority.Background);
 
         private bool BrowserStatusLoading() => string.Equals(IconText.Bare(TxtBrowserStatus.Text).Trim(),
             IconText.BareLoc("label_loading").Trim(), StringComparison.OrdinalIgnoreCase);

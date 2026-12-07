@@ -109,6 +109,13 @@ public sealed class HomeBrowserWindowsTests
             window.Content = page;
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(3, repairs);
+            // WPF KickRenderVisibility (ChaosWebViewHost.cs:1169): a repair queued before the page was hidden skips it.
+            window.Content = null;
+            window.Content = page;
+            page.IsVisible = false;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(3, repairs);
+            page.IsVisible = true;
             window.Content = null;
             host.Source = null;
         }
