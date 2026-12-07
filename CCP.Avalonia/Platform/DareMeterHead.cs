@@ -70,19 +70,23 @@ internal static class DareMeterHead
         Hooks.Wake();
     }
 
-    internal static void Wake() => Hooks?.Wake();
+    /// <summary>Counting again after a panic or Lockdown-end stop: the shell calls this on every engine start
+    /// (sessions and resumes start the engine too), the moment WPF's never-stopped sampler sees the engine live.</summary>
+    internal static void Wake() => OnUi(() => Hooks?.Wake(), "wake");
 
     /// <summary>Panic cancel path (registered in <c>PanicSurfaces.All</c>): stop counting and release any camera opened by us.</summary>
     internal static void StopForPanic() => StopCountingOnUi();
 
     private static void OnLockdownDeactivated() => StopCountingOnUi();
 
-    private static void StopCountingOnUi()
+    private static void StopCountingOnUi() => OnUi(() => Hooks?.StopCounting(), "stop");
+
+    private static void OnUi(Action action, string what)
     {
         void Run()
         {
-            try { Hooks?.StopCounting(); }
-            catch (Exception ex) { Log.Debug("Dares meter stop failed: {E}", ex.Message); }
+            try { action(); }
+            catch (Exception ex) { Log.Debug("Dares meter {What} failed: {E}", what, ex.Message); }
         }
         if (Dispatcher.UIThread.CheckAccess()) Run();
         else Dispatcher.UIThread.Post(Run);

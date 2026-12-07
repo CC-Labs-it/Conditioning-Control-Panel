@@ -173,6 +173,20 @@ public sealed class DareMeterHeadTests
         }
     });
 
+    // The WPF moment: its sampler never stops, so counting resumes when the engine runs again.
+    private static void AssertCountsAfterEngineStart(FakeHost host, DareMeter meter, Action tick, int minutesBefore)
+    {
+        var shell = new MainShellWindow();
+        try { shell.OnEngineStarted(); }
+        finally { shell.Close(); EngineCrashSentinel.Clear(); }
+        var sampler = host.Timers[^1];
+        Assert.True(sampler.Running);
+        host.RaiseFlash(2);
+        for (var i = 0; i < 65; i++) { tick(); sampler.Fire(); }
+        Assert.Equal(2, meter.Reading("p")!.Value.Count);
+        Assert.Equal(minutesBefore + 1, meter.Reading("m")!.Value.Count);
+    }
+
     [Fact]
     public void Panic_stops_dare_meter_counting_and_camera() => AvaloniaTestDispatcher.Run(() =>
     {
@@ -205,6 +219,8 @@ public sealed class DareMeterHeadTests
             Assert.Equal(0, meter.Reading("p")!.Value.Count);
             Assert.Equal(before.Count, meter.Reading("m")!.Value.Count);
             Assert.Equal(before.CountedSeconds, meter.Reading("m")!.Value.CountedSeconds);
+
+            AssertCountsAfterEngineStart(host, meter, () => now = now.AddSeconds(1), before.Count);
         }
         finally { DareMeterHead.Stop(); }
     });
@@ -245,6 +261,8 @@ public sealed class DareMeterHeadTests
             Assert.Equal(0, meter.Reading("p")!.Value.Count);
             Assert.Equal(before.Count, meter.Reading("m")!.Value.Count);
             Assert.Equal(before.CountedSeconds, meter.Reading("m")!.Value.CountedSeconds);
+
+            AssertCountsAfterEngineStart(host, meter, () => now = now.AddSeconds(1), before.Count);
         }
         finally
         {
