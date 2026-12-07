@@ -252,6 +252,42 @@ public sealed class MandatoryVideoBrowserTests
         Assert.False(page.StartupArmed);
     });
 
+    /// <summary>WPF BrowserVideoEngine.cs:61-67,554-557 and VideoService.Browser.cs:179: strict rides the load
+    /// script on every surface (mirrors included) so OS/Bluetooth media keys cannot pause the clip, while panic
+    /// still stops every surface and releases the guard.</summary>
+    [Fact]
+    public Task StrictClipArmsMediaSessionGuardOnEverySurfaceAndPanicStopsIt() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var rig = new Rig();
+        rig.TwoScreens();
+        var perSurface = new List<List<string>>();
+        BrowserVideoSurface.Create = () =>
+        {
+            var scripts = new List<string>();
+            perSurface.Add(scripts);
+            return new BrowserVideoSurface(s => { scripts.Add(s); return Task.FromResult<string?>("true"); });
+        };
+        var o = MandatoryVideoOverlay.Instance;
+        await rig.Open(strict: true, windows: 2);
+        var browser = o.Browser!;
+        foreach (var page in browser.Views) page.View.OnNavigationCompleted(new Uri("about:blank"));
+        await Task.Delay(10);
+        Assert.Equal(2, perSurface.Count);
+        Assert.All(perSurface, scripts => Assert.Contains("\"strict\":true", scripts.Single(s => s.StartsWith("(function(c)"))));
+
+        PanicSurfaces.All.Single(s => s.Id == "engine").Stop(null);
+        Assert.Empty(o.Windows);
+        Assert.Null(o.Browser);
+        Assert.False(BrowserVideoSurface.SessionActive);
+        Assert.All(perSurface, scripts => Assert.Contains("window.ccpVideo?.stop();", scripts));
+
+        perSurface.Clear();
+        await rig.Open(strict: false, windows: 2);
+        foreach (var page in o.Browser!.Views) page.View.OnNavigationCompleted(new Uri("about:blank"));
+        await Task.Delay(10);
+        Assert.All(perSurface, scripts => Assert.Contains("\"strict\":false", scripts.Single(s => s.StartsWith("(function(c)"))));
+    });
+
     private sealed class SourceRecorder : IActionDispatcher
     {
         internal IPlaybackTimeSource? Source;

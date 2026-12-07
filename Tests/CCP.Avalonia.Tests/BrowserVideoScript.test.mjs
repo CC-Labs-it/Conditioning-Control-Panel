@@ -3,13 +3,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 const source = readFileSync(process.env.CCP_BROWSER_SCRIPT_SOURCE || new URL('../../CCP.Avalonia/Platform/BrowserVideoSurface.cs', import.meta.url), 'utf8');
 const script = source.slice(source.indexOf('"""') + 3, source.lastIndexOf('"""'));
-function page(play = () => Promise.resolve(), primary = true, paused = false) {
+function page(play = () => Promise.resolve(), primary = true, paused = false, strict = false, mediaSession = undefined) {
   let now = 0, nextId = 0;
-  const timers = new Map(), messages = [], listeners = new Map();
+  const timers = new Map(), messages = [], listeners = new Map(), mediaHandlers = new Map();
   const video = { paused: false, ended: false, currentTime: 0, src: '', loads: 0, play, pause() { this.paused = true; }, removeAttribute(name) { this[name] = ''; }, load() { this.loads++; } };
   const frames = new Map();
   let nextFrame = 0;
-  const window = { invokeCSharpAction: s => messages.push(JSON.parse(s)), addEventListener: (type, listener, capture) => { const prev = listeners.get(type); listeners.set(type, prev ? { listener: e => { prev.listener(e); listener(e); }, capture: prev.capture && capture } : { listener, capture }); },
+  const session = mediaSession === undefined ? { setActionHandler(action, fn) { mediaHandlers.set(action, fn); } } : mediaSession;
+  const window = { invokeCSharpAction: s => messages.push(JSON.parse(s)), navigator: session ? { mediaSession: session } : {}, addEventListener: (type, listener, capture) => { const prev = listeners.get(type); listeners.set(type, prev ? { listener: e => { prev.listener(e); listener(e); }, capture: prev.capture && capture } : { listener, capture }); },
     innerWidth: 1000, innerHeight: 800,
     requestAnimationFrame: f => { frames.set(++nextFrame, f); return nextFrame; }, cancelAnimationFrame: id => frames.delete(id) };
   const element = () => {
@@ -28,11 +29,16 @@ function page(play = () => Promise.resolve(), primary = true, paused = false) {
     return id;
   };
   new Function('c', 'document', 'window', 'performance', 'setTimeout', 'setInterval', 'clearInterval', script)(
-    { url: 'http://localhost/video.mp4', volume: primary ? 0.5 : 0, id: 'test', primary, paused },
+    { url: 'http://localhost/video.mp4', volume: primary ? 0.5 : 0, id: 'test', primary, paused, strict },
     { body, createElement: tag => tag === 'video' ? video : element() },
     window,
     { now: () => now }, (f, ms) => schedule(f, ms, false), (f, ms) => schedule(f, ms, true), id => timers.delete(id));
-  return { video, messages, listeners, body, controls: window.ccpVideo,
+  return { video, messages, listeners, body, controls: window.ccpVideo, mediaHandlers,
+    pressMediaKey(action) {
+      const h = mediaHandlers.get(action);
+      if (typeof h === 'function') { h(); return; }
+      if (action === 'pause' || action === 'stop') video.pause();
+    },
     frame(ts) { const due = [...frames.values()]; frames.clear(); due.forEach(f => f(ts)); return due.length; },
     targets: () => body.children.find(n => n.id === 'attn').children, advance(ms) {
     const end = now + ms;
@@ -236,4 +242,52 @@ test('a page loaded under a host pause starts with attention frozen', () => {
   assert.equal(p.body.classes.has('attn-paused'), true);
   p.controls.attentionShow({ id: 'a' });
   assert.equal(p.frame(1000), 0);
+});
+
+test('strict mode blocks media-key pauses while host pause and stop still control playback', () => {
+  const actions = ['play', 'pause', 'stop', 'seekbackward', 'seekforward', 'seekto', 'previoustrack', 'nexttrack'];
+  let plays = 0;
+  const p = page(function () { plays++; this.paused = false; return Promise.resolve(); }, true, false, true);
+  p.video.onplaying();
+  for (const action of actions) assert.equal(typeof p.mediaHandlers.get(action), 'function');
+  p.pressMediaKey('pause');
+  p.pressMediaKey('stop');
+  assert.equal(p.video.paused, false);
+  p.controls.pause();
+  assert.equal(p.video.paused, true);
+  assert.equal(typeof p.mediaHandlers.get('pause'), 'function');
+  p.controls.resume();
+  assert.equal(p.video.paused, false);
+  assert.equal(plays, 2);
+  p.controls.stop();
+  assert.equal(p.video.paused, true);
+  for (const action of actions) assert.equal(p.mediaHandlers.get(action), null);
+  p.advance(30000);
+  assert.deepEqual(p.messages.map(m => m.type), ['playing']);
+  const mirror = page(() => Promise.resolve(), false, false, true);
+  mirror.pressMediaKey('pause');
+  assert.equal(mirror.video.paused, false);
+});
+
+test('non-strict leaves media keys open and partial or missing mediaSession never breaks playback', () => {
+  const normal = page(() => Promise.resolve(), true, false, false);
+  assert.equal(normal.mediaHandlers.size, 0);
+  normal.pressMediaKey('pause');
+  assert.equal(normal.video.paused, true);
+  const partialHandlers = new Map();
+  const partial = page(() => Promise.resolve(), true, false, true, {
+    setActionHandler(action, fn) {
+      if (action === 'seekto') throw new TypeError('unsupported');
+      partialHandlers.set(action, fn);
+    },
+  });
+  assert.equal(typeof partialHandlers.get('pause'), 'function');
+  assert.equal(partialHandlers.size, 7);
+  partial.controls.stop();
+  assert.equal(partialHandlers.get('pause'), null);
+  let played = 0;
+  const oldRuntime = page(() => { played++; return Promise.resolve(); }, true, false, true, null);
+  assert.equal(played, 1);
+  oldRuntime.controls.stop();
+  assert.equal(oldRuntime.video.paused, true);
 });
