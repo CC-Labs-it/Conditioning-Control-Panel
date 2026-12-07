@@ -64,7 +64,7 @@ public partial class ChasterTabView
         };
     }
 
-    internal void StopFxForPanic() { StopInteractionFx(resetBase: true); StopClockCountUp(snap: true); StopCalendarDraw(); }
+    internal void StopFxForPanic() { StopTagTug(); StopInteractionFx(resetBase: true); StopClockCountUp(snap: true); StopCalendarDraw(); }
     private void OnFxVisibilityChanged() { if (!IsEffectivelyVisible) StopFxForPanic(); else { GlowDigits(); SyncHoverStates(); } }
     private void OnFxMotionGateChanged() { GlowDigits(); if (!Env.AllowTransitions) { StopInteractionFx(resetBase: false); StopClockCountUp(snap: true); } }
     private void OnFxModChanged(object? sender, ModPackage mod) => Dispatcher.UIThread.Post(GlowDigits);
@@ -194,7 +194,7 @@ public partial class ChasterTabView
 
     private static ScaleTransform? EnsureScale(Control el)
     {
-        el.RenderTransformOrigin = RelativePoint.Center;
+        if (!el.IsSet(Visual.RenderTransformOriginProperty)) el.RenderTransformOrigin = RelativePoint.Center;
         if (el.RenderTransform is ScaleTransform s) return s;
         if (el.RenderTransform is TransformGroup g)
             return g.Children.OfType<ScaleTransform>().FirstOrDefault() ?? AddScale(g);

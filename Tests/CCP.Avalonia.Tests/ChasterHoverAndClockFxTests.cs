@@ -167,4 +167,21 @@ public sealed class ChasterHoverAndClockFxTests
         Assert.True(chaster.Note("attention").Booked);
         tab.RefreshNumbers(); clock.Step(0.60); Assert.Equal(0, bloom.Opacity, 3);
     });
+    [Fact]
+    public Task PaperTagPopAndTug_StopOnPanic() => Run((tab, _, _, clock, _) =>
+    {
+        var tag = tab.FindControl<Button>("PaperTag")!;
+        tag.IsVisible = true;
+        tag.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        clock.Step(0.102);
+        Assert.True(ScaleOf(tag) > 1.01);
+        Assert.Equal(new RelativePoint(0.5, 0, RelativeUnit.Relative), tag.RenderTransformOrigin);
+        Assert.True(tab.TagDrop > 0);
+        PanicSurfaces.All.Single(x => x.Id == "chaster-trailer").Stop(null);
+        Assert.Equal(1, ScaleOf(tag), 3);
+        Assert.Equal(0, tab.TagDrop, 3);
+        clock.Step(0.1);
+        Assert.Equal(0, tab.TagDrop, 3);
+    });
+
 }
