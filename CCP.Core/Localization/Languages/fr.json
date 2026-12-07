@@ -108,6 +108,8 @@
   "possession_target_room": "la pièce",
   "possession_target_ghost_cursor": "le curseur fantôme",
   "possession_target_page": "la page",
+  "first_run_assets_title": "Choisir le dossier de contenu",
+  "first_run_assets_body": "Choisir un dossier pour les images, vidéos et packs téléchargés ? Vous pourrez le modifier dans Paramètres > Ressources.",
   "scheduler_started_title": "Planification active",
   "scheduler_started_body": "Séance démarrée automatiquement selon le planning.",
   "scheduler_ended_title": "Planification",
@@ -9631,5 +9633,13 @@
   "btn_download_mod": "Télécharger le mod",
   "mod_creator_add_phrase": "+ Ajouter une phrase",
   "pink_rush_remaining": "{0} s restantes",
-  "title_command_palette": "Palette de commandes"
+  "title_command_palette": "Palette de commandes",
+  "webhost_unavailable_title": "Vue Web indisponible",
+  "webhost_unavailable_no_engine": "Aucune vue Web native sur cette plateforme.",
+  "webhost_copy_command": "Copier la commande",
+  "btn_close_esc": "Fermer (Échap)",
+  "label_mind_wipe_custom_audio": "AUDIO PERSONNALISÉ",
+  "label_spiral_library": "BIBLIOTHÈQUE DE SPIRALES",
+  "btn_subliminal_messages": "Messages",
+  "setting_lockcard_solve_by_voice": "Résoudre à la voix"
 }

@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 
 namespace ConditioningControlPanel.Avalonia.Controls.HelpLoops.Scenes
 {
@@ -28,8 +29,8 @@ namespace ConditioningControlPanel.Avalonia.Controls.HelpLoops.Scenes
         private static readonly IBrush DimBrush = LoopPalette.Solid("#07040f99");
         private static readonly IBrush OkText = LoopPalette.Solid("#10231d");
         // Palette Border / Mint (fixed colours), 1 wide.
-        private static readonly Pen Edge = new(LoopPalette.Solid("#342a55"), 1);
-        private static readonly Pen OkEdge = new(LoopPalette.Solid("#5fffd0"), 1);
+        private static readonly IPen Edge = new ImmutablePen(LoopPalette.Solid("#342a55"), 1);
+        private static readonly IPen OkEdge = new ImmutablePen(LoopPalette.Solid("#5fffd0"), 1);
 
         public override string Id => "BubbleCount";
         public override double DurationMs => 7400;

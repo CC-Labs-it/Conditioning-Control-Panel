@@ -17,8 +17,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
     /// Dismiss :420, EnsureWindow :607, MaybeAskAboutMuting :1541, AvatarMuted :80. The dock chip,
     /// the hover x and the settings switch all route here, so none of them owns her twice.</para>
     ///
-    /// <para>ponytail: not here yet, each a named WPF member: other offers and
-    /// backSoon/weekend/bedtime beats. Not ported because WPF never reaches
+    /// <para>ponytail: not here yet, each a named WPF member: other offers and the nudge machine.
+    /// Not ported because WPF never reaches
     /// them: the knock (<c>TryKnock</c>; its only caller <c>MainWindow.QueueEmiKnock</c> has no call
     /// site) and the tube hand-off (<c>SetTubeEmiVisible</c> has no caller; the <c>TubeDeskVisibility</c>
     /// rule itself is in CCP.Core). The system-wide chord
@@ -73,6 +73,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         {
             try
             {
+                if (_shuttingDown) return;
                 if (!CoreSettings.Current.EmiDeskEnabled)
                 {
                     Log.Debug("[EmiDesk] summon ignored: EmiDeskEnabled is off");
@@ -118,6 +119,34 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 catch (Exception ex) { Log.Debug(ex, "[EmiDesk] book route failed"); }
                 RaiseOutChanged();
                 Log.Information("[EmiDesk] summoned ({Why}), firstBoot={First}, summon #{N}", why ?? "user", first, summons);
+                // WPF EmiDeskService.cs:374-411: backSoon, weekend, and bedtimeBroken summon beats.
+                try
+                {
+                    if (_lastDismissUtc != DateTime.MinValue)
+                    {
+                        var gone = UtcNow() - _lastDismissUtc;
+                        if (gone.TotalMinutes <= 5)
+                            Fire("backSoon", new { minutes = Math.Max(0, (int)gone.TotalMinutes) });
+                    }
+                }
+                catch (Exception ex) { Log.Debug(ex, "[EmiDesk] backSoon probe failed"); }
+                try
+                {
+                    var today = ClockLocal().DayOfWeek;
+                    if (today is DayOfWeek.Saturday or DayOfWeek.Sunday)
+                        Fire("weekend", null);
+                }
+                catch (Exception ex) { Log.Debug(ex, "[EmiDesk] weekend probe failed"); }
+                try
+                {
+                    if (EmiLineEngine.BedtimeSet)
+                    {
+                        _bedtimeSkips++;
+                        Fire("bedtimeBroken", new { n = _bedtimeSkips });
+                    }
+                    else _bedtimeSkips = 0;
+                }
+                catch (Exception ex) { Log.Debug(ex, "[EmiDesk] bedtimeBroken probe failed"); }
             }
             catch (Exception ex)
             {
@@ -154,6 +183,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                     Log.Warning("[EmiDesk] dismissing a desynced widget: visible while IsOut was false");
                     IsOut = true;
                 }
+
+                // WPF EmiDeskService.cs:455-456: silent dismissed moment and timestamp for backSoon.
+                Fire("dismissed", new { minutes = MinutesOut() });
+                _lastDismissUtc = UtcNow();
 
                 _window.RunDismiss(() =>
                 {
@@ -264,6 +297,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         internal event Action? HotkeyStateChanged;
         private int _portalGeneration;
 
+        private bool _shuttingDown;
         private IDisposable? _winHotkey;
         // A Wayland session: the X grab only fires while an XWayland window has focus, so the chord goes
         // through the GlobalShortcuts portal, as the camera chord does (MainShellWindow.CameraHotkey.cs).
@@ -282,7 +316,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             int generation = System.Threading.Volatile.Read(ref _hotkeyGeneration);
             Dispatcher.UIThread.Post(() =>
             {
-                if (generation == System.Threading.Volatile.Read(ref _hotkeyGeneration)) Toggle("hotkey");
+                if (!_shuttingDown && generation == System.Threading.Volatile.Read(ref _hotkeyGeneration)) Toggle("hotkey");
             });
         }
         internal void CancelQueuedHotkey() => System.Threading.Interlocked.Increment(ref _hotkeyGeneration);
@@ -304,6 +338,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         {
             try
             {
+                if (_shuttingDown) return;
                 var s = CoreSettings.Current;
                 if (!s.EmiDeskEnabled)
                 {
@@ -387,6 +422,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                                  "The dock chip in the nav rail still summons her.", chord);
             }
             HotkeyStateChanged?.Invoke();
+        }
+
+        internal void Shutdown()
+        {
+            if (_shuttingDown) return;
+            _shuttingDown = true;
+            ++_summonGen;
+            UnwireAppEvents();
+            CancelGreeting();
+            _window?.StopDeskEquipment();
+            StopAvatarVoiceHold();
+            Disarm();
         }
 
         private void Disarm()

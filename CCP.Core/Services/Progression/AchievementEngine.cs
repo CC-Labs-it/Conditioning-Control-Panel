@@ -407,6 +407,15 @@ internal sealed class AchievementEngine
         if (Progress.TotalPinkFilterMinutes >= AchievementRules.RoseTintedPinkFilterMinutes) TryUnlock("rose_tinted_reality");
     }
 
+    /// <summary>WPF AchievementService.TrackTimeBasedProgress:473-485, lifetime Deeper player time.</summary>
+    public void TrackDeeperMinutes(double minutes)
+    {
+        if (minutes <= 0) return;
+        Progress.DeeperMinutes += minutes;
+        _isDirty = true;
+        if (Progress.DeeperMinutes >= AchievementRules.PermanentResidentDeeperMinutes) TryUnlock("permanent_resident");
+    }
+
     /// <summary>WPF TrackTimeBasedProgress :249-275, the spiral tick: total and continuous minutes,
     /// spiral_eyes at 20 continuous, threadbare at 10 h. The caller credits quests.</summary>
     public void TrackSpiralMinutes(double minutes)

@@ -116,7 +116,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             ToolTip.SetTip(BtnWebcamDebugQuickRecal, text + "\n\n" + hint);
         }
 
-        private void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(RefreshQuickRecalHint);
+        private void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() =>
+        {
+            RefreshQuickRecalHint();
+            foreach (var item in CmbMicDevice.Items) if (item is ComboBoxItem { Tag: int idx } cb && idx < 0) cb.Content = Loc.Get("set2_mic_system_default");
+        });
 
         private LockdownService? _lockdown;
         private void OnLockdownChanged() => Dispatcher.UIThread.Post(ApplyLockdownHold);
@@ -126,8 +130,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
         /// <summary>WPF MainWindow.Lab.cs:659-663 (activate) / 741-745 (deactivate).</summary>
         internal void ApplyLockdownHold() => Windows.MainShellWindow.HoldUnderLockdown(ChkNoPanic, NoPanicHeld);
 
+        private Action? _cancelPanicCapture, _cancelPauseCapture, _cancelPttCapture;
+
         protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
         {
+            _cancelPanicCapture?.Invoke();
+            _cancelPauseCapture?.Invoke();
+            _cancelPttCapture?.Invoke();
             LocalizationManager.Instance.LanguageChanged -= OnLanguageChanged;
             Platform.WebcamTracker.Instance.StateChanged -= RefreshWebcamStatus;
             SubscribeWebcamDiagnostics(false);
@@ -251,7 +260,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 ComboBoxItem? toSelect = null;
                 foreach (var dev in devices)
                 {
-                    var item = new ComboBoxItem { Content = dev.Name, Tag = dev.Index };
+                    var item = new ComboBoxItem { Content = dev.Index < 0 ? Loc.Get("set2_mic_system_default") : dev.Name, Tag = dev.Index };
                     CmbMicDevice.Items.Add(item);
                     if (dev.Index == saved) toSelect = item;
                 }
@@ -672,7 +681,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 if (!CoreWebcam.IsAvailable) return;
                 if (TopLevel.GetTopLevel(this) is not Window owner || !owner.IsVisible) return;
 
-                bool ok = await MessageDialog.ConfirmAsync(owner, "Revoke webcam consent",
+                bool ok = await MessageDialog.ConfirmAsync(owner, Loc.Get("blink_trainer_consent_revoke_confirm_title"),
                     "Revoke webcam consent?\n\n" +
                     "This will:\n" +
                     "  • Stop webcam tracking immediately\n" +
@@ -847,9 +856,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             // WPF's global hook always got the next key; an in-window capture can be abandoned by
             // clicking away, which would leave the panic key disabled for good. Losing the window cancels.
             if (top is Window window) window.Deactivated += OnCancel;
+            _cancelPanicCapture = () => OnCancel(null, EventArgs.Empty);
 
             void Detach()
             {
+                _cancelPanicCapture = null;
                 _capturingPanicKey = false;
                 top.RemoveHandler(KeyDownEvent, OnCaptureKey);
                 if (top is Window w) w.Deactivated -= OnCancel;
@@ -903,9 +914,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             SetButtonLabel(BtnPauseKey, "Press any key...");
             top.AddHandler(KeyDownEvent, OnCaptureKey, RoutingStrategies.Tunnel);
             if (top is Window window) window.Deactivated += OnCancel;
+            _cancelPauseCapture = () => OnCancel(null, EventArgs.Empty);
 
             void Detach()
             {
+                _cancelPauseCapture = null;
                 _capturingPauseKey = false;
                 top.RemoveHandler(KeyDownEvent, OnCaptureKey);
                 if (top is Window w) w.Deactivated -= OnCancel;

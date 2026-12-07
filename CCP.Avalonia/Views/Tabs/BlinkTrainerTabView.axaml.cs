@@ -12,6 +12,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Media.Immutable;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls;
@@ -35,9 +36,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
     /// </summary>
     public partial class BlinkTrainerTabView : UserControl
     {
-        private static readonly IBrush Amber = new SolidColorBrush(Color.FromRgb(0xFF, 0xD0, 0x80));
-        private static readonly IBrush Green = new SolidColorBrush(Color.FromRgb(0x4A, 0xDE, 0x80));
-        private static readonly IBrush Red = new SolidColorBrush(Color.FromRgb(0xEF, 0x44, 0x44));
+        private static readonly IBrush Amber = new ImmutableSolidColorBrush(Color.FromRgb(0xFF, 0xD0, 0x80));
+        private static readonly IBrush Green = new ImmutableSolidColorBrush(Color.FromRgb(0x4A, 0xDE, 0x80));
+        private static readonly IBrush Red = new ImmutableSolidColorBrush(Color.FromRgb(0xEF, 0x44, 0x44));
 
         private DispatcherTimer? _demoTimer;
         private DispatcherTimer? _tick;

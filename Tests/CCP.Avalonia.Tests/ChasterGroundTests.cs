@@ -21,9 +21,9 @@ public class ChasterGroundTests
         var ambient = tab.FindControl<ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas>("GroundAmbient")!;
         var page = tab.FindControl<ScrollViewer>("PageScroll")!;
         var ground = Assert.IsType<Grid>(page.Parent);
-        // The trunk's trailer popup rides last in the same root grid (it draws in its own layer).
+        // Above the page: the click-through burst canvases, then the popups (they draw in their own layer).
         Assert.Equal(new Control[] { backdrop, spiral, glow, vignette, ambient, page }, System.Linq.Enumerable.Take(ground.Children, 6));
-        Assert.All(System.Linq.Enumerable.Skip(ground.Children, 6), c => Assert.IsType<global::Avalonia.Controls.Primitives.Popup>(c));
+        Assert.All(System.Linq.Enumerable.Skip(ground.Children, 6), c => Assert.True(c is global::Avalonia.Controls.Primitives.Popup || c is Canvas { IsHitTestVisible: false }));
         Assert.False(spiral.IsHitTestVisible);
         Assert.False(ambient.IsHitTestVisible);
         Assert.False(backdrop.IsHitTestVisible);

@@ -167,9 +167,9 @@ public sealed partial class FriendsDrawerTests
         await svc.RefreshAsync();
         d.Toggle("u_on");
         foreach (var act in new[] { "invite", "poke", "watch" }) Assert.NotNull(Tagged<Button>(d, "friends-action:" + act));
-        // WPF ActionButton's MDL2 glyphs (E8A7 / E7C9 / E714 / E712), restored as Fluent icons.
+        // WPF 67fadbf70f ActionMark: envelope, poke, video and dots blocks, as Fluent icons.
         IconKind glyph(string tag) => Tagged<Button>(d, tag)!.GetLogicalDescendants().OfType<IconGlyph>().Single().Kind;
-        Assert.Equal(new[] { IconKind.Open, IconKind.HandPoint, IconKind.Video, IconKind.MoreHorizontal },
+        Assert.Equal(new[] { IconKind.Mail, IconKind.HandPoint, IconKind.Video, IconKind.MoreHorizontal },
             new[] { "invite", "poke", "watch", "more" }.Select(a => glyph("friends-action:" + a)));
         Assert.Null(d.OpenPicker);
 
@@ -779,9 +779,11 @@ public sealed partial class FriendsDrawerTests
     }
 
     /// <summary>WPF FriendsDrawer.Feed.cs + FriendsRailChip UpdateBadge: the chip's pink badge counts unread feed
-    /// lines; opening the drawer shows "What happened" newest first, reads what it shows (badge drops, dots stay
-    /// until the drawer folds), a line landing while open is drawn at once, folded it shows FoldMin with "more",
-    /// and a line about a friend opens their card. Driven from the chip on a shown window.</summary>
+    /// lines; opening the drawer shows the folded "What happened" preview (WPF FriendsFold.FeedPreview lines,
+    /// newest first), reads every line (badge drops, dots stay until the drawer folds), a line landing while
+    /// open is drawn at once, "more" and the header open the whole list, the x clears the preview, and a line
+    /// about a friend opens their card (WPF FriendsDrawer.Feed.cs:94-104,137-248; Folds.cs:25-221).
+    /// Driven from the chip on a shown window.</summary>
     [Fact]
     public Task TheFeedShowsWhatHappenedReadsItAndTheChipBadgeCountsUnread() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
@@ -792,6 +794,7 @@ public sealed partial class FriendsDrawerTests
         ConditioningControlPanel.CoreSettings.Current.GentleVisuals = false;
         UiMotionPreference.OsProbe = () => true;
         UiMotionPreference.CacheStamp = long.MinValue;
+        FriendsFold.UseMemory();
         var (svc, _) = Service();
         var feed = new FriendsFeed(() => "u_me");
         var chip = new FriendsRailChip(svc);
@@ -814,12 +817,19 @@ public sealed partial class FriendsDrawerTests
             Assert.True(chip.IsOpen);
             var d = chip.Drawer;
             Assert.True(d.FeedSection.IsVisible);
-            Assert.Equal(new[] { "c", "b", "a" }, d.FeedLineKeys);
+            Assert.False(d.FeedOpen);
+            Assert.Equal(new[] { "c", "b" }, d.FeedLineKeys);   // folded: FriendsFold.FeedPreview lines
             Assert.Null(Tagged<Border>(d, "friends-feed-line:c")!.RenderTransform);
-            Assert.Equal(0, feed.Unread);
+            Assert.Equal(0, feed.Unread);   // the hidden "a" is read too
             Assert.Equal(0, chip.UnreadBadge);
-            Assert.Equal(3, d.GetLogicalDescendants().OfType<Control>().Count(c => c.Tag as string == "friends-feed-new"));
+            Assert.Equal(2, d.GetLogicalDescendants().OfType<Control>().Count(c => c.Tag as string == "friends-feed-new"));
             Assert.Equal(Loc.GetF("friends_feed_new", 3), Tagged<TextBlock>(d, "friends-feed-count")!.Text);
+            Assert.Equal(Loc.GetF("friends_feed_more_new", 1, 1), ((TextBlock)Tagged<Button>(d, "friends-feed-more")!.Content!).Text);
+            Assert.NotNull(Tagged<Button>(d, "friends-feed-clear"));
+            Click(d, "friends-feed-more");   // folded, "more" opens the whole list
+            Assert.True(d.FeedOpen);
+            Assert.Equal(new[] { "c", "b", "a" }, d.FeedLineKeys);
+            Assert.Null(Tagged<Button>(d, "friends-feed-clear"));
             var line = Tagged<Border>(d, "friends-feed-line:a")!.GetLogicalDescendants().OfType<TextBlock>().First(t => t.Tag as string == "friends-feed-text");
             Assert.Equal(FriendsDrawer.Body, line.FontFamily);   // WPF FriendsLook.Body
             Assert.Contains("Mia", string.Concat(line.Inlines!.OfType<global::Avalonia.Controls.Documents.Run>().Select(r => r.Text)));
@@ -846,26 +856,33 @@ public sealed partial class FriendsDrawerTests
             await Task.Delay(260);
             chip.Toggle();
             Assert.True(chip.IsOpen);
-            // Reopened: nothing new, so FoldMin lines and "more" for the rest.
-            Assert.Equal(FriendsFeedRules.FoldMin, d.FeedLineKeys.Count);
+            // Reopened: the fold is remembered open, nothing new, so the total sits on the header.
+            Assert.Equal(new[] { "d", "c", "b", "a" }, d.FeedLineKeys);
             Assert.Null(Tagged<TextBlock>(d, "friends-feed-count"));
+            Assert.Equal("4", Tagged<TextBlock>(d, "friends-feed-total")!.Text);
             Assert.DoesNotContain(d.GetLogicalDescendants().OfType<Control>(), c => c.Tag as string == "friends-feed-new");
-            Assert.Null(Tagged<Button>(d, "friends-feed-less"));
+            Click(d, "friends-fold-toggle:feed");   // the header folds it back to the preview
+            Assert.False(d.FeedOpen);
+            Assert.Equal(new[] { "d", "c" }, d.FeedLineKeys);
             Assert.Same(FriendsDrawer.Hover, Tagged<Button>(d, "friends-feed-more")!.Resources["ButtonBackgroundPointerOver"]);   // WPF FeedLink hover
-            Click(d, "friends-feed-more");
-            Assert.Equal(4, d.FeedLineKeys.Count);
-            Click(d, "friends-feed-less");
-            Assert.Equal(FriendsFeedRules.FoldMin, d.FeedLineKeys.Count);
+            ConditioningControlPanel.CoreSettings.Current.MotionLevel = MotionLevel.Off;   // the clear's fade runs at once
+            Click(d, "friends-feed-clear");
+            Assert.Empty(d.FeedLineKeys);
+            Assert.True(d.FeedSection.IsVisible);   // the header stays with "4 more"
+            Assert.Null(Tagged<Button>(d, "friends-feed-clear"));
+            Assert.Equal(Loc.GetF("friends_feed_more", 4), ((TextBlock)Tagged<Button>(d, "friends-feed-more")!.Content!).Text);
 
             // A line about someone on the list opens their card.
             Click(d, "friends-feed-more");
+            Assert.Equal(4, d.FeedLineKeys.Count);   // open still lists the cleared lines
             d.OpenFromFeed("u_on");
             Assert.NotNull(Tagged<Button>(d, "friends-action:poke"));
-            ConditioningControlPanel.CoreSettings.Current.MotionLevel = MotionLevel.Off;
+            Click(d, "friends-fold-toggle:feed");
             Assert.True(feed.Add(Ev("e", "u_x", "Kit", 5)));
+            Assert.Equal(new[] { "e" }, d.FeedLineKeys);   // folded after the clear: only the newer line
             Assert.Null(Tagged<Border>(d, "friends-feed-line:e")!.RenderTransform);
         }
-        finally { chip.Toggle(); w.Close(); }
+        finally { chip.Toggle(); w.Close(); FriendsFold.UseMemory(); }
     });
 
     // Uses the normal feed subscriptions without Window.Show, which needs system fonts on Linux.

@@ -108,6 +108,8 @@
   "possession_target_room": "その部屋",
   "possession_target_ghost_cursor": "幽霊カーソル",
   "possession_target_page": "そのページ",
+  "first_run_assets_title": "コンテンツフォルダーの選択",
+  "first_run_assets_body": "画像、動画、ダウンロードしたパック用のフォルダーを選びますか？ 後で設定のアセットから変更できます。",
   "scheduler_started_title": "スケジュール有効",
   "scheduler_started_body": "スケジュールに従ってセッションを自動的に開始しました。",
   "scheduler_ended_title": "スケジュール",
@@ -9631,5 +9633,13 @@
   "btn_download_mod": "Modをダウンロード",
   "mod_creator_add_phrase": "+ フレーズ追加",
   "pink_rush_remaining": "残り {0} 秒",
-  "title_command_palette": "コマンドパレット"
+  "title_command_palette": "コマンドパレット",
+  "webhost_unavailable_title": "Webビューは利用できません",
+  "webhost_unavailable_no_engine": "このプラットフォームにはネイティブWebビューがありません。",
+  "webhost_copy_command": "コマンドをコピー",
+  "btn_close_esc": "閉じる (Esc)",
+  "label_mind_wipe_custom_audio": "カスタム音声",
+  "label_spiral_library": "スパイラルライブラリ",
+  "btn_subliminal_messages": "メッセージ",
+  "setting_lockcard_solve_by_voice": "音声で解除"
 }

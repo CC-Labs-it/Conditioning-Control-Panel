@@ -12,6 +12,7 @@
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
              xmlns:feat="clr-namespace:ConditioningControlPanel.Avalonia.Views.Features"
+             xmlns:local="clr-namespace:ConditioningControlPanel.Avalonia.Views.Controls.AppSettings"
              x:Class="ConditioningControlPanel.Avalonia.Views.Controls.AppSettings.GeneralSettingsSection"
              d:DesignWidth="620"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
@@ -237,6 +238,9 @@
                 </StackPanel>
             </Grid>
         </Border>
+
+        <!-- Winter dressing (handoff-1201/WINTER-BRIEF.md lane 1): hidden outside the season. -->
+        <local:WinterSettingsCard x:Name="WinterCard"/>
 
     </StackPanel>
 </UserControl>

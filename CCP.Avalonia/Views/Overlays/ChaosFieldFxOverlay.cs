@@ -174,6 +174,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }
         }
 
+        protected override void OnClosed(EventArgs e)
+        {
+            if (ReferenceEquals(_active, this)) _active = null;
+            Clock.Stop(); Model.Clear(); base.OnClosed(e);
+        }
+
         /// <summary>WPF StageBounds: the primary screen, or every screen with DualMonitorEnabled.
         /// Click-through and override-redirect go on before Show, as SpiralOverlay does.</summary>
         private bool Place()

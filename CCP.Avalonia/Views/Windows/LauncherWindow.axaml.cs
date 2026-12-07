@@ -48,6 +48,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 [Games.GameWindow.DtrhId] = (Games.GameWindow.DtrhLocked, _ => Games.GameWindow.Launch(Games.GameWindow.DtrhId)),
                 // WPF LauncherCatalogue :250: never locked (the edition picks the game); the Games gate needs the tree.
                 [Games.GameWindow.TcId] = (() => false, _ => Games.GameWindow.Launch(Games.GameWindow.TcId)),
+                // WPF LauncherCatalogue.cs:330: free Goon launch once its host is registered.
+                ["goon"] = (() => false, _ => Games.GameWindow.Launch("goon")),
                 // The Tools door (WPF LauncherCatalogue.BuildTools): two panel tabs, the Mod Manager, two windows.
                 ["deepereditor"] = (() => false, panel => panel.ShowTab("deeper")),
                 ["sessioneditor"] = (() => false, panel => panel.ShowTab("presets")),
@@ -74,9 +76,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         /// <summary>WPF LauncherCatalogue.Find(id)?.Available: a game.* palette row is listed only
         /// when this head can start it (seeded as SettingsPaletteIndex.GameAvailableProvider).</summary>
-        internal static bool CanStartGame(string id) => Destinations.ContainsKey(id);
+        internal static bool CanStartGame(string id) => Destinations.ContainsKey(id)
+            && (!string.Equals(id, "goon", StringComparison.OrdinalIgnoreCase) || Games.GameWindow.Games.ContainsKey("goon"));
 
-        internal static IEnumerable<LauncherCard> VisibleCards => LauncherCards.All.Where(c => Destinations.ContainsKey(c.Id));
+        internal static IEnumerable<LauncherCard> VisibleCards => LauncherCards.All.Where(c => CanStartGame(c.Id));
 
         /// <summary>Every card this head can open, behind either door (WPF LauncherCatalogue.All.Where(Available)).</summary>
         internal static IEnumerable<LauncherCard> OpenableCards => LauncherCards.Every.Where(Available);
@@ -105,6 +108,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         public LauncherWindow()
         {
             InitializeComponent();
+            Overlays.WinterLayer.Attach(this, RootGrid, Overlays.WinterWindowKind.Launcher);
             // A page swap shows the scroller with no layout yet: seat the tiles once it has a height.
             GamesScroller.SizeChanged += (_, _) => SeatGrid();
             RefreshEyebrows();
@@ -144,7 +148,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             HookPress(PanelCta);
             HookPress(SpChip);
             HookLinks();
-            PaintSoundButton();
+            SetUpSoundButton();
         }
 
         // WPF LauncherWindow.xaml.cs:83-90, also reapplied when the language changes.
@@ -694,7 +698,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// the sign-in ask or a game whose gate refused; the leash gate and a panel tab count as handled.</summary>
         internal bool Play(LauncherCard card)
         {
-            if (!Destinations.TryGetValue(card.Id, out var dest)) return false;
+            if (!CanStartGame(card.Id) || !Destinations.TryGetValue(card.Id, out var dest)) return false;
             var launchId = LaunchIdFor(card.Id);
             bool game = Games.GameWindow.Games.ContainsKey(launchId);
             bool needsAccount = card.RequiresAccount && !CoreAccount.IsLoggedIn;
@@ -907,6 +911,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (needsAccount) plate.Children.Add(Pill("launcher_pill_sign_in", null, Res("AccentGradientBrush"), Brushes.White, 10));
             else if (locked) plate.Children.Add(Pill("launcher_prime_pill", "🔒", Res("Tier2DiamondBorderBrush"),
                 new SolidColorBrush(Color.FromRgb(0x2A, 0x1C, 0x08)), 10));
+            if (OpenTablesBadgeFor(card.Id, !needsAccount) is { } openBadge) plate.Children.Add(openBadge);
             if (card.IsNew) plate.Children.Add(Pill("exclusives_badge_new", null, Res("AccentGradientBrush"), Brushes.White,
                 needsAccount || locked ? 40 : 10));
             if (LauncherDoorRules.OffersShortcut(card.Door)) plate.Children.Add(ShortcutButton(tile, card.Id));
@@ -1002,7 +1007,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             var row = new StackPanel { Orientation = Orientation.Horizontal };
             if (icon != null) row.Children.Add(new TextBlock { Text = icon, FontSize = 10, Margin = new Thickness(0, 0, 5, 0), Foreground = ink });
-            row.Children.Add(new TextBlock { Text = Loc.Get(key), FontSize = 11, FontWeight = FontWeight.Bold, Foreground = ink });
+            row.Children.Add(new TextBlock { Text = Loc.Get(key), FontSize = 11, FontWeight = FontWeight.Bold, FontFamily = DoorFont, Foreground = ink });   // WPF Tiles.cs:322
             return new Border
             {
                 Background = background, CornerRadius = new CornerRadius(10), Padding = new Thickness(9, 3, 10, 3),

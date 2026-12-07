@@ -74,7 +74,8 @@ internal sealed class BrowserVideoSurface : IDisposable
     private string? _sinkLabel;
     internal BrowserVideoSurface(Func<string, Task<string?>>? execute = null) {
         _execute = execute ?? View.InvokeScriptAsync;
-        View.AllowNavigation = uri => uri.ToString() == "about:blank";
+        View.AllowNavigation = IsPage;
+        View.HandleVideoPermissions = true;
         View.NavigationCompleted += Navigated;
         View.WebMessage += Receive;
         View.BrowserProcessFailed += OnProcessFailed;
@@ -89,10 +90,14 @@ internal sealed class BrowserVideoSurface : IDisposable
         _startup = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
         _startup.Tick += (_, _) => Fail();
         if (!_paused) _startup.Start();
-        View.Navigate(new Uri("about:blank"));
+        View.Navigate(Page);
     }
+    // WPF BrowserVideoSurface.cs:223-228 grants the sink-label mic probe to the player's own origin; about:blank has
+    // an opaque one, so the page lives on the asset server, which WebAssetServer.AllowsSharedMicrophone already covers.
+    internal static Uri Page => new(WebAssetServer.Shared.Url("player/surface.html"));
+    private static bool IsPage(Uri uri) => uri.GetLeftPart(UriPartial.Path) == Page.GetLeftPart(UriPartial.Path);
     private async void Navigated(Uri uri) {
-        if (_closed || _loaded || uri.ToString() != "about:blank") return;
+        if (_closed || _loaded || !IsPage(uri)) return;
         _loaded = true;
         try {
             var result = await _execute(BuildScript(_url, Volume, _id, _primary, _paused, _sinkLabel, _strict, _blurBackground));
@@ -261,7 +266,7 @@ internal sealed class BrowserVideoSurface : IDisposable
           if(v.currentTime!==lastTime){lastTime=v.currentTime; lastAdvance=performance.now();}
           else if(performance.now()-lastAdvance>=10000){fail(100);}
         },1000);
-        window.addEventListener('pointerdown',e=>{if(!e?.target?.closest?.('.attn')) send({type:'click'});},true);
+        window.addEventListener('pointerdown',e=>{if(e?.target?.closest?.('.attn'))return; send({type:'click'});},true);
         window.addEventListener('contextmenu',e=>e.preventDefault());
         window.addEventListener('keydown',e=>{e.preventDefault(); if(!e.repeat)
           send({type:'key',key:e.key,alt:e.altKey});},true);

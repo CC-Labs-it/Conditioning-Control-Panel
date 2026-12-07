@@ -124,7 +124,8 @@ public class PostCodeDialogTests
     [Fact]
     public Task PassCodeRedeemsOnThePassWire() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
-        Setup(); var box = new PostCodeDialog(false, null, null, passDoor: true); box.Show();
+        Setup(); var settings = CoreSettings.Current; var offline = settings.OfflineMode; settings.OfflineMode = true;
+        var box = new PostCodeDialog(false, null, null, passDoor: true); box.Show();
         var sent = new System.Collections.Generic.List<string>(); var postWire = 0;
         var until = new DateTime(2027, 2, 1, 12, 0, 0, DateTimeKind.Utc);
         var reply = new CryptoPassRedeem(false, 0, null, "already_redeemed");
@@ -147,6 +148,6 @@ public class PostCodeDialogTests
             Assert.Contains(Loc.GetF("pass_redeem_ok", Loc.Get("vaultgate_tier_lab_name"), until.ToLocalTime().ToString("d MMM yyyy")), Shown());
             Assert.False(field.IsEnabled);
         }
-        finally { box.Close(); }
+        finally { box.Close(); settings.OfflineMode = offline; }
     });
 }

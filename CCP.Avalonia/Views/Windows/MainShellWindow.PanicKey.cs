@@ -173,14 +173,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
             if (rung == PanicPolicy.Rung.RunLadder && !Chaos.ChaosRunHost.IsActive)
             {
-                // WPF MainWindow.xaml.cs:1786 closes the Counter before a game can consume the press.
-                try { Games.GameWindow.CloseCounterBeforePanicHandOff(); }
-                catch (Exception ex) { Serilog.Log.Warning(ex, "Panic: closing the Prize Counter failed"); }
                 // WPF MainWindow.xaml.cs:1741,1763: DtRH before the Back Room, including Breakout.
                 // WPF :1806-1829: then the For You feed's two rungs (ghost off, then close). Override still stops all.
+                // WPF :1763-1772: a Prize Counter next to a hand-off game closes first; the game's rung still runs.
+                Games.GameWindow.CloseCounterBeforeHandOff();
+                // Stricter than WPF (docs/avalonia-decisions.html): the room and Breakout can be two windows here,
+                // so one press reaches both (non-short-circuit |). WPF's single host never runs them together.
                 if (Games.GameWindow.HandleDtrhPanic()
                     || Games.GameWindow.HandleArcademyPanic(now)
-                    || Games.GameWindow.HandleBreakoutPanic(now)
+                    || (Games.GameWindow.TryBackRoomPanic() | Games.GameWindow.HandleBreakoutPanic(now))
                     || Games.GameWindow.ForYouTakesPanicKey())
                 {
                     StopCameraForPanic(); // decision C: every panic that stops a surface stops the camera
@@ -266,6 +267,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     In(PanicPolicy.KeptEscapePage.Race), ready, In(PanicPolicy.KeptEscapePage.Board), ready,
                     In(PanicPolicy.KeptEscapePage.Breakout), ready, In(PanicPolicy.KeptEscapePage.Dtrh), ready,
                     arcademyInFront: In(PanicPolicy.KeptEscapePage.Arcademy), arcademyReady: ready,
+                    roomInFront: In(PanicPolicy.KeptEscapePage.Room), roomReady: ready,
                     intakeInFront: intake != null, intakeReady: intakeReady,
                     counterInFront: In(PanicPolicy.KeptEscapePage.Counter), counterReady: ready,
                     glassroadInFront: In(PanicPolicy.KeptEscapePage.Glassroad), glassroadReady: ready,

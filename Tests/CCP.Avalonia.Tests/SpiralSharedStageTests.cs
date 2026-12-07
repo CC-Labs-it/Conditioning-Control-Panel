@@ -237,6 +237,42 @@ public sealed class SpiralSharedStageTests
         }
     });
 
+    // WPF OverlayService.cs:72-95, 3282: a live Deeper overlay band pins the overlays ABOVE the video; its end,
+    // or an engine stop / panic that drops the band (ResetOverlayBands), puts them back below.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task Deeper_band_lifts_the_spiral_over_the_video_until_it_ends_or_panic(bool panic) => WithSpiral(true, async (_, _, stage, _) =>
+    {
+        var (raiseStage, stackBelow, videos) = (SharedOverlayHost.Raise, SharedOverlayHost.StackBelow, SharedOverlayHost.LiveVideos);
+        var raised = new List<Window>();
+        var stacked = new List<Window>();
+        var video = new Window();
+        try
+        {
+            SharedOverlayHost.Raise = w => { raised.Add(w); return true; };
+            SharedOverlayHost.StackBelow = (w, _) => { stacked.Add(w); return true; };
+            SharedOverlayHost.LiveVideos = () => new[] { video };
+
+            SharedOverlayHost.BeginDeeperOverlayBand();
+            Assert.True(SharedOverlayHost.DeeperOverlayBandActive);
+            Assert.Contains(stage()!, raised);
+            Assert.Empty(stacked);
+
+            if (panic) new ConditioningControlPanel.Avalonia.Platform.Deeper.BrowserEnhancementDispatcher().ResetOverlayBands();
+            else SharedOverlayHost.EndDeeperOverlayBand();
+            await Task.Yield();
+            Assert.False(SharedOverlayHost.DeeperOverlayBandActive);
+            Assert.Contains(stage()!, stacked);   // back under the video
+        }
+        finally
+        {
+            SharedOverlayHost.ResetDeeperOverlayBands();
+            (SharedOverlayHost.Raise, SharedOverlayHost.StackBelow, SharedOverlayHost.LiveVideos) = (raiseStage, stackBelow, videos);
+            video.Close();
+        }
+    });
+
     // WPF OverlayService.PulseOverlays pulses the spiral layer too: a spiral-only pulse with the spiral on
     // the stage (no classic window, tint off) must still double it.
     [Fact]

@@ -105,6 +105,8 @@
   "possession_target_room": "la stanza",
   "possession_target_ghost_cursor": "il cursore fantasma",
   "possession_target_page": "la pagina",
+  "first_run_assets_title": "Scegli cartella contenuti",
+  "first_run_assets_body": "Scegliere una cartella per immagini, video e pacchetti scaricati? Puoi cambiarla in seguito in Impostazioni > Risorse.",
   "scheduler_started_title": "Pianificazione attiva",
   "scheduler_started_body": "Sessione avviata automaticamente secondo il programma.",
   "scheduler_ended_title": "Pianificazione",
@@ -10366,5 +10368,13 @@
   "btn_download_mod": "Scarica mod",
   "mod_creator_add_phrase": "+ Aggiungi frase",
   "pink_rush_remaining": "{0} s rimanenti",
-  "title_command_palette": "Palette comandi"
+  "title_command_palette": "Palette comandi",
+  "webhost_unavailable_title": "Vista web non disponibile",
+  "webhost_unavailable_no_engine": "Nessuna vista web nativa su questa piattaforma.",
+  "webhost_copy_command": "Copia comando",
+  "btn_close_esc": "Chiudi (Esc)",
+  "label_mind_wipe_custom_audio": "AUDIO PERSONALIZZATO",
+  "label_spiral_library": "LIBRERIA SPIRALI",
+  "btn_subliminal_messages": "Messaggi",
+  "setting_lockcard_solve_by_voice": "Risolvi con la voce"
 }

@@ -105,6 +105,8 @@
   "possession_target_room": "the room",
   "possession_target_ghost_cursor": "the ghost cursor",
   "possession_target_page": "the page",
+  "first_run_assets_title": "Choose Content Folder",
+  "first_run_assets_body": "Choose a folder for your images, videos and downloaded packs? You can change it later in Settings > Assets.",
   "scheduler_started_title": "Scheduler Active",
   "scheduler_started_body": "Session auto-started based on schedule.",
   "scheduler_ended_title": "Scheduler",
@@ -10387,5 +10389,13 @@
   "btn_download_mod": "Download Mod",
   "mod_creator_add_phrase": "+ Add phrase",
   "pink_rush_remaining": "{0}s remaining",
-  "title_command_palette": "Command Palette"
+  "title_command_palette": "Command Palette",
+  "webhost_unavailable_title": "Web view unavailable",
+  "webhost_unavailable_no_engine": "No native web view on this platform.",
+  "webhost_copy_command": "Copy command",
+  "btn_close_esc": "Close (Esc)",
+  "label_mind_wipe_custom_audio": "CUSTOM AUDIO",
+  "label_spiral_library": "SPIRAL LIBRARY",
+  "btn_subliminal_messages": "Messages",
+  "setting_lockcard_solve_by_voice": "Solve by voice"
 }

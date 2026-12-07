@@ -8,6 +8,7 @@ using System;
 using System.ComponentModel;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Threading;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Styling;
@@ -18,8 +19,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 {
     public partial class MainShellWindow
     {
-        private static readonly IBrush FuseGoldBrush = new SolidColorBrush(Color.FromRgb(0xE0, 0xB0, 0x52));
-        private static readonly IBrush FuseNeutralDigits = new SolidColorBrush(Color.FromRgb(0xC9, 0xC4, 0xD6));
+        private static readonly IBrush FuseGoldBrush = new ImmutableSolidColorBrush(Color.FromRgb(0xE0, 0xB0, 0x52));
+        private static readonly IBrush FuseNeutralDigits = new ImmutableSolidColorBrush(Color.FromRgb(0xC9, 0xC4, 0xD6));
 
         private int _fuseLastDimStep;
         private bool _fuseClosed;

@@ -44,7 +44,7 @@ public partial class LauncherWindow
     {
         try
         {
-            if (!_fxActive || !FxLive || !Env.AllowParticles || LockdownVeil.IsVisible) return;
+            if (!_fxActive || !FxLive || !Env.ParticlesAllowedByLevel || LockdownVeil.IsVisible) return;
             var now = LauncherSfx.Clock.GetUtcNow().UtcDateTime;
             if (now < _trailQuietUntil || (now - _lastTrail).TotalMilliseconds < TrailMinGapMs) return;
             _lastTrail = now;

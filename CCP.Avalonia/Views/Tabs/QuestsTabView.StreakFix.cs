@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Localization;
@@ -26,8 +27,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
     /// </summary>
     public partial class QuestsTabView
     {
-        private static readonly IBrush FixRed = new SolidColorBrush(Color.Parse("#FF5252"));
-        private static readonly IBrush FixGreen = new SolidColorBrush(Color.Parse("#00E676"));
+        private static readonly IBrush FixRed = new ImmutableSolidColorBrush(Color.Parse("#FF5252"));
+        private static readonly IBrush FixGreen = new ImmutableSolidColorBrush(Color.Parse("#00E676"));
         private const double FixPulseSeconds = 0.6;
 
         private readonly List<Control> _fixRings = new();

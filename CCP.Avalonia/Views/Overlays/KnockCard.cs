@@ -3,14 +3,13 @@ using System.Collections.Generic;
 using System.Net.Http;
 using System.Threading.Tasks;
 using Avalonia;
-using Avalonia.Animation;
-using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Media.Immutable;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls;
@@ -39,7 +38,7 @@ internal sealed class KnockCard : Window
     // WPF's card Margin bottom 12 (:155) as stack spacing: a transparent margin inside this window would take
     // clicks over the panel (no per-pixel click-through here), so the gap lives between windows instead.
     private const double Gap = 12;
-    private static readonly IBrush Ground = new SolidColorBrush(Color.FromRgb(0x22, 0x16, 0x41));
+    private static readonly IBrush Ground = new ImmutableSolidColorBrush(Color.FromRgb(0x22, 0x16, 0x41));
     private static readonly List<KnockCard> Open = new();
 
     /// <summary>The server's clock (WPF ServerClock.UtcNow); tests step it.</summary>
@@ -122,7 +121,7 @@ internal sealed class KnockCard : Window
         Grid.SetColumn(words, 1);
         top.Children.Add(words);
 
-        LaterButton = FriendsDrawer.Pill(new IconGlyph { Kind = IconKind.Dismiss, Size = 10 }, Brushes.Transparent, FriendsDrawer.Muted, "knock-later");
+        LaterButton = FriendsDrawer.Pill(new IconGlyph { Kind = IconKind.Dismiss, Size = 10 }, Brushes.Transparent, FriendsDrawer.Muted, "knock-later", hoverBg: Brushes.Transparent);
         LaterButton.Padding = new Thickness(5);
         LaterButton.BorderThickness = new Thickness(0);
         LaterButton.VerticalAlignment = VerticalAlignment.Top;
@@ -147,19 +146,18 @@ internal sealed class KnockCard : Window
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
         if (goLabel != null)
         {
-            GoButton = FriendsDrawer.Pill(goLabel, FriendsDrawer.Mint, FriendsDrawer.MintInk, "knock-go", FriendsDrawer.Mint);
+            GoButton = FriendsDrawer.Pill(goLabel, FriendsDrawer.Mint, FriendsDrawer.MintInk, "knock-go", FriendsDrawer.Mint, FriendsDrawer.Mint);
             GoButton.Padding = new Thickness(10, 5, 10, 5);
             ((TextBlock)GoButton.Content!).FontWeight = FontWeight.SemiBold;
             GoButton.Click += (_, _) => Fold(KnockOutcome.Go);
             buttons.Children.Add(GoButton);
         }
-        NotNowButton = FriendsDrawer.Pill(notNowLabel, Brushes.Transparent, FriendsDrawer.Muted, "knock-not-now", FriendsDrawer.Line2);
+        NotNowButton = FriendsDrawer.Pill(notNowLabel, Brushes.Transparent, FriendsDrawer.Muted, "knock-not-now", FriendsDrawer.Line2, Brushes.Transparent);
         NotNowButton.Padding = new Thickness(10, 5, 10, 5);
         NotNowButton.Margin = new Thickness(GoButton != null ? 6 : 0, 0, 0, 0);
         NotNowButton.Click += (_, _) => Fold(KnockOutcome.NotNow);
         buttons.Children.Add(NotNowButton);
         stack.Children.Add(buttons);
-        foreach (var b in new[] { GoButton, NotNowButton, LaterButton }) if (b != null) HoverLift(b);
 
         _card = new Border
         {
@@ -211,25 +209,6 @@ internal sealed class KnockCard : Window
             loaded?.Invoke(face);
         }
         catch (Exception ex) { Log.Debug("[Friends] avatar load: {E}", ex.Message); }
-    }
-
-    /// <summary>WPF MotionFx.HoverLift (MakeButton :210): 1.02 over 150 ms quad-out, snapped at Motion Off.</summary>
-    private static void HoverLift(Button b)
-    {
-        var scale = new ScaleTransform(1, 1);
-        b.RenderTransform = scale;   // Avalonia's origin is already the centre (WPF set 0.5,0.5)
-        void Lift(bool on)
-        {
-            var d = TimeSpan.FromMilliseconds(AmbientFxCanvas.Env.Level == MotionLevel.Off ? 0 : 150);
-            scale.Transitions = d == TimeSpan.Zero ? null : new Transitions
-            {
-                new DoubleTransition { Property = ScaleTransform.ScaleXProperty, Duration = d, Easing = new QuadraticEaseOut() },
-                new DoubleTransition { Property = ScaleTransform.ScaleYProperty, Duration = d, Easing = new QuadraticEaseOut() },
-            };
-            scale.ScaleX = scale.ScaleY = on ? 1.02 : 1;
-        }
-        b.PointerEntered += (_, _) => Lift(true);
-        b.PointerExited += (_, _) => Lift(false);
     }
 
     private static Bitmap? Picture(string resourcePath)

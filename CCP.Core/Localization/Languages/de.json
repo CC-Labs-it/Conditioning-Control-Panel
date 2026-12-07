@@ -108,6 +108,8 @@
   "possession_target_room": "der Raum",
   "possession_target_ghost_cursor": "der Geisterzeiger",
   "possession_target_page": "die Seite",
+  "first_run_assets_title": "Inhaltsordner wählen",
+  "first_run_assets_body": "Einen Ordner für Bilder, Videos und heruntergeladene Pakete wählen? Du kannst ihn später unter Einstellungen > Inhalte ändern.",
   "scheduler_started_title": "Zeitplan aktiv",
   "scheduler_started_body": "Sitzung automatisch nach Zeitplan gestartet.",
   "scheduler_ended_title": "Zeitplan",
@@ -9631,5 +9633,13 @@
   "btn_download_mod": "Mod herunterladen",
   "mod_creator_add_phrase": "+ Phrase hinzufügen",
   "pink_rush_remaining": "Noch {0} s",
-  "title_command_palette": "Befehlspalette"
+  "title_command_palette": "Befehlspalette",
+  "webhost_unavailable_title": "Webansicht nicht verfügbar",
+  "webhost_unavailable_no_engine": "Keine native Webansicht auf dieser Plattform.",
+  "webhost_copy_command": "Befehl kopieren",
+  "btn_close_esc": "Schließen (Esc)",
+  "label_mind_wipe_custom_audio": "EIGENES AUDIO",
+  "label_spiral_library": "SPIRALEN-BIBLIOTHEK",
+  "btn_subliminal_messages": "Nachrichten",
+  "setting_lockcard_solve_by_voice": "Per Sprache lösen"
 }

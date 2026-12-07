@@ -37,6 +37,25 @@
 #include "installer-avalonia-code-5.iss"
 SetupIconFile=Assets\app.ico
 
+; Code signing, as WPF installer.iss (ccp-bugs #1714): a release cut passes /DSignRelease and defines
+; the "ccpsign" Sign Tool, so ISCC signs Setup.exe, its temporary self-copies and unins000.exe.
+; CI and local test builds pass neither and stay unsigned.
+#ifdef SignRelease
+SignTool=ccpsign
+SignedUninstaller=yes
+#endif
+
+; Speech model (AGENTS.md SPEECH MODEL): the Vosk model is gitignored, so the publish carries one only when
+; the cut copied vosk-model-small-en-us-0.15 into Assets\Models\vosk first (CCP.Avalonia.csproj links
+; Assets\Models\** to Resources\Models\**; SpeechEngine.DefaultModelRoots looks there first). It ships with
+; the publish-dir wildcard below, as WPF installer.iss ships it. A release cut refuses to compile without it.
+#define VoskModelProbe AddBackslash(PublishDir) + "Resources\Models\vosk\vosk-model-small-en-us-0.15\am\final.mdl"
+#ifdef SignRelease
+  #if !FileExists(VoskModelProbe) && !FileExists(AddBackslash(SourcePath) + VoskModelProbe)
+    #error Release cut without the Vosk model: copy vosk-model-small-en-us-0.15 into Assets\Models\vosk and publish again
+  #endif
+#endif
+
 ; Avalonia only (code-6 keeps the WPF excerpt verbatim): WPF BrowserService.cs:127-131 uses browser_data;
 ; WebViewProfile.cs:19-31 uses a new profile, so upgraders are told before installing.
 InfoBeforeFile=INSTALL_AVALONIA.txt

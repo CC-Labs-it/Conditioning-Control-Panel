@@ -20,6 +20,7 @@ public partial class MainShellWindow
     {
         CancelTakeoverGestureRetry();
         _takeoverRetryHost = host;
+        _browserFsGate.ArmTakeover(Environment.TickCount64); // WPF MainWindow.Browser.cs:967
     }
 
     internal void CancelTakeoverGestureRetry()

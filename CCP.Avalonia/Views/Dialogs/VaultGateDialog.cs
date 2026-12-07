@@ -10,6 +10,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Styling;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Controls;
@@ -372,8 +373,9 @@ public sealed partial class VaultGateDialog : Window
     };
 
     /// <summary>What each tier really adds (d9a6d972f's audit): Basic over free, Prime over Basic.</summary>
+    // vaultgate_basic_4 ("Haptics synced to your toys") left 2026-11-11: toys are free now (WPF VaultGateDialog).
     private static readonly string[] BasicPerks =
-        { "vaultgate_basic_1", "vaultgate_basic_10", "vaultgate_basic_2", "vaultgate_basic_3", "vaultgate_basic_4", "vaultgate_basic_5", "vaultgate_basic_6", "vaultgate_basic_7", "vaultgate_basic_8", "vaultgate_basic_9" };
+        { "vaultgate_basic_1", "vaultgate_basic_10", "vaultgate_basic_2", "vaultgate_basic_3", "vaultgate_basic_5", "vaultgate_basic_6", "vaultgate_basic_7", "vaultgate_basic_8", "vaultgate_basic_9" };
     // WPF 2a1fd1e88: unlimited Graded Intake moved from Prime (prime_5, key deleted) to Basic (basic_9).
     // WPF bc242aeb6 + b127d4d96: DTRH moved to Basic (prime_2 deleted, basic_10); Racing Thoughts 3D heads Prime (prime_8).
     private static readonly string[] PrimePerks =
@@ -544,5 +546,5 @@ public sealed partial class VaultGateDialog : Window
         return l;
     }
 
-    private static IBrush B(string hex) => new SolidColorBrush(Color.Parse(hex));
+    private static IBrush B(string hex) => new ImmutableSolidColorBrush(Color.Parse(hex));
 }
