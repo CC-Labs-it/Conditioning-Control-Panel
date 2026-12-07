@@ -59,6 +59,7 @@ public sealed class AwarenessFinishViewTests
             tube.SpeechAudioPlayer = (_, _, _, done) => { sounds++; done?.Invoke(); };
             KeywordAvatarComment.DispatchAsync(new AvatarCommentAction { FallbackPhraseCategory = "idle-test" }, new()).GetAwaiter().GetResult();
             Dispatcher.UIThread.RunJobs();
+            while (tube.TypewriterFrame is { } typed) typed();   // priority lines type (WPF Speech.cs:373,515)
             Assert.Equal("comment", tube.FindControl<TextBlock>("TxtSpeech")!.Text);
             Assert.Equal(0, sounds);
             tube.EndSpeechBubble();

@@ -156,8 +156,9 @@ public sealed class GamesLocTests
     public void SpeakCueEyebrowUsesLocalizedStringInGerman() => AvaloniaTestDispatcher.Run(() =>
     {
         EnsureHeadless();
-        var (prepare, alpha) = (SpeakCueOverlay.Prepare, SpeakCueOverlay.ApplyAlpha);
+        var (prepare, alpha, composited) = (SpeakCueOverlay.Prepare, SpeakCueOverlay.ApplyAlpha, SpeakCueOverlay.Composited);
         SpeakCueOverlay.Prepare = (_, _) => true;
+        SpeakCueOverlay.Composited = () => true;   // a Linux runner has no compositing X server; the cue would be skipped
         SpeakCueOverlay.ApplyAlpha = (_, _) => { };
         try
         {
@@ -173,7 +174,7 @@ public sealed class GamesLocTests
                 finally { SpeakCueOverlay.CloseActive(); }
             });
         }
-        finally { (SpeakCueOverlay.Prepare, SpeakCueOverlay.ApplyAlpha) = (prepare, alpha); }
+        finally { (SpeakCueOverlay.Prepare, SpeakCueOverlay.ApplyAlpha, SpeakCueOverlay.Composited) = (prepare, alpha, composited); }
     });
 
     [Fact]

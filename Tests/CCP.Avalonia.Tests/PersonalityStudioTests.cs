@@ -64,6 +64,7 @@ public sealed class PersonalityStudioTests
         settings.ActivePersonalityPresetId = PersonalityPresets.NeutralDefaultId;
         settings.CompanionPrompt.UseCustomPrompt = false;
         settings.Welcomed = settings.HasAcceptedAgeVerification = true;
+        settings.FirstRunAssetsPromptShown = true;   // #4809: a welcomed profile with no assets folder is asked for one after Show
         settings.AwarenessModeEnabled = false;
         settings.WhatMovedCardShown = 1;
         settings.SeenFeatureIntros.AddRange(FeatureIntros.All.Keys);

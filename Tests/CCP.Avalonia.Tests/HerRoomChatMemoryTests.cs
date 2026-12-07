@@ -204,7 +204,8 @@ public sealed class HerRoomChatMemoryTests
             Assert.Empty(tube.ChatHistory);
             store = (MemoryStore)brain.Memory;
             store.SaveNow();
-            Assert.DoesNotContain("level 50", File.ReadAllText(path));
+            // A wipe deletes memory.json and no later save writes it back (db0ef475e0, prevent saves from undoing wipes).
+            Assert.False(File.Exists(path) && File.ReadAllText(path).Contains("level 50"));
             Assert.True(vm.IsEmpty);
             return Task.CompletedTask;
         }

@@ -329,6 +329,21 @@
         <Style Selector="Menu MenuItem MenuItem:disabled /template/ ContentPresenter#PART_HeaderPresenter, ContextMenu MenuItem:disabled /template/ ContentPresenter#PART_HeaderPresenter">
             <Setter Property="Foreground" Value="#666666"/>
         </Style>
+        <!-- WPF DeeperEditorWindow.xaml:112-149: the File entry's own style replaces the implicit menu-bar style
+             (10,6 padding, square corners). App styles beat a ControlTheme's setters in Avalonia, so the window
+             says it again over InputMenus.axaml's Menu > MenuItem (10,4, r6). -->
+        <Style Selector="Menu > MenuItem">
+            <Setter Property="Padding" Value="10,6"/>
+            <Setter Property="CornerRadius" Value="0"/>
+        </Style>
+        <Style Selector="Menu > MenuItem:pointerover /template/ Border#PART_LayoutRoot, Menu > MenuItem:selected /template/ Border#PART_LayoutRoot, Menu > MenuItem:open /template/ Border#PART_LayoutRoot">
+            <Setter Property="Background" Value="{DynamicResource DeeperMenuItemHoverBgBrush}"/>
+        </Style>
+        <!-- WPF DeeperEditorWindow.xaml:132,188: every Deeper dropdown shell is r8. InputMenus.axaml sets the app's
+             r10 shell at trigger priority (Fluent binds OverlayCornerRadius), so the window answers at the same one. -->
+        <Style Selector="Menu MenuItem:not(:pressed) /template/ Popup#PART_Popup > Border, Menu MenuItem:pressed /template/ Popup#PART_Popup > Border, ContextMenu MenuItem:not(:pressed) /template/ Popup#PART_Popup > Border, ContextMenu MenuItem:pressed /template/ Popup#PART_Popup > Border">
+            <Setter Property="CornerRadius" Value="8"/>
+        </Style>
         <!-- Fluent icons L6: the items list's Overlay square keeps WPF's violet (🟪). -->
         <Style Selector="fx|IconGlyph.overlay">
             <Setter Property="Foreground" Value="#9B59FF"/>

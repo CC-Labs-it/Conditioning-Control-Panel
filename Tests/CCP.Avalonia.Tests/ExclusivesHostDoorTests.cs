@@ -26,6 +26,8 @@ public sealed class ExclusivesHostDoorTests
         if (Application.Current is null)
             global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
                 .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        // The Arcademy registers a host since 71df0162b0: the test owns the registration for its run and gives it back.
+        GameWindow.Games.Remove(id, out var registered);
         Assert.False(GameWindow.Games.ContainsKey(id));
         Assert.False(ExclusivesTabView.IsOnThisBuild(id));
         Assert.Equal(GameWindow.Games.ContainsKey("backroom"), ExclusivesTabView.IsOnThisBuild("backroom"));   // #5421: Back Room follows its host too
@@ -54,6 +56,7 @@ public sealed class ExclusivesHostDoorTests
             foreach (var window in shell.OwnedWindows.ToArray()) window.Close();
             shell.Close();
             GameWindow.Games.Remove(id);
+            if (registered != null) GameWindow.Games[id] = registered;
             CoreAccount.IsLoggedInProvider = oldLogin;
             PlayTabView.LaunchGame = oldLaunch;
         }

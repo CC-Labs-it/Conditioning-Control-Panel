@@ -191,7 +191,8 @@ public sealed class VaultGateTests
             Click(card!, Loc.GetF("vaultgate_billing_yearly", PlanCatalog.YearlyOffPercent(PlanCatalog.Current.Basic)));
             Assert.Contains(Loc.Get("vaultgate_yearly_note"), Texts(card!));
             Click(card!, Loc.Get("vaultgate_back"));
-            await Task.Delay(ConditioningControlPanel.Services.Safety.GentleVisuals.FadeMs(190) + 150);
+            // The offer comes back when the fade-out animation ends; a loaded Linux runner can take longer than the fade (run 47844052090).
+            for (var waited = 0; waited < 5000 && !Texts(card!).Contains(Loc.Get("vaultgate_signin")); waited += 50) await Task.Delay(50);
             Assert.Contains(Loc.Get("vaultgate_signin"), Texts(card!));
             Click(card!, Loc.Get("vaultgate_close"));
             Assert.Null(VaultGateDialog.Open);

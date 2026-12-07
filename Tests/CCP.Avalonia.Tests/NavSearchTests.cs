@@ -361,6 +361,7 @@ public sealed class NavSearchTests
         CoreSettings.ServiceProvider = () => service;
         CoreSettings.Current.Welcomed = true;
         CoreSettings.Current.HasAcceptedAgeVerification = true;
+        CoreSettings.Current.FirstRunAssetsPromptShown = true;   // #4809: a welcomed profile with no assets folder is asked for one 500 ms after Show
         CoreSettings.Current.WhatMovedCardShown = 1;
         MainShellWindow? shell = null;
         try
