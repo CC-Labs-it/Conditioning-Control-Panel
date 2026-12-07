@@ -217,7 +217,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 }
                 s.MediaSource = key;
                 FypOnlineCoordinator.ResetAllChannels();
-                CoreSettings.Save();
+                InvalidateAssetPoolsAfterSelectionChange();   // WPF MainWindow.Assets.cs:2447: pools built for the old source go stale; also persists
                 RefreshRemoteMediaPicker();
                 Log.Information("[remote media] source -> {Source}", s.MediaSource);
             }

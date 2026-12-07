@@ -624,7 +624,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             }
         }
 
-        private void RefreshAssetPresetsComboBox()
+        internal void RefreshAssetPresetsComboBox()
         {
             _isLoadingPreset = true;
             try
@@ -652,6 +652,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             // WPF MainWindow.Assets.cs:1592: a preset can carry its own niches and media source (#1142).
             RefreshRemoteMediaPicker();
             InvalidateAssetPoolsAfterSelectionChange();
+            // WPF MainWindow.Assets.cs:1597: the Goon Game transfer cache re-plans against the new pool.
+            try { ConditioningControlPanel.Services.Transfer.TransferCompressionService.Instance.OnPresetChanged(preset.Id); }
+            catch (Exception ex) { Log.Debug("Transfer cache preset hook: {E}", ex.Message); }
             Log.Information("Loaded asset preset: {Name}", preset.Name);
         }
 
@@ -667,6 +670,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             S.CurrentAssetPresetId = preset.Id;
             CoreSettings.Save();
             RefreshAssetPresetsComboBox();
+            InvalidateAssetPoolsAfterSelectionChange();   // WPF MainWindow.Assets.cs:1705,1748
             await Inform(Loc.Get("title_preset_saved"), Loc.GetF("msg_asset_preset_saved_0", preset.Name, images, videos, disabled));
         }
 
@@ -682,6 +686,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             preset.UpdateFromCurrentSettings(images, videos);
             CoreSettings.Save();
             RefreshAssetPresetsComboBox();
+            InvalidateAssetPoolsAfterSelectionChange();   // WPF MainWindow.Assets.cs:1705,1748
             await Inform(Loc.Get("title_preset_updated"), Loc.GetF("msg_asset_preset_updated_0", preset.Name, images, videos, disabled));
         }
 
