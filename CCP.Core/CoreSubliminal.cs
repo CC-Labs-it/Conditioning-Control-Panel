@@ -47,8 +47,8 @@ namespace ConditioningControlPanel
         public static volatile Action<string>? CustomShowProvider;
 
         /// <summary>
-        /// The scheduler armed (true) or disarmed (false). A head hangs its transition work off
-        /// this: the WPF head fires its EMI Desk moment on the way up and, on the way down, blanks
+        /// The scheduler started (true) or received a stop request (false). The WPF head
+        /// fires its EMI Desk moment on start and, on stop, blanks
         /// the keep-alive windows, pulls hosted cards off the shared host and stops the whisper
         /// audio. Without it a checkbox toggle would silence the schedule and leave a card on
         /// screen with the whisper still playing.
@@ -129,13 +129,12 @@ namespace ConditioningControlPanel
             Notify(true);
         }
 
-        /// <summary>Disarm the ambient scheduler. Idempotent; the head still owns taking any card
-        /// that is already on screen back off it.</summary>
+        /// <summary>Disarm the ambient scheduler and ask the head to tear down its surfaces.
+        /// A point-fired card or whisper can be active even if the scheduler never ran.</summary>
         public static void Stop()
         {
             lock (Gate)
             {
-                if (!_isRunning && _timer == null) return;
                 _isRunning = false;
                 try { _timer?.Change(Timeout.Infinite, Timeout.Infinite); } catch { }
             }
