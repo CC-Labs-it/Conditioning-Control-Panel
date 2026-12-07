@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
@@ -16,6 +17,7 @@ using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Leash;
 using Xunit;
+using AvApp = ConditioningControlPanel.Avalonia.App;
 
 namespace CCP.Avalonia.Tests;
 
@@ -89,6 +91,45 @@ public sealed class PanicReachHeadTests
         shell.HandlePanicKeyPress(new DateTime(2026, 1, 1));
         Assert.Empty(stops);
         Assert.True(ld.IsActive);
+    });
+
+    [Fact]
+    public void SafeWordRecordsPanicBeforeTeardownEvenWithTheEngineIdle() => WithShell((shell, _) =>
+    {
+        var settings = CoreSettings.Current;
+        var dir = Directory.CreateTempSubdirectory("ccp-voice-panic-achievement-");
+        var property = typeof(AvApp).GetProperty("Achievements", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var previous = AvApp.Achievements;
+        try
+        {
+            var engine = new AchievementEngine(new AchievementStore(Path.Combine(dir.FullName, "achievements.json")));
+            property.SetValue(null, engine);
+            var panicTimesAtStop = new List<DateTime?>();
+            PanicSurfaces.All = new[] { new PanicSurfaces.Surface("probe", _ =>
+                panicTimesAtStop.Add(engine.Progress.LastPanicPressTime)) };
+
+            settings.PanicKeyEnabled = false;
+            Assert.False(shell.RunVoicePanic());
+            Assert.Null(engine.Progress.LastPanicPressTime);
+
+            settings.PanicKeyEnabled = true;
+            var lockdown = StartLockdown();
+            Assert.False(shell.RunVoicePanic());
+            Assert.Null(engine.Progress.LastPanicPressTime);
+            Assert.Empty(panicTimesAtStop);
+            lockdown.Deactivate();
+
+            Assert.False(CoreEngine.IsRunning);
+            Assert.True(shell.RunVoicePanic());
+            var panicTime = Assert.Single(panicTimesAtStop);
+            Assert.NotNull(panicTime);
+            Assert.Equal(panicTime, engine.Progress.LastPanicPressTime);
+        }
+        finally
+        {
+            property.SetValue(null, previous);
+            dir.Delete(recursive: true);
+        }
     });
 
     [Fact]
