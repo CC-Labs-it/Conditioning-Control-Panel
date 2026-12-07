@@ -508,3 +508,28 @@ test('the layout keeps every quad 0.6 m out or more and under the HUD', () => {
   assert.equal(fx.rise(120), 300, 'a 120 ms cut becomes a 300 ms rise');
   assert.equal(fx.rise(450), 450);
 });
+
+// ---- wave 12: the whisper bubble whispers ----
+test('a whisper bubble whispers a word in the headset, never a held picture; the flat page keeps its blip', async (t) => {
+  // the cause: payloadFx.subliminal hands a picture half the time (url, no word); the headset held it as a flash
+  const { p } = makePresenter({ whisperWord: () => 'melt' });
+  p.mount();
+  const tilesBefore = p.world.pool.tiles.filter((x) => x.active).length;
+  pictures.asked.length = 0;
+  p.handle('subliminal', { durMs: 400, url: 'https://ccp.assets/sub.png', word: null });
+  assert.ok(p.world.words.sub, 'a word panel, the whisper');
+  assert.equal(p.state.sub.word, 'melt', 'the word from the pack pool');
+  assert.equal(pictures.asked.length, 0, 'no picture asked for');
+  assert.equal(p.world.pool.tiles.filter((x) => x.active).length, tilesBefore, 'no picture tile');
+  p.unmount();
+  // the comparison switch brings the old picture back
+  const { p: q } = makePresenter({ whisperWord: () => 'melt', whisperWords: false });
+  q.mount();
+  q.handle('subliminal', { durMs: 400, url: 'https://ccp.assets/sub.png', word: null });
+  assert.equal(q.world.words.sub, null);
+  assert.ok(q.world.pool.tiles.some((x) => x.active), 'the picture tile, as before');
+  q.unmount();
+  // the flat page still blips its picture half the time: the export changed nothing there
+  const { packWord } = await import('../game/payloadFx.js');
+  assert.equal(typeof packWord(), 'string');
+});

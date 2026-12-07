@@ -43,7 +43,7 @@
  * file is never imported.
  * ==========================================================================*/
 
-import { onPayloadFx } from './payloadFx.js';
+import { onPayloadFx, packWord } from './payloadFx.js';
 import { motionLevel } from '../shared/motion.js';
 import * as F from '../engine/xr/fx/index.js';
 import { createGazeAnchor } from '../engine/xr/fx/spiral.js';
@@ -256,7 +256,8 @@ function defaultCanvas(w, h) {
  * State is kept from the first event on, mounted or not, so a session that starts mid-effect shows it.
  */
 export function createXrPayload({ THREE, kit, xr = null, source = null, now = null, loadImage = F.createImageLoader(),
-  createCanvas = defaultCanvas, createVideo = null, fieldFactory = undefined, motion = motionLevel, accent = null } = {}) {
+  createCanvas = defaultCanvas, createVideo = null, fieldFactory = undefined, motion = motionLevel, accent = null,
+  whisperWord = packWord, whisperWords = !familyOff('whisperword') } = {}) {
   // wave 10: everything animates on the headset's own frame clock (xr.now(), the XR frame's time while presenting,
   // the wall clock with ?off=xrclock or off a session), so a late frame callback no longer shows as a jump
   if (typeof now !== 'function') now = (xr && typeof xr.now === 'function') ? () => xr.now() : defaultNow;
@@ -545,7 +546,7 @@ export function createXrPayload({ THREE, kit, xr = null, source = null, now = nu
   // ---------------- the seam ----------------
   function handle(type, data) {
     const t = now();
-    const d = data || {};
+    let d = data || {};
     switch (type) {
       case 'hold': {
         const h = holds[d.kind];
@@ -615,6 +616,15 @@ export function createXrPayload({ THREE, kit, xr = null, source = null, now = nu
         break;
       case 'subliminal': {
         const c = F.comfortLife(d.durMs, 300);   // softened: a 320-560 ms blip is held to at least 900 ms
+        // wave 12 (an admin: "Sometimes the whisper bubbles showed flash images instead of subliminal whispers"):
+        // the flat page's whisper blip is a picture half the time (payloadFx.subliminal), a 320-560 ms flicker
+        // there; held to the comfort floor at 54vmin in the headset it reads as a flash. Here it whispers a word
+        // from the same pool instead (?off=whisperword brings the picture back).
+        if (d.url && !d.word && whisperWords) {
+          let w = null;
+          try { w = whisperWord(); } catch (e) { w = null; }
+          if (w) d = { ...d, url: null, word: String(w) };
+        }
         if (d.url) {
           loadTile(d.url, { kind: 'sub', life: c.life, inMs: c.inMs, outMs: c.outMs, az: 0, el0: 0, el1: 0, dist: LAYOUT.sub.distanceM,
             s0: 0.96, s1: 1, peak: 0.85, size: F.spanAt(F.vminToDeg(LAYOUT.sub.longVmin), LAYOUT.sub.distanceM) });
