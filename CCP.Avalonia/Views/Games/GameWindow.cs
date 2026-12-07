@@ -398,7 +398,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     else if (e.Property == WindowStateProperty && WindowState == WindowState.Minimized)
                         Dispatcher.UIThread.Post(() =>
                         {
-                            if (!_fypGhosted || WindowState != WindowState.Minimized) return;
+                            if (!_fypGhosted || _closing || WindowState != WindowState.Minimized) return;
                             if (_fypMirrored) HealFypGhostSource(); else ExitFypGhost();
                         });
                 };
