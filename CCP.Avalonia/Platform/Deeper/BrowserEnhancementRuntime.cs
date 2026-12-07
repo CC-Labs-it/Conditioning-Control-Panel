@@ -32,8 +32,10 @@ internal sealed class BrowserEnhancementDispatcher : IActionDispatcher, IEnhance
         Interlocked.Exchange(ref _liveBands, 0); // WPF EnhancementEngine.cs:502
         foreach (var stop in stops) { try { stop(); } catch { } }
         // A band whose Stop was dropped must not keep its overlay hold (WPF OverlayService.cs:95 safety belt).
+        Views.Overlays.SharedOverlayHost.ResetDeeperOverlayBands();
         OnUi(() =>
         {
+            Views.Overlays.SharedOverlayHost.ReassertVideoOrder();
             string[] kinds;
             lock (_overlayBands) { kinds = _overlayBands.Values.Distinct().ToArray(); _overlayBands.Clear(); }
             foreach (var kind in kinds) if (Host is { } h) Sustain(h, kind, null);
@@ -152,6 +154,7 @@ internal sealed class BrowserEnhancementDispatcher : IActionDispatcher, IEnhance
             if (Interlocked.Decrement(ref _liveBands) < 0) Interlocked.Exchange(ref _liveBands, 0); // WPF IActionDispatcher.cs:420
             lock (_overlayBands) { if (_overlayBands.Remove(key, out var remembered)) kind = remembered; }
             if (Host is { } h) Sustain(h, kind, null);
+            Views.Overlays.SharedOverlayHost.EndDeeperOverlayBand();   // WPF IActionDispatcher.cs:419-420
             return;
         }
         if (_retired || ct.IsCancellationRequested) return;
@@ -161,6 +164,7 @@ internal sealed class BrowserEnhancementDispatcher : IActionDispatcher, IEnhance
         {
             case EffectPhase.Start:
                 lock (_overlayBands) _overlayBands[key] = kind;
+                Views.Overlays.SharedOverlayHost.BeginDeeperOverlayBand();   // WPF IActionDispatcher.cs:402-403
                 Sustain(host, kind, effect.Opacity);
                 break;
             case EffectPhase.Update:

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -35,7 +36,7 @@ internal static class SharedOverlayHost
     private static void Seat(Window stage, bool raise, bool syncTint = true)
     {
         var videos = LiveVideos();
-        if (videos.Count > 0)
+        if (videos.Count > 0 && !DeeperOverlayBandActive)
         {
             StackBelow(stage, videos);
             if (!CoreSettings.Current.PinkFilterUnderEffects)
@@ -44,6 +45,35 @@ internal static class SharedOverlayHost
         }
         if (raise) Raise(stage);
         if (syncTint && !CoreSettings.Current.PinkFilterUnderEffects) PinkFilterOverlay.SyncOrder();
+    }
+
+    // WPF OverlayService.cs:64-95: a live Deeper overlay band IS the enhanced video's effect, so while
+    // any band is open the overlays sit ABOVE a playing video instead of the #497 below-video pin.
+    private static int _deeperOverlayBandDepth;
+    internal static bool DeeperOverlayBandActive => System.Threading.Volatile.Read(ref _deeperOverlayBandDepth) > 0;
+    internal static void BeginDeeperOverlayBand() { System.Threading.Interlocked.Increment(ref _deeperOverlayBandDepth); ReassertVideoOrder(); }
+    internal static void EndDeeperOverlayBand()
+    {
+        if (System.Threading.Interlocked.Decrement(ref _deeperOverlayBandDepth) < 0)
+            System.Threading.Interlocked.Exchange(ref _deeperOverlayBandDepth, 0);
+        ReassertVideoOrder();
+    }
+    /// <summary>Engine stop and panic: a band that never saw its Stop must not strand overlays above later videos.</summary>
+    internal static void ResetDeeperOverlayBands() => System.Threading.Interlocked.Exchange(ref _deeperOverlayBandDepth, 0);
+
+    // WPF OverlayService.cs:3282-3328 ReassertZOrder: tint and classic spiral windows, then the hosts,
+    // above the video while a band is live, else directly below it. No video: nothing to re-seat. UI thread only.
+    internal static void ReassertVideoOrder()
+    {
+        var videos = LiveVideos();
+        if (videos.Count == 0) return;
+        var above = DeeperOverlayBandActive;
+        IEnumerable<Window> tints = PinkFilterOverlay.Shown, spirals = SpiralOverlay.Shown;
+        // Last one placed ends nearest the video: an "over" tint goes last (RefreshPinkFilterOrder).
+        var order = CoreSettings.Current.PinkFilterUnderEffects ? tints.Concat(spirals) : spirals.Concat(tints);
+        foreach (var w in order.ToArray())
+            try { if (above) Raise(w); else StackBelow(w, videos); } catch { }
+        foreach (var stage in Stages.Values.ToArray()) if (Pinned) Seat(stage.Window, raise: true);
     }
 
     // WPF compositor: one host per screen, so consumers' ZIndex orders them (SpiralLayer above SubliminalLayer,
