@@ -80,7 +80,7 @@ public partial class ChasterTabView
         FinishArrival();
         if (!Env.AllowTransitions) return;
         ConsentCard.Opacity = 0;
-        _arrivalCards.Add((ConsentCard, 0));
+        _arrivalCards.Add((ConsentCard, new TranslateTransform(), 0));   // fade only: the slide is never attached
         _arrivalRiseMs = ConditioningControlPanel.Services.Safety.GentleVisuals.RiseMs(220);
         _arrivalStart = ArrivalTime.GetTimestamp();
         _arrivalBeat ??= new BeatLoop(this, _ => StepArrival());
