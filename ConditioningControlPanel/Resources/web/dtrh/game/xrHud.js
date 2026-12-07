@@ -30,6 +30,7 @@
  * ==========================================================================*/
 
 import { EMOTE_STACK, onChaosHud } from './chaosHud.js';
+import { headsetWords as hw } from '../engine/xr/ui/words.js';
 
 const ART = 'https://ccp.art/';
 
@@ -45,6 +46,46 @@ export const HUD_LAYOUT = Object.freeze({
   announce: { az: 0, el: 16 },
   countdown: { az: 0, el: 9 },
 });
+
+/*
+ * Wave 12 (lane A): where the HUD sits is the player's. A Quest 3S admin found the panels "slightly too far off centre,
+ * and difficult to read" and asked for them "a little closer to the middle but set back much deeper"; a Quest 2 admin
+ * found them "a little in my face" and wanted them further from the centre. Two headset options, saved on the device
+ * and applied live: `huddist` (near, default, far) and `hudspread` (narrow, default, wide). HUD_LAYOUT above stays the
+ * design (each panel's direction at spread 1); the spread scales every direction's azimuth by its factor and its
+ * elevation by half as much (so the stacked chips keep their gaps), and the distance moves every panel out along its
+ * own direction. placeAt keeps each panel's angular size at any distance, so text reads the same size wherever it is.
+ * The default is closer in and deeper than wave 11's (az 22 at 1.0 m, which is `near` with a spread a little under
+ * `wide`). The panels draw over everything (overlay, no depth test), and the bubble field keeps only DEPTH.hudClearM
+ * (1.6 m) clear behind wave 11's keep-out boxes (engine/xr/field/volume.js HUD_KEEP_OUT, fixed angles), so every
+ * placement stays at or nearer than 1.5 m and inside those boxes or their 6 degree ramp: a deeper or narrower HUD
+ * would sit behind a bubble it draws over, which reads wrong in stereo. Going deeper than that needs the keep-out to
+ * follow the placement (the field's code, offered in the lane report).
+ */
+export const HUD_PLACE = Object.freeze({
+  distance: Object.freeze({ near: 1.0, default: 1.3, far: 1.5 }),
+  spread: Object.freeze({ narrow: 0.8, default: 0.88, wide: 1.1 }),
+  elShare: 0.5,          // the elevation moves by this part of the azimuth's change
+  easeS: 0.35,           // a change of either option eases in over about this long (critically damped), never a jump
+});
+export const HUD_DIST_CHOICES = Object.freeze(Object.keys(HUD_PLACE.distance));
+export const HUD_SPREAD_CHOICES = Object.freeze(Object.keys(HUD_PLACE.spread));
+
+/** The numbers of a placement choice: { k (azimuth factor), kEl (elevation factor), distanceM }. Unknown -> default. */
+export function hudPlacement({ distance = 'default', spread = 'default' } = {}) {
+  const has = (o, key) => Object.prototype.hasOwnProperty.call(o, key);
+  const d = has(HUD_PLACE.distance, distance) ? HUD_PLACE.distance[distance] : HUD_PLACE.distance.default;
+  const k = has(HUD_PLACE.spread, spread) ? HUD_PLACE.spread[spread] : HUD_PLACE.spread.default;
+  return { k, kEl: 1 + (k - 1) * HUD_PLACE.elShare, distanceM: d };
+}
+
+/** Where one panel sits under a placement: { az, el, distanceM }. */
+export function hudPlace(name, placement = hudPlacement()) {
+  const base = HUD_LAYOUT[name];
+  if (!base) return null;
+  // the centre column (the wake line, the countdown, the announcer) keeps its height: only the sides spread
+  return { az: base.az * placement.k, el: base.az === 0 ? base.el : base.el * placement.kEl, distanceM: placement.distanceM };
+}
 
 // DOM timings this HUD mirrors (chaosHud.js, styles.css), in ms
 export const TIMING = Object.freeze({
@@ -114,12 +155,13 @@ function defaultLoadImage() {
 }
 
 /**
- * createXrHud({ THREE, kit, xr, source?, win?, loadImage?, resolveUrl?, createCanvas? })
- * kit = the engine/xr/ui exports. Returns { mount(parent), unmount(), tick(dt), handle(type, data),
- * setSource(hud), panels, state, mounted }.
+ * createXrHud({ THREE, kit, xr, source?, win?, loadImage?, resolveUrl?, createCanvas?, placement? })
+ * kit = the engine/xr/ui exports. placement() answers the wanted hudPlacement (wave 12: the player's two options),
+ * read every frame and eased to. Returns { mount(parent), unmount(), tick(dt), handle(type, data),
+ * setSource(hud), panels, state, mounted, placement() }.
  */
 export function createXrHud({ THREE, kit, xr = null, source = null, win = (typeof window !== 'undefined' ? window : null),
-  loadImage = defaultLoadImage(), resolveUrl = (u) => u, createCanvas } = {}) {
+  loadImage = defaultLoadImage(), resolveUrl = (u) => u, createCanvas, placement = () => hudPlacement() } = {}) {
   const { createPanel, text, icon, bar, button, list, paint, textPx, CSS_PX, COLORS, MULT_TIERS, ANNOUNCE_KINDS, RADII } = kit;
   const T = (step) => textPx(step);
   const px = (cssPx) => Math.round(cssPx * CSS_PX);
@@ -137,6 +179,33 @@ export function createXrHud({ THREE, kit, xr = null, source = null, win = (typeo
   let parent = null;
   let offSource = null;
   let mounted = false;
+
+  // wave 12: the placement now (eased) and its velocity; a mount lands on the wanted one at once
+  const wantPlace = () => { try { return placement() || hudPlacement(); } catch (e) { return hudPlacement(); } };
+  const placeNow = { ...wantPlace() };
+  const placeVel = { k: 0, kEl: 0, distanceM: 0 };
+  function placeAll() {
+    if (!panels) return;
+    for (const [name, p] of Object.entries(panels)) { const at = hudPlace(name, placeNow); if (at) p.placeAt(at); }
+  }
+  function easePlace(step) {
+    const want = wantPlace();
+    let moved = false;
+    const w0 = 1 / Math.max(0.05, HUD_PLACE.easeS) * 2.2;   // rad/s: about nine tenths of the way in easeS
+    const e = Math.exp(-w0 * step);
+    for (const key of ['k', 'kEl', 'distanceM']) {
+      const to = Number(want[key]);
+      if (!Number.isFinite(to)) continue;
+      const x = placeNow[key], v = placeVel[key];
+      if (x === to && v === 0) continue;
+      const d = x - to, c = v + w0 * d;
+      let nx = to + (d + c * step) * e, nv = (v - w0 * c * step) * e;
+      if (Math.abs(nx - to) < 1e-4 && Math.abs(nv) < 1e-3) { nx = to; nv = 0; }
+      placeNow[key] = nx; placeVel[key] = nv;
+      moved = true;
+    }
+    if (moved) placeAll();
+  }
 
   const panelOpts = (o) => ({ THREE, createCanvas, ...o });
   const url = (u) => (u ? resolveUrl(u) : u);
@@ -260,8 +329,10 @@ export function createXrHud({ THREE, kit, xr = null, source = null, win = (typeo
     W.count = P.countdown.add(text({ x: 0, y: 0, w: CW, h: CH, text: '', size: 'countdown', weight: 900, align: 'center',
       color: COLORS.countdown, glow: COLORS.countdownGlow, glowBlur: 40 }));
 
+    Object.assign(placeNow, wantPlace());   // a fresh mount lands where the player wants it, no ease
+    placeVel.k = placeVel.kEl = placeVel.distanceM = 0;
     for (const [name, p] of Object.entries(P)) {
-      p.placeAt({ ...HUD_LAYOUT[name], distanceM: HUD_LAYOUT.distanceM });
+      p.placeAt(hudPlace(name, placeNow));
       p.setOpacity(0);
     }
     return { P, W };
@@ -423,11 +494,13 @@ export function createXrHud({ THREE, kit, xr = null, source = null, win = (typeo
         break;
       case 'announce':
         if (!data) break;
-        state.ann = { ...data, holdMs: Math.max(300, Number(data.holdMs) || 2000), born: t };
+        // wave 12: the headset's gesture words (engine/xr/ui/words.js), on the copy the headset draws only
+        state.ann = { ...data, text: hw(data.text), subText: hw(data.subText), hint: hw(data.hint),
+          holdMs: Math.max(300, Number(data.holdMs) || 2000), born: t };
         applyAnnounce();
         break;
       case 'toast':
-        state.toasts.push({ id: ++toastSeq, text: String(data == null ? '' : data), born: t });
+        state.toasts.push({ id: ++toastSeq, text: hw(String(data == null ? '' : data)), born: t });
         while (state.toasts.length > 4) state.toasts.shift();
         applyToasts();
         break;
@@ -502,6 +575,7 @@ export function createXrHud({ THREE, kit, xr = null, source = null, win = (typeo
     const step = Math.max(0, Math.min(0.1, Number(dt) || 0));
     t += step * 1000;
     if (!mounted) return;
+    easePlace(step);   // wave 12: the player's placement, eased
     const hudOn = state.visible && !state.hidden;
 
     // emotes ease up toward the target like the DOM ticker
@@ -561,6 +635,8 @@ export function createXrHud({ THREE, kit, xr = null, source = null, win = (typeo
 
   return {
     mount, unmount, tick, handle, setSource, onFeel,
+    /** wave 12: the placement drawn now (eased numbers) */
+    placement: () => ({ ...placeNow }),
     get panels() { return panels; },
     get widgets() { return w; },
     get mounted() { return mounted; },
@@ -569,17 +645,30 @@ export function createXrHud({ THREE, kit, xr = null, source = null, win = (typeo
 }
 
 /**
- * Wire an xr session (the engine/xr/session.js contract) to the live chaos HUD: mount on 'start', tick on
- * 'frame', unmount on 'end'. Returns { dispose, hud() }.
+ * Wave 12: register the two placement options with the headset's switches (engine/xr/switches.js) and return the
+ * live placement reader the HUD eases to. No switches (a test, a missing module): the default placement.
  */
-export function installXrHud({ THREE, kit, xr, onHud = onChaosHud, win, loadImage, resolveUrl, createCanvas } = {}) {
+export function registerHudOptions(sw) {
+  if (!sw || typeof sw.option !== 'function') return () => hudPlacement();
+  sw.option('huddist', HUD_DIST_CHOICES, 'default', { label: 'hud distance' });
+  sw.option('hudspread', HUD_SPREAD_CHOICES, 'default', { label: 'hud spread' });
+  return () => hudPlacement({ distance: sw.optionValue('huddist'), spread: sw.optionValue('hudspread') });
+}
+
+/**
+ * Wire an xr session (the engine/xr/session.js contract) to the live chaos HUD: mount on 'start', tick on
+ * 'frame', unmount on 'end'. Returns { dispose, hud() }. switches (wave 12) carries the placement options.
+ */
+export function installXrHud({ THREE, kit, xr, onHud = onChaosHud, win, loadImage, resolveUrl, createCanvas, switches = null } = {}) {
   if (!xr || typeof xr.on !== 'function') return null;
   let source = null;
   let hud = null;
   let offFrame = null;
   const offHud = onHud((h) => { source = h; if (hud) hud.setSource(h); });
+  // wave 12: the player's HUD placement, two headset options (engine/xr/switches.js: saved on the device, ?opt=)
+  const placement = registerHudOptions(switches);
   const onStart = () => {
-    if (!hud) hud = createXrHud({ THREE, kit, xr, source, win, loadImage, resolveUrl, createCanvas });
+    if (!hud) hud = createXrHud({ THREE, kit, xr, source, win, loadImage, resolveUrl, createCanvas, placement });
     hud.setSource(source);
     hud.mount(xr.headLocked);
     if (!offFrame) offFrame = xr.on('frame', (dt) => hud.tick(dt));
@@ -605,14 +694,15 @@ let installed = null;
 export async function autoInstall() {
   if (installed) return installed;
   installed = (async () => {
-    const [THREE, session, kit] = await Promise.all([
+    const [THREE, session, kit, switches] = await Promise.all([
       import('three'),
       import('../engine/xr/session.js'),
       import('../engine/xr/ui/index.js'),
+      import('../engine/xr/switches.js'),
     ]);
     const xr = session && session.xr;
     if (!xr) return null;
-    return installXrHud({ THREE, kit, xr });
+    return installXrHud({ THREE, kit, xr, switches });
   })().catch(() => null);
   return installed;
 }

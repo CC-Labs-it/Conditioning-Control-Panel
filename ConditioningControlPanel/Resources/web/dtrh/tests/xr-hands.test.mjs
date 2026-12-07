@@ -734,7 +734,7 @@ test('the default fall is 1.5, the slider\'s saved value or ?opt=speed: comes ne
   assert.equal(readKnobs('').speed, 1.5, 'never touched: 1.5 (wave 10; was 2, before that 2.5)');
   assert.equal(readKnobs('').speedFromUrl, false);
   assert.equal(switches.listRanges()[0].label, 'fall speed', 'reading the knobs registers the slider');
-  assert.equal(switches.listRanges()[0].stops, 15);
+  assert.equal(switches.listRanges()[0].stops, 23, 'half to six times (wave 12; was half to four, 15 stops)');
   switches.setRange('speed', 1.25);
   assert.equal(readKnobs('').speed, 1.25, 'the slider\'s value');
   assert.equal(readKnobs('?speed=3.5').speed, 3.5, 'the debug knob wins');

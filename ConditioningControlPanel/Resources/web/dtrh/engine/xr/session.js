@@ -67,6 +67,8 @@
 import * as THREE from 'three';
 import { createDomPointer } from './domPointer.js';
 import { createHands } from './hands/index.js';
+import { createBeams } from './hands/beam.js';
+import { warmScene } from './warm.js';
 import * as uiKit from './ui/index.js';
 import * as switches from './switches.js';
 
@@ -80,7 +82,9 @@ import * as switches from './switches.js';
 // a slider value only when the player moved it (switches.setRange saves on the picker's and the thumbstick's steps; a
 // session start and the ?speed= knob never write it), so nobody holds the old default without having chosen it: a
 // player who never touched the slider gets 1.5, and a value the player chose stays.
-const SPEED_MIN = 0.5, SPEED_MAX = 4, SPEED_STEP = 1.15, SPEED_DEFAULT = 1.5;
+// Wave 12 (lane A): the top reaches six times (96 a second at the hottest; a Quest 2 admin played at 4 and "could have
+// gone faster"), so the slider runs twenty-three stops from half to six; the default and the saving rule are unchanged.
+const SPEED_MIN = 0.5, SPEED_MAX = 6, SPEED_STEP = 1.15, SPEED_DEFAULT = 1.5;
 const SPEED_STOP = 0.25;
 const SPEED_RANGE = 'speed';
 // Every change of the fall speed, from the slider or the thumbstick, eases in on a critically damped spring
@@ -120,6 +124,20 @@ function speedRange() {
     label: 'fall speed' });
 }
 export const SPEED = Object.freeze({ min: SPEED_MIN, max: SPEED_MAX, fallback: SPEED_DEFAULT, stop: SPEED_STOP });
+
+// ---- wave 12 (lane A): the seat ------------------------------------------------------------------------------
+// An admin "felt like i was sitting on top of the centerline of the tunnel, and would have liked to drop myself down
+// a bit". Option `seat` (centre as before, low, lower) drops the rig that far along its own down, below the line the
+// fall rides. Everything the player reaches or reads rides the rig (the bubble field, the menus, the cards and the
+// end card on rigLocked, the HUD on headLocked), so it drops with the view and stays where it was in it; only the
+// world (the tunnel, its ribs, the lure and what the spawner sets on the line ahead) is seen from below. A change eases
+// in and out over about a second; a new session starts in the chosen seat at once, under the entry fade.
+export const SEAT = Object.freeze({ drops: Object.freeze({ centre: 0, low: 0.8, lower: 1.6 }), fallback: 'centre', easeS: 0.35 });
+export const SEAT_CHOICES = Object.freeze(Object.keys(SEAT.drops));
+/** The drop in metres for a seat choice (unknown: centre). */
+export function seatDropM(choice) {
+  return Object.prototype.hasOwnProperty.call(SEAT.drops, choice) ? SEAT.drops[choice] : 0;
+}
 
 // ---- wave 10 (lane F): a frame rate the game can hold, and the frame clock -----------------------------------
 // The real headset measured 69 to 78 frames a second in quiet stretches against its 90 Hz display, so the compositor
@@ -294,8 +312,8 @@ export function clampSpeed(v) {
 }
 
 /**
- * URL knobs: speed=0.5..4 (the debug knob: wins over everything; without it the fall speed slider's value, saved on
- * the device, else 2), vig=0|1 (default 1), hud=0|1 (debug readout, default 0). speedFromUrl says the knob was there.
+ * URL knobs: speed=0.5..6 (the debug knob: wins over everything; without it the fall speed slider's value, saved on
+ * the device, else 1.5), vig=0|1 (default 1), hud=0|1 (debug readout, default 0). speedFromUrl says the knob was there.
  */
 export function readKnobs(search) {
   const p = new URLSearchParams(search || '');
@@ -632,6 +650,15 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
   }
 
   const pointers = [0, 1].map(makePointer);
+  // wave 12: the dome's soft cone beam draws each pointer; the line stays (hidden) as the cast's length
+  const beams = createBeams({ THREE, xr, pointers, maxM: RAY_LEN });
+  rig.add(beams.mesh);
+
+  // wave 12: the shader programs compiled a few frames in, under the entry fade, so the first e-stim (and every
+  // later strike) links nothing mid-run (engine/xr/warm.js); ?off=warm skips it
+  const WARM_AFTER_FRAMES = 3;
+  const warmOff = switches.familyOff('warm');
+  let warmLeft = -1, warmed = null;
 
   // ---- hands (wave 9): buttons, grip poses, haptics, the option picker ----
   const handsCore = createHands({ THREE, renderer, xr, pointers, kit: uiKit, switches, note,
@@ -788,6 +815,21 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
   const rateOff = switches.familyOff('rate'), sharpOff = switches.familyOff('sharp');
   if (!rateOff) switches.option('rate', RATE_CHOICES, RATE_FALLBACK, { label: 'frame rate' });
   if (!sharpOff) switches.option('sharp', Object.keys(SHARP_SCALE), SHARP_FALLBACK, { label: 'sharpness, next session' });
+
+  // ---- wave 12: the seat (see SEAT): taken off before the fall moves the rig, put back after ----
+  switches.option('seat', SEAT_CHOICES, SEAT.fallback, { label: 'seat' });
+  const seatEase = createSpeedEase(0);   // the same critically damped ease as the speed, in metres
+  const seatApplied = new THREE.Vector3();
+  const seatWant = () => seatDropM(switches.optionValue('seat'));
+  function seatLift() { rig.position.sub(seatApplied); seatApplied.set(0, 0, 0); }
+  function seatDrop(dt) {
+    seatEase.aim(seatWant());
+    const d = seatEase.step(dt);
+    if (!(d > 0)) return;
+    seatApplied.set(0, -d, 0).applyQuaternion(rig.quaternion);
+    rig.position.add(seatApplied);
+  }
+  if (dbg) dbg.seat = () => ({ choice: switches.optionValue('seat'), dropM: seatEase.value, want: seatWant() });
   const rateState = { supported: null, asked: null, got: null };
   if (dbg) dbg.rate = rateState;
   function publishRate(r) {
@@ -843,6 +885,8 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
     head.quaternion.identity();
     // a new session starts at the slider's value (saved on the device, or the ?speed= knob), at once under the entry fade
     setSpeedNow(switches.rangeValue(SPEED_RANGE), false);
+    seatApplied.set(0, 0, 0);
+    seatEase.snap(seatWant());   // wave 12: the chosen seat at once, under the entry fade
     nav.mount(rig, {
       speedScale: () => xr.speedScale,
       onCut: () => startFade(1, 0, FADE_CUT),   // a fresh plunge teleports the fall: cut under black, fade up
@@ -851,6 +895,7 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
     for (const k of Object.keys(sticks)) delete sticks[k];
     win.start = 0; win.frames = 0; fps = null; fpsLow = null;
     startFade(1, 0, FADE_ENTRY);
+    warmLeft = warmOff ? -1 : WARM_AFTER_FRAMES;
     fadeMesh.visible = true;
     vigMesh.visible = vigOn;
     hudMesh.visible = hudOn;
@@ -869,6 +914,9 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
 
   function onSessionEnd() {
     presenting = false;
+    seatLift();
+    warmLeft = -1;
+    if (warmed) { try { warmed.release(); } catch (err) { note(err); } warmed = null; }
     xr.presenting = false;
     for (const p of pointers) {
       if (p.captor) { const t = p.captor; p.captor = null; callRay(t, 'up', null, p); }
@@ -899,6 +947,7 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
     const dt = Math.min(rawDt || 0, 0.05);
     drainRaf(time);
     stepFade(dt);
+    seatLift();   // wave 12: the fall places the rig on its line; the seat goes back on in afterNav
     try { handsCore.poll(dt); } catch (err) { note(err); }   // button edges and the picker, before the speed stick
     pollSticks(dt);
     easeSpeed(dt);
@@ -929,6 +978,8 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
 
   function afterNav(dt) {
     if (!presenting) return;
+    seatLift();
+    seatDrop(dt);   // wave 12: the seat, below the line the fall just placed the rig on
     // the head pose for this frame, inside the rig the fall just moved
     rig.updateMatrixWorld(true);
     renderer.xr.updateCamera(head);
@@ -952,8 +1003,17 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
     headSnap = false;
 
     emit('frame', dt);
+    if (warmLeft > 0 && --warmLeft === 0) {
+      warmLeft = -1;
+      try {
+        warmed = warmScene({ THREE, renderer, scene, camera });
+        if (dbg) dbg.warm = { compiled: warmed.compiled, materials: warmed.materials, programsBefore: warmed.programsBefore,
+          programsAfter: warmed.programsAfter, ms: warmed.ms };
+      } catch (err) { note(err); }
+    }
     rig.updateMatrixWorld(true);   // panels the frame listeners moved, before the rays look at them
     updatePointers();
+    try { beams.update(); } catch (err) { note(err); }
     try { handsCore.track(dt, performance.now()); } catch (err) { note(err); }
   }
 
@@ -976,6 +1036,7 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
     offSpeed();
     offRate();
     try { if (ownButton) button.remove(); else button.hidden = true; } catch (_) {}
+    try { beams.dispose(); } catch (_) {}
     scene.remove(rig);
     hudTex.dispose();
     core = null;
