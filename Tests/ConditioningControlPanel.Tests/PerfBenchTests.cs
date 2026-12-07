@@ -29,6 +29,21 @@ public class PerfBenchTests
     }
 
     [Fact]
+    public void EveryBenchKeyShowsAPanelPageNotALauncherDoor()
+    {
+        // A key that opens a launcher door leaves its tab hidden and fails every WPF bench run.
+        Assert.Equal("playeyes", PerfBench.TabKey("PlayTab"));
+        foreach (var panel in PerfBench.TabPanels)
+        {
+            var key = PerfBench.TabKey(panel);
+            Assert.Null(Services.UI.NavSections.LauncherDoorFor(key));
+            Assert.DoesNotContain(key, MainWindow.MovedRedirectKeys);
+            // "exclusives" is the one silent redirect, checked against the Premium page in ShowPerfBenchTab.
+            Assert.True(key == "exclusives" || MainWindow.BuiltInTabKeys.Contains(key), panel);
+        }
+    }
+
+    [Fact]
     public void SandboxPreparationSuppressesModalOnboarding()
     {
         var settings = new AppSettings();
