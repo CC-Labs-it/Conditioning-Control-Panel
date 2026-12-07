@@ -35,6 +35,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
         internal static void Apply(SettingsService? settings)
         {
             if (settings?.Current == null) return;
+            // The preview installer has no Content Folder page, and WPF's key belongs to the WPF app: read and delete nothing.
+            if (PreviewProfile.IsActive) return;
             Apply(SubKey, Path.Combine(CorePaths.UserData, "assets"), () => settings.Current.CustomAssetsPath, path =>
             {
                 settings.Current.CustomAssetsPath = path;
