@@ -280,4 +280,37 @@ public sealed class SparkleWalletTests
         }
         finally { w?.Close(); }
     });
+    /// <summary>WPF MainWindow.SparkleWallet.cs:52-90: a cloud restore swaps the settings object and the
+    /// skill tree follows the new profile's SkillPoints, not the discarded one's.</summary>
+    [Fact]
+    public void SkillTreeBalanceFollowsReplacedSettings() => AvaloniaTestDispatcher.Run(() =>
+    {
+        Platform();
+        var oldProvider = CoreSettings.ServiceProvider;
+        var service = new SettingsService();
+        CoreSettings.ServiceProvider = () => service;
+        Window? w = null;
+        try
+        {
+            service.Current.SkillPoints = 5;
+            var tab = new ConditioningControlPanel.Avalonia.Views.Tabs.EnhancementsTabView();
+            w = new Window { Width = 1400, Height = 700, Content = tab };
+            w.Show();
+            Dispatcher.UIThread.RunJobs();
+            var points = tab.FindControl<TextBlock>("TxtSkillPoints")!;
+            Assert.Equal("5", points.Text);
+            var previous = service.Current;
+            var restored = new AppSettings { SkillPoints = 40 };
+            service.RestoreFrom(restored);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("40", points.Text);
+            restored.SkillPoints = 41;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("41", points.Text);
+            previous.SkillPoints = 99;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("41", points.Text);
+        }
+        finally { w?.Close(); CoreSettings.ServiceProvider = oldProvider; }
+    });
 }

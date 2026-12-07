@@ -84,8 +84,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
         {
             base.OnAttachedToVisualTree(e);
-            _settings = CoreSettings.Current;
-            _settings.PropertyChanged += OnSettingsChanged;
+            WatchSettings();
+            if (CoreSettings.Service is { } svc) svc.CurrentReplaced += OnSettingsReplaced;
             CoreMods.ModChanged += OnModChanged;
             LocalizationManager.Instance.LanguageChanged += OnLanguageChanged;
             AmbientFxCanvas.Env.MotionGateChanged += EvaluateFx;
@@ -98,6 +98,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
         {
+            if (CoreSettings.Service is { } svc) svc.CurrentReplaced -= OnSettingsReplaced;
             if (_settings != null) _settings.PropertyChanged -= OnSettingsChanged;
             _settings = null;
             CoreMods.ModChanged -= OnModChanged;
@@ -110,6 +111,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             StopFx(rest: false);
             base.OnDetachedFromVisualTree(e);
         }
+
+        private void WatchSettings()
+        {
+            if (_settings != null) _settings.PropertyChanged -= OnSettingsChanged;
+            _settings = CoreSettings.Current;
+            _settings.PropertyChanged += OnSettingsChanged;
+        }
+
+        // Cloud restore and reset swap the settings object (WPF MainWindow.SparkleWallet.cs:52 ReplaceSparkleWalletSettings).
+        private void OnSettingsReplaced() => Dispatcher.UIThread.Post(() =>
+        {
+            if (VisualRoot == null) return;
+            WatchSettings();
+            RepaintIfShown();
+        });
 
         private void OnSettingsChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
