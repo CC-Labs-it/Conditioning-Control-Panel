@@ -41,7 +41,7 @@ export const NICHES = Object.freeze([
   { key: 'sissy',      label: 'Sissy',       subs: ['Sissies', 'sissyhypno', 'sissycaptions'] },
   { key: 'hentai',     label: 'Hentai',      subs: ['hentai', 'rule34', 'nsfwanimegifs', 'ecchi'] },
   { key: 'censored',   label: 'Censored',    subs: ['censoredporn', 'Censored_Porn'] },
-  { key: 'bbc',        label: 'BBC',         subs: ['BBCSluts', 'interracial_porn', 'QOS'] },
+  { key: 'bbc',        label: 'BBC',         subs: ['BBCSluts', 'interracial_porn', 'QOS', 'BBCparadise', 'blacked'] },
   { key: 'goon',       label: 'Goon',        subs: ['GOONED', 'GoonCaves', 'edging'] },
   { key: 'amateur',    label: 'Amateur',     subs: ['RealGirls', 'TittyDrop', 'gonewild'] },
   { key: 'relapse',    label: 'Relapse',     subs: ['pornrelapsed', 'stillstraightcaptions'] },
@@ -49,6 +49,18 @@ export const NICHES = Object.freeze([
   { key: 'futa',       label: 'Futa',        subs: ['futanari'] },
   { key: 'cosplay',    label: 'Cosplay',     subs: ['nsfwcosplay', 'cosplaygirls', 'CosplayLewd', 'cosplaybutts'] },
   { key: 'beta',       label: 'Beta / SPH',  subs: ['sph', 'SmallPenisHumiliation'] },
+  { key: 'men',        label: 'Men',         subs: ['MassiveCock', 'GaybrosGoneWild', 'broslikeus', 'TotallyStraight'] },
+  { key: 'femboy',     label: 'Femboy',      subs: ['FemBoys', 'femboy', 'FemboyHentai'] },
+  { key: 'trans',      label: 'Trans',       subs: ['GoneWildTrans', 'Tgirls', 'transporn', 'TransGoneWild'] },
+  { key: 'chastity',   label: 'Chastity',    subs: ['SissyChastity', 'chastity', 'ChastityCouples'] },
+  { key: 'femdom',     label: 'Femdom',      subs: ['femdomgonewild', 'Femdom', 'femdom_gifs', 'FemdomHumiliation'] },
+  { key: 'feet',       label: 'Feet',        subs: ['FootFetish', 'Feet_NSFW', 'soles', 'feet'] },
+  { key: 'bondage',    label: 'Bondage & Fetish', subs: ['BDSMGW', 'bdsm', 'Bondage', 'ShinyPorn', 'collared', 'petplay', 'petgirls'] },
+  { key: 'milf',       label: 'MILF',        subs: ['milf', 'amateur_milfs', 'maturemilf', 'MILFs'] },
+  { key: 'curvy',      label: 'Curvy',       subs: ['curvy', 'ThickThighs', 'BBW', 'pawg'] },
+  { key: 'lingerie',   label: 'Lingerie',    subs: ['thighhighs', 'lingerie', 'pantyhose', 'stockings'] },
+  { key: 'bigtits',    label: 'Big Tits',    subs: ['BigBoobsGW', 'hugeboobs', 'bigtiddygothgf', 'Boobies'] },
+  { key: 'lesbian',    label: 'Lesbian',     subs: ['lesbians', 'Lesbian_gifs', 'girlskissing', 'dykesgonewild'] },
 ]);
 
 const QUERY = `query SubredditQuery($url: String!, $iterator: String, $sortBy: GallerySortBy, $filter: GalleryFilter, $limit: Int!) {
