@@ -216,4 +216,45 @@ public sealed class CompanionVideoAutoPlayTests
         }
     });
 
+    // A cancel that keeps the page (an offline-blocked link) must stop the play-button poll too.
+    [Fact]
+    public Task PlaylistCancelStopsPendingPlayButtonPoll() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        ChatThresholdLinksTests.Setup();
+        var previousSettings = CoreSettings.ServiceProvider;
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        settings.Current.OfflineMode = false;
+        (settings.Current.Welcomed, settings.Current.HasAcceptedAgeVerification,
+            settings.Current.WhatMovedCardShown, settings.Current.AvatarEnabled) = (true, true, 1, false);
+        var shell = new MainShellWindow();
+        try
+        {
+            shell.Show();
+            Dispatcher.UIThread.RunJobs();
+            var host = shell.Named<SettingsTabView>("SettingsTab")!.FindControl<WebHost>("BrowserWebHost")!;
+            var scripts = new List<string>();
+            host.ScriptInvoker = script => { scripts.Add(script); return Task.FromResult<string?>(null); };
+            host.NavigationInvoker = _ => true;
+            shell.BrowserAutoPlayDelay = () => Task.CompletedTask;
+            var url = new Uri("https://127.0.0.1/bambicloud.com/playlist/1");
+            Assert.True(shell.NavigateToUrlInBrowser(url.ToString(), true));
+            host.OnNavigationCompleted(url);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Single(scripts, s => s == WebHostTakeover.PlaylistAutoPlayScript);
+            settings.Current.OfflineMode = true;
+            Assert.False(shell.NavigateToUrlInBrowser("https://127.0.0.1/other", true, userInitiated: false));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(WebHostTakeover.PlaylistCancelScript, scripts[^1]);
+            Assert.Contains("window._ccpTakeoverStopped = true", WebHostTakeover.PlaylistCancelScript);
+            return Task.CompletedTask;
+        }
+        finally
+        {
+            CoreSettings.ServiceProvider = previousSettings;
+            shell.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
+    });
+
 }
