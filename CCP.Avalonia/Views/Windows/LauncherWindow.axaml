@@ -149,8 +149,10 @@
             <Setter Property="FontSize" Value="11"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
         </Style>
-        <!-- LauncherLink's underline on hover (a ControlTheme may not hold a descendant selector). -->
-        <Style Selector="Button#StopLink:pointerover TextBlock">
+        <!-- LauncherLink's underline on hover (a ControlTheme may not hold a descendant selector). WPF
+             LauncherWindow.xaml:51-54 on every LauncherLink user: Stop, Add shortcut, Back, What's new.
+             The lobby chip is a pill in WPF (LauncherWindow.Lobby.cs:46), so it is not listed. -->
+        <Style Selector="Button#StopLink:pointerover TextBlock, Button#ShortcutLink:pointerover TextBlock, Button#DoorBack:pointerover TextBlock, Button#WhatsNewLink:pointerover TextBlock">
             <Setter Property="TextDecorations" Value="Underline"/>
         </Style>
         <Style Selector="TextBlock.stat">

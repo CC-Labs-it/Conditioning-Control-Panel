@@ -1257,6 +1257,26 @@ public sealed class LauncherWindowTests
         finally { CoreEngine.Stop(); }
     });
 
+    [Fact]   // WPF LauncherWindow.xaml:51-54: every LauncherLink underlines under the pointer
+    public void EveryLauncherLink_UnderlinesUnderThePointer() => Run(shell =>
+    {
+        LauncherWindow.BackToLauncher(shell);
+        Dispatcher.UIThread.RunJobs();
+        var w = LauncherWindow.Instance!;
+        foreach (var name in new[] { "StopLink", "ShortcutLink", "DoorBack", "WhatsNewLink" })
+        {
+            var link = w.FindControl<Button>(name)!;
+            var text = (TextBlock)link.Content!;
+            Assert.Null(text.TextDecorations);
+            ((IPseudoClasses)link.Classes).Set(":pointerover", true);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(global::Avalonia.Media.TextDecorations.Underline, text.TextDecorations);
+            ((IPseudoClasses)link.Classes).Set(":pointerover", false);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(text.TextDecorations);
+        }
+    });
+
     [Fact]
     public void EngineStoppedOutsideLauncher_ImmediatelyRefreshesThePanelCard() => Run(shell =>
     {
