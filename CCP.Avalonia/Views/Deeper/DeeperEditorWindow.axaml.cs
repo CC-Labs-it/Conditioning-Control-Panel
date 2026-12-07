@@ -299,7 +299,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 TitleBarHandleOverride?.Invoke(this) ?? TryGetPlatformHandle()?.Handle ?? IntPtr.Zero,
                 TitleBarAttributeOverride ?? SetTitleBarAttribute,
                 CoreMods.AccentColorHexProvider is null ? null : CoreMods.AccentColorHex);
-            Closed += (_, _) => { try { (Owner as Window)?.Activate(); } catch { } };
+            Closed += (_, _) => OwnerRestore.OnClosed(this);
             Opened += (_, _) => s_open.Add(this);
             Closed += (_, _) => s_open.Remove(this);
             Closed += (_, _) => { _editorIntroPending = false; _editorTutorialOverlay?.Close(); };
