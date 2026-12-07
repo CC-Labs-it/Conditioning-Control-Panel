@@ -199,7 +199,7 @@ public sealed class DareSlipWindow : Window
     }
 
     /// <summary>WPF :250-268: we look a few times a second and add up the time; seen 60% = pass; it runs on this PC.</summary>
-    private static Control CameraHow()
+    internal static Control CameraHow()
     {
         var missed = new HashSet<int> { 4, 11, 12, 20, 27 };
         var ticks = new UniformGrid { Rows = 1, Columns = 30, Height = 16, MinWidth = 150, VerticalAlignment = VerticalAlignment.Center, Tag = "dares-camera-ticks" };
@@ -217,8 +217,19 @@ public sealed class DareSlipWindow : Window
             g.Children.Add(t);
             return g;
         }
+        // WPF :253-262: the strip fills the row and the pass line sits after it.
+        Control Pass()
+        {
+            var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+            var t = DareLook.Words(Loc.Get("dares_cam_pass"), 18);
+            t.Margin = new Thickness(10, 0, 0, 0);
+            Grid.SetColumn(t, 1);
+            g.Children.Add(ticks);
+            g.Children.Add(t);
+            return g;
+        }
         var rows = new StackPanel { Margin = new Thickness(14, 12), Spacing = 10, Children =
-            { Row(DareLook.Icon(IconKind.Eye, 24, DareLook.ChalkBrush), "dares_cam_look"), Row(ticks, "dares_cam_pass"), Row(DareLook.Icon(IconKind.Desktop, 24, DareLook.ChalkBrush), "dares_cam_local") } };
+            { Row(DareLook.Icon(IconKind.Eye, 24, DareLook.ChalkBrush), "dares_cam_look"), Pass(), Row(DareLook.Icon(IconKind.Desktop, 24, DareLook.ChalkBrush), "dares_cam_local") } };
         return new Grid { MaxWidth = 540, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 0), Tag = "dares-camera-how", Children =
             { new Rectangle { Fill = new SolidColorBrush(Color.FromArgb(0x33, 0, 0, 0)), Stroke = DareLook.MutedBrush, StrokeThickness = 1, StrokeDashArray = new() { 4, 3 }, RadiusX = 10, RadiusY = 10 }, rows } };
     }

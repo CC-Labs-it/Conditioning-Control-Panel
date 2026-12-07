@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -32,6 +33,95 @@ public class DareLookTests
     public void RedesignedTonePaletteFollowsWpf(DareTone tone, int rgb)
     {
         Assert.Equal(Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb), DareLook.ToneColor(tone));
+    }
+
+    // WPF Controls/Dares/DareLook.cs:753: an option tile sits on a soft shadow under its ledge.
+    [Fact]
+    public void OptionTileCastsAShadowUnder() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>
+    {
+        var tile = DareLook.Tile(new TextBlock(), "Pics", Colors.Red, null, null, false, () => { }, "t");
+        var g = (Grid)tile.Content!;
+        var shadow = Assert.IsType<Border>(g.Children[0]);
+        Assert.Equal("dares-tile-shadow", shadow.Tag);
+        Assert.False(shadow.IsHitTestVisible);
+        Assert.Equal(1, shadow.BoxShadow.Count);
+        Assert.Equal(5, shadow.BoxShadow[0].OffsetY);
+    });
+
+    // WPF Controls/Dares/DareLook.cs:1104-1120: PopIn rises with QuadraticEase out and settles with ElasticEase out.
+    [Fact]
+    public void PopInRisesEasedAndSettlesWithABounce()
+    {
+        const double split = 0.25;
+        Assert.Equal(0.7, DareLook.PopScale(0, 1, split), 6);
+        Assert.Equal(1.12, DareLook.PopScale(split, 1, split), 6);
+        Assert.Equal(1.0, DareLook.PopScale(1, 1, split), 6);
+        // Quadratic out: halfway through the rise is three quarters of the way up, not half.
+        Assert.Equal(0.7 + 0.42 * 0.75, DareLook.PopScale(split / 2, 1, split), 6);
+        // Elastic out with one oscillation dips below rest on the way down.
+        Assert.True(System.Linq.Enumerable.Range(1, 99).Select(i => DareLook.PopScale(split + (1 - split) * i / 100.0, 1, split)).Min() < 0.99);
+    }
+
+    // WPF Dialogs/Dares/DareSlipWindow.cs:253-262: the camera tick strip fills a star column, the pass line follows.
+    [Fact]
+    public void CameraTickStripFillsItsRow() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>
+    {
+        var how = global::ConditioningControlPanel.Avalonia.Views.Dialogs.Dares.DareSlipWindow.CameraHow();
+        var ticks = global::Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(how).OfType<Control>().Single(c => c.Tag as string == "dares-camera-ticks");
+        var row = Assert.IsType<Grid>(ticks.Parent);
+        Assert.Equal(0, Grid.GetColumn(ticks));
+        Assert.True(row.ColumnDefinitions[0].Width.IsStar);
+    });
+
+    // WPF Controls/Dares/DareLook.cs:399-425: a blank not yet in hand has a dashed print underline, not a solid one.
+    [Fact]
+    public void OpenBlankUnderlineIsDashed() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        var blank = (Border)DareLook.Blank(new DareSeg(DareSegKind.Blank, "WHO", DareStep.Who), current: false);
+        blank.Measure(new Size(200, 40));
+        blank.Arrange(new Rect(0, 0, 120, 28));
+        using var bmp = new global::Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(120, 28));
+        bmp.Render(blank);
+        var px = new byte[120 * 4];
+        var buffer = System.Runtime.InteropServices.Marshal.AllocHGlobal(px.Length);
+        try
+        {
+            bmp.CopyPixels(new PixelRect(0, 27, 120, 1), buffer, px.Length, 120 * 4);
+            System.Runtime.InteropServices.Marshal.Copy(buffer, px, 0, px.Length);
+        }
+        finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(buffer); }
+        int inked = Enumerable.Range(4, 100).Count(x => px[x * 4 + 3] > 40);
+        Assert.InRange(inked, 30, 80);   // about 5 of every 9 px; a solid rule inks all 100
+    });
+
+    // WPF Controls/Dares/DareLook.cs:789: a compact word stamp sets tabular figures.
+    [Fact]
+    public void WordStampUsesTabularFigures() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>
+    {
+        var b = DareLook.Choice("30", Colors.Red, null, () => { }, "t", compact: true);
+        var word = Assert.Single(global::Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(b).OfType<TextBlock>());
+        Assert.Contains(word.FontFeatures!, f => f.Tag == "tnum");
+    });
+
+    // WPF Controls/Dares/DareLook.cs:860-868: an unpressed tile face wears TileEdge (#DCC6DD).
+    [Fact]
+    public void PressTileFaceWearsTheTileEdge() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>
+    {
+        var b = DareLook.PressTile(new TextBlock(), Colors.Red, false, "t", "t");
+        var face = (Border)((Grid)b.Content!).Children[1];
+        Assert.Equal(DareLook.TileEdge, ((ISolidColorBrush)face.BorderBrush!).Color);
+    });
+
+    // WPF Controls/Dares/DareLook.cs:248-263: line height = size (BlockLineHeight) and tabular figures.
+    [Fact]
+    public void HandwritingSitsAtLineHeightOneWithTabularFigures()
+    {
+        var t = DareLook.Hand("30", 29, Brushes.Black);
+        Assert.Equal(29, t.LineHeight);
+        Assert.Contains(t.FontFeatures!, f => f.Tag == "tnum");
     }
 
     [Theory]

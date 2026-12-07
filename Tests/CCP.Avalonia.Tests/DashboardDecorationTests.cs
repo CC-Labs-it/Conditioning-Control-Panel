@@ -445,6 +445,11 @@ public sealed class DashboardDecorationTests
         Assert.True(cell.Children.IndexOf(bezel) < cell.Children.IndexOf(body), "the bezel paints under the screen");
         Assert.Equal(global::ConditioningControlPanel.Services.UI.DepthLaw.LedgeUpPx, ledge.Height);
         Assert.True(l.Top >= s.Bottom, $"ledge {l.Top} over the screen ending {s.Bottom}");
+        // WPF :1193 Margin 0,0,0,10 (and the Tonight Board's 12, :1873): the ledge falls in the gap, not on the card.
+        var frame = R(C<Border>("BrowserCardFrame"));
+        Assert.True(l.Top >= frame.Bottom, $"ledge {l.Top} over the card ending {frame.Bottom}");
+        Assert.Equal(new Thickness(0, 0, 0, 10), C<Border>("BrowserCardFrame").Margin);
+        Assert.Equal(new Thickness(0, 0, 0, 12), C<Border>("DashBillboard").Margin);
         Assert.All(new Control[] { bezel, ledge, C<Border>("BrowserLip"), C<Border>("AccountStripSheen") },
             c => Assert.False(c.IsHitTestVisible, c.Name));
         body.IsVisible = false;   // a folded card keeps its header only

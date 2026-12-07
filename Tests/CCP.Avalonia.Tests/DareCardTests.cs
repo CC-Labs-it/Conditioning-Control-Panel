@@ -105,6 +105,39 @@ public sealed class DareCardTests
 
     private static bool Has(Window w, string tag) => w.GetLogicalDescendants().OfType<Control>().Any(c => c.Tag as string == tag);
 
+    // WPF Dialogs/Dares/DareOfferCard.cs:174-187: a stake I cannot cover greys Accept, and Accept says why on hover.
+    [Fact]
+    public Task Short_offer_disables_accept_with_the_short_line_as_its_tooltip() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        PanicSurfacesTests.EnsureApp();
+        var saved = (DareIntro.Seen, DareIntro.MarkSeen);
+        (DareIntro.Seen, DareIntro.MarkSeen) = (() => true, () => { });
+        try
+        {
+            var card = (DareOfferCard)Activator.CreateInstance(typeof(DareOfferCard), System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic,
+                null, new object[] { new Broke(), DareRenderSample.Offer }, null)!;
+            Assert.Equal(DareActResult.Short, await card.AnswerAsync(DareOp.Accept));
+            var accept = Tagged<Button>(card, "dares-accept");
+            Assert.False(accept.IsEnabled);
+            Assert.True(ToolTip.GetShowOnDisabled(accept));
+            Assert.Equal(Loc.Get(ConditioningControlPanel.Controls.Dares.DareCardRules.ActKey(DareActResult.Short)), ToolTip.GetTip(accept));
+            card.Close();
+        }
+        finally { (DareIntro.Seen, DareIntro.MarkSeen) = saved; }
+    });
+
+    private sealed class Broke : IDaresService
+    {
+        public event Action? Changed { add { } remove { } }
+        public DaresSnapshot Snapshot { get; } = new(true, new DaresMe(null, true, true, 0), new[] { DareRenderSample.Offer });
+        public bool IsPreview => true;
+        public int? Sparkles => 10;   // the offer stakes 50
+        public Task RefreshAsync(CancellationToken ct = default) => Task.CompletedTask;
+        public Task<DareCreateOutcome> CreateAsync(string friendId, DareSlip slip, CancellationToken ct = default) =>
+            Task.FromResult(new DareCreateOutcome(DareCreateStatus.Off));
+        public Task<DareActResult> ActAsync(string betId, DareOp op, CancellationToken ct = default) => Task.FromResult(DareActResult.Off);
+    }
+
     // --render-all builds every view through a parameterless constructor (RenderProof.Construct).
     [Fact]
     public Task Render_constructors_draw_a_sample_card_that_is_never_the_open_one() => AvaloniaTestDispatcher.RunAsync(() =>
@@ -178,7 +211,15 @@ public sealed class DareCardTests
         CoreSettings.Current.LockdownDisablePanicKey = panicOff;
         var card = OpenDebt(service);
         Press(card, "dares-pay");
-        Assert.Equal("• " + Loc.GetF("dares_ld_length", 10), Tagged<TextBlock>(card, "dares-consent-lockdown").Text);
+        // WPF DareDebtCard.cs:190-203: three bullets, each a 7 px ink disc beside the words at line height 30.
+        var list = Tagged<StackPanel>(card, "dares-consent-lockdown");
+        Assert.Equal(3, list.Children.Count);
+        var first = (Grid)list.Children[0];
+        Assert.Equal(7, first.Children.OfType<global::Avalonia.Controls.Shapes.Ellipse>().Single().Width);
+        var words = first.Children.OfType<TextBlock>().Single();
+        Assert.Equal(Loc.GetF("dares_ld_length", 10), words.Text);
+        Assert.Equal(30, words.LineHeight);
+        Assert.Equal(580, card.Width);   // WPF :50
         DareOfferCard.Present(null, "o1");
         Assert.Equal(Loc.GetF("dares_offer_consent", 10), Tagged<TextBlock>(DareOfferCard.Open!, "dares-offer-consent").Text);
         return Task.CompletedTask;

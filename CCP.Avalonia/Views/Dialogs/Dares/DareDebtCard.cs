@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
 using Avalonia.Layout;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Platform;
@@ -55,7 +56,7 @@ public sealed class DareDebtCard : Window
     {
         _svc = svc;
         _bet = bet;
-        _body = DareLook.Shell(this, 560, "dares-debt-card");
+        _body = DareLook.Shell(this, 580, "dares-debt-card");   // WPF :50
         Closed += (_, _) => { _closed = true; _consent.Clear(); };
         BuildCard();
     }
@@ -158,20 +159,37 @@ public sealed class DareDebtCard : Window
             Frame(Loc.Get("dares_ld_title"), "dares_help_lockdown");
             // WPF main :160-163: the real Lockdown holds every key, the panic key included, whatever
             // LockdownDisablePanicKey says (VoicePanicReach.PanicKeyRuns), so the consent says no panic key for everyone.
-            _inner.Children.Add(DareLook.Words("• " + Loc.GetF("dares_ld_length", _bet.MyStake.Amount), 21, DareLook.CardInkBrush, "dares-consent-lockdown"));
-            _inner.Children.Add(DareLook.Words("• " + Loc.Get("dares_ld_phrase"), 21, DareLook.CardInkBrush));
-            _inner.Children.Add(DareLook.Words("• " + Loc.Get("dares_ld_early"), 21, DareLook.CardInkBrush));
+            var list = new StackPanel { Tag = "dares-consent-lockdown" };
+            list.Children.Add(Bullet(Loc.GetF("dares_ld_length", _bet.MyStake.Amount)));
+            list.Children.Add(Bullet(Loc.Get("dares_ld_phrase")));
+            list.Children.Add(Bullet(Loc.Get("dares_ld_early")));
+            _inner.Children.Add(list);
         }
         else
         {
             Frame(Loc.Get("dares_ld_startup_title"), null);
-            _inner.Children.Add(DareLook.Words(Loc.Get("dares_ld_startup_body"), 20, DareLook.CardInkBrush, "dares-consent-startup"));
+            var body = DareLook.Words(Loc.Get("dares_ld_startup_body"), 20, DareLook.CardInkBrush, "dares-consent-startup");
+            body.Margin = default;   // WPF :178
+            _inner.Children.Add(body);
         }
         var row = new WrapPanel { Margin = new(0, 16, 0, 0) };
         row.Children.Add(DareLook.Act(Loc.Get("dares_ld_sure"), null, true, () => { FriendsSfx.Click(); NextConsentOrPay(); }, "dares-consent-yes"));
         row.Children.Add(DareLook.Act(Loc.Get("dares_not_now"), null, false, () => { FriendsSfx.Dismiss(); _consent.Clear(); BuildCard(); }, "dares-consent-no", onCard: true));
         _inner.Children.Add(row);
         DareLook.CardIn(_slip);
+    }
+
+    /// <summary>WPF :190-203: one consent line, a 7 px ink disc and the words in print at line height 30.</summary>
+    private static Control Bullet(string text)
+    {
+        var g = new Grid { ColumnDefinitions = new("Auto,*"), Margin = new(0, 3, 0, 3) };
+        g.Children.Add(new Ellipse { Width = 7, Height = 7, Fill = DareLook.InkBrush, VerticalAlignment = VerticalAlignment.Top, Margin = new(2, 11, 12, 0) });
+        var t = DareLook.Words(text, 21, DareLook.CardInkBrush);
+        t.Margin = default;
+        t.LineHeight = 30;
+        Grid.SetColumn(t, 1);
+        g.Children.Add(t);
+        return g;
     }
 
     /// <summary>WPF :210-246: Pay, I did it, Start Lockdown or Renounce, worded. Internal for the suite.</summary>
@@ -200,7 +218,9 @@ public sealed class DareDebtCard : Window
         OweLine();
         _slip.Children.Add(DareLook.Stamp(Loc.Get(op == DareOp.Renounce ? "dares_stamp_renounced" : "dares_stamp_paid"), grey: op == DareOp.Renounce));
         _inner.Children.Add(DareLook.Words(text, 20, DareLook.GoodOnCardBrush, "dares-debt-result"));
-        _inner.Children.Add(DareLook.Act(Loc.Get("dares_close"), null, false, () => DareLook.FadeOutThen(this, Close), "dares-done", onCard: true));
+        var close = DareLook.Act(Loc.Get("dares_close"), null, false, () => DareLook.FadeOutThen(this, Close), "dares-done", onCard: true);
+        close.Margin = new(0, 14, 0, 0);   // WPF :239
+        _inner.Children.Add(close);
         return r;
     }
 

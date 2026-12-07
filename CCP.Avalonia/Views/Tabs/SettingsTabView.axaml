@@ -1007,7 +1007,7 @@
            still loading. The rule survives the port: Avalonia's NativeWebView is a native
            control host with the same airspace problem. -->
       <Border x:Name="BrowserCardFrame"
-              Grid.Row="0" CornerRadius="12" Padding="9" Margin="0,0,0,5" ClipToBounds="True"
+              Grid.Row="0" CornerRadius="12" Padding="9" Margin="0,0,0,10" ClipToBounds="True"
               Background="{DynamicResource ElevatedSurfaceBrush}" BorderThickness="1">
         <Border.BorderBrush>
           <!-- The resting offsets park the bright core entirely BEFORE the brush's 0 mark. A
@@ -1397,7 +1397,7 @@
       <!-- THE TONIGHT BOARD (WPF SettingsTabView.xaml:1807): the deck in the row the folded browser
            gives back. MainShellWindow.DashboardBillboard.cs drops a BillboardCardHost into
            BillboardHostSlot. The well bands lie over the card rim, as in WPF. -->
-      <Border x:Name="DashBillboard" Grid.Row="1" IsVisible="False" Margin="0,0,0,5"
+      <Border x:Name="DashBillboard" Grid.Row="1" IsVisible="False" Margin="0,0,0,12"
               CornerRadius="12" ClipToBounds="True"
               Background="{DynamicResource DepthWellFloorBrush}"
               BorderBrush="{DynamicResource DepthPressedBevel}" BorderThickness="1">

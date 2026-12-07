@@ -197,10 +197,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 if (BrowserWebHost.CurrentUrl is { } current) InstallRemixMediaWatch(current, true);
                 else if (BrowserWebHost.Source != null) BeginRemixMediaWatch();
             };
-            BrowserWebHost.DetachedFromVisualTree += (_, _) => Dispatcher.UIThread.Post(() =>
+            BrowserWebHost.DetachedFromVisualTree += (_, _) =>
             {
-                if (!BrowserWebHost.IsAttachedToVisualTree()) { Views.Windows.LockCardWindow.EndWebVideo(); _remixMediaId = null; _remixWatchActive = false; RemixBrowserMediaBusy = InterruptingBrowserMedia = false; }
-            });
+                // The post can run after this window closed; it must not end a claim a later owner made.
+                var claim = Views.Windows.LockCardWindow.WebVideoClaimGeneration;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (!BrowserWebHost.IsAttachedToVisualTree()) { Views.Windows.LockCardWindow.EndWebVideo(claim); _remixMediaId = null; _remixWatchActive = false; RemixBrowserMediaBusy = InterruptingBrowserMedia = false; }
+                });
+            };
             BrowserWebHost.NavigationFinished += (url, success) =>
                 _ = Browser.BrowserAdCss.ApplyAsync(url, success, BrowserWebHost.InvokeScriptAsync);
             BrowserWebHost.PropertyChanged += (_, e) => { if (e.Property == WebHost.SourceProperty) SyncBrowserPrompt(); };
@@ -393,8 +398,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         // A re-shown WebView2 controller can stay hidden (WPF ChaosWebViewHost.cs:1110-1117 KickRenderVisibility):
         // repair it after Avalonia's own show, for the prompt click, a tab switch and a pop-out return.
-        private void RepairBrowserRender() =>
-            Dispatcher.UIThread.Post(BrowserWebHost.RepairWindowsRenderVisibility, DispatcherPriority.Background);
+        // WPF :1169: a host hidden by the time the queued repair runs is not ours to show.
+        private void RepairBrowserRender() => Dispatcher.UIThread.Post(() =>
+        {
+            if (BrowserWebHost.IsEffectivelyVisible) BrowserWebHost.RepairWindowsRenderVisibility();
+        }, DispatcherPriority.Background);
 
         private bool BrowserStatusLoading() => string.Equals(IconText.Bare(TxtBrowserStatus.Text).Trim(),
             IconText.BareLoc("label_loading").Trim(), StringComparison.OrdinalIgnoreCase);

@@ -1254,25 +1254,29 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private static bool _replaying;
         private static bool _webSession, _webClaim, _webPlaying, _webNavigating, _webTakeover;
         private static long _webDeadline;
+        /// <summary>Bumped each time a new web-video claim starts, so a late cleanup can end only the claim it saw.</summary>
+        internal static int WebVideoClaimGeneration { get; private set; }
         // WPF BrowserMediaService.cs:158-180, 225-260: the WebVideo slot is independent of protection.
         internal static bool WebVideoClaimed => _webClaim && Environment.TickCount64 < _webDeadline
             && (!_webPlaying || Tabs.SettingsTabView.BrowserMediaRecent);
         internal static void BeginWebVideoTakeover()
         {
             var available = WebVideoClaimed || !OtherInteractionActive;
-            _webSession = _webNavigating = _webTakeover = true; _webPlaying = false; _webClaim = available;
+            _webSession = _webNavigating = _webTakeover = true; _webPlaying = false; _webClaim = available; WebVideoClaimGeneration++;
             _webDeadline = Environment.TickCount64 + 60_000;
         }
         internal static void NoteWebVideo(bool playing)
         {
             if (!playing) { if (_webPlaying) EndWebVideo(); return; }
             if (!_webSession || Environment.TickCount64 >= _webDeadline)
-            { _webSession = true; _webTakeover = false; _webClaim = !OtherInteractionActive; }
+            { _webSession = true; _webTakeover = false; _webClaim = !OtherInteractionActive; WebVideoClaimGeneration++; }
             _webPlaying = true; _webNavigating = false; _webDeadline = Environment.TickCount64 + 20_000;
         }
         internal static void NavigateWebVideo() { if (!_webNavigating) EndWebVideo(); }
         internal static void CompleteWebVideoNavigation(bool success) { _webNavigating = false; if (!success) EndWebVideo(); }
         internal static void CancelWebVideoTakeover() { if (_webTakeover && !_webPlaying) EndWebVideo(); }
+        /// <summary>Ends the claim only if no new one started since <paramref name="generation"/> was read.</summary>
+        internal static void EndWebVideo(int generation) { if (generation == WebVideoClaimGeneration) EndWebVideo(); }
         internal static void EndWebVideo() { _webSession = _webClaim = _webPlaying = _webNavigating = _webTakeover = false; _webDeadline = 0; }
 
         private static bool OtherInteractionActive => CurrentInteraction != null;

@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 using ConditioningControlPanel.Avalonia.Platform.Deeper;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Models.Deeper;

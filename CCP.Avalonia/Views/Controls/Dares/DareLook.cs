@@ -120,18 +120,19 @@ internal static class DareLook
 
     /// <summary>WPF Choice(compact): a word stamp, 15 px bold print on a light face with an <paramref name="edge"/>
     /// base, pressing onto it; <paramref name="on"/> sits pressed in, white, outlined in ink. The word shrinks to fit.</summary>
-    private static Button WordStamp(string label, Color edge, string? tip, Action onClick, string tag, bool on, bool compact = true)
+    private static Button WordStamp(string label, Color edge, string? tip, Action onClick, string tag, bool on)
     {
-        var t = new TextBlock { Text = label, FontFamily = PrintFont, FontSize = compact ? CompactWord : 19, FontWeight = FontWeight.Bold, Foreground = CardInkBrush };
+        var t = new TextBlock { Text = label, FontFamily = PrintFont, FontSize = CompactWord, FontWeight = FontWeight.Bold, Foreground = CardInkBrush,
+            FontFeatures = new FontFeatureCollection { FontFeature.Parse("tnum") } };   // WPF :789 tabular figures
         var face = new Border
         {
             Background = on ? Brushes.White : new SolidColorBrush(TileFace), BorderBrush = on ? InkBrush : new SolidColorBrush(edge),
-            BorderThickness = on ? new Thickness(1.5) : compact ? new Thickness(1.5, 1.5, 1.5, 4) : new Thickness(1, 1, 1, 4),
-            CornerRadius = new CornerRadius(compact ? 6 : 7), Padding = compact ? new Thickness(9, 3, 9, 3) : new Thickness(14, 6, 14, 5),
+            BorderThickness = on ? new Thickness(1.5) : new Thickness(1.5, 1.5, 1.5, 4),
+            CornerRadius = new CornerRadius(6), Padding = new Thickness(9, 3, 9, 3),
             Margin = on ? new Thickness(0, 0, 0, 2.5) : default,
-            Child = compact ? new Viewbox { Child = t, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly } : t,
+            Child = new Viewbox { Child = t, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly },
         };
-        var b = Pressable(face, face, tag, label, on ? 2.5 : 0, compact || on ? 2.5 : 0);
+        var b = Pressable(face, face, tag, label, on ? 2.5 : 0, 2.5);
         b.Margin = new Thickness(0, 0, 8, 8);
         ToolTip.SetTip(b, tip);
         b.Click += (_, _) => onClick();
@@ -167,7 +168,8 @@ internal static class DareLook
     {
         var face = new Border
         {
-            Background = on ? Brushes.White : new SolidColorBrush(TileFace), BorderBrush = on ? InkBrush : new SolidColorBrush(Color.FromRgb(0xC9, 0xAF, 0xCC)),
+            // WPF :868: an unpressed face wears TileEdge.
+            Background = on ? Brushes.White : new SolidColorBrush(TileFace), BorderBrush = on ? InkBrush : new SolidColorBrush(TileEdge),
             BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(7), Padding = padding ?? new Thickness(6, 5, 7, 5),
             Margin = new Thickness(0, 0, 0, Ledge), Child = content,
         };
@@ -362,14 +364,29 @@ internal static class DareLook
         return result;
     }
 
+    // WPF :399-409: a 5 px dash, 4 px gap underline in print ink.
+    private static readonly IBrush PrintDash = new DrawingBrush
+    {
+        Drawing = new DrawingGroup
+        {
+            Children =
+            {
+                new GeometryDrawing { Brush = Brushes.Transparent, Geometry = new RectangleGeometry(new Rect(0, 0, 9, 2)) },
+                new GeometryDrawing { Brush = new SolidColorBrush(Print), Geometry = new RectangleGeometry(new Rect(0, 0, 5, 2)) },
+            },
+        },
+        TileMode = TileMode.Tile, Stretch = Stretch.None,
+        DestinationRect = new RelativeRect(0, 0, 9, 2, RelativeUnit.Absolute),
+    };
+
     /// <summary>WPF :413: a blank not yet filled, a dashed underline with its small hint; the one in hand is solid ink.</summary>
-    private static Control Blank(DareSeg seg, bool current = false)
+    internal static Control Blank(DareSeg seg, bool current = false)
     {
         var b = new Border
         {
             Child = Caps(seg.Text, 14, current ? InkBrush : PrintBrush, FontWeight.Medium, 0.12), MinWidth = 92, Height = 28, Padding = new Thickness(6, 0),
             Margin = new Thickness(4, 0), BorderThickness = new Thickness(0, 0, 0, 2), Opacity = current ? 1 : 0.55, VerticalAlignment = VerticalAlignment.Center,
-            BorderBrush = current ? InkBrush : PrintBrush, Tag = "dares-blank:" + seg.Step,
+            BorderBrush = current ? InkBrush : PrintDash, Tag = "dares-blank:" + seg.Step,
         };
         AutomationProperties.SetName(b, seg.Text);
         if (current) { PopIn(b); Nudge(b); }
@@ -445,7 +462,10 @@ internal static class DareLook
         if (upsell && FriendsDrawer.TierPlate(1, 13) is { } plate) { plate.Margin = new Thickness(0, 4, 0, 0); plate.HorizontalAlignment = HorizontalAlignment.Center; sp.Children.Add(plate); }
         var face = new Border { Background = pressed ? Brushes.White : new SolidColorBrush(TileFace), BorderBrush = new SolidColorBrush(TileEdge), BorderThickness = new Thickness(1, 1, 1, 0),
             CornerRadius = new CornerRadius(8, 8, 3, 3), Padding = new Thickness(8, 10, 8, 8), Margin = new Thickness(0, 0, 0, 4), Child = sp };
-        var g = new Grid { MinWidth = 92, Children = { new Border { Background = new SolidColorBrush(accent ?? TileEdge), CornerRadius = new CornerRadius(8) }, face } };
+        // WPF :753 ShadowUnder(margin 4,8,4,0; blur 10; depth 5; 0.6), as a BoxShadow layer like Choice's.
+        var shadow = new Border { Background = new SolidColorBrush(TileFace), CornerRadius = new CornerRadius(8), Margin = new Thickness(4, 8, 4, 0), IsHitTestVisible = false,
+            Tag = "dares-tile-shadow", BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 5, Blur = 10, Color = Color.FromArgb(0x99, 0, 0, 0) }) };
+        var g = new Grid { MinWidth = 92, Children = { shadow, new Border { Background = new SolidColorBrush(accent ?? TileEdge), CornerRadius = new CornerRadius(8) }, face } };
         if (pressed) g.Children.Add(new Border { BorderBrush = InkBrush, BorderThickness = new Thickness(3), CornerRadius = new CornerRadius(8), IsHitTestVisible = false });
         var b = Bare(g, upsell ? tag + ":locked" : tag);
         (b.Margin, b.VerticalAlignment) = (new Thickness(0, 0, 10, 10), VerticalAlignment.Top);
@@ -476,10 +496,28 @@ internal static class DareLook
         el.RenderTransformOrigin = RelativePoint.Center;
         el.RenderTransform = new ScaleTransform();
         var rise = GentleVisuals.RiseMs(120);
-        var a = new Animation { Duration = TimeSpan.FromMilliseconds(rise + 260) };
-        foreach (var (cue, s) in new[] { (0.0, 0.7), ((double)rise / (rise + 260), 1 + 0.12 * k), (1.0, 1.0) })
+        var a = new Animation { Duration = TimeSpan.FromMilliseconds(rise + 260), Easing = new PopEase(k, (double)rise / (rise + 260)) };
+        foreach (var (cue, s) in new[] { (0.0, 0.7), (1.0, 1 + 0.12 * k) })
             a.Children.Add(new KeyFrame { Cue = new Cue(cue), Setters = { new Setter(ScaleTransform.ScaleXProperty, s), new Setter(ScaleTransform.ScaleYProperty, s) } });
         _ = a.RunAsync(el);
+    }
+
+    /// <summary>WPF :1104-1120 PopIn: 0.7 up to 1 + 0.12k with QuadraticEase out over the rise, then down to 1 with
+    /// ElasticEase out (1 oscillation, springiness 5). <paramref name="split"/> is the rise's share of the run.</summary>
+    internal static double PopScale(double p, double k, double split)
+    {
+        double peak = 1 + 0.12 * k;
+        if (p < split) { double t = p / split; return 0.7 + (peak - 0.7) * (1 - (1 - t) * (1 - t)); }
+        double u = 1 - (p - split) / (1 - split);   // WPF EaseOut = 1 - EaseIn(1 - t)
+        double elasticIn = (Math.Exp(5 * u) - 1) / (Math.Exp(5) - 1) * Math.Sin((Math.PI * 2 + Math.PI / 2) * u);
+        return peak + (1 - peak) * (1 - elasticIn);
+    }
+
+    // Avalonia eases a whole run, not a key frame: this maps the two WPF segments onto one 0.7 -> peak run,
+    // so the eased progress stays inside 0..1 (the bounce dips to about 0.98, well above 0.7).
+    private sealed class PopEase(double k, double split) : Easing
+    {
+        public override double Ease(double progress) => (PopScale(progress, k, split) - 0.7) / (0.3 + 0.12 * k);
     }
 
     public static TextBlock Words(string text, double size, IBrush? fg = null, string? tag = null) => new()
@@ -488,10 +526,12 @@ internal static class DareLook
         TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0), Tag = tag,
     };
 
-    /// <summary>WPF :248: handwriting (Caveat Bold).</summary>
+    /// <summary>WPF :248-263: handwriting (Caveat Bold) at line height 1, so Caveat's tall line gap does not
+    /// stretch a fill box; tabular figures.</summary>
     public static TextBlock Hand(string text, double size, IBrush fg) => new()
     {
-        Text = text, FontFamily = HandFont, FontWeight = FontWeight.Bold, FontSize = size, Foreground = fg,
+        Text = text, FontFamily = HandFont, FontWeight = FontWeight.Bold, FontSize = size, Foreground = fg, LineHeight = size,
+        FontFeatures = new FontFeatureCollection { FontFeature.Parse("tnum") },
         HorizontalAlignment = HorizontalAlignment.Center,
     };
 
