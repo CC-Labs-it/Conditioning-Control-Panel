@@ -218,9 +218,10 @@ internal static class KeywordTriggerHead
     {
         try
         {
-            var symbol = ResolveX11ForTests?.Invoke(display, keycode) ?? X11KeywordInput.Resolve(display, keycode);
+            var control = false;
+            var symbol = ResolveX11ForTests?.Invoke(display, keycode) ?? X11KeywordInput.Resolve(display, keycode, out control);
             var special = X11KeywordInput.Special(symbol);
-            var ch = special == null ? X11KeywordInput.Character(symbol) : null;
+            var ch = special == null ? X11KeywordInput.Character(symbol, control) : null;
             Dispatcher.UIThread.Post(() =>
             {
                 if (generation != Volatile.Read(ref _generation)) return;
