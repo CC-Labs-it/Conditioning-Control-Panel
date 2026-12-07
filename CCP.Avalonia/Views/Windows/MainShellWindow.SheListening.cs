@@ -110,17 +110,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             RefreshPremiumGate(tab, "SheListeningGate", "voice");
         }
 
-        // WPF MainWindow.SheListening.cs:151: check on every tab refresh, including after a model is added or removed.
-        // This head cannot run sherpa yet; finding a model must not imply that the engine is active.
-        private void RefreshWakeEngineStatus()
-        {
-            var tab = SheListeningPage;
-            if (tab == null) return;
-            tab.TxtSL_WakeEngineStatus.Text = Loc.Get(SherpaWakeService.FindModel(WakeModelRoot) != null
-                ? "she_wake_model_found_unavailable"
-                : "she_wake_unavailable_status");
-        }
-
         /// <summary>
         /// Repaint the read-only microphone chips on She's Listening AND re-seed the voice-mode
         /// rows in Settings &gt; Devices from the settings file.
