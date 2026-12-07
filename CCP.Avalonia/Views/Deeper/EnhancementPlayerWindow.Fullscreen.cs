@@ -170,19 +170,10 @@ public partial class EnhancementPlayerWindow {
             _cursorDue = null; _videoFullscreenWindow.Cursor = new Cursor(StandardCursorType.None);
             _ = _videoBrowser.InvokeScriptAsync("document.documentElement.style.cursor='none';"); } }
     }
-    // WPF player:2182,2256,2383; OverlayService:121-148. Reassert on entry, focus, ticks and exit, without activation.
-    // Only the windows WPF ReassertZOrder sweeps (OverlayService.cs:3115-3200): tint, spiral and corner GIFs,
-    // then flashes, subliminals, bubbles and the shared stage. Toasts, cards and other interactive windows stay put.
-    private static readonly Type[] ReassertedEffects = { typeof(Overlays.TintOverlayWindow), typeof(Overlays.SpiralOverlayWindow),
-        typeof(Overlays.FlashOverlayWindow), typeof(Overlays.SubliminalOverlayWindow), typeof(Overlays.BubbleOverlayWindow), typeof(Overlays.SharedOverlayStageWindow) };
-    internal Func<IEnumerable<Window>> EffectWindows = () => (global::Avalonia.Application.Current?.ApplicationLifetime as global::Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.Windows ?? Array.Empty<Window>();
+    // WPF player:2186,2259,2386,2492; OverlayService:124-163, 3250-3381. Reassert on entry, focus, ticks and exit, without activation.
+    internal Func<IEnumerable<Window>> EffectWindows = Overlays.SharedOverlayHost.DefaultEffectWindows;
     internal Action<Window> RaiseEffect = w => X11Overlay.Raise(w);
-    private void ReassertEffects() {
-        // WPF OverlayService:3050-3120, 3282: keep the mandatory video anchor above ambient effects unless a Deeper band is live.
-        if (CoreEngine.Video?.IsPlaying == true && !Overlays.SharedOverlayHost.DeeperOverlayBandActive) return;
-        foreach (var w in EffectWindows().Where(w => w.IsVisible && Array.IndexOf(ReassertedEffects, w.GetType()) >= 0).OrderBy(w => Array.IndexOf(ReassertedEffects, w.GetType())).ToArray())
-            try { RaiseEffect(w); } catch (Exception ex) { Serilog.Log.Debug(ex, "Effect raise failed"); }
-    }
+    private void ReassertEffects() => Overlays.SharedOverlayHost.ReassertEffects(EffectWindows, RaiseEffect);
     private void OnVideoHostDeactivated(object? sender, EventArgs e) { _pressed.Clear(); ((Window)sender!).Topmost = false; }
     private void OnVideoHostActivated(object? sender, EventArgs e) { ((Window)sender!).Topmost = true; ReassertEffects(); }
     private void OnVideoHostClosing(object? sender, System.ComponentModel.CancelEventArgs e) =>

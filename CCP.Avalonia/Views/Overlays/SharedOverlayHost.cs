@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Platform;
+using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Platform;
 
 namespace ConditioningControlPanel.Avalonia.Views.Overlays;
@@ -14,6 +15,33 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays;
 // ponytail: per-screen legacy stages; existing chaos/tint consumers still need a compositor migration.
 internal static class SharedOverlayHost
 {
+    // WPF OverlayService.cs:124-163, 3250-3381: sweep visible effect windows in z-order, skipping while
+    // a mandatory video is playing. Panic, Lockdown, toasts, cards and other interactive windows stay put.
+    private static readonly Type[] ReassertedEffects =
+    {
+        typeof(TintOverlayWindow), typeof(SpiralOverlayWindow), typeof(FlashOverlayWindow),
+        typeof(SubliminalOverlayWindow), typeof(BubbleOverlayWindow), typeof(SharedOverlayStageWindow)
+    };
+
+    internal static IEnumerable<Window> DefaultEffectWindows() =>
+        (Application.Current?.ApplicationLifetime as global::Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.Windows
+        ?? Array.Empty<Window>();
+
+    internal static void ReassertEffects(Func<IEnumerable<Window>>? windows = null, Action<Window>? raise = null)
+    {
+        // WPF OverlayService:3050-3120, 3282: keep the mandatory video anchor above ambient effects unless a Deeper band is live.
+        if (CoreEngine.Video?.IsPlaying == true && !DeeperOverlayBandActive) return;
+        var raiseOne = raise ?? (w => X11Overlay.Raise(w));
+        foreach (var w in (windows ?? DefaultEffectWindows)()
+            .Where(w => w.IsVisible && (w is not SharedOverlayStageWindow || w.Topmost) // WPF ChaosBubbleHostOverlay.cs:127-146
+                && Array.IndexOf(ReassertedEffects, w.GetType()) >= 0)
+            .OrderBy(w => Array.IndexOf(ReassertedEffects, w.GetType()))
+            .ToArray())
+        {
+            try { raiseOne(w); }
+            catch (Exception ex) { Serilog.Log.Debug(ex, "Effect raise failed"); }
+        }
+    }
     // No compositor -> no per-pixel transparency: the stage would paint an opaque full-screen block for the
     // whole run. Refuse like PinkFilterOverlay/CornerGifOverlay; the caller falls back to classic cards.
     internal static Func<Window, PixelRect, bool> Configure = (w, bounds) =>
@@ -81,6 +109,29 @@ internal static class SharedOverlayHost
     internal sealed class Stage { internal Window Window = null!; internal Grid Canvas = null!; internal int Leases; }
     private static readonly Dictionary<PixelRect, Stage> Stages = new();
 
+    // WPF ChaosBubbleHostOverlay.GetActiveHandle: only a visible, pinned stage; a Free Desktop stage is never dragged back up.
+    internal static IEnumerable<Window> ActivePinnedStages() =>
+        Stages.Values.Select(s => s.Window).Where(w => w.IsVisible && w.Topmost).ToArray();
+
+    // WPF OverlayService.cs:1003-1009, 3342-3381: the attention layer gets a forced re-raise every 5 s, so a
+    // topmost fullscreen app cannot bury it for good. Runs only while a stage is live.
+    private static readonly DispatcherTimer RecoveryTimer = CreateRecoveryTimer();
+    private static DispatcherTimer CreateRecoveryTimer()
+    {
+        var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        t.Tick += (_, _) => RecoverPinnedStages();
+        return t;
+    }
+    internal static bool IsRecoveryTimerRunning => RecoveryTimer.IsEnabled;
+    internal static void RecoverPinnedStages()
+    {
+        foreach (var w in ActivePinnedStages())
+        {
+            try { Seat(w, raise: true); }
+            catch (Exception ex) { Serilog.Log.Debug(ex, "Stage recovery failed"); }
+        }
+    }
+
     internal sealed class Lease : IDisposable
     {
         private Stage? _stage;
@@ -120,7 +171,12 @@ internal static class SharedOverlayHost
         var stage = new Stage { Window = window, Canvas = canvas, Leases = 1 };
         Stages[bounds] = stage;
         // A panic sweep may close it under live leases: forget it so the next Acquire builds a new one.
-        window.Closed += (_, _) => { if (Stages.TryGetValue(bounds, out var s) && s == stage) Stages.Remove(bounds); };
+        window.Closed += (_, _) =>
+        {
+            if (Stages.TryGetValue(bounds, out var s) && s == stage) Stages.Remove(bounds);
+            if (Stages.Count == 0) RecoveryTimer.Stop();
+        };
+        RecoveryTimer.Start();
         Seat(window, raise: false, syncTint: syncTint);   // a fresh stage maps on top: also when a spiral starts mid-video
         return new Lease(stage);
     }
