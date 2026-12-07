@@ -68,6 +68,7 @@ import * as THREE from 'three';
 import { createDomPointer } from './domPointer.js';
 import { createHands } from './hands/index.js';
 import { createBeams } from './hands/beam.js';
+import { warmScene } from './warm.js';
 import * as uiKit from './ui/index.js';
 import * as switches from './switches.js';
 
@@ -653,6 +654,12 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
   const beams = createBeams({ THREE, xr, pointers, maxM: RAY_LEN });
   rig.add(beams.mesh);
 
+  // wave 12: the shader programs compiled a few frames in, under the entry fade, so the first e-stim (and every
+  // later strike) links nothing mid-run (engine/xr/warm.js); ?off=warm skips it
+  const WARM_AFTER_FRAMES = 3;
+  const warmOff = switches.familyOff('warm');
+  let warmLeft = -1, warmed = null;
+
   // ---- hands (wave 9): buttons, grip poses, haptics, the option picker ----
   const handsCore = createHands({ THREE, renderer, xr, pointers, kit: uiKit, switches, note,
     emit: (e) => emit('button', e) });
@@ -888,6 +895,7 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
     for (const k of Object.keys(sticks)) delete sticks[k];
     win.start = 0; win.frames = 0; fps = null; fpsLow = null;
     startFade(1, 0, FADE_ENTRY);
+    warmLeft = warmOff ? -1 : WARM_AFTER_FRAMES;
     fadeMesh.visible = true;
     vigMesh.visible = vigOn;
     hudMesh.visible = hudOn;
@@ -907,6 +915,8 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
   function onSessionEnd() {
     presenting = false;
     seatLift();
+    warmLeft = -1;
+    if (warmed) { try { warmed.release(); } catch (err) { note(err); } warmed = null; }
     xr.presenting = false;
     for (const p of pointers) {
       if (p.captor) { const t = p.captor; p.captor = null; callRay(t, 'up', null, p); }
@@ -993,6 +1003,14 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
     headSnap = false;
 
     emit('frame', dt);
+    if (warmLeft > 0 && --warmLeft === 0) {
+      warmLeft = -1;
+      try {
+        warmed = warmScene({ THREE, renderer, scene, camera });
+        if (dbg) dbg.warm = { compiled: warmed.compiled, hiddenWarmed: warmed.hiddenWarmed, programsBefore: warmed.programsBefore,
+          programsAfter: warmed.programsAfter, ms: warmed.ms };
+      } catch (err) { note(err); }
+    }
     rig.updateMatrixWorld(true);   // panels the frame listeners moved, before the rays look at them
     updatePointers();
     try { beams.update(); } catch (err) { note(err); }
