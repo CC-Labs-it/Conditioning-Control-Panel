@@ -47,14 +47,34 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private const int MaxConcurrent = 30;
         private const int StaggerMs = 300;
 
+        internal sealed class HostedFlash
+        {
+            internal required Control Item { get; init; }
+            internal PixelRect Rect { get; init; }
+            internal Window? Stage { get; init; }
+            internal bool Unified { get; init; }
+            internal required Action Stop { get; init; }
+            internal bool IsFadingOut;
+        }
+
         internal static readonly List<(FlashOverlayWindow Window, PixelRect Rect)> Active = new();
         /// <summary>Passive flashes on the shared stage, each with its own lifetime and Stop handle.</summary>
-        internal static readonly List<(Control Item, PixelRect Rect, Action Stop)> Hosted = new();
+        internal static readonly List<HostedFlash> Hosted = new();
         internal static int OnScreen => Active.Count + Hosted.Count;
 
+        // WPF FlashService.cs:342-375: lift visible non-fading flash windows, then each visible shared stage once
+        // for non-fading hosted flashes (skipping unified stages while a mandatory video is playing, #497).
         internal static void RaiseAll(Action<Window> raise)
         {
             foreach (var (window, _) in Active) if (window.IsVisible && !window.IsFadingOut) raise(window);
+            if (Hosted.Count == 0) return;
+            var videoPlaying = CoreEngine.Video?.IsPlaying == true || SharedOverlayHost.LiveVideos().Count > 0;
+            HashSet<Window>? stages = null;
+            foreach (var h in Hosted)
+            {
+                if (h.IsFadingOut || (h.Unified && videoPlaying)) continue;
+                if (h.Stage is { IsVisible: true } stage && (stages ??= new()).Add(stage)) raise(stage);
+            }
         }
         internal static Random Rng = new();
         // #627: one shuffled walk of the folder (WPF FlashService DiskBag), so every image comes up
@@ -489,13 +509,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private static readonly TimeSpan HostedFrame = TimeSpan.FromMilliseconds(16);
         internal static Func<Action, TimeSpan, IDisposable> HostedTimer = (action, delay) => DispatcherTimer.RunOnce(action, delay);
 
-        /// <summary>WPF FlashService.cs:2485 SpawnLayerVisual + FlashLayer.cs:395-470: the picture on the screen's
-        /// shared stage at <see cref="CompositorLayers.Flash"/> (under subliminal cards), its black backing and
-        /// the picture fading together, corners from the fitted picture. False when the stage is refused.</summary>
+        /// <summary>WPF FlashService.cs:2100,2485 SpawnLayerVisual + FlashLayer.cs:395-470: the picture on the screen's
+        /// shared stage at <see cref="CompositorLayers.Flash"/> (or 1000 in legacy solid mode, under subliminal cards),
+        /// its black backing and the picture fading together, corners from the fitted picture. False when the stage is refused.</summary>
         internal static bool ShowHosted(Bitmap bmp, PixelRect rect, Screen screen, TimeSpan lifetime, BurstLifetime? timing = null)
         {
             var lease = SharedOverlayHost.Acquire(screen.Bounds);
             if (lease == null) return false;
+            var unified = CoreSettings.Current.UnifiedOverlayHost;
             var k = screen.Scaling > 0 ? screen.Scaling : 1;
             var box = new Size(rect.Width / k, rect.Height / k);
             var fit = Stretch.Uniform.CalculateSize(box, bmp.Size);
@@ -504,7 +525,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var item = new Border
             {
                 Background = Brushes.Black, CornerRadius = new CornerRadius(r), IsHitTestVisible = false, Opacity = 0,
-                Width = box.Width, Height = box.Height, ZIndex = CompositorLayers.Flash,
+                Width = box.Width, Height = box.Height, ZIndex = unified ? CompositorLayers.Flash : 1000,
                 HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
                 Margin = new Thickness((rect.X - screen.Bounds.X) / k, (rect.Y - screen.Bounds.Y) / k, 0, 0),
                 Child = new Image
@@ -516,12 +537,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             };
             IDisposable? tick = null;
             var stopped = false;
-            var fadingOut = false;
             var last = Clock.GetTimestamp();
             var spawnedAt = last;
             long ExpiresAt(TimeSpan life) => spawnedAt + (long)(life.TotalSeconds * Clock.TimestampFrequency);
             var expiresAt = ExpiresAt(lifetime);
-            (Control, PixelRect, Action) entry = default;
+            HostedFlash entry = null!;
             void Stop()
             {
                 if (stopped) return;
@@ -542,8 +562,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 var dt = Clock.GetElapsedTime(last, now).TotalSeconds;
                 last = now;
                 var s = CoreSettings.Current;
-                fadingOut |= now >= expiresAt;
-                var target = fadingOut ? 0 : Math.Clamp(s.FlashOpacity / 100.0, 0, 1);
+                entry.IsFadingOut |= now >= expiresAt;
+                var target = entry.IsFadingOut ? 0 : Math.Clamp(s.FlashOpacity / 100.0, 0, 1);
                 var fadeSeconds = ConditioningControlPanel.Services.Safety.GentleVisuals.Fade(s.FadeDuration * FlashPlacement.FadeSecondsPerPercent);
                 var step = fadeSeconds > 0 ? dt / fadeSeconds : 1.0;
                 var from = item.Opacity;
@@ -551,13 +571,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (item.Opacity < from && item.Opacity <= 0) { Stop(); return; }
                 tick = HostedTimer(Tick, HostedFrame);
             }
-            entry = (item, rect, Stop);
+            entry = new HostedFlash
+            {
+                Item = item,
+                Rect = rect,
+                Stage = TopLevel.GetTopLevel(lease.Canvas) as Window,
+                Unified = unified,
+                Stop = Stop,
+            };
             lease.Canvas.Children.Add(item);
             Hosted.Add(entry);
             lease.Raise();
             SubliminalOverlay.RestackStages(); // the stage raise buried the spiral (60) and an over tint (70)
             tick = HostedTimer(Tick, HostedFrame);
-            timing?.Track(life => { if (!stopped && !fadingOut) expiresAt = ExpiresAt(life); });
+            timing?.Track(life => { if (!stopped && !entry.IsFadingOut) expiresAt = ExpiresAt(life); });
             return true;
         }
 
@@ -865,7 +892,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _closed |= final;
             StopDeckTick();
             StopPoolTick();
-            foreach (var (_, _, stop) in Hosted.ToList()) stop();
+            foreach (var h in Hosted.ToList()) h.Stop();
             foreach (var (w, _) in Active.ToList()) w.Close();
             foreach (var w in Exiting.ToList()) w.Close();
             PackImages.CleanupTemps();
