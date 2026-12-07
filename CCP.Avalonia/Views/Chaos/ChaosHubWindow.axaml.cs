@@ -12,6 +12,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls;
@@ -98,13 +99,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         private static readonly Color Gold = Color.FromRgb(0xFF, 0xD7, 0x00);
         private static readonly Color BoonAccent = Color.FromRgb(0xE8, 0x43, 0x93);
         private static readonly IBrush White = Brushes.White;
-        private static readonly IBrush BodyText = new SolidColorBrush(Color.FromRgb(0xAA, 0xB8, 0xB8));
-        private static readonly IBrush FlavorText = new SolidColorBrush(Color.FromArgb(0xCC, 0xB0, 0xB0, 0xC8));
-        private static readonly IBrush MutedText = new SolidColorBrush(Color.FromRgb(0x88, 0xA0, 0xC0));
-        private static readonly IBrush DimText = new SolidColorBrush(Color.FromRgb(0x77, 0x77, 0x90));
-        private static readonly IBrush RowBg = new SolidColorBrush(Color.FromRgb(0x22, 0x1F, 0x40));
-        private static readonly IBrush CardBg = new SolidColorBrush(Color.FromRgb(0x1C, 0x1A, 0x36));
-        private static readonly IBrush GoldBrush = new SolidColorBrush(Gold);
+        private static readonly IBrush BodyText = new ImmutableSolidColorBrush(Color.FromRgb(0xAA, 0xB8, 0xB8));
+        private static readonly IBrush FlavorText = new ImmutableSolidColorBrush(Color.FromArgb(0xCC, 0xB0, 0xB0, 0xC8));
+        private static readonly IBrush MutedText = new ImmutableSolidColorBrush(Color.FromRgb(0x88, 0xA0, 0xC0));
+        private static readonly IBrush DimText = new ImmutableSolidColorBrush(Color.FromRgb(0x77, 0x77, 0x90));
+        private static readonly IBrush RowBg = new ImmutableSolidColorBrush(Color.FromRgb(0x22, 0x1F, 0x40));
+        private static readonly IBrush CardBg = new ImmutableSolidColorBrush(Color.FromRgb(0x1C, 0x1A, 0x36));
+        private static readonly IBrush GoldBrush = new ImmutableSolidColorBrush(Gold);
 
         private const double TILE = 96;
 
@@ -1020,7 +1021,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             if (!string.IsNullOrEmpty(b.CapstoneDesc) && !rankLocked)
                 mid.Children.Add(new TextBlock
                 {
-                    Text = "max: " + b.CapstoneDesc,
+                    Text = Loc.GetF("chaos_capstone_prefix", b.CapstoneDesc),
                     Foreground = maxed ? GoldBrush : new SolidColorBrush(Color.FromArgb(0x90, 0x8A, 0x86, 0xB8)),
                     FontSize = 11,
                     FontStyle = maxed ? FontStyle.Normal : FontStyle.Italic,
@@ -1341,7 +1342,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             }
             for (int i = equipped.Count; i < Shelf.SlotsFor(category); i++)
             {
-                var cell = LoadoutTile("+", $"empty {label.ToLowerInvariant()} pocket",
+                var emptyTitle = category == "Skill"
+                    ? Loc.Get("chaos_sidebar_empty_toy")
+                    : Loc.Get("chaos_sidebar_empty_accessory");
+                var cell = LoadoutTile("+", emptyTitle,
                     "pick one from the shelf below, or go shopping in the Toybox.", null,
                     BoonAccent, TileState.Empty, () => JumpToTab("enhance"), size: 114, caption: "empty");
                 cell.Margin = new Thickness(0, 0, 24, 0);

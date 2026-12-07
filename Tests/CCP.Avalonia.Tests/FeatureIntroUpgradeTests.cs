@@ -482,6 +482,113 @@ public sealed class FeatureIntroUpgradeTests
         return Task.CompletedTask;
     });
 
+    [Fact]
+    public Task NullShellPanicBeforeOpenedCallbackNeverQueuesUpgrade() => Run("old-version", async shell =>
+    {
+        Assert.Null(MainShellWindow.Current);
+        // Shell Opened already posted ShowWhatsNewIfNeeded; a null-shell panic before it runs must cancel it.
+        PanicSurfaces.All.Single(s => s.Id == "upgrade-intro").Stop(null);
+        await Step();
+        await Step();
+        Assert.Empty(shell.OwnedWindows.OfType<WhatsNewDialog>());
+        Assert.Equal("old-version", CoreSettings.Current.LastSeenVersion);
+        Assert.False(StartupLadder.ModalPending);
+        Assert.False(LadderBusy());
+    }, detachStartup: false);
+
+    [Fact]
+    public Task PanicClosingUpgradeModalDoesNotFlushParkedRemoteMediaOffer() => Run("old-version", async shell =>
+    {
+        var oldSource = CoreSettings.Current.MediaSource;
+        var oldShow = RemoteMediaOffer.ShowCard;
+        var opened = 0;
+        RemoteMediaOffer.ResetForTests();
+        RemoteMediaOffer.ShowCard = _ => opened++;
+        CoreSettings.Current.MediaSource = "local";
+        try
+        {
+            var showing = shell.ShowWhatsNewIfNeeded();
+            await Step();
+            Assert.Single(shell.OwnedWindows.OfType<WhatsNewDialog>());
+            RemoteMediaOffer.Offer("flashes", shell);
+            Assert.Equal(0, opened);
+            PanicSurfaces.All.Single(s => s.Id == "upgrade-intro").Stop(shell);
+            await showing;
+            await Step();
+            Assert.Equal(0, opened);
+            Assert.Empty(shell.OwnedWindows.OfType<WhatsNewDialog>());
+            Assert.Equal("old-version", CoreSettings.Current.LastSeenVersion);
+        }
+        finally
+        {
+            CoreSettings.Current.MediaSource = oldSource;
+            RemoteMediaOffer.ShowCard = oldShow;
+            RemoteMediaOffer.ResetForTests();
+        }
+    });
+
+    [Fact]
+    public Task PanicClosesOpenFeatureIntroPopupAndCancelsQueuedAction() => Run(null, shell =>
+    {
+        const string actionKey = "test-panic-action";
+        var actionRan = false;
+        FeatureIntros.All[actionKey] = new FeatureIntroContent
+        {
+            Key = actionKey,
+            Title = "Test",
+            Tagline = "Test",
+            Bullets = new[] { "Bullet" },
+            ActionLabel = "Go",
+            OnAction = () => actionRan = true,
+        };
+        try
+        {
+            FeatureIntroPopup.ShowIfFirstTime("lockdown", shell, "play");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Single(shell.OwnedWindows.OfType<FeatureIntroPopup>());
+
+            PanicSurfaces.All.Single(s => s.Id == "upgrade-intro").Stop(null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(shell.OwnedWindows.OfType<FeatureIntroPopup>());
+
+            FeatureIntroPopup.ResetForTests();
+            FeatureIntroPopup.ShowIfFirstTime(actionKey, shell, null);
+            Dispatcher.UIThread.RunJobs();
+            var popup = Assert.Single(shell.OwnedWindows.OfType<FeatureIntroPopup>());
+            popup.FindControl<Button>("BtnAction")!.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            PanicSurfaces.All.Single(s => s.Id == "upgrade-intro").Stop(null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(shell.OwnedWindows.OfType<FeatureIntroPopup>());
+            Assert.False(actionRan);
+
+            // Positive control: without panic, clicking the CTA executes OnAction once.
+            var normalCalls = 0;
+            FeatureIntros.All[actionKey] = new FeatureIntroContent
+            {
+                Key = actionKey,
+                Title = "Test",
+                Tagline = "Test",
+                Bullets = new[] { "Bullet" },
+                ActionLabel = "Go",
+                OnAction = () => normalCalls++,
+            };
+            CoreSettings.Current.SeenFeatureIntros.Remove(actionKey);
+            FeatureIntroPopup.ResetForTests();
+            FeatureIntroPopup.ShowIfFirstTime(actionKey, shell, null);
+            Dispatcher.UIThread.RunJobs();
+            var normalPopup = Assert.Single(shell.OwnedWindows.OfType<FeatureIntroPopup>());
+            normalPopup.FindControl<Button>("BtnAction")!.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(shell.OwnedWindows.OfType<FeatureIntroPopup>());
+            Assert.Equal(1, normalCalls);
+        }
+        finally
+        {
+            FeatureIntros.All.Remove(actionKey);
+        }
+        return Task.CompletedTask;
+    });
+
     private static bool LadderBusy() => StartupLadder.World(StartupLadder.Time.GetUtcNow().UtcDateTime).LadderBusy;
 
     private static async Task Step()
@@ -507,6 +614,7 @@ public sealed class FeatureIntroUpgradeTests
         var s = service.Current;
         s.PerformanceMode = true;
         s.Welcomed = true;
+        s.FirstRunAssetsPromptShown = true; // upgrade tests start after the legacy folder prompt
         s.HasAcceptedAgeVerification = true;
         s.LastSeenVersion = previous ?? CoreReleaseContent.AppVersion;
         s.SeenFeatureIntros.Clear();

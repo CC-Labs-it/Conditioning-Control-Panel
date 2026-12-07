@@ -111,6 +111,9 @@ namespace ConditioningControlPanel.Services
         public Action? ResetDailyQuest { get; set; }
         public Action? ResetWeeklyQuest { get; set; }
         internal Action<AchievementEngine, AppSettings, string>? ResolveStreakBreak { get; set; }
+        /// <summary>WPF ProfileSyncService.cs:2208-2220: server reported patreon_is_whitelisted=true on sync;
+        /// raised on the UI dispatcher for the requesting account and session only.</summary>
+        public Action? WhitelistGranted { get; set; }
         /// <summary>The head's lifetime stores for the stats block (WPF App.Achievements, App.Quests, App.FeatureDayLog).
         /// Null engine: stats stay unknown and are neither merged nor sent.</summary>
         internal Func<AchievementEngine?>? StatsEngine { get; set; }
@@ -588,6 +591,7 @@ namespace ConditioningControlPanel.Services
                     }
                     ClaimWebXp(s, reply, allowUnread, session, id);
                     ApplyQuestResets(s, id, session, reply, unread);
+                    ApplyWhitelist(s, id, session, reply, allowUnread);
                     ApplyStats(s, id, session, reply, allowUnread);
                     // WPF ProfileSyncService.cs:2130-2135 runs ack, offer (deferred via PostApply), then countdown.
                     // Read the reply's ceremony_at before ReceiveMigrationOffer so inline handling sees its fuse state.
@@ -676,6 +680,25 @@ namespace ConditioningControlPanel.Services
             catch (Exception ex) { Log.Warning(ex, "Deferred streak dispatch failed"); }
         }
 
+        // WPF ProfileSyncService.cs:2208-2220: sticky-true whitelist extends cached premium access
+        // (25h > sync interval), saves and notifies Patreon/Lab entitlement, all on the UI dispatcher
+        // for the requesting account and session only.
+        private void ApplyWhitelist(AppSettings s, string account, int session, JObject reply, bool allowUnread)
+        {
+            if (reply["patreon_is_whitelisted"]?.Type != JTokenType.Boolean || !reply.Value<bool>("patreon_is_whitelisted")) return;
+            var until = UtcNow().AddHours(25);
+            CoreDispatch.Post(() =>
+            {
+                if ((!Loaded && !allowUnread) || session != Volatile.Read(ref _sessionVersion) || !ReferenceEquals(s, CoreSettings.Current)
+                    || !SignedIn(s) || s.UnifiedId != account) return;
+                EntitlementTierRule.ExtendPremiumTo(s, until);
+                CoreSettings.Save();
+                Log.Information("V2 Sync: Whitelisted user - premium access + tier 2 granted via sync");
+                try { WhitelistGranted?.Invoke(); }
+                catch (Exception ex) { Log.Debug("V2 Sync: whitelist handler threw: {Error}", ex.Message); }
+            });
+        }
+
         // WPF ProfileSyncService.cs:1802-1807,2031-2051,2097: the force override, then the stats merge, its save and
         // the day-log rebaseline, on the UI dispatcher for the request's account and session only.
         private void ApplyStats(AppSettings s, string account, int session, JObject reply, bool allowUnread)
@@ -683,7 +706,8 @@ namespace ConditioningControlPanel.Services
             var stats = (reply["user"] as JObject)?["stats"] as JObject;
             var force = reply["force_streak_override"]?.Type == JTokenType.Boolean && reply.Value<bool>("force_streak_override");
             var streak = force ? reply["streak_stats"] as JObject : null;
-            if (stats == null && streak == null) return;
+            var spent = reply["lifetime_points_spent"]?.Type == JTokenType.Integer ? reply.Value<long?>("lifetime_points_spent") : null;
+            if (stats == null && streak == null && spent == null) return;
             CoreDispatch.Post(() =>
             {
                 if ((!Loaded && !allowUnread) || session != Volatile.Read(ref _sessionVersion) || !ReferenceEquals(s, CoreSettings.Current)
@@ -691,6 +715,8 @@ namespace ConditioningControlPanel.Services
                 var quests = StatsQuests?.Invoke();
                 try
                 {
+                    // WPF ProfileSyncService.cs:1919-1922: reconcile before raw stats adoption.
+                    if (spent.HasValue) engine.ReconcileLifetimePointsSpent(spent.Value);
                     if (streak != null)
                     {
                         Log.Information("V2 Sync: Force streak override - adopting server streak values");
@@ -710,7 +736,7 @@ namespace ConditioningControlPanel.Services
                         quests?.Save();
                     }
                     if (lifted) StatsDayLog?.Invoke()?.Rebaseline("v2 cloud merge");
-                    if (Loaded) _knownProgress |= SyncBody.Field.Stats;
+                    if (Loaded && (stats != null || streak != null)) _knownProgress |= SyncBody.Field.Stats;
                 }
                 catch (Exception ex) { Log.Debug("V2 Sync: stats merge failed: {Error}", ex.Message); }
             });

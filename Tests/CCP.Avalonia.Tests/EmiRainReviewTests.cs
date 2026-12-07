@@ -13,6 +13,8 @@ using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Views.Chaos;
 using ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk;
 using ConditioningControlPanel.Services.EmiDesk;
+using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Avalonia.Views.Windows;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -161,6 +163,61 @@ public sealed class EmiRainReviewTests
                     CorePaths.EffectiveAssetsProvider = oldPath; CoreSettings.Current.EmiDeskOffers = oldOffers; CoreSettings.Current.EmiDeskGlass = oldGlass; EmiState.Current.BedtimeUntil = oldBedtime;
                     Assert.True(rain == null || rain.PendingDecodes.IsCompleted);
                 }
+            });
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Theory]
+    [InlineData("lockdownTick")]
+    [InlineData("lockdownYes")]
+    [InlineData("intakeTick")]
+    public async Task SafetyStateCancelsRainOffer(string scenario)
+    {
+        var root = Directory.CreateTempSubdirectory("emi-safety-").FullName;
+        try
+        {
+            await AvaloniaTestDispatcher.RunAsync(() =>
+            {
+                Setup();
+                var oldPath = CorePaths.EffectiveAssetsProvider;
+                var oldOffers = CoreSettings.Current.EmiDeskOffers;
+                var oldBedtime = EmiState.Current.BedtimeUntil;
+                var oldLockdown = LockdownService.Current;
+                using var lockdown = new LockdownService();
+                EmiDeskWindow? w = null;
+                IntakeHostWindow? intake = null;
+                try
+                {
+                    LockdownService.Current = lockdown;
+                    CorePaths.EffectiveAssetsProvider = () => root;
+                    CoreSettings.Current.EmiDeskOffers = true;
+                    EmiState.Current.BedtimeUntil = DateTime.MinValue;
+                    var dir = Directory.CreateDirectory(Path.Combine(root, "images"));
+                    File.WriteAllBytes(Path.Combine(dir.FullName, "a.gif"), Convert.FromBase64String(Gif));
+                    w = new EmiDeskWindow(); w.Show(); Dispatcher.UIThread.RunJobs();
+                    w.FireRainOffer(EmiLineEngine.FromJson(Lines), "m");
+                    Assert.True(w.RainAskLive);
+                    if (scenario == "intakeTick") { intake = new IntakeHostWindow(); intake.Show(); }
+                    else lockdown.Activate(TimeSpan.FromMinutes(30));
+                    var lastPick = EmiGifRain.LastPick;
+                    if (scenario == "lockdownYes")
+                        typeof(EmiDeskWindow).GetMethod("AnswerRainOffer", Private)!.Invoke(w, new object[] { 0 });
+                    else
+                        typeof(EmiDeskWindow).GetMethod("RainTick", Private)!.Invoke(w, new object?[] { null, EventArgs.Empty });
+                    Assert.False(w.RainAskLive);
+                    Assert.Same(lastPick, EmiGifRain.LastPick);
+                    w.FireRainOffer(EmiLineEngine.FromJson(Lines), "m");
+                    Assert.False(w.RainAskLive);
+                }
+                finally
+                {
+                    intake?.Close(); w?.ShutDown(); EmiGifRain.Stop(); lockdown.Deactivate();
+                    LockdownService.Current = oldLockdown;
+                    CorePaths.EffectiveAssetsProvider = oldPath; CoreSettings.Current.EmiDeskOffers = oldOffers;
+                    EmiState.Current.BedtimeUntil = oldBedtime;
+                }
+                return Task.CompletedTask;
             });
         }
         finally { Directory.Delete(root, true); }

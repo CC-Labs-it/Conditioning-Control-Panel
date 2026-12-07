@@ -48,9 +48,34 @@ public partial class MainShellWindow
         try
         {
             if (CoreSettings.Service == null) return;
-            if (PostLapseRow(CoreSettings.Current)) CoreSettings.Save();
+            var settings = CoreSettings.Current;
+            var dirty = PostLapseRow(settings);
+            dirty |= PostPassEndsRow(settings);   // WPF MainWindow.Inbox.cs:173
+            if (dirty) CoreSettings.Save();
         }
         catch (Exception ex) { Log.Warning(ex, "[Inbox] lapse row failed"); }
+    }
+
+    /// <summary>WPF MainWindow.Inbox.cs MaybePostPassEndsRow (#4799): a prepaid pass never renews, so its holder
+    /// gets one row a day for its last three days. Not a lapse row: nothing has closed yet. True when a stamp changed.</summary>
+    private bool PostPassEndsRow(AppSettings settings)
+    {
+        if (!EntitlementRefresh.ServerAnsweredThisRun) return false;
+        var days = ProfileExtras.PassEndingDays(settings.PassEndsUtc, settings.ServerPaidUntil, StartupLadder.Time.GetUtcNow().UtcDateTime);
+        if (days == 0) return false;
+        const string rowKey = ConversionRules.KeyPassEnds;
+        var today = ConversionRules.DayStamp(StartupLadder.Time.GetLocalNow().DateTime);
+        if (!ConversionRules.Owed(settings.InboxStamps, rowKey, today)) return false;
+        ConversionRules.Stamp(settings.InboxStamps, rowKey, today);
+        var title = days <= 1 ? Loc.Get("pass_ends_one") : Loc.GetF("pass_ends_days", days);
+        var body = Loc.Get("pass_ends_body");
+        StartupLadder.PresentOrInbox(new InboxItem
+        {
+            Key = "conv:" + rowKey, Glyph = global::ConditioningControlPanel.Avalonia.Controls.IconMap.LapseKey, Title = title, Summary = body,
+            Open = () => Dialogs.InboxNoticeCard.Present(this, title, body, Loc.Get("pass_ends_action"),
+                () => ExternalOpener.Open("https://app.cclabs.app/crypto")),
+        });
+        return true;
     }
 
     private bool PostLapseRow(AppSettings settings)

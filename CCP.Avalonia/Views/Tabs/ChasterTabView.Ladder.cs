@@ -14,6 +14,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using ConditioningControlPanel.Avalonia.Controls;
@@ -282,11 +283,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             finally { _ladderLoading = false; }
         }
 
-        private static readonly IBrush PipCounted = new SolidColorBrush(Color.FromRgb(0xFF, 0x6B, 0x8A));
+        private static readonly IBrush PipCounted = new ImmutableSolidColorBrush(Color.FromRgb(0xFF, 0x6B, 0x8A));
         private static readonly IBrush PipToday = Brushes.Transparent;
-        private static readonly IBrush PipMissed = new SolidColorBrush(Color.FromArgb(0x33, 0xA8, 0x98, 0xB8));
-        private static readonly IBrush PipAhead = new SolidColorBrush(Color.FromArgb(0x66, 0x3A, 0x2C, 0x52));
-        private static readonly IBrush PipRing = new SolidColorBrush(Color.FromRgb(0xFF, 0xC0, 0xCB));
+        private static readonly IBrush PipMissed = new ImmutableSolidColorBrush(Color.FromArgb(0x33, 0xA8, 0x98, 0xB8));
+        private static readonly IBrush PipAhead = new ImmutableSolidColorBrush(Color.FromArgb(0x66, 0x3A, 0x2C, 0x52));
+        private static readonly IBrush PipRing = new ImmutableSolidColorBrush(Color.FromRgb(0xFF, 0xC0, 0xCB));
 
         /// <summary>Paints a given card (tests, the render path).</summary>
         internal void ShowRaffleCard(RaffleCard? card)

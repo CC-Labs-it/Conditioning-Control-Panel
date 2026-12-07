@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using Avalonia;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using ConditioningControlPanel.Localization;
 using Avalonia.Controls;
@@ -62,7 +64,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
     /// </summary>
     internal static partial class ChaosRunHost
     {
-        internal static ChaosPlayMode ActiveMode { get; private set; } = ChaosPlayMode.Story;
+        internal static ChaosPlayMode ActiveMode { get; set; } = ChaosPlayMode.Story;
+        /// <summary>WPF ChaosModeService.cs:52-53: Story-only and honors NarrativeModeEnabled.</summary>
+        internal static bool NarrativeActive =>
+            CoreSettings.Current?.NarrativeModeEnabled == true && ActiveMode == ChaosPlayMode.Story;
         private static ChaosRunState? _state;
         private static ChaosHudWindow? _hud;
         private static ChaosOverlayWindow? _overlay;
@@ -207,8 +212,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         /// <summary>WPF IsDescending: the clock is running (countdown over, recap not up).</summary>
         internal static bool IsDescending => _spawning;
         internal static bool IsManuallyPaused => _manualPaused;
-        /// <summary>Tests: stop the real 4 Hz timer so only stepped <see cref="Tick"/> calls move the clock (P08).</summary>
-        internal static void StopTimerForTests() => _runTimer?.Stop();
+        /// <summary>Tests: stop the real 4 Hz and spawn timers so only stepped <see cref="Tick"/> and <see cref="SpawnTick"/> calls move the run (P08).</summary>
+        internal static void StopTimerForTests() { _runTimer?.Stop(); _spawnTimer?.Stop(); }
 
         public static void StartRun(ChaosRunConfig? config = null, bool isRestart = false)
         {
@@ -307,6 +312,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             _regenPopCount = 0;
             _lessonBusyUntilUtc = DateTime.MinValue;
             ChaosRunLessons.OnRunStarted();   // WPF :399
+            if (!ChaosMeta.State.SeenDefuseTutorial && !_state.Config.ScriptedFirstRun)
+            {
+                ChaosMeta.State.SeenDefuseTutorial = true; ChaosMeta.Save();
+                ChaosAnnouncerOverlay.Announce(Loc.Get("chaos_teach_hold"), ChaosAnnounceKind.Willpower, holdMs: ChaosAnnounceTiming.TeachHoldMs);
+                _state.PushEvent(Loc.Get("chaos_teach_hold_event"));
+            }
             BarkHead.Engine?.Raise("ChaosRunStarted", c => c.Set("difficulty", _state.Config.Difficulty.ToString()));
             _spawning = true;
             _peakNativeMb = 0; _memSampleTick = 0;
@@ -1263,6 +1274,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             }
             ChaosFieldFxOverlay.RaiseActive();
             if (ChaosSkiaFxOverlay.Active is { } skiaFx) foreach (var host in skiaFx.Hosts) Raise(host);   // every per-monitor host (restack b123 #4247)
+            // WPF ChaosModeService.cs:755 raises the legacy bubble host before the chrome and bubbles.
+            if (!CoreSettings.Current.UnifiedOverlayHost) SharedOverlayHost.RaiseLive();
             foreach (var w in ChaosPopText.Pool.All) Raise(w);
             RaiseDvdAboveVideo();
             ChaosEffectBannerOverlay.RaiseActive();
@@ -1357,6 +1370,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             }
             TickToys();
             ChaosRunLessons.SampleCursor(BubbleOverlay.Field.Clock(), ReadCursor());   // WPF :1006, the_pull
+            if (!ChaosMeta.State.SeenFocusTip && _state.Focus < ChaosTuning.DEFUSE_COST)
+            {
+                ChaosMeta.State.SeenFocusTip = true; ChaosMeta.Save();
+                ChaosAnnouncerOverlay.Announce(Loc.Get("chaos_teach_focus"), ChaosAnnounceKind.Willpower, holdMs: ChaosAnnounceTiming.TeachHoldMs);
+                _state.PushEvent(Loc.Get("chaos_teach_focus_event"));
+            }
+            if (!ChaosMeta.State.SeenHeatTeach && _state.Heat >= 0.15)
+            {
+                ChaosMeta.State.SeenHeatTeach = true; ChaosMeta.Save();
+                ChaosAnnouncerOverlay.Announce(Loc.Get("chaos_teach_heat"), ChaosAnnounceKind.Depth, holdMs: ChaosAnnounceTiming.TeachHoldMs);
+                _state.PushEvent(Loc.Get("chaos_teach_heat_event"));
+            }
             // WPF :1029-1040: focus below a defuse's price for 8 s while a live hangs on screen, once per run; checked before the
             // T-10s warning as WPF does, so it can take the shared bark gap.
             if (!_focusLowBarkFired)
@@ -1715,9 +1740,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             CloseLoadoutSidebar();
             ChaosTunnelWindow.CloseActive();
             ChaosUnlockCardOverlay.CloseActive();
+            ChaosNarrator.Reset();   // WPF ChaosModeService.cs:3337 -> ChaosNarrativeHooks.OnRunEnded
             ChaosAnnouncerOverlay.CloseActive();   // WPF :3177; also clears a queue left by an idle caller
             ChaosCursorGlowOverlay.CloseActive();   // WPF ForceShutdown :3183
             ChaosSkiaFxOverlay.CloseActive();   // WPF ChaosModeService.ForceShutdown; before the idle return
+            Games.GameWindow.CancelPendingDtrhFallbacks();   // #3984: panic and app exit cancel a queued DtRH boot-error handoff
             UnhookRunVideo("force shutdown");   // WPF origin/main:ConditioningControlPanel/Services/Chaos/ChaosModeService.cs:3173
             _heavyUntilUtc = DateTime.MinValue;
             ChaosGifCascadeOverlay.CloseActive(); // also cancel a pending pick before the idle return
@@ -1791,6 +1818,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             ChaosRunLessons.OnChannelEnded(BubbleOverlay.Field.Clock());
             ChaosRunLessons.OnRunCompleted(_state.Shields, _state.Config.Difficulty, ranFullCourse);
             _spawning = false;
+            ChaosNarrator.Reset();   // cut narrator, release duck and bark hold before ChaosRunCompleted
             UnhookRunVideo("run end");   // WPF origin/main:ConditioningControlPanel/Services/Chaos/ChaosModeService.cs:3224
             _heavyUntilUtc = DateTime.MinValue;
             _draftPaused = false;
@@ -1842,18 +1870,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 baseXp, skillMult, finalXp, sparksEarned);
         }
 
-        /// <summary>WPF BeginRun :483-496: build the toys, listen for their keys, park one hero button
-        /// per toy. The keys ride the panic key's own listener (X11PanicKey / Win32PanicKey), which
-        /// hands the press to panic first.</summary>
+        internal static Func<bool> GlobalKeyHookActive = () => X11PanicKey.IsListening || Win32PanicKey.IsListening;
+        private static IDisposable? _keyFallback;
+
+        /// <summary>WPF BeginRun :483-496, StartKeyHook :2523-2534: build the toys, listen for their
+        /// keys, park one hero button per toy. Global keys ride X11PanicKey / Win32PanicKey (panic
+        /// first); when neither global listener is up, an in-app Window Tunnel KeyDown fallback
+        /// forwards toy keybinds without swallowing them.</summary>
         private static void StartToys()
         {
             if (_state == null) return;
-            var s = CoreSettings.HasProvider ? CoreSettings.Current : null;
+            var s = CoreSettings.Current;
             ChaosToyRules.Build(_state, ChaosMeta.SlotsFor(ChaosBoonCategory.Skill), ChaosMeta.IsBoonActive,
-                s?.ChaosAccessoryKey1, s?.ChaosAccessoryKey2);
+                s.ChaosAccessoryKey1, s.ChaosAccessoryKey2);
             var state = _state;
             X11PanicKey.ToyKeys = () => ToyKeyLabels(state);
             X11PanicKey.ToyKey = key => Dispatcher.UIThread.Post(() => OnToyKey(key));
+            _keyFallback?.Dispose();
+            _keyFallback = InputElement.KeyDownEvent.AddClassHandler<Window>(
+                OnFallbackKeyDown, RoutingStrategies.Tunnel);
             for (int i = 0; i < _state.ActiveToys.Count; i++)
             {
                 try
@@ -1873,12 +1908,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             return keys.ToArray();
         }
 
-        /// <summary>WPF StopKeyHook + CloseToyButtons (EndRun / ForceShutdown / overlay closed). Idempotent.</summary>
+        /// <summary>WPF StopKeyHook (:2536-2548) + CloseToyButtons (EndRun / ForceShutdown / overlay closed). Idempotent.</summary>
         private static void StopToys()
         {
             StopToyEffects();
             X11PanicKey.ToyKey = null;
             X11PanicKey.ToyKeys = null;
+            _keyFallback?.Dispose();
+            _keyFallback = null;
             foreach (var b in _toyButtons.ToArray())
                 try { b.Close(); } catch (Exception ex) { Log.Debug("Toy button close: {E}", ex.Message); }
             _toyButtons.Clear();
@@ -1984,13 +2021,37 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             TickToyEffects();
         }
 
-        /// <summary>WPF OnToyKey (UI thread): a toy keybind press. The panic key never fires a toy.</summary>
+        /// <summary>WPF OnToyKey (:2656-2678, UI thread): a toy keybind press. The panic key never fires a toy.</summary>
         internal static void OnToyKey(string key)
         {
             if (_state == null) return;
-            var s = CoreSettings.HasProvider ? CoreSettings.Current : null;
-            var toy = ChaosToyRules.Match(_state.ActiveToys, key, s?.PanicKeyEnabled == true, s?.PanicKey);
+            var s = CoreSettings.Current;
+            var toy = ChaosToyRules.Match(_state.ActiveToys, key, s.PanicKeyEnabled, s.PanicKey);
             if (toy != null) UseToy(toy);
+        }
+
+        // WPF ChaosModeService.cs:2523-2548,2656-2678: when neither X11PanicKey nor Win32PanicKey
+        // is listening, observe in-app KeyDown on any window without swallowing it (e.Handled stays
+        // false, matching the non-consuming global hook). The panic key always wins over toy binds.
+        private static void OnFallbackKeyDown(Window window, KeyEventArgs e)
+        {
+            if (_state == null || GlobalKeyHookActive() || e.Key == Key.None) return;
+            var s = CoreSettings.Current;
+            if (s.PanicKeyEnabled && IsPanicKey(e.Key, s.PanicKey)) return;
+            OnToyKey(e.Key.ToString());
+        }
+
+        private static bool IsPanicKey(Key pressed, string? panicKey)
+        {
+            var trimmed = panicKey?.Trim();
+            if (string.IsNullOrEmpty(trimmed)) return false;
+            if (ChaosToyRules.KeyName(trimmed).Equals(ChaosToyRules.KeyName(pressed.ToString()), StringComparison.OrdinalIgnoreCase))
+                return true;
+            // Enter/Return, Capital/CapsLock and Oem aliases share one Avalonia Key value;
+            // skip leading digits so Enum.TryParse never turns "1" into Key.Cancel.
+            return !char.IsDigit(trimmed[0])
+                && Enum.TryParse<Key>(trimmed, ignoreCase: true, out var parsed)
+                && parsed != Key.None && parsed == pressed;
         }
 
         /// <summary>WPF UseToyById: the hero button's click.</summary>
@@ -2043,6 +2104,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             ChaosHubWindow.SetCompanionActive(false);
             ChaosBackdropWindow.CloseActive();   // WPF CleanupAfterRun :3321; EndRun keeps the plate under the recap
             ChaosUnlockCardOverlay.CloseActive();
+            ChaosNarrator.Reset();   // WPF ChaosModeService.cs:3337
             _lessonCardPaused = false;
             StopToys();
             Overlays.ChaosFlashOverlay.CloseActive();   // WPF ForceShutdown :3175
@@ -2075,6 +2137,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             _endingSoonFired = false;
             _heartRolledWave = 0;
             _heartArmedThisWave = false;
+            ActiveMode = ChaosPlayMode.Story;   // WPF ChaosModeService.cs:3350
         }
     }
 }

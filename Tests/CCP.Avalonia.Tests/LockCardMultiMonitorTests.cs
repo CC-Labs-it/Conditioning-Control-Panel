@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -97,6 +98,41 @@ public sealed class LockCardMultiMonitorTests
             return new PixelRect(w.Position, new PixelSize(
                 (int)Math.Round(w.ClientSize.Width * w.RenderScaling),
                 (int)Math.Round(w.ClientSize.Height * w.RenderScaling)));
+        }
+    });
+
+    [Fact]
+    public Task ForceCloseFromWorkerDismissesStrictCardBeforeReturning() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        if (Application.Current == null)
+            ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+
+        LockCardWindow.ShowOnAllMonitors("obey", 1, strictMode: true, isTest: true);
+        var card = LockCardWindow.Primary;
+        try
+        {
+            Assert.NotNull(card);
+            Assert.True(card.IsVisible);
+            var closedOnUiThread = false;
+            card.Closed += (_, _) => closedOnUiThread = Dispatcher.UIThread.CheckAccess();
+
+            var closedBeforeReturn = await Task.Run(() =>
+            {
+                LockCardWindow.ForceCloseAll();
+                return closedOnUiThread;
+            });
+
+            Assert.False(card.IsVisible);
+            Assert.True(closedBeforeReturn);
+            Assert.False(LockCardWindow.IsAnyOpen());
+        }
+        finally
+        {
+            LockCardWindow.ForceCloseAll();
+            // A failed worker close may already have removed the still-visible card from tracking.
+            if (card?.IsVisible == true) card.Close();
         }
     });
 

@@ -130,7 +130,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (!systemInitiated) App.Achievements?.CheckRelapse();
                 // WPF StartEngineFromUser: a resume is not a new run; the parked session comes back after the start.
                 var resuming = resumeSession && App.Sessions is { IsRunning: true, IsPaused: true };
-                CoreEngine.Start(resumingSession: resuming, systemInitiated: systemInitiated);   // WPF StartStop.cs:341
+                if (!systemInitiated) Platform.DareHead.Resume();
+                try { CoreEngine.Start(resumingSession: resuming, systemInitiated: systemInitiated); }   // WPF StartStop.cs:341
+                catch { Platform.DareHead.Interrupt(); throw; }
                 StartEngineRamp();
                 if (resuming) App.Sessions?.ResumeAfterEngineStart();
                 // WPF StartStop.cs:416-422; refuses unless enabled + consent + entitled. A panic stop holds
@@ -154,7 +156,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>WPF MainWindow.StartStop.cs:365-367: Audio Only forces the existing layered bed.</summary>
         internal void OnEngineStarted()
         {
+            global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.SyncShowRunning();   // WPF App.IsEngineRunning setter: the panel stands down
             global::ConditioningControlPanel.Services.Super.SuperStageHost.Sync();
+            global::ConditioningControlPanel.Services.Season.WinterSeason.RaiseChanged();
             Possession.PossessionAvaloniaHead.Warden?.ResumeForEngineStart();
             var settings = CoreSettings.Current;
             Services.EngineCrashSentinel.Mark(
@@ -171,6 +175,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _engineGen++;
             _pendingUserEngineGen = null;
             if (onlyIfRunning && !CoreEngine.IsRunning) return;
+            Platform.DareHead.Interrupt();
             App.Sessions?.Pause();
             CoreEngine.Stop();
         }
@@ -179,7 +184,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal void OnEngineStopped()
         {
             Platform.OverlayZOrder.Stop();
+            Platform.DareHead.Interrupt();
+            global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.SyncShowRunning();
             global::ConditioningControlPanel.Services.Super.SuperStageHost.Stop();
+            global::ConditioningControlPanel.Services.Season.WinterSeason.RaiseChanged();
             StopVideoEnhanceNudgeForPanic(this);
             // Direct Core stops (a remote panic) also freeze the session clock. A session's own Stop
             // has already cleared IsRunning by the time it stops the engine, so this is a no-op there.

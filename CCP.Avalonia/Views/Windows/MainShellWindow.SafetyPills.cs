@@ -1,8 +1,8 @@
 // PORTED from ConditioningControlPanel/MainWindow/MainWindow.LabTab.cs (WPF 7.1.5): WireWebcamActivePill
 // (:134-153) and WebcamActivePill_Click (:477-492). The header "Camera active" pill is the camera's
 // privacy stop. The mic pill twin lives in MainShellWindow.SheListening.cs.
-// No Focus Gaze service exists on this head, so the click stops the Blink Trainer and the tracker
-// (every consumer of WebcamTracker releases with it). Not Lockdown-gated, as WPF.
+// The click stops Focus Gaze and the Blink Trainer at once, then the tracker (every consumer of
+// WebcamTracker releases with it). Not Lockdown-gated, as WPF.
 
 using System;
 using Avalonia.Controls;
@@ -43,10 +43,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _ = StopWebcamFromPillAsync();
         }
 
-        /// <summary>WPF :477: Blink Trainer, then the camera. Awaited, never inline: the teardown joins the
-        /// capture thread (up to 5 s) on a wedged driver.</summary>
+        /// <summary>WPF :477-484: Focus Gaze and Blink Trainer, then the camera. Awaited, never inline: the
+        /// teardown joins the capture thread (up to 5 s) on a wedged driver.</summary>
         internal async System.Threading.Tasks.Task StopWebcamFromPillAsync()
         {
+            try { GazeFocus.Instance.Stop(); } catch (Exception ex) { Log.Debug(ex, "Webcam pill: focus gaze stop failed"); }
             try { Overlays.BlinkTrainerSession.Stop(); } catch (Exception ex) { Log.Debug(ex, "Webcam pill: blink trainer stop failed"); }
             try { await WebcamTracker.Instance.StopAsync(); }
             catch (Exception ex) { Log.Debug(ex, "Webcam pill: stop failed"); }

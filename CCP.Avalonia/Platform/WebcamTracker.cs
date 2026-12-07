@@ -334,9 +334,11 @@ namespace ConditioningControlPanel.Avalonia.Platform
         {
             int gen = Volatile.Read(ref _gen);
             Interlocked.Increment(ref _queued);   // counts as starting before the pool picks it up
-            return Task.Run(() => { try { return Start(gen); } finally { Interlocked.Decrement(ref _queued); } });
+            return Task.Run(() => { try { StartHopForTest?.Invoke(); return Start(gen); } finally { Interlocked.Decrement(ref _queued); } });
         }
         private int _queued;
+        /// <summary>Tests: runs where the pool picks up a start, so a stop can be forced in before it.</summary>
+        internal static Action? StartHopForTest;
         /// <summary>The generation is bumped before the hop, so a start in flight cannot publish its
         /// camera even if it finishes before the queued Stop runs.</summary>
         public Task StopAsync() { lock (_gate) _gen++; return Task.Run(Stop); }
@@ -351,7 +353,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         /// <summary>A Start is between its consent check and publishing (camera open / model load).</summary>
         internal bool IsStarting => Volatile.Read(ref _busy) != 0 || Volatile.Read(ref _queued) != 0;
 
-        public bool Start() => Start(Volatile.Read(ref _gen));
+        public bool Start() { StartHopForTest?.Invoke(); return Start(Volatile.Read(ref _gen)); }
 
         /// <summary>Set for the session once ONNX Runtime failed on ETW (WPF _modelInitPermanentlyFailed); internal: tests.</summary>
         internal volatile bool ModelInitPermanentlyFailed;
@@ -380,14 +382,17 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 StartWasStopped = false;
                 // WPF WebcamTrackingService.cs:838-843 refuses before any state change: no consent stays Stopped.
                 if (!WebcamConsent.IsCurrent(CoreSettings.Current)) { LastError = "Webcam consent is not current."; return false; }
-                SetTrackingState(WebcamTrackingState.Starting);
-                began = true;
-                // WPF WebcamTrackingService.cs:1039-1045: ONNX Runtime cannot start on this machine this session.
+                // WPF WebcamTrackingService.cs:1039-1045: ONNX Runtime cannot start on this machine this session;
+                // straight to Error, never through Starting.
                 if (ModelInitPermanentlyFailed)
                 {
+                    Log.Information("[Webcam] Start() refused: the ONNX model load failed earlier in a way that will not recover this session");
                     LastError = Loc.Get("webcam_etw_unavailable_detail");
+                    SetTrackingState(WebcamTrackingState.Error);
                     return false;
                 }
+                SetTrackingState(WebcamTrackingState.Starting);
+                began = true;
                 // WPF #743: a loop a timed-out Stop gave up on may still hold the camera.
                 if (IsClosing)
                 {

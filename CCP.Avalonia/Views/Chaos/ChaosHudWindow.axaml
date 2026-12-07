@@ -48,6 +48,7 @@
         x:Class="ConditioningControlPanel.Avalonia.Views.Chaos.ChaosHudWindow"
         xmlns:local="clr-namespace:ConditioningControlPanel.Avalonia.Views.Chaos"
         xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+        xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
         xmlns:chaos="clr-namespace:ConditioningControlPanel.Services.Chaos;assembly=CCP.Core"
         x:DataType="chaos:ChaosRunState"
         Title="Rabbit Hole HUD"
@@ -201,7 +202,7 @@
                      The TransformGroup is built in the code-behind, not here. -->
                 <StackPanel x:Name="StreakBlock" Margin="0,12,0,0" HorizontalAlignment="Center"
                             RenderTransformOrigin="50%,50%">
-                    <TextBlock x:Name="TxtStreakLbl" Text="STREAK" Foreground="{StaticResource TextDim}"
+                    <TextBlock x:Name="TxtStreakLbl" Text="{loc:Str label_streak}" Foreground="{StaticResource TextDim}"
                                FontSize="12" FontWeight="Bold" HorizontalAlignment="Center"/>
                     <TextBlock x:Name="TxtStreakNum" Text="x0" Foreground="White" FontWeight="Bold"
                                FontFamily="Consolas, Courier New" FontSize="29" HorizontalAlignment="Center"/>
@@ -470,7 +471,7 @@
                         <Button Grid.Column="0" Click="BtnResume_Click" FontSize="14" FontWeight="Bold"
                                 Padding="0,12" Margin="0,0,5,0" Background="#449CE8A0" Foreground="White" BorderThickness="0" Cursor="Hand"
                                 CornerRadius="12" HorizontalContentAlignment="Center">
-                            <fx:IconLabel Text="continue" Kind="Play"/>
+                            <fx:IconLabel Text="{loc:Str recap_btn_continue}" Kind="Play"/>
                         </Button>
                         <Button Grid.Column="1" Click="BtnExit_Click" FontSize="14" FontWeight="Bold"
                                 Padding="0,12" Margin="5,0,0,0" Background="#66FF5050" Foreground="White" BorderThickness="0" Cursor="Hand"

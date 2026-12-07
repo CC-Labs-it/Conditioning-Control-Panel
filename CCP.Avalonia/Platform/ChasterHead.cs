@@ -99,6 +99,23 @@ internal static class ChasterHead
         };
     }
 
+    internal static string? SlotLineRow(string? line) => line switch
+    {
+        "melt" => "melt",
+        "emi3" => CircesTab.JackpotEventId,
+        _ => null,
+    };
+
+    internal static void SlotLanded(string? line)
+    {
+        if (Service is not { } chaster) return;
+        switch (SlotLineRow(line))
+        {
+            case "melt": Safe(() => chaster.Note("melt")); break;
+            case CircesTab.JackpotEventId: Safe(() => chaster.Wipe()); break;
+        }
+    }
+
     /// <summary>WPF RemoteControlService.cs:1280,1401: book only commands that ran.</summary>
     internal static RemoteRelay WireRemoteNotes(RemoteRelay relay)
     {

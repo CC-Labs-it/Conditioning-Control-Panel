@@ -168,6 +168,36 @@ public sealed partial class GameWindowTests
         Assert.False(w.IsVisible);
     });
 
+    /// <summary>WPF PrizeCounterHostService.AdoptOnUi (:767-774): the counter's wallet write goes through the ledger once,
+    /// with the buy or sync source, the balance lands exactly, an unchanged or other-account reply writes nothing.</summary>
+    [Fact]
+    public void PrizeCounter_WalletAdoptionWritesLedgerOnce() => Run((_, _) =>
+    {
+        var s = CoreSettings.Current;
+        var (oldId, oldSecret, oldOff, oldSp) = (s.UnifiedId, CoreSecrets.RetrieveProvider, s.OfflineMode, s.SkillPoints);
+        var seen = new List<ConditioningControlPanel.Services.Prizes.SparkleChange>();
+        EventHandler<ConditioningControlPanel.Services.Prizes.SparkleChange> h = (o, c) => { if (ReferenceEquals(o, s)) seen.Add(c); };
+        ConditioningControlPanel.Services.Prizes.SparklesLedger.Changed += h;
+        try
+        {
+            CoreSecrets.RetrieveProvider = n => n == CoreSecrets.AuthToken ? "tok" : null;   // never the keyring
+            (s.UnifiedId, s.OfflineMode, s.SkillPoints) = ("acct-1", false, 100);
+            V2PurchaseHead.AdoptSp("acct-1", true, 40);    // a receipt settles down
+            V2PurchaseHead.AdoptSp("acct-1", true, 40);    // the same receipt again moves nothing
+            V2PurchaseHead.AdoptSp("acct-1", false, 30);   // a stale read never lowers
+            V2PurchaseHead.AdoptSp("acct-2", true, 999);   // somebody else's reply never lands
+            V2PurchaseHead.AdoptSp("acct-1", false, 55);   // a newer read raises
+            Assert.Equal(55, s.SkillPoints);
+            Assert.Equal(new[] { (-60, 100, 40, ConditioningControlPanel.Services.Prizes.SparkleSource.CounterBuy), (15, 40, 55, ConditioningControlPanel.Services.Prizes.SparkleSource.Synced) },
+                seen.Select(c => (c.Amount, c.Before, c.Balance, c.Source)));
+        }
+        finally
+        {
+            ConditioningControlPanel.Services.Prizes.SparklesLedger.Changed -= h;
+            (s.UnifiedId, CoreSecrets.RetrieveProvider, s.OfflineMode, s.SkillPoints) = (oldId, oldSecret, oldOff, oldSp);
+        }
+    });
+
     /// <summary>WPF BuildInit / OnPageMessage: init never carries the token; a state read goes out with the door and
     /// comes back with Rain hidden (RainV2Gate off); a Rain buy is refused and never relayed.</summary>
     [Fact]
@@ -178,6 +208,8 @@ public sealed partial class GameWindowTests
         var init = sent.Single(o => (string?)o["type"] == "init");
         Assert.Equal("acct-1", (string?)init["identity"]!["unifiedId"]);
         Assert.Equal(("kart", "glassroad"), ((string?)init["tab"], (string?)init["from"]));
+        Assert.NotNull(init["goes"]);
+        Assert.Empty((JArray)init["goes"]!);
         Assert.Equal("Prize Counter", (string?)init["lexicon"]!["shop_title"]);
         Assert.Equal(new[] { "desk", "chess", "profile", "kart" }, ((JArray)init["wears"]!).Values<string>()); Assert.False((bool)init["reducedMotion"]!);
         Assert.DoesNotContain("tok", init.ToString());
@@ -197,6 +229,26 @@ public sealed partial class GameWindowTests
         sent.Clear(); w.HandleMessage("{\"type\":\"ready\"}");
         var again = sent.Single(o => (string?)o["type"] == "init");
         Assert.Equal(("chess", "glassroad", true), ((string?)again["tab"], (string?)again["from"], (bool)again["reducedMotion"]!));
+    });
+
+    [Fact]
+    public void PrizeCounter_GoRefusesGameDoorAndQueuesProfile() => RunCounter((_, _, sent) =>
+    {
+        var w = OpenCounter(sent);
+        w.HandleMessage("{\"type\":\"go\",\"place\":\"profile\"}");
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(w.IsVisible);
+        w.CloseFor("back");
+        var reasons = new List<string>();
+        w = GameWindow.LaunchPrizeCounter("launcher", onClosed: reasons.Add)!;
+        w.HandleMessage("{\"type\":\"go\",\"place\":\"unknown\"}");
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(w.IsVisible);
+        w.HandleMessage("{\"type\":\"go\",\"place\":\"profile\"}");
+        Assert.True(w.IsVisible);
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(w.IsVisible);
+        Assert.Equal(new[] { "back" }, reasons);
     });
 
     [Fact]
@@ -299,6 +351,35 @@ public sealed partial class GameWindowTests
             }
             finally { metaProperty.SetValue(null, oldMeta); }
         }
+    });
+
+    [Theory]
+    [InlineData(GameWindow.DtrhId, false)]
+    [InlineData("breakoutdemo", true)]
+    [InlineData(GameWindow.FypId, false)]
+    public void PrizeCounter_ClosesBeforeTheLegacyPanicHandOff(string gameId, bool gameSuspends) => RunCounter((shell, _, sent) =>
+    {
+        var settings = CoreSettings.Current;
+        settings.PanicKey = "F8";
+        settings.PanicKeyEnabled = true;
+        settings.PanicOverridesAll = false;
+        var events = new List<string>();
+        var game = new GameWindow(GameWindow.Games[gameId]);
+        game.Show();
+        game.Closed += (_, _) => events.Add("game closed");
+        game.Posted += json =>
+        {
+            if ((string?)JObject.Parse(json)["type"] == "suspend") events.Add("game suspended");
+        };
+        var counter = OpenCounter(sent, reason => events.Add("counter " + reason));
+
+        shell.HandlePanicKeyPress(new DateTime(2026, 12, 2));
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal(new[] { "counter panic", gameSuspends ? "game suspended" : "game closed" }, events);
+        Assert.False(counter.IsVisible);
+        Assert.Equal(gameSuspends, game.IsVisible);
+        Assert.Equal(0, shell.PanicPressCountForTest);
     });
 
     /// <summary>WPF TryRacePauseOnEscape: a first Escape is the counter's back, a second inside 2 s a full panic.</summary>

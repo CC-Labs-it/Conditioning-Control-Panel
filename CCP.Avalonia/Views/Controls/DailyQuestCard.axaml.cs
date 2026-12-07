@@ -7,6 +7,7 @@ using ConditioningControlPanel.Models;
 using Avalonia.Input;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Serilog;
 
 namespace ConditioningControlPanel.Avalonia.Views.Controls
@@ -84,11 +85,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         private double _fraction;
         private bool _hasFraction;
 
-        private static readonly IBrush GoldFill = new SolidColorBrush(Color.FromRgb(0xFF, 0xD7, 0x00));
-        private static readonly IBrush DoneFill = new SolidColorBrush(Color.FromRgb(0x00, 0xE6, 0x76));
-        private static readonly IBrush RestBorder = new SolidColorBrush(Color.FromRgb(0x3D, 0x3D, 0x60));
-        private static readonly IBrush LiveBorder = new SolidColorBrush(Color.FromArgb(0x99, 0xFF, 0xD7, 0x00));
-        private static readonly IBrush DoneBorder = new SolidColorBrush(Color.FromArgb(0x99, 0x00, 0xE6, 0x76));
+        private static readonly IBrush GoldFill = new ImmutableSolidColorBrush(Color.FromRgb(0xFF, 0xD7, 0x00));
+        private static readonly IBrush DoneFill = new ImmutableSolidColorBrush(Color.FromRgb(0x00, 0xE6, 0x76));
+        private static readonly IBrush RestBorder = new ImmutableSolidColorBrush(Color.FromRgb(0x3D, 0x3D, 0x60));
+        private static readonly IBrush LiveBorder = new ImmutableSolidColorBrush(Color.FromArgb(0x99, 0xFF, 0xD7, 0x00));
+        private static readonly IBrush DoneBorder = new ImmutableSolidColorBrush(Color.FromArgb(0x99, 0x00, 0xE6, 0x76));
 
         public DailyQuestCard()
         {

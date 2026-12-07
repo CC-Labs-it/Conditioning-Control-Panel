@@ -17,6 +17,7 @@ using Avalonia.Rendering.SceneGraph;
 using Avalonia.Skia;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
 using Serilog;
 using SkiaSharp;
@@ -107,6 +108,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }
             if (!platform) { w.Width = bounds.Width / k; w.Height = bounds.Height / k; }
             w.Place((work.X - bounds.X) / k, (work.Y - bounds.Y) / k, work.Width / k);
+            w.Closed += (_, _) => { if (ReferenceEquals(_window, w)) { _window = null; _chain++; _frameRequested = false; Queue.Clear(); } };
             return _window = w;
         }
     }
@@ -185,7 +187,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         internal void Display(string label)
         {
-            Eyebrow = new OutlinedTextBlock { Text = "TAKEOVER", FontSize = EyebrowFont, Fill = EyebrowFill, Stroke = StrokeBrush, StrokeThickness = 2.0, Family = TakeoverFont, HorizontalAlignment = HorizontalAlignment.Center, Opacity = 0.75 };
+            Eyebrow = new OutlinedTextBlock { Text = Loc.Get("takeover_announcer_eyebrow"), FontSize = EyebrowFont, Fill = EyebrowFill, Stroke = StrokeBrush, StrokeThickness = 2.0, Family = TakeoverFont, HorizontalAlignment = HorizontalAlignment.Center, Opacity = 0.75 };
             Eyebrow.Build();
             Effect = new OutlinedTextBlock { Text = label.ToUpperInvariant(), FontSize = EffectFont, Fill = EffectFill, Stroke = StrokeBrush, StrokeThickness = 3.5, Family = TakeoverFont, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 2, 0, 0) };
             Effect.Build();

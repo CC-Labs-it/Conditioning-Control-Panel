@@ -10,6 +10,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Tours;
+using ConditioningControlPanel.Localization;
 
 // The step model now comes from the tutorial seam. Aliased to the names the WPF original uses so
 // this file still reads against ConditioningControlPanel/Windows/TutorialOverlay.xaml.cs line for
@@ -92,7 +93,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             // Placeholder: the first step of the full tour, re-pointed at a sample rect so the
             // render draws a spotlight rather than the Center-positioned plain card.
-            _sampleCounter = "Step 1 of 6";
+            _sampleCounter = Loc.GetF("fr8_wizard_step_of", 1, 6);
             _step = new TutorialStep
             {
                 Id = "welcome",
@@ -303,7 +304,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _btnNext.IsVisible = isManual && !step.IsFollowUpCard;
             // "Finish" only when the seam says there IS a last card to be on: unseeded, TotalSteps
             // is 0 and IsLastStep is false, so the sample card keeps the honest "Next".
-            _btnNext.Content = _live && CoreTutorial.IsLastStep ? "Finish" : "Next";
+            (_btnNext.Content as TextBlock)?.Bind(TextBlock.TextProperty,
+                (global::Avalonia.Data.Binding)new Localization.StrExtension(_live && CoreTutorial.IsLastStep ? "btn_finish" : "btn_next").ProvideValue(null!));
 
             // Hide Previous in rails mode (going back is messy with state) and on follow-up cards.
             // On the sample card there is nowhere to go back to either, so it hides there too.
@@ -782,7 +784,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private string StepCounterText()
         {
             if (!_live) return _sampleCounter ?? "";
-            return $"Step {CoreTutorial.CurrentStepIndex + 1} of {CoreTutorial.TotalSteps}";
+            return Loc.GetF("fr8_wizard_step_of", CoreTutorial.CurrentStepIndex + 1, CoreTutorial.TotalSteps);
         }
 
         private void NextStep() => CoreTutorial.Next();

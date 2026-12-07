@@ -17,6 +17,40 @@ namespace CCP.Avalonia.Tests;
 public class EmiDeskAppMomentsTests
 {
     [Fact]
+    public Task ExitDisarmsChordAndStopsPendingClock() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var desk = EmiDeskService.Instance;
+        var unregister = desk.UnregisterChord;
+        var pending = new TaskCompletionSource<int?>();
+        var seen = new List<string>();
+        int disarmed = 0;
+        desk.UnregisterChord = () => disarmed++;
+        desk.ReadIdleAsync = () => pending.Task;
+        desk.ClockMoment = (name, _) => seen.Add(name);
+        typeof(EmiDeskService).GetProperty(nameof(EmiDeskService.IsOut))!.SetValue(desk, true);
+        desk.StartClock();
+        try
+        {
+            var tick = desk.ClockTickAsync(DateTime.UtcNow);
+            ConditioningControlPanel.Avalonia.App.FlushEmiDeskOnExit();
+            pending.SetResult(1200);
+            await tick;
+            Assert.Equal(1, disarmed);
+            Assert.Empty(seen);
+            Assert.Null(typeof(EmiDeskService).GetField("_clockTimer", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(desk));
+        }
+        finally
+        {
+            desk.StopClock();
+            typeof(EmiDeskService).GetField("_shuttingDown", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(desk, false);
+            desk.UnregisterChord = unregister;
+            desk.ClockMoment = null;
+            desk.ReadIdleAsync = DesktopIdle.ReadSecondsAsync;
+            typeof(EmiDeskService).GetProperty(nameof(EmiDeskService.IsOut))!.SetValue(desk, false);
+        }
+    });
+
+    [Fact]
     public void ClockLatchesDaysNightsAndLongSittingOnlyWhileOut()
     {
         var desk = new EmiDeskService();

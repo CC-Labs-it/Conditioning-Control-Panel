@@ -17,6 +17,16 @@ namespace CCP.Avalonia.Tests;
 /// run the microphone-label probe.</summary>
 public sealed class HostedPageSinkTests
 {
+    /// <summary>WPF GoonHostService.cs:622-640: an older WebView2 runtime throws on core.Profile; the mic
+    /// repair is best effort and must not stop the routing script that is installed after it.</summary>
+    [Fact]
+    public void AProfileApiThatThrowsDoesNotEscapeTheMicRepair()
+    {
+        WebHost.ClearBankedMicDenial(() => throw new NotImplementedException("no ICoreWebView2_13"));
+        WebHost.ClearBankedMicDenial(() => null);                // Profile null: nothing to write
+        WebHost.ClearBankedMicDenial(() => Task.FromException(new InvalidOperationException("write failed")));
+    }
+
     [Fact]
     public Task ChosenDeviceInstallsTheSinkScriptBeforeNavigationOnEachEngine() => AvaloniaTestDispatcher.RunAsync(async () =>
     {

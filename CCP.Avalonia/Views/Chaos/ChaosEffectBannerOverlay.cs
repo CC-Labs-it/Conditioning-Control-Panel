@@ -247,6 +247,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             try { Close(); } catch (Exception ex) { Log.Debug("ChaosEffectBanner close: {E}", ex.Message); }
         }
 
+        protected override void OnClosed(EventArgs e)
+        {
+            if (ReferenceEquals(_active, this)) _active = null;
+            _frames.Stop(); _strip.Clear(); _labels.Clear(); _row.Children.Clear(); base.OnClosed(e);
+        }
+
         /// <summary>WPF ChaosArt.Resolve("announce", key): user assets first, then the app folder.</summary>
         internal static Bitmap? ResolveArt(string key)
         {

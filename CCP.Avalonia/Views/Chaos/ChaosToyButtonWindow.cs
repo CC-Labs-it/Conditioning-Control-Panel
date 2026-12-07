@@ -7,8 +7,10 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls.Fx;
+using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Chaos;
 using Serilog;
@@ -32,9 +34,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
 
         private static readonly Color Pink = Color.FromRgb(0xFF, 0x69, 0xB4);
         private static readonly Color Hot = Color.FromRgb(0xFF, 0xC8, 0xE8);
-        private static readonly IBrush ReadyBorder = new SolidColorBrush(Pink);
-        private static readonly IBrush ActiveBorder = new SolidColorBrush(Hot);
-        private static readonly IBrush CoolBorder = new SolidColorBrush(Color.FromArgb(0x55, 0x9A, 0x9A, 0xA8));
+        private static readonly IBrush ReadyBorder = new ImmutableSolidColorBrush(Pink);
+        private static readonly IBrush ActiveBorder = new ImmutableSolidColorBrush(Hot);
+        private static readonly IBrush CoolBorder = new ImmutableSolidColorBrush(Color.FromArgb(0x55, 0x9A, 0x9A, 0xA8));
 
         private enum VisualState { Unset, Cooling, Ready, Active }
 
@@ -135,7 +137,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             Closed += (_, _) => { _toy.PropertyChanged -= OnToyChanged; _clock.Stop(); };
 
             ChaosOverlayWindow.ChaosTips.Attach(_disc, $"{toy.Glyph} {toy.Name} · {toy.KeyLabel}", toy.Desc,
-                string.IsNullOrEmpty(toy.CapstoneDesc) ? null : "max: " + toy.CapstoneDesc, flavor: toy.Flavor);
+                string.IsNullOrEmpty(toy.CapstoneDesc) ? null : Loc.GetF("chaos_capstone_prefix", toy.CapstoneDesc), flavor: toy.Flavor);
             // The tooltip is hosted outside the run overlay, so give it WPF's own chrome.
             if (ToolTip.GetTip(_disc) is Control tip)
                 ToolTip.SetTip(_disc, new ToolTip

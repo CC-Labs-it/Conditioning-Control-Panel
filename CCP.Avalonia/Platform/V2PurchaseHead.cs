@@ -35,7 +35,7 @@ internal static class V2PurchaseHead
         var s = CoreSettings.Current;
         var same = string.Equals(FriendsHead.Identity()?.UnifiedId, account, StringComparison.Ordinal);
         if (!V2WalletAdoption.Decide(same, fromBuy, sp, s.SkillPoints, out var next)) return;
-        s.SkillPoints = next;
+        SparklesLedger.Write(s, next, fromBuy ? SparkleSource.CounterBuy : SparkleSource.Synced);
         CoreSettings.Save();
     }
 }

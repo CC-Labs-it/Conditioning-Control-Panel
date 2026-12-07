@@ -155,7 +155,7 @@
 
                             <!-- Font: any family installed on the system, plus the bundled Fredoka. -->
                             <Grid Height="34" Background="Transparent"
-                                  ToolTip.Tip="Any font installed on Windows. Applies to the next subliminal.">
+                                  ToolTip.Tip="{loc:Str tooltip_subliminal_font_any_installed}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" MinWidth="90"/>
                                     <ColumnDefinition Width="*"/>
@@ -180,12 +180,12 @@
                     <Button Grid.Column="0" x:Name="BtnManageMessages"
                             Theme="{DynamicResource OutlineButton}"
                             ToolTip.Tip="{loc:Str tooltip_edit_subliminal_messages}">
-                        <fx:IconLabel Kind="Edit" Text="Messages"/>
+                        <fx:IconLabel Kind="Edit" Key="btn_subliminal_messages"/>
                     </Button>
                     <Button Grid.Column="2" x:Name="BtnAdvanced"
                             Theme="{DynamicResource OutlineButton}"
                             ToolTip.Tip="{loc:Str tooltip_advanced_subliminal_visual_settings}">
-                        <fx:IconLabel Kind="Settings" Text="Advanced"/>
+                        <fx:IconLabel Kind="Settings" Key="label_advanced_2"/>
                     </Button>
                 </Grid>
 

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using CCP.Avalonia.Testing;
@@ -394,9 +395,15 @@ public sealed class WebcamTrackerTests
                 Assert.Equal(WebcamTrackingState.Error, t.State);
 
                 WebcamTracker.ModelDir = dir;
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                var published = new List<WebcamTrackingState>();
+                t.OnTrackingStateChanged += published.Add;
                 Assert.False(t.Start());
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                t.OnTrackingStateChanged -= published.Add;
                 Assert.Equal(Loc.Get("webcam_etw_unavailable_detail"), t.LastError);
                 Assert.Equal(WebcamTrackingState.Error, t.State);
+                Assert.DoesNotContain(WebcamTrackingState.Starting, published);   // WPF goes straight to Error
                 Assert.Equal(0, src.Opens);
             }
             finally { WebcamTracker.ModelDir = dir; t.ModelInitPermanentlyFailed = false; }

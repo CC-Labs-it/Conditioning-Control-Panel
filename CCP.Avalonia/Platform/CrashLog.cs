@@ -155,9 +155,10 @@ internal sealed class CrashLog
         {
             var top = (ex.StackTrace ?? "").Split('\n')[0].Trim();
             var signature = $"{source}|{ex.GetType().FullName}|{ex.Message}|{top}";
+            int count;
             lock (_gate)
             {
-                _counts.TryGetValue(signature, out var count);
+                _counts.TryGetValue(signature, out count);
                 _counts[signature] = ++count;
                 if (count > 6) return;
                 Directory.CreateDirectory(_directory);
@@ -165,6 +166,8 @@ internal sealed class CrashLog
                     $"\nCRASH REPORT - {DateTime.Now:yyyy-MM-dd HH:mm:ss}\nApp Version: {_version}\nSource: {source}\nOccurrence: {count}\n{ex}\n";
                 File.AppendAllText(Path.Combine(_directory, "crash.log"), LogRedactor.Redact(report));
             }
+            // WPF App.xaml.cs LogCrashDetails: a full report gets the ring beside it, the minutes before the crash.
+            if (count < 6) FlightRecorder.DumpIfActive("crash");
         }
         catch { }
     }

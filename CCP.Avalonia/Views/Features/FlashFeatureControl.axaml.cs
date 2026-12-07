@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using System.Linq;
 using Avalonia.Threading;
 using ConditioningControlPanel.Models;
@@ -219,7 +220,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             CmbMotion.Items.Add(new ComboBoxItem { Content = row, Tag = style });
         }
 
-        private static readonly IBrush V2Brush = new SolidColorBrush(Color.Parse("#FFE08A"));
+        private static readonly IBrush V2Brush = new ImmutableSolidColorBrush(Color.Parse("#FFE08A"));
 
         /// <summary>WPF FeatureCard.NewV2Badge: the champagne v2 pill for other surfaces (this
         /// picker, the Studio rack rows). <paramref name="compact"/> is the rack/rail size.</summary>

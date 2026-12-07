@@ -187,7 +187,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             VoiceOpacity = next;
             return changed;
         }
-        internal static void Stop() { VoiceOpacity = null; FadeOut(); }
+        internal static void Stop() { VoiceOpacity = null; if (HasTimedPayload) CloseAll(); else FadeOut(); }
         // WPF OverlayService.cs:1129,1189: a Deeper band shares the sustained hold at its own opacity.
         internal static void SetSustained(Visual host, double? opacity) { VoiceOpacity = opacity is { } o ? Math.Clamp(o, 0, 1) : null; Refresh(host); }
 
@@ -266,6 +266,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static Action<string, object?> EmiMoment = (moment, context) => global::ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk.EmiDeskService.Instance.Fire(moment, context);
         internal static readonly TimedOverlayHold PayloadHold = new();
         internal static bool HasTimedPayload => PayloadHold.IsActive;
+        internal static bool CanShowTimed => SkipPlatformChecksForTests || (!_refused && X11Overlay.IsAvailable && X11Overlay.IsCompositing);
         internal static void ShowTimed(Visual host, int ms, double opacity)
         {
             try { EmiMoment("overlaySpiralUp", new { channel = "spiral", n = Math.Max(50, ms) / 1000 }); }
@@ -383,6 +384,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 }
                 w.Show();
                 Windows.Add(w);
+                w.Closed += (_, _) =>
+                {
+                    if (!Windows.Remove(w)) return;
+                    if (!IsShowing) { _timer?.Stop(); _timer = null; StopVideo(); _shownOn = Array.Empty<int>(); SyncSuper(); QuestMinutes.Follow(false); }
+                };
                 if (GentleVisuals.On) w.Opacity = 1;
             }
             _shownOn = want;
@@ -536,12 +542,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _timer?.Stop();
             _timer = null;
             StopVideo();
-            foreach (var w in Windows)
+            var windows = Windows.ToArray();
+            Windows.Clear();
+            foreach (var w in windows)
             {
                 try { w.Close(); }
                 catch (Exception ex) { Log.Debug("Spiral: failed to close a window: {E}", ex.Message); }
             }
-            Windows.Clear();
             _hostFade?.Dispose();
             _hostFade = null;
             foreach (var h in Hosted) { h.Lease.Canvas.Children.Remove(h.Root); h.Lease.Dispose(); }

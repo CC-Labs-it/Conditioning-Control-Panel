@@ -18,7 +18,7 @@ internal sealed class FloatingVideoReveal
     private bool _presented, _closed;
     private readonly bool _animate;
     private BeatLoop? _loop;
-    private Action? _revealed;
+    private Action? _revealed, _vanishDone;
     internal bool IsAnimating => _loop != null;
     internal Func<Window, PixelRect[]?, bool, bool> InputRegionWriter { get; set; } =
         (window, rects, sync) => X11Overlay.SetWindowInputRegion(window, rects, sync);
@@ -40,25 +40,7 @@ internal sealed class FloatingVideoReveal
     {
         if (_closed || _presented) return;
         _presented = true;
-        if (_animate && AmbientFxCanvas.Env.Level == MotionLevel.Full
-            && _window.Content is Control frame
-            && double.IsFinite(_window.Width) && _window.Width > 0
-            && double.IsFinite(_window.Height) && _window.Height > 0)
-        {
-            _width = _window.Width;
-            _height = _window.Height;
-            _frame = frame;
-            _previousClip = frame.Clip;
-            _clip = new RectangleGeometry();
-            frame.Clip = _clip;
-            RevealAt(0);
-            if (_clip != null)
-            {
-                // Shared frame beat; parked until Show. Start re-steps t = 0, already written above.
-                _loop = new BeatLoop(frame, t => { if (t > 0) RevealAt(t * 1000); });
-                _loop.Start();
-            }
-        }
+        if (_animate) BeginClip();
         _window.Show();
         if (!_closed) _holdAudio?.Invoke(false);
         if (_closed) return;
@@ -66,16 +48,51 @@ internal sealed class FloatingVideoReveal
         else _revealed = revealed;
     }
 
-    // WPF FloatingSpawnLook: reveal the centre without resizing the window or its picture.
+    /// <summary>Clips the content from the centre at full motion; false (nothing changed) otherwise.</summary>
+    private bool BeginClip()
+    {
+        if (AmbientFxCanvas.Env.Level != MotionLevel.Full || _window.Content is not Control frame
+            || !double.IsFinite(_window.Width) || _window.Width <= 0
+            || !double.IsFinite(_window.Height) || _window.Height <= 0) return false;
+        _width = _window.Width;
+        _height = _window.Height;
+        _frame = frame;
+        _previousClip = frame.Clip;
+        _clip = new RectangleGeometry();
+        frame.Clip = _clip;
+        RevealAt(0);
+        if (_clip == null) return false;
+        // Shared frame beat; parked until Show. Start re-steps t = 0, already written above.
+        _loop = new BeatLoop(frame, t => { if (t > 0) RevealAt(t * 1000); });
+        _loop.Start();
+        return true;
+    }
+
+    /// <summary>WPF FloatingVideoFrame.Vanish (FloatingInstances.cs:814): a shown window shrinks into its centre
+    /// (180 ms ease-in) at full motion, silenced; <paramref name="done"/> runs once at the end, or at once without
+    /// the animation. Cancel or Close drops it, so the owner must finish its own teardown then.</summary>
+    public void Vanish(Action done)
+    {
+        _revealed = null;
+        StopAnimation();
+        var shown = _presented && !_closed && _window.IsVisible;
+        _closed = true;
+        _holdAudio?.Invoke(true);
+        _vanishDone = done;
+        if (!shown || !BeginClip()) FinishVanish();
+    }
+
+    // WPF FloatingSpawnLook: reveal the centre without resizing the window or its picture (and the vanish back into it).
     internal void RevealAt(double elapsedMs)
     {
-        if (_closed || _clip == null) return;
-        var t = Math.Clamp(elapsedMs / 260, 0, 1);
-        var scale = 0.7 + 0.3 * (1 - Math.Pow(1 - t, 3));
+        if (_clip == null || (_closed && _vanishDone == null)) return;
+        var vanish = _vanishDone != null;
+        var t = Math.Clamp(elapsedMs / (vanish ? 180 : 260), 0, 1);
+        var scale = vanish ? 1 - t * t * t : 0.7 + 0.3 * (1 - Math.Pow(1 - t, 3));
         var width = _width * scale;
         var height = _height * scale;
         _clip.Rect = new Rect((_width - width) / 2, (_height - height) / 2, width, height);
-        if (t >= 1) { FinishReveal(); return; }
+        if (t >= 1) { if (vanish) FinishVanish(); else FinishReveal(); return; }
         // X11 and Win32 input regions are physical pixels; the clip is in DIPs. Before Show,
         // use the chosen screen's scale and synchronize the region before the window is mapped.
         var scaling = _window.IsVisible ? _window.RenderScaling
@@ -84,12 +101,12 @@ internal sealed class FloatingVideoReveal
         _inputRegionChanged = true;
         try
         {
-            if (!InputRegionWriter(_window, new[] { rect }, !_window.IsVisible)) FinishReveal();
+            if (!InputRegionWriter(_window, new[] { rect }, !_window.IsVisible)) { if (vanish) FinishVanish(); else FinishReveal(); }
         }
         catch (Exception ex)
         {
             Serilog.Log.Debug(ex, "VideoService: floating input region failed");
-            FinishReveal();
+            if (vanish) FinishVanish(); else FinishReveal();
         }
     }
 
@@ -109,6 +126,14 @@ internal sealed class FloatingVideoReveal
         var callback = _revealed;
         _revealed = null;
         if (!_closed) callback?.Invoke();
+    }
+
+    private void FinishVanish()
+    {
+        var done = _vanishDone;
+        _vanishDone = null;
+        StopAnimation();
+        done?.Invoke();
     }
 
     private void StopAnimation()
@@ -132,6 +157,7 @@ internal sealed class FloatingVideoReveal
     {
         _closed = true;
         _revealed = null;
+        _vanishDone = null;
         StopAnimation();
         _holdAudio?.Invoke(true);
     }
@@ -140,6 +166,7 @@ internal sealed class FloatingVideoReveal
     {
         _closed = true;
         _revealed = null;
+        _vanishDone = null;
         StopAnimation();
         _holdAudio?.Invoke(true);
         _window.Close();

@@ -59,6 +59,7 @@ internal static class AccountSeed
             return false;
         }
         (Patreon, SubscribeStar, Discord) = (patreon, substar, discord);
+        Services.GoonGame.GoonAvatarCache.OwnDiscordProvider = () => (discord.IsAuthenticated && !string.IsNullOrEmpty(discord.UserId), discord.Avatar, discord.GetAvatarUrl(128));
         BindSuperTierEvents(patreon, substar);
         // New providers, new reading state: no lower reading waiting for its second look, no focus read throttled.
         (Readings, FocusRefresh, _lastLowerLogged) = (new EntitlementReadings(), new EntitlementTierMonitor(), null);
@@ -310,6 +311,8 @@ internal static class AccountSeed
             Prizes = PrizeOwnership.Feed,
             // WPF ProfileSyncService.cs:2099-2118: cloud achievements are restored silently (restack b164, #3712).
             RestoreAchievements = ids => App.Achievements?.RestoreCloudAchievements(ids),
+            // WPF ProfileSyncService.cs:1983-1994: sync whitelist enables Patreon/Lab access for non-Patreon logins.
+            WhitelistGranted = () => Patreon?.SetWhitelistStatus(true),
             SyncProgressionChanged = () => ProfileLoaded?.Invoke(),
             ReceiptReceived = PrizeOwnership.SyncReceipt,
             Countdown = App.DescentCountdown,

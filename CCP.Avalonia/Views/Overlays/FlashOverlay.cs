@@ -93,6 +93,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             AboutToDisplay?.Invoke();
             return true;
         }
+        /// <summary>WPF FlashService.LastDisplayedImagePaths.Count for the latest Displayed batch.</summary>
+        internal static int LastDisplayedCount { get; private set; } = 1;
         internal static event Action? Clicked;
         internal static Action<Action, TimeSpan> After = (then, delay) => DispatcherTimer.RunOnce(then, delay);
         // Test seam: headless has no click-through overlays, so the burst would stop before loading.
@@ -161,6 +163,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     _warnedEmpty = true;
                     // Outside the warn-once flag: the offer keeps its own once-per-launch budget (WPF FlashService.cs:971).
                     Platform.RemoteMediaOffer.Offer("flashes");
+                    Windows.EmiDesk.EmiOffers.AnnounceEmptyLibrary();
                     return;
                 }
 
@@ -258,10 +261,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             var enabled = VoicePool(s);
             var allowed = new HashSet<string>(enabled, StringComparer.OrdinalIgnoreCase);
-            while (VoiceQueue.Count > 0 && !allowed.Contains(VoiceQueue.Peek())) VoiceQueue.Dequeue();
-            if (VoiceQueue.Count == 0)
-                foreach (var file in enabled.OrderBy(_ => Rng.Next())) VoiceQueue.Enqueue(file);
-            return VoiceQueue.Count == 0 ? null : VoiceQueue.Dequeue();
+            lock (VoiceQueue)
+            {
+                while (VoiceQueue.Count > 0 && !allowed.Contains(VoiceQueue.Peek())) VoiceQueue.Dequeue();
+                if (VoiceQueue.Count == 0)
+                    foreach (var file in enabled.OrderBy(_ => Rng.Next())) VoiceQueue.Enqueue(file);
+                return VoiceQueue.Count == 0 ? null : VoiceQueue.Dequeue();
+            }
         }
         internal static async Task<double?> VoiceAfterLead(AppSettings s, int generation, string? path = null,
             Action<double>? durationChanged = null, CancellationTokenSource? owner = null, Func<Task<bool>>? prepare = null)
@@ -392,7 +398,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     {
                         // WPF FlashService.cs:1705-1711 reads the current cap at each spawn.
                         if (refused || _closed || generation != _generation || owner?.IsCancellationRequested == true || OnScreen >= Cap(CoreSettings.Current, ambient)) { Drop(bmp); return; }
-                        refused = !ShowOwned(bmp, rect, path, screen, alpha, fade, timing?.Current ?? lifetime, clickable, ambient, hydraGeneration, inheritMotion, !notified, timing, owner, suppressHaptic);
+                        refused = !ShowOwned(bmp, rect, path, screen, alpha, fade, timing?.Current ?? lifetime, clickable, ambient, hydraGeneration, inheritMotion, !notified, timing, owner, suppressHaptic, flashes.Count);
                         notified |= !refused;
                     }
                     catch (Exception ex) { refused = true; Log.Error(ex, "Flash: spawn failed"); }
@@ -414,7 +420,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         }
 
         private static bool ShowOwned(Bitmap bmp, PixelRect rect, string path, Screen screen, double alpha, TimeSpan fade,
-            TimeSpan lifetime, bool clickable, bool ambient, int hydraGeneration, FlashMotionStyle? inheritMotion, bool notify, BurstLifetime? timing, CancellationTokenSource? owner, bool suppressHaptic)
+            TimeSpan lifetime, bool clickable, bool ambient, int hydraGeneration, FlashMotionStyle? inheritMotion, bool notify, BurstLifetime? timing, CancellationTokenSource? owner, bool suppressHaptic, int batchCount = 1)
         {
             var generation = Volatile.Read(ref _generation);
             var s = CoreSettings.Current;
@@ -441,7 +447,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     ApplyLuminance(bmp, path, lifetime);
                     _ = CoreHaptics.Service?.FlashDecayVibeAsync();
                 }
-                if (notify) Displayed?.Invoke();
+                if (notify) { LastDisplayedCount = Math.Max(1, batchCount); Displayed?.Invoke(); }
                 Paid(path, s, hydraGeneration, multiplier);
                 return true;
             }
@@ -466,7 +472,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 _ = CoreHaptics.Service?.FlashDecayVibeAsync(); // WPF FlashService.cs:2143-2155
             }
             timing?.Track(w.SetVoiceLifetime);
-            if (notify) Displayed?.Invoke();
+            if (notify) { LastDisplayedCount = Math.Max(1, batchCount); Displayed?.Invoke(); }
             Paid(path, s, hydraGeneration, multiplier);
             return true;
         }
@@ -899,8 +905,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (final) RemoteFlashSource.CleanupCache();
         }
 
-        // WPF FlashService.LoadAssets / RefreshImagesPath: retain refused deletes for the next sweep.
-        internal static void ReloadAssets() => PackImages.CleanupTemps();
+        // WPF FlashService.LoadAssets (FlashService.cs:884-896): drop the voice queue and sweep
+        // decrypted pack temps (retaining refused deletes for the next sweep). The shuffle bags keep
+        // their cycle, as WPF's DiskBag/PackBag do: a changed pool is re-dealt without restarting coverage.
+        internal static void ReloadAssets()
+        {
+            lock (VoiceQueue) VoiceQueue.Clear();
+            PackImages.CleanupTemps();
+        }
 
         /// <summary>The burst a Core provider fires (tests swap it).</summary>
         internal static Action<Visual, bool> Fire = (host, ambient) => TriggerOnce(host, ambient: ambient);
@@ -1175,7 +1187,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         }
 
         /// <summary>The enabled images under the assets folder (WPF GetMediaFiles).</summary>
-        private static List<string> FlashFiles(AppSettings s)
+        internal static List<string> FlashFiles(AppSettings s)
         {
             var root = CorePaths.EffectiveAssets;
             var dir = Path.Combine(root, "images");

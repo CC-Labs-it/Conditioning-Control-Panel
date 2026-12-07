@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -9,6 +10,7 @@ using Avalonia.Threading;
 using Avalonia.Skia;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
+using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Games;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Services;
@@ -99,6 +101,7 @@ public sealed class FypPanicLadderTests
         var s = service.Current;
         (s.PanicKeyEnabled, s.PanicKey, s.PanicOverridesAll, s.FypWindowOpacity) = (true, "F8", false, 0.5);
         int feedStyleCalls = 0, opened = 0, closed = 0;
+        int resyncs = 0, resyncsAtOpen = -1;
         double mirrorAlpha = -1;
         string? refuse = null;
         var home = default(PixelRect);
@@ -111,7 +114,7 @@ public sealed class FypPanicLadderTests
         GameWindow.FypGhostMirror = (_, bounds, alpha) =>
         {
             opened++;
-            (home, mirrorAlpha) = (bounds, alpha);
+            (home, mirrorAlpha, resyncsAtOpen) = (bounds, alpha, resyncs);
             return refuse == null ? (new Disposer(() => closed++), null) : (null, refuse);
         };
         GameWindow.FypGhostMirrorOpacity = (_, a) => mirrorAlpha = a;
@@ -119,6 +122,7 @@ public sealed class FypPanicLadderTests
         var feed = new GameWindow(GameWindow.Games[GameWindow.FypId]);
         var sent = new List<JObject>();
         feed.Posted += json => sent.Add(JObject.Parse(json));
+        feed.RenderVisibilityResyncForTests = () => resyncs++;
         void Ghost() => feed.HandleMessage("{\"type\":\"settings-changed\",\"key\":\"clickThrough\",\"value\":true}");
         try
         {
@@ -127,6 +131,7 @@ public sealed class FypPanicLadderTests
             Ghost();
             Assert.True(feed.IsFypGhosted);
             Assert.Equal((1, 0.5), (opened, mirrorAlpha));
+            Assert.Equal(1, resyncsAtOpen);   // WPF FypHostService.cs:543: the parked feed is woken before the mirror opens
             Assert.True(feed.IsVisible);   // parked, never hidden or minimized: DWM must keep composing it
             Assert.True(feed.Position.X >= home.Right + 200);
             Assert.Equal(2, feed.FypGhostButtons.Count);
@@ -144,6 +149,7 @@ public sealed class FypPanicLadderTests
             var buttons = feed.FypGhostButtons.ToArray();
             GameWindow.CloseAllForPanic();   // the "games" panic surface
             Assert.Equal(2, closed);
+            Assert.False(feed.IsVisible);
             Assert.All(buttons, b => Assert.False(b.IsVisible));
 
             feed = new GameWindow(GameWindow.Games[GameWindow.FypId]);
@@ -165,6 +171,147 @@ public sealed class FypPanicLadderTests
             (GameWindow.FypGhostSupport, GameWindow.FypGhostClickThrough, GameWindow.FypGhostOpacity, GameWindow.FypGhostButtonConfigure,
                 GameWindow.FypGhostMirror, GameWindow.FypGhostMirrorOpacity, GameWindow.FypGhostNow) = old;
             CoreSettings.ServiceProvider = oldProvider;
+        }
+    });
+
+    private static void WithWindowsGhostFeed(Action<GameWindow, MainShellWindow, DateTime> body) => AvaloniaTestDispatcher.Run(() =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>().WithInterFont()
+                .With(AppFonts.Options()).ConfigureFonts(AppFonts.Register)
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        var oldProvider = CoreSettings.ServiceProvider;
+        var old = (GameWindow.FypGhostSupport, GameWindow.FypGhostButtonConfigure, GameWindow.FypGhostMirror,
+            GameWindow.FypGhostNow, GameWindow.FypGhostStartTick, GameWindow.FypGhostRaise, GameWindow.FypGhostPark, GameWindow.FypGhostMove);
+        var settingsDir = Directory.CreateTempSubdirectory("ccp-fyp-ghost-win-");
+        var service = new SettingsService(Path.Combine(settingsDir.FullName, "settings.json"));
+        CoreSettings.ServiceProvider = () => service;
+        (service.Current.PanicKeyEnabled, service.Current.PanicKey, service.Current.PanicOverridesAll, service.Current.FypWindowOpacity) = (true, "F8", false, 0.5);
+        var now = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        (GameWindow.FypGhostNow, GameWindow.FypGhostSupport, GameWindow.FypGhostButtonConfigure, GameWindow.FypGhostRaise) =
+            (() => now, () => GameWindow.FypGhostRefusal(true, false, false), (_, _, passive) => passive, _ => true);
+        var shell = new MainShellWindow();
+        var feed = new GameWindow(GameWindow.Games[GameWindow.FypId]);
+        try { feed.Show(); body(feed, shell, now); }
+        finally
+        {
+            feed.Close();
+            shell.Close();
+            (GameWindow.FypGhostSupport, GameWindow.FypGhostButtonConfigure, GameWindow.FypGhostMirror,
+                GameWindow.FypGhostNow, GameWindow.FypGhostStartTick, GameWindow.FypGhostRaise, GameWindow.FypGhostPark, GameWindow.FypGhostMove) = old;
+            CoreSettings.ServiceProvider = oldProvider;
+            settingsDir.Delete(true);
+        }
+    });
+
+    /// <summary>WPF FypHostService.cs:776-824,957-970: on Windows the parked feed keeps its window chrome
+    /// (DWM clips to client area) and never flashes monitor-sized on the home screen before moving off-screen.</summary>
+    [Fact]
+    public void WindowsGhostParksOffScreenWithoutFullscreenFlashOrChromeStrip() => WithWindowsGhostFeed((feed, _, _) =>
+    {
+        var home = default(PixelRect);
+        int closed = 0;
+        GameWindow.FypGhostMirror = (_, bounds, _) => { home = bounds; return (new Disposer(() => closed++), null); };
+        var (startPos, startDeco, startTop) = (feed.Position, feed.WindowDecorations, feed.Topmost);
+        var seenPositions = new List<PixelPoint>();
+        var seenDecos = new List<WindowDecorations>();
+        var seenTopmost = new List<bool>();
+        feed.PositionChanged += (_, e) => seenPositions.Add(e.Point);
+        feed.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == Window.WindowDecorationsProperty) seenDecos.Add(feed.WindowDecorations);
+            else if (e.Property == Window.TopmostProperty) seenTopmost.Add(feed.Topmost);
+        };
+        feed.HandleMessage("{\"type\":\"settings-changed\",\"key\":\"clickThrough\",\"value\":true}");
+        Assert.True(feed.IsFypGhosted);
+        Assert.Equal((startDeco, startTop), (feed.WindowDecorations, feed.Topmost));
+        Assert.DoesNotContain(WindowDecorations.None, seenDecos);
+        Assert.DoesNotContain(true, seenTopmost);
+        Assert.True(feed.Position.X >= home.Right + 200);
+        Assert.DoesNotContain(home.Position, seenPositions);
+        feed.ExitFypGhost();
+        Assert.False(feed.IsFypGhosted);
+        Assert.Equal((1, startPos, startDeco, startTop), (closed, feed.Position, feed.WindowDecorations, feed.Topmost));
+
+        var winRect = new PixelRect(100, 120, 1296, 839);
+        Assert.Equal(new PixelRect(2120, 0, 1936, 1119),
+            Win32GhostMirror.ComputeParkRect(new PixelRect(0, 0, 1920, 1080), 1920, winRect, new PixelSize(1280, 800)));
+        var moves = new List<PixelRect>();
+        PixelRect parkedRect = default;
+        GameWindow.FypGhostPark = (_, h, vr) => (winRect, parkedRect = Win32GhostMirror.ComputeParkRect(h, vr, winRect, new PixelSize(1280, 800)));
+        GameWindow.FypGhostMove = (_, r) => { moves.Add(r); return true; };
+        feed.WindowState = WindowState.Maximized;
+        feed.HandleMessage("{\"type\":\"settings-changed\",\"key\":\"clickThrough\",\"value\":true}");
+        Assert.True(feed.IsFypGhosted);
+        Assert.Equal((WindowState.Normal, startDeco), (feed.WindowState, feed.WindowDecorations));
+        feed.WindowState = WindowState.Minimized;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(parkedRect, Assert.Single(moves));
+        feed.ExitFypGhost();
+        Assert.Equal((winRect, WindowState.Maximized), (moves[^1], feed.WindowState));
+    });
+
+    /// <summary>WPF FypHostService.cs:1105-1110 and Win32GhostMirror.Tick: 5 s tick logs native visible/iconic/cloaked/rect
+    /// diagnostics, keeps re-asserting topmost if a diag query fails, and emits nothing after mirror close, exit, or panic.</summary>
+    [Fact]
+    public void WindowsGhostLogsNativeDiagnosticsAndStopsOnExitCloseAndPanic() => WithWindowsGhostFeed((feed, shell, now) =>
+    {
+        var oldMirror = (Win32GhostMirror.ColorKeyCheck, Win32GhostMirror.SourceDiagProbe,
+            Win32GhostMirror.SourceDiagLog, Win32GhostMirror.TopmostReassert);
+        Action? tick = null;
+        int ticksStopped = 0, topmostCalls = 0;
+        bool colorKeyOk = true, throwDiag = false;
+        var logged = new List<Win32GhostMirror.SourceDiag>();
+        var sample = new Win32GhostMirror.SourceDiag(true, false, 0, new PixelRect(2120, 0, 1936, 1119));
+        Win32GhostMirror? liveMirror = null;
+        GameWindow.FypGhostStartTick = a => { tick = a; return new Disposer(() => ticksStopped++); };
+        GameWindow.FypGhostMirror = (_, _, _) => (liveMirror = Win32GhostMirror.CreateForTests(new IntPtr(0x100), new IntPtr(0x200)), null);
+        Win32GhostMirror.ColorKeyCheck = _ => colorKeyOk;
+        Win32GhostMirror.SourceDiagProbe = _ => throwDiag ? throw new InvalidOperationException("probe boom") : sample;
+        Win32GhostMirror.SourceDiagLog = logged.Add;
+        Win32GhostMirror.TopmostReassert = _ => topmostCalls++;
+        void Ghost() => feed.HandleMessage("{\"type\":\"settings-changed\",\"key\":\"clickThrough\",\"value\":true}");
+        try
+        {
+            Ghost();
+            var activeTick = tick!;
+            activeTick();
+            Assert.Equal(sample, Assert.Single(logged));
+            Assert.Equal(1, topmostCalls);
+            throwDiag = true;
+            activeTick(); // failed diag still re-asserts topmost (WPF FypHostService.cs:1112-1113)
+            Assert.Equal((1, 2), (logged.Count, topmostCalls));
+            throwDiag = false;
+            liveMirror!.Dispose();
+            Assert.True(liveMirror.Tick()); // closed mirror emits no post-close diagnostics
+            Assert.Equal((1, 2), (logged.Count, topmostCalls));
+            feed.ExitFypGhost();
+            activeTick();
+            Assert.Equal((1, 1), (ticksStopped, logged.Count));
+            Ghost();
+            var lostTick = tick!;
+            colorKeyOk = false;
+            lostTick(); // colour key loss drops ghost without healthy diag (WPF FypHostService.cs:1096-1104)
+            Assert.False(feed.IsFypGhosted);
+            Assert.Equal((2, 1), (ticksStopped, logged.Count));
+            colorKeyOk = true;
+            Ghost();
+            var panicTick = tick!;
+            shell.HandlePanicKeyPress(now.ToLocalTime());
+            panicTick();
+            Assert.False(feed.IsFypGhosted);
+            Assert.Equal((3, 1), (ticksStopped, logged.Count));
+            Ghost();
+            var closeTick = tick!;
+            GameWindow.CloseAllForPanic();
+            closeTick();
+            Assert.False(feed.IsFypGhosted);
+            Assert.Equal((4, 1), (ticksStopped, logged.Count));
+        }
+        finally
+        {
+            (Win32GhostMirror.ColorKeyCheck, Win32GhostMirror.SourceDiagProbe,
+                Win32GhostMirror.SourceDiagLog, Win32GhostMirror.TopmostReassert) = oldMirror;
         }
     });
 
@@ -608,7 +755,9 @@ public sealed class FypPanicLadderTests
             var homePos = feed.Position;
             feed.HandleMessage("{\"type\":\"settings-changed\",\"key\":\"clickThrough\",\"value\":true}");
             Assert.True(feed.IsFypGhosted);
-            Assert.Empty(events);
+            // #5960 (WPF FypHostService.cs:543): ghost entry wakes the parked feed once before the mirror opens.
+            Assert.Equal(new[] { "resync" }, events);
+            events.Clear();
 
             // Simulate a minimize slipping through right before exit (WPF FypHostService.cs:959-963).
             feed.WindowState = WindowState.Minimized;
@@ -618,6 +767,8 @@ public sealed class FypPanicLadderTests
                 if (e.Property == Window.WindowDecorationsProperty && feed.WindowDecorations != WindowDecorations.None)
                     stateAtBoundsRestore = feed.WindowState;
             };
+            // #6160 keeps the chrome while parked (WPF FypHostService.cs:776-824), so the bounds restore shows as a move.
+            feed.PositionChanged += (_, _) => stateAtBoundsRestore ??= feed.WindowState;
 
             shell.HandlePanicKeyPress(now.ToLocalTime());
             Assert.False(feed.IsFypGhosted);
@@ -641,6 +792,9 @@ public sealed class FypPanicLadderTests
             feed.Show();
             feed.HandleMessage("{\"type\":\"settings-changed\",\"key\":\"clickThrough\",\"value\":true}");
             Assert.True(feed.IsFypGhosted);
+            // #5960 (WPF FypHostService.cs:543): ghost entry wakes the parked feed once before the mirror opens.
+            Assert.Equal(new[] { "resync" }, events);
+            events.Clear();
             var park = feed.Position;
 
             bool handled = false;
@@ -674,6 +828,9 @@ public sealed class FypPanicLadderTests
             feed.Show();
             feed.HandleMessage("{\"type\":\"settings-changed\",\"key\":\"clickThrough\",\"value\":true}");
             Assert.True(feed.IsFypGhosted);
+            // #5960 (WPF FypHostService.cs:543): ghost entry wakes the parked feed once before the mirror opens.
+            Assert.Equal(new[] { "resync" }, events);
+            events.Clear();
             var buttons = feed.FypGhostButtons.ToArray();
 
             // Queue both hide-heal and minimize-heal, then panic-close before the dispatcher drains them.
@@ -691,6 +848,79 @@ public sealed class FypPanicLadderTests
             Assert.All(buttons, b => Assert.False(b.IsVisible));
             Assert.Empty(events);
         });
+    // WPF FypHostService.cs:105,833,974 and ChaosWebViewHost.cs:970-1005: ghost mode suspends native
+    // main-window glue, holds it off across owner state changes, resumes on exit/refusal, and never re-links on panic close.
+    [Fact]
+    public void GhostModeSuspendsMainWindowOwnerAndPanicCloseLeavesNoStaleHook() => AvaloniaTestDispatcher.Run(() =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>().WithInterFont()
+                .With(global::ConditioningControlPanel.Avalonia.Platform.AppFonts.Options())
+                .ConfigureFonts(global::ConditioningControlPanel.Avalonia.Platform.AppFonts.Register)
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        var oldProvider = CoreSettings.ServiceProvider;
+        var old = (GameWindow.FypGhostSupport, GameWindow.FypGhostButtonConfigure, GameWindow.FypGhostMirror, GameWindow.FypGhostNow);
+        var oldOwner = (global::ConditioningControlPanel.Avalonia.Platform.NativeWindowOwner.HandleForTests,
+            global::ConditioningControlPanel.Avalonia.Platform.NativeWindowOwner.SetForTests);
+        var service = new SettingsService();
+        CoreSettings.ServiceProvider = () => service;
+        (service.Current.PanicKeyEnabled, service.Current.PanicKey, service.Current.PanicOverridesAll) = (true, "F8", false);
+        string? refuse = null;
+        int linkCalls = 0, unlinkCalls = 0;
+        var now = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        GameWindow.FypGhostNow = () => now;
+        GameWindow.FypGhostSupport = () => GameWindow.FypGhostRefusal(true, false, false);
+        GameWindow.FypGhostButtonConfigure = (_, _, passive) => passive;
+        GameWindow.FypGhostMirror = (_, _, _) => refuse == null ? (new Disposer(() => { }), null) : (null, refuse);
+        global::ConditioningControlPanel.Avalonia.Platform.NativeWindowOwner.HandleForTests = _ => new global::Avalonia.Platform.PlatformHandle(new IntPtr(42), "HWND");
+        global::ConditioningControlPanel.Avalonia.Platform.NativeWindowOwner.SetForTests = (_, target) => { if (target is null) unlinkCalls++; else linkCalls++; return true; };
+        var shell = new MainShellWindow();
+        var feed = new GameWindow(GameWindow.Games[GameWindow.FypId]);
+        void Ghost() => feed.HandleMessage("{\"type\":\"settings-changed\",\"key\":\"clickThrough\",\"value\":true}");
+        try
+        {
+            shell.Show(); feed.Show();
+            feed.AttachEligibleGameOwner(shell);
+            Assert.True(feed.JustDropOwnerLinked);
+            int linksBeforeGhost = linkCalls;
+
+            Ghost();
+            Assert.True(feed.IsFypGhosted);
+            Assert.False(feed.JustDropOwnerLinked);
+            shell.WindowState = WindowState.Minimized; shell.WindowState = WindowState.Normal; Dispatcher.UIThread.RunJobs();
+            Assert.False(feed.JustDropOwnerLinked);
+            Assert.Equal(linksBeforeGhost, linkCalls);
+
+            shell.HandlePanicKeyPress(now.ToLocalTime());
+            Assert.False(feed.IsFypGhosted);
+            Assert.True(feed.JustDropOwnerLinked);
+            Assert.True(linkCalls > linksBeforeGhost);
+
+            refuse = "thumbnail-source-empty";
+            Ghost();
+            Assert.False(feed.IsFypGhosted);
+            Assert.True(feed.JustDropOwnerLinked);
+            refuse = null;
+
+            Ghost();
+            Assert.False(feed.JustDropOwnerLinked);
+            int linksBeforePanic = linkCalls;
+            GameWindow.CloseAllForPanic();
+            Assert.False(feed.IsVisible || feed.IsFypGhosted || feed.JustDropOwnerLinked);
+            Assert.Equal(linksBeforePanic, linkCalls);
+            int linksAfterClose = linkCalls, unlinksAfterClose = unlinkCalls;
+            shell.WindowState = WindowState.Minimized; shell.WindowState = WindowState.Normal; Dispatcher.UIThread.RunJobs();
+            Assert.Equal((linksAfterClose, unlinksAfterClose), (linkCalls, unlinkCalls));
+        }
+        finally
+        {
+            feed.Close(); shell.Close(); Dispatcher.UIThread.RunJobs();
+            (GameWindow.FypGhostSupport, GameWindow.FypGhostButtonConfigure, GameWindow.FypGhostMirror, GameWindow.FypGhostNow) = old;
+            (global::ConditioningControlPanel.Avalonia.Platform.NativeWindowOwner.HandleForTests,
+                global::ConditioningControlPanel.Avalonia.Platform.NativeWindowOwner.SetForTests) = oldOwner;
+            CoreSettings.ServiceProvider = oldProvider;
+        }
+    });
 
     private sealed class TickDisposal(Action stop) : IDisposable
     {

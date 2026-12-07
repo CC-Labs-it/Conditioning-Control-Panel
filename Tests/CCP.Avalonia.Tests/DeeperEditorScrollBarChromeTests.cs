@@ -1,0 +1,181 @@
+using System.Linq;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Styling;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using CCP.Avalonia.Testing;
+using ConditioningControlPanel.Avalonia.Views.Deeper;
+using ConditioningControlPanel.Models.Deeper;
+using Xunit;
+
+namespace CCP.Avalonia.Tests;
+
+[Collection(RunsAloneCollection.Name)]
+public sealed class DeeperEditorScrollBarChromeTests
+{
+    private static void Setup()
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+    }
+
+    private static ScrollBar Bar(ScrollViewer viewer, string name) =>
+        viewer.GetVisualDescendants().OfType<ScrollBar>()
+            .Single(b => b.Name == name && b.TemplatedParent == viewer);
+
+    private static void AssertHoverAndPressOpacity(Window host, Thumb thumb, Border bd, object expectedBrush)
+    {
+        Assert.Same(expectedBrush, bd.Background);
+        Assert.Equal(0.55, bd.Opacity, 3);
+
+        var center = thumb.TranslatePoint(new Point(thumb.Bounds.Width / 2, thumb.Bounds.Height / 2), host)!.Value;
+        host.MouseMove(center);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Same(expectedBrush, bd.Background);
+        Assert.Equal(0.80, bd.Opacity, 3);
+
+        host.MouseDown(center, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Same(expectedBrush, bd.Background);
+        Assert.Equal(1.0, bd.Opacity, 3);
+
+        host.MouseUp(center, MouseButton.Left);
+        host.MouseMove(new Point(0, 0));
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(0.55, bd.Opacity, 3);
+    }
+
+    [Fact]
+    public Task VerticalAndHorizontalScrollBarsUseDeeperAccentChrome() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        var editor = new DeeperEditorWindow(new Enhancement { MediaSource = "*" }, null);
+        try
+        {
+            editor.Show();
+
+            var inspector = editor.FindControl<ScrollViewer>("InspectorScroll")!;
+            if (inspector.Content is Panel inspectorPanel)
+                inspectorPanel.Children.Add(new Border { Height = 2000 });
+
+            var timelineScroll = editor.FindControl<ScrollViewer>("TimelineScroll")!;
+            var timelineCanvas = editor.FindControl<Canvas>("TimelineCanvas")!;
+            timelineCanvas.Width = 4000;
+
+            Dispatcher.UIThread.RunJobs();
+            editor.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.IsType<ControlTheme>(editor.Resources["DeeperScrollBarRepeat"]);
+            Assert.IsType<ControlTheme>(editor.Resources["DeeperScrollBarThumb"]);
+            Assert.IsType<ControlTheme>(editor.Resources[typeof(ScrollBar)]);
+
+            var accentBrush = editor.FindResource("DeeperAccentBrush")!;
+            var trackBrush = editor.FindResource("DeeperLaneSeparatorBrush")!;
+
+            var vBar = Bar(inspector, "PART_VerticalScrollBar");
+            vBar.ApplyTemplate();
+            Assert.Equal(8, vBar.Bounds.Width);
+            Assert.Equal(Brushes.Transparent, vBar.Background);
+
+            var vTrackBg = vBar.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "TrackBg");
+            Assert.Same(trackBrush, vTrackBg.Background);
+            Assert.Equal(new CornerRadius(4), vTrackBg.CornerRadius);
+            Assert.Equal(0.4, vTrackBg.Opacity, 3);
+            Assert.Equal(new Thickness(1), vTrackBg.Margin);
+
+            var vTrack = vBar.GetVisualDescendants().OfType<Track>().Single(t => t.Name == "PART_Track");
+            Assert.True(vTrack.IsDirectionReversed);
+
+            var vLineUp = vBar.GetVisualDescendants().OfType<RepeatButton>().Single(b => b.Name == "PART_LineUpButton");
+            var vLineDown = vBar.GetVisualDescendants().OfType<RepeatButton>().Single(b => b.Name == "PART_LineDownButton");
+            Assert.False(vLineUp.Focusable);
+            Assert.False(vLineUp.IsTabStop);
+            Assert.False(vLineDown.Focusable);
+            Assert.False(vLineDown.IsTabStop);
+
+            var vThumb = vBar.GetVisualDescendants().OfType<Thumb>().Single(t => t.Name == "ThumbElement");
+            Assert.Equal(6, vThumb.MinWidth);
+            Assert.Equal(30, vThumb.MinHeight);
+            Assert.Equal("Hand", vThumb.Cursor?.ToString());
+            var vBd = vThumb.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "Bd");
+            Assert.Equal(new CornerRadius(4), vBd.CornerRadius);
+            AssertHoverAndPressOpacity(editor, vThumb, vBd, accentBrush);
+
+            vBar.IsEnabled = false;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0.15, vTrackBg.Opacity, 3);
+            vBar.IsEnabled = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0.4, vTrackBg.Opacity, 3);
+
+            var beforeY = inspector.Offset.Y;
+            vLineDown.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(beforeY + inspector.SmallChange.Height, inspector.Offset.Y);
+
+            var hBar = Bar(timelineScroll, "PART_HorizontalScrollBar");
+            hBar.ApplyTemplate();
+            Assert.Equal(8, hBar.Bounds.Height);
+
+            var hTrackBg = hBar.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "TrackBg");
+            Assert.Same(trackBrush, hTrackBg.Background);
+            Assert.Equal(new CornerRadius(4), hTrackBg.CornerRadius);
+            Assert.Equal(0.4, hTrackBg.Opacity, 3);
+            Assert.Equal(new Thickness(1), hTrackBg.Margin);
+
+            var hTrack = hBar.GetVisualDescendants().OfType<Track>().Single(t => t.Name == "PART_Track");
+            Assert.False(hTrack.IsDirectionReversed);
+
+            var hThumb = hBar.GetVisualDescendants().OfType<Thumb>().Single(t => t.Name == "ThumbElement");
+            Assert.Equal(30, hThumb.MinWidth);
+            Assert.Equal(6, hThumb.MinHeight);
+            Assert.Equal("Hand", hThumb.Cursor?.ToString());
+            var hBd = hThumb.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "Bd");
+            Assert.Equal(new CornerRadius(4), hBd.CornerRadius);
+            AssertHoverAndPressOpacity(editor, hThumb, hBd, accentBrush);
+
+            var beforeX = timelineScroll.Offset.X;
+            var hLineDown = hBar.GetVisualDescendants().OfType<RepeatButton>().Single(b => b.Name == "PART_LineDownButton");
+            hLineDown.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(beforeX + timelineScroll.SmallChange.Width, timelineScroll.Offset.X);
+        }
+        finally { editor.ForceClose(); }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task DeeperScrollBarThemeDoesNotLeakOutsideEditorWindow() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        var viewer = new ScrollViewer
+        {
+            Height = 200,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Content = new Border { Height = 2000 },
+        };
+        var host = new Window { Width = 300, Height = 250, Content = viewer };
+        try
+        {
+            host.Show();
+            Dispatcher.UIThread.RunJobs();
+            var bar = Bar(viewer, "PART_VerticalScrollBar");
+            var trackBg = bar.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "TrackBg");
+            var thumb = bar.GetVisualDescendants().OfType<Thumb>().Single(t => t.Name == "ThumbElement");
+            Assert.Same(host.FindResource("PanelAccentBrush"), trackBg.Background);
+            Assert.Equal(0.2, trackBg.Opacity, 3);
+            Assert.Same(host.FindResource("PanelAccentHoverBrush"), thumb.Background);
+        }
+        finally { host.Close(); }
+        return Task.CompletedTask;
+    });
+}

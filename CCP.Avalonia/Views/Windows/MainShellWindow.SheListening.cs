@@ -8,8 +8,7 @@
 // The mic opens through MainShellWindow.VoiceCommands.cs (the wake loop / push-to-talk feeding
 // Core VoiceCommands) exactly under WPF's conditions; every repaint here reconciles it, so arm,
 // Stop, revoke and an entitlement lapse all open or close it. The title-bar mic pill (WPF
-// MainWindow.LabTab.cs UpdateMicPill) lives here too. ponytail: not here - sherpa wake engine
-// (calibration shows WPF's "not installed" notice).
+// MainWindow.LabTab.cs UpdateMicPill) lives here too.
 //
 // _slLoading, not _isLoading: a partial-class field is declared once, and Avalonia's CheckBox
 // raises IsCheckedChanged on a programmatic set, so seeding needs its own guard.
@@ -111,17 +110,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             RefreshPremiumGate(tab, "SheListeningGate", "voice");
         }
 
-        // WPF MainWindow.SheListening.cs:151: check on every tab refresh, including after a model is added or removed.
-        // This head cannot run sherpa yet; finding a model must not imply that the engine is active.
-        private void RefreshWakeEngineStatus()
-        {
-            var tab = SheListeningPage;
-            if (tab == null) return;
-            tab.TxtSL_WakeEngineStatus.Text = Loc.Get(SherpaWakeService.FindModel(WakeModelRoot) != null
-                ? "she_wake_model_found_unavailable"
-                : "she_wake_unavailable_status");
-        }
-
         /// <summary>
         /// Repaint the read-only microphone chips on She's Listening AND re-seed the voice-mode
         /// rows in Settings &gt; Devices from the settings file.
@@ -174,6 +162,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal void RefreshSheListeningStatus()
         {
             UpdateMicPill(); // WPF SheListening.cs:423: every arm/disarm flows through here
+            RefreshWakeEngineStatus();
             var tab = SheListeningPage;
             if (tab == null) return;
 
@@ -301,18 +290,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             if (Named<Border>("MicActivePill") is not { } pill) return;
             var s = CoreSettings.Current;
-            pill.IsVisible = (s.MicConsentGiven && s.SpeechWakeWordEnabled) || VoiceSpeech?.IsListening == true;
+            pill.IsVisible = (s.MicConsentGiven && s.SpeechWakeWordEnabled) || VoiceSpeech?.IsListening == true || Platform.PulseMicSource.Wake?.IsListening == true;
         }
 
         private Services.Speech.SpeechEngine? _micPillEngine;
+        private Platform.SherpaWakeSpotter? _micPillWake;
 
         /// <summary>WPF WireMicActivePill (MainWindow.xaml.cs:3594): repaint the pill on every capture
         /// change. The event fires off the capture thread, so it is posted.</summary>
         private void InitializeMicActivePill()
         {
+            void LanguageChanged(object? sender, EventArgs e) => global::Avalonia.Threading.Dispatcher.UIThread.Post(RefreshWakeEngineStatus);
+            LocalizationManager.Instance.LanguageChanged += LanguageChanged;
+            Closed += (_, _) => LocalizationManager.Instance.LanguageChanged -= LanguageChanged;
             _micPillEngine = VoiceSpeech;
             if (_micPillEngine != null) _micPillEngine.ListeningChanged += OnMicListeningChanged;
-            Closed += (_, _) => { if (_micPillEngine != null) _micPillEngine.ListeningChanged -= OnMicListeningChanged; };
+            _micPillWake = Platform.PulseMicSource.Wake;
+            if (_micPillWake != null) _micPillWake.ListeningChanged += OnMicListeningChanged;
+            Closed += (_, _) => { if (_micPillEngine != null) _micPillEngine.ListeningChanged -= OnMicListeningChanged; if (_micPillWake != null) _micPillWake.ListeningChanged -= OnMicListeningChanged; };
             if (Named<Border>("MicActivePill") is { } pill)
                 pill.KeyDown += (_, e) =>   // P17: the privacy stop is keyboard-reachable
                 {
@@ -326,10 +321,80 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private void OnMicListeningChanged(object? sender, bool listening) =>
             global::Avalonia.Threading.Dispatcher.UIThread.Post(UpdateMicPill);
 
-        /// <summary>WPF SL_Calibrate_Click's first branch: this head has no sherpa wake engine
-        /// (App.WakeWord), so it is never configured and WPF's notice is the whole answer.</summary>
-        internal void SL_Calibrate_Click()
-            => _ = Dialogs.MessageDialog.ShowAsync(this, "Calibrate wake word",
-                Loc.Get("she_wake_calibration_unavailable"));
+        internal void RefreshWakeEngineStatus()
+        {
+            var tab = SheListeningPage;
+            if (tab == null) return;
+            var wake = WakeSpotterOverride ?? Platform.PulseMicSource.Wake;
+            var mic = WakeMicOverride ?? Platform.PulseMicSource.Mic;
+            var settings = CoreSettings.Current;
+            var key = wake?.IsConfigured != true ? "she_wake_model_missing"
+                : mic != null && wake.IsAvailable(mic.HasDevice, settings.SpeechWakeThreshold, settings.SpeechWakeBoost)
+                    ? "she_wake_model_active" : "she_wake_model_failed";
+            var text = Loc.Get(key);
+            tab.TxtSL_WakeEngineStatus.Text = text;
+            // WPF MainWindow.SheListening.cs:151-169: green when the engine runs, grey otherwise.
+            tab.TxtSL_WakeEngineStatus.Foreground = new SolidColorBrush(key == "she_wake_model_active" ? Color.FromRgb(0x90, 0xEE, 0x90) : Color.FromRgb(0x88, 0x88, 0x88));
+            if (tab.TxtSL_WakeEngineStatus.Parent?.Parent is Control row) ToolTip.SetTip(row, text);
+        }
+
+        internal bool CalibratingWake;
+        private System.Threading.CancellationTokenSource? _wakeCalCts;
+        /// <summary>A reconcile arrived while calibration held the mic; cleared by Stop / panic.</summary>
+        private bool _refreshAfterWakeCal;
+
+        /// <summary>Stop, consent revoke, window close (all via StopVoiceInput) and panic ("wake-calibration")
+        /// end a calibration capture at once rather than after its 40 s cap.</summary>
+        internal void CancelWakeCalibration() { _refreshAfterWakeCal = false; try { _wakeCalCts?.Cancel(); } catch (ObjectDisposedException) { } }
+
+        /// <summary>WPF SL_Calibrate_Click (MainWindow.SheListening.cs:84-140): free the mic, record a few
+        /// "Hey Bambi"s, store the chosen sensitivity, then re-arm. Progress and the result use the status line.</summary>
+        internal async void SL_Calibrate_Click()
+        {
+            var (tab, wake, mic, s) = (SheListeningPage, WakeSpotterOverride ?? Platform.PulseMicSource.Wake, WakeMicOverride ?? Platform.PulseMicSource.Mic, CoreSettings.Current);
+            if (CalibratingWake || tab == null) return;
+            if (wake?.IsConfigured != true || mic == null)
+            {
+                await Dialogs.MessageDialog.ShowAsync(this, Loc.Get("she_wake_cal_title"), Loc.Get("she_wake_cal_no_model"));
+                return;
+            }
+            if (!s.MicConsentGiven)
+            {
+                var dlg = new Dialogs.MicConsentDialog();
+                await dlg.ShowDialogSafe(this);
+                if (!dlg.ConsentGiven) return;
+            }
+            CalibratingWake = true; // RefreshVoiceInputModes keeps the mic closed while this owns it
+            tab.BtnSL_Calibrate.IsEnabled = false;
+            var lbl = tab.TxtSL_WakeEngineStatus;
+            var cts = new System.Threading.CancellationTokenSource();
+            try
+            {
+                StopVoiceInput();
+                _wakeCalCts = cts; // after StopVoiceInput, which would cancel it
+                for (int i = 0; i < 20 && (wake.IsListening || VoiceSpeech?.IsListening == true); i++) await System.Threading.Tasks.Task.Delay(25);
+                lbl.Foreground = new SolidColorBrush(Color.FromRgb(0xC9, 0xA0, 0xFF));
+                lbl.Text = Loc.Get("she_wake_cal_start");
+                var progress = new Progress<(bool Analyze, int Captured)>(p => lbl.Text = p.Analyze
+                    ? Loc.Get("she_wake_cal_analyze") : Loc.GetF("she_wake_cal_progress", p.Captured, 5));
+                (double? Threshold, string Message) r;
+                try { r = await wake.CalibrateAsync(mic, s.SpeechWakeBoost, s.SpeechNoiseSuppression, progress, cts.Token); }
+                catch (Exception ex) { Log.Warning(ex, "Wake calibration failed"); r = (null, Loc.Get("she_wake_cal_failed")); }
+                if (r.Threshold is { } t) { s.SpeechWakeThreshold = t; CoreSettings.Save(); }
+                lbl.Foreground = new SolidColorBrush(r.Threshold != null ? Color.FromRgb(0x90, 0xEE, 0x90) : Color.FromRgb(0xFF, 0xB0, 0xB0));
+                lbl.Text = r.Message;
+            }
+            finally
+            {
+                _wakeCalCts = null;
+                cts.Dispose();
+                CalibratingWake = false;
+                tab.BtnSL_Calibrate.IsEnabled = true;
+                // Re-arm (the spotter rebuilds at the new sensitivity, WPF SheListening.cs:140) unless Stop, panic or
+                // a mic borrower cancelled - except a borrower that already handed the mic back during the unwind.
+                if (!cts.IsCancellationRequested || _refreshAfterWakeCal) RefreshVoiceInputModes();
+                UpdateMicPill();
+            }
+        }
     }
 }

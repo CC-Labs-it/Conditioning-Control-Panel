@@ -339,6 +339,9 @@ namespace ConditioningControlPanel
             CoreSettings.ServiceProvider = () => Settings;
             // Core stop paths (Lockdown end) time their steps with the head's StopTrace (7.4.2 freeze hunt).
             Services.Diagnostics.CoreStopTrace.BeginProvider = Services.Diagnostics.StopTrace.Begin;
+            // Winter season gate lives in Core; feed WPF MotionFx's ambient gate and change signal into it.
+            Services.Season.WinterSeason.AllowAmbientLoopsProvider = () => Services.MotionFx.AllowAmbientLoops;
+            Services.MotionFx.AmbientChanged += Services.Season.WinterSeason.RaiseChanged;
             // Web page audio into the recent-sounds ring (#1540 / #1549): the gate is in Core, the ring writer here.
             Services.Fyp.Online.ScrolllerWebGate.AttachHook = Services.Audio.WebAudioWatch.Attach;
             // The browser video gate's rules live in Core; the WebView2 engine half stays here.
@@ -3694,23 +3697,23 @@ namespace ConditioningControlPanel
 #if DEBUG
                 if (Services.Dares.PreviewDaresService.Enabled)
                 {
-                    _daresPreview = Services.Dares.PreviewDaresService.CreateForApp(out dareMeter);
+                    _daresPreview = Services.Dares.PreviewDaresService.Create(UserDataPath, new Services.Dares.AppDareHost(), () => Friends, out dareMeter);
                     Dares = _daresPreview;
                     _daresPreview.Changed += () => _dareHooks?.Wake();
                     _daresPreview.CameraProbe = () => _dareHooks?.CameraState ?? Services.Dares.DareCameraState.Idle;
-                    _daresPreview.Start();
+                    _daresPreview.Start(new Services.Friends.FriendsServiceApp.Timer());
                 }
                 else
 #endif
                 {
-                    _daresService = Services.Dares.DaresService.CreateForApp(out dareMeter);
+                    _daresService = Services.Dares.DaresServiceApp.CreateForApp(out dareMeter);
                     Dares = _daresService;
                     _daresService.BetsRead += () => _dareHooks?.Wake();
                     _daresService.CameraProbe = () => _dareHooks?.CameraState ?? Services.Dares.DareCameraState.Idle;
                     if (ProfileSync != null) ProfileSync.ProfileLoaded += (_, _) => _daresService?.Kick();
-                    _daresService.Start();
+                    _daresService.Start(new Services.Friends.FriendsServiceApp.Timer());
                 }
-                _dareHooks = new Services.Dares.DareMeterHooks(dareMeter);
+                _dareHooks = Services.Dares.DareMeterWpfHost.Create(dareMeter);
                 _dareHooks.Attach();
                 _dareHooks.Wake();
             }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -22,8 +23,9 @@ using Xunit;
 namespace CCP.Avalonia.Tests;
 
 /// <summary>WPF MainWindow.Browser.cs:2816-2848, 2995-3136: page fullscreen from the embedded Home browser moves the
-/// page into a borderless topmost window, runs it at 100 % zoom without changing display topology,
-/// and every exit (page, Esc, close, panic, engine stop) puts it back.</summary>
+/// page into a borderless topmost window, runs it at 100 % zoom, never clones the displays but shows a live copy on
+/// every other "Show content on" screen (WPF :3090-3141, #1639), and every exit (page, Esc, close, panic, engine
+/// stop) puts all of it back.</summary>
 public sealed class BrowserEmbeddedFullscreenTests
 {
     private sealed class FakeTopology : IDisplayTopology
@@ -32,6 +34,15 @@ public sealed class BrowserEmbeddedFullscreenTests
         public List<bool> Calls { get; } = new();
         public int Apply(bool clone) { Calls.Add(clone); return 0; }
     }
+
+    private sealed class FakeThumb : IDisposable
+    {
+        public bool Disposed;
+        public void Dispose() => Disposed = true;
+    }
+
+    // Copies need a DWM thumbnail; headless has none, so the tests hand one out and record it.
+    private static readonly List<FakeThumb> Thumbs = new();
 
     private static Screen MakeScreen(int x, bool primary)
     {
@@ -53,7 +64,10 @@ public sealed class BrowserEmbeddedFullscreenTests
                     .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                     .SetupWithoutStarting();
             var s = CoreSettings.Current;
-            var old = (s.OfflineMode, s.DualMonitorEnabled, s.GlobalTargetMonitor, ScreenList.QueryOverride, ScreenMirrorHead.Override);
+            var old = (s.OfflineMode, s.DualMonitorEnabled, s.GlobalTargetMonitor, ScreenList.QueryOverride, ScreenMirrorHead.Override,
+                MainShellWindow.BrowserCopyThumbnail);
+            Thumbs.Clear();
+            MainShellWindow.BrowserCopyThumbnail = (_, _) => { var t = new FakeThumb(); Thumbs.Add(t); return t; };
             s.OfflineMode = false;
             s.DualMonitorEnabled = dualMonitor;
             s.GlobalTargetMonitor = ConditioningControlPanel.Services.UI.MonitorTarget.FollowGlobal;
@@ -79,7 +93,8 @@ public sealed class BrowserEmbeddedFullscreenTests
             {
                 shell.Close();
                 Dispatcher.UIThread.RunJobs();
-                (s.OfflineMode, s.DualMonitorEnabled, s.GlobalTargetMonitor, ScreenList.QueryOverride, ScreenMirrorHead.Override) = old;
+                (s.OfflineMode, s.DualMonitorEnabled, s.GlobalTargetMonitor, ScreenList.QueryOverride, ScreenMirrorHead.Override,
+                    MainShellWindow.BrowserCopyThumbnail) = old;
             }
             return Task.CompletedTask;
         });
@@ -111,7 +126,9 @@ public sealed class BrowserEmbeddedFullscreenTests
         Assert.DoesNotContain(host, page.BrowserContainer.Children);
         Assert.True(page.FindControl<TextBlock>("BrowserLoadingText")!.IsVisible);
         Assert.Equal(1.0, host.BrowserZoom);
+        Dispatcher.UIThread.RunJobs();
         Assert.Empty(topo.Calls);   // one screen picked: never cloned
+        Assert.Empty(shell.BrowserFullscreenCopies);   // and no copy (WPF BrowserFullscreenMirrorRule: two screens or more)
 
         // The pop-out button and the card prompt focus the fullscreen window instead of popping out.
         page.FindControl<Button>("BtnPopOutBrowser")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -138,19 +155,86 @@ public sealed class BrowserEmbeddedFullscreenTests
         AssertBackInCard(shell, page, host, second);
     });
 
+    private static Window SingleCopyOnTheSecondScreen(MainShellWindow shell, Window host)
+    {
+        Dispatcher.UIThread.RunJobs();
+        var copy = Assert.Single(shell.BrowserFullscreenCopies);
+        Assert.Equal(1920, copy.Position.X);
+        Assert.Same(host, copy.Owner);
+        Assert.True(copy.IsVisible);
+        Assert.False(copy.ShowActivated);
+        Assert.False(copy.ShowInTaskbar);
+        Assert.Equal(host.Topmost, copy.Topmost);
+        Assert.False(Assert.Single(Thumbs).Disposed);
+        return copy;
+    }
+
+    private static void AssertCopiesClosed(MainShellWindow shell, Window copy)
+    {
+        Assert.Empty(shell.BrowserFullscreenCopies);
+        Assert.False(copy.IsVisible);
+        Assert.All(Thumbs, t => Assert.True(t.Disposed));
+    }
+
     [Fact]
-    public Task FullscreenLeavesMultipleScreensUnchanged() => WithShell(true, (shell, page, host, topo) =>
+    public Task TwoContentScreensGetALiveCopyInsteadOfADisplayClone() => WithShell(true, (shell, page, host, topo) =>
     {
         host.OnNativeFullscreenEntered();
         var window = shell.BrowserTakeoverWindow!;
-        Assert.Empty(topo.Calls);
+        Assert.Empty(shell.BrowserFullscreenCopies);   // queued after the switch, never inside it (WPF :3101)
+        var copy = SingleCopyOnTheSecondScreen(shell, window);
         host.OnNativeFullscreenExited();
+        AssertCopiesClosed(shell, copy);
         Assert.Empty(topo.Calls);
         AssertBackInCard(shell, page, host, window);
     });
 
     [Fact]
-    public Task PopoutFullscreenAlsoSetsFullZoomWithoutChangingScreens() => WithShell(true, (shell, page, host, topo) =>
+    public Task ACopyIsSkippedWhenItsThumbnailIsRefusedAndAnExitBeforeTheQueueStandsItDown() => WithShell(true, (shell, page, host, _) =>
+    {
+        MainShellWindow.BrowserCopyThumbnail = (_, _) => null;
+        host.OnNativeFullscreenEntered();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Empty(shell.BrowserFullscreenCopies);   // a black screen is worse than no copy (WPF :93)
+        host.OnNativeFullscreenExited();
+
+        int asked = 0;
+        MainShellWindow.BrowserCopyThumbnail = (_, _) => { asked++; return new FakeThumb(); };
+        host.OnNativeFullscreenEntered();
+        host.OnNativeFullscreenExited();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(0, asked);
+        Assert.Empty(shell.BrowserFullscreenCopies);
+    });
+
+    [Fact]
+    public Task WithoutAThumbnailSourceNoCopyWindowOpensAtAll() => WithShell(true, (shell, page, host, _) =>
+    {
+        // Off Windows (no DWM) a copy window was shown and closed again at once: a black flash on Linux.
+        MainShellWindow.BrowserCopyThumbnail = null;
+        int opened = 0;
+        using var hook = Window.WindowOpenedEvent.AddClassHandler<Window>((w, _) => { if (w.Title == "Fullscreen copy") opened++; });
+        host.OnNativeFullscreenEntered();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(0, opened);
+        Assert.Empty(shell.BrowserFullscreenCopies);
+        host.OnNativeFullscreenExited();
+    });
+
+    [Fact]
+    public Task DoubleClickingACopyLeavesFullscreen() => WithShell(true, (shell, page, host, _) =>
+    {
+        host.OnNativeFullscreenEntered();
+        var window = shell.BrowserTakeoverWindow!;
+        var copy = SingleCopyOnTheSecondScreen(shell, window);
+        copy.RaiseEvent(new TappedEventArgs(InputElement.DoubleTappedEvent, null!));
+        Dispatcher.UIThread.RunJobs();
+        AssertCopiesClosed(shell, copy);
+        AssertBackInCard(shell, page, host, window);
+    });
+
+    [Fact]
+    public Task PopoutFullscreenAlsoSetsFullZoomAndCopies() => WithShell(true, (shell, page, host, topo) =>
     {
         host.SetBrowserZoom(0.75);
         page.FindControl<Button>("BtnPopOutBrowser")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -159,15 +243,16 @@ public sealed class BrowserEmbeddedFullscreenTests
         Assert.Null(shell.BrowserTakeoverWindow);
         Assert.Equal(WindowState.FullScreen, popout.WindowState);
         Assert.Equal(1.0, host.BrowserZoom);
-        Assert.Empty(topo.Calls);
+        var copy = SingleCopyOnTheSecondScreen(shell, popout);
         host.OnNativeFullscreenExited();
         Assert.Equal(0.75, host.BrowserZoom);
+        AssertCopiesClosed(shell, copy);
         Assert.Empty(topo.Calls);
         Assert.Same(host, popout.Content);
     });
 
     [Fact]
-    public Task PanicEndsEmbeddedFullscreenWithoutChangingScreensEvenUnderStrictLockAndLockdown() => WithShell(true, (shell, page, host, topo) =>
+    public Task PanicEndsEmbeddedFullscreenAndItsCopiesEvenUnderStrictLockAndLockdown() => WithShell(true, (shell, page, host, topo) =>
     {
         var strict = CoreSettings.Current.StrictLockEnabled;
         var previousLockdown = LockdownService.Current;
@@ -180,8 +265,10 @@ public sealed class BrowserEmbeddedFullscreenTests
             host.OnNativeFullscreenEntered();
             var window = shell.BrowserTakeoverWindow!;
             Assert.True(window.IsVisible);
+            var copy = SingleCopyOnTheSecondScreen(shell, window);
             PanicSurfaces.StopAll("embedded browser fullscreen test", shell);
             AssertBackInCard(shell, page, host, window);
+            AssertCopiesClosed(shell, copy);
             Assert.Empty(topo.Calls);
             Assert.True(lockdown.IsActive);
             Assert.True(CoreSettings.Current.StrictLockEnabled);
@@ -302,6 +389,43 @@ public sealed class BrowserEmbeddedFullscreenTests
         finally { media.OnMediaStopped("test"); }
     });
 
+    // WPF BrowserFullscreenGate.cs:43-131, MainWindow.Browser.cs:1196-1200, 2889-2895 (#1649): page exits right after an
+    // app-started takeover's enter are the reparent, not the user, so the host stays and the takeover is kept.
+    [Fact]
+    public Task TakeoverPageExitsDuringTheEnterAreHeldButEscapeIsNot() => WithShell(false, (shell, page, host, _) =>
+    {
+        var media = ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared;
+        try
+        {
+            media.ReplaceSession(ConditioningControlPanel.Services.Browser.BrowserMediaSession.MediaOwner.Autonomy, takeover: true);
+            shell.ArmTakeoverGestureRetry(host);
+            host.OnNativeFullscreenEntered();
+            var window = shell.BrowserTakeoverWindow!;
+            host.OnNativeFullscreenExited();
+            host.OnWebMessage("ccp_browser_fullscreen_off");
+            shell.OnBrowserMediaMessage("{\"type\":\"fsExit\"}");
+            Assert.Same(window, shell.BrowserTakeoverWindow);
+            Assert.True(media.IsTakeover);
+            window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+            AssertBackInCard(shell, page, host, window);
+        }
+        finally { media.OnMediaStopped("test"); }
+    });
+
+    // Safety: panic ends the hold, so a late page fullscreen after it leaves the moment the page exits.
+    [Fact]
+    public Task PanicEndsTheTakeoverExitHold() => WithShell(false, (shell, page, host, _) =>
+    {
+        shell.ArmTakeoverGestureRetry(host);
+        host.OnNativeFullscreenEntered();
+        PanicSurfaces.StopAll("takeover exit hold test", shell);
+        Assert.Null(shell.BrowserTakeoverWindow);
+        host.OnNativeFullscreenEntered();
+        var late = shell.BrowserTakeoverWindow!;
+        host.OnNativeFullscreenExited();
+        AssertBackInCard(shell, page, host, late);
+    });
+
     [Fact]
     public Task WebKitStopDuringPageSetupRestoresPageAndNeverEnters() => WithShell(false, (shell, page, host, _) =>
     {
@@ -366,5 +490,183 @@ public sealed class BrowserEmbeddedFullscreenTests
             Assert.Equal(expectedX, shell.BrowserTakeoverWindow!.Position.X);
         }
         finally { media.OnMediaStopped("test"); }
+    });
+
+    private static void SimulateActivated(Window window) =>
+        typeof(WindowBase).GetMethod("HandleActivated", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(window, null);
+
+    [Fact]
+    public Task EmbeddedFullscreenRaisesOnlyVisibleEffectsInOrderOnEntryActivationTickAndExit() => WithShell(false, (shell, page, host, _) =>
+    {
+        var tint = new ConditioningControlPanel.Avalonia.Views.Overlays.TintOverlayWindow();
+        var spiral = new ConditioningControlPanel.Avalonia.Views.Overlays.SpiralOverlayWindow();
+        var flash = new ConditioningControlPanel.Avalonia.Views.Overlays.FlashOverlayWindow(
+            new global::Avalonia.Media.Imaging.WriteableBitmap(new PixelSize(1, 1), new Vector(96, 96)));
+        var sub = new ConditioningControlPanel.Avalonia.Views.Overlays.SubliminalOverlayWindow("test");
+        var bubble = new ConditioningControlPanel.Avalonia.Views.Overlays.BubbleOverlayWindow(0, new PixelRect(0, 0, 100, 100), 1.0);
+        var stage = new ConditioningControlPanel.Avalonia.Views.Overlays.SharedOverlayStageWindow { Topmost = true };   // pinned: an unpinned stage is never re-raised
+        // A Free Desktop (unpinned) stage is never raised (WPF ChaosBubbleHostOverlay.cs:137-146 GetActiveHandle, OverlayService.cs:3374).
+        var unpinned = new ConditioningControlPanel.Avalonia.Views.Overlays.SharedOverlayStageWindow { Topmost = false };
+        var hiddenTint = new ConditioningControlPanel.Avalonia.Views.Overlays.TintOverlayWindow();
+        var lockCard = new LockCardWindow();
+        var notices = new ConditioningControlPanel.Avalonia.Views.Overlays.FriendNotices();
+        var plain = new Window();
+        var visible = new Window[] { plain, notices, lockCard, unpinned, stage, bubble, sub, flash, spiral, tint };
+        var expected = new Window[] { tint, spiral, flash, sub, bubble, stage };
+        foreach (var w in visible) w.Show();
+        var raised = new List<Window>();
+        shell.BrowserFullscreenEffectWindows = () => new[] { hiddenTint }.Concat(visible);
+        shell.RaiseBrowserFullscreenEffect = raised.Add;
+        try
+        {
+            host.OnNativeFullscreenEntered();
+            Assert.Equal(expected, raised);
+            Assert.True(shell.IsBrowserFullscreenEffectTimerRunning);
+            Assert.Equal(TimeSpan.FromMilliseconds(500), shell.BrowserFullscreenEffectTimerInterval);
+
+            raised.Clear();
+            SimulateActivated(shell.BrowserTakeoverWindow!);
+            Assert.Equal(expected, raised);
+
+            raised.Clear();
+            shell.TickBrowserFullscreenEffects();
+            Assert.Equal(expected, raised);
+
+            raised.Clear();
+            host.OnWebMessage("ccp_browser_fullscreen_off");
+            Assert.False(shell.IsBrowserFullscreenEffectTimerRunning);
+            Assert.Equal(expected, raised);
+
+            raised.Clear();
+            shell.TickBrowserFullscreenEffects();
+            Assert.Empty(raised);
+        }
+        finally
+        {
+            foreach (var w in visible) w.Close();
+            hiddenTint.Close();
+        }
+    });
+
+    [Fact]
+    public Task PopoutFullscreenRaisesEffectsThroughX11RaiseOnEntryActivationTickAndStopsOnExit() => WithShell(false, (shell, page, host, _) =>
+    {
+        var tint = new ConditioningControlPanel.Avalonia.Views.Overlays.TintOverlayWindow();
+        var spiral = new ConditioningControlPanel.Avalonia.Views.Overlays.SpiralOverlayWindow();
+        var stage = new ConditioningControlPanel.Avalonia.Views.Overlays.SharedOverlayStageWindow { Topmost = true };   // pinned: an unpinned stage is never re-raised
+        // A Free Desktop (unpinned) stage is never raised (WPF ChaosBubbleHostOverlay.cs:137-146 GetActiveHandle, OverlayService.cs:3374).
+        var unpinned = new ConditioningControlPanel.Avalonia.Views.Overlays.SharedOverlayStageWindow { Topmost = false };
+        var notices = new ConditioningControlPanel.Avalonia.Views.Overlays.FriendNotices();
+        var visible = new Window[] { notices, unpinned, stage, spiral, tint };
+        var expected = new TopLevel[] { tint, spiral, stage };
+        foreach (var w in visible) w.Show();
+        var raised = new List<TopLevel>();
+        var prevRaise = X11Overlay.RaiseRequestedForTests;
+        X11Overlay.RaiseRequestedForTests = raised.Add;
+        shell.BrowserFullscreenEffectWindows = () => visible;
+        try
+        {
+            page.FindControl<Button>("BtnPopOutBrowser")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var popout = shell.BrowserPopoutWindow!;
+
+            host.OnNativeFullscreenEntered();
+            Assert.Equal(expected, raised);
+            Assert.True(shell.IsBrowserFullscreenEffectTimerRunning);
+
+            raised.Clear();
+            popout.Topmost = false;
+            SimulateActivated(popout);
+            Assert.True(popout.Topmost);
+            Assert.Equal(expected, raised);
+
+            raised.Clear();
+            shell.TickBrowserFullscreenEffects();
+            Assert.Equal(expected, raised);
+
+            raised.Clear();
+            host.OnNativeFullscreenExited();
+            Assert.False(shell.IsBrowserFullscreenEffectTimerRunning);
+            Assert.Equal(expected, raised);
+
+            raised.Clear();
+            shell.TickBrowserFullscreenEffects();
+            Assert.Empty(raised);
+        }
+        finally
+        {
+            X11Overlay.RaiseRequestedForTests = prevRaise;
+            foreach (var w in visible) w.Close();
+        }
+    });
+
+    [Fact]
+    public Task BrowserFullscreenSkipsEffectRaiseWhileMandatoryVideoIsPlaying() => WithShell(false, (shell, page, host, _) =>
+    {
+        var tint = new ConditioningControlPanel.Avalonia.Views.Overlays.TintOverlayWindow();
+        var spiral = new ConditioningControlPanel.Avalonia.Views.Overlays.SpiralOverlayWindow();
+        tint.Show();
+        spiral.Show();
+        var raised = new List<Window>();
+        shell.BrowserFullscreenEffectWindows = () => new Window[] { spiral, tint };
+        shell.RaiseBrowserFullscreenEffect = raised.Add;
+        var prevVideo = CoreEngine.Video;
+        try
+        {
+            CoreEngine.Video = new MandatoryVideoScheduler(null!);
+            var playingField = typeof(MandatoryVideoScheduler).GetField("_playing", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            playingField.SetValue(CoreEngine.Video, true);
+
+            host.OnNativeFullscreenEntered();
+            SimulateActivated(shell.BrowserTakeoverWindow!);
+            shell.TickBrowserFullscreenEffects();
+            Assert.Empty(raised);
+
+            playingField.SetValue(CoreEngine.Video, false);
+            shell.TickBrowserFullscreenEffects();
+            Assert.Equal(new Window[] { tint, spiral }, raised);
+        }
+        finally
+        {
+            CoreEngine.Video = prevVideo;
+            tint.Close();
+            spiral.Close();
+        }
+    });
+
+    [Fact]
+    public Task PanicStopsBrowserFullscreenEffectTimerAndDoesNotRaiseAfterPanic() => WithShell(false, (shell, page, host, _) =>
+    {
+        var tint = new ConditioningControlPanel.Avalonia.Views.Overlays.TintOverlayWindow();
+        tint.Show();
+        var raised = new List<Window>();
+        shell.BrowserFullscreenEffectWindows = () => new Window[] { tint };
+        shell.RaiseBrowserFullscreenEffect = raised.Add;
+        try
+        {
+            host.OnNativeFullscreenEntered();
+            Assert.True(shell.IsBrowserFullscreenEffectTimerRunning);
+            PanicSurfaces.StopAll("browser fullscreen raise panic test", shell);
+            Assert.False(shell.IsBrowserFullscreenEffectTimerRunning);
+            raised.Clear();
+            shell.TickBrowserFullscreenEffects();
+            Assert.Empty(raised);
+            Assert.False(shell.IsBrowserFullscreenEffectTimerRunning);
+        }
+        finally
+        {
+            tint.Close();
+        }
+    });
+
+    [Fact]
+    public Task ClosingTheTakeoverWindowStopsTheEffectTimer() => WithShell(false, (shell, page, host, _) =>
+    {
+        var raised = new List<Window>();
+        shell.BrowserFullscreenEffectWindows = Array.Empty<Window>;
+        shell.RaiseBrowserFullscreenEffect = raised.Add;
+        host.OnNativeFullscreenEntered();
+        Assert.True(shell.IsBrowserFullscreenEffectTimerRunning);
+        shell.BrowserTakeoverWindow!.Close();
+        Assert.False(shell.IsBrowserFullscreenEffectTimerRunning);
     });
 }

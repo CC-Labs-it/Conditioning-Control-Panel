@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using static ConditioningControlPanel.Avalonia.Controls.HelpLoops.LoopMath;
 
 namespace ConditioningControlPanel.Avalonia.Controls.HelpLoops.Scenes
@@ -19,9 +20,9 @@ namespace ConditioningControlPanel.Avalonia.Controls.HelpLoops.Scenes
         private static readonly string[] ScoreText = { "score 3", "score 4", "score 5" };
 
         // Palette Mint / Red / Lilac (fixed colours), 2.5 wide.
-        private static readonly Pen MintRim = new(LoopPalette.Solid("#5fffd0"), 2.5);
-        private static readonly Pen RedRim = new(LoopPalette.Solid("#ff5a6e"), 2.5);
-        private static readonly Pen LilacRim = new(LoopPalette.Solid("#b99cff"), 2.5);
+        private static readonly IPen MintRim = new ImmutablePen(LoopPalette.Solid("#5fffd0"), 2.5);
+        private static readonly IPen RedRim = new ImmutablePen(LoopPalette.Solid("#ff5a6e"), 2.5);
+        private static readonly IPen LilacRim = new ImmutablePen(LoopPalette.Solid("#b99cff"), 2.5);
 
         private static readonly (double T, double X, double Y)[] Look =
         {
@@ -42,7 +43,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.HelpLoops.Scenes
 
         private static double Wave(double t, int periods) => Math.Sin(2 * Math.PI * periods * t / Dur);
 
-        private static void Rim(LoopFrame f, Rect r, Pen pen, double opacity)
+        private static void Rim(LoopFrame f, Rect r, IPen pen, double opacity)
         {
             using (f.Fade(f.Front, opacity))
                 f.Front.DrawRoundedRectangle(null, pen, LoopFrame.Inset(r, -3), 6, 6);

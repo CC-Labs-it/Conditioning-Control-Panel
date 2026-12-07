@@ -1,0 +1,62 @@
+<!-- PORTED from ConditioningControlPanel/Views/Controls/AppSettings/WinterSettingsCard.xaml.
+     Shown only while the season runs (WinterSeason.SeasonActive). Four switches: the look,
+     falling snow, heavier snow, and THE winter mute (WinterAudio.Muted, shared with the radio
+     mute button and the launcher speaker). -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
+             xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+             x:Class="ConditioningControlPanel.Avalonia.Views.Controls.AppSettings.WinterSettingsCard"
+             mc:Ignorable="d" d:DesignWidth="620" IsVisible="False">
+
+    <Border CornerRadius="12" Padding="0" Margin="0,0,0,10"
+            Background="{DynamicResource ElevatedSurfaceBrush}"
+            BorderBrush="{StaticResource SectionHueGeneralBorderBrush}" BorderThickness="1">
+        <Grid>
+            <Border CornerRadius="11" Background="{StaticResource SectionHueGeneralWashBrush}"/>
+            <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
+                    Background="{StaticResource SectionHueGeneralBrush}"/>
+            <StackPanel Margin="15,12,15,12">
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                    <fx:IconGlyph Kind="WeatherSnowflake" Size="16" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                    <TextBlock Theme="{StaticResource SectionHeader}" Text="{loc:Str section_winter}"
+                               Foreground="{StaticResource SectionHueGeneralBrush}" VerticalAlignment="Center" Margin="0"/>
+                </StackPanel>
+                <Grid MinHeight="34" ColumnDefinitions="*,Auto" ToolTip.Tip="{loc:Str tooltip_winter_look}">
+                    <TextBlock Grid.Column="0" Theme="{StaticResource SettingLabel}"
+                               Text="{loc:Str setting_winter_look}"
+                               Margin="0,0,14,0" TextTrimming="CharacterEllipsis"/>
+                    <CheckBox Grid.Column="1" x:Name="ChkWinterLook"
+                              Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center" IsChecked="True"
+                              IsCheckedChanged="Chk_Changed"/>
+                </Grid>
+                <Grid MinHeight="34" ColumnDefinitions="*,Auto" ToolTip.Tip="{loc:Str tooltip_winter_snowfall}">
+                    <TextBlock Grid.Column="0" Theme="{StaticResource SettingLabel}"
+                               Text="{loc:Str setting_winter_snowfall}"
+                               Margin="0,0,14,0" TextTrimming="CharacterEllipsis"/>
+                    <CheckBox Grid.Column="1" x:Name="ChkWinterSnowfall"
+                              Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center" IsChecked="True"
+                              IsCheckedChanged="Chk_Changed"/>
+                </Grid>
+                <Grid MinHeight="34" ColumnDefinitions="*,Auto" ToolTip.Tip="{loc:Str tooltip_winter_heavy}">
+                    <TextBlock Grid.Column="0" Theme="{StaticResource SettingLabel}"
+                               Text="{loc:Str setting_winter_heavy}"
+                               Margin="0,0,14,0" TextTrimming="CharacterEllipsis"/>
+                    <CheckBox Grid.Column="1" x:Name="ChkWinterHeavy"
+                              Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center" IsChecked="False"
+                              IsCheckedChanged="Chk_Changed"/>
+                </Grid>
+                <Grid MinHeight="34" ColumnDefinitions="*,Auto" ToolTip.Tip="{loc:Str tooltip_winter_sounds}">
+                    <TextBlock Grid.Column="0" Theme="{StaticResource SettingLabel}"
+                               Text="{loc:Str setting_winter_sounds}"
+                               Margin="0,0,14,0" TextTrimming="CharacterEllipsis"/>
+                    <CheckBox Grid.Column="1" x:Name="ChkWinterSounds"
+                              Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center" IsChecked="True"
+                              IsCheckedChanged="Chk_Changed"/>
+                </Grid>
+            </StackPanel>
+        </Grid>
+    </Border>
+</UserControl>

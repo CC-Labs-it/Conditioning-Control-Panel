@@ -77,6 +77,7 @@ Controls/DescentFuseRailChip.cs :: * :: path: D6 art - descent fuse rail chip dr
 Views/Controls/SeasonRecapCard. :: * :: path: D6 art - season recap card illustration
 Views/Controls/Leash/LeashHelpSlip.cs :: * :: path: D6 art - leash ink-slip pictograms (WPF owner-approved mockup drawings)
 Views/Controls/Leash/LeashHolderIntro.cs :: * :: path: D6 art - leash explainer card drawings (offer, collar and level, eye, scissors; WPF LeashExplainCard.cs:99)
+Views/Controls/Leash/LeashExplainArt.cs :: * :: path: D6 art - leashed explainer card drawings (offer, put on, see and steer, scissors; WPF LeashExplainArt.cs:28-170)
 Views/Controls/Leash/LeashSnapCard.cs :: * :: path: D6 art - the snap heart tag charm (ring, heart, shine; WPF LeashLook.HeartTag :254-276)
 Helpers/BreakoutCardArt.cs :: * :: path: D6 art - breakout card art
 Views/Features/SplitFeatureCard. :: * :: path: D6 art - split feature card illustration
@@ -93,6 +94,7 @@ Controls/Billboard/QuestsArtView.cs :: private static readonly Geometry SparkSha
 Controls/Billboard/QuestsArtView.cs :: private static readonly Geometry Arrow = Geometry.Parse( :: path: D6 art - animated next-slip pointer inside the WPF clipboard illustration, not a navigation icon
 Views/AvatarTube/AvatarTubeWindow.axaml :: <Path x:Name="FuseCandleFlame" :: path: D6 art - AvatarTube fuse candle flame
 Views/Windows/MainShellWindow.NavCoin.cs :: coin.Specular = new Path :: path: D6 art - nav coin specular crescent (depth wave 10), not an icon slot
+Views/Overlays/WinterHats.cs :: private readonly Geometry Crown = Geometry.Parse( :: path: D6 art - seasonal Santa hat crown drawn over EMI, croupier and logo art, not an icon slot
 Views/Deeper/DeeperEditorWindow.RuleEditor.cs :: _curvePath = new Path :: path: D6 art - rule-editor curve
 Views/Deeper/DeeperEditorWindow.RuleEditor.cs :: canvas.Children.Add(new Path :: path: D6 art - rule-editor keyframe curve (one site)
 Views/Deeper/DeeperEditorWindow.axaml :: <Path x:Name="WaveformPath" :: path: D6 art - waveform
@@ -157,3 +159,4 @@ Views/Chaos/ChaosRunHost.cs :: Label(b, "✖" :: WPF Services/BubbleService.cs:4
 # Decorative sparkle sprite, not an icon. WPF MainWindow.BannerFx.cs:115 (BannerFxRules.CreateSparkleSprite); restack b222.
 Views/Windows/MainShellWindow.BannerFx.cs :: new Path { Width = size * .72 :: path: decorative sparkle shape, not an icon
 Views/Windows/MainShellWindow.BannerFx.cs :: Data = Geometry.Parse("M .5,0 :: path: decorative sparkle geometry, not an icon
+Views/AvatarTube/AvatarTubeWindow.axaml.cs :: NoteClipCaption = "\u2661" :: speech-bubble caption text while a note clip plays, copied from WPF AvatarTube/AvatarTubeWindow.Speech.cs:69 (content (c).1)

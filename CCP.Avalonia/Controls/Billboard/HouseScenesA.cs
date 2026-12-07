@@ -3,6 +3,7 @@
 using System;
 using Avalonia;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Brush = Avalonia.Media.IBrush;
 using DrawingContext = ConditioningControlPanel.Avalonia.Controls.Billboard.Wdc;
 using Matrix = ConditioningControlPanel.Avalonia.Controls.Billboard.WMatrix;
@@ -163,8 +164,10 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
         private static double Width(Kind k) => k switch { Kind.Talk => 44, Kind.Reply => 32, Kind.Heart => 34, _ => 30 };
         private static double Extra(Kind k) => k == Kind.Heart ? 5 : 0;
 
-        private static readonly Geometry TrophyShape = Frozen(MakeTrophy());
-        private static readonly Geometry HeartShape = Frozen(MakeHeart());
+        private static Geometry? _trophyShape;
+        private static Geometry TrophyShape => _trophyShape ??= Frozen(MakeTrophy());
+        private static Geometry? _heartShape;
+        private static Geometry HeartShape => _heartShape ??= Frozen(MakeHeart());
         private static readonly Brush TrophyBrush = MakeTrophyBrush();
 
         private readonly Brush?[] _faces = new Brush?[5];
@@ -409,15 +412,9 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
             }
         }
 
-        private static Brush MakeTrophyBrush()
-        {
-            var g = new LinearGradientBrush { StartPoint = Rel(0, 0), EndPoint = Rel(1, 1) };
-            g.GradientStops.Add(new GradientStop(Color.FromRgb(0xff, 0xf1, 0xb8), 0));
-            g.GradientStops.Add(new GradientStop(Gold, 0.42));
-            g.GradientStops.Add(new GradientStop(Color.FromRgb(0xc8, 0x7a, 0x1c), 1));
-            g.Freeze();
-            return g;
-        }
+        private static Brush MakeTrophyBrush() => new ImmutableLinearGradientBrush(
+            new[] { new ImmutableGradientStop(0, Color.FromRgb(0xff, 0xf1, 0xb8)), new ImmutableGradientStop(0.42, Gold), new ImmutableGradientStop(1, Color.FromRgb(0xc8, 0x7a, 0x1c)) },
+            startPoint: Rel(0, 0), endPoint: Rel(1, 1));
 
         /// <summary>A cup with two handles, a stem and a foot, about one unit tall, centred.</summary>
         private static Geometry MakeTrophy()
@@ -581,7 +578,8 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
     {
         private const double Cycle = 6.0;
         private const double ClickAt = 0.75, PhoneLitAt = 1.55, TapAt = 3.55, PanelLitAt = 4.35, DarkAt = 5.45;
-        private static readonly Geometry Cursor = Frozen(MakeCursor());
+        private static Geometry? _cursor;
+        private static Geometry Cursor => _cursor ??= Frozen(MakeCursor());
 
         private Color TileHue(int i) => (i % 6) switch
         {
@@ -890,12 +888,9 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
 
         private static readonly Brush FingerBrush = MakeFinger();
 
-        private static Brush MakeFinger()
-        {
-            var tip = RadialAt(Radial(Color.FromArgb(0xee, 0xff, 0xff, 0xff), Color.FromArgb(0x90, 0xd8, 0xd0, 0xff)), origin: new Point(0.35, 0.3));
-            tip.Freeze();
-            return tip;
-        }
+        private static Brush MakeFinger() => new ImmutableRadialGradientBrush(
+            new[] { new ImmutableGradientStop(0, Color.FromArgb(0xee, 0xff, 0xff, 0xff)), new ImmutableGradientStop(1, Color.FromArgb(0x90, 0xd8, 0xd0, 0xff)) },
+            gradientOrigin: Rel(0.35, 0.3), radiusX: new RelativeScalar(0.5, RelativeUnit.Relative), radiusY: new RelativeScalar(0.5, RelativeUnit.Relative));
 
         private static Geometry MakeCursor()
         {
@@ -924,8 +919,10 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
     {
         private const double Cycle = 6.4, Pitch = 14, StripAngle = -8;
         private const double ScrollFor = 1.1, ClampAt = 1.1, LiftAt = 1.75, LiftStep = 0.28, FlyFor = 0.6, ReleaseAt = 5.6;
-        private static readonly Geometry LoopArrow = Frozen(MakeLoopArrow());
-        private static readonly Geometry Bracket = Frozen(MakeBracket());
+        private static Geometry? _loopArrow;
+        private static Geometry LoopArrow => _loopArrow ??= Frozen(MakeLoopArrow());
+        private static Geometry? _bracket;
+        private static Geometry Bracket => _bracket ??= Frozen(MakeBracket());
         private const int GlyphG = 0b111_100_101_101_111, GlyphI = 0b111_010_010_010_111, GlyphF = 0b111_100_110_100_100;
 
         protected override void Paint(DrawingContext dc, double w, double h, double t)
@@ -1173,12 +1170,9 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
 
         private static readonly Brush TileFace = MakeTileFace();
 
-        private static Brush MakeTileFace()
-        {
-            var g = LinearBrush(Color.FromRgb(0x4a, 0x3a, 0x7a), Color.FromRgb(0x1d, 0x16, 0x38), new Point(0, 0), new Point(1, 1));
-            g.Freeze();
-            return g;
-        }
+        private static Brush MakeTileFace() => new ImmutableLinearGradientBrush(
+            new[] { new ImmutableGradientStop(0, Color.FromRgb(0x4a, 0x3a, 0x7a)), new ImmutableGradientStop(1, Color.FromRgb(0x1d, 0x16, 0x38)) },
+            startPoint: Rel(0, 0), endPoint: Rel(1, 1));
 
         private static Point OnCircle(double a, double r) => new(Math.Cos(a) * r, Math.Sin(a) * r);
 

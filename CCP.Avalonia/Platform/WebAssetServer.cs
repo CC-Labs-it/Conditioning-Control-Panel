@@ -281,12 +281,14 @@ public sealed class WebAssetServer : IDisposable
     void Serve(HttpListenerContext ctx)
     {
         if (!Admit(ctx, out _)) return;
-        var path = ResolveFile(ctx.Request.Url!.AbsolutePath);
+        var path = ResolveFile(ctx.Request.Url!.AbsolutePath, ctx.Request.QueryString[PresetQuery]);
         if (path == null) { ctx.Response.StatusCode = 404; return; }
         // A Scrolller copy (DtRH's .temp/ccp_temp_remote_*) is no-store: the engine's disk cache must never keep a
         // second copy that outlives the copy's 24 h or the off switch (licence 3.4).
+        var requestPath = Uri.UnescapeDataString(ctx.Request.Url!.AbsolutePath).TrimStart('/');
         SendFile(ctx, path, Types.GetValueOrDefault(Path.GetExtension(path), "application/octet-stream"),
-            Uri.UnescapeDataString(ctx.Request.Url!.AbsolutePath).TrimStart('/').StartsWith("__goon_recv__/", StringComparison.Ordinal) ? "no-store" : CacheControlFor(path));
+            requestPath.StartsWith("__goon_recv__/", StringComparison.Ordinal) || requestPath.StartsWith("ccp.packs/", StringComparison.Ordinal)
+                ? "no-store" : CacheControlFor(path));
     }
 
     /// <summary>The relay port's rule: its own Host, loopback only, GET / HEAD (and an OPTIONS preflight, answered 204),
@@ -434,19 +436,46 @@ public sealed class WebAssetServer : IDisposable
     /// (IntakeHostService maps it over App.EffectiveAssetsPath): same server, same token rule.</summary>
     public const string AssetsPrefix = "ccp.assets/";
 
+    /// <summary>URL prefix for the active creator mod's DtRH folder, WPF's <c>https://ccp.mod/</c>.</summary>
+    public const string ModPrefix = "__mod__/";
+
     /// <summary>Root behind <see cref="AssetsPrefix"/>, read per request (the user can move the library);
     /// null = the prefix is not served.</summary>
     public Func<string?>? AssetsRoot { get; init; }
+
+    /// <summary>WPF's <c>https://ccp.expo/</c> (TcHostService.Expo.cs:335): the ready Llama Expo the T&amp;C window
+    /// serves (GameWindow.Tc.Expo.cs), read-only, same token rule. <see cref="ExpoFolder"/> null = not served.</summary>
+    public const string ExpoPrefix = "ccp.expo/";
+    internal static volatile string? ExpoFolder;
+    public string ExpoBase => $"http://127.0.0.1:{Port}/{ExpoPrefix}";
 
     /// <summary>Downloaded audio-web mirror; read on every request so a pack installed during a run is available.</summary>
     public string? RainAssetsRoot { get; init; }
     public Func<string?>? ContentRoot { get; init; }
 
+    /// <summary>Creator mod dtrh root behind <c>ccp.mod/</c>, captured when the race page opens (WPF CaucusHostService.cs:177-179
+    /// maps it once per page), so a mid-race mod switch keeps serving the manifest it built.</summary>
+    internal string? RaceModRoot { get; set; }
+
     /// <summary>The file a URL path names, or null if it is missing or lies outside its root, symlinks followed.</summary>
-    internal string? ResolveFile(string urlPath)
+    internal string? ResolveFile(string urlPath, string? presetId = null)
     {
         var rel = Uri.UnescapeDataString(urlPath).TrimStart('/');
         var root = _root;
+        // Pack decrypts use a flat generated name, even when the media temp directory is system temp.
+        if (rel.StartsWith("ccp.packs/", StringComparison.Ordinal))
+        {
+            var name = rel["ccp.packs/".Length..];
+            var ext = Path.GetExtension(name);
+            var stem = Path.GetFileNameWithoutExtension(name);
+            if (name.Contains('/') || name.Contains('\\') || !stem.StartsWith("ccp_temp_", StringComparison.Ordinal)
+                || !Guid.TryParseExact(stem[9..], "N", out _)
+                || !MediaTypeSniffer.MediaExtensions.Contains(ext)) return null;
+            var folder = CorePaths.MediaTemp();
+            var file = Path.Combine(folder, name);
+            return File.Exists(file) && LinksStayInside(file, folder.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar)
+                ? file : null;
+        }
         // WPF maps ccp.cache/recv to the ephemeral inbox. Only flat hash-named media is exposed,
         // under the same loopback/token gate as the page, never the profile or index.
         if (rel.StartsWith("__goon_recv__/", StringComparison.Ordinal))
@@ -476,11 +505,30 @@ public sealed class WebAssetServer : IDisposable
             root = Path.GetFullPath(RainAssetsRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
             if (HoldsUserData(root)) return null;
         }
+        bool raceMod = rel.StartsWith("ccp.mod/", StringComparison.Ordinal);
+        if (raceMod)
+        {
+            var modRoot = RaceModRoot;
+            if (modRoot == null) return null;
+            root = Path.GetFullPath(modRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            rel = rel["ccp.mod/".Length..];
+            var parts = rel.Split('/');
+            if (parts.Length != 2 || parts[0] is not ("images" or "videos") || parts[1].Contains('\\')
+                || !MediaTypeSniffer.MediaExtensions.Contains(Path.GetExtension(rel)) || HoldsUserData(root)) return null;
+        }
         bool art = rel.StartsWith("__art__/", StringComparison.Ordinal);
         if (art)
         {
             root = Path.Combine(AppContext.BaseDirectory, "assets", "Chaos") + Path.DirectorySeparatorChar;
             rel = rel["__art__/".Length..];
+        }
+        // WPF ccp.mod mapping (DtrhHostService.cs:191-193): only the active mod's resources/dtrh folder.
+        if (rel.StartsWith(ModPrefix, StringComparison.Ordinal))
+        {
+            if (GameModDtrhContent.ModDtrhRoot(CoreMods.ActiveModPackage?.InstalledPath) is not { } modRoot) return null;
+            root = Path.GetFullPath(modRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            rel = rel[ModPrefix.Length..];
+            art = true;   // same confinement as bundled art: no index.html default, no content-pack fallback
         }
         bool asset = rel.StartsWith(AssetsPrefix, StringComparison.Ordinal) && !art;
         bool whisper = rel.StartsWith(PbpWhisperClips.SubAudioHost + "/", StringComparison.Ordinal)
@@ -506,13 +554,21 @@ public sealed class WebAssetServer : IDisposable
                 || (rel.Split('/', '\\').Any(seg => seg.StartsWith('.')) && !IsRemoteCopy(rel))
                 || HoldsUserData(root)) return null;
         }
+        bool expo = !art && rel.StartsWith(ExpoPrefix, StringComparison.Ordinal);
+        if (expo)
+        {
+            if (ExpoFolder is not { Length: > 0 } pack) return null;
+            root = Path.GetFullPath(pack).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            rel = rel[ExpoPrefix.Length..];
+            if (rel.Split('/', '\\').Any(seg => seg.StartsWith('.'))) return null;
+        }
         if (rel.Length == 0 || rel.EndsWith('/')) rel += "index.html";
         if (rel.Contains('\0')) return null;
         var full = Path.GetFullPath(Path.Combine(root, rel));
         if (!Inside(full, root)) return null;
         if (!File.Exists(full))
         {
-            if (art || asset || whisper || !ContentLocator.IsIntakeWebAudio(rel) || ContentRoot?.Invoke() is not { Length: > 0 } content)
+            if (art || asset || whisper || expo || raceMod || !ContentLocator.IsIntakeWebAudio(rel) || ContentRoot?.Invoke() is not { Length: > 0 } content)
                 return null;
             root = Path.GetFullPath(content).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
             if (HoldsUserData(root)) return null;
@@ -523,7 +579,9 @@ public sealed class WebAssetServer : IDisposable
         }
         if (!LinksStayInside(full, root) && !(asset && LinkedMediaAllowed(full))) return null;
         // Brain-drain whisper clips pass this too; GameWindow.PbpWhispers leaves unchecked ones out of the offer.
-        if (asset && !IntakeRun.IsAssetActive(IntakeRun.DisabledAssetSet(DisabledAssets()), root, full)) return null;
+        // An Arcademy preset sample (?ccp_preset=) is held to that preset's selection; WPF's ccp.assets serves the whole folder.
+        var preset = string.IsNullOrEmpty(presetId) ? null : CoreSettings.Current.AssetPresets?.FirstOrDefault(p => p != null && p.Id == presetId);
+        if (asset && !IntakeRun.IsAssetActive(IntakeRun.DisabledAssetSet(preset != null ? preset.DisabledAssetPaths : DisabledAssets()), root, full)) return null;
         return full;
     }
 
@@ -534,6 +592,9 @@ public sealed class WebAssetServer : IDisposable
         var seg = rel.Split('/', '\\');
         return seg.Length == 2 && seg[0] == ".temp" && DtrhRemoteMedia.IsCopyFile(seg[1]);
     }
+
+    /// <summary>Query naming the asset preset whose selection serves a library file (GameWindow.ArcademyBridge).</summary>
+    public const string PresetQuery = "ccp_preset";
 
     /// <summary>The user's unchecked assets (Settings DisabledAssetPaths), never served.</summary>
     public Func<IEnumerable<string>?> DisabledAssets { get; init; } = () => CoreSettings.Current.DisabledAssetPaths;

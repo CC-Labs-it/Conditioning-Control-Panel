@@ -16,7 +16,9 @@ using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services.Lobby;
 using ConditioningControlPanel.Services.UI;
+using Env = ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env;
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.GoonGame;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows;
 
@@ -51,16 +53,68 @@ public partial class LauncherWindow
         _lobbyTimer.Tick -= LobbyTick;
         _lobbyTimer.Tick += LobbyTick;
         _lobbyTimer.Start();
+        // WPF LauncherWindow.OpenTables.cs:58-71: the Goon "N open" badge rides the same visible-only 60 s clock.
+        if (!_openTablesHooked) { GoonOpenTables.Changed += OnOpenTablesChanged; _openTablesHooked = true; }
+        _ = GoonOpenTables.RefreshAsync();
     }
 
-    private void LobbyTick(object? sender, EventArgs e) => _ = _lobby?.RefreshAsync();
+    private void LobbyTick(object? sender, EventArgs e)
+    {
+        _ = _lobby?.RefreshAsync();
+        _ = GoonOpenTables.RefreshAsync();
+    }
     private void StopLobby()
     {
         _lobbyTimer?.Stop();
+        if (_openTablesHooked) { GoonOpenTables.Changed -= OnOpenTablesChanged; _openTablesHooked = false; }
         _lobbyDrop?.Close();
         _lobbyLease?.Dispose();
         _lobbyLease = null;
     }
+    private bool _openTablesHooked;
+    private Border? _openTablesBadge;
+
+    /// <summary>WPF LauncherWindow.OpenTables.cs:32-56: the badge for a playable Goon tile, null for every other tile.</summary>
+    private Border? OpenTablesBadgeFor(string id, bool show)
+    {
+        if (id != "goon") return null;
+        if (!show) return _openTablesBadge = null;
+        _openTablesBadge = new Border
+        {
+            Background = new SolidColorBrush(Color.FromRgb(0xFF, 0x5F, 0xA2)), CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(9, 2, 9, 3), Margin = new Thickness(10, 10, 0, 0),
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+            IsHitTestVisible = false, IsVisible = false, Tag = "launcher-open-tables", RenderTransform = new TranslateTransform(),
+            Child = new TextBlock { FontSize = 12, FontWeight = FontWeight.Bold, FontFamily = new FontFamily("Fredoka, Segoe UI"),
+                Foreground = new SolidColorBrush(Color.FromRgb(0x2A, 0x06, 0x18)) },
+        };
+        PaintOpenTables(GoonOpenTables.Latest);
+        return _openTablesBadge;
+    }
+
+    private void OnOpenTablesChanged(OpenTablesReply reply) => Dispatcher.UIThread.Post(() => PaintOpenTables(reply));
+
+    /// <summary>WPF LauncherWindow.OpenTables.cs:92-101: hidden at zero; a badge that appears staggers in.</summary>
+    private void PaintOpenTables(OpenTablesReply reply)
+    {
+        if (_openTablesBadge is not { Child: TextBlock text, RenderTransform: TranslateTransform slide } badge) return;
+        int n = GoonOpenTables.OpenCount(reply);
+        bool was = badge.IsVisible;
+        badge.IsVisible = n > 0;
+        if (n <= 0) return;
+        text.Text = Loc.GetF("launcher_goon_open", n);
+        if (was || !Env.AllowTransitions) return;
+        // WPF MotionFx.StaggerIn for one element: 220 ms fade (Gentle floor), 10 px rise over 260 ms.
+        badge.Transitions = slide.Transitions = null;
+        badge.Opacity = 0;
+        slide.Y = 10;
+        badge.Transitions = new Transitions { new DoubleTransition { Property = OpacityProperty,
+            Duration = TimeSpan.FromSeconds(EntranceFadeSeconds), Easing = new QuadraticEaseOut() } };
+        slide.Transitions = new Transitions { new DoubleTransition { Property = TranslateTransform.YProperty,
+            Duration = TimeSpan.FromMilliseconds(260), Easing = new QuadraticEaseOut() } };
+        Dispatcher.UIThread.Post(() => { badge.Opacity = 1; slide.Y = 0; }, DispatcherPriority.Render);
+    }
+
     private void PaintLobby(LobbySnapshot snapshot)
     {
         NavBadges.Set(NavSections.Social, snapshot.OpenCount);

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Views.Games;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk;
@@ -12,6 +13,41 @@ namespace CCP.Avalonia.Tests;
 // game-dtrh: visit hooks, audio pack, haptics feed and the locked mandatory video (WPF DtrhHostService.cs:146-153,386-396,1036-1046).
 public sealed partial class GameWindowTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Dtrh_CloseOrPanicRestoresPanel(bool panic) => RunDtrh(lab: true, (shell, _, _, _) =>
+    {
+        var lifetimeField = typeof(global::Avalonia.Application).GetField("_applicationLifetime", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var app = global::Avalonia.Application.Current!;
+        var previousLifetime = lifetimeField.GetValue(app);
+        lifetimeField.SetValue(app, new global::Avalonia.Controls.ApplicationLifetimes.ClassicDesktopStyleApplicationLifetime
+            { MainWindow = shell, ShutdownMode = global::Avalonia.Controls.ShutdownMode.OnExplicitShutdown });
+        var (oldAvatar, oldDetached) = (CoreSettings.Current.AvatarEnabled, CoreSettings.Current.AvatarTubeDetached);
+        CoreSettings.Current.AvatarEnabled = true;
+        CoreSettings.Current.AvatarTubeDetached = false;
+        try
+        {
+            shell.ShowFromTray();
+            Assert.True(shell.IsVisible);
+            var tube = shell.Tube!;
+            Assert.True(tube.IsVisible);
+            var w = GameWindow.Launch("dtrh")!;
+            Assert.False(shell.IsVisible);
+            Assert.False(tube.IsVisible);
+            if (panic) GameWindow.CloseAllForPanic();
+            else w.Close();
+            Assert.True(shell.IsVisible);
+            Assert.True(tube.IsVisible);
+        }
+        finally
+        {
+            shell.Tube?.Close();
+            (CoreSettings.Current.AvatarEnabled, CoreSettings.Current.AvatarTubeDetached) = (oldAvatar, oldDetached);
+            lifetimeField.SetValue(app, previousLifetime);
+        }
+    });
+
     [Fact]
     public void Dtrh_OpenNotesUsageAsksAudioAndEmiHearsOpenAndClose() => RunDtrh(lab: true, (_, _, _, _) =>
     {

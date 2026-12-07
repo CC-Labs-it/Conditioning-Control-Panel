@@ -7,6 +7,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls.Billboard;
@@ -169,7 +170,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         /// <summary>WPF RunBillboardAction (MainWindow.DashboardBillboard.cs:118-139): Tab navigates, Link
-        /// leaves through the one opener, Launch starts a launcher game the way the launcher does,
+        /// opens with clipboard fallback (Helpers/BrowserLauncher.cs:62-82), Launch starts a launcher game the way the launcher does,
         /// Callback goes back to its provider.</summary>
         internal void RunBillboardAction(DeckCard card)
         {
@@ -179,7 +180,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 switch (action.Kind)
                 {
                     case BillboardActionKind.Tab: ShowTab(action.Target); break;
-                    case BillboardActionKind.Link: BillboardOpenUrl(action.Target); break;
+                    case BillboardActionKind.Link: _ = OpenBillboardLinkAsync(action.Target, card.Spec.Title); break;
                     case BillboardActionKind.Callback: card.Provider?.Invoke(action.Target); break;
                     case BillboardActionKind.Launch:
                         if (!BillboardLaunchGame(this, action.Target)) Log.Information("Billboard: launch of {Id} was refused", action.Target);
@@ -189,16 +190,35 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             catch (Exception ex) { Log.Warning(ex, "Dashboard billboard: card action failed ({Id})", card.Spec.Id); }
         }
 
-        /// <summary>WPF OpenBackRoomInApp: signed out, sign-in first. The Back Room itself is not on
-        /// this head, so a signed-in player lands on Play, where its door will live.</summary>
+        // WPF MainWindow.DashboardBillboard.cs:128-130 -> Helpers/BrowserLauncher.cs:62-82.
+        private async Task OpenBillboardLinkAsync(string url, string? purpose)
+        {
+            try
+            {
+                // A sandbox refuses the link; never fall through to the desktop clipboard or prompt.
+                if (!BillboardLinkAllowed(url)) return;
+                if (!BillboardOpenUrl(url)) await Dialogs.MessageDialog.ShowLinkCopiedAsync(this, url, purpose);
+            }
+            catch (Exception ex) { Log.Warning(ex, "Dashboard billboard: link fallback failed"); }
+        }
+
+        /// <summary>WPF MainWindow.Lab.cs:306 and BackRoomHostService.cs:312: one gated room door.</summary>
         private void OpenBillboardBackRoom()
         {
-            if (Platform.FriendsHead.Identity() == null) { _ = OpenUnifiedLoginDialog(); return; }
-            ShowTab("play");
+            try { Games.GameWindow.Launch(Games.GameWindow.BackRoomId, this); }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "Back Room launch failed");
+                _ = Dialogs.MessageDialog.ShowAsync(this, Loc.Get("play_backroom_title"),
+                    Loc.GetF("play_backroom_open_failed_body", ex.Message));
+            }
         }
 
         /// <summary>The link opener (seam: tests never launch a browser).</summary>
-        internal static Action<string> BillboardOpenUrl = url => Platform.ExternalOpener.Open(url);
+        internal static Func<string, bool> BillboardOpenUrl = Platform.ExternalOpener.Open;
+
+        /// <summary>Test seam for the sandbox check (SandboxNet.Active is process-global).</summary>
+        internal static Func<string, bool> BillboardLinkAllowed = url => Platform.ExternalOpener.Allowed(url);
 
         /// <summary>WPF LauncherHost.LaunchGame (seam: tests never open the launcher).</summary>
         internal static Func<MainShellWindow, string, bool> BillboardLaunchGame = LauncherWindow.LaunchGame;

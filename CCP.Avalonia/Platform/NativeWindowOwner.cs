@@ -14,6 +14,7 @@ internal static class NativeWindowOwner
     internal static Func<Window, Window?, bool>? SetForTests;
     internal static Func<Window, bool>? NativeVisibleForTests;
     internal static Action<Window>? ShowForTests;
+    internal static Action<Window>? RaiseForTests;
 
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
     private static extern IntPtr SetWindowLongPtr(IntPtr hwnd, int index, IntPtr value);
@@ -79,6 +80,21 @@ internal static class NativeWindowOwner
         else
             pos(hwnd, parent, 0x213);
         if (topmost) pos(hwnd, new IntPtr(-1), 0x213); // HWND_TOPMOST
+    }
+
+    // WPF ChaosWebViewHost.BringToFront (:836-838): slotting above the panel lands under any window
+    // already there, so pulse topmost (no move/size/activation, no owner reorder) to surface it.
+    internal static void Raise(Window window)
+    {
+        if (RaiseForTests is { } test) { test(window); return; }
+        var handle = window.TryGetPlatformHandle();
+        if (X11Overlay.BackendOf(handle) != OverlayBackend.Win32) return;
+        try
+        {
+            SetWindowPos(handle!.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x213); // HWND_TOPMOST
+            if (!window.Topmost) SetWindowPos(handle.Handle, new IntPtr(-2), 0, 0, 0, 0, 0x213); // HWND_NOTOPMOST
+        }
+        catch (Exception ex) { Log.Debug("Native raise unavailable: {Kind}", ex.GetType().Name); }
     }
 
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]

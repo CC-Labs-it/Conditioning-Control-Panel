@@ -7,6 +7,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Features;   // ScreenList
@@ -134,6 +135,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _host = host;
             _screenOwner = TopLevel.GetTopLevel(host);
             if (_screenOwner != null) _screenOwner.Screens.Changed += OnScreensChanged;
+            if ((TopLevel.GetTopLevel(host) ?? host) is Window hw) { _hostWindow = hw; hw.Closed += OnHostClosed; }
             _running = true;
             _last = null;
             StartScrawl();
@@ -148,6 +150,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             Log.Information("Bouncing text started - Logos: {Count}", Engine.Logos.Count);
         }
 
+        private static Window? _hostWindow;
+        private static void OnHostClosed(object? sender, EventArgs e) => Stop();
+
         public static void Stop() => Stop(rebuilding: false);
 
         private static void Stop(bool rebuilding)
@@ -157,6 +162,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _screenOwner = null;
             _paused = false;
             _zAccum = 0;
+            if (_hostWindow != null) { _hostWindow.Closed -= OnHostClosed; _hostWindow = null; }
+            _host = null;
             StopScrawl();
             foreach (var w in Windows) w.Close();
             Windows.Clear();
@@ -225,7 +232,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             var w = Windows[0];
             var chain = _chain;
-            w.RequestAnimationFrame(now => { if (_running && chain == _chain && Windows.Count > 0 && Windows[0] == w) OnFrame(now); });
+            if (w.FrameChain != chain || w.FrameCallback == null)
+                (w.FrameChain, w.FrameCallback) = (chain, now => { if (_running && chain == _chain && Windows.Count > 0 && Windows[0] == w) OnFrame(now); });
+            w.RequestAnimationFrame(w.FrameCallback);
         }
 
         /// <summary>WPF OnVideoStartedPause / OnVideoEndedResume: a mandatory video sleeps the loop and
@@ -335,6 +344,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private readonly PixelRect _screen;
         private readonly double _k;
         internal readonly Canvas Canvas = new();
+        internal int FrameChain = -1;
+        internal Action<TimeSpan>? FrameCallback;
 
         /// <summary>--render-all only: both styles side by side at the user's size.</summary>
         internal BouncingTextOverlayWindow() : this(new PixelRect(0, 0, 1280, 720), 1, 72, 100, 2, false)
@@ -484,11 +495,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         public double? StrokeThickness { get; set; }
         public double Pad { get; private set; }
         private Geometry? _geo;
+        private IPen? _strokePen;
 
         public void Build()
         {
             var stroke = StrokeThickness ?? Math.Max(2.0, FontSize / 22.0);
             Pad = stroke + 6;
+            _strokePen = new ImmutablePen(Stroke.ToImmutable(), stroke * 2, lineJoin: PenLineJoin.Round);
             var ft = new FormattedText(Text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
                 new Typeface(Family, FontStyle.Normal, FontWeight.Bold), FontSize, Fill);
             _geo = string.IsNullOrEmpty(Text) ? null : ft.BuildGeometry(new Point(Pad, Pad));
@@ -500,7 +513,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         public override void Render(DrawingContext dc)
         {
             if (_geo == null) return;
-            dc.DrawGeometry(null, new Pen(Stroke, (Pad - 6) * 2, lineJoin: PenLineJoin.Round), _geo);
+            dc.DrawGeometry(null, _strokePen, _geo);
             dc.DrawGeometry(Fill, null, _geo);
         }
     }

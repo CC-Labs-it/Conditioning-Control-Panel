@@ -115,7 +115,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private void SampleCutPlayback()
         {
             if (_cutClock == null || _playback == null || _gracePaused) return;
-            if (!_cutStartChosen && _playback.IsPlaying && _playback.IsSeekable && _playback.Length > 0)
+            if (!_cutStartChosen && (_playback.IsPlaying || _browser != null) && _playback.IsSeekable && _playback.Length > 0)
             {
                 _cutStartChosen = true;
                 var segment = Scheduler.RandomSegmentSeconds;
@@ -129,6 +129,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     return; // wait for the native seek before taking a baseline
                 }
             }
+            if (_browser != null) return;
             _cutClock.Observe(_playback.Time, (long)Time.GetElapsedTime(0).TotalMilliseconds);
         }
 
@@ -156,8 +157,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private readonly Stopwatch _sinceShow = new();
         private readonly Stopwatch _sinceReady = new();
 
-        // WPF VideoService.cs:2305: the game owns its lead-in, answer and retry cards too.
-        public bool BubbleCountActive => CoreEngine.BubbleCount?.IsBusy == true;
+        // WPF VideoService.cs:2305: the game owns its lead-in, answer and retry cards too. A forced Test
+        // (WPF VideoFeatureControl.xaml.cs:547-553, ForceReset then TriggerVideo) plays at once.
+        public bool BubbleCountActive => !Views.Windows.LockCardWindow.ForcedRun && CoreEngine.BubbleCount?.IsBusy == true;
 
         private MandatoryVideoOverlay() : this(null) { }
 
@@ -175,27 +177,38 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             };
         }
 
-        /// <summary>WPF VideoService.MetadataCache: created on first use on the shared LibVLC; a miss starts
-        /// a background parse and the clip is kept this refill.</summary>
+        /// <summary>WPF VideoService.MetadataCache: created on first use; a miss starts a background
+        /// LibVLC parse when the shared engine is available, while browser meta backfills without it.</summary>
+        private static readonly object _lengthsLock = new();
         private static VideoMetadataCache? _lengths;
         private static LibVLC? _lengthsOwner;
-        private static VideoMetadataCache? Lengths()
+        internal static VideoMetadataCache MetadataCache()
         {
             var vlc = LibVlcAudio.Shared;
-            if (!ReferenceEquals(_lengthsOwner, vlc)) { _lengthsOwner = vlc; _lengths = vlc == null ? null : new VideoMetadataCache(vlc); }
-            return _lengths;
+            lock (_lengthsLock)
+            {
+                if (_lengths == null || !ReferenceEquals(_lengthsOwner, vlc))
+                {
+                    _lengths?.Flush();
+                    _lengthsOwner = vlc;
+                    _lengths = new VideoMetadataCache(vlc);
+                }
+                return _lengths;
+            }
         }
         internal static double? LengthOf(string path)
         {
-            var lengths = Lengths();
-            var d = lengths?.TryGetDuration(path);
-            if (d == null && lengths != null) _ = lengths.GetOrComputeDurationAsync(path);
+            var cache = MetadataCache();
+            var d = cache.TryGetDuration(path);
+            if (d == null) _ = cache.GetOrComputeDurationAsync(path);
             return d;
         }
+        // WPF EmiOffers.VideoCtx reads the warm cache only: never claim a length it has not measured.
+        internal static double? TryCachedLengthOf(string path) => _lengths?.TryGetDuration(path);
 
         /// <summary>WPF FypAssetManifest.cs:101-106 (App.Video.MetadataCache.TryGetDuration): the cache
         /// is created (loading its file) on first use, but a miss stays unknown without a parse.</summary>
-        internal static double? CachedLengthOf(string path) => Lengths()?.TryGetDuration(path);
+        internal static double? CachedLengthOf(string path) => MetadataCache().TryGetDuration(path);
 
         /// <summary>The global panic listener can stop a video right now (LockCardWindow #875's
         /// PanicHookIsInstalled). Tests swap it.</summary>
@@ -346,6 +359,34 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             catch (Exception ex) { Log.Warning(ex, "VideoService: replacement video engine failed"); return false; }
         }
 
+        private const int WedgeStopBudgetMs = 3000;
+
+        /// <summary>WPF VideoService.cs:7593-7632, 7653-7715: on the watchdog thread while the UI thread is
+        /// wedged, so the player fields and floater list are not changing under this read.</summary>
+        private void RescueWedge(VideoWedgeLadder.WedgeAction action)
+        {
+            var generation = EscapeGeneration;
+            if (action == VideoWedgeLadder.WedgeAction.StopPlayers)
+            {
+                var players = _floaters.Select(f => f.Playback).Append(_playback)
+                    .OfType<IMandatoryPlayback>().Where(p => p is not BrowserPlayback).ToArray();
+                var stops = players.Select(p => Task.Run(() =>
+                {
+                    try { p.Stop(); }
+                    catch (Exception ex) { Log.Debug(ex, "Wedge rescue: player stop failed"); }
+                })).ToArray();
+                if (!Task.WaitAll(stops, WedgeStopBudgetMs))
+                    Log.Warning("VideoService: a wedge rescue player stop is still running after {Ms} ms", WedgeStopBudgetMs);
+            }
+            else
+            {
+                _engineUnusable = true;   // the next clip builds on a fresh engine
+                LibVlcAudio.Retire(_playingEngine);
+            }
+            // Generation-guarded: a teardown that already ran (and its replacement clip) is left alone.
+            Dispatcher.UIThread.Post(() => { if (generation == EscapeGeneration) Scheduler.RescueWedge(); });
+        }
+
         internal Action GuardPresentation(Action callback)
         {
             var generation = EscapeGeneration;
@@ -360,7 +401,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private bool PlayReady(string path, bool strict, bool muted)
         {
             _wedge?.Dispose();   // a Show that failed before any surface skipped CloseAll: never leak its 1 s timers
-            _wedge = new VideoWedgeWatchdog();
+            _wedge = new VideoWedgeWatchdog(cleaning: () => Volatile.Read(ref _closing), rescue: RescueWedge);
             _userMuted = muted;   // the output heal replays the same clip: its mute button state stays
             (_path, _strict) = (path, strict);
             ResetCreditBadges();
@@ -391,6 +432,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             {
                 _playingEngine = PlaybackEngineForTests?.Invoke();
                 Volatile.Write(ref _playback, _playbackFactory());
+                _wedge.ArmPlayback();
                 FirstFrameMs = 0;
                 FrameTs = Stopwatch.GetTimestamp();
                 if (Floating) { _surfaces.Add(Build(null, strict)); RevealVideoSurfaces(); }
@@ -417,7 +459,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             // bouncing text, and arm the attention checks.
             if (s.AudioDuckingEnabled && !_didDuck) { CoreAudio.Duck(s.DuckingLevel); _didDuck = true; }
             BouncingTextOverlay.PauseForVideo(true);
-            if (browser) { StartBrowserClocks(path); return true; }
+            // WPF VideoService.cs:3542-3550: windows are up and the duck is done; the pre-roll stall does not count.
+            // WPF VideoService.Browser.cs:229-235 disarms: no native player to rescue. Stay unarmed but keep the 28 s escape hatch.
+            if (_surfaces.Count > 0 && !browser) _wedge?.ArmPlayback();
+            if (browser)
+            {
+                StartBrowserClocks(path);
+                if (_attention) DispatcherTimer.RunOnce(SetupAttention, TimeSpan.FromSeconds(2));   // WPF VideoService.Browser.cs:238
+                return true;
+            }
             if (RoutedPlaybackForTests is { } routedPlayback)
             {
                 Volatile.Write(ref _playback, routedPlayback());
@@ -735,7 +785,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             w.Closed += (_, _) => watchdog?.Remove(wedgeHandle);
             w.Closed += (_, _) =>
             {
-                if (inst != null) CloseInstance(inst, "window closed");
+                if (inst != null) { if (!FinishVanishing(inst)) CloseInstance(inst, "window closed"); }
                 else if (!_closing && _surfaces.Any(x => x.Window == w)) EndPrimary("window closed");
             };
             WireChaosTimerStacking(w);
@@ -748,6 +798,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }
             return new Surface(w, fill, scrim, video, layer, grace, countdown, buttons, picture, reveal) { Screen = screen, PanicTunnel = PanicTunnel, OnKey = OnKey };
         }
+
+        /// <summary>Schedules the delayed chaos restack kick; tests step it instead of sleeping on wall time.</summary>
+        internal static Action<Action, TimeSpan> ScheduleChaosRestack = (action, delay) => DispatcherTimer.RunOnce(action, delay);
 
         /// <summary>WPF ChaosModeService.cs:816-828 and VideoService.cs:5810-5822:
         /// lift the Pocket Watch after video activation settles, without taking keyboard focus.</summary>
@@ -769,7 +822,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     });
                 }
                 Dispatcher.UIThread.Post(Kick);
-                DispatcherTimer.RunOnce(Kick, TimeSpan.FromMilliseconds(60));
+                ScheduleChaosRestack(Kick, TimeSpan.FromMilliseconds(60));
             }
             video.Opened += (_, _) => Raise();
             video.Activated += (_, _) => Raise();
@@ -841,6 +894,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         // ---- grace pause (WPF TryGracePauseFromPanic / DoGracePause / ResumeFromGrace, #735) ----
 
         internal bool GracePaused => _gracePaused;
+        /// <summary>WPF DareMeterHooks.AppLive video predicate: playing unpaused primary clip or any floating instance.</summary>
+        internal bool IsLiveForDares => (Scheduler.IsPlaying && !_gracePaused && !PrimaryPaused && _playback?.IsPlaying == true) || _floaters.Count > 0;
 
         /// <summary>WPF VideoService.WantsGlobalEscape (:6361): a NON-strict clip is on screen, so a plain Esc
         /// from the global hook may reach it when its window lost focus (Platform/Win32Input.EscapeDoor).</summary>
@@ -1045,7 +1100,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var why = MandatoryVideoScheduler.Guard(Elapsed, played, framed,
                 _playback.HasVideo, enhanced ? double.PositiveInfinity : _playback.Length / 1000.0,
                 Stopwatch.GetElapsedTime(FrameTs).TotalSeconds, CoreSettings.Current.VideoMaxDurationSeconds, _capSpent,
-                _cutClock == null ? null : _cutClock.PlayedMs / 1000.0 + PlayedSkew, remote);
+                _browser != null ? _browser.PlayedMs / 1000.0 + PlayedSkew : _cutClock == null ? null : _cutClock.PlayedMs / 1000.0 + PlayedSkew, remote);
             if (why == null) return;
             if (MandatoryVideoScheduler.GuardHeals(why, _healUsed, remote))
             {
@@ -1083,9 +1138,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }
             if (_videoReveal != null || _surfaces.Count == 0) return;
             var window = _surfaces[0].Window;
-            _videoReveal = new Services.Video.VideoReveal(_videoFadeSeconds,
+            // WPF VideoService.Browser.cs:630: delay controls until the page's own gentle fade completes.
+            var fadeSeconds = _browser != null ? Services.Safety.GentleVisuals.FadeSeconds : _videoFadeSeconds;
+            _videoReveal = new Services.Video.VideoReveal(fadeSeconds,
                 tick => window.RequestAnimationFrame(_ => tick()),
-                opacity => { foreach (var x in _surfaces) x.Picture.Opacity = opacity; },
+                opacity => { if (_browser == null) foreach (var x in _surfaces) x.Picture.Opacity = opacity; },
                 ShowVideoControls);
             _videoReveal.Start();
         }
@@ -1182,9 +1239,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (!_attention || !Scheduler.IsPlaying || _surfaces.Count == 0) return;
             var s = CoreSettings.Current;
             var total = MandatoryVideoScheduler.AttentionTargetCount(s.AttentionDensity, s.RandomizeAttentionTargets, _random);
-            _spawnTimes = MandatoryVideoScheduler.AttentionSpawnTimes(total, (_player?.Length ?? 0) / 1000.0, _random, s.AttentionLifespan);
+            _spawnTimes = MandatoryVideoScheduler.AttentionSpawnTimes(total, (_playback?.Length ?? 0) / 1000.0, _random, s.AttentionLifespan);
             _lastFrame = null;
-            Log.Information("Attention: {Count} targets over {Duration}s", _spawnTimes.Count, (_player?.Length ?? 0) / 1000);
+            Log.Information("Attention: {Count} targets over {Duration}s", _spawnTimes.Count, (_playback?.Length ?? 0) / 1000);
             NextFrame();
         }
 
@@ -1243,13 +1300,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 }
         }
 
+        internal static string PickAttentionTargetText(IDictionary<string, bool> pool, Random random)
+        {
+            var enabled = pool.Where(p => p.Value).Select(p => p.Key).ToList();
+            return MandatoryVideoScheduler.FormatTriggerText(enabled.Count > 0 ? enabled[random.Next(enabled.Count)] : Loc.Get("video_attention_default_target"));
+        }
+
         /// <summary>WPF SpawnTarget: one target per screen from the enabled pool ("CLICK ME" when
         /// empty); catching any one of the batch scores once and clears the rest.</summary>
         internal void Spawn(double elapsed)
         {
             var s = CoreSettings.Current;
-            var pool = s.AttentionPool.Where(p => p.Value).Select(p => p.Key).ToList();
-            var text = MandatoryVideoScheduler.FormatTriggerText(pool.Count > 0 ? pool[_random.Next(pool.Count)] : "CLICK ME");
+            var text = PickAttentionTargetText(s.AttentionPool, _random);
             Scheduler.NoteSpawn();
             var batch = new List<Target>();
             var caught = false;
@@ -1268,9 +1330,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }
             foreach (var x in _surfaces)
             {
-                var t = new Target(x.Layer, text, Math.Max(40, s.AttentionSize), elapsed + s.AttentionLifespan, _random);
+                // The native web view covers the layer, so a browser surface gets the target inside its page.
+                var page = _browser?.Views.FirstOrDefault(v => x.Picture.Children.Contains(v.View));
+                var t = page != null
+                    ? new Target(page, x.Window, text, Math.Max(40, s.AttentionSize), elapsed + s.AttentionLifespan, _random)
+                    : new Target(x.Layer, text, Math.Max(40, s.AttentionSize), elapsed + s.AttentionLifespan, _random);
                 t.OnHit = () => Hit(t);   // gaze and pointer share the one batch catch
-                t.Root.PointerPressed += (_, e) => { e.Handled = true; t.Hit(); };
+                if (t.Root != null) t.Root.PointerPressed += (_, e) => { e.Handled = true; t.Hit(); };
                 batch.Add(t);
                 _targets.Add(t);
             }
@@ -1304,17 +1370,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal sealed class Target
         {
             internal const double Speed = 187.5, Outline = 7.5;
-            public readonly Border Root;
+            public readonly Border? Root;   // null for a page target
             public readonly double Due;
-            private readonly Canvas _layer;
+            private readonly Canvas? _layer;
             internal Action? OnHit;
-            private bool _hit;
-            internal void Hit() { if (_hit || !_layer.Children.Contains(Root)) return; _hit = true; OnHit?.Invoke(); }
+            private bool _hit, _pageGone;
+            private bool Live => Page != null ? !_pageGone : _layer!.Children.Contains(Root!);
+            internal void Hit() { if (_hit || !Live) return; _hit = true; OnHit?.Invoke(); }
             internal Rect GazeBounds
             {
                 get
                 {
-                    if (!_layer.Children.Contains(Root) || TopLevel.GetTopLevel(Root) is not { } top) return default;
+                    if (Page != null) return _pageGone ? default : _pageBounds;
+                    if (!Live || TopLevel.GetTopLevel(Root) is not { } top) return default;
                     var p = Root.PointToScreen(default);
                     var k = top.RenderScaling;
                     return new Rect(p.X / k, p.Y / k, _w, _h);
@@ -1322,6 +1390,49 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }
             private double _x, _y, _vx, _vy, _minX, _minY, _maxX, _maxY;
             private readonly double _w, _h;
+
+            // WPF BrowserAttentionTarget (AttentionTargets.cs:538-644): the page paints, moves and fades it;
+            // the host keeps text, style, lifetime and scoring, and the page's reported bounds for gaze.
+            private static int _pageSeq;
+            internal readonly BrowserVideoSurface? Page;
+            internal readonly string? Id;
+            private readonly Window? _window;
+            private Rect _pageBounds;
+
+            public Target(BrowserVideoSurface page, Window window, string text, int size, double due, Random r)
+            {
+                (Page, _window, Due) = (page, window, due);
+                Id = "at" + Interlocked.Increment(ref _pageSeq);
+                var s = CoreSettings.Current;
+                static string Css(string? hex, string fallback) => Color.TryParse(hex, out var c)
+                    ? $"rgba({c.R},{c.G},{c.B},{(c.A / 255.0).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)})" : fallback;
+                var a = r.NextDouble() * Math.PI * 2;
+                page.Attention("attentionShow", new
+                {
+                    id = Id, text, size, font = s.AttentionFont,
+                    color1 = Css(s.AttentionColor1, "#FF1493"), color2 = Css(s.AttentionColor2, "#FF69B4"),
+                    textColor = Css(s.AttentionTextColor, "#FF1493"), borderColor = Css(s.AttentionBorderColor, "#FF1493"),
+                    floating = s.AttentionFloatingText, showBorder = s.AttentionShowBorder,
+                    xPct = r.NextDouble(), yPct = r.NextDouble(), vx = Math.Cos(a) * Speed, vy = Math.Sin(a) * Speed,
+                    reportMotion = s.VideoGazeClickEnabled,   // the 10 Hz move reports only feed gaze
+                });
+            }
+
+            /// <summary>WPF UpdateBounds: the page fills its window, so viewport fractions map onto the window's DIP rectangle.</summary>
+            internal void PageMoved(double x, double y, double w, double h)
+            {
+                if (_pageGone || _window is not { } win || win.Bounds.Width <= 0 || win.Bounds.Height <= 0) return;
+                var k = win.RenderScaling;
+                double W = win.Bounds.Width, H = win.Bounds.Height;
+                _pageBounds = new Rect(win.Position.X / k + x * W, win.Position.Y / k + y * H, w * W, h * H);
+            }
+
+            private void HidePage(bool fade)
+            {
+                if (_pageGone) return;
+                _pageGone = true;
+                Page!.Attention("attentionHide", new { id = Id, fade });
+            }
 
             public Target(Canvas layer, string text, int size, double due, Random r)
             {
@@ -1377,6 +1488,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
             public void Move(double dt)
             {
+                if (Page != null) return;   // the page bounces it
                 _x += _vx * dt;
                 _y += _vy * dt;
                 if (_x < _minX) { _x = _minX; _vx = Math.Abs(_vx); }
@@ -1386,14 +1498,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 Place();
             }
 
-            private void Place() { Canvas.SetLeft(Root, _x); Canvas.SetTop(Root, _y); }
+            private void Place() { Canvas.SetLeft(Root!, _x); Canvas.SetTop(Root!, _y); }
 
-            public void Remove() => _layer.Children.Remove(Root);
+            public void Remove() { if (Page != null) HidePage(false); else _layer!.Children.Remove(Root!); }
 
             /// <summary>WPF: the caught target fades out over 300 ms.</summary>
             public void FadeOut()
             {
-                Root.IsHitTestVisible = false;
+                if (Page != null) { HidePage(true); return; }
+                Root!.IsHitTestVisible = false;
                 Root.Transitions = new global::Avalonia.Animation.Transitions
                 {
                     new global::Avalonia.Animation.DoubleTransition { Property = Visual.OpacityProperty, Duration = TimeSpan.FromMilliseconds(300) },
@@ -1443,9 +1556,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var m = App.Mods;
             var text = verdict switch
             {
-                AttentionVerdict.Mercy => m?.GetAttentionCheckMercyMessage() ?? "BAMBI GETS MERCY",
-                AttentionVerdict.Troll => m?.GetAttentionCheckTrollMessage() ?? "NICE TRY!\nWATCH AGAIN \U0001F61C",
-                _ => m?.GetAttentionCheckFailMessage() ?? "MISSED IT!\nTRY AGAIN",
+                AttentionVerdict.Mercy => m?.GetAttentionCheckMercyMessage() ?? Loc.Get("video_attention_mercy"),
+                AttentionVerdict.Troll => m?.GetAttentionCheckTrollMessage() ?? Loc.Get("video_attention_troll"),
+                _ => m?.GetAttentionCheckFailMessage() ?? Loc.Get("video_attention_fail"),
             };
             var host = (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
             foreach (var screen in Targets(host, fillAll: true))
@@ -1565,7 +1678,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _floatingOnScreen = false;
             FirstFrameMs = -1; // a pending replay has not presented a frame
             SampleCutPlayback();
-            var watched = _cutClock?.PlayedMs;
+            var watched = _browser?.PlayedMs ?? _cutClock?.PlayedMs;
             _closing = true;
             DropEntrance();
             if (!Scheduler.SoftExit) DropExitCurtains();

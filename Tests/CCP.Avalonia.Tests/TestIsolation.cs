@@ -212,6 +212,7 @@ internal sealed class ProcessStateSnapshot
     {
         typeof(ConditioningControlPanel.Avalonia.Views.Overlays.MandatoryVideoOverlay).GetField("_lastGraceUtc", AnyInstance)!,
         typeof(ConditioningControlPanel.Avalonia.Views.Overlays.MandatoryVideoOverlay).GetProperty("Time", AnyInstance)!,
+        typeof(ConditioningControlPanel.Avalonia.Views.Overlays.MandatoryVideoOverlay).GetProperty("Floating", AnyInstance)!,
     };
     private readonly Dictionary<string, byte[]> _files = new();
     private Action? _restoreSuperTierEvents;

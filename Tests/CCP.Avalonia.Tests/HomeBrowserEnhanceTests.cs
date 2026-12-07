@@ -608,8 +608,10 @@ public class HomeBrowserEnhanceTests
             Assert.Null(SpiralOverlay.VoiceOpacity);
             Send(OverlayKinds.Spiral, EffectPhase.Start, 0.5, "leak");
             Assert.Equal(0.5, SpiralOverlay.VoiceOpacity);
+            Assert.True(SharedOverlayHost.DeeperOverlayBandActive); // a live band lifts overlays above the video
             dispatcher.ResetOverlayBands(); // engine Stop on unbind: a band whose Stop never came
             Assert.Null(SpiralOverlay.VoiceOpacity);
+            Assert.False(SharedOverlayHost.DeeperOverlayBandActive);
             Send(OverlayKinds.PinkFilter, EffectPhase.Start, 0.3, "late");
             Assert.Null(PinkFilterOverlay.VoiceOpacity); // a retired run shows nothing
             var live = new BrowserEnhancementDispatcher();
@@ -623,6 +625,7 @@ public class HomeBrowserEnhanceTests
         finally
         {
             PinkFilterOverlay.Stop(); SpiralOverlay.Stop(); PinkFilterOverlay.CloseAll(); SpiralOverlay.CloseAll();
+            SharedOverlayHost.ResetDeeperOverlayBands(); // the live run's band would otherwise leak into later stage tests
             (PinkFilterOverlay.SkipPlatformChecksForTests, SpiralOverlay.SkipPlatformChecksForTests) = (pinkChecks, spiralChecks);
             (s.PinkFilterEnabled, s.SpiralEnabled) = (pinkOn, spiralOn);
             lifetimeField.SetValue(global::Avalonia.Application.Current, oldLifetime);

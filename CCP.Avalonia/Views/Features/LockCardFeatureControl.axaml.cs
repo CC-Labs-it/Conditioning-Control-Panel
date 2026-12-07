@@ -73,14 +73,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             {
                 _hooked = CoreSettings.Current;
                 _hooked.PropertyChanged += OnSettingsPropertyChanged;
+                LocalizationManager.Instance.LanguageChanged += OnLanguageChanged;
             }
             LoadFromSettings();
         }
+
+        private void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(UpdateVoiceHint);
 
         private void Unhook()
         {
             if (_hooked != null) _hooked.PropertyChanged -= OnSettingsPropertyChanged;
             _hooked = null;
+            LocalizationManager.Instance.LanguageChanged -= OnLanguageChanged;
         }
 
         private void LoadFromSettings()

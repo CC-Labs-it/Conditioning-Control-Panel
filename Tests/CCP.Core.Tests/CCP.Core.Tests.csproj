@@ -22,6 +22,9 @@
 
   <ItemGroup>
     <Compile Include="..\ConditioningControlPanel.Tests\Dares\DaresApiCoreTests.cs" Link="DaresApiCoreTests.cs" />
+    <Compile Include="..\ConditioningControlPanel.Tests\Dares\DaresServiceCoreTests.cs" Link="DaresServiceCoreTests.cs" />
+    <Compile Include="..\ConditioningControlPanel.Tests\Dares\PreviewDaresCoreTests.cs" Link="PreviewDaresCoreTests.cs" />
+    <Compile Include="..\ConditioningControlPanel.Tests\Dares\DareMeterCoreTests.cs" Link="DareMeterCoreTests.cs" />
     <Compile Include="..\ConditioningControlPanel.Tests\Dares\DareUiTestKit.cs" Link="DareUiTestKit.cs" />
     <Compile Include="..\ConditioningControlPanel.Tests\Dares\DareSlipUiTests.cs" Link="DareSlipUiTests.cs" />
     <Compile Include="..\ConditioningControlPanel.Tests\Dares\DareCardUiTests.cs" Link="DareCardUiTests.cs" />
@@ -46,9 +49,15 @@
     <Compile Include="..\ConditioningControlPanel.Tests\TcHostRulesTests.cs" Link="TcHostRulesTests.cs" />
     <Compile Include="..\ConditioningControlPanel.Tests\TcHostWindowRulesTests.cs" Link="TcHostWindowRulesTests.cs" />
     <Compile Include="..\ConditioningControlPanel.Tests\TcSaveRulesTests.cs" Link="TcSaveRulesTests.cs" />
+    <Compile Include="..\ConditioningControlPanel.Tests\TcFeelRulesTests.cs" Link="TcFeelRulesTests.cs" />
+    <Compile Include="..\ConditioningControlPanel.Tests\TcExpoRulesTests.cs" Link="TcExpoRulesTests.cs" />
+    <Compile Include="..\ConditioningControlPanel.Tests\TcExpoPackRulesTests.cs" Link="TcExpoPackRulesTests.cs" />
+    <Compile Include="..\ConditioningControlPanel.Tests\TcMediaRulesTests.cs" Link="TcMediaRulesTests.cs" />
+    <Compile Include="..\ConditioningControlPanel.Tests\TcOwnMediaRulesTests.cs" Link="TcOwnMediaRulesTests.cs" />
     <Compile Include="..\ConditioningControlPanel.Tests\WpfBootstrapWait.cs" Link="WpfBootstrapWait.cs" />
     <Compile Include="..\ConditioningControlPanel.Tests\AwarenessEntitlementWiringTests.cs" Link="AwarenessEntitlementWiringTests.cs" />
     <Compile Include="..\ConditioningControlPanel.Tests\LockdownDoseRecoverySharingTests.cs" Link="LockdownDoseRecoverySharingTests.cs" />
+    <Compile Include="..\ConditioningControlPanel.Tests\MemoryStoreTests.cs" Link="MemoryStoreTests.cs" />
   </ItemGroup>
 
   <ItemGroup>
@@ -73,6 +82,7 @@
     <Compile Include="..\ConditioningControlPanel.Tests\HostNetPathRuleTests.cs" Link="HostNetPathRuleTests.cs" />
     <Compile Include="..\Shared\BackRoomBridgeRig.cs" Link="BackRoomBridgeRig.cs" />
     <Compile Include="..\Shared\TestEnvironment.cs" Link="TestEnvironment.cs" />
+    <Compile Include="..\Shared\ArcademyPresenceStatics.cs" Link="ArcademyPresenceStatics.cs" />
     <Compile Include="..\ConditioningControlPanel.Tests\AchievementSharePromptRuleTests.cs" Link="AchievementSharePromptRuleTests.cs" />
     <!-- Existing pure first-light timeline specs also run on Linux against the shared Core engine. -->
     <Compile Include="..\ConditioningControlPanel.Tests\SpiralFirstLightTimelineTests.cs" Link="SpiralFirstLightTimelineTests.cs" />
