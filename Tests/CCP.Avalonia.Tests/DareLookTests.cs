@@ -35,6 +35,30 @@ public class DareLookTests
         Assert.Equal(Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb), DareLook.ToneColor(tone));
     }
 
+    // WPF Controls/Dares/DareLook.cs:399-425: a blank not yet in hand has a dashed print underline, not a solid one.
+    [Fact]
+    public void OpenBlankUnderlineIsDashed() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        var blank = (Border)DareLook.Blank(new DareSeg(DareSegKind.Blank, "WHO", DareStep.Who), current: false);
+        blank.Measure(new Size(200, 40));
+        blank.Arrange(new Rect(0, 0, 120, 28));
+        using var bmp = new global::Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(120, 28));
+        bmp.Render(blank);
+        var px = new byte[120 * 4];
+        var buffer = System.Runtime.InteropServices.Marshal.AllocHGlobal(px.Length);
+        try
+        {
+            bmp.CopyPixels(new PixelRect(0, 27, 120, 1), buffer, px.Length, 120 * 4);
+            System.Runtime.InteropServices.Marshal.Copy(buffer, px, 0, px.Length);
+        }
+        finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(buffer); }
+        int inked = Enumerable.Range(4, 100).Count(x => px[x * 4 + 3] > 40);
+        Assert.InRange(inked, 30, 80);   // about 5 of every 9 px; a solid rule inks all 100
+    });
+
     // WPF Controls/Dares/DareLook.cs:789: a compact word stamp sets tabular figures.
     [Fact]
     public void WordStampUsesTabularFigures() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>

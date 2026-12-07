@@ -364,14 +364,29 @@ internal static class DareLook
         return result;
     }
 
+    // WPF :399-409: a 5 px dash, 4 px gap underline in print ink.
+    private static readonly IBrush PrintDash = new DrawingBrush
+    {
+        Drawing = new DrawingGroup
+        {
+            Children =
+            {
+                new GeometryDrawing { Brush = Brushes.Transparent, Geometry = new RectangleGeometry(new Rect(0, 0, 9, 2)) },
+                new GeometryDrawing { Brush = new SolidColorBrush(Print), Geometry = new RectangleGeometry(new Rect(0, 0, 5, 2)) },
+            },
+        },
+        TileMode = TileMode.Tile, Stretch = Stretch.None,
+        DestinationRect = new RelativeRect(0, 0, 9, 2, RelativeUnit.Absolute),
+    };
+
     /// <summary>WPF :413: a blank not yet filled, a dashed underline with its small hint; the one in hand is solid ink.</summary>
-    private static Control Blank(DareSeg seg, bool current = false)
+    internal static Control Blank(DareSeg seg, bool current = false)
     {
         var b = new Border
         {
             Child = Caps(seg.Text, 14, current ? InkBrush : PrintBrush, FontWeight.Medium, 0.12), MinWidth = 92, Height = 28, Padding = new Thickness(6, 0),
             Margin = new Thickness(4, 0), BorderThickness = new Thickness(0, 0, 0, 2), Opacity = current ? 1 : 0.55, VerticalAlignment = VerticalAlignment.Center,
-            BorderBrush = current ? InkBrush : PrintBrush, Tag = "dares-blank:" + seg.Step,
+            BorderBrush = current ? InkBrush : PrintDash, Tag = "dares-blank:" + seg.Step,
         };
         AutomationProperties.SetName(b, seg.Text);
         if (current) { PopIn(b); Nudge(b); }
