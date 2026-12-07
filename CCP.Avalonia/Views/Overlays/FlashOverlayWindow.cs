@@ -657,14 +657,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// Fade in to <paramref name="alpha"/> over <paramref name="fade"/>, hold until
         /// <paramref name="lifetime"/> after spawn, fade out over <paramref name="fade"/>, close.
         /// Same envelope as WPF's heartbeat: ExpiresAt = spawn + lifetime, ramps inside it.
+        /// <paramref name="fadeIn"/> overrides the way in only (a bubble's delivered picture).
         /// </summary>
-        public void Run(double alpha, TimeSpan fade, TimeSpan lifetime)
+        public void Run(double alpha, TimeSpan fade, TimeSpan lifetime, TimeSpan? fadeIn = null)
         {
             _alpha = alpha;
             SetDisplayedAlpha(0);
             _fade = fade;
             _expiresAt = FlashOverlay.Clock.GetTimestamp() + (long)(lifetime.TotalSeconds * FlashOverlay.Clock.TimestampFrequency);
-            Fade(0, alpha, fade);
+            Fade(0, alpha, fadeIn ?? fade);
             ScheduleExpiry();
         }
 

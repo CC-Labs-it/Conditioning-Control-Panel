@@ -25,7 +25,7 @@ internal static partial class FlashOverlay
     internal static (double X, double Y, double W, double H, double Progress) DeliverySample(
         double ox, double oy, double diameter, double tx, double ty, double tw, double th, double seconds, MotionLevel motion)
     {
-        // shortcut: Reduced lands at once and leaves the reveal to the window's own fade-in (WPF ramps alpha over .18 s); port the ramp if it reads as a pop.
+        // Geometry only: the window's own .18 s fade-in (FlashOverlay.Spawn, WPF FlashService.cs:3614-3618) is the reveal at every level.
         if (motion != MotionLevel.Full) return (tx, ty, tw, th, 1);
         var p = 1 - Math.Pow(1 - Math.Clamp(seconds / DeliverySeconds, 0, 1), 3);
         var d = Math.Max(1, diameter);

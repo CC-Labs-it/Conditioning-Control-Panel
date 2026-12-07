@@ -187,7 +187,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <param name="picture">A Flash Images bubble's picture; null picks a tease face.</param>
         private static async void LoadTeaseFace(AmbientBubble bubble, string? picture = null)
         {
-            var path = picture ?? PickTeaseFace(CorePaths.EffectiveAssets, Field.Random);
+            // A remote pick is "\0poster[\0clip]" (ChaosGifCascadeOverlay.PickFiles); the face is the cached poster.
+            var path = picture?.StartsWith('\0') == true ? picture.Split('\0')[1] : picture ?? PickTeaseFace(CorePaths.EffectiveAssets, Field.Random);
             if (path == null) return;
             bool slot = _teaseAnimated < MaxAnimatedTease(global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.CurrentTier) && (path.EndsWith(".gif", StringComparison.OrdinalIgnoreCase)
                 || path.EndsWith(".webp", StringComparison.OrdinalIgnoreCase));
@@ -215,8 +216,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             var s = CoreSettings.Current;
             var path = await Task.Run(() => ChaosGifCascadeOverlay.PickForTests(1, s).FirstOrDefault());
-            // A remote pick is "\0poster[\0clip]" (ChaosGifCascadeOverlay.PickFiles); the face is the cached poster.
-            if (path?.StartsWith('\0') == true) path = path.Split('\0')[1];
             if (path != null && Field.Bubbles.Contains(bubble) && !bubble.Popping) LoadTeaseFace(bubble, path);
         }
 

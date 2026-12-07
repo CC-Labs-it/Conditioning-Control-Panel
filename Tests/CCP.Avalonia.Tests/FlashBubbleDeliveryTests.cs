@@ -66,7 +66,7 @@ public sealed class FlashBubbleDeliveryTests
     public Task The_lead_flies_out_of_the_bubble_then_drifts_and_panic_clears_it(bool panicInFlight, FlashMotionStyle style) => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         var s = CoreSettings.Current;
-        var saved = (s.FlashMotionStyle, s.MotionLevel, s.GentleVisuals, s.FlashGlowEnabled, s.FlashClickable);
+        var saved = (s.FlashMotionStyle, s.MotionLevel, s.GentleVisuals, s.FlashGlowEnabled, s.FlashClickable, s.FadeDuration, s.FlashOpacity);
         var seams = (FlashOverlay.OverlaysAvailable, FlashOverlay.Present, FlashOverlay.VoiceLead, FlashOverlay.After, FlashOverlay.Clock,
             PrizeOwnership.IsGranted, UiMotionPreference.OsProbe, UiMotionPreference.CacheStamp);
         var clock = new SteppedClock();
@@ -77,8 +77,8 @@ public sealed class FlashBubbleDeliveryTests
         {
             using (var src = AssetLoader.Open(new System.Uri(FaceUri))) using (var dst = File.Create(path)) src.CopyTo(dst);
             FlashOverlay.CloseAll(final: false);
-            (s.FlashMotionStyle, s.MotionLevel, s.GentleVisuals, s.FlashGlowEnabled, s.FlashClickable) =
-                (style, MotionLevel.Full, false, false, false);
+            (s.FlashMotionStyle, s.MotionLevel, s.GentleVisuals, s.FlashGlowEnabled, s.FlashClickable, s.FadeDuration, s.FlashOpacity) =
+                (style, MotionLevel.Full, false, false, false, 200, 100);   // a 2 s Fade slider
             PrizeOwnership.IsGranted = _ => true;
             UiMotionPreference.OsProbe = () => true;
             UiMotionPreference.CacheStamp = long.MinValue;
@@ -110,6 +110,10 @@ public sealed class FlashBubbleDeliveryTests
             // First frame: the bubble's face circle.
             Assert.Equal(80, w.Width * k, 1);
             Assert.Equal(new PixelPoint((int)Math.Round(cx - 40), (int)Math.Round(cy - 40)), w.Position);
+            // WPF FlashService.cs:3614-3618: it fades in over .18 s, not the 2 s Fade slider (the ramp runs on real dispatcher timers).
+            var ramp = System.Diagnostics.Stopwatch.StartNew();
+            while (w.DisplayedAlpha < 1 && ramp.Elapsed < TimeSpan.FromSeconds(1)) { await Task.Delay(10); Dispatcher.UIThread.RunJobs(); }
+            Assert.Equal(1, w.DisplayedAlpha, 6);
 
             var m = FlashOverlay.Drifting.Single(e => e.Window == w).Motion;
             var held = (m.X, m.Y);
@@ -150,7 +154,7 @@ public sealed class FlashBubbleDeliveryTests
             lead.TrySetResult();
             FlashOverlay.CloseAll(final: false);
             host.Close();
-            (s.FlashMotionStyle, s.MotionLevel, s.GentleVisuals, s.FlashGlowEnabled, s.FlashClickable) = saved;
+            (s.FlashMotionStyle, s.MotionLevel, s.GentleVisuals, s.FlashGlowEnabled, s.FlashClickable, s.FadeDuration, s.FlashOpacity) = saved;
             (FlashOverlay.OverlaysAvailable, FlashOverlay.Present, FlashOverlay.VoiceLead, FlashOverlay.After, FlashOverlay.Clock,
                 PrizeOwnership.IsGranted, UiMotionPreference.OsProbe, UiMotionPreference.CacheStamp) = seams;
             File.Delete(path);
@@ -158,29 +162,54 @@ public sealed class FlashBubbleDeliveryTests
     });
 
     [Fact]
-    public Task A_remote_pick_shows_its_cached_poster_and_delivers_it() => AvaloniaTestDispatcher.RunAsync(async () =>
+    public Task A_remote_pick_shows_its_cached_poster_and_delivers_it_with_its_clip() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         var pick = ChaosGifCascadeOverlay.PickForTests;
+        var seams = (FlashOverlay.OverlaysAvailable, FlashOverlay.Present, FlashOverlay.VoiceLead, FlashOverlay.After, FlashClipPlayer.Create);
         var poster = Path.Combine(Path.GetTempPath(), $"ccp-bubble-poster-{Guid.NewGuid():N}.png");
+        var clip = poster + ".mp4";
+        string? started = null;
         var flash = new FlashPayload();
         var b = new AmbientBubble { Screen = -1, X = 100, Y = 200, Size = 100, Spec = new EffectBubbleSpec { VariantId = "flash", Payload = flash } };
+        var host = new Window();
         try
         {
             using (var src = AssetLoader.Open(new System.Uri(FaceUri))) using (var dst = File.Create(poster)) src.CopyTo(dst);
+            File.WriteAllBytes(clip, new byte[16]);
             // The marked form ChaosGifCascadeOverlay.PickFiles returns for a remote item: "\0poster\0clip".
-            ChaosGifCascadeOverlay.PickForTests = (_, _) => new() { "\0" + poster + "\0" + poster + ".mp4" };
+            var marker = "\0" + poster + "\0" + clip;
+            ChaosGifCascadeOverlay.PickForTests = (_, _) => new() { marker };
             BubbleOverlay.Field.Bubbles.Add(b);
             BubbleOverlay.LoadFlashFace(b);
             for (int i = 0; i < 300 && !BubbleOverlay.TeaseFaces.ContainsKey(b); i++) { await Task.Delay(10); Dispatcher.UIThread.RunJobs(); }
             Assert.True(BubbleOverlay.TeaseFaces.ContainsKey(b), "the remote poster never showed on the bubble");
-            Assert.Equal(poster, flash.ImagePath);
+            Assert.Equal(marker, flash.ImagePath);   // the clip travels with the picture
+
+            // WPF FlashService.cs:1215, :1226: the delivered remote picture plays its clip.
+            FlashOverlay.CloseAll(final: false);
+            FlashOverlay.OverlaysAvailable = () => true;
+            FlashOverlay.Present = (_, _, _) => true;
+            FlashOverlay.VoiceLead = () => Task.CompletedTask;
+            FlashOverlay.After = (action, _) => action();
+            FlashClipPlayer.Create = (path, _, _, _) => { started = path; return new Probe(); };
+            host.Show();
+            var bounds = host.Screens.All[0].Bounds;
+            FlashOverlay.TriggerOwned(host, 1, 60_000, null, false, null,
+                delivery: new FlashOverlay.Delivered(flash.ImagePath!, bounds.X + bounds.Width / 2.0, bounds.Y + bounds.Height / 2.0, 80));
+            for (int i = 0; i < 300 && FlashOverlay.Active.Count == 0; i++) { await Task.Delay(10); Dispatcher.UIThread.RunJobs(); }
+            Assert.Single(FlashOverlay.Active);
+            Assert.Equal(clip, started);
         }
         finally
         {
+            FlashOverlay.CloseAll(final: false);
+            host.Close();
+            (FlashOverlay.OverlaysAvailable, FlashOverlay.Present, FlashOverlay.VoiceLead, FlashOverlay.After, FlashClipPlayer.Create) = seams;
             ChaosGifCascadeOverlay.PickForTests = pick;
             BubbleOverlay.Field.Bubbles.Remove(b);
             if (BubbleOverlay.TeaseFaces.Remove(b, out var face)) foreach (var f in face.Frames) f.Dispose();
             File.Delete(poster);
+            File.Delete(clip);
         }
     });
 
@@ -271,6 +300,8 @@ public sealed class FlashBubbleDeliveryTests
         }
         return Task.CompletedTask;
     });
+
+    private sealed class Probe : IDisposable { public void Dispose() { } }
 
     private sealed class SteppedClock : TimeProvider
     {

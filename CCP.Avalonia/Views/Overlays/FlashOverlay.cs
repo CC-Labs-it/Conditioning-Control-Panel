@@ -647,7 +647,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             w.ApplyCorners(CoreSettings.Current.FlashRoundedCorners, OwnsMotion, glow.HasGlow,
                 rect.Width / scaling, rect.Height / scaling);
             w.Show();
-            w.Run(alpha, fade, lifetime);
+            // WPF FlashService.cs:3614-3618: a delivered picture fades in over .18 s (0 with motion Off), not the Fade slider.
+            w.Run(alpha, fade, lifetime, w.Delivery == null ? null
+                : TimeSpan.FromSeconds(global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.Level == MotionLevel.Off ? 0 : .18));
             w.StartLuckyPulse();
             var motion = BuildMotion(rect, screen, CoreSettings.Current, Rng, w.InheritMotion, delivered: w.Delivery != null);
             w.MotionStyle = motion?.Style ?? FlashMotionStyle.Still;
@@ -1050,7 +1052,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     leadTried |= leadTurn;
                     var remote = !leadTurn && FlashSourceRules.ShouldDrawRemote(s, HasLocalImages(files.Count), Rng)
                         ? RemoteFlashSource.TryTake(Rng) : null;
-                    var path = leadTurn ? lead!.Value.Request.Path : remote?.PosterPath ?? NextFlashPath(files);
+                    // A remote face is "\0poster[\0clip]" (BubbleOverlay.LoadFlashFace): decode the poster, play the clip.
+                    var leadParts = leadTurn ? lead!.Value.Request.Path.Split('\0') : null;
+                    var leadClip = leadParts is { Length: > 2 } ? leadParts[2] : null;
+                    var path = leadParts != null ? leadParts[Math.Min(1, leadParts.Length - 1)] : remote?.PosterPath ?? NextFlashPath(files);
                     if (path == null) break;
                     try
                     {
@@ -1072,8 +1077,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                         bmp ??= DecodeStill(path, info.Width, info.Height, rect, decodeMax, cancellationToken);
                         if (cancellationToken.IsCancellationRequested) { Drop(bmp); break; }
                         result.Add((bmp, rect, remote?.Url ?? path, screen));
-                        if (remote is { } item && !string.IsNullOrEmpty(item.ClipPath))
-                            ClipPaths.Add(bmp, new ClipPathRecord(item.ClipPath));
+                        if ((remote?.ClipPath ?? leadClip) is { Length: > 0 } clip)
+                            ClipPaths.Add(bmp, new ClipPathRecord(clip));
                         occupied.Add(rect);
                     }
                     catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { break; }
