@@ -17,6 +17,7 @@ using ConditioningControlPanel.Avalonia;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Features;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
+using ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Services;
 using Xunit;
@@ -144,6 +145,10 @@ public sealed class RemoteMediaOfferModalTests
             .Where(f => f.Name is "_busy" or "_closed").ToArray();
         var oldFlags = flags.Select(f => f.GetValue(null)).ToArray();
         var old = (FlashOverlay.OverlaysAvailable, ScreenList.QueryOverride, CorePaths.EffectiveAssetsProvider, ContentPackStore.Current);
+        var desk = EmiDeskService.Instance;
+        var oldMoment = desk.EmptyLibraryMoment;
+        var moments = new System.Collections.Generic.List<string>();
+        desk.EmptyLibraryMoment = moments.Add;
         var empty = Directory.CreateTempSubdirectory("ccp-remote-media-").FullName;
         try
         {
@@ -161,15 +166,21 @@ public sealed class RemoteMediaOfferModalTests
                 for (var i = 0; i < 500 && FlashOverlay.IsBusy; i++) { Thread.Sleep(10); Dispatcher.UIThread.RunJobs(); }
                 Assert.False(FlashOverlay.IsBusy);
             }
+            // No consent yet: only local files draw, so Emi still says it (WPF EmiOffers.cs:354), the offer does not.
+            var consent = (CoreSettings.Current.RemoteMediaConsented, CoreSettings.Current.FypOnlineConsented);
+            (CoreSettings.Current.RemoteMediaConsented, CoreSettings.Current.FypOnlineConsented) = (false, false);
             CoreSettings.Current.MediaSource = "online";
-            Burst();
+            try { Burst(); }
+            finally { (CoreSettings.Current.RemoteMediaConsented, CoreSettings.Current.FypOnlineConsented) = consent; }
             Assert.Equal(0, opened());
             CoreSettings.Current.MediaSource = "local";
             Burst();
             Assert.Equal(1, opened());
+            Assert.Equal(new[] { "noMediaYet", "noMediaYet" }, moments);
         }
         finally
         {
+            desk.EmptyLibraryMoment = oldMoment;
             for (var i = 0; i < flags.Length; i++) flags[i].SetValue(null, oldFlags[i]);
             (FlashOverlay.OverlaysAvailable, ScreenList.QueryOverride, CorePaths.EffectiveAssetsProvider, ContentPackStore.Current) = old;
             Directory.Delete(empty, true);
@@ -305,6 +316,29 @@ public sealed class RemoteMediaOfferModalTests
         CoreSettings.Current.MediaSource = "online";
         StartupLadder.Inbox.Open(row);
         Assert.Equal(0, opened());
+    });
+
+    [Fact]
+    public Task An_empty_wallpaper_pool_offers_and_announces() => WithOffer(opened =>
+    {
+        // WPF WallpaperService.cs:203-208: the offer and the noMediaYet beat sit side by side.
+        var desk = EmiDeskService.Instance;
+        var (oldMoment, oldAssets) = (desk.EmptyLibraryMoment, CorePaths.EffectiveAssetsProvider);
+        var moments = new System.Collections.Generic.List<string>();
+        desk.EmptyLibraryMoment = moments.Add;
+        var empty = Directory.CreateTempSubdirectory("ccp-wallpaper-empty-").FullName;
+        try
+        {
+            CorePaths.EffectiveAssetsProvider = () => empty;
+            WallpaperHead.EmptyPool();
+            Assert.Equal(1, opened());
+            Assert.Equal(new[] { "noMediaYet" }, moments);
+        }
+        finally
+        {
+            (desk.EmptyLibraryMoment, CorePaths.EffectiveAssetsProvider) = (oldMoment, oldAssets);
+            Directory.Delete(empty, true);
+        }
     });
 
     private static Task WithOffer(Action<Func<int>> body) => AvaloniaTestDispatcher.RunAsync(() =>

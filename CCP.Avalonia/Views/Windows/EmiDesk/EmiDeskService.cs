@@ -140,6 +140,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 System.Threading.Interlocked.Increment(ref _summonGen);
                 CancelGreeting();
                 StopNudges();
+                CancelEmptyLibraryBeat();
                 _pendingMuteMoment = null;
                 EmiMutePromptWindow.Cancel();
                 _window?.StopDeskEquipment();
@@ -195,6 +196,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                     _window = null;
                     CancelGreeting();
                     StopNudges();
+                    CancelEmptyLibraryBeat();
                     IsOut = false;
                     RaiseOutChanged();
                 };
