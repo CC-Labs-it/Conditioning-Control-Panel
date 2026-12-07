@@ -251,7 +251,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 // Before the first navigation the frame wears Home's hue (the XAML default; WPF _edgeHue).
                 PaintSectionEdge(NavStripRules.Accent(_washSection ?? NavSections.Home), CoreSettings.Current.MotionLevel, 0);
                 PageStrip?.UpdateSheenClock();
-                if (!AmbientFxCanvas.Env.AllowAmbientLoops) StopLockdownPulse();
+                // WPF RefreshAmbientMotion (UiUpdates.cs:2575-2582): every registered canvas parks,
+                // the current tab's too, and only the next tab visit resumes it.
+                if (!AmbientFxCanvas.Env.AllowAmbientLoops) { StopLockdownPulse(); SwitchTabFx(string.Empty); }
                 if (Named<Tabs.SettingsTabView>("SettingsTab") is { } dash)
                 {
                     dash.SyncFavoritesDrawerFx();   // WPF PaintFavoritesDrawer: the handle glow's breath

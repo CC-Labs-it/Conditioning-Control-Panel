@@ -83,6 +83,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 var tab = Named<Tabs.SettingsTabView>("SettingsTab");
                 if (tab == null) return;
+                // WPF :182-185: coming back up from Reduced/Off, nothing else resumes the parked fog on Home.
+                if (string.Equals(CurrentTab, "settings", StringComparison.OrdinalIgnoreCase)) tab.FindControl<AmbientFxCanvas>("MosaicFx")?.Resume();
                 foreach (var card in tab.GetLogicalDescendants().OfType<FeatureCard>()) card.RefreshFx();
                 foreach (var combo in tab.GetLogicalDescendants().OfType<SplitFeatureCard>()) combo.RefreshFx();
                 ApplyVaultCtaBreath();

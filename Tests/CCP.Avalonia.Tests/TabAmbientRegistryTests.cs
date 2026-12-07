@@ -119,15 +119,21 @@ public sealed class TabAmbientRegistryTests
             Assert.True(room.IsTicking);
             Assert.Single(registry["premium"]);
 
+            // WPF RefreshAmbientMotion (UiUpdates.cs:2575-2582) parks the current tab's canvas too
+            // when ambient loops close, and only the next tab visit resumes it.
             settings.MotionLevel = MotionLevel.Reduced;
-            AmbientFxCanvas.Env.RaiseMotionGateChanged();
+            AmbientFxCanvas.Env.RaiseMotionGateChanged(); Settle();
+            Assert.False(room.IsTicking);
+            shell.ShowTab("premium"); Settle();
             Assert.True(room.IsTicking); // Reduced runs only the few slow vault motes.
             Assert.Equal(AmbientFxLayers.VaultMotes, room.Layers);
             settings.MotionLevel = MotionLevel.Off;
             AmbientFxCanvas.Env.RaiseMotionGateChanged();
             Assert.False(room.IsTicking);
             settings.MotionLevel = MotionLevel.Full;
-            AmbientFxCanvas.Env.RaiseMotionGateChanged();
+            AmbientFxCanvas.Env.RaiseMotionGateChanged(); Settle();
+            Assert.False(room.IsTicking); // held until the next visit
+            shell.ShowTab("premium"); Settle();
             Assert.True(room.IsTicking);
             settings.PerformanceMode = true;
             AmbientFxCanvas.Env.RaiseMotionGateChanged();
@@ -198,6 +204,14 @@ public sealed class TabAmbientRegistryTests
             Assert.False(plans.IsTicking);
             Assert.All(dash, c => Assert.False((bool)paused.GetValue(c)!));
             Assert.True((bool)paused.GetValue(roster)!);
+            // WPF ApplyDashboardFxLoops (DashboardFx.cs:182-185) resumes Home's fog when loops reopen.
+            Assert.True(dash[0].IsTicking);
+            settings.MotionLevel = MotionLevel.Off;
+            AmbientFxCanvas.Env.RaiseMotionGateChanged(); Settle();
+            Assert.False(dash[0].IsTicking);
+            settings.MotionLevel = MotionLevel.Full;
+            AmbientFxCanvas.Env.RaiseMotionGateChanged(); Settle();
+            Assert.True(dash[0].IsTicking);
             shell.ShowTab("enhancements"); Settle();
             Assert.Single(registry["enhancements"]); // composed once, never re-registered
             Assert.True(tree.IsTicking);
