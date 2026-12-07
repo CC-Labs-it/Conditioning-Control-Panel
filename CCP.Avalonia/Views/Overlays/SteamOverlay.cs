@@ -274,12 +274,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     field.ClearDirty();
                 }
                 snap = _snap;
+
+                // Words step on the live field (WPF SteamLayer): Forget must clear the live wipe marks,
+                // or the next snapshot copies them back and a place wiped once speaks every rest period.
+                if (!ReferenceEquals(pool, _poolSeen)) { _poolSeen = pool; _words.SetPool(pool); }
+                double dt = _lastT < 0 ? 0 : Math.Clamp(t - _lastT, 0, 0.1);
+                _lastT = t;
+                _words.Line = fogLine;
+                if (rebuildFog || dt > 0) _words.Step(field, dt, gentle, wordsInFog);
             }
 
             lock (_drawGate)
             {
                 if (_gone || snap == null) return;
-                if (!ReferenceEquals(pool, _poolSeen)) { _poolSeen = pool; _words.SetPool(pool); }
                 var bounds = new SKRect(rect.Left, rect.Top, rect.Right, rect.Bottom);
 
                 canvas.Save();
@@ -299,10 +306,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                         _fog.DrawCached(canvas, bounds);
                     }
 
-                    double dt = _lastT < 0 ? 0 : Math.Clamp(t - _lastT, 0, 0.1);
-                    _lastT = t;
-                    _words.Line = fogLine;
-                    if (rebuildFog || dt > 0) _words.Step(snap, dt, gentle, wordsInFog);
                     if (_wordFace == null || !string.Equals(font, _fontName, StringComparison.Ordinal))
                         (_fontName, _wordFace) = (font, AfterglowLineDraw.FaceFor(font));
                     _wordsDraw.Draw(canvas, bounds, snap, _words, colour, _wordFace,
