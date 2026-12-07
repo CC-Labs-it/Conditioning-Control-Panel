@@ -241,6 +241,22 @@ public class MandatoryVideoEnhancementTests
             Reset(webcam: true);
             await Nudge();
             Assert.Empty(asked);
+
+            // An answer given while the dialog was open stands, as in WPF, even if a Lockdown began meanwhile.
+            (s.SkipMandatoryVideoEnhanceNudge, s.VideoEnhanceIfPossible) = (false, false);
+            Reset(webcam: true);
+            answer = (true, true);
+            MainShellWindow.VideoEnhanceNudgeDialog = (_, body, yes) =>
+            {
+                asked.Add((body, yes));
+                (LockdownService.Current = new LockdownService()).Activate(TimeSpan.FromMinutes(5));
+                return Task.FromResult(answer);
+            };
+            try { await Nudge(); } finally { LockdownService.Current?.Deactivate(); }
+            Assert.Single(asked);
+            Assert.True(s.VideoEnhanceIfPossible);
+            Assert.True(s.SkipMandatoryVideoEnhanceNudge);
+            Assert.Equal(2, webcamStarts);
         }
         finally
         {
