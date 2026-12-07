@@ -25,13 +25,21 @@ public sealed class PlayGameDoorTests
     public void DoorAvailabilityMatchesRegistration(string id, string name) => AvaloniaTestDispatcher.Run(() =>
     {
         Setup();
-        bool registered = id == "arcademy";
-        Assert.Equal(registered, GameWindow.Games.ContainsKey(id));
+        // Both hosts register on this head (Goon: GameWindow.Goon.cs, #5489; WPF MainWindow.PlayTab.cs:65-69).
+        Assert.True(GameWindow.Games.ContainsKey(id));
         var view = new PlayTabView();
         var button = view.FindControl<Button>(name)!;
-        Assert.Equal(registered, button.IsEnabled);
-        if (registered) Assert.Null(ToolTip.GetTip(button));
-        else Assert.Equal(Loc.Get("exclusives_not_on_this_build"), ToolTip.GetTip(button));
+        Assert.True(button.IsEnabled);
+        Assert.Null(ToolTip.GetTip(button));
+    });
+
+    // WPF GoonHostService.cs:290 StartUrl, no host-side gate (the sign-in door runs first).
+    [Fact]
+    public void GoonDoorOpensTheGoonPage() => AvaloniaTestDispatcher.Run(() =>
+    {
+        Setup();
+        Assert.Equal("goon/index.html", GameWindow.Games["goon"].Page);
+        Assert.Null(GameWindow.Games["goon"].Gate);
     });
 
     [Theory]

@@ -14,8 +14,8 @@ using Xunit;
 
 namespace CCP.Avalonia.Tests;
 
-/// <summary>WPF MainWindow/MainWindow.Exclusives.cs:206-209: the Goon and Arcademy cards open their game,
-/// sign-in first. Here they follow the registered host.</summary>
+/// <summary>WPF MainWindow/MainWindow.Exclusives.cs:238-241: the Goon card opens LaunchPlayGoon and the Arcademy card
+/// its game, sign-in first. Here they follow the registered host.</summary>
 public sealed class ExclusivesHostDoorTests
 {
     [Theory]
@@ -26,8 +26,10 @@ public sealed class ExclusivesHostDoorTests
         if (Application.Current is null)
             global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
                 .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
-        // The Arcademy registers a host since 71df0162b0: the test owns the registration for its run and gives it back.
+        // Both register a host on this head (the Arcademy since 71df0162b0, Goon since #5489 ported WPF
+        // MainWindow.Exclusives.cs:238 LaunchPlayGoon's host): the test owns the registration for its run and gives it back.
         GameWindow.Games.Remove(id, out var registered);
+        Assert.NotNull(registered);
         Assert.False(GameWindow.Games.ContainsKey(id));
         Assert.False(ExclusivesTabView.IsOnThisBuild(id));
         Assert.Equal(GameWindow.Games.ContainsKey("backroom"), ExclusivesTabView.IsOnThisBuild("backroom"));   // #5421: Back Room follows its host too

@@ -2,7 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.IO;
+using System.Threading.Tasks;
+using Avalonia.Input.Platform;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.GoonGame;
 using ConditioningControlPanel.Services.Chaos;
@@ -123,4 +128,64 @@ internal sealed partial class GameWindow
 
     private void ReleaseGoonNoise() { _goonNoiseGeneration++; foreach (var pool in _goonNoise.Values) pool.Dispose(); _goonNoise.Clear(); }
     private void DisposeGoonMedia() { _goonMedia?.Dispose(); _goonPeerMedia?.Dispose(); ReleaseGoonNoise(); }
+
+    internal Task GoonSharePending { get; private set; } = Task.CompletedTask;
+
+    // WPF GoonShareCard.cs:70-150 (#5743): PNG bytes only, one share-card-result per request.
+    internal static Func<GameWindow, string, Task<string?>> GoonSavePicker = async (w, name) =>
+    {
+        var file = await w.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            SuggestedFileName = name, DefaultExtension = ".png", ShowOverwritePrompt = true,
+            SuggestedStartLocation = await w.StorageProvider.TryGetWellKnownFolderAsync(WellKnownFolder.Pictures),
+            FileTypeChoices = new[] { new FilePickerFileType(Loc.Get("goon_share_png_filter")) { Patterns = new[] { "*.png" } } },
+        });
+        return file?.TryGetLocalPath();
+    };
+
+    internal static Func<GameWindow, byte[], Task> GoonCopyBitmap = async (w, png) =>
+    {
+        var clip = w.Clipboard ?? throw new InvalidOperationException("Clipboard unavailable");
+        await clip.SetBitmapAsync(new Bitmap(new MemoryStream(png)));
+    };
+
+    private async Task ShareGoonCard(JObject o)
+    {
+        var id = o["id"]?.Type == JTokenType.String ? (string?)o["id"] ?? "" : "";
+        void Reply(bool ok, string err) { if (!_closing) Post(new { type = "share-card-result", id, ok, error = err }); }
+        GoonShareCard.Request? req;
+        string error;
+        try { req = GoonShareCard.Parse(o, out error); }
+        catch (Exception ex) { Diag.Swallowed(ex); Reply(false, "bad-format"); return; }
+        if (req == null) { Reply(false, error); return; }
+        try
+        {
+            using var bmp = new Bitmap(new MemoryStream(req.Png));
+            if (bmp.PixelSize.Width > GoonShareCard.MaxPixels || bmp.PixelSize.Height > GoonShareCard.MaxPixels)
+            { Reply(false, "bad-format"); return; }
+            if (req.Action == "copy")
+            {
+                // WPF GoonShareCard.cs:117-129 retries a busy clipboard four times.
+                for (var attempt = 0; attempt < 4; attempt++)
+                {
+                    try { await GoonCopyBitmap(this, req.Png); }
+                    catch (Exception ex)
+                    {
+                        Serilog.Log.Debug("[Goon] clipboard attempt failed: {E}", ex.Message);
+                        if (attempt < 3) await Task.Delay(60);
+                        continue;
+                    }
+                    Reply(true, "");
+                    return;
+                }
+                Reply(false, "clipboard-busy");
+                return;
+            }
+            var path = await GoonSavePicker(this, req.FileName);
+            if (path == null) { Reply(false, "cancelled"); return; }
+            await File.WriteAllBytesAsync(path, req.Png);
+            Reply(true, "");
+        }
+        catch (Exception ex) { Serilog.Log.Warning("[Goon] share-card {A} failed: {E}", req.Action, ex.Message); Reply(false, "failed"); }
+    }
 }
