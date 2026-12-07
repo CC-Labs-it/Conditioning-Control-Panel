@@ -93,6 +93,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             Autonomy.EnabledChanged += (_, on) => Dispatcher.UIThread.Post(() =>
             {
                 if (!on) CancelAutonomyPulses();
+                else if (Autonomy.IsEnabled) RefreshVoiceInputModes();
                 FollowTakeoverQuestTick(on);
                 SetTakeoverActiveUi(on);
                 UpdateAutonomyButtonState(on);
