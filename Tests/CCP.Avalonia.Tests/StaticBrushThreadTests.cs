@@ -198,7 +198,7 @@ public sealed class StaticBrushThreadTests
             typeof(FriendsDrawer), typeof(InvitePanel), typeof(LeashAskCard),
             typeof(LeashExplainWindow), typeof(LeashGateCard), typeof(LeashHolderCard),
             typeof(LeashSelfCard), typeof(SectionTabStrip));
-        Assert.Equal(56, collected.Brushes.Count);
+        Assert.Equal(57, collected.Brushes.Count);   // + FriendsDrawer.Ground (dare picker ground, immutable)
         Assert.Empty(collected.Pens);
         Assert.Empty(collected.Drawings);
         RenderCollectedOnDispatcher(collected, () =>
@@ -242,7 +242,7 @@ public sealed class StaticBrushThreadTests
                 pens.Add(tintPen);
             });
 
-        Assert.Equal(23, collected.Brushes.Count);
+        Assert.Equal(25, collected.Brushes.Count);   // + BubbleOverlay Brittle CrackBrush and BrittleGlow (Brittle glass port)
         Assert.Equal(6, collected.Pens.Count);
         Assert.Empty(collected.Drawings);
 
