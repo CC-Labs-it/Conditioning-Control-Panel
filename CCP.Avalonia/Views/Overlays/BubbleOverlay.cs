@@ -151,7 +151,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             catch (Exception ex) { Log.Debug("Tease face pool: {E}", ex.Message); return null; }
         }
 
-        internal static (List<Bitmap> Frames, double Delay, bool Animated) DecodeTeaseFace(string path, int width, bool allowAnimation)
+        internal static (List<Bitmap> Frames, double Delay, bool Animated) DecodeTeaseFace(string path, int width, bool allowAnimation, bool teaseCap = true)
         {
             try
             {
@@ -159,7 +159,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (codec == null) return (new(), 0, false);
                 // WPF AnimatedWebp.cs:173 decode limit (16 Mpx canvas) and the 48-frame AttachAnimation default.
                 if (allowAnimation && codec.FrameCount > 1 && (long)codec.Info.Width * codec.Info.Height <= 4096L * 4096L
-                    && new FileInfo(path).Length <= Services.Chaos.ChaosTuning.TEASE_ANIMATED_MAX_BYTES)
+                    // WPF BubbleService.cs:5481-5484: only a Tease has the file-size cap; a flash face is bounded by decoded memory.
+                    && (!teaseCap || new FileInfo(path).Length <= Services.Chaos.ChaosTuning.TEASE_ANIMATED_MAX_BYTES))
                 {
                     var (frames, _) = SpiralOverlay.Decode(path, width, 48);
                     var plan = SpiralFrames.Plan(codec.Info.Width, codec.Info.Height, codec.FrameCount, codec.FrameInfo[0].Duration);
@@ -191,7 +192,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             bool slot = _teaseAnimated < MaxAnimatedTease(global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.CurrentTier) && (path.EndsWith(".gif", StringComparison.OrdinalIgnoreCase)
                 || path.EndsWith(".webp", StringComparison.OrdinalIgnoreCase));
             if (slot) _teaseAnimated++;
-            var (frames, delay, animated) = await Task.Run(() => DecodeTeaseFace(path, Math.Clamp((int)(bubble.Size * .86), 64, 512), slot));
+            var (frames, delay, animated) = await Task.Run(() => DecodeTeaseFace(path, Math.Clamp((int)(bubble.Size * .86), 64, 512), slot, teaseCap: picture == null));
             if (slot && !animated) _teaseAnimated--;
             if (!Field.Bubbles.Contains(bubble) || bubble.Popping)
             {

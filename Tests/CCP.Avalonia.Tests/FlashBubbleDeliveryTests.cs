@@ -70,6 +70,7 @@ public sealed class FlashBubbleDeliveryTests
         var seams = (FlashOverlay.OverlaysAvailable, FlashOverlay.Present, FlashOverlay.VoiceLead, FlashOverlay.After, FlashOverlay.Clock,
             PrizeOwnership.IsGranted, UiMotionPreference.OsProbe, UiMotionPreference.CacheStamp);
         var clock = new SteppedClock();
+        var lead = new TaskCompletionSource();
         var path = Path.Combine(Path.GetTempPath(), $"ccp-bubble-face-{Guid.NewGuid():N}.png");
         var host = new Window();
         try
@@ -83,7 +84,8 @@ public sealed class FlashBubbleDeliveryTests
             UiMotionPreference.CacheStamp = long.MinValue;
             FlashOverlay.OverlaysAvailable = () => true;
             FlashOverlay.Present = (_, _, _) => true;
-            FlashOverlay.VoiceLead = () => Task.CompletedTask;
+            // WPF FlashService.cs:822-874: a bubble's picture skips the 1 s pre-announce lead, so it must spawn while the lead still waits.
+            FlashOverlay.VoiceLead = () => lead.Task;
             FlashOverlay.After = (action, _) => action();
             FlashOverlay.Clock = clock;
             host.Show();
@@ -145,6 +147,7 @@ public sealed class FlashBubbleDeliveryTests
         }
         finally
         {
+            lead.TrySetResult();
             FlashOverlay.CloseAll(final: false);
             host.Close();
             (s.FlashMotionStyle, s.MotionLevel, s.GentleVisuals, s.FlashGlowEnabled, s.FlashClickable) = saved;
@@ -178,6 +181,43 @@ public sealed class FlashBubbleDeliveryTests
             BubbleOverlay.Field.Bubbles.Remove(b);
             if (BubbleOverlay.TeaseFaces.Remove(b, out var face)) foreach (var f in face.Frames) f.Dispose();
             File.Delete(poster);
+        }
+    });
+
+    [Fact]
+    public Task A_flash_face_over_the_tease_size_cap_still_animates() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var pick = ChaosGifCascadeOverlay.PickForTests;
+        var gif = Path.Combine(Path.GetTempPath(), $"ccp-bubble-big-{Guid.NewGuid():N}.gif");
+        var flash = new FlashPayload();
+        var b = new AmbientBubble { Screen = -1, X = 100, Y = 200, Size = 100, Spec = new EffectBubbleSpec { VariantId = "flash", Payload = flash } };
+        try
+        {
+            // A two-frame GIF padded past ChaosTuning.TEASE_ANIMATED_MAX_BYTES with comment blocks before its trailer.
+            var two = Convert.FromBase64String("R0lGODlhAgACAIEAAP8AAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAZAAAACwAAAAAAgACAAAIBgABCAQQEAAh+QQBCgABACwAAAAAAgACAIEAAP8AAAAAAAAAAAAIBgABCAQQEAA7");
+            using (var f = File.Create(gif))
+            {
+                f.Write(two, 0, two.Length - 1);
+                f.Write(new byte[] { 0x21, 0xFE });
+                var block = new byte[256]; block[0] = 255;
+                for (long n = 0; n * 256 <= ChaosTuning.TEASE_ANIMATED_MAX_BYTES; n++) f.Write(block);
+                f.Write(new byte[] { 0x00, 0x3B });
+            }
+            Assert.True(new FileInfo(gif).Length > ChaosTuning.TEASE_ANIMATED_MAX_BYTES);
+            ChaosGifCascadeOverlay.PickForTests = (_, _) => new() { gif };
+            BubbleOverlay.Field.Bubbles.Add(b);
+            BubbleOverlay.LoadFlashFace(b);
+            for (int i = 0; i < 500 && !BubbleOverlay.TeaseFaces.ContainsKey(b); i++) { await Task.Delay(10); Dispatcher.UIThread.RunJobs(); }
+            // WPF BubbleService.cs:5481-5484: the size cap is Tease-only.
+            Assert.True(BubbleOverlay.TeaseFaces[b].Animated, "a flash face over 3 MB showed as a still");
+            Assert.Equal(2, BubbleOverlay.TeaseFaces[b].Frames.Count);
+        }
+        finally
+        {
+            ChaosGifCascadeOverlay.PickForTests = pick;
+            BubbleOverlay.Field.Bubbles.Remove(b);
+            BubbleOverlay.EndChaos();   // prunes the face and frees its animation slot
+            File.Delete(gif);
         }
     });
 

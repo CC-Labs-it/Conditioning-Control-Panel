@@ -152,12 +152,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     return;
                 }
 
-                // WPF's pre-announce has a one second lead before ShowImages starts the voice.
+                // WPF's pre-announce has a one second lead before ShowImages starts the voice; a bubble's
+                // picture has none (LoadAndShowSpecificImage, FlashService.cs:822-874, calls ShowImages at once).
                 var timing = new BurstLifetime(s, ambient, durationMs);
-                await VoiceAfterLead(s, generation, durationChanged: seconds => Dispatcher.UIThread.Post(() =>
+                Action<double> durationChanged = seconds => Dispatcher.UIThread.Post(() =>
                 {
                     if (!_closed && generation == _generation && owner?.IsCancellationRequested != true) timing.Report(seconds);
-                }), owner: owner);
+                });
+                await (delivery != null ? PlayFlashVoice(s, null, generation, durationChanged, owner) : VoiceAfterLead(s, generation, durationChanged: durationChanged, owner: owner));
                 if (_closed || generation != _generation || owner?.IsCancellationRequested == true) { foreach (var f in flashes) Drop(f.Bitmap); return; }
                 var clickable = s.FlashClickable;
                 var lifetime = timing.Current;
