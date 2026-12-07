@@ -988,6 +988,26 @@ public sealed class ChaosRunHostTests
         Assert.Equal(sin ? 1 : 0, ChaosLessons.Progress("surrender"));
     });
 
+    // WPF ChaosHappyPath.cs:121, :265-275: only the unscripted second descent gets one lucky bubble at half-run.
+    [Theory]
+    [InlineData(1, false, 1), InlineData(0, false, 0), InlineData(2, false, 0), InlineData(1, true, 0)]
+    public Task Second_descent_spawns_one_guaranteed_golden_at_half_run(int runsCompleted, bool scripted, int expected) => WithFreshRun(() =>
+    {
+        ChaosMeta.State.RunsCompleted = runsCompleted;
+        var cfg = Cfg(); cfg.ScriptedFirstRun = scripted;
+        ChaosRunHost.StartRun(cfg);
+        ChaosRunHost.Overlay!.FinishCountdown(); ChaosRunHost.StopTimerForTests();
+        ChaosRunHost.State!.GoldenChance = 0;
+        int Goldens() => BubbleOverlay.Field.Bubbles.Count(b => b.Spec?.IsGolden == true);
+        Ticks(116);
+        Assert.Equal(0, Goldens());
+        Ticks(8);
+        Assert.Equal(expected, Goldens());
+        Assert.Equal(expected == 1, ChaosMeta.State.DiscoveredCodexIds.Contains("bubble:golden"));
+        Ticks(40);
+        Assert.Equal(expected, Goldens());
+    });
+
     [Theory]
     [InlineData(true), InlineData(false)]
     public Task First_descent_deals_one_scripted_draft_after_the_threat_or_fallback(bool snapped) => WithFreshRun(() =>
