@@ -1,5 +1,6 @@
 using System;
 using ConditioningControlPanel.Avalonia.Helpers;
+using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Compositor;
 using ConditioningControlPanel.Services.Safety;
 
@@ -18,8 +19,10 @@ internal static class OverlayPulse
     private static bool _pink, _spiral, _gentle;
     private static double _riseMs, _fadeMs;
     internal static bool IsPulsing => _timer != null;
-    private static bool ServiceRunning => PinkFilterOverlay.PulseHold || CoreSession.IsEngineRunning
-        || App.Sessions is { IsRunning: true, IsPaused: false };
+    // WPF OverlayService.cs:674 _isRunning: AI (SpiralCommand.cs:30-34) and remote starts count, a remote stop ends it.
+    private static bool ServiceRunning => PinkFilterOverlay.PulseHold || (!RemoteCommands.OverlaysStopped
+        && (PinkFilterOverlay.AiHold || RemoteCommands.OverlayRunning || CoreSession.IsEngineRunning
+            || App.Sessions is { IsRunning: true, IsPaused: false }));
 
     internal static void PulseOverlays()
     {
