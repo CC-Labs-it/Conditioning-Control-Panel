@@ -124,7 +124,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new(StringComparer.OrdinalIgnoreCase)
             {
                 ["play"] = "lab",
-                // WPF :93 (polish 12): a rule keyed `tab_eq: "exclusives"` still hears the vault opening.
+                // WPF MainWindow.TabNavigation.cs:93 (declutter wave 2): Play lands on Eyes and "lab"
+                // rewrites to "playeyes" (:280), so both keep announcing as "lab".
+                ["playeyes"] = "lab",
+                // WPF MainWindow.TabNavigation.cs:96 (polish 12): a rule keyed `tab_eq: "exclusives"` still hears the vault opening.
                 ["premium"] = "exclusives",
             };
 
