@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel.Avalonia.Views.Controls;
 using ConditioningControlPanel.Avalonia.Views.Tabs;
@@ -30,6 +31,29 @@ public class BrowserTakeoverTests
             Assert.Contains("document.exitFullscreen()", scripts[0]);
         }
         finally { shell.Close(); }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task ClosedBrowserCardCleanupKeepsALaterClaim() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        try
+        {
+            var shell = new MainShellWindow();
+            shell.Show();
+            LockCardWindow.BeginWebVideoTakeover();
+            Assert.True(LockCardWindow.WebVideoClaimed);
+            shell.Close(); // the browser card detaches and queues its cleanup
+            LockCardWindow.BeginWebVideoTakeover(); // a later owner claims before that cleanup runs
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(LockCardWindow.WebVideoClaimed);
+
+            // Panic still ends any claim at once, without waiting for queued jobs.
+            var next = new MainShellWindow();
+            try { next.Show(); next.PanicPauseBrowserMedia(); Assert.False(LockCardWindow.WebVideoClaimed); }
+            finally { next.Close(); Dispatcher.UIThread.RunJobs(); }
+        }
+        finally { LockCardWindow.EndWebVideo(); }
         return Task.CompletedTask;
     });
 }
