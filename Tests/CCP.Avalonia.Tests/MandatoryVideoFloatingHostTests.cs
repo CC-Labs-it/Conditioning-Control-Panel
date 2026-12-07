@@ -296,6 +296,7 @@ public sealed class MandatoryVideoFloatingHostTests
         {
             CoreEngine.Video = o.Scheduler;
             PanicSurfaces.All.Single(x => x.Id == "engine").Stop(null);
+            AwaitPrimaryStop(o);
             Assert.Empty(o.Floaters);
             Assert.Null(second.Fill);
             Assert.Null(second.Surface.Fill.Source);
@@ -306,6 +307,12 @@ public sealed class MandatoryVideoFloatingHostTests
     });
 
     private static List<Window> Up(MandatoryVideoOverlay o) => o.Windows.Where(w => w.IsVisible).ToList();
+
+    /// <summary>The first window's decoder stops on the thread pool (MandatoryVideoOverlay.cs ClosePrimary,
+    /// "never join Stop on the dispatcher"); wait for that stop before asserting on it or playing over it.</summary>
+    private static void AwaitPrimaryStop(MandatoryVideoOverlay o) =>
+        Assert.True((typeof(MandatoryVideoOverlay).GetField("_pendingStop", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(o) as Task)?.Wait(TimeSpan.FromSeconds(10)) ?? true, "the first window's stop never finished");
 
     [Fact]
     public async Task Joined_credit_test_does_not_change_global_scroller_index()
@@ -563,6 +570,7 @@ public sealed class MandatoryVideoFloatingHostTests
         Assert.Equal(3, up.Count);
         Assert.DoesNotContain(first, up);
         Assert.False(first.IsVisible);
+        AwaitPrimaryStop(o);
         Assert.True(decoders[0].Stopped, "the replaced window's player is stopped");
         Assert.Equal(4, decoders.Count);
         Assert.True(o.Scheduler.IsPlaying);
@@ -613,6 +621,7 @@ public sealed class MandatoryVideoFloatingHostTests
         o.OnNaturalVideoEnd();   // the first clip ends: only its window goes
         Assert.False(first.IsVisible);
         Assert.Equal(2, Up(o).Count);
+        AwaitPrimaryStop(o);
         Assert.True(decoders[0].Stopped);
         Assert.False(decoders[1].Stopped || decoders[2].Stopped);
         Assert.True(o.FloatingUp > 0);
@@ -646,6 +655,7 @@ public sealed class MandatoryVideoFloatingHostTests
         o.Scheduler.ForceCleanup();   // the engine stop a panic runs
         Assert.Empty(o.Windows);
         Assert.False(card!.IsVisible);
+        AwaitPrimaryStop(o);
         Assert.All(decoders, d => Assert.True(d.Stopped));
         Assert.Equal(0, o.FloatingUp);
         Assert.False(o.FloatingRunOpen);
@@ -718,6 +728,7 @@ public sealed class MandatoryVideoFloatingHostTests
             System.Action? held = null;
             global::ConditioningControlPanel.Avalonia.CompanionEffects.StartEffect = start => held = start;
             o.Scheduler.ForceCleanup();
+            AwaitPrimaryStop(o);   // else Show defers behind the stop and nothing is up yet
             global::ConditioningControlPanel.Avalonia.CompanionEffects.PlayVideo("x");
             Assert.True(o.Scheduler.Trigger(userInitiated: false));
             o.Show("/v/first.mp4", strict: false);
