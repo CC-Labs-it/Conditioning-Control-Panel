@@ -44,6 +44,7 @@ namespace ConditioningControlPanel.Services
         /// <summary>WPF RemoteControlService.V2 EasyFactor: 1 per session, halved by each Easy press (floor 0.25);
         /// scales remote haptics and remote-set spiral / pink opacity.</summary>
         public static double EasyFactor { get; private set; } = 1.0;
+        public static event EventHandler? EasyChanged;
         private static readonly Remote.EasedOpacity EasedSpiral = new(), EasedPink = new();
 
         /// <summary>WPF StopAllRemoteEffects -> StopSessionFromRemote (RemoteControlService.cs:1027): a forced stop
@@ -79,6 +80,7 @@ namespace ConditioningControlPanel.Services
                 CoreSettings.Save();
             }
             RemoteHaptics.Rescale();
+            EasyChanged?.Invoke(null, EventArgs.Empty);
         }
 
         /// <summary>WPF ResetV2SessionState: session end, after the wearer's values were handed back.</summary>
@@ -86,7 +88,9 @@ namespace ConditioningControlPanel.Services
         {
             EasedSpiral.Reset();
             EasedPink.Reset();
+            if (EasyFactor == 1.0) return;
             EasyFactor = 1.0;
+            EasyChanged?.Invoke(null, EventArgs.Empty);
         }
 
 
