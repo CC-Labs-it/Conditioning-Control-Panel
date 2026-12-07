@@ -273,6 +273,26 @@ public sealed class SpiralSharedStageTests
     });
 
     [Fact]
+    public Task Stop_retires_timed_hold_before_the_shared_stage_finishes_fading()
+        => WithSpiral(true, async (host, s, stage, _) =>
+        {
+            (s.GentleVisuals, s.GentleFadeSeconds) = (true, 0.75);
+            SpiralOverlay.ShowTimed(host, 5000, 0.8);
+            Assert.True(SpiralOverlay.HasTimedPayload);
+            s.SpiralEnabled = false;
+
+            var window = stage()!;
+            SpiralOverlay.Stop();
+
+            Assert.True(window.IsVisible);
+            Assert.False(SpiralOverlay.HasTimedPayload);
+            Assert.False(SpiralOverlay.IsReconciling);
+            await Task.Delay(1000);
+            Assert.False(window.IsVisible);
+            Assert.False(SpiralOverlay.IsShowing);
+        });
+
+    [Fact]
     public Task Gentle_fade_out_reverses_on_the_same_stage() => WithSpiral(true, async (host, s, stage, acquired) =>
     {
         (s.GentleVisuals, s.GentleFadeSeconds) = (true, 0.25);
