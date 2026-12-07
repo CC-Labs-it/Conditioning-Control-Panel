@@ -262,10 +262,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             foreach (var h in Hosted) h.Image.Opacity = PulseOpacity;
         }
 
+        internal static Action<string, object?> EmiMoment = (moment, context) => global::ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk.EmiDeskService.Instance.Fire(moment, context);
         internal static readonly TimedOverlayHold PayloadHold = new();
         internal static bool HasTimedPayload => PayloadHold.IsActive;
         internal static void ShowTimed(Visual host, int ms, double opacity)
         {
+            try { EmiMoment("overlaySpiralUp", new { channel = "spiral", n = Math.Max(50, ms) / 1000 }); }
+            catch { }
             var release = PayloadHold.Acquire(opacity);
             Refresh(host);
             global::Avalonia.Threading.DispatcherTimer.RunOnce(() =>
