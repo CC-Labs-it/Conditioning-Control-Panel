@@ -50,6 +50,7 @@ internal sealed partial class MandatoryVideoOverlay
         _browser = new BrowserPlayback(this, views);
         System.Threading.Volatile.Write(ref _playback, _browser);
         PlayerVolume = EffectivePlayerVolume;
+        var blur = CoreSettings.Current.VideoBlurredBackgroundEnabled;
         for (var i = 0; i < views.Count; i++)
         {
             var (x, view) = (_surfaces[i], views[i]);
@@ -58,7 +59,7 @@ internal sealed partial class MandatoryVideoOverlay
             view.Message += m => OnBrowserMessage(view, m);
             view.Failed += media => OnBrowserFailed(view, media);
             // WPF BrowserVideoEngine.cs:554-557 and VideoService.Browser.cs:179: every surface carries strict.
-            view.Start(url!, i == 0, PlayerVolume, _strict);
+            view.Start(url!, i == 0, PlayerVolume, _strict, blur);
         }
         Log.Information("VideoService: {File} plays in the browser engine", System.IO.Path.GetFileName(path));
         return true;

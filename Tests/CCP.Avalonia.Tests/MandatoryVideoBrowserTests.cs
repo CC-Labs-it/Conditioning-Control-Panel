@@ -288,6 +288,27 @@ public sealed class MandatoryVideoBrowserTests
         Assert.All(perSurface, scripts => Assert.Contains("\"strict\":false", scripts.Single(s => s.StartsWith("(function(c)"))));
     });
 
+    /// <summary>WPF VideoService.Browser.cs:166 and BrowserVideoEngine.cs:546: VideoBlurredBackgroundEnabled
+    /// reaches every browser surface (primary and mirrors alike).</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task BlurredBackgroundSettingReachesEveryBrowserSurface(bool enabled) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var rig = new Rig();
+        rig.TwoScreens();
+        rig.Settings.Current.VideoBlurredBackgroundEnabled = enabled;
+        var scripts = new List<string>();
+        BrowserVideoSurface.Create = () => new BrowserVideoSurface(s => { scripts.Add(s); return Task.FromResult<string?>("true"); });
+        await rig.Open(strict: false, windows: 2);
+        foreach (var v in MandatoryVideoOverlay.Instance.Browser!.Views) v.View.OnNavigationCompleted(new Uri("about:blank"));
+        await Task.Delay(10);
+        var loads = scripts.Where(s => s.StartsWith("(function(c)")).ToList();
+        Assert.Equal(2, loads.Count);
+        var expected = enabled ? "\"blurBackground\":true" : "\"blurBackground\":false";
+        Assert.All(loads, s => Assert.Contains(expected, s));
+    });
+
     private sealed class SourceRecorder : IActionDispatcher
     {
         internal IPlaybackTimeSource? Source;
