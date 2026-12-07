@@ -29,6 +29,57 @@ namespace CCP.Avalonia.Tests;
 [Collection(RunsAloneCollection.Name)]
 public sealed class VoiceCommandsTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task QueuedPushToTalkCannotStartAfterVoiceStop(bool panic) =>
+        AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            AmbientBeatLoopsTests.Setup();
+            var s = CoreSettings.Current;
+            var modes = (s.MicConsentGiven, s.SpeechWakeWordEnabled, s.SpeechPushToTalkEnabled);
+            var (premium, free, speech) = (CoreEntitlement.HasPremiumProvider,
+                CoreEntitlement.IsFreeTodayProvider, CoreSpeech.IsAvailableProvider);
+            var (key, press) = (X11PanicKey.PushToTalkKey, X11PanicKey.PushToTalk);
+            (s.MicConsentGiven, s.SpeechWakeWordEnabled, s.SpeechPushToTalkEnabled) = (true, false, true);
+            CoreEntitlement.HasPremiumProvider = () => true;
+            CoreEntitlement.IsFreeTodayProvider = _ => false;
+            CoreSpeech.IsAvailableProvider = () => true;
+            var shell = new MainShellWindow();
+            try
+            {
+                shell.RefreshVoiceInputModes();
+                Assert.True(shell.PushToTalkArmed);
+                int prompts = 0;
+                shell.VoiceCmds.Host.ShowListening = _ => prompts++;
+
+                X11PanicKey.PushToTalk!.Invoke();
+                if (panic)
+                    shell.CancelVoicePrompt();
+                else
+                    shell.StopVoiceInput();
+                Assert.Equal(panic, shell.PushToTalkArmed);
+
+                // Re-arming before dispatch must still leave the old keypress cancelled.
+                shell.RefreshVoiceInputModes();
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(0, prompts);
+
+                X11PanicKey.PushToTalk!.Invoke();
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(1, prompts);
+            }
+            finally
+            {
+                shell.Close();
+                (X11PanicKey.PushToTalkKey, X11PanicKey.PushToTalk) = (key, press);
+                (CoreEntitlement.HasPremiumProvider, CoreEntitlement.IsFreeTodayProvider, CoreSpeech.IsAvailableProvider)
+                    = (premium, free, speech);
+                (s.MicConsentGiven, s.SpeechWakeWordEnabled, s.SpeechPushToTalkEnabled) = modes;
+            }
+            return Task.CompletedTask;
+        });
+
     [Fact]
     public Task DeviceReopenCancelsWakeWaitAndRespectsRevokedConsent() =>
         AvaloniaTestDispatcher.RunAsync(() =>
