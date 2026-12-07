@@ -29,6 +29,22 @@ public sealed class AchievementEngineTests : IDisposable
     private static bool OnDisk(string path, string id) =>
         new AchievementStore(path).Load().IsUnlocked(id);
 
+    [Fact]
+    // WPF AchievementService.cs:873-884,1108-1121.
+    public void SessionTrackingCountsStartsAndAbandons()
+    {
+        var engine = new AchievementEngine(new AchievementStore(MainPath));
+        engine.Progress.AltTabPressedThisSession = true;
+        engine.TrackSessionStart();
+        Assert.Equal(1, engine.Progress.TotalSessionsStarted);
+        Assert.False(engine.Progress.AltTabPressedThisSession);
+        Assert.True(engine.IsDirty);
+        engine.IsDirty = false;
+        engine.TrackSessionAbandoned();
+        Assert.Equal(1, engine.Progress.TotalSessionsAbandoned);
+        Assert.True(engine.IsDirty);
+    }
+
     // Restack b164 (#3712): WPF ProfileSyncService.cs:2099-2118.
     [Fact]
     public void CloudRestoreUnionsPersistsUnknownAndExclusiveIdsWithoutAnnouncing()

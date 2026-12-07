@@ -128,6 +128,8 @@ public sealed class QuestRewardWireTests
     public void OnlyCompletedSessionsAdvanceSessionQuestsAndWiringSeedsBonus()
     {
         var oldQuests = AvApp.Quests;
+        var achievementProperty = typeof(AvApp).GetProperty("Achievements", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        var oldAchievements = achievementProperty.GetValue(null);
         var oldBonus = CoreQuests.CheckPerfectWeekBonusProvider;
         var dir = Directory.CreateTempSubdirectory("ccp-session-quests-").FullName;
         using var quests = new QuestService(null, dir);
@@ -135,6 +137,9 @@ public sealed class QuestRewardWireTests
         try
         {
             AvApp.Quests = quests;
+            var achievements = new AchievementEngine(new AchievementStore(Path.Combine(dir, "achievements.json")));
+            achievementProperty.SetValue(null, achievements);
+            achievements.Progress.AltTabPressedThisSession = true;
             // Use the built-in Sessions definition rather than inventing a test-only pool.
             var def = QuestDefinition.DailyQuests.Find(d => d.Category == QuestCategory.Session)!;
             Assert.NotNull(def);
@@ -145,10 +150,18 @@ public sealed class QuestRewardWireTests
             var session = new Session { Id = "quest-credit", Name = "Quest credit", DurationMinutes = 1 };
             runner.Start(session);
             runner.Stop();
+            Assert.Equal(1, achievements.Progress.TotalSessionsStarted);
+            Assert.False(achievements.Progress.AltTabPressedThisSession);
+            Assert.Equal(1, achievements.Progress.TotalSessionsAbandoned);
             Assert.Equal(0, quests.Progress.DailyQuests[0].CurrentProgress);
             runner.Start(session);
             runner.Stop(completed: true);
             Assert.Equal(1, quests.Progress.DailyQuests[0].CurrentProgress);
+            Assert.Equal(2, achievements.Progress.TotalSessionsStarted);
+            Assert.Equal(1, achievements.Progress.TotalSessionsAbandoned);
+            runner.Start(session);
+            runner.Stop(suppressAbandonTracking: true);
+            Assert.Equal(1, achievements.Progress.TotalSessionsAbandoned);
             runner.Stop(completed: true);
             Assert.Equal(1, quests.Progress.DailyQuests[0].CurrentProgress);
         }
@@ -156,6 +169,7 @@ public sealed class QuestRewardWireTests
         {
             runner.Stop();
             AvApp.Quests = oldQuests;
+            achievementProperty.SetValue(null, oldAchievements);
             CoreQuests.CheckPerfectWeekBonusProvider = oldBonus;
             Directory.Delete(dir, true);
         }

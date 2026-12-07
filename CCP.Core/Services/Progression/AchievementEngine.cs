@@ -35,6 +35,20 @@ internal sealed class AchievementEngine
         IsDirty = true;
     }
 
+    public void TrackSessionStart()
+    {
+        Progress.ResetSessionTracking();
+        Progress.TotalSessionsStarted++;
+        CheckRelapse();
+        _isDirty = true;
+    }
+
+    public void TrackSessionAbandoned()
+    {
+        Progress.TotalSessionsAbandoned++;
+        _isDirty = true;
+    }
+
     public void CheckRelapse(DateTime? now = null)
     {
         if (Progress.LastPanicPressTime is { } last && ((now ?? DateTime.Now) - last).TotalSeconds <= 10)

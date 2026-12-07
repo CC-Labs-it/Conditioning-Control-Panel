@@ -40,10 +40,15 @@ public partial class App
             }
             return xp;
         };
-        if (runner != null) runner.Stopped += (_, completed) =>
+        if (runner != null)
         {
-            if (completed) Quests?.TrackSessionCompleted();
-        };
+            runner.Started += () => Achievements?.TrackSessionStart();
+            runner.Abandoned += () => Achievements?.TrackSessionAbandoned();
+            runner.Stopped += (_, completed) =>
+            {
+                if (completed) Quests?.TrackSessionCompleted();
+            };
+        }
     }
 
     // WPF Services/Progression/SkillTreeService.cs:535-563 creates one popup per bonus.
