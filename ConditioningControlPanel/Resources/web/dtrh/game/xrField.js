@@ -73,8 +73,9 @@ import { createGlyphAtlas } from '../engine/xr/field/atlas.js';
 import { createFxLayer } from '../engine/xr/field/fxLayer.js';
 import { createFloatText } from '../engine/xr/field/floatText.js';
 import { createDroplets } from '../engine/xr/field/droplets.js';
-import { DEPTH, baseDepth, targetDepth, easeDepth, hudFloor, metresForPx, dirFrom, yawDegOf, orderFor }
-  from '../engine/xr/field/volume.js';
+import { DEPTH, baseDepth, targetDepth, easeDepth, hudFloor, metresForPx, dirFrom, yawDegOf, orderFor,
+  PLANES, farPlane, pickPlane, planeDepth, planeSizeK } from '../engine/xr/field/volume.js';
+import { familyOff } from '../engine/xr/switches.js';
 import { LEGIBILITY } from '../engine/xr/ui/theme.js';
 import { sendRipple } from '../engine/xr/hands/ripple.js';
 import { createHandFeel } from '../engine/xr/hands/handFeel.js';
@@ -192,7 +193,7 @@ function canvasIsClean(canvas) {
  */
 export function createXrField({ THREE, xr, port = null, win = (typeof window !== 'undefined' ? window : null),
   createCanvas, loadImage = defaultLoadImage(), resolveUrl = (u) => u, lifeOf: lifeLookup = lifeOf,
-  motion = motionScale, isClean = canvasIsClean } = {}) {
+  motion = motionScale, isClean = canvasIsClean, planes = !familyOff('planes') } = {}) {
   const R = SHELL.radiusM;   // the reference distance (DEPTH.refM): the fx layer and the off-bubble cursor
   const root = new THREE.Group();
   root.name = 'xr-field';
@@ -266,7 +267,7 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
     const s = { mesh, mat, look: newLook(), base: newLook(), b: null, seen: 0, exit: null, exitAge: 0,
       life: null, lifeTex: null, lifeRev: -1, lifeStale: 0, sprite: null, tint: [1, 1, 1], ck: {},
       breathDur: 4, breathDelay: 0, spot: 0, hover: 0, seq: 0, url: '',
-      mode: 0, phase: 0, depthBase: R, depth: R, drawDepth: R, unit: 0.1 };
+      mode: 0, phase: 0, depthBase: R, depth: R, drawDepth: R, unit: 0.1, plane: 0, k: 1, kS: 1 };
     slots.push(s);
     return s;
   }
@@ -324,8 +325,43 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
     s.mat.uniforms[name].value.setRGB(arr[0], arr[1], arr[2], THREE.SRGBColorSpace);
   }
 
-  // the drawn distance of a placed, still-live bubble (null when it has none): what a newcomer stacks in front of
-  const placedDepth = (o) => { const q = byBubble.get(o); return q && !q.exit ? q.drawDepth : null; };
+  // the drawn distance of a placed, still-live bubble on plane 0 (null when it has none): what a newcomer stacks in front of
+  const placedDepth = (o) => { const q = byBubble.get(o); return q && !q.exit && q.plane === 0 ? q.drawDepth : null; };
+
+  /**
+   * The plane a newcomer must share (wave 12), or -1 for its own pick: an escort rides its host's plane (and a host
+   * bound after its escort the escort's); a bubble whose centre is born on far bubbles only (in field px, the way the DOM stacks
+   * them) goes on the front-most one's plane. Over any plane-0 bubble it stays on plane 0, in front of it.
+   */
+  function inheritPlane(b) {
+    const mate = (b.orbit && b.orbit.host) || b.escort || null;
+    if (mate) { const q = byBubble.get(mate); if (q) return q.plane; }
+    let best = null;
+    for (let i = 0; i < active.length; i++) {
+      const q = active[i], o = q.b;
+      if (!o || o === b || q.exit) continue;
+      if (!(Math.hypot(o.x - b.x, o.y - b.y) < (o.size || 0) / 2)) continue;   // its centre is on that bubble
+      if (q.plane === 0) return 0;
+      if (!best || q.drawDepth < best.drawDepth) best = q;
+    }
+    return best ? best.plane : -1;
+  }
+  /** Seat a freshly bound slot on its plane: its base depth and its direction and size factors. */
+  function seatPlane(s, b) {
+    const pi = planes ? pickPlane(b, s.seq, inheritPlane(b)) : 0;
+    const P = farPlane(pi);
+    s.plane = P ? pi : 0; s.k = P ? P.k : 1; s.kS = 1;
+    if (!P) { s.depthBase = baseDepth(b, s.seq, port ? port.live : null, placedDepth); return; }
+    let d = planeDepth(pi, s.seq);
+    // born over a far bubble on this plane: in front of it, as the newer sibling is on top on the flat page
+    for (let i = 0; i < active.length; i++) {
+      const q = active[i], o = q.b;
+      if (!o || o === b || q.exit || q.plane !== pi) continue;
+      const reach = ((o.size || 0) + (b.size || 0)) / 2;
+      if (Math.hypot(o.x - b.x, o.y - b.y) < reach && d > q.drawDepth - PLANES.stackGapM) d = q.drawDepth - PLANES.stackGapM;
+    }
+    s.depthBase = Math.max(DEPTH.farM, d);
+  }
 
   // ---- bind a bubble to a slot ----
   function bind(b) {
@@ -334,8 +370,8 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
     if (!s) return null;
     s.b = b; s.exit = null; s.exitAge = 0; s.seen = frameNo; s.seq = ++bindSeq;
     s.spot = 0; s.hover = 0; s.lifeRev = -1; s.lifeStale = 0;
-    // its own place in the volume, held for its life (volume.js says what decides it)
-    s.depthBase = baseDepth(b, s.seq, port ? port.live : null, placedDepth);
+    // its own place in the volume, held for its life (volume.js says what decides it), on its plane (wave 12)
+    seatPlane(s, b);
     s.depth = s.depthBase; s.drawDepth = s.depthBase;
     s.phase = (s.seq * 0.3819660112501051) % 1;
     s.mode = b.spec && SPRITE_KINDS.has(b.spec.kind) && !b.look ? 1 : 0;
@@ -423,21 +459,25 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
     // where it is: the field's px give the direction; its own eased distance along it (frozen once it leaves)
     pxToAngles(b.x, b.y, view.w, view.h, _a);
     const size = Math.max(1, b.size);
+    const dpp = degPerPx(view.w, view.h);
+    // a far plane (wave 12) draws the field as a smaller screen further off: the angle and the size times its k
+    if (s.k !== 1) { _a.az *= s.k; _a.el *= s.k; s.kS = planeSizeK(s.k, size * dpp); } else s.kS = 1;
+    const vSize = size * s.kS;   // the px it spans in view
     if (!s.exit) s.depth = easeDepth(s.depth, targetDepth(b, s.depthBase, t, s.phase, env.m), dtMs / 1000);
     // never nearer than the HUD floor in this direction (a continuous floor, so this never steps)
-    const radDeg = size * LOOK_GEOM.fuseR * degPerPx(view.w, view.h);
+    const radDeg = vSize * LOOK_GEOM.fuseR * dpp;
     const d = s.exit ? s.drawDepth : Math.max(s.depth, floorAt(_a.az, _a.el, s.depth, radDeg));
     s.drawDepth = d;
     anglesToLocal(_a.az, _a.el, d, s.mesh.position);
     if (s.mode === 1 && env.m > 0) s.mesh.position.y += BOB_M * Math.min(1, env.m) * Math.sin((t * BOB_HZ + s.phase) * TAU);
-    // its world size follows its distance: the angular size is the flat game's at every depth
-    const unit = metresForPx(size, view.w, view.h, d);
+    // its world size follows its distance: the angular size is the flat game's at every depth (on plane 0)
+    const unit = metresForPx(vSize, view.w, view.h, d);
     s.unit = unit;
     s.mesh.scale.setScalar(unit * HULL.radius);
     s.mesh.renderOrder = orderAt(s.mesh.position, s.seq);
     // the look, into the uniforms
     u.uUnit.value = unit;
-    u.uPx.value = 1 / size;
+    u.uPx.value = 1 / vSize;
     u.uFilm.value = look.film;
     u.uYaw.value = s.mode === 1 && env.m > 0 ? YAW_RAD * Math.min(1, env.m) * Math.sin((t * 0.09 + s.phase) * TAU) : 0;
     // the film borrows the state's own glow colour (held, gilded, frozen...), eased so a state change never steps
@@ -457,7 +497,8 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
     setCol(s, 'uSpotCol', LOOK_COLORS.spot); u.uSpotA.value = look.spotA; u.uSpotScale.value = look.spotScale;
     if (s.hasLabel) {
       // .cf-bubble-label 1.6rem, never under the legibility floor
-      const fontPx = Math.max(LOOK_GEOM.labelPx, pxForDeg(LABEL_MIN_DEG, view.w, view.h));
+      // (on a far plane the floor holds in view: the label takes more of its smaller bubble, never past its face)
+      const fontPx = Math.min(size * 0.8, Math.max(LOOK_GEOM.labelPx, pxForDeg(LABEL_MIN_DEG, view.w, view.h) / s.kS));
       u.uLabelSize.value = (atlas.cellPxFor(fontPx) / size) * look.labelScale;
       u.uLabelA.value = look.labelA; setCol(s, 'uLabelCol', look.labelCol);
     } else u.uLabelA.value = 0;
@@ -633,6 +674,7 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
     }
     if (!best) { anc.ref = null; anc.b = null; return false; }
     anc.ref = best; anc.b = best.b || best.d;
+    anc.k = best.kS || 1;   // a far-plane bubble is drawn smaller (wave 12): its burst and rings are too
     const p = best.mesh.position;
     anc.x = p.x; anc.y = p.y; anc.z = p.z;
     return true;
@@ -707,14 +749,16 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
   /** The distance a pop word starts at: a little nearer than the bubble under (x, y), or the reference shell. */
   function wordDepthAt(x, y) {
     let best = Infinity;
+    wordK = 1;
     for (const s of active) {
       const b = s.b;
       if (!b || Math.hypot(b.x - x, b.y - y) > Math.max(1, b.size) / 2) continue;
-      if (s.drawDepth < best) best = s.drawDepth;
+      if (s.drawDepth < best) { best = s.drawDepth; wordK = s.k; }
     }
     const d = best < Infinity ? best : R;
     return Math.max(DEPTH.nearM - DEPTH.wordLeadM, d - DEPTH.wordLeadM);
   }
+  let wordK = 1;   // the plane factor of the bubble wordDepthAt last found (a pop word rises where its bubble is drawn)
 
   function clearSlots() {
     for (let i = active.length - 1; i >= 0; i--) releaseSlot(active[i]);
@@ -810,9 +854,25 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
     const d = s ? s.drawDepth : R;
     const tt = raySphere(_ro.x, _ro.y, _ro.z, _rd.x, _rd.y, _rd.z, d);
     if (tt < 0) return false;
-    localToPx(_ro.x + _rd.x * tt, _ro.y + _rd.y * tt, _ro.z + _rd.z * tt, view.w, view.h, out);
+    const x = _ro.x + _rd.x * tt, y = _ro.y + _rd.y * tt, z = _ro.z + _rd.z * tt;
+    if (s && s.k !== 1) planePx(s, b, x, y, z, out);
+    else localToPx(x, y, z, view.w, view.h, out);
     out.t = tt;
     return true;
+  }
+  const _pa = { az: 0, el: 0 };
+  /**
+   * A point by a far-plane bubble (wave 12) back to field px, about that bubble: its offset in view from where the
+   * bubble is drawn, over the size it is drawn at, so the DOM's hit rules (its px circle) hold over what is seen.
+   */
+  function planePx(s, b, x, y, z, out) {
+    const len = Math.hypot(x, y, z) || 1;
+    const el = Math.asin(Math.max(-1, Math.min(1, y / len))), az = Math.atan2(x, -z);
+    pxToAngles(b.x, b.y, view.w, view.h, _pa);
+    const rpp = degPerPx(view.w, view.h) * (Math.PI / 180) * s.kS;
+    out.x = b.x + (az - _pa.az * s.k) / rpp;
+    out.y = b.y - (el - _pa.el * s.k) / rpp;
+    return out;
   }
   /** The judged ray's point on the reference shell, in px (the cursor off the bubbles). */
   function shellPx(out) {
@@ -923,7 +983,7 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
 
   function onTap(type, d) {
     if (!mounted || !d) return;
-    if (type === 'float') words.spawn(d.text, d.x, d.y, d.cls, view, wordDepthAt(d.x, d.y));
+    if (type === 'float') { const wd = wordDepthAt(d.x, d.y); words.spawn(d.text, d.x, d.y, d.cls, view, wd, wordK); }
     else if (type === 'burst') fx.burst(d.x, d.y, d.kind, d.size, d.tint);
     else if (type === 'holdRing') fx.holdRing(d.x, d.y, d.size, d.how, d.t);
     else if (type === 'ripple') {
@@ -1086,7 +1146,8 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
   /** Where a bubble floats (tests and debug): { depth, drawDepth, base, mode, unit, mesh } or null. */
   function placeOf(b) {
     const s = byBubble.get(b) || active.find((q) => q.b === b);
-    return s ? { depth: s.depth, drawDepth: s.drawDepth, base: s.depthBase, mode: s.mode, unit: s.unit, mesh: s.mesh } : null;
+    return s ? { depth: s.depth, drawDepth: s.drawDepth, base: s.depthBase, mode: s.mode, unit: s.unit, mesh: s.mesh,
+      plane: s.plane, k: s.k, kS: s.kS } : null;
   }
 
   const api = { mount, unmount, tick, setPort, target, onRay, stats, placeOf, root, words, fx,

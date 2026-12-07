@@ -183,10 +183,16 @@ export function createFxLayer({ THREE, renderOrder = 10, place = null, rand = Ma
 
   /** Pin (x, y) to what is drawn there, or lay it at depth `fallback` on its direction; writes out.x/y/z, returns the depth. */
   function pin(x, y, out, fallback) {
-    if (P.find(x, y, _pin)) { out.x = _pin.x; out.y = _pin.y; out.z = _pin.z; _pin.ref = null; _pin.b = null; return lenOf(out); }
+    if (P.find(x, y, _pin)) {
+      out.x = _pin.x; out.y = _pin.y; out.z = _pin.z; _pin.ref = null; _pin.b = null;
+      pinK = _pin.k > 0 ? _pin.k : 1; _pin.k = 1;
+      return lenOf(out);
+    }
+    pinK = 1;
     at(x, y, fallback, out);
     return fallback;
   }
+  let pinK = 1;   // how much smaller than its px the thing pin() last found is drawn (a far-plane bubble, wave 12)
 
   /**
    * n motes from (x, y, z): speed spMin..spMax m/s in a random direction folded away from the player, so
@@ -226,10 +232,10 @@ export function createFxLayer({ THREE, renderOrder = 10, place = null, rand = Ma
     const base = burstRgb(kind);
     if (kind === 'live' || !parseRgbInto(tint, rec.col)) { rec.col[0] = base[0]; rec.col[1] = base[1]; rec.col[2] = base[2]; }
     const sc = kind === 'live' ? 1.3 : base === C_RICH ? 1.2 : 1;
-    rec.size = size * sc;
     rec.d = pin(x, y, rec, cursorDepth());
+    rec.size = size * sc * pinK;
     const vr = VAR_RING[kind];
-    if (vr) addRing(rec.x, rec.y, rec.z, rec.d, size * 0.46, size * 0.46 * 1.75, 0.38, vr, vr[3], 2, 0.36, 0.18);
+    if (vr) addRing(rec.x, rec.y, rec.z, rec.d, size * pinK * 0.46, size * pinK * 0.46 * 1.75, 0.38, vr, vr[3], 2, 0.36, 0.18);
     const n = motionNow >= 1 ? FX3D.burstSparks : motionNow > 0 ? Math.ceil(FX3D.burstSparks / 2) : 0;
     if (n) {
       const rm = pxM(rec.size / 2, rec.d);
@@ -239,6 +245,7 @@ export function createFxLayer({ THREE, renderOrder = 10, place = null, rand = Ma
   function holdRing(x, y, size, how, t) {
     if (!W) return;
     const d = pin(x, y, _v, cursorDepth());
+    size *= pinK;
     const a = 0.25 + 0.45 * clamp01(t || 0);
     if (how === 'defused') addRing(_v.x, _v.y, _v.z, d, size / 2 * 1.45, size / 2 * 0.62, 0.62, HOLD_COL, a, 2, 0.3, 0);
     else addRing(_v.x, _v.y, _v.z, d, size / 2, size / 2 * 1.7, 0.62, HOLD_COL, a, 2, 0.14, 0);

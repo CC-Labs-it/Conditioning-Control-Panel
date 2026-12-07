@@ -133,7 +133,7 @@ function makePresenter(port, xr = fakeXr()) {
   const xf = createXrField({
     THREE, xr, port, win: fakeWindow, createCanvas: stubCanvas,
     loadImage: (url, cb) => { const img = { complete: true, naturalWidth: 256, width: 256, height: 256, src: url }; if (cb) cb(true); return img; },
-    lifeOf: () => null, motion: () => 1,
+    lifeOf: () => null, motion: () => 1, planes: false,   // plane 0: these rays are cast through the flat mapping (wave 12)
   });
   xf.mount(xr.rigLocked);
   return { xr, xf };

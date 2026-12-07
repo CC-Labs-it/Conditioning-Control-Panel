@@ -78,13 +78,13 @@ export function createFloatText({ THREE, createCanvas = defaultCanvas, radius, r
     mesh.frustumCulled = false;
     mesh.visible = false;
     group.add(mesh);
-    slots.push({ canvas, ctx: canvas.getContext('2d'), texture, material, mesh, age: 0, live: false, x: 0, y: 0, born: 0, r0: radius, r: radius });
+    slots.push({ canvas, ctx: canvas.getContext('2d'), texture, material, mesh, age: 0, live: false, x: 0, y: 0, born: 0, r0: radius, r: radius, k: 1 });
   }
   const _a = { az: 0, el: 0 };
   let seq = 0, uploads = 0;
 
   /** A word appears at field px (x, y), depthM metres out (default: the shell radius). view = { w, h }. */
-  function spawn(text, x, y, cls, view, depthM = radius * 0.985) {
+  function spawn(text, x, y, cls, view, depthM = radius * 0.985, k = 1) {
     if (!text) return null;
     let slot = slots.find((q) => !q.live);
     if (!slot) slot = slots.reduce((a, b) => (a.born <= b.born ? a : b));
@@ -98,6 +98,7 @@ export function createFloatText({ THREE, createCanvas = defaultCanvas, radius, r
     slot.texture.needsUpdate = true; uploads++;
     slot.x = x; slot.y = y; slot.age = 0; slot.live = true; slot.born = ++seq;
     slot.r0 = Math.max(0.5, depthM);
+    slot.k = k > 0 && k < 1 ? k : 1;   // over a far-plane bubble (wave 12) the word rises where that bubble is drawn
     slot.mesh.visible = true;
     slot.material.opacity = 0;
     place(slot, view, 1);
@@ -108,6 +109,7 @@ export function createFloatText({ THREE, createCanvas = defaultCanvas, radius, r
     const u = Math.min(1, slot.age / LIFE_S);
     const rise = m > 0 ? 6 - RISE_PX * u : 0;
     pxToAngles(slot.x, slot.y + rise, view.w, view.h, _a);
+    if (slot.k !== 1) { _a.az *= slot.k; _a.el *= slot.k; }
     // nearer as it rises (eased out, 0.45 m a second at its start and slowing), never behind the HUD
     let r = slot.r0 - (m > 0 ? WORD_RISE_M * (1 - (1 - u) * (1 - u)) : 0);
     if (floor) r = Math.max(r, floor(_a.az, _a.el));

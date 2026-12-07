@@ -137,7 +137,7 @@ function makePresenter(port, opts = {}) {
   const xf = createXrField({
     THREE, xr, port, win: fakeWindow, createCanvas: stubCanvas,
     loadImage: (url, cb) => { const img = { complete: true, naturalWidth: 256, width: 256, height: 256, src: url }; if (cb) cb(true); return img; },
-    lifeOf: (body) => lifeMap.get(body) || null, motion: () => 1, ...opts,
+    lifeOf: (body) => lifeMap.get(body) || null, motion: () => 1, planes: false, ...opts,   // plane 0 only unless a test asks (wave 12)
   });
   xf.mount(xr.rigLocked);
   return { xr, xf, lifeMap };
@@ -748,4 +748,108 @@ test('depth: the painter\'s order follows distance from the head, nearer drawn l
   for (const m of [g, o]) assert.ok(m.renderOrder > FIELD_BUDGET.renderOrder && m.renderOrder < 20);
   assert.equal(g.material.depthTest, false);
   xf.unmount();
+});
+
+// ---- wave 12: the depth planes (an admin: "at least like 5/6 different planes", today's the closest) ----
+test('planes: today\'s volume plus five far planes, each a smaller screen inside the tube, pressable and ordered', async () => {
+  const { PLANES, pickPlane, planeDepth, planeSizeK, farPlane, orderFor } = await import('../engine/xr/field/volume.js');
+  assert.equal(PLANES.far.length, 5, 'six planes in all');
+  assert.ok(Math.abs(PLANES.share.reduce((a, b) => a + b, 0) - 1) < 1e-9);
+  let lastD = DEPTH.farM, lastK = 1;
+  for (let i = 1; i <= 5; i++) {
+    const P = farPlane(i);
+    assert.ok(P.d > lastD && P.k < lastK, `plane ${i} is further and smaller than the one before`);
+    lastD = P.d; lastK = P.k;
+    const dMax = P.d * (1 + PLANES.jitter);
+    const az = SHELL.widthDeg / 2 * P.k * D2R;
+    assert.ok(dMax * Math.sin(az) <= PLANES.wallM + 1e-9, `plane ${i} stays clear of the tube wall`);
+    for (const seq of [1, 7, 33]) { const d = planeDepth(i, seq); assert.ok(d >= P.d * (1 - PLANES.jitter) - 1e-9 && d <= dMax + 1e-9); }
+    assert.ok(orderFor(10, dMax) > 10.02, 'the painter\'s order still runs past the farthest plane');
+    assert.ok(orderFor(10, P.d) < orderFor(10, DEPTH.farM), 'a far plane paints under the volume');
+  }
+  // the size factor is the plane's, held to the least a ray can take
+  assert.equal(planeSizeK(0.5, 20), 0.5);
+  assert.ok(Math.abs(planeSizeK(0.34, 6) * 6 - PLANES.minDeg) < 1e-9);
+  assert.equal(planeSizeK(1, 6), 1);
+  // the pick: every plane used over a run of births; giants, goldens, hearts and drops stay on plane 0
+  const counts = [0, 0, 0, 0, 0, 0];
+  const plain = { spec: { kind: 'treat' }, size: 100 };
+  for (let seq = 1; seq <= 600; seq++) counts[pickPlane(plain, seq)]++;
+  for (let i = 0; i < 6; i++) assert.ok(Math.abs(counts[i] / 600 - PLANES.share[i]) < 0.04, `plane ${i}: ${counts[i]}`);
+  for (const kind of ['golden', 'heart', 'droplet', 'material', 'darter']) {
+    for (let seq = 1; seq < 40; seq++) assert.equal(pickPlane({ spec: { kind }, size: 100 }, seq), 0, kind);
+  }
+  for (let seq = 1; seq < 40; seq++) assert.equal(pickPlane({ spec: { kind: 'live', variantId: 'video' }, size: 260 }, seq), 0, 'a giant');
+  assert.equal(pickPlane(plain, 3, 4), 4, 'an inherited plane wins');
+});
+
+test('planes: a far bubble is drawn where its plane puts it, at its plane\'s size, and a ray at what is seen pops it', () => {
+  const { field, port, calls } = makeField();
+  const { xr, xf } = makePresenter(port, { planes: true });
+  const bs = [];
+  for (let i = 0; i < 24; i++) bs.push(field.spawn(spec(treatSpec, 140 + (i % 8) * 140, 140 + Math.floor(i / 8) * 200)));
+  xf.tick(1 / 72);
+  const planes = new Set(bs.map((b) => xf.placeOf(b).plane));
+  assert.ok(planes.size >= 4, `the births spread over the planes (${[...planes].join(' ')})`);
+  const far = bs.filter((b) => xf.placeOf(b).plane > 0);
+  assert.ok(far.length >= 8);
+  for (const b of far) {
+    const pl = xf.placeOf(b);
+    assert.ok(pl.drawDepth > DEPTH.farM, 'behind the volume');
+    // its direction: the flat angle times the plane's k; its size: its px times kS, never under the floor
+    const a = pxToAngles(b.x, b.y, W, H, {});
+    const want = new THREE.Vector3();
+    const ce = Math.cos(a.el * pl.k);
+    want.set(pl.drawDepth * ce * Math.sin(a.az * pl.k), pl.drawDepth * Math.sin(a.el * pl.k), -pl.drawDepth * ce * Math.cos(a.az * pl.k));
+    assert.ok(pl.mesh.position.distanceTo(want) < 1e-6, 'drawn on its plane');
+    assert.ok(Math.abs(angleOf(pl.unit, pl.drawDepth) - b.size * kRad * pl.kS) < 1e-9);
+    assert.ok(b.size * kRad * pl.kS >= Math.min(b.size * kRad, 4.2 * D2R) - 1e-9, 'never smaller than a ray can take');
+  }
+  // a ray from beside the head at a far bubble's drawn centre pops it (the field's own pop) and nothing else
+  xr.scene.updateMatrixWorld(true);
+  const target = far.sort((p, q) => xf.placeOf(q).drawDepth - xf.placeOf(p).drawDepth)[0];
+  const from = new THREE.Vector3(0.2, -0.25, -0.05);
+  const at = xf.placeOf(target).mesh.getWorldPosition(new THREE.Vector3());
+  const rc = new THREE.Raycaster(from, at.clone().sub(from).normalize(), 0, 100);
+  const hit = rc.intersectObject(xf.target, true)[0];
+  assert.ok(hit, 'the ray meets it at its own depth');
+  assert.equal(xf.onRay(evt('down', hit, 2)), true);
+  assert.equal(target.state, 'popped');
+  assert.equal(calls.benign, 1, 'one pop');
+  xf.onRay(evt('up', hit, 2));
+  // and a ray at where its px WOULD be on plane 0 (off its drawn place) does not pop it
+  const other = far.find((b) => b !== target && b.state === 'live' && xf.placeOf(b).k < 0.6);
+  if (other) {
+    xf.tick(1 / 72); xr.scene.updateMatrixWorld(true);
+    const h0 = castAt(xr, xf, other.x, other.y);
+    if (h0) xf.onRay(evt('down', h0, 3));
+    assert.equal(other.state, 'live', 'the flat game\'s direction is not where a far bubble is');
+  }
+  xf.unmount();
+});
+
+test('planes: a bubble born over a far one shares its plane in front of it; ?off=planes keeps the one plane', async () => {
+  const { PLANES } = await import('../engine/xr/field/volume.js');
+  const { field, port } = makeField();
+  const { xf } = makePresenter(port, { planes: true });
+  let host = null;
+  for (let i = 0; i < 20 && !host; i++) {
+    const b = field.spawn(spec(treatSpec, 200 + i * 45, 300));
+    xf.tick(1 / 72);
+    if (xf.placeOf(b).plane > 0) host = b;
+  }
+  assert.ok(host, 'a far bubble came');
+  const over = field.spawn(spec(treatSpec, host.x + 5, host.y + 5));
+  xf.tick(1 / 72);
+  assert.equal(xf.placeOf(over).plane, xf.placeOf(host).plane, 'the same plane');
+  assert.ok(xf.placeOf(over).base <= xf.placeOf(host).drawDepth - PLANES.stackGapM + 1e-9, 'in front of it');
+  xf.unmount();
+  // switched off (the page's ?off=planes): every bubble on today's plane, as before wave 12
+  const m2 = makeField();
+  const { xf: x2 } = makePresenter(m2.port, { planes: false });
+  const all = [];
+  for (let i = 0; i < 24; i++) all.push(m2.field.spawn(spec(treatSpec, 140 + (i % 8) * 140, 140 + Math.floor(i / 8) * 200)));
+  x2.tick(1 / 72);
+  for (const b of all) { const pl = x2.placeOf(b); assert.equal(pl.plane, 0); assert.ok(pl.drawDepth <= DEPTH.farM + 1e-9); }
+  x2.unmount();
 });

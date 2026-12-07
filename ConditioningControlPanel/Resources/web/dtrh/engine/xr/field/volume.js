@@ -51,6 +51,68 @@ export const DEPTH = Object.freeze({
   wordRiseM: 0.25,       // and comes this much further toward the player as it fades
 });
 
+/**
+ * The depth planes (VR wave 12; a Quest 3S admin: "There's only one plane that bubbles can spawn on [...] and it's
+ * *very* close to your face [...] at least like 5/6 different planes [...] with the current plane being the closest
+ * one"). Plane 0 is the whole volume above (nearM to farM, with its stacking, holds and fuses): today's plane. Behind
+ * it stand five far planes. A bubble on a far plane keeps the field's own px, but the field is drawn there as a
+ * smaller screen further off: its direction is the flat game's angle times `k` (drawn in toward straight ahead at the
+ * horizon, the way a far screen narrows), so a far plane spans less of the view and needs less turning of the head,
+ * and its size is its px times `k`, never under `minDeg` in view so a ray still takes it. Every plane keeps inside
+ * `wallM` of the tube's axis (the tube is 5.5 m in radius, engine/tunnel.js), the widest field being 110 degrees.
+ * `share` is how often a newly bound bubble goes to each plane (plane 0 first); the big slow giants, the darter, the
+ * hearts, droplets and materials (spilled where something popped) and the quick goldens stay on plane 0, an escort
+ * rides its host's plane and a bubble born over a far one stacks in front of it on that plane.
+ */
+export const PLANES = Object.freeze({
+  far: Object.freeze([
+    Object.freeze({ d: 5.0, k: 0.66 }),
+    Object.freeze({ d: 6.5, k: 0.56 }),
+    Object.freeze({ d: 8.0, k: 0.49 }),
+    Object.freeze({ d: 10.0, k: 0.42 }),
+    Object.freeze({ d: 12.5, k: 0.34 }),
+  ]),
+  share: Object.freeze([0.34, 0.15, 0.14, 0.13, 0.12, 0.12]),
+  jitter: 0.05,          // a far bubble sits within this part of its plane's distance, either way (not a flat sheet)
+  minDeg: 4.2,           // the least a far bubble spans in view (its own size when that is smaller already)
+  wallM: 4.3,            // the farthest any far plane reaches off the axis (the widest field, 110 by 70 degrees)
+  stackGapM: 0.35,       // a bubble born over a far one sits this much nearer, on that plane
+});
+const PLANE_KINDS_NEAR = new Set(['darter', 'heart', 'droplet', 'material', 'golden']);
+const PLASTIC = 0.7548776662466927;   // a second low-discrepancy sequence, so the plane and the depth spread never line up
+
+/** The far plane a 1-based index names (1..5), or null for plane 0. */
+export function farPlane(i) { return i >= 1 && i <= PLANES.far.length ? PLANES.far[i - 1] : null; }
+
+/**
+ * Which plane a newly bound bubble takes (0 = today's volume, 1..5 the far planes). seq = its bind order,
+ * inherit = the plane it must share (an escort's host, a far bubble it was born over), or -1 for its own pick.
+ */
+export function pickPlane(b, seq, inherit = -1) {
+  if (inherit >= 0) return inherit;
+  const sp = (b && b.spec) || {};
+  if (isGiant(b) || PLANE_KINDS_NEAR.has(sp.kind) || b.look) return 0;
+  const u = (seq * PLASTIC) % 1;
+  let acc = 0;
+  for (let i = 0; i < PLANES.share.length; i++) { acc += PLANES.share[i]; if (u < acc) return i; }
+  return 0;
+}
+
+/** The distance a bubble on far plane i (1..5) floats at, spread a little within the plane by its seq. */
+export function planeDepth(i, seq) {
+  const P = farPlane(i);
+  if (!P) return DEPTH.refM;
+  const ld = (seq * 0.6180339887498949) % 1;
+  return P.d * (1 + PLANES.jitter * (2 * ld - 1));
+}
+
+/** The size factor for a bubble `deg` degrees wide on the flat game drawn on a plane of factor k: k, held to minDeg. */
+export function planeSizeK(k, deg) {
+  if (!(k < 1)) return 1;
+  if (!(deg > 0)) return k;
+  return Math.min(1, Math.max(k, PLANES.minDeg / deg));
+}
+
 const D2R = Math.PI / 180;
 const GIANT_PX = 200;            // a bubble this many field px wide counts as a giant
 const GIANT_IDS = new Set(['video', 'htlink']);
@@ -117,7 +179,8 @@ export function targetDepth(b, base, t, phase, m) {
   if (b.spec && b.spec.kind === 'darter' && m > 0) {
     d += DEPTH.weaveM * Math.min(1, m) * Math.sin((t * DEPTH.weaveHz + phase) * Math.PI * 2);
   }
-  return Math.max(DEPTH.nearM, Math.min(DEPTH.farM, d));
+  // a bubble on a far plane (wave 12) keeps its plane: the volume's far edge never pulls it in
+  return Math.max(DEPTH.nearM, Math.min(Math.max(DEPTH.farM, base), d));
 }
 
 /** One eased step from cur toward target over dt seconds, never faster than DEPTH.maxSpeedMps. */
@@ -219,5 +282,7 @@ export function dirFrom(px, py, pz, hx, hy, hz, out) {
  * tie = a tiny stable tie-breaker (the bind order).
  */
 export function orderFor(base, dist, tie = 0) {
-  return base + 0.02 + 0.95 * (1 - clamp01(dist / (DEPTH.farM + 2))) + (tie % 100) * 1e-7;
+  return base + 0.02 + 0.95 * (1 - clamp01(dist / ORDER_SPAN_M)) + (tie % 100) * 1e-7;
 }
+// wave 12: the span covers the far planes too, so a far bubble is still painted behind a nearer one
+const ORDER_SPAN_M = Math.max(DEPTH.farM, PLANES.far[PLANES.far.length - 1].d * (1 + PLANES.jitter)) + 2;
