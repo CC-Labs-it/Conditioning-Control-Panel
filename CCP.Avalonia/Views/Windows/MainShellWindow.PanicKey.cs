@@ -173,6 +173,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
             if (rung == PanicPolicy.Rung.RunLadder && !Chaos.ChaosRunHost.IsActive)
             {
+                // WPF MainWindow.xaml.cs:1786 closes the Counter before a game can consume the press.
+                try { Games.GameWindow.CloseCounterBeforePanicHandOff(); }
+                catch (Exception ex) { Serilog.Log.Warning(ex, "Panic: closing the Prize Counter failed"); }
                 // WPF MainWindow.xaml.cs:1741,1763: DtRH before the Back Room, including Breakout.
                 // WPF :1806-1829: then the For You feed's two rungs (ghost off, then close). Override still stops all.
                 if (Games.GameWindow.HandleDtrhPanic()
