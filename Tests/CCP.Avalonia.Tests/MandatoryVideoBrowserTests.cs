@@ -270,7 +270,7 @@ public sealed class MandatoryVideoBrowserTests
         var o = MandatoryVideoOverlay.Instance;
         await rig.Open(strict: true, windows: 2);
         var browser = o.Browser!;
-        foreach (var page in browser.Views) page.View.OnNavigationCompleted(new Uri("about:blank"));
+        foreach (var page in browser.Views) page.View.OnNavigationCompleted(BrowserVideoSurface.Page);
         await Task.Delay(10);
         Assert.Equal(2, perSurface.Count);
         Assert.All(perSurface, scripts => Assert.Contains("\"strict\":true", scripts.Single(s => s.StartsWith("(function(c)"))));
@@ -283,7 +283,7 @@ public sealed class MandatoryVideoBrowserTests
 
         perSurface.Clear();
         await rig.Open(strict: false, windows: 2);
-        foreach (var page in o.Browser!.Views) page.View.OnNavigationCompleted(new Uri("about:blank"));
+        foreach (var page in o.Browser!.Views) page.View.OnNavigationCompleted(BrowserVideoSurface.Page);
         await Task.Delay(10);
         Assert.All(perSurface, scripts => Assert.Contains("\"strict\":false", scripts.Single(s => s.StartsWith("(function(c)"))));
     });
@@ -301,7 +301,7 @@ public sealed class MandatoryVideoBrowserTests
         var scripts = new List<string>();
         BrowserVideoSurface.Create = () => new BrowserVideoSurface(s => { scripts.Add(s); return Task.FromResult<string?>("true"); });
         await rig.Open(strict: false, windows: 2);
-        foreach (var v in MandatoryVideoOverlay.Instance.Browser!.Views) v.View.OnNavigationCompleted(new Uri("about:blank"));
+        foreach (var v in MandatoryVideoOverlay.Instance.Browser!.Views) v.View.OnNavigationCompleted(BrowserVideoSurface.Page);
         await Task.Delay(10);
         var loads = scripts.Where(s => s.StartsWith("(function(c)")).ToList();
         Assert.Equal(2, loads.Count);
