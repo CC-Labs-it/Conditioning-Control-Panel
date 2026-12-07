@@ -1145,12 +1145,14 @@ namespace ConditioningControlPanel.Avalonia
         private Platform.WinterSounds? _winterSounds;
 
         /// <summary>Seeds Core <see cref="Services.Season.WinterSeason"/> with this head's ambient-motion gate
-        /// (including the WPF MotionFx.PanelQuiet stand-down while the engine or a session runs).</summary>
+        /// (including the WPF MotionFx.PanelQuiet stand-down while the engine, a session or a Lockdown runs,
+        /// whatever Auto performance says: WPF MotionFx.cs:64,118,121 QuietRule).</summary>
         internal static void SeedWinter()
         {
             Services.Season.WinterSeason.AllowAmbientLoopsProvider = () =>
                 Controls.AmbientFxCanvas.Env.AllowAmbientLoops
-                && !((CoreSession.IsEngineRunning || CoreSession.IsSessionRunning) && CoreSettings.Current.AutoPerformanceMode);
+                && !(CoreSession.IsEngineRunning || CoreSession.IsSessionRunning
+                     || ConditioningControlPanel.Services.LockdownService.Current?.IsActive == true);
             Controls.AmbientFxCanvas.Env.MotionGateChanged -= Services.Season.WinterSeason.RaiseChanged;
             Controls.AmbientFxCanvas.Env.MotionGateChanged += Services.Season.WinterSeason.RaiseChanged;
             Views.Overlays.WinterHats.Wire();

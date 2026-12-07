@@ -18,6 +18,7 @@ using Xunit;
 
 namespace CCP.Avalonia.Tests;
 
+[Collection(RunsAloneCollection.Name)]
 public sealed class WinterSettingsCardTests
 {
     internal sealed class WinterScope : IDisposable
@@ -164,20 +165,31 @@ public sealed class WinterSettingsCardTests
         using var scope = new WinterScope(new DateTime(2026, 12, 20), ensureApp: false);
         var s = CoreSettings.Current;
         (s.WinterLook, s.WinterSnowfall, s.GentleVisuals, s.AutoPerformanceMode) = (true, true, false, true);
+        (s.MotionLevel, s.PerformanceMode) = (ConditioningControlPanel.Models.MotionLevel.Full, false);
         int changes = 0; Action onChanged = () => changes++;
+        var oldLd = LockdownService.Current;
+        var ld = LockdownService.Current = new LockdownService();
         App.SeedWinter();
         WinterSeason.Changed += onChanged;
         try
         {
             AmbientFxCanvas.Env.RaiseMotionGateChanged(); Assert.Equal(1, changes);
+            CoreSession.IsEngineRunningProvider = () => false;
+            Assert.True(AmbientFxCanvas.Env.AllowAmbientLoops);
+            Assert.True(WinterSeason.SnowfallOn);
             CoreSession.IsEngineRunningProvider = () => true; Assert.False(WinterSeason.SnowfallOn);
-            s.AutoPerformanceMode = false; // opts out of panel stand-down (WPF MotionFx.QuietRule)
-            Assert.Equal(AmbientFxCanvas.Env.AllowAmbientLoops, WinterSeason.SnowfallOn);
+            // WPF MotionFx.QuietRule: the show stands the panel down whatever Auto performance says.
+            s.AutoPerformanceMode = false; Assert.False(WinterSeason.SnowfallOn);
+            CoreSession.IsEngineRunningProvider = () => false; Assert.True(WinterSeason.SnowfallOn);
+            ld.Activate(TimeSpan.FromMinutes(30)); Assert.False(WinterSeason.SnowfallOn);
+            ld.Deactivate(); Assert.True(WinterSeason.SnowfallOn);
         }
         finally
         {
             WinterSeason.Changed -= onChanged;
             AmbientFxCanvas.Env.MotionGateChanged -= WinterSeason.RaiseChanged;
+            ld.Deactivate(); ld.Dispose();
+            LockdownService.Current = oldLd;
         }
     }
 }
