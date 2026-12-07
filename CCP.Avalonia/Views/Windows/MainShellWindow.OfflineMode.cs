@@ -19,7 +19,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private void InitializeOfflineModeUI()
         {
             if (CoreSettings.Current.OfflineMode) UpdateOfflineModeUI(true);
-            void onLanguage(object? _, EventArgs __) { if (CoreSettings.Current.OfflineMode) UpdateOfflineModeUI(true); }
+            // A language change re-localises the offline greying and the banner slot, but a live announcement (the
+            // restart notice the change itself raised, a server line) stays up, as the Marquee hook keeps it.
+            void onLanguage(object? _, EventArgs __) { if (CoreSettings.Current.OfflineMode) UpdateOfflineModeUI(true, keepAnnouncement: true); }
             LocalizationManager.Instance.LanguageChanged += onLanguage;
             Closed += (_, _) => LocalizationManager.Instance.LanguageChanged -= onLanguage;
         }
@@ -61,7 +63,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 element, isOffline, isOffline ? Loc.Get("tooltip_disabled_in_offline_mode") : null);
         }
 
-        private void UpdateOfflineModeUI(bool isOffline)
+        private void UpdateOfflineModeUI(bool isOffline, bool keepAnnouncement = false)
         {
             try
             {
@@ -111,7 +113,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 // WPF UiUpdates.cs:2582-2622 switches the offline placeholder. Reuse the card's
                 // bare live binding and restore its lazy-load prompt when no page has loaded yet.
                 page?.SyncBrowserPrompt();
-                UpdateBannerWelcomeMessage();
+                if (keepAnnouncement) RelocaliseBannerSlot();
+                else UpdateBannerWelcomeMessage();
                 Log.Debug("Offline mode UI updated: {State}", isOffline ? "disabled" : "enabled");
             }
             catch (Exception ex) { Log.Warning(ex, "Error updating offline mode UI"); }
