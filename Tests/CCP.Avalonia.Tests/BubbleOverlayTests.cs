@@ -547,6 +547,41 @@ public sealed class BubbleOverlayTests
         });
     }
 
+    [Theory]
+    [InlineData(MouseButton.Left, true)]
+    [InlineData(MouseButton.Right, true)]
+    [InlineData(MouseButton.Middle, false)]
+    public void Bubble_press_only_handles_left_and_right(MouseButton button, bool shouldPop) => AvaloniaTestDispatcher.Run(() =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>().UseSkia()
+                .WithInterFont().With(AppFonts.Options()).ConfigureFonts(AppFonts.Register)
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+
+        var settings = CoreSettings.Current;
+        var xp = (settings.AmbientBubbleXpDayKey, settings.AmbientBubbleXpPaidToday);
+        var window = new BubbleOverlayWindow(0, new PixelRect(0, 0, 400, 400), 1) { Width = 400, Height = 400 };
+        var bubble = new AmbientBubble { Screen = 0, X = 100, Y = 100, Size = 200, Clickable = true };
+        bool? handled = null;
+        window.AddHandler(InputElement.PointerPressedEvent, (_, e) => handled = e.Handled, handledEventsToo: true);
+        BubbleOverlay.Field.Bubbles.Add(bubble);
+        try
+        {
+            window.Show();
+            var center = new Point(200, 200);
+            window.MouseDown(center, button);
+            window.MouseUp(center, button);
+            Assert.Equal(shouldPop, bubble.Popping);
+            Assert.Equal(shouldPop, handled);
+        }
+        finally
+        {
+            BubbleOverlay.Field.Bubbles.Remove(bubble);
+            window.Close();
+            (settings.AmbientBubbleXpDayKey, settings.AmbientBubbleXpPaidToday) = xp;
+        }
+    });
+
     [Fact]
     public async Task Press_on_a_bubble_pops_it_and_pays_the_bucket()
     {
