@@ -1350,10 +1350,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             if (!_secondRunGolden && _runsAtStart == 1 && !_state.Config.ScriptedFirstRun && _state.RunProgress >= 0.50)
             {
                 _secondRunGolden = true;
-                ChaosMeta.MarkDiscovered("bubble:golden");
-                var golden = ChaosBubbleVariants.BuildGolden();
-                BubbleOverlay.SpawnChaos(golden, motion: golden.Motion);
-                PlayChime(0.30f);
+                try   // WPF ChaosHappyPath.cs:269-275: a failed beat must not end the run tick
+                {
+                    ChaosMeta.MarkDiscovered("bubble:golden");
+                    var golden = ChaosBubbleVariants.BuildGolden();
+                    BubbleOverlay.SpawnChaos(golden, motion: golden.Motion);
+                    PlayChime(0.30f);
+                }
+                catch (Exception ex) { Log.Debug("HappyPath golden: {E}", ex.Message); }
             }
             TickToys();
             ChaosRunLessons.SampleCursor(BubbleOverlay.Field.Clock(), ReadCursor);   // WPF :1006, the_pull
