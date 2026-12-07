@@ -20,6 +20,7 @@ using Xunit;
 namespace CCP.Avalonia.Tests;
 
 /// <summary>WPF WinterGiftService / WinterGiftButton on this head. The wire is a fake handler: no network.</summary>
+[Collection(RunsAloneCollection.Name)]
 public sealed class WinterGiftHeadTests
 {
     private const string OpenStatus = "{\"ok\":true,\"on\":true,\"open\":true,\"claimed\":false,\"amount\":25,\"day\":\"2026-12-20\",\"to\":\"2026-12-31\",\"nextInMs\":3600000}";
