@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
@@ -253,6 +254,44 @@ public sealed class ChaosCursorGlowOverlayTests
         ChaosRunHost.ForceShutdown();
         Assert.Null(ChaosCursorGlowOverlay.Active);
         Assert.False(w.IsVisible);
+    });
+
+    // WPF ChaosCursorGlowOverlay.cs:56 + ChaosWindowZ.cs:62-66: each Arm lifts the keep-alive halo
+    // over a playing mandatory video, only while the chaos layer is pinned.
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public Task Arm_raises_the_halo_over_a_playing_video_only_while_pinned(bool playingVideo, bool pin) => WithSeams(() => true, (_, _) =>
+    {
+        var settings = global::ConditioningControlPanel.CoreSettings.Current;
+        var oldPin = settings.ChaosPinOnTop;
+        var oldRaise = ChaosRunHost.RaiseOverlayWindow;
+        var oldVideo = global::ConditioningControlPanel.CoreEngine.Video;
+        var scheduler = MandatoryVideoOverlay.Instance.Scheduler;
+        var playing = scheduler.GetType().GetField("_playing", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var oldPlaying = playing.GetValue(scheduler);
+        var raised = new List<Window>();
+        try
+        {
+            settings.ChaosPinOnTop = pin;
+            ChaosRunHost.RaiseOverlayWindow = w => { Assert.True(w.IsVisible); raised.Add(w); };
+            global::ConditioningControlPanel.CoreEngine.Video = scheduler;
+            playing.SetValue(scheduler, playingVideo);
+            ChaosCursorGlowOverlay.Arm();
+            var halo = ChaosCursorGlowOverlay.Active!;
+            ChaosCursorGlowOverlay.Disarm();
+            ChaosCursorGlowOverlay.Arm();   // the re-arm of the keep-alive window raises again
+            if (playingVideo && pin) Assert.Equal(new Window[] { halo, halo }, raised);
+            else Assert.Empty(raised);
+        }
+        finally
+        {
+            playing.SetValue(scheduler, oldPlaying);
+            global::ConditioningControlPanel.CoreEngine.Video = oldVideo;
+            ChaosRunHost.RaiseOverlayWindow = oldRaise;
+            settings.ChaosPinOnTop = oldPin;
+        }
     });
 
     [Fact]
