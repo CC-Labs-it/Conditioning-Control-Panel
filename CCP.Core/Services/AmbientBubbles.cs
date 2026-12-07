@@ -79,6 +79,14 @@ namespace ConditioningControlPanel.Services
         private double _startX, _top, _bottom, _speed, _wobbleOffset, _timeAlive, _treatLifeMs;
         private double _teaseCenterX, _teaseCenterY, _teaseLifeMs;
         private bool _dissolving;
+        /// <summary>WPF Dissolve: a chaos treat nobody popped fades out (no pop burst).</summary>
+        public bool Dissolving => _dissolving;
+        /// <summary>WPF BubbleLayer.BubbleItem skin fields: a drawn skin id (null = soap), its seed and start,
+        /// whether the pop burst was handed over and whether that burst now draws the dying body.</summary>
+        public string? Skin;
+        public int SkinSeed;
+        public long SkinStartMs;
+        public bool SkinBurst, SkinBodyHanded;
         private int _animType;
 
         /// <summary>The concrete Bubbles v2 motion this bubble flies (never Mix).</summary>

@@ -138,6 +138,11 @@
 
                             <Border Height="1" Background="{DynamicResource GlassBorderBrush}" Margin="0,6"/>
 
+                            <!-- Bubble skin: the looks worn here (WPF BubblePopFeatureControl.xaml:167-170, Controls/LookRow, Services/Prizes/LookWardrobe). -->
+                            <ctl:LookRow x:Name="BubbleLookRow" Slot="bubble"/>
+
+                            <Border Height="1" Background="{DynamicResource GlassBorderBrush}" Margin="0,6"/>
+
                             <!-- Solid mode: render all bubbles on one shared host (the DTRH/Chaos path). -->
                             <Grid Height="34" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_bubble_solid_mode}">
                                 <Grid.ColumnDefinitions>
