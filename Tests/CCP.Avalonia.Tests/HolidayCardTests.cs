@@ -15,6 +15,7 @@ using ConditioningControlPanel.Avalonia.Views.Controls;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Safety;
 using ConditioningControlPanel.Services.Season;
 using ConditioningControlPanel.Services.Startup;
 using Xunit;
@@ -46,6 +47,7 @@ public sealed class HolidayCardTests
             CoreSettings.Current.DismissedAnnouncementId = null;
             WinterSeason.Clock = () => Dec20;
             WinterSeason.SetServer(true, null, null);
+            PanicAftermath.EndQuiet();   // a panic test before this one leaves the process-wide quiet armed
         }
 
         public void Dispose()
@@ -183,6 +185,7 @@ public sealed class HolidayCardTests
         }
     });
 
+    // Any panic route arms PanicAftermath; that alone (no WinterSeason.Panic) files a pending offer, and no card shows this session.
     [Fact]
     public Task PanicDropsAPendingOfferIntoTheInboxAndNoCardShowsThisSession() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
@@ -190,26 +193,54 @@ public sealed class HolidayCardTests
         StartupLadder.ResetForTests();
         HolidayCardHead.ResetForTests();
         HolidayCardHead.Delay = TimeSpan.FromMilliseconds(60);
-        HolidayCardHead.PanicHold = TimeSpan.FromMilliseconds(300);
         HolidayCardHead.Disabled = false;
         var panel = new Window();
         HolidayCardHead.Watch(panel);
         try
         {
             panel.Show();               // armed
-            // the order a real panic produces: the winter surface, then the engine stop's season change
-            WinterSeason.RaisePanic();
-            WinterSeason.RaiseChanged();
-            Assert.Single(StartupLadder.Inbox.Items, i => i.Key == HolidayCardRules.StampKey);   // dropped into the Inbox at once
+            PanicAftermath.ArmQuiet();
+            await Until(() => PromoCardWindow.OpenForTests.Count > 0 || StartupLadder.Inbox.Contains(HolidayCardRules.StampKey), tries: 40);
+            Assert.Empty(PromoCardWindow.OpenForTests);
+            Assert.Single(StartupLadder.Inbox.Items, i => i.Key == HolidayCardRules.StampKey);
 
-            await Task.Delay(500);      // past the hold
-            Dispatcher.UIThread.RunJobs();
+            PanicAftermath.EndQuiet();
             panel.Hide(); panel.Show(); // a later panel show
             WinterSeason.RaiseChanged();
             await Until(() => PromoCardWindow.OpenForTests.Count > 0, tries: 40);
             Assert.Empty(PromoCardWindow.OpenForTests);
             Assert.Single(StartupLadder.Inbox.Items, i => i.Key == HolidayCardRules.StampKey);
         }
-        finally { panel.Close(); HolidayCardHead.PanicHold = WinterGiftButton.PanicHold; StartupLadder.ResetForTests(); }
+        finally { panel.Close(); PanicAftermath.EndQuiet(); StartupLadder.ResetForTests(); }
+    });
+
+    // During the panic quiet a season change arms nothing (no card, no row); the user's START ends the quiet and the card may come.
+    [Fact]
+    public Task PanicQuietHoldsTheOfferUntilTheUsersStart() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var scope = new Scope();
+        StartupLadder.ResetForTests();
+        HolidayCardHead.ResetForTests();
+        HolidayCardHead.Delay = TimeSpan.FromMilliseconds(60);
+        HolidayCardHead.Disabled = false;
+        var panel = new Window();
+        HolidayCardHead.Watch(panel);
+        try
+        {
+            PanicAftermath.ArmQuiet();
+            panel.Show();
+            WinterSeason.RaiseChanged();
+            await Until(() => PromoCardWindow.OpenForTests.Count > 0, tries: 40);
+            Assert.Empty(PromoCardWindow.OpenForTests);
+            Assert.False(StartupLadder.Inbox.Contains(HolidayCardRules.StampKey));
+            Assert.False(HolidayCardHead.Offered);
+
+            PanicAftermath.EndQuiet();  // the user's START
+            WinterSeason.RaiseChanged();
+            await Until(() => PromoCardWindow.OpenForTests.Count > 0);
+            Assert.Single(PromoCardWindow.OpenForTests);
+            Assert.True(HolidayCardHead.Offered);
+        }
+        finally { panel.Close(); PanicAftermath.EndQuiet(); StartupLadder.ResetForTests(); }
     });
 }
