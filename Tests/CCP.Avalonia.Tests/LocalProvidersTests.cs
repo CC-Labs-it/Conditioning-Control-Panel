@@ -376,6 +376,7 @@ public sealed class LocalProvidersTests
         FreshSettings(service);
         CoreSettings.Current.Welcomed = true;
         CoreSettings.Current.HasAcceptedAgeVerification = true;
+        CoreSettings.Current.FirstRunAssetsPromptShown = true; // the legacy folder prompt would be a second MessageDialog
         var (listener, baseUrl, _) = StartFake();
         CoreSettings.Current.CompanionPrompt.AiProvider = AiProviderType.Local;
         CoreSettings.Current.CompanionPrompt.AiOllamaHost = baseUrl + "/";
