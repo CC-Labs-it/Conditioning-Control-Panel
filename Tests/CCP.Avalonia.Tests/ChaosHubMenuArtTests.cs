@@ -35,15 +35,16 @@ public class ChaosHubMenuArtTests
             Assert.Equal(new[] { (0, 6000), (1, 1900), (0, 6000), (0, 6000), (2, 3000), (0, 6000), (0, 6000) }, ((int, int)[])Field("_menuSeq"));
             Assert.Same(((Bitmap?[])Field("_menuFrames"))[0], ((global::Avalonia.Media.ImageBrush)Field("_menuBase")).Source);
             void SetField(string name, object value) => type.GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(hub, value);
-            SetField("_menuMotionStart", Environment.TickCount64 - 6500);
-            Invoke("StepMenuMotion");
+            long now = Environment.TickCount64;
+            SetField("_menuMotionStart", now - 6500);
+            Invoke("StepMenuMotion", now);
             var brush = (global::Avalonia.Media.ImageBrush)Field("_menuBase");
             var transforms = (global::Avalonia.Media.TransformGroup)brush.Transform!;
             Assert.InRange(((global::Avalonia.Media.ScaleTransform)transforms.Children[0]).ScaleX, 1.034, 1.036);
             // The WPF glow pulse is not ported (it animated a DropShadowEffect every frame, P82).
             hub.AdvanceMenuClick(10000);
-            SetField("_menuFadeStart", Environment.TickCount64 - 275);
-            Invoke("StepMenuMotion");
+            SetField("_menuFadeStart", now - 275);
+            Invoke("StepMenuMotion", now);
             Assert.InRange(((global::Avalonia.Controls.Border)Field("_menuTopBox")).Opacity, .45, .6);
             hub.AdvanceMenuClick(10001);
             Assert.Equal(1, (int)Field("_menuPos"));
@@ -91,26 +92,27 @@ public class ChaosHubMenuArtTests
             var type = typeof(ChaosHubWindow);
             object Field(string name) => type.GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(hub)!;
             void SetField(string name, object value) => type.GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(hub, value);
-            void Invoke(string name) => type.GetMethod(name, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(hub, null);
+            void Invoke(string name, params object?[] args) => type.GetMethod(name, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(hub, args);
             var frames = (Bitmap?[])Field("_menuFrames");
             var baseBrush = (global::Avalonia.Media.ImageBrush)Field("_menuBase");
             var topBrush = (global::Avalonia.Media.ImageBrush)Field("_menuTop");
             var topBox = (global::Avalonia.Controls.Border)Field("_menuTopBox");
 
             Invoke("AdvanceMenuFrame"); // automatic idle -> blink
-            SetField("_menuFadeStart", Environment.TickCount64 - 275);
-            Invoke("StepMenuMotion");
+            long now = Environment.TickCount64;
+            SetField("_menuFadeStart", now - 275);
+            Invoke("StepMenuMotion", now);
             Assert.Same(frames[0], baseBrush.Source);
             Assert.Same(frames[1], topBrush.Source);
             Assert.InRange(topBox.Opacity, .45, .6);
 
-            hub.AdvanceMenuClick(Environment.TickCount64); // blink -> idle during the fade
+            hub.AdvanceMenuClick(now); // blink -> idle during the fade
             Assert.Same(frames[1], baseBrush.Source);
             Assert.Same(frames[0], topBrush.Source);
             Assert.Equal(0, topBox.Opacity);
             Assert.Equal(TimeSpan.FromMilliseconds(6000), ((DispatcherTimer)Field("_menuTimer")).Interval);
-            SetField("_menuFadeStart", Environment.TickCount64 - 550);
-            Invoke("StepMenuMotion");
+            SetField("_menuFadeStart", now - 550);
+            Invoke("StepMenuMotion", now);
             Assert.Same(frames[0], baseBrush.Source);
             Assert.Equal(0, topBox.Opacity);
         }

@@ -49,7 +49,7 @@ public partial class ChaosHubWindow
         _menuTop = (ImageBrush)_menuTopBox.Background!;
         _menuTimer = new DispatcherTimer();
         _menuTimer.Tick += (_, _) => AdvanceMenuFrame();
-        _menuMotion = new BeatLoop(_menuArtClip, _ => StepMenuMotion());
+        _menuMotion = new BeatLoop(_menuArtClip, _ => StepMenuMotion(Environment.TickCount64));
         // Up to eight PNG decodes: off the UI thread, then applied in one post. A render
         // (--render-all, tests) decodes inline so the first frame already shows the art.
         if (RenderProof.Rendering) ApplyMenuArt(LoadMenuArt());
@@ -98,7 +98,7 @@ public partial class ChaosHubWindow
             _menuTimer.Start();
         }
         _menuMotionStart = Environment.TickCount64;
-        StepMenuMotion();
+        StepMenuMotion(_menuMotionStart);
         _menuMotion.Start();
     }
 
@@ -142,9 +142,9 @@ public partial class ChaosHubWindow
         if (_menuTimer?.IsEnabled == true) { _menuTimer.Stop(); _menuTimer.Start(); }
     }
 
-    private void StepMenuMotion()
+    // now is passed in so tests read the clock once (a CI stall between two reads skewed the fade).
+    private void StepMenuMotion(long now)
     {
-        long now = Environment.TickCount64;
         if (_menuFading && _menuTopBox != null && _menuBase != null && _menuTop != null)
         {
             // A 550 ms crossfade (fade only, no flicker): kept under Gentle Visuals and motion off.
