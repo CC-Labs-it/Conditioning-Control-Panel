@@ -9598,6 +9598,7 @@
   "brain_drain_capture_failed": "Brain Drain не удалось захватить экран. Отправьте отчёт об ошибке.",
   "avatar_companion_switch_greeting": "Привет. {0} теперь здесь~",
   "bubble_avatar_pop_fallback": "Ой, давай я лопну этот для тебя~",
+  "emi_arcademy_bye_fallback": "пока-пока. увидимся в школе.",
   "title_please_wait": "Подождите",
   "msg_another_interaction_in_progress_0": "Сейчас выполняется другое взаимодействие ({0}).\n\nЕсли оно зависло, нажмите Да, чтобы сбросить состояние и попробовать снова.",
   "avatar_bubble_pop_praise": "Хорошая девочка! *хихикает*",

@@ -168,6 +168,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     ev => App.FeatureDayLog?.Note(ev), DateTime.UtcNow); }
                 catch (Exception ex) { Diag.Swallowed(ex); }
             }
+            if (spec.Id == "arcademy")
+            {
+                try { ConditioningControlPanel.Services.EmiDesk.EmiState.NoteUsage("arcademy"); }
+                catch (Exception ex) { Log.Debug(ex, "[Game] arcademy usage failed"); }
+                var emi = Windows.EmiDesk.EmiDeskService.Instance;
+                try { emi.FarewellForArcademy(); }
+                catch (Exception ex) { Log.Debug(ex, "[Game] arcademy farewell failed"); }
+                emi.Fire("arcademyOpened");
+            }
             if (spec.Id == FypId) OpenFypVisit();
             // WPF App.xaml.cs:2828 loads the active save before any DtRH door. Do not
             // replace the state under a live classic hub or descent.

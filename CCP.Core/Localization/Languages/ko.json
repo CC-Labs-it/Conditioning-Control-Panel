@@ -9598,6 +9598,7 @@
   "brain_drain_capture_failed": "Brain Drain이 화면을 캡처하지 못했습니다. 버그를 신고해 주세요.",
   "avatar_companion_switch_greeting": "안녕. 이제 {0}가 왔어~",
   "bubble_avatar_pop_fallback": "오, 이건 내가 터뜨려 줄게~",
+  "emi_arcademy_bye_fallback": "잘 가. 학교에서 만나.",
   "title_please_wait": "잠시 기다려 주세요",
   "msg_another_interaction_in_progress_0": "다른 상호작용이 진행 중입니다 ({0}).\n\n멈춘 것처럼 보이면 예를 눌러 초기화한 뒤 다시 시도하세요.",
   "avatar_bubble_pop_praise": "착한 아이야! *킥킥*",

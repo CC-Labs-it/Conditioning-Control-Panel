@@ -10333,6 +10333,7 @@
   "brain_drain_capture_failed": "Brain Drain non è riuscito a catturare lo schermo. Invia una segnalazione.",
   "avatar_companion_switch_greeting": "Ciao. {0} è qui adesso~",
   "bubble_avatar_pop_fallback": "Ooh, lascia che questa la scoppi io per te~",
+  "emi_arcademy_bye_fallback": "ciao ciao. ci vediamo a scuola.",
   "title_please_wait": "Attendi",
   "msg_another_interaction_in_progress_0": "Un'altra interazione è in corso ({0}).\n\nSe sembra bloccata, fai clic su Sì per reimpostare e riprovare.",
   "avatar_bubble_pop_praise": "Brava ragazza! *risatina*",

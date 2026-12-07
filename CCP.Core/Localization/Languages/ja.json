@@ -9598,6 +9598,7 @@
   "brain_drain_capture_failed": "Brain Drain は画面をキャプチャできませんでした。バグを報告してください。",
   "avatar_companion_switch_greeting": "こんにちは。{0}が来たよ~",
   "bubble_avatar_pop_fallback": "わぁ、これは私が割ってあげるね~",
+  "emi_arcademy_bye_fallback": "ばいばい。また学校でね。",
   "title_please_wait": "お待ちください",
   "msg_another_interaction_in_progress_0": "別のインタラクションが進行中です ({0})。\n\n止まっているように見える場合は、はいを押してリセットしてやり直してください。",
   "avatar_bubble_pop_praise": "いい子ね！ *くすくす*",

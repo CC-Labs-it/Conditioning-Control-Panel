@@ -10099,6 +10099,7 @@
   "brain_drain_capture_failed": "Brain Drain 无法捕获屏幕。请提交错误报告。",
   "avatar_companion_switch_greeting": "你好。{0}现在来了~",
   "bubble_avatar_pop_fallback": "哦，这个让我帮你戳破吧~",
+  "emi_arcademy_bye_fallback": "拜拜。学校见。",
   "title_please_wait": "请稍候",
   "msg_another_interaction_in_progress_0": "另一项交互正在进行中 ({0})。\n\n如果似乎卡住，请点击是以强制重置并重试。",
   "avatar_bubble_pop_praise": "真乖！ *咯咯笑*",

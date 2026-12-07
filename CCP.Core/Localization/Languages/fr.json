@@ -9598,6 +9598,7 @@
   "brain_drain_capture_failed": "Brain Drain ne peut pas capturer l’écran. Envoyez un rapport de bug.",
   "avatar_companion_switch_greeting": "Salut. {0} est là maintenant~",
   "bubble_avatar_pop_fallback": "Ooh, laisse-moi éclater celle-ci pour toi~",
+  "emi_arcademy_bye_fallback": "au revoir. on se voit à l’école.",
   "title_please_wait": "Veuillez patienter",
   "msg_another_interaction_in_progress_0": "Une autre interaction est en cours ({0}).\n\nSi cela semble bloqué, clique sur Oui pour réinitialiser et réessayer.",
   "avatar_bubble_pop_praise": "Bonne fille ! *rit*",

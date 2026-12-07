@@ -9598,6 +9598,7 @@
   "brain_drain_capture_failed": "Brain Drain não conseguiu capturar a tela. Envie um relatório de erro.",
   "avatar_companion_switch_greeting": "Oi. {0} está aqui agora~",
   "bubble_avatar_pop_fallback": "Ooh, deixa que eu estouro essa pra você~",
+  "emi_arcademy_bye_fallback": "tchau tchau. vejo você na escola.",
   "title_please_wait": "Aguarde",
   "msg_another_interaction_in_progress_0": "Outra interação está em andamento ({0}).\n\nSe parecer travada, clique em Sim para redefinir e tentar novamente.",
   "avatar_bubble_pop_praise": "Boa garota! *risadinhas*",
