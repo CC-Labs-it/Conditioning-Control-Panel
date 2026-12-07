@@ -122,6 +122,22 @@ public sealed class WinterFrostLightsTests
     });
 
     [Fact]
+    public void UnhealedHole_WaitsWhileStoodDown_AndHealsAfterTheWake() => AvaloniaTestDispatcher.Run(() =>
+    {
+        using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20));
+        double now = 10; var layer = Calm(scope, () => now);
+        using (var surf = SKSurface.Create(new SKImageInfo(640, 360, SKColorType.Bgra8888, SKAlphaType.Premul))) layer.Draw(surf, surf.Canvas); // builds the frost
+        Assert.True(layer.WipeFrost(20, 20)); int hole = layer.FrostHoleSum(0); Assert.True(hole > 0);
+        WinterSeason.AllowAmbientLoopsProvider = () => false; WinterSeason.RaiseChanged();
+        Assert.True(layer.IsVisible && layer.FrostAlpha == 1);
+        Assert.False(layer.TimerRunning); // WPF WinterLayer.cs:151-155: stood down, no fast clock
+        WinterSeason.AllowAmbientLoopsProvider = () => true; now += 5; WinterSeason.RaiseChanged();
+        Assert.True(layer.TimerRunning);
+        for (int i = 0; i < 4; i++) { now += 0.25; layer.Tick(0.25f); }
+        Assert.InRange(layer.FrostHoleSum(0), 0, hole - 1);
+    });
+
+    [Fact]
     public void Panic_DropsFrostAndLightsAtOnce_AndTheyEaseBackAfterTheHold() => AvaloniaTestDispatcher.Run(() =>
     {
         using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20));

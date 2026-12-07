@@ -101,14 +101,14 @@ public sealed partial class WinterLayer : Control
         bool visible = Showing && now >= _panicUntil, active = visible && WinterSeason.IsOn;
         bool falling = active && WinterSeason.SnowfallOn && _kind != WinterWindowKind.Card;
         float w = (float)(Bounds.Width > 0 ? Bounds.Width : _win.Bounds.Width), h = (float)(Bounds.Height > 0 ? Bounds.Height : _win.Bounds.Height);
-        bool dressing = StepDress(now, dt, visible, active, falling, _snapIn && active, Quiet);
+        bool quiet = Quiet, dressing = StepDress(now, dt, visible, active, falling, _snapIn && active, quiet);
         if (!falling)
         {
-            // WPF SnowScene.cs:193-201: the snowfall fades out over 1.4 s without spawning, then the air is emptied; panic and a hidden window clear at once
+            // WPF SnowScene.cs:193-201: the snowfall fades out over 1.4 s without spawning, then the air is emptied; panic, a hidden window and a stand-down (WPF WinterLayer.cs:271,329 Still) clear at once
             _snapIn = false; bool fading = false;
             lock (_gate)
             {
-                if (visible && _fallA > 0 && _fall.Count > 0 && w > 0 && h > 0)
+                if (visible && !quiet && _fallA > 0 && _fall.Count > 0 && w > 0 && h > 0)
                 {
                     _fallA = Math.Max(0f, _fallA - dt / 1.4f);
                     if (fading = _fallA > 0) { _w = w; _h = h; _fall.Wind.Pointer(_mouseIn, _mx, _my, dt, now); _fall.Step(now, dt, w, h, spawn: false, start: false, _mouseIn, _mx, _my, null); }

@@ -158,8 +158,8 @@ public sealed partial class WinterLayer
             if (quiet) { _aLights = _aFrost = t; _aTwinkle = 0; }
             if (_kind == WinterWindowKind.Card) _aLights = _aFrost = 0; // a card wears its cap and nothing else
             bool healing = _aFrost > 0 && HealFrost(now, dt);
-            // a hole only heals while frost shows, so with the frost gone it must not keep the clock running
-            return healing || (_aFrost > 0 && _holed.Any(x => x)) || _aLights != td || _aFrost != td || _aTwinkle != tw || _aTwinkle > 0;
+            // a hole only heals while frost shows, so with the frost gone it must not keep the clock running; stood down it waits for the Changed wake (WPF WinterLayer.cs:151-155 no fast clock)
+            return (!quiet && (healing || (_aFrost > 0 && _holed.Any(x => x)))) || _aLights != td || _aFrost != td || _aTwinkle != tw || _aTwinkle > 0;
         }
     }
 
