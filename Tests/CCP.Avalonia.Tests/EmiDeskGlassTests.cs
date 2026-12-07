@@ -39,6 +39,7 @@ public class EmiDeskGlassTests
         var oldPick = EmiDeskWindow.GlassPick; EmiDeskWindow.GlassPick = _ => "offair";
         var oldRoll = EmiDeskWindow.GlassRollWrong; EmiDeskWindow.GlassRollWrong = () => false; // the 1-in-40 wrong channel rides exits
         var desk = new EmiDeskWindow();
+        desk.AlivePointer = () => null; // the real Win32 cursor can start an approach perk, and a live chain keeps the glass shut
         try
         {
             LocalizationManager.Instance.SetLanguage("en");
@@ -116,7 +117,7 @@ public class EmiDeskGlassTests
         var savedBedtime = EmiState.Current.BedtimeUntil;
         var oldPick = EmiDeskWindow.GlassPick; EmiDeskWindow.GlassPick = _ => "offair";
         var oldRoll = EmiDeskWindow.GlassRollWrong; EmiDeskWindow.GlassRollWrong = () => false; // the 1-in-40 wrong channel rides exits
-        var desk = new EmiDeskWindow();
+        var desk = new EmiDeskWindow { AlivePointer = () => null };
         try
         {
             CoreSettings.Current.EmiDeskGlass = true;
@@ -162,7 +163,7 @@ public class EmiDeskGlassTests
         var savedBedtime = EmiState.Current.BedtimeUntil;
         var oldPick = EmiDeskWindow.GlassPick; EmiDeskWindow.GlassPick = _ => "offair";
         var oldRoll = EmiDeskWindow.GlassRollWrong; EmiDeskWindow.GlassRollWrong = () => false; // the 1-in-40 wrong channel rides exits
-        var desk = new EmiDeskWindow();
+        var desk = new EmiDeskWindow { AlivePointer = () => null };
         try
         {
             EmiState.Current.BedtimeUntil = DateTime.MinValue;
@@ -203,7 +204,7 @@ public class EmiDeskGlassTests
         var savedBedtime = EmiState.Current.BedtimeUntil;
         var oldPick = EmiDeskWindow.GlassPick; EmiDeskWindow.GlassPick = _ => "offair";
         var oldRoll = EmiDeskWindow.GlassRollWrong; EmiDeskWindow.GlassRollWrong = () => false; // the 1-in-40 wrong channel rides exits
-        var desk = new EmiDeskWindow();
+        var desk = new EmiDeskWindow { AlivePointer = () => null };
         try
         {
             EmiState.Current.BedtimeUntil = DateTime.MinValue;
@@ -255,7 +256,7 @@ public class EmiDeskGlassTests
         var oldPick = EmiDeskWindow.GlassPick; EmiDeskWindow.GlassPick = _ => "offair";
         var oldRoll = EmiDeskWindow.GlassRollWrong; EmiDeskWindow.GlassRollWrong = () => false; // the 1-in-40 wrong channel rides exits
         EmiLineEngine.Instance.ResetForTests();
-        var desk = new EmiDeskWindow();
+        var desk = new EmiDeskWindow { AlivePointer = () => null };
         try
         {
             EmiState.Current.BedtimeUntil = DateTime.MinValue;
@@ -308,7 +309,7 @@ public class EmiDeskGlassTests
         var oldRoll = EmiDeskWindow.GlassRollWrong; EmiDeskWindow.GlassRollWrong = () => false; // the 1-in-40 wrong channel rides exits
         var engine = EmiLineEngine.Instance;
         engine.ResetForTests();
-        var desk = new EmiDeskWindow();
+        var desk = new EmiDeskWindow { AlivePointer = () => null };
         try
         {
             EmiState.Current.BedtimeUntil = DateTime.MinValue;
@@ -349,7 +350,7 @@ public class EmiDeskGlassTests
         var savedBedtime = EmiState.Current.BedtimeUntil;
         var oldPick = EmiDeskWindow.GlassPick; EmiDeskWindow.GlassPick = _ => "offair";
         var oldRoll = EmiDeskWindow.GlassRollWrong; EmiDeskWindow.GlassRollWrong = () => false; // the 1-in-40 wrong channel rides exits
-        var desk = new EmiDeskWindow();
+        var desk = new EmiDeskWindow { AlivePointer = () => null };
         try
         {
             EmiState.Current.BedtimeUntil = DateTime.MinValue;
