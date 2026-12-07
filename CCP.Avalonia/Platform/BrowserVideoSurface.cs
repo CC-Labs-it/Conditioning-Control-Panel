@@ -44,7 +44,16 @@ internal sealed class BrowserVideoSurface : IDisposable
         return true;
     }
     internal static void Release(object owner) { if (ReferenceEquals(_owner, owner)) _owner = null; }
-    internal WebHost View { get; } = new();
+    // WPF BrowserVideoEngine.cs:333-354 and BrowserVideoSurface.cs:105-112: own profile, autoplay without a gesture,
+    // no MPO plane over topmost overlays, no occlusion throttling under covering windows, browser chrome off.
+    internal const string WindowsArguments = "--autoplay-policy=no-user-gesture-required "
+        + "--disable-direct-composition-video-overlays --disable-features=CalculateNativeWinOcclusion "
+        + "--disable-backgrounding-occluded-windows";
+    internal WebHost View { get; } = new() {
+        WindowsBrowserArguments = WindowsArguments,
+        WindowsUserDataFolder = Path.Combine(CorePaths.UserData, "browser_data_avalonia_video"),
+        ConfigureNative = SpiralWebView2Policy.Attach,
+    };
     internal event Action<JsonElement>? Message;
     internal event Action<bool>? Failed;
     internal bool Playing { get; private set; }
