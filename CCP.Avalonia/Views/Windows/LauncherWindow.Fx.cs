@@ -161,7 +161,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 {
                     if (FxLive)
                     {
-                        EnsureFxClock(); QueuePanelComet();
+                        EnsureFxClock(); QueuePanelComet(); StartDoorReels();   // WPF Choreo.cs:113 ChoreoUnpark
                         if (_fxActive && WordmarkSheenGap is null) ArmWordmarkSheenGap();   // FxPark stopped the gap
                     }
                     else FxPark();
