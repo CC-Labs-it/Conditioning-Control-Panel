@@ -14,6 +14,22 @@ namespace ConditioningControlPanel.Avalonia.Platform
     // One native spotter and at most one microphone capture at a time.
     internal sealed class SherpaWakeSpotter : IDisposable
     {
+        /// <summary>Linux: sherpa's native lib with its own ONNX Runtime 1.24.4, apart from the app's Microsoft.ML.OnnxRuntime in
+        /// the app folder (CCP.Avalonia.csproj, docs/avalonia-decisions.html 2026-12-07). Windows loads sherpa from the app folder.</summary>
+        internal static readonly string LinuxNativeDir = Path.Combine(AppContext.BaseDirectory, "runtimes", "linux-x64", "native", "sherpa");
+
+        // Runs before any sherpa P/Invoke: every one goes through a spotter (SileroVadGate only through its _vadFactory).
+        static SherpaWakeSpotter()
+        {
+            if (OperatingSystem.IsLinux())
+                System.Runtime.InteropServices.NativeLibrary.SetDllImportResolver(typeof(KeywordSpotter).Assembly, (name, _, _) =>
+                    name == "sherpa-onnx-c-api" && System.Runtime.InteropServices.NativeLibrary.TryLoad(
+                        Path.Combine(LinuxNativeDir, "libsherpa-onnx-c-api.so"), out var lib) ? lib : IntPtr.Zero);
+        }
+
+        /// <summary>sherpa-onnx's version string: loads the native lib (and its ONNX Runtime) or throws.</summary>
+        internal static string NativeVersion() => VersionInfo.Version;
+
         private readonly object _gate = new();
         private readonly string _root;
         private readonly Func<SherpaWakeService.ModelFiles, float, float, IDisposable> _factory;

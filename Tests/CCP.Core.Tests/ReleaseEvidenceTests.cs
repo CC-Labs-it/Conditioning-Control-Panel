@@ -72,7 +72,8 @@ public sealed class ReleaseEvidenceTests : IDisposable
         Write(".github/scripts/fetch-vosk-model.sh", "echo \"$(dirname \"$0\")/../../model/vosk-model-small-en-us-0.15\"\n");
         Write("model/vosk-model-small-en-us-0.15/am/final.mdl", "acoustic fixture");
         Write("model/vosk-model-small-en-us-0.15/conf/mfcc.conf", "config fixture");
-        Write("bin/dotnet", "#!/bin/bash\nmkdir -p CCP.Avalonia/bin/publish/linux-x64\ntouch CCP.Avalonia/bin/publish/linux-x64/libvosk.so\n");
+        Write("bin/dotnet", "#!/bin/bash\nd=CCP.Avalonia/bin/publish/linux-x64\nmkdir -p $d/runtimes/linux-x64/native/sherpa\n" +
+            "touch $d/libvosk.so $d/runtimes/linux-x64/native/sherpa/libsherpa-onnx-c-api.so $d/runtimes/linux-x64/native/sherpa/libonnxruntime.so\n");
         Run("chmod", root, "+x", Path.Combine(root, "bin/dotnet"));
         // The libVLC runtime (#4657) is the other expensive boundary: a fixture pin with no RUNTIME_URL takes the
         // local-build path, and a stamped fixture runtime stands in for vlc/build.sh and vlc/check.sh.
@@ -96,6 +97,7 @@ public sealed class ReleaseEvidenceTests : IDisposable
         Assert.True(File.Exists(Path.Combine(install, "libvosk.so")));
         Assert.True(File.Exists(Path.Combine(install, "conditioning-control-panel.sh")));
         Assert.True(File.Exists(Path.Combine(install, "lib", "libvlc.so.5")));
+        Assert.True(File.Exists(Path.Combine(install, "runtimes/linux-x64/native/sherpa/libonnxruntime.so")));
         Assert.True(File.Exists(Path.Combine(install, "VLC-NOTICES.txt")));
         var notices = File.ReadAllText(Path.Combine(install, "THIRD-PARTY-NOTICES.txt"));
         Assert.Contains("skiasharp.nativeassets.linux 1.0.0", notices);

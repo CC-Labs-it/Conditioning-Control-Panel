@@ -47,6 +47,9 @@ fi
 rm -rf "$pub"
 dotnet publish "$root/CCP.Avalonia/CCP.Avalonia.csproj" -c Release -p:PublishProfile=linux-x64 >&2
 test -f "$pub/libvosk.so"
+# sherpa-onnx with its own ONNX Runtime 1.24.4, apart from Microsoft.ML.OnnxRuntime's in the root (CCP.Avalonia.csproj).
+test -f "$pub/runtimes/linux-x64/native/sherpa/libsherpa-onnx-c-api.so"
+test -f "$pub/runtimes/linux-x64/native/sherpa/libonnxruntime.so"
 # The small model (~40 MB, sha256-pinned), where SpeechEngine.DefaultModelRoots looks first.
 model=$(bash "$root/.github/scripts/fetch-vosk-model.sh")
 mkdir -p "$pub/Resources/Models/vosk"

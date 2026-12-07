@@ -17,3 +17,6 @@ packaging/linux/share/**/*.png -text
 
 # Shell scripts that ship in the Linux tarball (or run on Linux) must stay LF: a CRLF shebang cannot run.
 packaging/**/*.sh text eol=lf
+
+# The Silero VAD test model is data, not text (its sha256 is pinned in OnnxRuntimeSplitTests).
+Tests/CCP.Avalonia.Tests/Fixtures/*.onnx binary

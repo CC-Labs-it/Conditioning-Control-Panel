@@ -98,7 +98,9 @@
     <PackageReference Include="Vosk" Version="0.3.38" />
     <PackageReference Include="org.k2fsa.sherpa.onnx" Version="1.13.3" />
     <PackageReference Include="org.k2fsa.sherpa.onnx.runtime.win-x64" Version="1.13.3" />
-    <PackageReference Include="org.k2fsa.sherpa.onnx.runtime.linux-x64" Version="1.13.3" />
+    <!-- Not a native asset: its libonnxruntime.so (1.24.4) would clash with Microsoft.ML.OnnxRuntime's in the app folder;
+         both ship, see the sherpa Content in the Linux group below. -->
+    <PackageReference Include="org.k2fsa.sherpa.onnx.runtime.linux-x64" Version="1.13.3" ExcludeAssets="all" PrivateAssets="all" GeneratePathProperty="true" />
     <!-- DPAPI for the Windows secret store (Platform/SecretStore.cs), same package WPF uses. -->
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
     <!-- Same file sink and version WPF ships (ConditioningControlPanel.csproj:130). -->
@@ -110,7 +112,10 @@
          libtiff5, gtk2...); 4.13 needs only glibc 2.28 + GTK3 (ldd: nothing missing). OnnxRuntime carries CPU natives
          for every RID; a RID publish keeps only its own. -->
     <PackageReference Include="OpenCvSharp4" Version="4.13.0.20260627" />
-    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.20.1" />
+    <!-- 1.24.4, not WPF's 1.20.1: sherpa-onnx 1.13.3 (the wake engine) asks for ONNX Runtime C API 24, and a win-x64 publish
+         ships one onnxruntime.dll, this package's (its props copy it to the app folder). 1.24.4 is the runtime sherpa
+         ships, so the file clash with sherpa's copy no longer matters (docs/avalonia-decisions.html 2026-12-07). -->
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.24.4" />
   </ItemGroup>
 
   <ItemGroup Condition="$(RuntimeIdentifier.StartsWith('win')) Or ('$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('Windows')))">
@@ -122,7 +127,13 @@
     <PackageReference Include="OpenCvSharp4.official.runtime.linux-x64" Version="4.13.0.20260627" />
     <!-- OnnxRuntime's props copy the win-x64 onnxruntime.dll to the root on any AnyCPU build (11 MB of
          Windows native in the Linux tarball). -->
-    <None Remove="$(NuGetPackageRoot)microsoft.ml.onnxruntime/1.20.1/runtimes/win-x64/native/*.dll" />
+    <None Remove="$(NuGetPackageRoot)microsoft.ml.onnxruntime/1.24.4/runtimes/win-x64/native/*.dll" />
+    <!-- sherpa-onnx with its own ONNX Runtime 1.24.4. It needs the symbol version VERS_1.24.4 and Microsoft's copy in the app
+         folder exports only its own version, so sherpa must not follow the app's runtime (VERS_1.20.1 on the old head,
+         VERS_1.32.0 once OCR lands). Both .so carry RPATH $ORIGIN and the SONAMEs differ (libonnxruntime.so, Microsoft's
+         libonnxruntime.so.1), so the two runtimes load side by side; SherpaWakeSpotter's resolver loads from here
+         (docs/avalonia-decisions.html 2026-12-07). -->
+    <Content Include="$(Pkgorg_k2fsa_sherpa_onnx_runtime_linux-x64)/runtimes/linux-x64/native/*.so" Link="runtimes/linux-x64/native/sherpa/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <!-- Program.HideType1Fonts points fontconfig at this. -->
     <Content Include="Platform\fontconfig-no-type1.conf" Link="fontconfig-no-type1.conf" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>

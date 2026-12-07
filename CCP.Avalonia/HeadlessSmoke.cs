@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Services.Moderation;
 
@@ -96,6 +97,32 @@ namespace ConditioningControlPanel.Avalonia
                     new[] { ConditioningControlPanel.Services.Speech.SpeechEngine.DefaultModelRoots[0] }).ModelStatus;
                 Check("bundled Vosk model loads from the install folder",
                     status == ConditioningControlPanel.Services.Speech.SpeechModelStatus.Ok, status.ToString());
+            }
+            // The wake engine (and the voice panic) needs sherpa-onnx (ONNX Runtime C API 24) beside the webcam's own ONNX Runtime:
+            // Linux ships sherpa its own runtime in a subfolder, Windows one onnxruntime.dll for both (CCP.Avalonia.csproj); a
+            // mismatch is a native crash .NET cannot catch. sherpa loads first here, OnnxRuntimeSplitTests covers the other order.
+            {
+                const string name = "sherpa-onnx and the webcam's ONNX Runtime each run a session";
+                try
+                {
+                    var sherpa = Platform.SherpaWakeSpotter.NativeVersion();
+                    var hasVad = ConditioningControlPanel.Services.Speech.SileroVadGate.FindModel() != null;
+                    using var vad = hasVad ? ConditioningControlPanel.Services.Speech.SileroVadGate.TryCreate(16000) : null;
+                    var vadOk = !hasVad || (vad != null && !vad.Update(new float[16000]));   // Update fails open (true) on error
+                    var dir = Platform.WebcamTracker.ModelDir;
+                    using var face = new ConditioningControlPanel.Services.BlazeFaceDetector(System.IO.Path.Combine(dir, "face_detection_short_range.onnx"),
+                        System.IO.Path.Combine(dir, "blazeface_anchors.json"));
+                    using var frame = new OpenCvSharp.Mat(240, 320, OpenCvSharp.MatType.CV_8UC3, new OpenCvSharp.Scalar(90, 120, 160));
+                    var faceOk = face.Detect(frame) == null;
+                    var mods = System.Diagnostics.Process.GetCurrentProcess().Modules.Cast<System.Diagnostics.ProcessModule>()
+                        .Where(m => m.ModuleName.StartsWith("onnxruntime", StringComparison.OrdinalIgnoreCase) || m.ModuleName.StartsWith("libonnxruntime", StringComparison.Ordinal)).ToArray();
+                    var ort = string.Join(", ", mods.Select(m => $"{m.FileName} {m.FileVersionInfo.FileVersion}"));
+                    // Windows: the app folder's one onnxruntime.dll serves both and must have C API 24; without the VAD model
+                    // sherpa only loads here, which does not reach the missing API.
+                    var api24 = !OperatingSystem.IsWindows() || mods.All(m => m.FileVersionInfo.FileMajorPart > 1 || m.FileVersionInfo.FileMinorPart >= 24);
+                    Check(name, faceOk && vadOk && api24, $"sherpa-onnx {sherpa}, Silero VAD {(hasVad ? vadOk ? "ran" : "failed" : "not shipped, load only")}; {ort}");
+                }
+                catch (Exception ex) { Check(name, false, ex.Message); }
             }
             Console.WriteLine();
             Console.WriteLine(failures == 0
