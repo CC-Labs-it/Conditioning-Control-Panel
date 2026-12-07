@@ -22,8 +22,9 @@ using Xunit;
 namespace CCP.Avalonia.Tests;
 
 /// <summary>WPF MainWindow.Browser.cs:2816-2848, 2995-3136: page fullscreen from the embedded Home browser moves the
-/// page into a borderless topmost window, runs it at 100 % zoom, clones the screens when "Show content on" covers
-/// more than one, and every exit (page, Esc, close, panic, engine stop) puts all of it back.</summary>
+/// page into a borderless topmost window, runs it at 100 % zoom, never clones the displays but shows a live copy on
+/// every other "Show content on" screen (WPF :3090-3141, #1639), and every exit (page, Esc, close, panic, engine
+/// stop) puts all of it back.</summary>
 public sealed class BrowserEmbeddedFullscreenTests
 {
     private sealed class FakeTopology : IDisplayTopology
@@ -32,6 +33,15 @@ public sealed class BrowserEmbeddedFullscreenTests
         public List<bool> Calls { get; } = new();
         public int Apply(bool clone) { Calls.Add(clone); return 0; }
     }
+
+    private sealed class FakeThumb : IDisposable
+    {
+        public bool Disposed;
+        public void Dispose() => Disposed = true;
+    }
+
+    // Copies need a DWM thumbnail; headless has none, so the tests hand one out and record it.
+    private static readonly List<FakeThumb> Thumbs = new();
 
     private static Screen MakeScreen(int x, bool primary)
     {
@@ -53,7 +63,10 @@ public sealed class BrowserEmbeddedFullscreenTests
                     .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                     .SetupWithoutStarting();
             var s = CoreSettings.Current;
-            var old = (s.OfflineMode, s.DualMonitorEnabled, s.GlobalTargetMonitor, ScreenList.QueryOverride, ScreenMirrorHead.Override);
+            var old = (s.OfflineMode, s.DualMonitorEnabled, s.GlobalTargetMonitor, ScreenList.QueryOverride, ScreenMirrorHead.Override,
+                MainShellWindow.BrowserCopyThumbnail);
+            Thumbs.Clear();
+            MainShellWindow.BrowserCopyThumbnail = (_, _) => { var t = new FakeThumb(); Thumbs.Add(t); return t; };
             s.OfflineMode = false;
             s.DualMonitorEnabled = dualMonitor;
             s.GlobalTargetMonitor = ConditioningControlPanel.Services.UI.MonitorTarget.FollowGlobal;
@@ -79,7 +92,8 @@ public sealed class BrowserEmbeddedFullscreenTests
             {
                 shell.Close();
                 Dispatcher.UIThread.RunJobs();
-                (s.OfflineMode, s.DualMonitorEnabled, s.GlobalTargetMonitor, ScreenList.QueryOverride, ScreenMirrorHead.Override) = old;
+                (s.OfflineMode, s.DualMonitorEnabled, s.GlobalTargetMonitor, ScreenList.QueryOverride, ScreenMirrorHead.Override,
+                    MainShellWindow.BrowserCopyThumbnail) = old;
             }
             return Task.CompletedTask;
         });
@@ -111,7 +125,9 @@ public sealed class BrowserEmbeddedFullscreenTests
         Assert.DoesNotContain(host, page.BrowserContainer.Children);
         Assert.True(page.FindControl<TextBlock>("BrowserLoadingText")!.IsVisible);
         Assert.Equal(1.0, host.BrowserZoom);
+        Dispatcher.UIThread.RunJobs();
         Assert.Empty(topo.Calls);   // one screen picked: never cloned
+        Assert.Empty(shell.BrowserFullscreenCopies);   // and no copy (WPF BrowserFullscreenMirrorRule: two screens or more)
 
         // The pop-out button and the card prompt focus the fullscreen window instead of popping out.
         page.FindControl<Button>("BtnPopOutBrowser")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -138,19 +154,72 @@ public sealed class BrowserEmbeddedFullscreenTests
         AssertBackInCard(shell, page, host, second);
     });
 
+    private static Window SingleCopyOnTheSecondScreen(MainShellWindow shell, Window host)
+    {
+        Dispatcher.UIThread.RunJobs();
+        var copy = Assert.Single(shell.BrowserFullscreenCopies);
+        Assert.Equal(1920, copy.Position.X);
+        Assert.Same(host, copy.Owner);
+        Assert.True(copy.IsVisible);
+        Assert.False(copy.ShowActivated);
+        Assert.False(copy.ShowInTaskbar);
+        Assert.Equal(host.Topmost, copy.Topmost);
+        Assert.False(Assert.Single(Thumbs).Disposed);
+        return copy;
+    }
+
+    private static void AssertCopiesClosed(MainShellWindow shell, Window copy)
+    {
+        Assert.Empty(shell.BrowserFullscreenCopies);
+        Assert.False(copy.IsVisible);
+        Assert.All(Thumbs, t => Assert.True(t.Disposed));
+    }
+
     [Fact]
-    public Task MirrorsOnlyWhenTheGlobalPickCoversMoreThanOneScreen() => WithShell(true, (shell, page, host, topo) =>
+    public Task TwoContentScreensGetALiveCopyInsteadOfADisplayClone() => WithShell(true, (shell, page, host, topo) =>
     {
         host.OnNativeFullscreenEntered();
         var window = shell.BrowserTakeoverWindow!;
-        Assert.Equal(new[] { true }, topo.Calls);
+        Assert.Empty(shell.BrowserFullscreenCopies);   // queued after the switch, never inside it (WPF :3101)
+        var copy = SingleCopyOnTheSecondScreen(shell, window);
         host.OnNativeFullscreenExited();
-        Assert.Equal(new[] { true, false }, topo.Calls);
+        AssertCopiesClosed(shell, copy);
+        Assert.Empty(topo.Calls);
         AssertBackInCard(shell, page, host, window);
     });
 
     [Fact]
-    public Task PopoutFullscreenAlsoSetsFullZoomAndMirrors() => WithShell(true, (shell, page, host, topo) =>
+    public Task ACopyIsSkippedWhenItsThumbnailIsRefusedAndAnExitBeforeTheQueueStandsItDown() => WithShell(true, (shell, page, host, _) =>
+    {
+        MainShellWindow.BrowserCopyThumbnail = (_, _) => null;
+        host.OnNativeFullscreenEntered();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Empty(shell.BrowserFullscreenCopies);   // a black screen is worse than no copy (WPF :93)
+        host.OnNativeFullscreenExited();
+
+        int asked = 0;
+        MainShellWindow.BrowserCopyThumbnail = (_, _) => { asked++; return new FakeThumb(); };
+        host.OnNativeFullscreenEntered();
+        host.OnNativeFullscreenExited();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(0, asked);
+        Assert.Empty(shell.BrowserFullscreenCopies);
+    });
+
+    [Fact]
+    public Task DoubleClickingACopyLeavesFullscreen() => WithShell(true, (shell, page, host, _) =>
+    {
+        host.OnNativeFullscreenEntered();
+        var window = shell.BrowserTakeoverWindow!;
+        var copy = SingleCopyOnTheSecondScreen(shell, window);
+        copy.RaiseEvent(new TappedEventArgs(InputElement.DoubleTappedEvent, null!));
+        Dispatcher.UIThread.RunJobs();
+        AssertCopiesClosed(shell, copy);
+        AssertBackInCard(shell, page, host, window);
+    });
+
+    [Fact]
+    public Task PopoutFullscreenAlsoSetsFullZoomAndCopies() => WithShell(true, (shell, page, host, topo) =>
     {
         host.SetBrowserZoom(0.75);
         page.FindControl<Button>("BtnPopOutBrowser")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -159,15 +228,16 @@ public sealed class BrowserEmbeddedFullscreenTests
         Assert.Null(shell.BrowserTakeoverWindow);
         Assert.Equal(WindowState.FullScreen, popout.WindowState);
         Assert.Equal(1.0, host.BrowserZoom);
-        Assert.Equal(new[] { true }, topo.Calls);
+        var copy = SingleCopyOnTheSecondScreen(shell, popout);
         host.OnNativeFullscreenExited();
         Assert.Equal(0.75, host.BrowserZoom);
-        Assert.Equal(new[] { true, false }, topo.Calls);
+        AssertCopiesClosed(shell, copy);
+        Assert.Empty(topo.Calls);
         Assert.Same(host, popout.Content);
     });
 
     [Fact]
-    public Task PanicEndsEmbeddedFullscreenAndMirroringEvenUnderStrictLockAndLockdown() => WithShell(true, (shell, page, host, topo) =>
+    public Task PanicEndsEmbeddedFullscreenAndItsCopiesEvenUnderStrictLockAndLockdown() => WithShell(true, (shell, page, host, topo) =>
     {
         var strict = CoreSettings.Current.StrictLockEnabled;
         var previousLockdown = LockdownService.Current;
@@ -180,9 +250,11 @@ public sealed class BrowserEmbeddedFullscreenTests
             host.OnNativeFullscreenEntered();
             var window = shell.BrowserTakeoverWindow!;
             Assert.True(window.IsVisible);
+            var copy = SingleCopyOnTheSecondScreen(shell, window);
             PanicSurfaces.StopAll("embedded browser fullscreen test", shell);
             AssertBackInCard(shell, page, host, window);
-            Assert.Equal(new[] { true, false }, topo.Calls);
+            AssertCopiesClosed(shell, copy);
+            Assert.Empty(topo.Calls);
             Assert.True(lockdown.IsActive);
             Assert.True(CoreSettings.Current.StrictLockEnabled);
         }

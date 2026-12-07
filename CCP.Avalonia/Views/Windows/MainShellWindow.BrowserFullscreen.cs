@@ -1,15 +1,19 @@
 // WPF MainWindow.Browser.cs:2814-2859, 2889-2936, 2953-3136.
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Platform;
+using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Controls;
 using ConditioningControlPanel.Avalonia.Views.Features;
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Browser;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows;
 
@@ -27,7 +31,11 @@ public partial class MainShellWindow
     internal Window? BrowserTakeoverWindow => _browserTakeoverWindow;
     private bool _browserTakeoverClosing;
     private double? _browserPreFullscreenZoom;
-    private DisplayMirror? _browserMirror;
+    // WPF :3090-3141 (#1639): live copies of the fullscreen host on the other content screens, never a display clone.
+    internal static Func<TopLevel, TopLevel, IDisposable?> BrowserCopyThumbnail = Win32BrowserCopyThumb.Open;
+    private readonly List<(Window Copy, IDisposable Thumb)> _browserCopies = new();
+    private Window? _browserCopiesHost;
+    internal IReadOnlyList<Window> BrowserFullscreenCopies => _browserCopies.Select(c => c.Copy).ToList();
 
     // A page may report exit, but only the native engine signal can enter fullscreen.
     private const string BrowserFullscreenExitScript = @"(function(){
@@ -123,9 +131,6 @@ public partial class MainShellWindow
         window.AddHandler(KeyDownEvent, BrowserFullscreenKeyDown, RoutingStrategies.Tunnel);
         try
         {
-            // WPF :2831-2842: clone the screens only when "Show content on" covers more than one.
-            if (GlobalScreenCount() > 1 && _browserMirror == null && ScreenMirrorHead.For(this) is { } mirror && mirror.EnableMirror())
-                _browserMirror = mirror;
             // WPF :2963-2964: the page runs at 100 % while it fills the screen.
             _browserPreFullscreenZoom = host.BrowserZoom;
             if (_browserPreFullscreenZoom != null) host.SetBrowserZoom(1.0);
@@ -146,6 +151,7 @@ public partial class MainShellWindow
                 window.Topmost = true;
             }
             window.WindowState = WindowState.FullScreen;
+            ShowBrowserFullscreenCopiesLater(window, _browserFullscreenSession);
         }
         catch (Exception ex)
         {
@@ -155,12 +161,81 @@ public partial class MainShellWindow
     }
 
     // WPF App.GetGlobalScreens (:2833): the screens the "Show content on" pick covers.
-    private int GlobalScreenCount()
+    private (IReadOnlyList<Screen> All, Screen[] Content) GlobalContentScreens()
     {
         var screens = ScreenList.Enumerate(this);
         var s = CoreSettings.Current;
-        return Overlays.PinkFilterOverlay.ResolveScreenIndices(Services.UI.MonitorTarget.FollowGlobal, s.GlobalTargetMonitor,
-            s.DualMonitorEnabled, screens.Count, screens.ToList().FindIndex(x => x.IsPrimary)).Length;
+        var content = Overlays.PinkFilterOverlay.ResolveScreenIndices(Services.UI.MonitorTarget.FollowGlobal, s.GlobalTargetMonitor,
+            s.DualMonitorEnabled, screens.Count, screens.ToList().FindIndex(x => x.IsPrimary)).Select(i => screens[i]).ToArray();
+        return (screens, content);
+    }
+
+    // Bounds keep identical or empty display names (Windows friendly names, headless, X11) apart.
+    private static string? ScreenKey(Screen? screen) => screen == null ? null : $"{screen.DisplayName}@{screen.Bounds}";
+
+    // WPF ShowBrowserFullscreenMirrorsLater (:3099-3133): queued after the switch; a newer enter or exit stands it down.
+    private void ShowBrowserFullscreenCopiesLater(Window host, long session) => Dispatcher.UIThread.Post(() =>
+    {
+        if (_browserFullscreenWindow != host || _browserFullscreenSession != session) return;
+        CloseBrowserFullscreenCopies();
+        try
+        {
+            var (all, content) = GlobalContentScreens();
+            var hostScreen = (ScreenList.QueryOverride != null ? all.FirstOrDefault(s => s.Bounds.Contains(host.Position)) : null)
+                ?? Screens.ScreenFromWindow(host);
+            var extra = BrowserFullscreenMirrorRule.ExtraScreens(ScreenKey(hostScreen), content.Select(ScreenKey));
+            if (extra.Count == 0) return;
+            _browserCopiesHost = host;
+            host.SizeChanged += BrowserCopiesRepoint;
+            foreach (var screen in content.Where(s => extra.Contains(ScreenKey(s)!))) OpenBrowserFullscreenCopy(host, screen);
+            Serilog.Log.Information("Browser fullscreen copied to {Count} of {Asked} more screen(s)", _browserCopies.Count, extra.Count);
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Warning("Browser fullscreen copies failed: {Error}", ex.Message);
+            CloseBrowserFullscreenCopies();
+        }
+    }, DispatcherPriority.Background);
+
+    // WPF Mirror (:144-245, 5e7bb01c54): black, borderless, never activated, owned by the host so it stays above it,
+    // follows its topmost and closes with it. A click hands focus to the host; a double-click leaves fullscreen.
+    private void OpenBrowserFullscreenCopy(Window host, Screen screen)
+    {
+        var scale = screen.Scaling > 0 ? screen.Scaling : 1.0;
+        var copy = new Window
+        {
+            WindowDecorations = WindowDecorations.None, CanResize = false, ShowInTaskbar = false, ShowActivated = false,
+            Topmost = host.Topmost, Background = Brushes.Black, WindowStartupLocation = WindowStartupLocation.Manual,
+            Position = screen.Bounds.Position, Width = screen.Bounds.Width / scale, Height = screen.Bounds.Height / scale,
+            Title = "Fullscreen copy",
+        };
+        copy.Show(host);
+        IDisposable? thumb = null;
+        try { thumb = BrowserCopyThumbnail(host, copy); }
+        catch (Exception ex) { Serilog.Log.Debug("Browser fullscreen copy thumbnail: {E}", ex.Message); }
+        if (thumb == null) { copy.Close(); return; }
+        copy.PointerPressed += (_, _) => { if (_browserFullscreenWindow == host) host.Activate(); };
+        copy.DoubleTapped += (_, _) => Dispatcher.UIThread.Post(() => { if (_browserFullscreenWindow == host) ExitBrowserPopoutFullscreen(); });
+        copy.SizeChanged += BrowserCopiesRepoint;
+        _browserCopies.Add((copy, thumb));
+    }
+
+    private void BrowserCopiesRepoint(object? sender, SizeChangedEventArgs e)
+    {
+        foreach (var (_, thumb) in _browserCopies) (thumb as Win32BrowserCopyThumb)?.Point();
+    }
+
+    private void CloseBrowserFullscreenCopies()
+    {
+        if (_browserCopiesHost is { } host) host.SizeChanged -= BrowserCopiesRepoint;
+        _browserCopiesHost = null;
+        var copies = _browserCopies.ToArray();
+        _browserCopies.Clear();
+        foreach (var (copy, thumb) in copies)
+        {
+            try { thumb.Dispose(); copy.SizeChanged -= BrowserCopiesRepoint; copy.Close(); }
+            catch (Exception ex) { Serilog.Log.Debug("Browser fullscreen copy close: {E}", ex.Message); }
+        }
     }
 
     // Alt+F4 or the OS closing the takeover window is an exit too (WPF :3029-3048).
@@ -189,8 +264,8 @@ public partial class MainShellWindow
 
     internal void ExitBrowserPopoutFullscreen()
     {
-        // WPF :3085-3089: mirroring goes first, and a failed restore is retried by the next stop.
-        if (_browserMirror is { } mirror && mirror.DisableMirror()) _browserMirror = null;
+        // WPF :3389-3390: the copies go first, before the host they show, even when the host already left.
+        CloseBrowserFullscreenCopies();
         var window = _browserFullscreenWindow;
         if (window == null) return;
         _browserFullscreenWindow = null;
