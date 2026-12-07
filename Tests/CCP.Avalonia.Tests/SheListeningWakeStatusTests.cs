@@ -25,21 +25,25 @@ public sealed class SheListeningWakeStatusTests
                     AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
                         .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                         .SetupWithoutStarting();
-                var shell = new MainShellWindow { WakeModelRoot = root };
+                // #5221 brought the Sherpa engine to this line: the status now reads the spotter, in WPF's three
+                // states (MainWindow.SheListening.cs:151-169). The engine here never starts, so a model dropped in
+                // reads "could not start", never "active".
+                using var wake = new ConditioningControlPanel.Avalonia.Platform.SherpaWakeSpotter(root, (_, _, _) => throw new InvalidOperationException("no engine in tests"));
+                var shell = new MainShellWindow { WakeModelRoot = root, WakeSpotterOverride = wake };
                 shell.Show();
                 try
                 {
                     shell.ShowTab("shelistening");
                     Dispatcher.UIThread.RunJobs();
                     var status = shell.SheListeningPage!.TxtSL_WakeEngineStatus;
-                    Assert.Equal(Loc.Get("she_wake_unavailable_status"), status.Text);
+                    Assert.Equal(Loc.Get("she_wake_model_missing"), status.Text);
                     foreach (var name in new[] { "encoder.onnx", "decoder.onnx", "joiner.onnx", "tokens.txt", "keywords.txt" })
                         File.WriteAllText(Path.Combine(root, name), "");
                     shell.RefreshSheListeningTab();
-                    Assert.Equal(Loc.Get("she_wake_model_found_unavailable"), status.Text);
+                    Assert.Equal(Loc.Get("she_wake_model_failed"), status.Text);
                     File.Delete(Path.Combine(root, "keywords.txt"));
                     shell.RefreshSheListeningTab();
-                    Assert.Equal(Loc.Get("she_wake_unavailable_status"), status.Text);
+                    Assert.Equal(Loc.Get("she_wake_model_missing"), status.Text);
                 }
                 finally { shell.Close(); }
             });

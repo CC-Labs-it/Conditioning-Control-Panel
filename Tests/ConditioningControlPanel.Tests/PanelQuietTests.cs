@@ -76,9 +76,13 @@ public class PanelQuietTests
     [Fact]
     public void Winter_season_re_reads_the_gate_when_it_moves()
     {
-        // WinterSeason lives in Core now; the WPF head hooks MotionFx's change signal into it at startup.
-        var text = File.ReadAllText(Path.Combine(AppDir(), "App.xaml.cs"));
-        Assert.Contains("MotionFx.AmbientChanged += Services.Season.WinterSeason.RaiseChanged", text);
+        // WinterSeason moved to Core on the Linux line (s22-winter-core, #6259); the WPF head feeds it
+        // MotionFx's gate and re-raises Changed when that gate moves, as the 7.4.5 static constructor did.
+        var app = File.ReadAllText(Path.Combine(AppDir(), "App.xaml.cs"));
+        Assert.Contains("Services.MotionFx.AmbientChanged += Services.Season.WinterSeason.RaiseChanged;", app);
+        Assert.Contains("Services.Season.WinterSeason.AllowAmbientLoopsProvider = () => Services.MotionFx.AllowAmbientLoops;", app);
+        var core = SourceRoots.ReadProductFile("Services", "Season", "WinterSeason.cs");
+        Assert.Contains("AllowAmbientLoopsProvider?.Invoke()", core);
     }
 
     [Theory]

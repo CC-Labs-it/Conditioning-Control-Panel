@@ -79,6 +79,16 @@ public sealed class SherpaWakeCaptureTests
         foreach (var name in new[] { "encoder.onnx", "decoder.onnx", "joiner.onnx", "tokens.txt", "keywords.txt" }) File.WriteAllText(Path.Combine(root, name), "");
         return root;
     }
+    /// <summary>Show the shell and let its startup voice arm land first (MainShellWindow.Autonomy.cs: warm the
+    /// speech model at idle, then RefreshVoiceInputModes, WPF App.xaml.cs:3396). Landing later it is an ordinary
+    /// reconcile that re-arms push-to-talk while a borrower holds the mic, which these tests are not about.</summary>
+    private static async System.Threading.Tasks.Task ShowSettled(ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow shell)
+    {
+        ConditioningControlPanel.Avalonia.Platform.X11PanicKey.PushToTalk = null;
+        shell.Show();
+        await Until(() => ConditioningControlPanel.Avalonia.Platform.X11PanicKey.PushToTalk != null);
+    }
+
     private static async System.Threading.Tasks.Task Until(Func<bool> predicate)
     {
         var end = DateTime.UtcNow.AddSeconds(10);
@@ -387,7 +397,7 @@ public sealed class SherpaWakeCaptureTests
         s.MicConsentGiven = true;
         try
         {
-            shell.Show();
+            await ShowSettled(shell);
             shell.SL_Calibrate_Click();
             await Until(() => mic.Feed != null);
             // Push-to-talk enabled mid-calibration: it would re-arm when calibration ends on its own.
@@ -421,7 +431,7 @@ public sealed class SherpaWakeCaptureTests
         s.MicConsentGiven = true;
         try
         {
-            shell.Show();
+            await ShowSettled(shell);
             shell.SL_Calibrate_Click();
             await Until(() => mic.Feed != null);
             (s.SpeechPushToTalkEnabled, ConditioningControlPanel.CoreEntitlement.HasPremiumProvider, ConditioningControlPanel.CoreSpeech.IsAvailableProvider) = (true, () => true, () => true);

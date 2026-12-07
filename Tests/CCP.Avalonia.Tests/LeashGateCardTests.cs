@@ -48,6 +48,9 @@ public sealed class LeashGateCardTests
         CoreSettings.ServiceProvider = () => settings;
         var s = CoreSettings.Current;
         (s.Welcomed, s.HasAcceptedAgeVerification, s.WhatMovedCardShown, s.LauncherSoundEnabled) = (true, true, 1, false);
+        // #4809's legacy assets prompt is a startup modal the gate rightly waits behind (WPF ModalUp); a fresh test
+        // profile has no media, so the first shell in a process would raise it. These tests start after it.
+        s.FirstRunAssetsPromptShown = true;
         var (oldIn, oldLab) = (CoreAccount.IsLoggedInProvider, CoreEntitlement.HasLabProvider);
         var (oldSvc, oldDue, oldPresent) = (LeashHead.Service, MainShellWindow.LeashGateDueProvider, MainShellWindow.PresentLeashGateProvider);
         var oldSelfCut = LeashHead.SelfCut;   // a cut in the body notes it (WPF LeashSurfaces._iCut)
