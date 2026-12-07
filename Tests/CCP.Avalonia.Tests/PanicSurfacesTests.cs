@@ -291,6 +291,7 @@ public sealed class PanicSurfacesTests
     {
         "foreground-grab",
         "lights-down",
+        "winter",
         "emergency-exit",
         "dares",
         "companion-audio",
