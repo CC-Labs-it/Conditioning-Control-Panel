@@ -1251,7 +1251,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             Field.Step();
             TickBoundPairs();
             if (Field.HoldChaos) return;
-            StepSpankSweeps();
             StepRabbitTrails();
             TickDarterSweeps();
             foreach (var b in Field.Bubbles)
@@ -1263,30 +1262,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 var p = new Point(a.X + (z.X - a.X) * t, a.Y + (z.Y - a.Y) * t);
                 if (ChaosSkiaFxOverlay.Enabled) ChaosSkiaFxOverlay.TrailDot(p, 0.35);
                 else ChaosFieldFxOverlay.TrailDot(p, 0.35);
-            }
-        }
-
-        /// <summary>WPF BubbleService.cs:1993-2010, 4126: a spanked rabbit (or GG sweeper) mows plain
-        /// bubbles and snaps live ones on contact; darters and freeze pickups are immune. With Electrified
-        /// Rabbits active, each mowed victim discharges free E-Stim arcs into up to 3 nearest neighbours.</summary>
-        internal static void StepSpankSweeps()
-        {
-            if (_chaosPopped == null || Field.HoldChaos || Field.FreezeChaos) return;
-            foreach (var darter in Field.Bubbles.ToArray())
-            {
-                if (darter.Popping || !darter.IsRabbitSweeper || !Field.Bubbles.Contains(darter)) continue;
-                var (rx, ry, rSize) = darter.SpankReachBounds;
-                var reach = new Rect(rx, ry, rSize, rSize);
-                foreach (var b in Field.Bubbles.ToArray())
-                {
-                    if (b.Popping || b.AmbientTrigger || b.Spec == null || ReferenceEquals(b, darter) || !Field.Bubbles.Contains(b)) continue;
-                    if (b.Spec.IsDarter || b.Spec.IsFreeze) continue;
-                    if (!reach.Intersects(new Rect(b.X, b.Y, b.Size, b.Size))) continue;
-                    var victimPx = CenterPx(b);
-                    PopChaos(b);
-                    if (_chaosPopped == null) return;   // a pop callback ended the run
-                    if (b.Popping) ChaosRunHost.ElectrifiedVictim(victimPx);
-                }
             }
         }
 
