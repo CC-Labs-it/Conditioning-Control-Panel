@@ -110,6 +110,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             RefreshSheListeningDeviceChips();
             RefreshWakeEngineStatus();
             RefreshSheListeningStatus();
+            RefreshPremiumGate(tab, "SheListeningGate", "voice");
         }
 
         // WPF MainWindow.SheListening.cs:151: check on every tab refresh, including after a model is added or removed.
@@ -291,6 +292,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             s.MicConsentGiven = false;
             CoreSettings.Save();
             Log.Information("Microphone consent revoked");
+            Named<Tabs.BambiTakeoverTabView>("BambiTakeoverTab")?.ClearAutonomyVoiceCheckbox();
             RefreshSheListeningTab();
         }
 
