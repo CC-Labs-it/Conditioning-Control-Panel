@@ -44,6 +44,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         internal void ApplyHostShown(bool shown)
         {
+            // Only a minimise or restore moves the drawer canvas: a motion or activation pass must not restart it (WPF :73).
+            if (_hostShown == shown) { SyncFoldArrowBreath(); return; }
             _hostShown = shown;
             SyncFavoritesDrawerFx();
             SyncFoldArrowBreath();
@@ -216,7 +218,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         /// <summary>WPF ApplyFavoritesDrawerGlow: a soft glow in the mod colour under the handle that
         /// breathes under ambient loops (30 fps beat), holds still under Reduced and is absent under Off.</summary>
-        private void ApplyFavoritesDrawerGlow()
+        internal void ApplyFavoritesDrawerGlow()
         {
             _drawerBreath?.Stop();
             if (!AmbientFxCanvas.Env.AllowTransitions) { FavoritesDrawerGlow.IsVisible = false; return; }

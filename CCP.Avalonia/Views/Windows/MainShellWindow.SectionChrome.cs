@@ -259,7 +259,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (!AmbientFxCanvas.Env.AllowAmbientLoops) { StopLockdownPulse(); SwitchTabFx(string.Empty); }
                 if (Named<Tabs.SettingsTabView>("SettingsTab") is { } dash)
                 {
-                    dash.SyncFavoritesDrawerFx();   // WPF PaintFavoritesDrawer: the handle glow's breath
+                    // WPF PaintFavoritesDrawer (UiUpdates.cs:2568): the handle glow only; the parked drawer canvas waits for the next tab visit.
+                    dash.ApplyFavoritesDrawerGlow();
                     dash.PaintFoldArrow(BrowserFolded);
                 }
             }
