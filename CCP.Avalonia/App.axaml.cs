@@ -1139,6 +1139,17 @@ namespace ConditioningControlPanel.Avalonia
             Services.Chaos.ChaosMeta.Init();
         }
 
+        /// <summary>Seeds Core <see cref="Services.Season.WinterSeason"/> with this head's ambient-motion gate
+        /// (including the WPF MotionFx.PanelQuiet stand-down while the engine or a session runs).</summary>
+        internal static void SeedWinter()
+        {
+            Services.Season.WinterSeason.AllowAmbientLoopsProvider = () =>
+                Controls.AmbientFxCanvas.Env.AllowAmbientLoops
+                && !((CoreSession.IsEngineRunning || CoreSession.IsSessionRunning) && CoreSettings.Current.AutoPerformanceMode);
+            Controls.AmbientFxCanvas.Env.MotionGateChanged -= Services.Season.WinterSeason.RaiseChanged;
+            Controls.AmbientFxCanvas.Env.MotionGateChanged += Services.Season.WinterSeason.RaiseChanged;
+        }
+
         private async Task StartDesktop(Func<double, string, Task> step)
         {
             await step(0.0, "Starting...");
@@ -1189,6 +1200,9 @@ namespace ConditioningControlPanel.Avalonia
                 Platform.BrowserVideoSurface.Seed();
                 Settings = new SettingsService();
                 CoreSettings.ServiceProvider = () => Settings;
+                // Winter core gate (s22-winter-core): seed ambient gate + motion-gate signal.
+                // Winter sounds remain off here (5c5b420dbc); the sound player lands in s22-winter-sounds.
+                SeedWinter();
                 InitializeChaos();
                 Platform.WallpaperHead.Initialize();
                 // WPF App.xaml.cs:2928: launch only sweeps retention on disk (creates nothing, arms no timer);
@@ -1571,6 +1585,8 @@ namespace ConditioningControlPanel.Avalonia
                     SettleBeforeSnapshot = () => Views.Windows.MainShellWindow.Current?.SettleAutonomyPulses(),
                     NoteFeatureDayEvent = ev => FeatureDayLog?.Note(ev),
                 };
+                Sessions.Started += Services.Season.WinterSeason.RaiseChanged;
+                Sessions.Stopped += (_, _) => Services.Season.WinterSeason.RaiseChanged();
                 IntakePunchCard = new IntakePunchCardService();
                 WireIntakeSessionCredit(Sessions);
                 // WPF Services/Session/SessionEngine.cs:396: clear session presence on every stop.

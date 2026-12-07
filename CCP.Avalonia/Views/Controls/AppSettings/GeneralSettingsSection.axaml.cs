@@ -130,6 +130,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 TxtStartupVideo.Text = string.IsNullOrEmpty(s.StartupVideoPath)
                     ? Loc.Get("label_random")
                     : System.IO.Path.GetFileName(s.StartupVideoPath);
+                WinterCard.Refresh();
             }
             catch (Exception ex)
             {
