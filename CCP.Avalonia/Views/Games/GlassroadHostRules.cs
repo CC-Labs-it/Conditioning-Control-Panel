@@ -55,8 +55,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     ["friendInvite"] = true,
                     // B2: a host that offers no Scrolller pictures says so outright (boot.js: `init.caps.scrolller ? feed : null`,
                     // the Options card then has My files / Off). The Linux shell's request gate is a 7.2.x follow-up.
+                    // Non-Linux hosts match WPF (clips: true), omitting mediaOrigin so boot.js uses the loopback page origin.
                     ["scrolller"] = RemotePicturesOffered
-                        ? (JToken)new JObject { ["consent"] = picturesOn, ["origin"] = "device" }
+                        ? (JToken)new JObject { ["consent"] = picturesOn, ["origin"] = "device", ["clips"] = true }
                         : new JValue(false),
                 },
                 ["identity"] = signedIn
