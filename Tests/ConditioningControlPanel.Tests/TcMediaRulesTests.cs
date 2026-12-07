@@ -56,9 +56,9 @@ public class TcMediaRulesTests
     [Theory]
     [InlineData(false, false, "declined")]
     [InlineData(true, false, null)]
-    // Offline mode is "disabled" whatever the consent, never "declined". A local Library source is no refusal any more.
-    [InlineData(true, true, "disabled")]
-    [InlineData(false, true, "disabled")]
+    // Offline mode is "offline" whatever the consent, never "declined" (ccp-bugs 1771). A local Library source is no refusal any more.
+    [InlineData(true, true, "offline")]
+    [InlineData(false, true, "offline")]
     public void Refusal_reasons_use_the_contract_codes(bool consent, bool offline, string? expected)
         => Assert.Equal(expected, TcMediaRules.RefusalReason(consent, offline));
 

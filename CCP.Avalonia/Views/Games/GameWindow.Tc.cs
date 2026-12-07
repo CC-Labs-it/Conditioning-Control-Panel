@@ -118,7 +118,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 var s = CoreSettings.Current;
                 var caps = TcRules.Caps(_tcEdition, saveSlot: false);   // no save carry on this head yet (s20-tc-save)
                 Post(TcMediaInit(TcHostRules.InitFrame(LocalizationManager.Instance.CurrentLanguage, s.MotionLevel, GentleVisuals.On, CoreMods.ActiveModId, caps,
-                    picturesOn: TcPicturesOnNow, sparkles: TcSparklesOn, toys: false, toysConnected: false)));
+                    picturesOn: TcPicturesOnNow, sparkles: TcSparklesOn, toys: false, toysConnected: false, offlineMode: s.OfflineMode)));
             }
             catch (Exception ex) { Log.Warning("Tc: init post failed: {E}", ex.Message); }
             try { Web.Focus(); } catch (Exception ex) { Diag.Swallowed(ex); }
@@ -178,6 +178,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                         break;
                     case "fuzz-ended":
                         OnTcRunEnded(f);
+                        break;
+                    case "tab":
+                        // WPF 55feb664cd: the Disguised Tab's title frame, about once a minute; the window title is ours,
+                        // so it is dropped on purpose instead of logging "not handled" every minute (ccp-bugs #1770).
                         break;
                     default:
                         Log.Debug("Tc: {Type} not handled by this head yet", f.Type);

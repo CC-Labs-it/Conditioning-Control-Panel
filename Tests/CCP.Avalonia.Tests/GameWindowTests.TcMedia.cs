@@ -11,6 +11,7 @@ using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Games;
 using ConditioningControlPanel.Avalonia.Views.Windows;
+using ConditioningControlPanel.Services.Content;
 using ConditioningControlPanel.Services.GoonGame;
 using ConditioningControlPanel.Services.Safety;
 using ConditioningControlPanel.Services.Sparkles.Claims;
@@ -56,6 +57,17 @@ public sealed partial class GameWindowTests
         Assert.Null(caps["scrolller"]!["mediaOrigin"]);   // the page then takes its own (127.0.0.1) origin
         Assert.True((bool)caps["ownMedia"]!["library"]!);
         Assert.Null(caps["ownMedia"]!["mediaOrigin"]);
+        Assert.Equal(MediaHost.TcLofi, (string?)caps["media"]!["lofi"]);   // 01d2e8489e: the music the installer leaves out
+        Assert.Equal(MediaHost.TcPodcast, (string?)caps["media"]!["podcast"]);
+    });
+
+    [Fact]
+    public void TcMedia_OfflineModeSendsAnEmptyMediaCap() => RunTcMedia((_, w, sent, _) =>
+    {
+        CoreSettings.Current.OfflineMode = true;   // no remote fetch: the game skips a lo-fi track it cannot play (01d2e8489e)
+        w.HandleMessage("{\"type\":\"ready\"}");
+        var media = (JObject)LastOf(sent, "init")["caps"]!["media"]!;
+        Assert.Empty(media.Properties());
     });
 
     [Fact]
@@ -65,9 +77,9 @@ public sealed partial class GameWindowTests
         w.TcAskConsent = () => { asked++; return Task.FromResult(false); };
         const string yes = "{\"type\":\"set-setting\",\"key\":\"media.remoteConsent\",\"value\":true,\"ask\":true}";
         CoreSettings.Current.OfflineMode = true;
-        w.HandleMessage(yes);   // Offline mode: disabled at once, never asked (41c57f2de9)
+        w.HandleMessage(yes);   // Offline mode: refused at once, never asked (41c57f2de9), naming Offline Mode (7c4a080352)
         Assert.Equal(0, asked);
-        Assert.Equal("disabled", (string?)LastOf(sent, "setting")["reason"]);
+        Assert.Equal("offline", (string?)LastOf(sent, "setting")["reason"]);
         CoreSettings.Current.OfflineMode = false;
         w.HandleMessage(yes);   // a local source (the default) is asked too: the yes is the game's own (d7642c74ce)
         Assert.Equal(1, asked);
