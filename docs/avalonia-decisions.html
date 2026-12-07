@@ -1815,9 +1815,9 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Why: <code>ConditioningControlPanel.csproj</code> references <code>CCP.Core</code>; duplicating those types would cause CS0433 namespace collisions across WPF and downstream Avalonia winter lanes. Moving them via <code>git mv</code> keeps one WPF-shaped API for both heads.</li>
 <li>UI adaptation: <code>WinterSettingsCard.axaml</code> uses Avalonia&#39;s <code>&lt;fx:IconGlyph Kind=&quot;WeatherSnowflake&quot;&gt;</code>, <code>SectionHeader</code> and <code>SettingLabel</code> (matching sibling cards in <code>GeneralSettingsSection.axaml</code>) instead of WPF&#39;s Twemoji <code>EmojiToImageSource</code> and <code>rows:RowLabel</code>, and refreshes on construction, attach, visibility and <code>GeneralSettingsSection.OnSectionShown()</code>.</li>
 </ul>
-<h2 id="2026-12-07-winter-lights-draw-order">2026-12-07: Winter light strings sit under all falling snow (s22-winter-frost-lights; worker)</h2>
+<h2 id="2026-12-07-winter-lights-draw-order">2026-12-07: The far snow dust band draws over the winter light strings (s22-winter-frost-lights; oracle 2026-12-07)</h2>
 <ul>
-<li>Decision: <code>WinterLayer.Draw</code> paints frost, then the light strings, then the falling snow in its one existing pass. WPF <code>WinterLayer.Paint.cs:311-337</code> draws the faint far dust band under the lights and the nearer bands over them.</li>
+<li>Decision (oracle 2026-12-07, KEEP): <code>WinterLayer.Draw</code> paints frost, then the light strings, then the falling snow in its one existing pass (<code>CCP.Avalonia/Views/Overlays/WinterLayer.cs:138-155</code>). WPF <code>WinterLayer.Paint.cs:311-337</code> draws the faint far dust band (Band 0) under the lights and the nearer bands over them, so only the Band 0 dust specks change layer; Band 1 and bokeh flakes sit over the lights in both heads.</li>
 <li>Why: the Avalonia snowfall (fine-snow splat plus sprite batch) is a single pass; splitting it by band only moves faint dust dots that are a pixel or two wide. Revisit if the settled caps (<code>s22-winter-snow-ledges-a</code>) need the split.</li>
 </ul>
 </body>
