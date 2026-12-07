@@ -165,11 +165,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private static readonly SKTypeface Face = SKTypeface.FromFamilyName(null, SKFontStyle.Bold) ?? SKTypeface.Default;
 
         private readonly PixelRect _px;
+        private readonly string _fieldKey;
         private readonly double _scale;
         private readonly SteamDraw _fog = new();
         private readonly SteamWords _words = new();
         private readonly SteamWordsDraw _wordsDraw = new();
         private string[]? _poolSeen;
+        private string? _fontName;
+        private SKTypeface? _wordFace;
 
         /// <summary>This monitor's fog words (tests read the Afterglow line slot).</summary>
         internal SteamWords Words => _words;
@@ -181,6 +184,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         public SteamCanvas(PixelRect px, double scale)
         {
             _px = px;
+            _fieldKey = new System.Drawing.Rectangle(px.X, px.Y, px.Width, px.Height).ToString();
             _scale = scale > 0 ? scale : 1;
             IsHitTestVisible = false;
         }
@@ -215,7 +219,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 SuperStageHost.NoteScreen(rect, _scale);
                 var stage = SuperStageHost.Stage;
                 if (!stage.SteamOn) return;
-                var field = stage.Field(rect.ToString(), rect.X, rect.Y, rect.Width, rect.Height);
+                var field = stage.Field(_fieldKey, rect.X, rect.Y, rect.Width, rect.Height);
                 // The gold-box options, read live: the next stage step heals and billows with them.
                 var set = CoreSettings.Current;
                 field.Heal = SteamOptions.HealRate(set.SteamFogReturn);
@@ -247,7 +251,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     _words.Line = AfterglowLineOverlay.FogLine;
                     _words.Step(field, dt, GentleVisuals.On, set.SteamWordsInFog);
                     // WPF SteamLayer: the subliminal face (AfterglowLineLayer.FaceNow) and the worn word style.
-                    _wordsDraw.Draw(canvas, bounds, field, _words, colour, AfterglowLineDraw.FaceFor(CoreSettings.Current.SubliminalFont),
+                    var font = set.SubliminalFont;
+                    if (_wordFace == null || !string.Equals(font, _fontName, StringComparison.Ordinal))
+                        (_fontName, _wordFace) = (font, AfterglowLineDraw.FaceFor(font));
+                    _wordsDraw.Draw(canvas, bounds, field, _words, colour, _wordFace,
                         ConditioningControlPanel.Services.Looks.WornWordStyle.Current, ConditioningControlPanel.Services.Looks.WornWordStyle.Motion);
                 }
                 finally { canvas.Restore(); }

@@ -245,6 +245,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             private static readonly Dictionary<FieldFxColor, IImmutableSolidColorBrush> Solid = new();
             private static IImmutableSolidColorBrush S(FieldFxColor c) =>
                 Solid.TryGetValue(c, out var b) ? b : Solid[c] = new ImmutableSolidColorBrush(C(c));
+            private static readonly ImmutableDashStyle TetherDash = new(new[] { 4.0, 3.0 }, 0);
+            private static readonly Dictionary<(FieldFxColor, int, FieldFxKind), IPen> Pens = new();
+            private static IPen PenFor(FieldFxColor c, double thickness, FieldFxKind kind)
+            {
+                var key = (c, (int)Math.Round(thickness * 4), kind);
+                if (Pens.TryGetValue(key, out var pen)) return pen;
+                if (Pens.Count >= 512) Pens.Clear();
+                return Pens[key] = kind switch
+                {
+                    FieldFxKind.Ring => new ImmutablePen(S(c), key.Item2 / 4.0),
+                    FieldFxKind.Shard => new ImmutablePen(S(c), key.Item2 / 4.0, lineCap: PenLineCap.Round),
+                    _ => new ImmutablePen(S(c), key.Item2 / 4.0, TetherDash, PenLineCap.Round),
+                };
+            }
 
             public FieldCanvas() => IsHitTestVisible = false;
 
@@ -264,14 +278,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                         {
                             case FieldFxKind.Ring:
                                 if (p.Radius > 0)
-                                    ctx.DrawEllipse(null, new ImmutablePen(S(p.Color), p.Thickness), c, p.Radius, p.Radius);
+                                    ctx.DrawEllipse(null, PenFor(p.Color, p.Thickness, p.Kind), c, p.Radius, p.Radius);
                                 break;
                             case FieldFxKind.Shard:
-                                ctx.DrawLine(new ImmutablePen(S(p.Color), p.Thickness, lineCap: PenLineCap.Round), c, new Point(p.X2, p.Y2));
+                                ctx.DrawLine(PenFor(p.Color, p.Thickness, p.Kind), c, new Point(p.X2, p.Y2));
                                 break;
                             case FieldFxKind.Tether:
-                                ctx.DrawLine(new ImmutablePen(S(p.Color), p.Thickness,
-                                    new ImmutableDashStyle(new double[] { 4, 3 }, 0), PenLineCap.Round), c, new Point(p.X2, p.Y2));
+                                ctx.DrawLine(PenFor(p.Color, p.Thickness, p.Kind), c, new Point(p.X2, p.Y2));
                                 break;
                             case FieldFxKind.Residue:
                                 ctx.DrawEllipse(_residue, null, c, p.Radius, p.Radius);
