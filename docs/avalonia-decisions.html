@@ -1877,5 +1877,11 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Deviation from WPF: <code>Services/Season/WinterGiftButton.cs:141-144</code> only stops the wiggle, so the engine-stop season change that a panic itself causes re-arms it at once.</li>
 <li>Tests: <code>WinterGiftHeadTests.PresentMountsInSlotShowsStateAndPanicStopsWiggle</code>.</li>
 </ul>
+<h2 id="2026-12-07-holiday-card-panic-drops-offer">2026-12-07: A panic drops a pending holiday card offer (row s22-holiday-card)</h2>
+<ul>
+<li>Decision: <code>HolidayCardHead</code> stops its 2.5 s offer timer on <code>WinterSeason.Panic</code>; the next panel show or season change arms it again.</li>
+<li>Deviation from WPF: <code>Services/Season/HolidayCard.cs</code> Watch keeps the timer, so a card can be offered right after a panic.</li>
+<li>Tests: <code>HolidayCardTests.PanicDropsAPendingOfferAndTheNextSeasonChangeArmsItAgain</code>.</li>
+</ul>
 </body>
 </html>
