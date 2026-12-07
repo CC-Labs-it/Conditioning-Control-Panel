@@ -232,6 +232,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 _state = new ChaosRunState(cfg);
                 _active = true;
                 Overlays.PinkFilterOverlay.RefreshForChaosRun();
+                Overlays.SpiralOverlay.RefreshForChaosRun();
                 ChaosHubWindow.SetCompanionActive(true);
                 _lastHeatTint = -1;
                 _hud = new ChaosHudWindow(_state);
@@ -2135,6 +2136,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             _heavyUntilUtc = DateTime.MinValue;
             _active = false;
             Overlays.PinkFilterOverlay.RefreshForChaosRun();
+            Overlays.SpiralOverlay.RefreshForChaosRun();
             _spawning = false;
             _manualPaused = false;
             _draftPaused = false;

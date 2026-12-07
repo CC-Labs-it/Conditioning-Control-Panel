@@ -151,6 +151,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (IsShowing != was) SyncSuper();
         }
 
+        /// <summary>A Chaos run started or ended: move a live spiral (and its Whirlpool) between the shared stage and its own windows.</summary>
+        internal static void RefreshForChaosRun()
+        {
+            // Called from run cleanup (panic too): a failed move must not stop the rest of it.
+            try { if (IsShowing && _owner is { } owner) Refresh(owner); }
+            catch (Exception ex) { Log.Warning(ex, "Spiral: Chaos run refresh failed"); }
+        }
+
         private static void StartReconciler(Visual host)
         {
             if (_reconcileTimer != null) return;
@@ -368,7 +376,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var opacity = PulseOpacity;
             // WPF OverlayService.cs:1581: only the GIF path uses the compositor; video keeps its windows.
             // Whirlpool rides the shared stage at CompositorLayers.Whirlpool (72), eliminating 3 extra full-screen GLX windows.
-            var hostMode = s.UnifiedOverlayHost && !video;
+            // A pinned Chaos run raises bubble stages over a mandatory video; WPF keeps the spiral under it (OverlayService.cs:3290-3330).
+            var hostMode = s.UnifiedOverlayHost && !video && !Chaos.ChaosRunHost.IsActive;
 
             if (IsShowing && hostMode == _hostMode && want.SequenceEqual(_shownOn))
             {

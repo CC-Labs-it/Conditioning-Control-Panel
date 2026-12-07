@@ -507,6 +507,94 @@ public sealed class OnDemandOverlayStageTests
         }
     });
 
+    // Same lift as the tint: the GIF spiral and its Whirlpool (Vortex on) would ride the stage a pinned run raises.
+    // WPF pins the spiral and compositor hosts under a playing video (OverlayService.cs:3290-3330).
+    [Fact]
+    public Task Pinned_chaos_run_never_lifts_the_spiral_or_whirlpool_above_a_mandatory_video() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        SubliminalSilentHintTests.EnsureAvalonia();
+        var dir = Directory.CreateTempSubdirectory("ccp-pinned-spiral-");
+        var gif = Path.Combine(dir.FullName, "tiny.gif");
+        File.WriteAllBytes(gif, Convert.FromBase64String(TinyGif));
+        var provider = CoreSettings.ServiceProvider;
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        var s = settings.Current;
+        var saved = (SharedOverlayHost.Configure, ScreenList.QueryOverride, BubbleOverlay.SkipPlatformChecksForTests, CoreAudio.PlayOneShotProvider,
+            CoreSession.IsEngineRunningProvider, CoreEntitlement.HasPremiumProvider, SpiralOverlay.SkipPlatformChecksForTests, PinkFilterOverlay.RaiseWindow,
+            SharedOverlayHost.LiveVideos, SharedOverlayHost.StackBelow, SharedOverlayHost.Raise, ChaosRunHost.RaiseOverlayWindow, ChaosRunHost.RaiseChromeWindow);
+        var spawning = typeof(ChaosRunHost).GetField("_spawning", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        var oldSpawning = spawning.GetValue(null);
+        var raised = new List<Window>();
+        var host = new Window();
+        var video = new Window();
+        try
+        {
+            SteamOverlay.Seed();
+            WhirlpoolOverlay.Seed();
+            var sc = MakeScreen(0, 0, 800, 600, true);
+            ScreenList.QueryOverride = _ => new[] { sc };
+            SharedOverlayHost.Configure = (w, b) => { w.Width = b.Width; w.Height = b.Height; return true; };
+            SharedOverlayHost.Raise = w => { raised.Add(w); return true; };
+            SharedOverlayHost.StackBelow = (_, _) => true;
+            ChaosRunHost.RaiseOverlayWindow = raised.Add;
+            ChaosRunHost.RaiseChromeWindow = _ => { };
+            PinkFilterOverlay.RaiseWindow = _ => true;
+            BubbleOverlay.SkipPlatformChecksForTests = true;
+            SpiralOverlay.SkipPlatformChecksForTests = true;
+            CoreSession.IsEngineRunningProvider = () => true;
+            CoreEntitlement.HasPremiumProvider = () => true;   // Vortex on: the Whirlpool rides the spiral
+            CoreAudio.PlayOneShotProvider = (_, _, _, _, _) => { };
+            (s.UnifiedOverlayHost, s.DualMonitorEnabled, s.ChaosPinOnTop, s.PinkFilterEnabled, s.GentleVisuals, s.SpiralEnabled, s.SpiralPath, s.SpiralRandomize) =
+                (true, false, true, false, false, true, gif, false);
+            host.Show();
+
+            SpiralOverlay.Refresh(host);
+            while (SpiralOverlay.Decoding is { IsCompleted: false } d) await d;
+            Assert.True(WhirlpoolOverlay.On);
+            Assert.Single(SpiralOverlay.HostedPools);   // outside a run the spiral and its pool ride the stage
+
+            ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3, BoonDraftEnabled = false });
+            Assert.True(ChaosRunHost.IsActive);
+            BubbleOverlay.BeginChaos(host, _ => { });
+            var w = Assert.Single(BubbleOverlay.OpenWindows);
+            BubbleOverlay.Field.Bubbles.Add(new AmbientBubble { Screen = 0, X = 100, Y = 100, Size = 40, Clickable = true, Spec = new EffectBubbleSpec() });
+            w.Sync();
+            Assert.NotNull(w.StageWindow);
+
+            video.Show();
+            SharedOverlayHost.LiveVideos = () => new[] { video };
+            spawning.SetValue(null, true);
+            raised.Clear();
+            ChaosRunHost.RaiseGameLayerAboveVideo();
+            Assert.Contains(w.StageWindow!, raised);
+            foreach (var pool in SpiralOverlay.HostedPools) Assert.DoesNotContain(TopLevel.GetTopLevel(pool) as Window, raised);
+            foreach (var spiral in SpiralOverlay.Shown) Assert.DoesNotContain(spiral, raised);
+            Assert.Contains(SpiralOverlay.Shown, x => x.Pool != null);   // the Whirlpool is still up, on the spiral's own window
+
+            spawning.SetValue(null, oldSpawning);
+            ChaosRunHost.ForceShutdown();
+            Assert.Single(SpiralOverlay.HostedPools);   // the run ended: back on the stage
+            Assert.Empty(SpiralOverlay.Shown);
+        }
+        finally
+        {
+            spawning.SetValue(null, oldSpawning);
+            BubbleOverlay.EndChaos();
+            BubbleOverlay.Stop();
+            ChaosRunHost.ForceShutdown();
+            SuperStageHost.Stop();
+            SpiralOverlay.CloseAll();
+            video.Close();
+            host.Close();
+            (SharedOverlayHost.Configure, ScreenList.QueryOverride, BubbleOverlay.SkipPlatformChecksForTests, CoreAudio.PlayOneShotProvider,
+                CoreSession.IsEngineRunningProvider, CoreEntitlement.HasPremiumProvider, SpiralOverlay.SkipPlatformChecksForTests, PinkFilterOverlay.RaiseWindow,
+                SharedOverlayHost.LiveVideos, SharedOverlayHost.StackBelow, SharedOverlayHost.Raise, ChaosRunHost.RaiseOverlayWindow, ChaosRunHost.RaiseChromeWindow) = saved;
+            CoreSettings.ServiceProvider = provider;
+            dir.Delete(true);
+        }
+    });
+
     // A frame the old run requested on the stage or host is still pending after a rebuild: it must not
     // keep a second frame chain going next to the new run's.
     [Fact]
