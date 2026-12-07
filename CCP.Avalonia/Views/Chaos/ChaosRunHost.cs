@@ -423,6 +423,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                     ChaosFieldMath.SpawnIntervalMs(intensity, cfg.DifficultyMult, cfg.SpawnRateMult, SpawnSlowFactor));
         }
 
+        /// <summary>Desktop cursor in device pixels for the_pull (WPF GetCursorPos). Tests swap it.</summary>
+        internal static Func<(int X, int Y)?> ReadCursor = SuperPointer.Cursor;
+
         /// <summary>The darter roll (Core ChaosBubbleVariants.RollDarter). Tests swap it.</summary>
         internal static Func<double, double, EffectBubbleSpec?> RollDarter = (i, rate) => ChaosBubbleVariants.RollDarter(i, rate);
 
