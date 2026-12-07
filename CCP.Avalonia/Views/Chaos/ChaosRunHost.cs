@@ -1718,6 +1718,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             ChaosAnnouncerOverlay.CloseActive();   // WPF :3177; also clears a queue left by an idle caller
             ChaosCursorGlowOverlay.CloseActive();   // WPF ForceShutdown :3183
             ChaosSkiaFxOverlay.CloseActive();   // WPF ChaosModeService.ForceShutdown; before the idle return
+            Games.GameWindow.CancelPendingDtrhFallbacks();   // #3984: panic and app exit cancel a queued DtRH boot-error handoff
             UnhookRunVideo("force shutdown");   // WPF origin/main:ConditioningControlPanel/Services/Chaos/ChaosModeService.cs:3173
             _heavyUntilUtc = DateTime.MinValue;
             ChaosGifCascadeOverlay.CloseActive(); // also cancel a pending pick before the idle return

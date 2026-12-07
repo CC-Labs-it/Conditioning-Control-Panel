@@ -99,6 +99,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             lock (Open) return Open.FirstOrDefault(w => w.IsDtrh && w.IsActive);
         }
 
+        // #3984 (WPF DtrhHostService.cs:923-954): ChaosRunHost.ForceShutdown runs on panic and app exit, even with
+        // no run, and cancels a boot-error fallback still queued on the dispatcher.
+        internal static void CancelPendingDtrhFallbacks() => _dtrhPanicEpoch++;
+
         internal static void CloseDtrhForModSwitch()
         {
             _dtrhPanicEpoch++; // cancel a queued recovery of the old mod
@@ -129,10 +133,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     // WPF DtrhHostService.cs:1014-1025: close the failed web host, then fall back on the
                     // dispatcher (BeginInvoke), so a run started in between keeps the screen (#3540).
                     if (_closing) return true;
+                    int fallbackEpoch = _dtrhPanicEpoch;   // #3984: a panic before the post runs cancels it
                     Log.Warning("DtrhHost: page boot-error: {Msg}; opening classic game", (string?)o["msg"]);
                     Close();
                     Dispatcher.UIThread.Post(() =>
                     {
+                        if (fallbackEpoch != _dtrhPanicEpoch) return;
                         try { LaunchDtrhLegacy(); }
                         catch (Exception ex) { Log.Error(ex, "DtrhHost: legacy fallback failed"); }
                     });
