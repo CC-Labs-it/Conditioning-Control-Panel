@@ -52,7 +52,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             try
             {
                 Post(new { type = KeptEscapePage == PanicPolicy.KeptEscapePage.Board ? "pbp:escape" : "kept-escape" });
-                Web.Focus();
+                if (RaceShell != null) RaceShell.Focus();
+                else Web.Focus();
             }
             catch (Exception ex) { Log.Debug("[Game] {Id}: kept Escape post failed: {E}", Spec.Id, ex.Message); }
         }
