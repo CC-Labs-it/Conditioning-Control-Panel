@@ -41,7 +41,7 @@ public sealed class ExclusivesFlairTests
         Assert.NotEqual(VaultCardAura.StaticOpacity, mine.Opacity);
         Assert.True(glinted);
 
-        view.RefreshVault(); Settle();
+        RebuildShelf(); Settle();
         Assert.DoesNotContain(mine, Parts<VaultCardAura>(view));
         view.MotionFrame();
         Assert.False(mine.Breathing);
@@ -86,7 +86,7 @@ public sealed class ExclusivesFlairTests
         Assert.Equal(0.72, aura.Opacity, 6);
 
         // A rebuilt shelf releases the old aura and the new one joins the Reduced clock.
-        view.RefreshVault(); Settle();
+        RebuildShelf(); Settle();
         Assert.False(aura.Breathing);
         aura = Parts<VaultCardAura>(view).First(a => a.IsVisible);
         Step(view, 0.2);
@@ -228,6 +228,10 @@ public sealed class ExclusivesFlairTests
         }
         return Task.CompletedTask;
     });
+
+    /// <summary>A plain refresh keeps the shelf; a same-id mod reload rebuilds every row.</summary>
+    private static void RebuildShelf() =>
+        CoreMods.RaiseModChanged(null, new ModPackage(new ModManifest { Id = CoreMods.ActiveModId }, null, true));
 
     private static T[] Parts<T>(Control root) where T : Control => root.GetVisualDescendants().OfType<T>().ToArray();
 
