@@ -106,6 +106,9 @@ internal sealed partial class MandatoryVideoOverlay
                 if (message.TryGetProperty("ms", out var t) && t.TryGetDouble(out var ms)) ReportPlaybackTime(_browser!.TimeMs = (long)ms);
                 break;
             case "meta":
+                if (message.TryGetProperty("width", out var width) && width.TryGetInt32(out var w) && w > 0 &&
+                    message.TryGetProperty("height", out var height) && height.TryGetInt32(out var h) && h > 0)
+                    _browser!.VideoAspect = (double)w / h;
                 if (message.TryGetProperty("durationMs", out var d) && d.TryGetDouble(out var len))
                 {
                     _browser!.LengthMs = (long)len;
@@ -244,6 +247,7 @@ internal sealed partial class MandatoryVideoOverlay
     {
         internal IReadOnlyList<BrowserVideoSurface> Views => views;
         internal long TimeMs, LengthMs;
+        internal double VideoAspect;
         internal bool Started, Paused;
         public long Time { get => TimeMs; set { foreach (var v in views) v.Seek(value); } }
         public long Length => LengthMs;
