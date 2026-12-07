@@ -192,6 +192,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (d == null && lengths != null) _ = lengths.GetOrComputeDurationAsync(path);
             return d;
         }
+        // WPF EmiOffers.VideoCtx reads the warm cache only: never claim a length it has not measured.
+        internal static double? TryCachedLengthOf(string path) => _lengths?.TryGetDuration(path);
 
         /// <summary>WPF FypAssetManifest.cs:101-106 (App.Video.MetadataCache.TryGetDuration): the cache
         /// is created (loading its file) on first use, but a miss stays unknown without a parse.</summary>

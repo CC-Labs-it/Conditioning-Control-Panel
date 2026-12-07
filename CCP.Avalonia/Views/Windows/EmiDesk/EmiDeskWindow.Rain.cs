@@ -43,6 +43,7 @@ public partial class EmiDeskWindow
     private void RainTick(object? sender, EventArgs e)
     {
         if (RainAskLive && (PresentationActive || CoreSession.IsSessionRunning || CoreEngine.Video?.IsPlaying == true ||
+            MainShellWindow.LockdownActive || IntakeHostWindow.IsAnyOpen() ||
             ConditioningControlPanel.Services.Safety.PanicAftermath.TriggersSilenced())) CancelRainOffer();
         if (!IsVisible) return;
         if (_rainGlass)
@@ -128,7 +129,8 @@ public partial class EmiDeskWindow
         if (!_rainGlass) return;
         handled = true;
         CloseRainGlass();
-        EmiGifRain.Start(this);
+        EmiOffers.FireRain(fromAsk: false, host: this);
+        MaybeLandWrong();
     }
 
     private void CloseRainGlass()
