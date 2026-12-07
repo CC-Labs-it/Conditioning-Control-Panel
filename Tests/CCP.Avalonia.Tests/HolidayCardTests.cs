@@ -15,7 +15,9 @@ using ConditioningControlPanel.Avalonia.Views.Controls;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Safety;
 using ConditioningControlPanel.Services.Season;
+using ConditioningControlPanel.Services.Startup;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -45,6 +47,7 @@ public sealed class HolidayCardTests
             CoreSettings.Current.DismissedAnnouncementId = null;
             WinterSeason.Clock = () => Dec20;
             WinterSeason.SetServer(true, null, null);
+            PanicAftermath.EndQuiet();   // a panic test before this one leaves the process-wide quiet armed
         }
 
         public void Dispose()
@@ -118,29 +121,126 @@ public sealed class HolidayCardTests
         return Task.CompletedTask;
     });
 
+    private sealed class Relay : System.Net.Http.HttpMessageHandler
+    {
+        public string Poll = "{}";
+        protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(System.Net.Http.HttpRequestMessage request, System.Threading.CancellationToken ct)
+        {
+            var body = request.RequestUri!.AbsolutePath.EndsWith("/start") ? "{\"code\":\"ABC123\"}" : "{}";
+            if (request.RequestUri.AbsolutePath.EndsWith("/poll")) { body = Poll; Poll = "{}"; }
+            return Task.FromResult(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new System.Net.Http.StringContent(body) });
+        }
+    }
+
+    // The card is stamped seen when it opens: only the controller's trigger_panic may take it away, not a session end or disconnect.
+    [Theory]
+    [InlineData("panic", true)]
+    [InlineData("end", false)]
+    [InlineData("disconnect", false)]
+    public Task ControllerPanicClosesAnOpenPromoCard(string cause, bool closes) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var scope = new Scope();
+        var prev = PanicSurfaces.All;
+        PanicSurfaces.All = prev.Where(s => s.Id == "promo-card").ToArray();
+        var fake = new Relay();
+        CoreSettings.Current.StopEffectsOnRemoteDisconnect = cause == "disconnect";
+        using var relay = global::ConditioningControlPanel.Avalonia.App.WireRemoteQuestProgress(
+            new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", (_, _) => null, _ => { }, fake) { AutoPoll = false });
+        StartupLadder.ResetForTests();   // before the card opens: the reset forgets the passive windows up
+        var held = 0;
+        try
+        {
+            PromoCardWindow.ShowHoliday(new HolidayCardModel { Today = () => Dec20, Status = () => null, Body = () => null, Snow = false });
+            Dispatcher.UIThread.RunJobs();
+            Assert.Single(PromoCardWindow.OpenForTests);
+            StartupLadder.PresentOrInbox(new InboxItem { Key = "held-behind-promo", Open = () => held++ });   // waits for the card
+            Assert.Equal("ABC123", await relay.StartAsync("light"));
+            if (cause == "panic")
+            {
+                fake.Poll = "{\"controller_connected\":true,\"commands\":[{\"id\":\"1\",\"action\":\"trigger_panic\"}]}";
+                await relay.PollOnceAsync();
+            }
+            else if (cause == "disconnect")
+            {
+                fake.Poll = "{\"controller_connected\":true}";
+                await relay.PollOnceAsync();
+                fake.Poll = "{\"controller_connected\":false}";
+                await relay.PollOnceAsync();
+            }
+            else await relay.StopAsync();
+            await Until(() => PromoCardWindow.OpenForTests.Count == 0, closes ? 300 : 20);
+            Assert.Equal(closes ? 0 : 1, PromoCardWindow.OpenForTests.Count);
+            // past the passive re-check and spacing: the held card never opens after a panic, it waits in the Inbox
+            ((StartupLadder.TestClock)StartupLadder.Time).Advance(StartupQueueCore.PassiveSettle + TimeSpan.FromSeconds(2));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0, held);
+            Assert.Equal(closes, StartupLadder.Inbox.Contains("held-behind-promo"));
+        }
+        finally
+        {
+            if (relay.IsActive) await relay.StopAsync();
+            Dispatcher.UIThread.RunJobs();
+            PanicSurfaces.All = prev;
+            StartupLadder.ResetForTests();
+        }
+    });
+
+    // Any panic route arms PanicAftermath; that alone (no WinterSeason.Panic) files a pending offer, and no card shows this session.
     [Fact]
-    public Task PanicHoldsAPendingOfferThroughTheSeasonChangeItRaisesAndOffersItOnceTheHoldEnds() => AvaloniaTestDispatcher.RunAsync(async () =>
+    public Task PanicDropsAPendingOfferIntoTheInboxAndNoCardShowsThisSession() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         using var scope = new Scope();
         StartupLadder.ResetForTests();
         HolidayCardHead.ResetForTests();
         HolidayCardHead.Delay = TimeSpan.FromMilliseconds(60);
-        HolidayCardHead.PanicHold = TimeSpan.FromMilliseconds(600);
         HolidayCardHead.Disabled = false;
         var panel = new Window();
         HolidayCardHead.Watch(panel);
         try
         {
             panel.Show();               // armed
-            // the order a real panic produces: the winter surface, then the engine stop's season change
-            WinterSeason.RaisePanic();
-            WinterSeason.RaiseChanged();
-            await Until(() => HolidayCardHead.Offered, tries: 25);
-            Assert.False(HolidayCardHead.Offered);   // held, though the season change re-armed past the 60 ms delay
+            PanicAftermath.ArmQuiet();
+            await Until(() => PromoCardWindow.OpenForTests.Count > 0 || StartupLadder.Inbox.Contains(HolidayCardRules.StampKey), tries: 40);
+            Assert.Empty(PromoCardWindow.OpenForTests);
+            Assert.Single(StartupLadder.Inbox.Items, i => i.Key == HolidayCardRules.StampKey);
 
-            await Until(() => HolidayCardHead.Offered);   // the hold ends: one re-arm, then the offer
+            PanicAftermath.EndQuiet();
+            panel.Hide(); panel.Show(); // a later panel show
+            WinterSeason.RaiseChanged();
+            await Until(() => PromoCardWindow.OpenForTests.Count > 0, tries: 40);
+            Assert.Empty(PromoCardWindow.OpenForTests);
+            Assert.Single(StartupLadder.Inbox.Items, i => i.Key == HolidayCardRules.StampKey);
+        }
+        finally { panel.Close(); PanicAftermath.EndQuiet(); StartupLadder.ResetForTests(); }
+    });
+
+    // During the panic quiet a season change arms nothing (no card, no row); the user's START ends the quiet and the card may come.
+    [Fact]
+    public Task PanicQuietHoldsTheOfferUntilTheUsersStart() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var scope = new Scope();
+        StartupLadder.ResetForTests();
+        HolidayCardHead.ResetForTests();
+        HolidayCardHead.Delay = TimeSpan.FromMilliseconds(60);
+        HolidayCardHead.Disabled = false;
+        var panel = new Window();
+        HolidayCardHead.Watch(panel);
+        try
+        {
+            PanicAftermath.ArmQuiet();
+            panel.Show();
+            WinterSeason.RaiseChanged();
+            await Until(() => PromoCardWindow.OpenForTests.Count > 0, tries: 40);
+            Assert.Empty(PromoCardWindow.OpenForTests);
+            Assert.False(StartupLadder.Inbox.Contains(HolidayCardRules.StampKey));
+            Assert.False(HolidayCardHead.Offered);
+
+            PanicAftermath.EndQuiet();  // the user's START
+            WinterSeason.RaiseChanged();
+            await Until(() => PromoCardWindow.OpenForTests.Count > 0);
+            Assert.Single(PromoCardWindow.OpenForTests);
             Assert.True(HolidayCardHead.Offered);
         }
-        finally { panel.Close(); HolidayCardHead.PanicHold = WinterGiftButton.PanicHold; }
+        finally { panel.Close(); PanicAftermath.EndQuiet(); StartupLadder.ResetForTests(); }
     });
 }

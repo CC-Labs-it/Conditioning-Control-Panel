@@ -1829,8 +1829,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             /// <summary>One picture clipped to a circle of <paramref name="edge"/> with the soft glass edge.</summary>
             private void DrawFace(DrawingContext dc, Bitmap frame, double cx, double cy, double edge, bool disc, bool shine)
             {
-                // Candidate fa26045ae4 (no per-frame geometry): drawn in a unit square scaled to the face, one shared clip.
                 if (edge <= 0) return;
+                // #6404: drawn in a unit square scaled into place, so the shared TeaseClip replaces a per-frame EllipseGeometry
                 var unit = new Rect(0, 0, 1, 1); var center = new Point(0.5, 0.5);
                 double side = Math.Min(frame.Size.Width, frame.Size.Height);
                 var src = new Rect((frame.Size.Width - side) / 2, (frame.Size.Height - side) / 2, side, side);
