@@ -9660,5 +9660,7 @@
   "label_mind_wipe_custom_audio": "사용자 지정 오디오",
   "label_spiral_library": "스파이럴 라이브러리",
   "btn_subliminal_messages": "메시지",
-  "setting_lockcard_solve_by_voice": "음성으로 풀기"
+  "setting_lockcard_solve_by_voice": "음성으로 풀기",
+  "title_home_profile_signed_out": "홈의 웹사이트에서 로그아웃됨",
+  "msg_home_profile_signed_out": "이제 홈에 전용 브라우저 프로필이 있어 홈에서 사용하던 웹사이트에서 로그아웃되었습니다. 홈에서 다시 로그인하세요. CCP 계정, 설정, 진행 상황은 그대로입니다."
 }

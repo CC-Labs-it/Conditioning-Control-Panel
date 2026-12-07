@@ -65,6 +65,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("upgrade-intro", MainShellWindow.StopUpgradeIntroForPanic),
             new("deeper-nudge", MainShellWindow.StopVideoEnhanceNudgeForPanic),
             new("online-licence", MainShellWindow.CloseOnlineLicenceCardForPanic),   // stricter, as upgrade-intro: closes unseen, owed next launch
+            new("home-profile-notice", _ => { Platform.StartupLadder.CancelModal("home-profile-notice"); Platform.AppUpdater.HomeProfileDialog?.Close(); }),   // stricter than WPF; a queued one stays owed
             new("first-show", _ => WelcomeShow.FirstShowService.Stop()),   // WPF MainWindow.xaml.cs:1553, before CancelPendingAi
             new("super-preview", _ => global::ConditioningControlPanel.Avalonia.Controls.Super.SuperPreview.End(panic: true)),   // WPF MainWindow.xaml.cs:1635: the weekly try is cut
             // WPF KillAllAudio App.xaml.cs:1847 stops Flash; stamp dismissal is stricter.
