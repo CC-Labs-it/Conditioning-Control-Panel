@@ -40,7 +40,7 @@ internal sealed partial class GameWindow
         public void Dispose() => _pool.Dispose();
     }
 
-    internal static Func<Action<GoonOnlineMedia.Snapshot>, IGlassroadPictures> GlassroadPoolFactory = callback => new GlassroadPool(GoonOnlineMedia.ForGameStills("race3d", callback));
+    internal static Func<Action<GoonOnlineMedia.Snapshot>, IGlassroadPictures> GlassroadPoolFactory = callback => new GlassroadPool(GoonOnlineMedia.ForGame("race3d", callback));
     internal Func<Task<bool>>? GlassroadAskConsent;
     private IGlassroadPictures? _grPictures;
     private DispatcherTimer? _grPicturesTimer;
