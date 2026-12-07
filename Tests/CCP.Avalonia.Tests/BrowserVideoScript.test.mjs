@@ -3,10 +3,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 const source = readFileSync(process.env.CCP_BROWSER_SCRIPT_SOURCE || new URL('../../CCP.Avalonia/Platform/BrowserVideoSurface.cs', import.meta.url), 'utf8');
 const script = source.slice(source.indexOf('"""') + 3, source.lastIndexOf('"""'));
-function page(play = () => Promise.resolve(), primary = true, paused = false, strict = false, mediaSession = undefined, blurBackground = false, onDraw = null, rate = 1, fadeMs = 0) {
+function page(play = () => Promise.resolve(), primary = true, paused = false, strict = false, mediaSession = undefined, blurBackground = false, onDraw = null, rate = 1, fadeMs = 0, extra = {}) {
   let now = 0, nextId = 0, rateAtSrc;
   const timers = new Map(), messages = [], listeners = new Map(), mediaHandlers = new Map(), draws = [], fills = [];
-  const video = { paused: false, ended: false, currentTime: 0, readyState: 0, videoWidth: 0, videoHeight: 0, _src: '', loads: 0, play, pause() { this.paused = true; }, removeAttribute(name) { this[name] = ''; }, load() { this.loads++; },
+  const video = { paused: false, ended: false, currentTime: 0, duration: 20, readyState: 0, videoWidth: 0, videoHeight: 0, _src: '', loads: 0, play, pause() { this.paused = true; }, removeAttribute(name) { this[name] = ''; }, load() { this.loads++; },
     set src(u) { this._src = u; rateAtSrc = { defaultPlaybackRate: this.defaultPlaybackRate, playbackRate: this.playbackRate }; },
     get src() { return this._src; } };
   const frames = new Map();
@@ -35,7 +35,7 @@ function page(play = () => Promise.resolve(), primary = true, paused = false, st
     return id;
   };
   new Function('c', 'document', 'window', 'performance', 'setTimeout', 'setInterval', 'clearInterval', script)(
-    { url: 'http://localhost/video.mp4', volume: primary ? 0.5 : 0, id: 'test', primary, paused, strict, blurBackground, rate, fadeMs },
+    { url: 'http://localhost/video.mp4', volume: primary ? 0.5 : 0, id: 'test', primary, paused, strict, blurBackground, rate, fadeMs, ...extra },
     { body, createElement: tag => tag === 'video' ? video : tag === 'canvas' ? (canvas = Object.assign(element(), { getContext: () => ctx })) : element() },
     window,
     { now: () => now }, (f, ms) => schedule(f, ms, false), (f, ms) => schedule(f, ms, true), id => timers.delete(id));
@@ -381,3 +381,52 @@ test('blurred background paint failure falls back to black without failing playb
   assert.equal(p.fills.length, 1);
 });
 
+
+test('loopUntilMs replays a short clip until the minimum and accumulates playedMs', () => {
+  let plays = 0;
+  const p = page(() => { plays++; return Promise.resolve(); }, true, false, false, undefined, false, null, 1, 0, { loopUntilMs: 60000 });
+  p.video.played = { length: 1, start: () => 0, end: () => 20 };
+  p.video.currentTime = 20; p.video.onended();
+  assert.equal(plays, 2); assert.equal(p.video.currentTime, 0); assert.deepEqual(p.messages, []);
+  p.video.currentTime = 5; p.video.ontimeupdate();
+  assert.equal(p.messages.at(-1).playedMs, 25000);
+  p.video.currentTime = 20; p.video.onended();
+  assert.equal(plays, 3); assert.equal(p.messages.filter(m => m.type === 'ended').length, 0);
+  p.video.currentTime = 20; p.video.onended();
+  assert.equal(plays, 3); assert.equal(p.messages.at(-2).type, 'time'); assert.equal(p.messages.at(-2).playedMs, 60000);
+  assert.equal(p.messages.at(-1).type, 'ended');
+});
+
+test('fillUrls steps through planned clips, suppresses fill meta, and ends cleanly on fill error', () => {
+  let plays = 0;
+  const p = page(() => { plays++; return Promise.resolve(); }, true, false, false, undefined, false, null, 1, 0,
+    { loopUntilMs: 60000, fillUrls: ['http://localhost/b.mp4', 'http://localhost/c.mp4'] });
+  p.video.played = { length: 1, start: () => 0, end: () => 25 };
+  p.video.currentTime = 25; p.video.onended();
+  assert.equal(p.video.src, 'http://localhost/b.mp4'); assert.equal(plays, 2);
+  p.video.duration = 15; p.video.onloadedmetadata();
+  assert.equal(p.messages.filter(m => m.type === 'meta').length, 0);
+  p.video.currentTime = 20; p.video.onended();
+  assert.equal(p.video.src, 'http://localhost/c.mp4'); assert.equal(plays, 3);
+  p.video.error = { code: 4 }; p.video.onerror();
+  assert.deepEqual(p.messages.map(m => m.type), ['time', 'ended']);
+});
+
+test('stop (host pause) during loop or fill suppresses replay, next src, and ended', () => {
+  let plays = 0, loopPlays = 0;
+  const p = page(() => { plays++; return Promise.resolve(); }, true, false, false, undefined, false, null, 1, 0,
+    { loopUntilMs: 60000, fillUrls: ['http://localhost/b.mp4'] });
+  p.video.played = { length: 1, start: () => 0, end: () => 20 }; p.video.currentTime = 20;
+  p.controls.pause(); p.video.onended();
+  assert.equal(plays, 1); assert.equal(p.video.src, 'http://localhost/video.mp4'); assert.deepEqual(p.messages, []);
+  const lp = page(() => { loopPlays++; return Promise.resolve(); }, true, false, false, undefined, false, null, 1, 0, { loopUntilMs: 60000 });
+  lp.video.played = { length: 1, start: () => 0, end: () => 20 }; lp.video.currentTime = 20;
+  lp.controls.pause(); lp.video.onended();
+  assert.equal(loopPlays, 1); assert.equal(lp.video.currentTime, 20); assert.deepEqual(lp.messages, []);
+});
+
+test('a load error under a host pause is still reported', () => {
+  const p = page(() => Promise.resolve(), true, true);
+  p.video.error = { code: 4 }; p.video.onerror();
+  assert.deepEqual(p.messages, [{ type: 'error', code: 4, session: 'test' }]);
+});

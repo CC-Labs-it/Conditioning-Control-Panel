@@ -1944,5 +1944,12 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Deviation from WPF: <code>Services/Chaos/ChaosModeService.cs:228-242</code> keeps the timestamp across runs.</li>
 <li>Tests: <code>ChaosRunHostTests.Reveal_batch_posts_one_line_only_during_the_run</code> (restart step).</li>
 </ul>
+<h2 id="2026-12-07-video-loop-host-pause">2026-12-07: A host pause holds the browser page's short-clip loop and fill (rows shell-video-playback, feat-video; area-c-video-min-1207)</h2>
+<ul>
+<li>Decision: the browser video page (<code>BrowserVideoSurface.BuildScript</code>) does not replay the clip, load the next fill clip or post <code>ended</code> while the host holds a pause; <code>ccpVideo.stop</code> sets the same flag, so a stop at a loop boundary never restarts the clip, as WPF stop (<code>cur = null</code>) does.</li>
+<li>Deviation from WPF: <code>Resources/web/player/player.js:607-646</code> clears the clip on stop instead; a host pause that races a natural end there still ends the run. Here that end waits for the resume. Stricter: no clip comes back after a stop or panic.</li>
+<li>Not taken from #5342: its passive, click-through loop window with attention checks off. WPF keeps a looping clip in the normal mandatory window (<code>VideoService.cs:4061-4066</code> only adds <code>:input-repeat</code>), so the loop window here stays input-blocking and keeps its attention checks.</li>
+<li>Tests: <code>BrowserVideoScript.test.mjs</code> "stop (host pause) during loop or fill suppresses replay, next src, and ended"; <code>MandatoryVideoMinLoopPlaybackTests.Panic_mid_loop_stops_the_decoder_immediately</code>.</li>
+</ul>
 </body>
 </html>
