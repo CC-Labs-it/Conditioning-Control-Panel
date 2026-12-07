@@ -212,6 +212,8 @@ public sealed class TabAmbientRegistryTests
             settings.MotionLevel = MotionLevel.Full;
             AmbientFxCanvas.Env.RaiseMotionGateChanged(); Settle();
             Assert.True(dash[0].IsTicking);
+            // WPF resumes only the fog there; the drawer canvas waits for the next visit (SettingsTabView.xaml.cs:73).
+            Assert.False(dash[1].IsTicking);
             shell.ShowTab("enhancements"); Settle();
             Assert.Single(registry["enhancements"]); // composed once, never re-registered
             Assert.True(tree.IsTicking);

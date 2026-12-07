@@ -37,10 +37,11 @@ public sealed class FriendsDrawerDaresTests
     {
         internal readonly List<string> Ops = new();
         internal string Bets = Owed + "," + Offer;
+        internal string Me = "{}";
         public Task<JObject?> CallAsync(string op, JObject body, CancellationToken ct = default)
         {
             Ops.Add(op);
-            return Task.FromResult<JObject?>(JObject.Parse("{\"ok\":true,\"me\":{},\"bets\":[" + Bets + "]}"));
+            return Task.FromResult<JObject?>(JObject.Parse("{\"ok\":true,\"me\":" + Me + ",\"bets\":[" + Bets + "]}"));
         }
     }
 
@@ -98,6 +99,32 @@ public sealed class FriendsDrawerDaresTests
         }
     });
 
+    // WPF Controls/Friends/FriendsDrawer.Dares.cs:136-137: the banned line is set in the Display face.
+    [Fact]
+    public Task Banned_line_uses_the_display_face() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        PanicSurfacesTests.EnsureApp();
+        var api = new Api { Me = "{\"banned_until\":\"2099-01-01 00:00:00Z\"}" };   // no T: JObject.Parse would make it a Date token
+        var host = new DarePanicTests.Host();
+        using var dares = new DaresService(api, host, new DareMeter(), new DareLockdownKeeper(host, new DareLockdownKeeper.MemoryStore()));
+        var (svc, _) = FriendsDrawerTests.Service();
+        try
+        {
+            await svc.RefreshAsync();
+            var d = new FriendsDrawer(svc);
+            DareHead.Service = dares;
+            await dares.RefreshAsync();
+            d.Render();
+            Assert.Same(FriendsDrawer.Display, Tagged<TextBlock>(d, "dares-banned").FontFamily);
+        }
+        finally
+        {
+            DareHead.Service = null;
+            DareHead.Resume();
+            svc.Dispose();
+        }
+    });
+
     [Fact]
     public Task Strip_bar_splits_the_same_under_a_decimal_comma_culture() => AvaloniaTestDispatcher.RunAsync(() =>
     {
@@ -110,6 +137,9 @@ public sealed class FriendsDrawerDaresTests
             var cols = Tagged<Grid>(row, "dares-bar").ColumnDefinitions;
             Assert.Equal(new[] { 0.25, 0.75 }, cols.Select(c => c.Width.Value));
             Assert.All(cols, c => Assert.True(c.Width.IsStar));
+            // WPF DareLook.Bar (:1025): the track is the kind's colour at 0x2A, not a white wash.
+            var track = (Border)Tagged<Grid>(row, "dares-bar").Children[0];
+            Assert.Equal(global::Avalonia.Media.Color.FromArgb(0x2A, 0xFF, 0xC0, 0xCB), ((global::Avalonia.Media.ISolidColorBrush)track.Background!).Color);
         }
         finally { System.Globalization.CultureInfo.CurrentCulture = saved; }
         return Task.CompletedTask;

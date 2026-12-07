@@ -115,9 +115,17 @@ public sealed class DareOfferCard : Window, IPassiveStartupSurface
         if (op == DareOp.Accept && Find(_svc, _betId) is { } bet && !DareCardRules.CanCover(bet, _svc.Sparkles))
         {
             FriendsSfx.Denied();
+            var line = Loc.Get(DareCardRules.ActKey(DareActResult.Short));
             if (!_body.Children.Any(c => c.Tag as string == "dares-offer-short"))
-                _body.Children.Insert(_body.Children.Count - 1, DareLook.Words(Loc.Get(DareCardRules.ActKey(DareActResult.Short)), 18, DareLook.WarnBrush, "dares-offer-short"));
-            if (_body.Children[^1] is Panel row) row.Children[0].IsEnabled = false;   // WPF :174-179: Pass stays, Accept goes quiet
+                _body.Children.Insert(_body.Children.Count - 1, DareLook.Words(line, 18, DareLook.WarnBrush, "dares-offer-short"));
+            if (_body.Children[^1] is Panel row)
+            {
+                // WPF :174-187: Pass stays, Accept goes quiet and still says why on hover.
+                var accept = row.Children[0];
+                accept.IsEnabled = false;
+                ToolTip.SetShowOnDisabled(accept, true);
+                ToolTip.SetTip(accept, line);
+            }
             return DareActResult.Short;
         }
         _busy = true;
