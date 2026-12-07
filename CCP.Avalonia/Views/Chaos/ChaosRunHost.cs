@@ -698,7 +698,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             FirstTime(ChaosFirstTimes.Taste);   // WPF ChaosModeService :1844
             if (spec.VariantId == "subliminal") ChaosLessons.Tick("intrusive_thoughts");   // WPF OnTreatPopped
             var popPx = BubbleOverlay.CenterPx(b);
-            ChaosRunLessons.OnTreatPopped(BubbleOverlay.Field.Clock(), popPx.X, popPx.Y, ReadCursor());   // WPF ChaosLessonHooks.cs:81-123
+            ChaosRunLessons.OnTreatPopped(BubbleOverlay.Field.Clock(), popPx.X, popPx.Y, ReadCursor);   // WPF ChaosLessonHooks.cs:81-123
             bool focusWasLow = _state.FocusLow;
             double pts = ChaosFieldMath.ApplyTreatPop(_state, spec, pendulum: PendulumMultiplier, ChaosFieldMath.ChanceFlip(_state, Rng));
             if (focusWasLow)
@@ -1356,7 +1356,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 PlayChime(0.30f);
             }
             TickToys();
-            ChaosRunLessons.SampleCursor(BubbleOverlay.Field.Clock(), ReadCursor());   // WPF :1006, the_pull
+            ChaosRunLessons.SampleCursor(BubbleOverlay.Field.Clock(), ReadCursor);   // WPF :1006, the_pull
             // WPF :1029-1040: focus below a defuse's price for 8 s while a live hangs on screen, once per run; checked before the
             // T-10s warning as WPF does, so it can take the shared bark gap.
             if (!_focusLowBarkFired)
