@@ -59,7 +59,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("nav-window-confirm", sh => { sh?.PageStrip?.CloseConfirm(); sh?.PageStrip?.StopNoteForPanic(); }),
             // WPF GameSurfaces.cs:53-55 backroom/breakout: every web game window (Views/Games/GameWindow).
             new("rain-wardrobe", _ => Platform.RainWardrobeHost.Active?.Dispose(), () => Platform.RainWardrobeHost.Active != null),
-            new("games", _ => { Platform.RaceEngineDownload.Cancel(); Games.GameWindow.CloseAllForPanic(); }, Games.GameWindow.IsAnyOpen),
+            new("sparkle-flight", _ => Games.SparkleFlightDirector.Stop()),   // WPF MainWindow.xaml.cs:1683: stars and bells stop now, nothing stays owed
+            new("games", _ => { Platform.RaceEngineDownload.Cancel(); Games.PrizeSheetHost.CloseForPanic(); Games.GameWindow.CloseAllForPanic(); },
+                () => Games.GameWindow.IsAnyOpen() || Games.PrizeSheetHost.IsOpen),   // the counter sheet too (WPF GameSurfaces.cs:66)
             new("upgrade-intro", MainShellWindow.StopUpgradeIntroForPanic),
             new("deeper-nudge", MainShellWindow.StopVideoEnhanceNudgeForPanic),
             new("online-licence", MainShellWindow.CloseOnlineLicenceCardForPanic),   // stricter, as upgrade-intro: closes unseen, owed next launch

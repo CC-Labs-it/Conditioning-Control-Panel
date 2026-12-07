@@ -18,6 +18,9 @@ public static class PrizeCounterRules
     /// <summary>The counter's tabs, in the server's order (CONTRACT "Server body").</summary>
     public static readonly string[] Tabs = { "rain-clothes", "rain-hair", "kart", "chess", "profile", "desk", "prime", "backroom" };
 
+    /// <summary>The game pages that may ask for the counter (contract 1, <c>open-prize-counter</c>).</summary>
+    public static readonly string[] GameDoors = { "glassroad", "piecebypiece", "backroom", "rain-wardrobe" };
+
     /// <summary>A door's tab as the page knows it: <c>rain</c> is the clothes tab, an unknown name is null.</summary>
     public static string? CounterTab(string? tab)
     {

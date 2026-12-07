@@ -39,6 +39,11 @@
     <TieredPGO>false</TieredPGO>
   </PropertyGroup>
   <ItemGroup>
+    <!-- DEBUG shop preview only (CCP_SHOP_PREVIEW=1, CCP.Core ShopPreviewBackend.BundledSample): the
+         real tabs behind the preview's effects tab. Never in a Release build. WPF ships the same line. -->
+    <EmbeddedResource Include="..\Assets\web\prizecounter\mock\state.sample.json" LogicalName="ShopPreview.state.sample.json" Condition="'$(Configuration)' == 'Debug'" />
+  </ItemGroup>
+  <ItemGroup>
     <AssemblyMetadata Include="CcpReleaseChannel" Value="$(CcpReleaseChannel)" />
   </ItemGroup>
 
