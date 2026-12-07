@@ -526,9 +526,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             if (_selectedFolder != null) SetFolderEnabled(_selectedFolder, false);
         }
 
-        /// <summary>MainWindow.UiUpdates.cs:2384: rescan, then confirm.</summary>
+        /// <summary>WPF MainWindow.UiUpdates.cs:2391-2400: rescan every asset consumer so newly
+        /// added/removed files are picked up without a restart, then rebuild the tree and confirm.</summary>
         private async void BtnRefreshAssets_Click(object? sender, RoutedEventArgs e)
         {
+            Overlays.FlashOverlay.ReloadAssets();
+            Overlays.MandatoryVideoOverlay.Instance.Scheduler.RefreshVideosPath();
+            Windows.BubbleCountHost.Instance.Scheduler.RefreshVideosPath();
             RefreshAssetTree();
             await Inform(Loc.Get("title_success"), Loc.Get("msg_assets_refreshed"));
         }

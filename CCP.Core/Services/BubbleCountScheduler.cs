@@ -418,13 +418,18 @@ namespace ConditioningControlPanel.Services
             if (cleanupTemps && !IsRunning) PackVideos?.CleanupTemps();
         }
 
-        /// <summary>WPF BubbleCountService.ReloadAssets: drop the dealt queue so the next game re-reads
-        /// the enabled library (#130).</summary>
-        public void ReloadAssets()
+        /// <summary>WPF BubbleCountService.RefreshVideosPath (BubbleCountService.cs:986): drop both
+        /// local and pack dealt pools and sweep decrypted temps so the next game re-reads disk.</summary>
+        public void RefreshVideosPath()
         {
             _queue = new Queue<string>();
+            PackVideos?.ResetShuffle();
             PackVideos?.CleanupTemps();
         }
+
+        /// <summary>WPF BubbleCountService.ReloadAssets (BubbleCountService.cs:1000): drop the dealt
+        /// queues and sweep temps so the next game re-reads the enabled library (#130).</summary>
+        public void ReloadAssets() => RefreshVideosPath();
 
         internal string? PickNext()
         {
