@@ -278,6 +278,7 @@ namespace ConditioningControlPanel.Services
         /// <summary>A confirmed server season advanced during profile sync, or a level_reset was accepted: the
         /// head runs its silent season bookkeeping (WPF NudgeSeasonRecap / TryPresentSeasonRecap).</summary>
         public static event Action<AppSettings>? SeasonAdvanced;
+        internal static void RaiseSeasonAdvanced(AppSettings settings) => SeasonAdvanced?.Invoke(settings);
 
         /// <summary>Raised after a cloud merge lifted <see cref="AppSettings.TotalConditioningMinutes"/>. The head
         /// re-baselines its FeatureDayLog here, as WPF ProfileSyncService.cs:2187 does, so the gain is not credited
