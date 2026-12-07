@@ -322,7 +322,7 @@ public sealed partial class FriendsDrawer
 
     private static Button FeedLink(string text, string tag)
     {
-        var b = Pill(text, Brushes.Transparent, Lilac, tag);
+        var b = Pill(text, Brushes.Transparent, Lilac, tag, hoverBg: Hover);
         b.Padding = new Thickness(6, 2, 6, 2);
         if (b.Content is TextBlock t) t.FontSize = 11.5;
         HoverInk(b, Lilac);   // WPF FeedLink hover
