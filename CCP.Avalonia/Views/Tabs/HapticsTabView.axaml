@@ -295,7 +295,7 @@
                     <!-- nickname -->
                     <TextBlock Text="{loc:Str haptics_nickname}" Foreground="{DynamicResource TextMutedBrush}"
                                FontSize="11" Margin="0,2,0,2"/>
-                    <TextBox Text="{Binding Nickname, Mode=TwoWay}"
+                    <TextBox Text="{Binding Nickname, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
                              Background="{DynamicResource DarkerBgBrush}" Foreground="{DynamicResource TextLightBrush}"
                              BorderBrush="{DynamicResource PanelAccentBrush}" BorderThickness="1"
                              CaretBrush="{DynamicResource PinkBrush}" Padding="6,4" FontSize="12"

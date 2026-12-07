@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
@@ -248,6 +249,50 @@ public sealed class HapticsHeadTests
             });
         });
     }
+
+    [Fact]
+    public void ToyNicknameIsSavedWhenFieldLosesFocus() => AvaloniaTestDispatcher.Run(() =>
+    {
+        EnsureApplication();
+        WithHaptics(premium: true, mock: true, (h, _) =>
+        {
+            Assert.True(h.ConnectAsync().Result);
+            var tab = new HapticsTabView();
+            var host = new Window { Content = tab };
+            host.Show();
+            HapticDeviceConfig? config = null;
+            var original = "";
+            try
+            {
+                host.UpdateLayout();
+                var toy = tab.ToyCardsList.ItemsSource!
+                    .Cast<ConditioningControlPanel.Views.Controls.HapticToyCardVm>().First();
+                var editor = Assert.Single(tab.ToyCardsList.GetVisualDescendants().OfType<TextBox>(),
+                    box => ReferenceEquals(box.DataContext, toy));
+                config = h.Settings.V2.Device(toy.DeviceKey);
+                original = config.Nickname;
+                var nickname = original + " Desk toy";
+
+                Assert.True(editor.Focus());
+                editor.Text = original + " Desk";
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(original, config.Nickname);
+
+                editor.Text = nickname;
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(original, config.Nickname);
+
+                Assert.True(tab.BtnHapticConnect.Focus());
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(nickname, config.Nickname);
+            }
+            finally
+            {
+                host.Close();
+                if (config != null) config.Nickname = original;   // shared in-process settings
+            }
+        });
+    });
 
     /// <summary>WPF HapticsTabView.xaml:901 + Features/AdaptiveSideArt.cs: the Tier-1 vibe.png plate sits
     /// beside the 780-capped settings column on a wide page, folds to zero (lifting the cap) below
