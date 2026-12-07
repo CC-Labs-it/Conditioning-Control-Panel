@@ -16,6 +16,24 @@ namespace CCP.Avalonia.Tests;
 public sealed class ChasterCalendarRaffleTests
 {
     [Fact]
+    public Task TicketDateUsesUiCultureMonthDayPattern() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<ConditioningControlPanel.Avalonia.App>().UseSkia()
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        var previous = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo("es-ES");
+            var tab = new ChasterTabView();
+            tab.ShowRaffleCard(new RaffleCard("2026-10", 31, 25, new[] { 1 }, 3600, 1, 3600, false, false, null));
+            Assert.Contains("1 de noviembre", tab.FindControl<TextBlock>("TxtRaffleTicketOn")!.Text);
+        }
+        finally { System.Globalization.CultureInfo.CurrentUICulture = previous; }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public Task CardsRedotExistingSquaresWithoutReplacingCrosses() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         if (Application.Current is null)
