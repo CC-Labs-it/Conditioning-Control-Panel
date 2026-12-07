@@ -414,7 +414,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 var btn = new Button
                 {
-                    Content = key switch { "eventaudio" => Loc.Get("mod_event_title"), "mantras" => Loc.Get("pl6_mantra_title"), _ => label },
+                    Content = key switch { "uiart" => Loc.Get("mod_art_title"), "eventaudio" => Loc.Get("mod_event_title"), "mantras" => Loc.Get("pl6_mantra_title"), "emotes" => Loc.Get("mod_emote_title"), _ => label },
                     Tag = key,
                     HorizontalContentAlignment = HorizontalAlignment.Left,
                     Padding = new Thickness(13, 9, 13, 9),
@@ -767,7 +767,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             var pickBtn = new Button
             {
-                Content = "Pick",
+                Content = Loc.Get("leash_pick"),
                 Theme = (ControlTheme)this.FindResource("SecondaryButton")!,
                 Padding = new Thickness(10, 4, 10, 4),
             };
@@ -1003,7 +1003,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var capturedContainer = container;
             var removeBtn = new Button
             {
-                Content = new IconLabel { Kind = IconKind.Dismiss, Text = "Remove", Spacing = 4 },
+                Content = new IconLabel { Kind = IconKind.Dismiss, Text = Loc.Get("mod_barks_remove"), Spacing = 4 },
                 Background = Brushes.Transparent,
                 Foreground = new SolidColorBrush(Color.FromRgb(255, 100, 100)),
                 BorderThickness = new Thickness(0),
@@ -1148,7 +1148,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // Filename display
             var fileLabel = new TextBlock
             {
-                Text = "No file",
+                Text = Loc.Get("label_no_file"),
                 Foreground = new SolidColorBrush(Color.FromRgb(96, 96, 128)),
                 FontSize = 11,
                 FontStyle = FontStyle.Italic,
@@ -1164,7 +1164,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var playBtn = new Button
             {
                 Content = new IconGlyph { Kind = IconKind.Play, Variant = IconVariant.Filled, Size = 12 },
-                [AutomationProperties.NameProperty] = "Play preview",
+                [AutomationProperties.NameProperty] = Loc.Get("mod_event_preview"),
                 Width = 28,
                 Height = 28,
                 Background = Brushes.Transparent,
@@ -1174,7 +1174,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 FontSize = 12,
                 IsVisible = false,
             };
-            ToolTip.SetTip(playBtn, "Play preview");
+            ToolTip.SetTip(playBtn, Loc.Get("mod_event_preview"));
             var capturedKey = resourceKey;
             playBtn.Click += (_, _) => ToggleAudioPreview(capturedKey, playBtn);
             Grid.SetColumn(playBtn, 2);
@@ -1183,7 +1183,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // Browse button
             var browseBtn = new Button
             {
-                Content = "Browse",
+                Content = Loc.Get("btn_browse"),
                 Background = new SolidColorBrush(Color.FromRgb(50, 50, 80)),
                 Foreground = Brushes.White,
                 BorderThickness = new Thickness(0),
@@ -1636,7 +1636,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
                 var addBtn = new Button
                 {
-                    Content = "+ Add phrase",
+                    Content = Loc.Get("mod_creator_add_phrase"),
                     Theme = (ControlTheme)this.FindResource("SecondaryButton")!,
                     Padding = new Thickness(10, 4, 10, 4),
                     HorizontalAlignment = HorizontalAlignment.Left,

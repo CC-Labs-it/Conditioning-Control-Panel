@@ -10357,5 +10357,14 @@
   "avatar_greeting_6_3": "Bentornata! Riprendiamo da dove eravamo~ ✨",
   "avatar_lapse_1": "Bentornata, {name}. Il tuo {tier} si è chiuso mentre eri via; è tutto ancora qui. 💕",
   "avatar_lapse_2": "Eccoti~ {tier} si è chiuso in tua assenza e ho conservato le tue impostazioni. ✨",
-  "avatar_lapse_3": "Ciao di nuovo, {name}! Il tuo {tier} è terminato, non hai perso nulla. 💖"
+  "avatar_lapse_3": "Ciao di nuovo, {name}! Il tuo {tier} è terminato, non hai perso nulla. 💖",
+  "tutorial_visit_support": "Visita linktr.ee/CodeBambi",
+  "tutorial_skip": "Salta tutorial",
+  "tutorial_skip_step": "Salta passaggio",
+  "btn_finish": "Fine",
+  "title_announcement": "Annuncio",
+  "btn_download_mod": "Scarica mod",
+  "mod_creator_add_phrase": "+ Aggiungi frase",
+  "pink_rush_remaining": "{0} s rimanenti",
+  "title_command_palette": "Palette comandi"
 }

@@ -9622,5 +9622,14 @@
   "avatar_greeting_6_3": "Willkommen zurück! Machen wir dort weiter, wo wir aufgehört haben~ ✨",
   "avatar_lapse_1": "Willkommen zurück, {name}. Dein {tier} wurde während deiner Abwesenheit geschlossen; alles ist noch da. 💕",
   "avatar_lapse_2": "Da bist du~ {tier} wurde geschlossen, und ich habe deine Einstellungen bewahrt. ✨",
-  "avatar_lapse_3": "Hallo nochmal, {name}! Dein {tier} ist beendet, nichts ist verloren. 💖"
+  "avatar_lapse_3": "Hallo nochmal, {name}! Dein {tier} ist beendet, nichts ist verloren. 💖",
+  "tutorial_visit_support": "linktr.ee/CodeBambi besuchen",
+  "tutorial_skip": "Tutorial überspringen",
+  "tutorial_skip_step": "Schritt überspringen",
+  "btn_finish": "Abschließen",
+  "title_announcement": "Ankündigung",
+  "btn_download_mod": "Mod herunterladen",
+  "mod_creator_add_phrase": "+ Phrase hinzufügen",
+  "pink_rush_remaining": "Noch {0} s",
+  "title_command_palette": "Befehlspalette"
 }

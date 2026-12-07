@@ -10123,5 +10123,14 @@
   "avatar_greeting_6_3": "欢迎回来！我们接着上次继续吧~ ✨",
   "avatar_lapse_1": "欢迎回来，{name}。你离开时 {tier} 已关闭；所有设置都还在。 💕",
   "avatar_lapse_2": "你来啦~ 离开期间 {tier} 关闭了，但我保存了你的设置。 ✨",
-  "avatar_lapse_3": "又见面啦，{name}！你的 {tier} 已结束，但什么都没丢失。 💖"
+  "avatar_lapse_3": "又见面啦，{name}！你的 {tier} 已结束，但什么都没丢失。 💖",
+  "tutorial_visit_support": "访问 linktr.ee/CodeBambi",
+  "tutorial_skip": "跳过教程",
+  "tutorial_skip_step": "跳过此步",
+  "btn_finish": "完成",
+  "title_announcement": "公告",
+  "btn_download_mod": "下载模组",
+  "mod_creator_add_phrase": "+ 添加短语",
+  "pink_rush_remaining": "剩余 {0} 秒",
+  "title_command_palette": "命令面板"
 }

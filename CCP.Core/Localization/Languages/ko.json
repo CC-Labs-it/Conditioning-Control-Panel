@@ -9622,5 +9622,14 @@
   "avatar_greeting_6_3": "어서 와! 멈춘 곳부터 다시 시작하자~ ✨",
   "avatar_lapse_1": "다시 만나 반가워, {name}. 자리를 비운 동안 {tier}가 종료됐지만 설정은 그대로야. 💕",
   "avatar_lapse_2": "돌아왔구나~ 없는 동안 {tier}가 종료됐지만 설정은 잘 보관했어. ✨",
-  "avatar_lapse_3": "또 만나네, {name}! {tier}가 끝났지만 잃은 건 없어. 💖"
+  "avatar_lapse_3": "또 만나네, {name}! {tier}가 끝났지만 잃은 건 없어. 💖",
+  "tutorial_visit_support": "linktr.ee/CodeBambi 방문",
+  "tutorial_skip": "튜토리얼 건너뛰기",
+  "tutorial_skip_step": "단계 건너뛰기",
+  "btn_finish": "완료",
+  "title_announcement": "공지",
+  "btn_download_mod": "모드 다운로드",
+  "mod_creator_add_phrase": "+ 문구 추가",
+  "pink_rush_remaining": "{0}초 남음",
+  "title_command_palette": "명령 팔레트"
 }

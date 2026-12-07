@@ -9622,5 +9622,14 @@
   "avatar_greeting_6_3": "С возвращением! Продолжим с того же места~ ✨",
   "avatar_lapse_1": "С возвращением, {name}. Пока тебя не было, {tier} закрылся; все настройки на месте. 💕",
   "avatar_lapse_2": "Вот ты где~ {tier} закрылся, но я сохранила все твои настройки. ✨",
-  "avatar_lapse_3": "Привет снова, {name}! {tier} закончился, но ничего не потеряно. 💖"
+  "avatar_lapse_3": "Привет снова, {name}! {tier} закончился, но ничего не потеряно. 💖",
+  "tutorial_visit_support": "Открыть linktr.ee/CodeBambi",
+  "tutorial_skip": "Пропустить обучение",
+  "tutorial_skip_step": "Пропустить шаг",
+  "btn_finish": "Завершить",
+  "title_announcement": "Объявление",
+  "btn_download_mod": "Скачать мод",
+  "mod_creator_add_phrase": "+ Добавить фразу",
+  "pink_rush_remaining": "Осталось {0} с",
+  "title_command_palette": "Палитра команд"
 }
