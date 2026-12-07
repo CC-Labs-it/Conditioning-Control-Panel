@@ -282,7 +282,9 @@ public sealed class EmiDeskSettingsSpeechTests
         Assert.NotSame(shared, desk);
         var oldRegister = desk.RegisterChord;
         var oldWindows = desk.IsWindows;
+        var oldPortalRoute = desk.UsesPortal;
         desk.IsWindows = () => false;
+        desk.UsesPortal = () => false;
         Action? press = null;
         desk.RegisterChord = (_, _, callback) => { press = callback; return true; };
         desk.LineEngine = EmiLineEngine.FromJson("""{"version":1,"moments":{"firstContact":{"priority":3,"pools":["g"]}},"pools":{"g":[{"id":"g","t":"{via}","spice":0}]}}""");
@@ -303,6 +305,7 @@ public sealed class EmiDeskSettingsSpeechTests
         {
             desk.RegisterChord = oldRegister;
             desk.IsWindows = oldWindows;
+            desk.UsesPortal = oldPortalRoute;
         }
     }, isolated: true);
 
