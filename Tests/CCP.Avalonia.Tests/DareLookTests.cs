@@ -185,6 +185,42 @@ public class DareLookTests
         finally { w.Close(); }
     });
 
+    // Review P1: the press offset (2.5) must not be written as "2,5" under a decimal-comma culture.
+    [Fact]
+    public void WordStampPressesUnderADecimalCommaCulture() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>
+    {
+        PanicSurfacesTests.EnsureApp();
+        var (culture, ui) = (System.Globalization.CultureInfo.CurrentCulture, System.Globalization.CultureInfo.CurrentUICulture);
+        Window? w = null;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("de-DE");
+            System.Globalization.CultureInfo.CurrentUICulture = new System.Globalization.CultureInfo("de-DE");
+            var stamp = DareLook.Choice("Poke", Colors.Red, null, () => { }, "dares-poke", compact: true);
+            var on = DareLook.Choice("Watch", Colors.Red, null, () => { }, "dares-watch", compact: true, on: true);
+            w = new Window { Content = new StackPanel { Children = { stamp, on } }, Width = 400, Height = 300 };
+            w.Show();
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            static double Y(Button b) => ((Control)b.Content!).GetBaseValue(Visual.RenderTransformProperty).GetValueOrDefault()
+                is global::Avalonia.Media.Transformation.TransformOperations t ? t.Value.M32 : -1;
+            Assert.Equal(0, Y(stamp));
+            Assert.Equal(2.5, Y(on));
+            var at = stamp.TranslatePoint(new Point(stamp.Bounds.Width / 2, stamp.Bounds.Height / 2), w)!.Value;
+            w.MouseDown(at, global::Avalonia.Input.MouseButton.Left);
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.Equal(2.5, Y(stamp));
+            w.MouseUp(at, global::Avalonia.Input.MouseButton.Left);
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0, Y(stamp));
+        }
+        finally
+        {
+            w?.Close();
+            System.Globalization.CultureInfo.CurrentCulture = culture;
+            System.Globalization.CultureInfo.CurrentUICulture = ui;
+        }
+    });
+
     // WPF DareLook.cs:1154: the card comes up 12 px and in, then rests at 0.
     [Fact]
     public void CardRisesIntoPlaceOnEntry() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>
