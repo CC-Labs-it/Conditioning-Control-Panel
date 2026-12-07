@@ -299,6 +299,40 @@ public sealed partial class AvatarTubeWindowingTests
     });
 
     [Fact]
+    public Task EscapeClosesChatHistoryBeforeTheTubeInputCanHandleIt() => Run(detached: false, (main, tube) =>
+    {
+        tube.OpenChatInput();
+        tube.ShowChatHistory();
+        Dispatcher.UIThread.RunJobs();
+        var input = tube.FindControl<TextBox>("TxtUserInput")!;
+        var bubble = tube.BubbleWindow!;
+        Assert.Same(tube, TopLevel.GetTopLevel(input));
+        Assert.True(bubble.IsVisible);
+
+        var childEscapes = 0;
+        input.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Escape) return;
+            childEscapes++;
+            e.Handled = true;
+        };
+
+        var shellEscape = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape };
+        main.RaiseEvent(shellEscape);
+        Assert.False(shellEscape.Handled);
+        Assert.True(bubble.IsVisible);
+
+        var tubeEscape = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape };
+        input.RaiseEvent(tubeEscape);
+        Assert.False(bubble.IsVisible);
+        Assert.True(tubeEscape.Handled);
+        Assert.Equal(0, childEscapes);
+
+        input.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+        Assert.Equal(1, childEscapes);
+    });
+
+    [Fact]
     public Task DetachedShapeHasNoDockCutButStillPassesTheClearAir() => Run(detached: true, (main, tube) =>
     {
         tube.InputShapeWriter = _ => { };

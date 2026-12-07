@@ -12,6 +12,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
@@ -220,9 +221,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             // Bind chat history list to the rolling collection of conversational messages.
             _chatHistoryList.ItemsSource = ChatHistory;
 
-            // Esc closes chat history mode if open. (WPF: PreviewKeyDown; Avalonia tunnels with
-            // AddHandler(..., RoutingStrategies.Tunnel), but a window-level KeyDown is enough here.)
-            KeyDown += OnWindowKeyDown;
+            // WPF previews Escape on the tube before a focused control can handle it.
+            AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
 
             // Handlers the WPF XAML wired inline. Every one either only touches this view or is a
             // stub below; none reaches a service.
