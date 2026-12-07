@@ -2676,6 +2676,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         {
             foreach (var t in _fxTimers) t.Dispose();
             _fxTimers.Clear();
+            if (_fxSweepTimer != null) { _fxSweepTimer.Stop(); _fxSweepTimer.Tick -= OnFxSweepDue; _fxSweepTimer = null; }
         }
 
         // ---------------------------------------------------------------- sibling-partial stubs

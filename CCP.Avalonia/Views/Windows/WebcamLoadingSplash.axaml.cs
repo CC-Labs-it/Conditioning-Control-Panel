@@ -35,6 +35,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private readonly Border _progressFill;
         private readonly ScaleTransform _progressScale;
         private bool _closing;
+        private DispatcherTimer? _errorHoldTimer;
 
         public WebcamLoadingSplash()
         {
@@ -91,8 +92,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             StopPulse();
             if (!string.IsNullOrEmpty(message)) _txtStatus.Text = message;
 
+            StopErrorHold();
             var hold = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2800) };
-            hold.Tick += (s, e) => { hold.Stop(); CloseSplash(); };
+            hold.Tick += (_, _) => { StopErrorHold(); CloseSplash(); };
+            _errorHoldTimer = hold;
             hold.Start();
         }
 
@@ -109,6 +112,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
             if (_closing) return;
             _closing = true;
+            StopErrorHold();
             StopPulse();
 
             var fadeOut = new Animation
@@ -123,6 +127,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             };
             await fadeOut.RunAsync(this);
             try { Close(); } catch { /* already closed */ }
+        }
+
+        protected override void OnClosed(EventArgs e)
+        {
+            _closing = true;
+            StopErrorHold();
+            base.OnClosed(e);
+        }
+
+        private void StopErrorHold()
+        {
+            _errorHoldTimer?.Stop();
+            _errorHoldTimer = null;
         }
 
         // Gentle breathing pulse on the fill so the long phases (camera warmup,

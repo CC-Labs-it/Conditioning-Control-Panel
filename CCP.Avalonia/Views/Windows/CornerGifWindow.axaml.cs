@@ -56,15 +56,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             this.FindControl<Button>("BtnClose")!.Click += (_, _) => Close();
 
             _applyDebounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
-            _applyDebounce.Tick += (_, _) =>
-            {
-                _applyDebounce.Stop();
-                var slot = _pendingSlot ?? -1;
-                _pendingSlot = null;
-                ApplyLive(slot);
-            };
+            _applyDebounce.Tick += (_, _) => FlushApply();
 
             BuildSlots();
+        }
+
+        private void FlushApply()
+        {
+            _applyDebounce.Stop();
+            var slot = _pendingSlot ?? -1;
+            _pendingSlot = null;
+            ApplyLive(slot);
+        }
+
+        // WPF let the debounce fire after close; flush it now so the closed window is not rooted.
+        protected override void OnClosed(EventArgs e)
+        {
+            if (_applyDebounce.IsEnabled) FlushApply();
+            base.OnClosed(e);
         }
 
         /// <summary>Pads the persisted list to <see cref="SlotCount"/> entries with sensible defaults,
