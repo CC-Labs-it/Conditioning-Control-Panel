@@ -1958,5 +1958,12 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Safety check: every <code>LastError</code> is a fixed sentence or a localized string (<code>webcam_camera_unavailable_detail</code>, <code>webcam_etw_unavailable_detail</code>); exception text, file paths and model paths go only to the log, never to the splash. None has an em or en dash or an exclamation mark. Some of the fixed sentences are English only, as WPF's three lines are; no new strings.</li>
 <li>Tests: none added; no behaviour changed.</li>
 </ul>
+<h2 id="2026-12-07-dares-one-tone-icon-map">2026-12-07: Dares tone icons come from one map, WPF's ToneIcon (owner decision 2026-12-07, area B follow-up 156); CB to confirm</h2>
+<ul>
+<li>Decision (Mich, 2026-12-07): <code>DareLook</code> had two tone icon maps that disagreed. <code>ToneKind</code> (via <code>ToneIconName</code>) follows WPF's current <code>Controls/Dares/DareLook.cs:183-198</code> <code>ToneIcon</code>, the only map WPF has and the one it draws chips (<code>:346</code>) and discs (<code>:695</code>) with. The other, <code>ToneIcon</code>, came from an older WPF MDL2 glyph map (<code>c2cf10de4d</code> <code>DareLook.cs:52-69</code>, since removed from WPF): Lock a key, Lockdown a shield, When a calendar, Who a person. They are now one map, <code>DareLook.ToneIcon</code>, with WPF's current choices: Lock and Lockdown a lock, Minutes and When a clock, Dare, Who and the rest an envelope.</li>
+<li>Not sure which is right: we picked the map that matches WPF today, but we cannot tell whether the older map's icons were meant to come back. CB, please confirm.</li>
+<li>Visible difference: none. Every drawn tone icon (the slip chips, the tone disc, the friend drawer's camera eye) already used the WPF-matching map; the older map was only read by a test. Still a difference from WPF: WPF draws "ldn" (Lockdown) as a screen with a lock, here it is the same lock as Lock (as IconMap's lockdown); that is unchanged.</li>
+<li>Tests: <code>DareLookTests.ToneIconsFollowWpf</code> (every tone).</li>
+</ul>
 </body>
 </html>

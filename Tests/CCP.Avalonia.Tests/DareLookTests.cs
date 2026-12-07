@@ -124,34 +124,24 @@ public class DareLookTests
         Assert.Contains(t.FontFeatures!, f => f.Tag == "tnum");
     }
 
-    [Theory]
-    [InlineData(DareTone.Pics, "picture")]
-    [InlineData(DareTone.Minutes, "clock")]
-    [InlineData(DareTone.When, "clock")]
-    [InlineData(DareTone.Video, "video")]
-    [InlineData(DareTone.Session, "play")]
-    [InlineData(DareTone.Bubbles, "bubble")]
-    [InlineData(DareTone.Sp, "star")]
-    [InlineData(DareTone.Lock, "lock")]
-    [InlineData(DareTone.Lockdown, "ldn")]
-    [InlineData(DareTone.CameraOn, "eye")]
-    [InlineData(DareTone.CameraOff, "eyeoff")]
-    [InlineData(DareTone.Cant, "cross")]
-    [InlineData(DareTone.Duel, "versus")]
-    [InlineData(DareTone.Dare, "envelope")]
-    [InlineData(DareTone.Who, "envelope")]
-    public void RedesignedToneIconsFollowWpf(DareTone tone, string icon)
-    {
-        Assert.Equal(icon, DareLook.ToneIconName(tone));
-    }
-
+    // WPF DareLook.cs:183-198 ToneIcon, the names as Fluent kinds (follow-up 156: the one map; CB to confirm).
     [Theory]
     [InlineData(DareTone.Pics, IconKind.Image)]
-    [InlineData(DareTone.Lockdown, IconKind.Shield)]
+    [InlineData(DareTone.Minutes, IconKind.Clock)]
+    [InlineData(DareTone.When, IconKind.Clock)]
+    [InlineData(DareTone.Video, IconKind.Video)]
+    [InlineData(DareTone.Session, IconKind.Play)]
+    [InlineData(DareTone.Bubbles, IconKind.BubbleMultiple)]
+    [InlineData(DareTone.Sp, IconKind.Star)]
+    [InlineData(DareTone.Lock, IconKind.LockClosed)]
+    [InlineData(DareTone.Lockdown, IconKind.LockClosed)]
+    [InlineData(DareTone.CameraOn, IconKind.Eye)]
     [InlineData(DareTone.CameraOff, IconKind.EyeOff)]
-    [InlineData(DareTone.Who, IconKind.Person)]
-    [InlineData(DareTone.When, IconKind.Calendar)]
-    public void OriginalToneIconsFollowWpf(DareTone tone, IconKind icon)
+    [InlineData(DareTone.Cant, IconKind.Dismiss)]
+    [InlineData(DareTone.Duel, IconKind.ArrowSwap)]
+    [InlineData(DareTone.Dare, IconKind.Mail)]
+    [InlineData(DareTone.Who, IconKind.Mail)]
+    public void ToneIconsFollowWpf(DareTone tone, IconKind icon)
     {
         Assert.Equal(icon, DareLook.ToneIcon(tone));
     }
