@@ -100,6 +100,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
         private readonly List<Button> _order = new();
         private readonly DispatcherTimer _pulseTimer = new(DispatcherPriority.Background) { Interval = PulseEvery };
         private int _pulseIndex;
+        private bool _pulseWanted;   // the host's last SetPulseActive; a bubble added later starts the timer
 
         public HoverBubbleBar()
         {
@@ -108,7 +109,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
             VerticalAlignment = VerticalAlignment.Center;
             _pulseTimer.Tick += (_, _) => PulseNext();
             // P65: a timer stopped only on hide keeps a closed window alive.
-            DetachedFromVisualTree += (_, _) => _pulseTimer.Stop();
+            DetachedFromVisualTree += (_, _) => { _pulseWanted = false; _pulseTimer.Stop(); };
         }
 
         /// <summary>The bubbles in XAML order (left to right): every child with a Glyph, Icon or brand Mark.</summary>
@@ -118,6 +119,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
         /// minimised (WPF: Loaded/Unloaded; this head hides tabs with IsVisible, P01).</summary>
         public void SetPulseActive(bool active)
         {
+            _pulseWanted = active;
             if (active && _order.Count > 0) _pulseTimer.Start();
             else _pulseTimer.Stop();
         }
@@ -213,6 +215,9 @@ namespace ConditioningControlPanel.Avalonia.Controls
 
             _parts[b] = new Parts { Plate = plate, LabelHost = labelHost, Label = label, Glyph = glyph, Scale = scale, RestColor = rest, HoverColor = hover };
             _order.Add(b);
+            // Home can ask for the pulse before its bubbles are in (#6437 only re-syncs on a minimise or restore);
+            // WPF starts it on Loaded once bubbles exist, so the first bubble honours a request already made.
+            if (_pulseWanted && !_pulseTimer.IsEnabled) _pulseTimer.Start();
 
             if (b is ToggleButton toggle)
             {
