@@ -487,12 +487,40 @@ test('wave 12: every placement keeps each panel whole, off the line of sight, ap
   }
 });
 
+test('wave 12: no placement sits behind a bubble it draws over (the field\'s HUD floor stays nearer than the panel nowhere)', async () => {
+  const { hudFloor } = await import('../engine/xr/field/volume.js');
+  const SIDE = ['stats', 'gold', 'bag', 'kit', 'toasts'];
+  let worst = Infinity, at = '';
+  for (const distance of HUD_DIST_CHOICES) {
+    for (const spread of HUD_SPREAD_CHOICES) {
+      const hud = createXrHud({ THREE, kit, xr: fakeXr(), source: fakeSource(), win: new EventTarget(), loadImage: () => null,
+        createCanvas: stubCanvas, placement: () => hudPlacement({ distance, spread }) });
+      hud.mount(new THREE.Group());
+      const B = boxesOf(hud);
+      for (const n of SIDE) {
+        const b = B[n];
+        // sample the panel's face: the field may put a bubble (radius 0) no nearer than hudFloor there
+        for (let i = 0; i <= 8; i++) {
+          for (let j = 0; j <= 4; j++) {
+            const az = b.l + (b.r - b.l) * i / 8, el = b.b + (b.t - b.b) * j / 4;
+            const floor = hudFloor(az, el, 0, 0);
+            const gap = floor - b.d;   // > 0: every bubble there is behind the panel
+            if (gap < worst) { worst = gap; at = `${distance}/${spread} ${n} at az ${az.toFixed(1)} el ${el.toFixed(1)}: floor ${floor.toFixed(2)} m, panel ${b.d} m`; }
+          }
+        }
+      }
+      hud.unmount();
+    }
+  }
+  assert.ok(worst >= 0, `a bubble can sit in front of the HUD: ${at}`);
+});
+
 test('wave 12: the default sits closer to the middle and deeper than wave 11, and the laser still draws over it', () => {
   const def = hudPlacement();
   assert.equal(def.distanceM, HUD_PLACE.distance.default);
   assert.ok(def.distanceM > 1.0 && def.distanceM < 1.6, 'deeper than 1 m, still nearer than the field keeps clear behind the HUD (1.6 m)');
   assert.ok(Math.abs(hudPlace('stats', def).az) < 22 && Math.abs(hudPlace('kit', def).az) < 22, 'nearer the middle');
-  assert.ok(hudPlacement({ distance: 'far' }).distanceM < 2, 'far stays under 2 m');
+  assert.ok(hudPlacement({ distance: 'far' }).distanceM <= 1.6, 'far stays inside the field\'s clear space');
   assert.ok(hudPlace('stats', hudPlacement({ spread: 'wide' })).az <= -22, 'wide is at least as wide as wave 11 (the Quest 2 admin)');
   assert.deepEqual(hudPlacement({ distance: 'nonsense', spread: 42 }), def, 'unknown choices fall back');
   const hud = make(fakeSource());
@@ -521,7 +549,8 @@ test('wave 12: the two options are registered, saved through switches, and a cha
   hud.tick(1 / 72);
   const one = boxesOf(hud);
   const want = hudPlacement({ distance: 'far', spread: 'narrow' });
-  assert.ok(one.stats.d > before.stats.d && one.stats.d < want.distanceM - 0.2, 'one frame moves it only a little');
+  const span = want.distanceM - before.stats.d;
+  assert.ok(one.stats.d > before.stats.d && one.stats.d - before.stats.d < span * 0.2, 'one frame moves it only a little');
   for (let i = 0; i < 72 * 2; i++) hud.tick(1 / 72);
   const after = boxesOf(hud);
   assert.ok(Math.abs(after.stats.d - want.distanceM) < 1e-3, 'it lands on the new distance');

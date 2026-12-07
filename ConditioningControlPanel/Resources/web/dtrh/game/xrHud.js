@@ -55,13 +55,16 @@ export const HUD_LAYOUT = Object.freeze({
  * design (each panel's direction at spread 1); the spread scales every direction's azimuth by its factor and its
  * elevation by half as much (so the stacked chips keep their gaps), and the distance moves every panel out along its
  * own direction. placeAt keeps each panel's angular size at any distance, so text reads the same size wherever it is.
- * The default is closer in and deeper than wave 11's (az 22, 1.0 m), which is the `near` + `wide`-ish corner; `far`
- * stays under 2 m because the bubble field keeps only 1.6 m clear behind the panels (engine/xr/field/volume.js
- * DEPTH.hudClearM), so a deeper HUD would draw over nearer bubbles.
+ * The default is closer in and deeper than wave 11's (az 22 at 1.0 m, which is `near` with a spread a little under
+ * `wide`). The panels draw over everything (overlay, no depth test), and the bubble field keeps only DEPTH.hudClearM
+ * (1.6 m) clear behind wave 11's keep-out boxes (engine/xr/field/volume.js HUD_KEEP_OUT, fixed angles), so every
+ * placement stays at or nearer than 1.5 m and inside those boxes or their 6 degree ramp: a deeper or narrower HUD
+ * would sit behind a bubble it draws over, which reads wrong in stereo. Going deeper than that needs the keep-out to
+ * follow the placement (the field's code, offered in the lane report).
  */
 export const HUD_PLACE = Object.freeze({
-  distance: Object.freeze({ near: 1.0, default: 1.45, far: 1.9 }),
-  spread: Object.freeze({ narrow: 0.74, default: 0.86, wide: 1.1 }),
+  distance: Object.freeze({ near: 1.0, default: 1.3, far: 1.5 }),
+  spread: Object.freeze({ narrow: 0.8, default: 0.88, wide: 1.1 }),
   elShare: 0.5,          // the elevation moves by this part of the azimuth's change
   easeS: 0.35,           // a change of either option eases in over about this long (critically damped), never a jump
 });
