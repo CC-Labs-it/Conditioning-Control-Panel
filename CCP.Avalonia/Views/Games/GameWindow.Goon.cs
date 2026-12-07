@@ -145,6 +145,11 @@ internal sealed partial class GameWindow
                 if (!_closing) RaiseSafe(GoonHostBusy);
                 handled = true;
                 break;
+            case "funnel":
+                // WPF GoonHostService.cs:828-830: recap end card counts and opens plan checkout unless exiting or closing.
+                FunnelPageMessage.Handle(message, !_closing && !_shellExiting);
+                handled = true;
+                break;
         }
     }
 
