@@ -81,6 +81,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             }
             catch (Exception ex) { Log.Debug("Failed to play Bambi Cum and Collapse audio: {Error}", ex.Message); }
             GigglePriority("BAMBI CUM AND COLLAPSE", aiGenerated: false);
+        }
+
         // WPF ChatInput.cs:154-177. A separate host composes with the chat reply bounce.
         private BeatLoop? _clickBounceLoop;
         private ScaleTransform? _clickBounceScale;
