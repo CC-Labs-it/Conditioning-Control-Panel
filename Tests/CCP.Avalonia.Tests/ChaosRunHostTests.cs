@@ -88,6 +88,48 @@ public sealed class ChaosRunHostTests
         Assert.Equal(1, restarted.RecentEvents.Count(e => e == text));
     });
 
+    [Fact]
+    public async Task Teach_tips_are_saved_once_at_their_thresholds()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup(); FreshMeta();
+            try
+            {
+                var cfg = Cfg(); cfg.ScriptedFirstRun = true;
+                ChaosRunHost.StartRun(cfg);
+                ChaosRunHost.Overlay!.FinishCountdown();
+                ChaosRunHost.StopTimerForTests();
+                Assert.False(ChaosMeta.State.SeenDefuseTutorial);
+                ChaosRunHost.ForceShutdown();
+                cfg.ScriptedFirstRun = false;
+                ChaosRunHost.StartRun(cfg);
+                ChaosRunHost.Overlay!.FinishCountdown();
+                ChaosRunHost.StopTimerForTests();
+                Assert.True(ChaosMeta.State.SeenDefuseTutorial);
+                var state = ChaosRunHost.State!;
+                Assert.Contains(Loc.Get("chaos_teach_hold_event"), state.RecentEvents);
+                state.Focus = ChaosTuning.DEFUSE_COST;
+                state.Heat = 0.14;
+                ChaosRunHost.Tick();
+                Assert.False(ChaosMeta.State.SeenFocusTip);
+                Assert.False(ChaosMeta.State.SeenHeatTeach);
+                state.Focus = 0;
+                state.Heat = 0.15 + ChaosRunEngine.HEAT_DECAY_PER_TICK;
+                ChaosRunHost.Tick();
+                Assert.True(ChaosMeta.State.SeenFocusTip);
+                Assert.True(ChaosMeta.State.SeenHeatTeach);
+                Assert.Contains(Loc.Get("chaos_teach_focus_event"), state.RecentEvents);
+                Assert.Contains(Loc.Get("chaos_teach_heat_event"), state.RecentEvents);
+                ChaosRunHost.Tick();
+                Assert.Equal(1, state.RecentEvents.Count(x => x == Loc.Get("chaos_teach_focus_event")));
+                Assert.Equal(1, state.RecentEvents.Count(x => x == Loc.Get("chaos_teach_heat_event")));
+            }
+            finally { ChaosRunHost.ForceShutdown(); FreshMeta(); }
+            return Task.CompletedTask;
+        });
+    }
+
     private static ChaosRunConfig Cfg() => new() { DurationSec = 60, WaveCount = 3, BoonDraftEnabled = false };
 
     // WPF ChaosModeService.cs:371, :378: current config and run-state magnet sampled at spawn (includes #3500).
@@ -1096,7 +1138,7 @@ public sealed class ChaosRunHostTests
     {
         // Keep the ripple tutorial from occupying the announcer in this scenario.
         ChaosMeta.State.SeenRippleTeach = true;
-        var meta = ChaosMeta.State; meta.RunsCompleted = 3; meta.LessonsComplete.Add("silk_touch");
+        var meta = ChaosMeta.State; meta.SeenDefuseTutorial = true; meta.RunsCompleted = 3; meta.LessonsComplete.Add("silk_touch");
         CoreSettings.Current.ChaosAnnouncerEnabled = true;
         var cfg = Cfg(); cfg.BoonDraftEnabled = true; cfg.AllowCurses = allow; cfg.SinChance = 0;
         ChaosRunHost.StartRun(cfg); var overlay = ChaosRunHost.Overlay!;
@@ -1127,7 +1169,7 @@ public sealed class ChaosRunHostTests
         engine.Start(); BarkHead.Engine = engine; settings.AvatarEnabled = true; settings.MasterVolume = 50;
         try
         {
-            var meta = ChaosMeta.State; meta.LessonsComplete.Add("silk_touch");
+            var meta = ChaosMeta.State; meta.SeenDefuseTutorial = true; meta.LessonsComplete.Add("silk_touch");
             foreach (var id in new[] { "the_spanker", "e_stim" }) { meta.LifetimeBoonLevels[id] = 1; meta.ActiveLifetimeBoons.Add(id); }
             CoreSettings.Current.ChaosAnnouncerEnabled = true;
             var cfg = Cfg(); cfg.BoonDraftEnabled = true; cfg.AllowCurses = false;
@@ -1182,6 +1224,7 @@ public sealed class ChaosRunHostTests
         // Keep the ripple tutorial from occupying the announcer in this scenario.
         ChaosMeta.State.SeenRippleTeach = true;
         var loc = ConditioningControlPanel.Localization.LocalizationManager.Instance;
+        ChaosMeta.State.SeenDefuseTutorial = true;
         ChaosMeta.State.LessonsComplete.Add("silk_touch");
         CoreSettings.Current.ChaosAnnouncerEnabled = true;
         var cfg = Cfg(); cfg.BoonDraftEnabled = true;

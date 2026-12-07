@@ -307,6 +307,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             _regenPopCount = 0;
             _lessonBusyUntilUtc = DateTime.MinValue;
             ChaosRunLessons.OnRunStarted();   // WPF :399
+            if (!ChaosMeta.State.SeenDefuseTutorial && !_state.Config.ScriptedFirstRun)
+            {
+                ChaosMeta.State.SeenDefuseTutorial = true; ChaosMeta.Save();
+                ChaosAnnouncerOverlay.Announce(Loc.Get("chaos_teach_hold"), ChaosAnnounceKind.Willpower, holdMs: ChaosAnnounceTiming.TeachHoldMs);
+                _state.PushEvent(Loc.Get("chaos_teach_hold_event"));
+            }
             BarkHead.Engine?.Raise("ChaosRunStarted", c => c.Set("difficulty", _state.Config.Difficulty.ToString()));
             _spawning = true;
             _peakNativeMb = 0; _memSampleTick = 0;
@@ -1357,6 +1363,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             }
             TickToys();
             ChaosRunLessons.SampleCursor(BubbleOverlay.Field.Clock(), ReadCursor());   // WPF :1006, the_pull
+            if (!ChaosMeta.State.SeenFocusTip && _state.Focus < ChaosTuning.DEFUSE_COST)
+            {
+                ChaosMeta.State.SeenFocusTip = true; ChaosMeta.Save();
+                ChaosAnnouncerOverlay.Announce(Loc.Get("chaos_teach_focus"), ChaosAnnounceKind.Willpower, holdMs: ChaosAnnounceTiming.TeachHoldMs);
+                _state.PushEvent(Loc.Get("chaos_teach_focus_event"));
+            }
+            if (!ChaosMeta.State.SeenHeatTeach && _state.Heat >= 0.15)
+            {
+                ChaosMeta.State.SeenHeatTeach = true; ChaosMeta.Save();
+                ChaosAnnouncerOverlay.Announce(Loc.Get("chaos_teach_heat"), ChaosAnnounceKind.Depth, holdMs: ChaosAnnounceTiming.TeachHoldMs);
+                _state.PushEvent(Loc.Get("chaos_teach_heat_event"));
+            }
             // WPF :1029-1040: focus below a defuse's price for 8 s while a live hangs on screen, once per run; checked before the
             // T-10s warning as WPF does, so it can take the shared bark gap.
             if (!_focusLowBarkFired)
