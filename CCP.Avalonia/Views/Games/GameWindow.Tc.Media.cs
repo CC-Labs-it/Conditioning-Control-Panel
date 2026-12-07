@@ -14,6 +14,7 @@ using ConditioningControlPanel.Avalonia.Views.Dialogs;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Localization;
+using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Fyp;
 using ConditioningControlPanel.Services.Fyp.Online;
@@ -48,7 +49,10 @@ internal sealed partial class GameWindow
     private DispatcherTimer? _tcPicturesTimer;
     private IReadOnlyList<string> _tcStills = Array.Empty<string>(), _tcClips = Array.Empty<string>(), _tcNiches = Array.Empty<string>();
     private int _tcPictureOffset, _tcPictureVersion;
-    private bool _tcPicturesOffInWindow, _tcOwnListInFlight;
+    private bool _tcPicturesOffInWindow, _tcOwnListInFlight, _tcWritingSetting;
+    // The settings object this window watches; a cloud restore/reset swaps CoreSettings.Current (Glassroad's rebind).
+    private AppSettings? _tcSettings;
+    private SettingsService? _tcSettingsService;
 
     /// <summary>The last own-media-list read (tests await it).</summary>
     internal Task TcOwnMediaPending { get; private set; } = Task.CompletedTask;
@@ -83,15 +87,22 @@ internal sealed partial class GameWindow
         if (f.Value && f.Ask)
         {
             _tcPicturesOffInWindow = false;
+            bool yes = false;
             if (!s.HasRemoteMediaConsent && TcMediaRules.ConsentAskMatters(s.OfflineMode))
             {
                 var (title, message) = AssetsTabView.RemoteMediaConsentText();
-                bool yes = TcAskConsent != null ? await TcAskConsent()
+                yes = TcAskConsent != null ? await TcAskConsent()
                     : await MessageDialog.ConfirmAsync(this, title, message, okText: Loc.Get("label_yes"));
                 if (!_tcOpen || _closing) return;   // panic during the question: nothing starts
-                if (yes) s.RemoteMediaConsented = true;
             }
-            if (s.HasRemoteMediaConsent && !s.OfflineMode) s.TcPictures = true;
+            // The page treats its first echo as the answer, so this press answers below, after both writes.
+            _tcWritingSetting = true;
+            try
+            {
+                if (yes) s.RemoteMediaConsented = true;
+                if (s.HasRemoteMediaConsent && !s.OfflineMode) s.TcPictures = true;
+            }
+            finally { _tcWritingSetting = false; }
             try { CoreSettings.Save(); } catch (Exception ex) { Log.Debug("Tc: consent save: {E}", ex.Message); }
         }
         else if (!f.Value)
@@ -99,13 +110,49 @@ internal sealed partial class GameWindow
             _tcPicturesOffInWindow = true;
             if (s.TcPictures != null)
             {
-                s.TcPictures = null;
+                _tcWritingSetting = true;
+                try { s.TcPictures = null; } finally { _tcWritingSetting = false; }
                 try { CoreSettings.Save(); } catch (Exception ex) { Log.Debug("Tc: pictures save: {E}", ex.Message); }
             }
         }
         bool on = TcPicturesOnNow;
         if (on) StartTcPictures(); else StopTcPictures();
         Post(TcMediaRules.SettingEcho(on, on || !f.Value ? null : TcMediaRules.RefusalReason(s.HasRemoteMediaConsent, s.OfflineMode)));
+    }
+
+    /// <summary>WPF OnAppSettingChanged + PushSetting(KeyConsent) (TcHostService.Feel.cs:107-130): the app's own
+    /// settings changed while T&amp;C is open start or stop the pictures (Offline Mode stops them on this call) and
+    /// post the new value. Hooked in OpenTc, unhooked in CloseTc.</summary>
+    private void HookTcSettings(bool on)
+    {
+        if (_tcSettings != null) _tcSettings.PropertyChanged -= OnTcSettingsChanged;
+        if (_tcSettingsService != null) _tcSettingsService.CurrentReplaced -= OnTcSettingsReplaced;
+        _tcSettings = on ? CoreSettings.Current : null;
+        _tcSettingsService = on ? CoreSettings.Service : null;
+        if (_tcSettings != null) _tcSettings.PropertyChanged += OnTcSettingsChanged;
+        if (_tcSettingsService != null) _tcSettingsService.CurrentReplaced += OnTcSettingsReplaced;
+    }
+
+    private void OnTcSettingsReplaced() => Dispatcher.UIThread.Post(() =>
+    {
+        if (!_tcOpen || _closing) return;
+        HookTcSettings(true);
+        ApplyTcSetting();
+    });
+
+    private void OnTcSettingsChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (_tcWritingSetting) return;
+        if (e.PropertyName is not ("OfflineMode" or "MediaSource" or "RemoteMediaConsented" or "FypOnlineConsented" or "TcPictures")) return;
+        if (Dispatcher.UIThread.CheckAccess()) ApplyTcSetting(); else Dispatcher.UIThread.Post(ApplyTcSetting);
+    }
+
+    private void ApplyTcSetting()
+    {
+        if (!_tcOpen || _closing) return;
+        bool on = TcPicturesOnNow;
+        if (on) StartTcPictures(); else StopTcPictures();
+        Post(TcMediaRules.SettingEcho(on, null));
     }
 
     /// <summary>WPF OnPictureNiches: the subs come from Core TcMediaRules.ThemeSubs, never from the page.</summary>

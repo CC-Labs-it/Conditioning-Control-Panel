@@ -85,6 +85,22 @@ public sealed partial class GameWindowTests
     });
 
     [Fact]
+    public void Tc_OfflineModeSendsNoRemoteMediaBase() => RunTc("full", (_, w, sent) =>
+    {
+        var s = CoreSettings.Current;
+        var old = s.OfflineMode;
+        try
+        {
+            s.OfflineMode = true;   // WPF TcHostService.cs:229: media {} so the page fetches nothing remote
+            w.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
+            var media = (JObject?)sent.Last(f => (string?)f["type"] == "init")["caps"]!["media"];
+            Assert.Null(media?["lofi"]);
+            Assert.Null(media?["podcast"]);
+        }
+        finally { s.OfflineMode = old; }
+    });
+
+    [Fact]
     public void Tc_GateRefusesBeforeTheHostActs() => RunTc("small", (_, w, sent) =>
     {
         var opened = new List<string>();

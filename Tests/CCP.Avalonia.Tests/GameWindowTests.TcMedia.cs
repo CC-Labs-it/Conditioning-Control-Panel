@@ -93,8 +93,10 @@ public sealed partial class GameWindowTests
     public void TcMedia_AYesOnALocalSourceIsTheGamesOwnAndAnOffHandsItBack() => RunTcMedia((_, w, sent, pools) =>
     {
         w.TcAskConsent = () => Task.FromResult(true);
+        int before = sent.Count;
         w.HandleMessage("{\"type\":\"set-setting\",\"key\":\"media.remoteConsent\",\"value\":true,\"ask\":true}");
-        Assert.True((bool)LastOf(sent, "setting")["value"]!);
+        var echo = Assert.Single(sent.Skip(before), o => (string?)o["type"] == "setting");   // the page takes its first echo as the answer
+        Assert.True((bool)echo["value"]!);
         Assert.True(CoreSettings.Current.TcPictures);
         Assert.Equal("local", CoreSettings.Current.MediaSource);   // the Library's source is never moved
         Assert.Single(pools);
@@ -161,6 +163,36 @@ public sealed partial class GameWindowTests
         Dispatcher.UIThread.RunJobs();
         Assert.Empty(pools);
         Assert.False(CoreSettings.Current.RemoteMediaConsented);
+    });
+
+    [Theory]   // WPF TcHostService.Feel.cs:107-130: the app's own settings changed mid-game move the pictures
+    [InlineData("offline")]
+    [InlineData("consent")]
+    public void TcMedia_AppSettingChangedMidGameStopsPicturesAndTellsThePage(string change) => RunTcMedia((_, w, sent, pools) =>
+    {
+        var s = CoreSettings.Current;
+        s.MediaSource = "online";
+        w.TcAskConsent = () => Task.FromResult(true);
+        w.HandleMessage("{\"type\":\"set-setting\",\"key\":\"media.remoteConsent\",\"value\":true,\"ask\":true}");
+        var pool = Assert.Single(pools);
+        Assert.True((bool)LastOf(sent, "setting")["value"]!);
+
+        if (change == "offline") s.OfflineMode = true; else s.RemoteMediaConsented = false;
+        Assert.True(pool.Disposed);   // safety: the fetch stops on the same call
+        Assert.False(w.TcPicturesRunning);
+        Assert.False((bool)LastOf(sent, "setting")["value"]!);
+        Assert.Empty((JArray)LastOf(sent, "scrolller-feed")["rows"]!);
+
+        if (change == "offline") s.OfflineMode = false; else s.RemoteMediaConsented = true;   // back on: pictures start again
+        Assert.Equal(2, pools.Count);
+        Assert.True((bool)LastOf(sent, "setting")["value"]!);
+
+        GameWindow.CloseAllForPanic();
+        int before = pools.Count, posts = sent.Count;
+        s.OfflineMode = !s.OfflineMode;   // unhooked on close: nothing starts, nothing is posted
+        s.OfflineMode = !s.OfflineMode;
+        Assert.Equal(before, pools.Count);
+        Assert.Equal(posts, sent.Count);
     });
 
     [Fact]
