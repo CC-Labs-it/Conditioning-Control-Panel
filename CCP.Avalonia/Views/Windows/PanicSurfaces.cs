@@ -143,6 +143,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("program-moments", sh => sh?.Named<Tabs.ProgramsTabView>("ProgramsTab")?.StopProgramMomentsForPanic()),
             new("program-session", sh => { if (sh != null) sh.EndProgramSessionQuietly("panic"); else App.Programs?.StopProgramSessionIfRunning("panic"); }),
             new("programs-fx", sh => sh?.Named<Tabs.ProgramsTabView>("ProgramsTab")?.StopProgramFxForPanic()),
+            // WPF MainWindow.xaml.cs:2121 Step("video", ForceCleanup): ends the run outright (a looping short clip
+            // included), first in the media block and before the tail's StopEngine.
+            new("mandatory-video", _ => Overlays.MandatoryVideoOverlay.Instance.Scheduler.ForceCleanup()),
             // WPF b9368d963 (MainWindow.xaml.cs PanicStopEverySurface "web video" / "Deeper player"): page video and the
             // Deeper player kept playing after a panic. WPF :2045-2046 media block, before the tail's StopEngine.
             new("browser-media", sh =>
@@ -161,7 +164,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("scheduler", sh => sh?.Scheduler.NoteManualStop(CoreSettings.Current, sh.SchedulerNow())),
             new("event-fx", sh => sh?.StopEventFx()), // release transient celebration surfaces
             new("engine", _ => MainShellWindow.StopEngine(),
-                After: ["lights-down", "companion-audio", "audio-playlist", "radio", "ai-followups", "blink-trainer", "gaze-minigame", "chaos", "mantra", "haptics", "remote-haptics", "takeover", "leash-task", "browser-media", "deeper-player", "scheduler"]),
+                After: ["lights-down", "companion-audio", "audio-playlist", "radio", "ai-followups", "blink-trainer", "gaze-minigame", "chaos", "mantra", "haptics", "remote-haptics", "takeover", "leash-task", "browser-media", "deeper-player", "mandatory-video", "scheduler"]),
             new("super-stage", _ => global::ConditioningControlPanel.Services.Super.SuperStageHost.Stop(), After: ["engine"]),
             new("undertow", _ => Overlays.UndertowOverlay.Stop()), // WPF BrainDrainLayer.ReleaseCaptures -> StopUndertow
             new("brain-drain", _ => Overlays.BrainDrainOverlay.CloseAll()), // WPF StartStop.cs:531

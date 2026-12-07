@@ -1979,6 +1979,12 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Decision: <code>Platform/RenderLoopStormSink</code> wraps Avalonia's log sink: the first render-loop <code>OpenGlException</code> keeps its full stack in the trace log, later ones are counted and reported as at most one Serilog warning a minute, with the open window sizes and the hint. Avalonia does not say which surface failed, so the warning lists the window sizes.</li>
 <li>Not fixed here: the spin itself is Avalonia's (no recovery for a render target whose GL session cannot begin).</li>
 <li>Tests: <code>RenderLoopStormSinkTests</code>, <code>RenderBudgetTests.Linux_rendering_switch_picks_software_and_unset_keeps_the_default</code> (both fail-proven).</li>
+<h2 id="2026-12-07-video-loop-host-pause">2026-12-07: A host pause holds the browser page's short-clip loop and fill (rows shell-video-playback, feat-video; area-c-video-min-1207)</h2>
+<ul>
+<li>Decision: the browser video page (<code>BrowserVideoSurface.BuildScript</code>) does not replay the clip, load the next fill clip or post <code>ended</code> while the host holds a pause; <code>ccpVideo.stop</code> sets the same flag, so a stop at a loop boundary never restarts the clip, as WPF stop (<code>cur = null</code>) does.</li>
+<li>Deviation from WPF: <code>Resources/web/player/player.js:607-646</code> clears the clip on stop instead; a host pause that races a natural end there still ends the run. Here that end waits for the resume. Stricter: no clip comes back after a stop or panic.</li>
+<li>Not taken from #5342: its passive, click-through loop window with attention checks off. WPF keeps a looping clip in the normal mandatory window (<code>VideoService.cs:4061-4066</code> only adds <code>:input-repeat</code>), so the loop window here stays input-blocking and keeps its attention checks.</li>
+<li>Tests: <code>BrowserVideoScript.test.mjs</code> "stop (host pause) during loop or fill suppresses replay, next src, and ended"; <code>MandatoryVideoMinLoopPlaybackTests.Panic_mid_loop_stops_the_decoder_immediately</code>.</li>
 </ul>
 </body>
 </html>
