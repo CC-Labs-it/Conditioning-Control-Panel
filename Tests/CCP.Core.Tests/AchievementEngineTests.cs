@@ -29,6 +29,35 @@ public sealed class AchievementEngineTests : IDisposable
     private static bool OnDisk(string path, string id) =>
         new AchievementStore(path).Load().IsUnlocked(id);
 
+    [Theory]
+    [InlineData(180, false, "deep_sleep")]
+    [InlineData(1, true, "what_panic_button")]
+    public void SessionCompletionAwardsAchievements(double minutes, bool noPanic, string id)
+    {
+        var engine = new AchievementEngine(new AchievementStore(MainPath));
+        engine.TrackSessionComplete("Test session", minutes, noPanic, false);
+        Assert.True(engine.Progress.IsUnlocked(id));
+    }
+
+    [Fact]
+    public void SessionCompletionRecordsProgressAndChecksSessionConditions()
+    {
+        var engine = new AchievementEngine(new AchievementStore(MainPath));
+        engine.TrackSessionComplete("The Distant Doll", 45, false, false);
+        engine.TrackSessionComplete("Good Girls Don't Cum", 30, false, true);
+        engine.Progress.AltTabPressedThisSession = true;
+        engine.TrackSessionComplete("Gamer Girl", 10, false, false);
+        Assert.Contains("The Distant Doll", engine.Progress.CompletedSessions);
+        Assert.Equal(45, engine.Progress.LongestSessionMinutes);
+        Assert.True(engine.Progress.IsUnlocked("sofa_decor"));
+        Assert.True(engine.Progress.IsUnlocked("look_but_dont_touch"));
+        Assert.False(engine.Progress.IsUnlocked("player_2_disconnected"));
+        engine.Progress.AltTabPressedThisSession = false;
+        engine.TrackSessionComplete("Gamer Girl", 10, false, false);
+        Assert.True(engine.Progress.IsUnlocked("player_2_disconnected"));
+        Assert.True(engine.IsDirty);
+    }
+
     // Restack b164 (#3712): WPF ProfileSyncService.cs:2099-2118.
     [Fact]
     public void CloudRestoreUnionsPersistsUnknownAndExclusiveIdsWithoutAnnouncing()
