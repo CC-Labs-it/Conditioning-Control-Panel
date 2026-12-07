@@ -28,6 +28,84 @@ namespace CCP.Avalonia.Tests;
 /// and opens the Ended Early recap by itself.</summary>
 public sealed class SessionRunWireTests
 {
+    [Fact]
+    public Task NaturalCompletionNudgesCloudSync() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var ask = ConditioningControlPanel.Services.Companion.Asks.CompanionAskService.Instance;
+        var feedback = ask.GetType().GetField("_pendingFeedback", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var savedFeedback = feedback.GetValue(ask);
+        var oldSync = ConditioningControlPanel.Avalonia.Platform.AccountSeed.Sync;
+        var oldLoggedIn = CoreAccount.IsLoggedInProvider;
+        var oldRunning = CoreSession.IsSessionRunningProvider;
+        var oldPaused = CoreSession.IsSessionPausedProvider;
+        var oldSettings = CoreSettings.ServiceProvider;
+        var dir = System.IO.Directory.CreateTempSubdirectory("ccp-session-sync-");
+        var service = new SettingsService(System.IO.Path.Combine(dir.FullName, "settings.json"));
+        CoreSettings.ServiceProvider = () => service;
+        var settings = service.Current;
+        var wire = new SessionSyncWire();
+        var sync = new SyncPush(() => Array.Empty<string>(), () => false, wire);
+        var runner = new SessionRunner(new SessionLogService());
+        try
+        {
+            CoreAccount.IsLoggedInProvider = () => true;
+            settings.UnifiedId = "session-sync-test";
+            settings.AuthToken = "test-token";
+            settings.OfflineMode = false;
+            sync.MarkLoaded(null);
+            ConditioningControlPanel.Avalonia.Platform.AccountSeed.Sync = sync;
+            AvApp.WireIntakeSessionCredit(runner);
+            runner.Start(new Session { Id = "sync-early", Name = "Early", DurationMinutes = 60 });
+            runner.Stop(completed: false);
+            Assert.False(await Task.WhenAny(wire.Seen.Task, Task.Delay(4000)) == wire.Seen.Task);
+            runner.Start(new Session { Id = "sync-complete", Name = "Complete", DurationMinutes = 60 });
+            runner.Stop(completed: true);
+            Assert.Same(wire.Seen.Task, await Task.WhenAny(wire.Seen.Task, Task.Delay(6000)));
+            // The seen request is inside the push gate; taking the gate waits for that push to finish.
+            await sync.PushAsync("drain", waitForGate: true);
+        }
+        finally
+        {
+            runner.Stop();
+            CoreEngine.Stop();
+            sync.Reset();
+            ConditioningControlPanel.Avalonia.Platform.AccountSeed.Sync = oldSync;
+            CoreAccount.IsLoggedInProvider = oldLoggedIn;
+            CoreSession.IsSessionRunningProvider = oldRunning;
+            CoreSession.IsSessionPausedProvider = oldPaused;
+            CoreSettings.ServiceProvider = oldSettings;
+            feedback.SetValue(ask, savedFeedback);
+            try { dir.Delete(true); } catch { }
+        }
+    });
+
+    [Fact]
+    public async Task CloudSyncTestRestoresPendingFeedback()
+    {
+        var ask = ConditioningControlPanel.Services.Companion.Asks.CompanionAskService.Instance;
+        var field = ask.GetType().GetField("_pendingFeedback", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var saved = field.GetValue(ask);
+        var pending = ("earlier session", (string?)null, DateTime.UtcNow.AddMinutes(10));
+        try
+        {
+            field.SetValue(ask, pending);
+            await NaturalCompletionNudgesCloudSync();
+            Assert.Equal(pending, field.GetValue(ask));
+        }
+        finally { field.SetValue(ask, saved); }
+    }
+
+    private sealed class SessionSyncWire : System.Net.Http.HttpMessageHandler
+    {
+        public readonly TaskCompletionSource Seen = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(System.Net.Http.HttpRequestMessage request, System.Threading.CancellationToken cancellationToken)
+        {
+            if (request.RequestUri!.AbsolutePath == "/v2/user/sync") Seen.TrySetResult();
+            return Task.FromResult(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
+                { Content = new System.Net.Http.StringContent("{\"success\":true}") });
+        }
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(1)]

@@ -17,7 +17,11 @@ public partial class App
         runner.Ticked += () => IntakePunchCard?.NotifySessionProgress(runner.CurrentSession, runner.ProgressPercent);
         runner.Stopped += (session, completed) =>
         {
-            if (completed) IntakePunchCard?.NotifySessionCompleted(session);
+            if (completed)
+            {
+                IntakePunchCard?.NotifySessionCompleted(session);
+                Platform.AccountSeed.Sync?.Nudge("session end");
+            }
         };
     }
 }
