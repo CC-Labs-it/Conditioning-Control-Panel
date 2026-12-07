@@ -466,6 +466,13 @@ public sealed partial class AvatarTubeWindowingTests
         Assert.Equal(original, tube.Position);
     });
 
+    // Base types bubble lines through a typewriter: finish the line before reading it (as ServiceReactions FinishLine).
+    private static string NoteLine(AvatarTubeWindow tube)
+    {
+        while (tube.TypewriterFrame is { } tick) tick();
+        return tube.FindControl<TextBlock>("TxtSpeech")!.Text ?? "";
+    }
+
     private static Task RunNoteClip(Action<Window, AvatarTubeWindow, string, Func<(int Started, int Stopped, string? Path, string? Tag, float Vol, Action? Finish)>> body) =>
         Run(detached: false, (main, tube) =>
         {
@@ -510,7 +517,7 @@ public sealed partial class AvatarTubeWindowingTests
         Assert.Equal("note-clip", st.Tag);
         Assert.Equal(CompanionVoiceGain.Current(CompanionVoiceGain.NoteTrim), st.Vol, 4);
         Assert.True(tube.HasBubbleUp);
-        Assert.Equal("\u2661", tube.FindControl<TextBlock>("TxtSpeech")!.Text);
+        Assert.Equal("\u2661", NoteLine(tube));
         Assert.False(tube.FindControl<Border>("AiBadge")!.IsVisible);
         Assert.Empty(tube.ChatHistory);
 
@@ -522,14 +529,14 @@ public sealed partial class AvatarTubeWindowingTests
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(1, spokenCallbacks);
         Assert.Equal(0, tube.QueuedSpeechCount);
-        Assert.Equal("\u2661", tube.FindControl<TextBlock>("TxtSpeech")!.Text);
+        Assert.Equal("\u2661", NoteLine(tube));
 
         Assert.NotNull(st.Finish);
         st.Finish!();
         Dispatcher.UIThread.RunJobs();
         tube.GigglePriority("after note", playSound: false, aiGenerated: false);
         Dispatcher.UIThread.RunJobs();
-        Assert.Equal("after note", tube.FindControl<TextBlock>("TxtSpeech")!.Text);
+        Assert.Equal("after note", NoteLine(tube));
     });
 
     [Fact]
@@ -586,7 +593,7 @@ public sealed partial class AvatarTubeWindowingTests
         }).GetAwaiter().GetResult();
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(1, spoken);
-        Assert.Equal("\u2661", tube.FindControl<TextBlock>("TxtSpeech")!.Text);
+        Assert.Equal("\u2661", NoteLine(tube));
 
         // The caption bubble can end before the clip does; the clip still owns the bubble slot.
         tube.EndSpeechBubble();
@@ -594,7 +601,7 @@ public sealed partial class AvatarTubeWindowingTests
         tube.ShowFlashVoice("flash line");
         Dispatcher.UIThread.RunJobs();
         Assert.False(tube.FindControl<Border>("SpeechBubble")!.IsVisible);
-        Assert.Equal("\u2661", tube.FindControl<TextBlock>("TxtSpeech")!.Text);
+        Assert.Equal("\u2661", NoteLine(tube));
 
         state().Finish!();
         Dispatcher.UIThread.RunJobs();
@@ -639,7 +646,7 @@ public sealed partial class AvatarTubeWindowingTests
             for (var i = 0; i < "good girl".Length; i++) loops[^1]();
             Dispatcher.UIThread.RunJobs();
             Assert.True(tube.FindControl<Border>("SpeechBubble")!.IsVisible);
-            Assert.Equal("good girl", tube.FindControl<TextBlock>("TxtSpeech")!.Text);
+            Assert.Equal("good girl", NoteLine(tube));
             Assert.Equal(0, state().Stopped);   // the trigger line does not cut the note clip
 
             tube.EndSpeechBubble();
@@ -672,7 +679,7 @@ public sealed partial class AvatarTubeWindowingTests
 
         tube.GigglePriority("post panic", playSound: false, aiGenerated: false);
         Dispatcher.UIThread.RunJobs();
-        Assert.Equal("post panic", tube.FindControl<TextBlock>("TxtSpeech")!.Text);
+        Assert.Equal("post panic", NoteLine(tube));
 
         // Stale onFinished from the panicked clip must not unlock a newer clip.
         Assert.True(tube.PlayNoteClip(clip));
@@ -682,7 +689,7 @@ public sealed partial class AvatarTubeWindowingTests
         Dispatcher.UIThread.RunJobs();
         tube.GigglePriority("blocked by second clip", playSound: false, aiGenerated: false);
         Dispatcher.UIThread.RunJobs();
-        Assert.Equal("\u2661", tube.FindControl<TextBlock>("TxtSpeech")!.Text);
+        Assert.Equal("\u2661", NoteLine(tube));
         secondFinish!();
         Dispatcher.UIThread.RunJobs();
 

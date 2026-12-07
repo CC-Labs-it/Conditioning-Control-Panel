@@ -546,6 +546,8 @@ public sealed class JustDropWindowTests
         Assert.NotNull(w.JustDropAssets);
         var posted = new System.Collections.Generic.List<string>();
         w.Posted += posted.Add;
+        // Base answers host asks only from the live site in the v1 envelope (JustDropBridge.IsSiteSource).
+        w.Web.OnNavigationCompleted(new Uri(JustDropHandoff.SiteOrigin + JustDropHandoff.ShopPath));
         w.HandleMessage("{\"type\":\"assets-request\",\"payload\":{\"kind\":\"image\",\"max\":5}}");
         w.HandleMessage("{\"source\":\"justdrop\",\"v\":1,\"type\":\"assets-request\",\"payload\":{\"kind\":\"video\",\"max\":5}}");
         for (var i = 0; i < 200 && posted.Count == 0; i++) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }
