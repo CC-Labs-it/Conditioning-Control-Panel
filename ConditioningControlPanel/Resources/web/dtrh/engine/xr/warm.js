@@ -40,10 +40,11 @@ export function warmScene({ THREE, renderer, scene, camera, now = () => (typeof 
   keeper.visible = false;
   scene.add(keeper);
 
-  // every hidden object whose parents are shown, made visible for the compile call only
+  // every hidden object whose parents are shown, made visible for the compile call only; never a light, whose count
+  // is part of every program's key (a hidden light counted here would compile programs no frame ever asks for)
   const flipped = [];
   const walk = (o, parentShown) => {
-    if (!parentShown) return;
+    if (!parentShown || o.isLight) return;
     if (o.visible === false) { o.visible = true; flipped.push(o); }
     const ch = o.children;
     for (let i = 0; i < ch.length; i++) walk(ch[i], true);
