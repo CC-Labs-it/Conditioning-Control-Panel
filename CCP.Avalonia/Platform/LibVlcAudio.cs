@@ -459,10 +459,23 @@ namespace ConditioningControlPanel.Avalonia.Platform
         /// <summary>App start-up only, beside <see cref="StartDuckJournal"/>; <see cref="Shutdown"/> stops it.</summary>
         internal void StartEndpointWatcher()
         {
-            if (OperatingSystem.IsWindows()) { _winWatch = WindowsAudioDevices.WatchEndpoints(OnEndpointChanged); return; }
+            if (OperatingSystem.IsWindows()) { StartWindowsWatch(RegisterWindowsWatch); return; }
             if (OperatingSystem.IsLinux() && PactlInstalled)
                 new Thread(WatchPulse) { IsBackground = true, Name = "AudioEndpointWatcher" }.Start();
         }
+
+        /// <summary>WPF registers on its playback worker thread (AudioService.Playback.cs:449-454), never on the
+        /// startup path: a hung Windows audio service must not stall launch. A watch that lands after
+        /// <see cref="Shutdown"/> is released at once.</summary>
+        [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+        private IDisposable? RegisterWindowsWatch() => WindowsAudioDevices.WatchEndpoints(OnEndpointChanged);
+
+        internal Task StartWindowsWatch(Func<IDisposable?> register) => Task.Run(() =>
+        {
+            var watch = register();
+            lock (_watchGate) { if (!_watchStopped) { _winWatch = watch; return; } }
+            watch?.Dispose();
+        });
 
         private void WatchPulse()
         {
@@ -487,13 +500,15 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
         private void StopEndpointWatcher()
         {
+            IDisposable? winWatch;
             lock (_watchGate)
             {
                 _watchStopped = true;
                 try { _watchProcess?.Kill(); } catch (Exception ex) { Log.Debug("[Audio] pactl subscribe stop: {Error}", ex.Message); }
+                winWatch = _winWatch;
+                _winWatch = null;
             }
-            try { _winWatch?.Dispose(); } catch (Exception ex) { Log.Debug("[Audio] endpoint watcher stop: {Error}", ex.Message); }
-            _winWatch = null;
+            try { winWatch?.Dispose(); } catch (Exception ex) { Log.Debug("[Audio] endpoint watcher stop: {Error}", ex.Message); }
         }
 
         /// <summary>WPF AudioPlaybackHandle.Pause/Resume for a one-shot, keyed by the stop it handed back.</summary>
