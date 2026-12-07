@@ -1052,9 +1052,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     leadTried |= leadTurn;
                     var remote = !leadTurn && FlashSourceRules.ShouldDrawRemote(s, HasLocalImages(files.Count), Rng)
                         ? RemoteFlashSource.TryTake(Rng) : null;
-                    // A remote face is "\0poster[\0clip]" (BubbleOverlay.LoadFlashFace): decode the poster, play the clip.
+                    // A remote face is "\0poster\0clip\0url" (BubbleOverlay.PickFlashFace): decode the poster, play the clip, record the URL.
                     var leadParts = leadTurn ? lead!.Value.Request.Path.Split('\0') : null;
                     var leadClip = leadParts is { Length: > 2 } ? leadParts[2] : null;
+                    var leadUrl = leadParts is { Length: > 3 } ? leadParts[3] : null;
                     var path = leadParts != null ? leadParts[Math.Min(1, leadParts.Length - 1)] : remote?.PosterPath ?? NextFlashPath(files);
                     if (path == null) break;
                     try
@@ -1076,7 +1077,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                             : null;
                         bmp ??= DecodeStill(path, info.Width, info.Height, rect, decodeMax, cancellationToken);
                         if (cancellationToken.IsCancellationRequested) { Drop(bmp); break; }
-                        result.Add((bmp, rect, remote?.Url ?? path, screen));
+                        result.Add((bmp, rect, remote?.Url ?? leadUrl ?? path, screen));
                         if ((remote?.ClipPath ?? leadClip) is { Length: > 0 } clip)
                             ClipPaths.Add(bmp, new ClipPathRecord(clip));
                         occupied.Add(rect);

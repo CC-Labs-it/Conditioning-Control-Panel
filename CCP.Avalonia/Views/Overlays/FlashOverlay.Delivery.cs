@@ -15,7 +15,7 @@ internal static partial class FlashOverlay
     /// <summary>WPF FlashDelivery.Duration.</summary>
     internal const double DeliverySeconds = 0.32;
 
-    /// <summary>A "\0poster[\0clip]" lead came from Scrolller: its cached poster has a hash name, not a
+    /// <summary>A "\0poster..." lead came from Scrolller: its cached poster has a hash name, not a
     /// Scrolller one, so the mark is the proof (as ChaosGifCascadeOverlay.OnSpawned reads it).</summary>
     internal static bool IsRemoteLead(Delivered? delivery) => delivery?.Path.StartsWith('\0') == true;
 

@@ -225,11 +225,27 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             try
             {
                 var s = CoreSettings.Current;
-                var path = await Task.Run(() => ChaosGifCascadeOverlay.PickForTests(1, s).FirstOrDefault());
+                var path = await Task.Run(() => PickFlashFace(s));
                 if (path != null && Field.Bubbles.Contains(bubble) && !bubble.Popping) LoadTeaseFace(bubble, path);
             }
             catch (Exception ex) { Log.Debug("Flash bubble face pick failed: {E}", ex.Message); }   // WPF PrepareFlashFace catches and logs
         }
+
+        /// <summary>The cascade's flash pool pick, one picture. A remote pick becomes "\0poster\0clip\0url"
+        /// (clip may be empty): the delivered picture is recorded by its item URL (WPF FlashService.cs:1226-1236).</summary>
+        internal static Func<AppSettings, string?> PickFlashFace = s =>
+        {
+            string? url = null;
+            var pick = ChaosGifCascadeOverlay.PickFiles(1, s, () =>
+            {
+                var item = Services.Flash.RemoteFlashSource.TryTake(FlashOverlay.Rng);
+                url = item?.Url;
+                return item;
+            }).FirstOrDefault();
+            if (pick?.StartsWith('\0') != true || url == null) return pick;
+            var parts = pick.Split('\0');
+            return "\0" + parts[1] + "\0" + (parts.Length > 2 ? parts[2] : "") + "\0" + url;
+        };
 
         /// <summary>WPF BubbleFace.Diameter: the picture sits inside the sprite's glass rim.</summary>
         internal static double FaceScale(AmbientBubble b) => b.Spec?.IsTease == true ? .86 : .60;

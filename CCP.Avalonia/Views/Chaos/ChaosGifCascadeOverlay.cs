@@ -77,11 +77,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         /// <summary>WPF GetChaosImagePaths: distinct picks from the enabled images (folder + content packs).
         /// An empty enabled pool rains nothing (#762/#798).</summary>
         internal static List<string> PickFiles(int batch, AppSettings s)
+            => PickFiles(batch, s, () => RemoteFlashSource.TryTake(FlashOverlay.Rng));
+
+        /// <param name="takeRemote">The remote draw (a bubble face wraps it to keep the item URL).</param>
+        internal static List<string> PickFiles(int batch, AppSettings s, Func<RemoteFlashItem?> takeRemote)
         {
             var root = CorePaths.EffectiveAssets;
             var files = AssetFolderExclusion.Enabled(ChaosImagePool.GetFiles(), root, s);
-            return PickFiles(batch, files, FlashOverlay.PackImages, s, RemoteFlashSource.ReadyCount,
-                () => RemoteFlashSource.TryTake(FlashOverlay.Rng));
+            return PickFiles(batch, files, FlashOverlay.PackImages, s, RemoteFlashSource.ReadyCount, takeRemote);
         }
 
         internal static List<string> PickFiles(int batch, IReadOnlyList<string> files, PackMediaPool packs, AppSettings s)
