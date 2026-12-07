@@ -12,6 +12,7 @@ using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Services.Fyp.Online;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Avalonia.Views.Features;
+using ConditioningControlPanel.Services.Chaster;
 using ConditioningControlPanel.Services.Flash;
 
 namespace ConditioningControlPanel.Avalonia.Views.Overlays
@@ -118,7 +119,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         }
         internal void BoostLifetime(int extraMs)
         {
-            if (extraMs <= 0 || IsFadingOut || Exit != null || _lifetimeTimer == null) return;
+            if (extraMs <= 0 || IsFadingOut || NatashaDodged || Exit != null || _lifetimeTimer == null) return;
             var deadline = FlashOverlay.Clock.GetTimestamp() + (long)(extraMs / 1000.0 * FlashOverlay.Clock.TimestampFrequency);
             _gazeExpiresAt = Math.Max(_gazeExpiresAt, deadline);
             if (deadline <= _expiresAt) return; // WPF: never shorten a stay-until-popped lifetime
@@ -127,9 +128,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         }
         internal void SetVoiceLifetime(TimeSpan lifetime)
         {
-            if (IsFadingOut || Exit != null || _lifetimeTimer == null) return;
+            if (IsFadingOut || NatashaDodged || Exit != null || _lifetimeTimer == null) return;
             Lifetime = lifetime;
             _expiresAt = Math.Max(_gazeExpiresAt, SpawnedAt + (long)(lifetime.TotalSeconds * FlashOverlay.Clock.TimestampFrequency));
+            ScheduleExpiry();
+        }
+        internal void ExpireAfter(int ms)
+        {
+            if (_closed || IsFadingOut || Exit != null || Shatter != null || DeckShatter != null) return;
+            _expiresAt = FlashOverlay.Clock.GetTimestamp() + (long)(ms / 1000.0 * FlashOverlay.Clock.TimestampFrequency);
             ScheduleExpiry();
         }
         private void ScheduleExpiry()
@@ -197,7 +204,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 var outcome = FlashDrag.Release(m, NowMs(), CoreSettings.Current.MotionLevel);
                 e.Pointer.Capture(null);
                 e.Handled = true;
-                if (outcome == FlashDragOutcome.Tap) onTap();   // WPF FlashService.cs:3062-3066
+                if (outcome == FlashDragOutcome.Tap) onTap();   // WPF FlashService.cs:3152-3157
+                else if (outcome == FlashDragOutcome.Fling && IsNatasha && !NatashaDodged && !IsFadingOut)
+                {
+                    // WPF FlashService.cs:3158-3167: flung away in time, walls open and fades in 700 ms; nothing books.
+                    NatashaDodged = true;
+                    HideDodgeRing();
+                    m.BoundsX -= m.BoundsW; m.BoundsY -= m.BoundsH;
+                    m.BoundsW *= 3; m.BoundsH *= 3;
+                    ExpireAfter(700);
+                }
             };
             PointerCaptureLost += (_, _) =>
             {
@@ -214,6 +230,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (fromDisplayedAlpha) _alpha = DisplayedAlpha;
             Exit = exit;
             if (CreditMark != null) CreditMark.IsVisible = false; // WPF FlashLayer.cs:484: no credit during an exit.
+            HideDodgeRing(); // WPF FlashLayer.cs:759: no dodge ring during an exit.
             _lifetimeTimer?.Stop(); _lifetimeTimer = null;
             IsHitTestVisible = false;
             X11Overlay.SetClickThrough(this, true);
@@ -529,16 +546,59 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _glow.BoxShadow = new BoxShadows(new BoxShadow { Blur = blur, Color = c });
         }
 
-        /// <summary>WPF FlashService.cs:2002-2015 (FlashLayer.cs:417 on the compositor): a lucky flash's
-        /// gold glow pulses, blur r..1.6r and opacity 0.7..1.0, 400 ms autoreverse, until it closes.
-        /// Core <see cref="FlashFxRules.LuckyPulseAt"/> is the curve, on the shared BeatLoop.</summary>
+        private Panel? _dodgeRing;
+        private global::Avalonia.Controls.Shapes.Arc? _dodgeArc;
+        internal bool IsNatasha { get; set; }
+        /// <summary>FlashOverlay.Clock timestamp when the 4 s dodge ring empties.</summary>
+        internal long NatashaDodgeUntil { get; private set; }
+        /// <summary>WPF FlashService.cs:6016: a fling threw the red flash away before its ring emptied.</summary>
+        internal bool NatashaDodged { get; private set; }
+        internal Panel? NatashaDodgeRing => _dodgeRing;
+
+        /// <summary>WPF FlashService.cs:1887, 2042-2047, 3205-3234: top-right 34 DIP red dial draining over DodgeMs.</summary>
+        internal void AttachNatashaRing()
+        {
+            if (_dodgeRing != null) return;
+            const double d = 34, t = 4;
+            NatashaDodgeUntil = FlashOverlay.Clock.GetTimestamp()
+                + (long)(NatashasFavourite.DodgeMs / 1000.0 * FlashOverlay.Clock.TimestampFrequency);
+            _dodgeArc = new() { Width = d, Height = d, StartAngle = -90, SweepAngle = 360,
+                Stroke = new SolidColorBrush(Color.FromRgb(NatashasFavourite.R, NatashasFavourite.G, NatashasFavourite.B)), StrokeThickness = t };
+            _dodgeRing = new Panel
+            {
+                Width = d, Height = d, Margin = new Thickness(10), IsHitTestVisible = false,
+                HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Right, VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Top,
+                Children = { new global::Avalonia.Controls.Shapes.Ellipse { Fill = new SolidColorBrush(Color.FromArgb(0x99, 0x10, 0x06, 0x0C)) }, _dodgeArc },
+            };
+            _card.Children.Add(_dodgeRing);
+        }
+
+        internal void HideDodgeRing() { if (_dodgeRing != null) _dodgeRing.IsVisible = false; }
+
+        /// <summary>WPF FlashService.cs:725-744, 1989, 2006-2021, 3205-3234: lucky gold pulse,
+        /// Natasha's two-pulse red halo blink, and the 4 s draining dodge ring on the shared BeatLoop.</summary>
         internal void StartLuckyPulse()
         {
-            if (!_look.LuckyPulse || _pulse != null) return;
+            if ((!_look.LuckyPulse && !_look.NatashaBlink && _dodgeArc == null) || _pulse != null) return;
             _pulse = new ConditioningControlPanel.Avalonia.Helpers.BeatLoop(_glow, t =>
             {
-                var (blur, opacity) = FlashFxRules.LuckyPulseAt(_look.BlurRadius, t);
-                SetGlow(blur, opacity);
+                if (_look.LuckyPulse) { var (blur, opacity) = FlashFxRules.LuckyPulseAt(_look.BlurRadius, t); SetGlow(blur, opacity); }
+                else if (_look.NatashaBlink)
+                {
+                    var rest = _look.Opacity;
+                    var peak = Math.Min(1.0, rest + 2.0 * NatashasFavourite.WashPeak);
+                    SetGlow(_look.BlurRadius, rest + (peak - rest) * NatashasFavourite.BlinkAt(t));
+                }
+                if (_dodgeArc != null)
+                {
+                    if (_dodgeRing is { IsVisible: true })
+                    {
+                        var left = NatashasFavourite.DodgeLeft(t * 1000);
+                        _dodgeArc.SweepAngle = 360 * left;
+                        if (left <= 0) _dodgeRing.IsVisible = false;
+                    }
+                    if (_dodgeRing is not { IsVisible: true } && !_look.LuckyPulse && !_look.NatashaBlink) _pulse?.Stop();
+                }
             });
             _pulse.Start();   // the shared 30 fps beat; it stops itself when the window closes
         }

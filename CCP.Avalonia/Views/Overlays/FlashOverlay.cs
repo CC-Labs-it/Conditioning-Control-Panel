@@ -15,6 +15,7 @@ using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Features;   // ScreenList
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Chaster;
 using ConditioningControlPanel.Services.Flash;
 using ConditioningControlPanel.Services.Companion;
 using ConditioningControlPanel.Services.Compositor;
@@ -76,6 +77,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static Action<Action, TimeSpan> After = (then, delay) => DispatcherTimer.RunOnce(then, delay);
         // Test seam: headless has no click-through overlays, so the burst would stop before loading.
         internal static Func<bool> OverlaysAvailable = () => X11Overlay.IsAvailable;
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> WarnedDecodePaths = new(StringComparer.OrdinalIgnoreCase);
         private static bool _busy, _warnedUnavailable, _warnedEmpty, _closed;
         private static readonly object BurstGate = new();
         private static int _generation;
@@ -379,6 +381,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }
         }
 
+        /// <summary>Desktop idle seconds for Natasha's roll (WPF ActivityTracker.GetIdleSeconds, read fresh at the
+        /// roll, FlashService.cs:1880; Wayland has no synchronous read and falls back to the cached one; tests swap it).</summary>
+        internal static Func<int> IdleSeconds = () => Platform.DesktopIdle.FreshReader() ?? Platform.DesktopIdle.LastSeconds();
+
         /// <summary>One flash on screen plus what WPF SpawnFlashWindow pays for it: the lucky roll
         /// before the show (FlashService.cs:1851) and its glow (1881-1967).</summary>
         internal static bool Show(Bitmap bmp, PixelRect rect, string path, Screen screen, double alpha, TimeSpan fade,
@@ -390,14 +396,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private static bool ShowOwned(Bitmap bmp, PixelRect rect, string path, Screen screen, double alpha, TimeSpan fade,
             TimeSpan lifetime, bool clickable, bool ambient, int hydraGeneration, FlashMotionStyle? inheritMotion, bool notify, BurstLifetime? timing, CancellationTokenSource? owner, bool suppressHaptic)
         {
+            var generation = Volatile.Read(ref _generation);
             var s = CoreSettings.Current;
             if (OnScreen >= Cap(s, ambient)) { Drop(bmp); return false; }
             var multiplier = FlashFxRules.RollLucky(SkillTreeRules.HasSkill(s, FlashFxRules.LuckySkillId), hydraGeneration, remixMirror: false, Rng);
             if (multiplier > 1) LuckyProc(App.Mods?.GetLuckyFlashLabel() ?? ConditioningControlPanel.Localization.Loc.Get("skill_lucky_flash"), multiplier);
+            var isClickable = MouseClickable(s, clickable);
+            // WPF FlashService.cs:1878-1890: about 1 in 10 clickable flashes turns red when ChasterFlashDodge is on and Natasha can be booked.
+            var natasha = hydraGeneration == 0
+                && NatashasFavourite.FlashMayRoll(s.ChasterFlashDodge, isClickable, IdleSeconds())
+                && ChasterHead.Service?.CanBook(NatashasFavourite.EventId) == true
+                && NatashasFavourite.Roll(Rng);
             // Perk effects Off (WPF 7.2.3 FlashService :1895): no lucky gold, no Sparkle Boost pink; XP is paid either way.
             var perkFx = PerkEffectsRules.ShowsVisuals(s.PerkEffects);
             var glow = FlashFxRules.ResolveGlow(s.FlashGlowEnabled, ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.CurrentTier,
-                multiplier > 1 && perkFx, perkFx ? SkillTreeRules.GetSparkleBoostTier(s) : 0, natasha: false);
+                multiplier > 1 && perkFx, perkFx ? SkillTreeRules.GetSparkleBoostTier(s) : 0, natasha);
             // An owned burst (Deeper one-shot) stays a window so StopOwned can close it; hosted items carry no owner.
             // A lit Whirlpool drags every still flash (FlashOverlay.Stage rides the windows): those stay windows too.
             if (owner == null && !PoolOn() && CanHost(s, clickable, glow.HasGlow, inheritMotion, path, GazeFocus.Instance.IsActive) && !GifFrames.TryGetValue(bmp, out _)
@@ -416,6 +429,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             {
                 HydraGeneration = hydraGeneration, Ambient = ambient, Lifetime = lifetime, FlashOwner = owner,
                 SpawnedAt = Clock.GetTimestamp(), SpawnScreen = screen, InheritMotion = inheritMotion,
+                IsNatasha = natasha,
             };
             // WPF FlashService.cs:1774-1776 + heartbeat :3328-3340: an animated flash plays at the GIF speed slider.
             if (GifFrames.TryGetValue(bmp, out var gif))
@@ -423,7 +437,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 GifFrames.Remove(bmp);
                 w.Animate(gif.Frames, GifFrameDelay(gif.Delay, s.FlashGifSpeedMultiplier));
             }
-            if (!Spawn(w, rect, screen.Bounds, screen.Scaling, glow, alpha, fade, lifetime, MouseClickable(s, clickable))) return false;
+            if (!Spawn(w, rect, screen.Bounds, screen.Scaling, glow, alpha, fade, lifetime, isClickable)) return false;
+            if (w.IsNatasha) StartNatashaDodge(w, generation); // WPF FlashService.cs:2171
             StartClip(w, bmp, ClipPaths.TryGetValue(bmp, out var clip) ? clip.Path : null, rect.Width, s.FlashGifSpeedMultiplier);
             if (!suppressHaptic)
             {
@@ -434,6 +449,33 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (notify) Displayed?.Invoke();
             Paid(path, s, hydraGeneration, multiplier);
             return true;
+        }
+
+        /// <summary>WPF FlashService.cs:2171,3176-3200: when the 4 s ring empties, book +5:00 at the
+        /// flash's physical-px centre unless popped, flung, fading, or cleared by stop/panic.</summary>
+        private static void StartNatashaDodge(FlashOverlayWindow w, int generation)
+        {
+            var remainingMs = Math.Max(1, Clock.GetElapsedTime(Clock.GetTimestamp(), w.NatashaDodgeUntil).TotalMilliseconds);
+            IDisposable? timer = null;
+            w.Closed += (_, _) => { timer?.Dispose(); timer = null; };
+            timer = HostedTimer(() =>
+            {
+                timer = null;
+                try
+                {
+                    w.HideDodgeRing();
+                    var index = Active.FindIndex(e => e.Window == w);
+                    var up = !_closed && generation == Volatile.Read(ref _generation)
+                        && w.FlashOwner?.IsCancellationRequested != true
+                        && index >= 0 && !w.IsFadingOut;
+                    if (!NatashasFavourite.DodgeBooks(up, w.NatashaDodged)) return;
+                    var r = Active[index].Rect;
+                    // Unprompted: the player did nothing, so Circe does not say they popped it.
+                    ChasterHead.Service?.NoteAt(NatashasFavourite.EventId,
+                        new ScreenPoint(r.X + r.Width / 2.0, r.Y + r.Height / 2.0), unprompted: true);
+                }
+                catch (Exception ex) { Log.Debug(ex, "Flash: natasha dodge failed"); }
+            }, TimeSpan.FromMilliseconds(remainingMs));
         }
 
         /// <summary>WPF FlashService.cs:1697: the compositor (or solid host) takes the flash unless it needs
@@ -651,9 +693,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             EnsurePoolTick();
             w.ApplyCorners(CoreSettings.Current.FlashRoundedCorners, OwnsMotion, glow.HasGlow,
                 rect.Width / scaling, rect.Height / scaling);
+            if (w.IsNatasha) w.AttachNatashaRing();
             w.Show();
             SubliminalOverlay.RestackStages(); // CompositorLayers: Flash (30) stays under a hosted subliminal card (40)
             w.Run(alpha, fade, lifetime);
+            if (w.IsNatasha) w.BoostLifetime(NatashasFavourite.DodgeMinLifetimeMs);
             w.StartLuckyPulse();
             var motion = BuildMotion(rect, screen, CoreSettings.Current, Rng, w.InheritMotion);
             w.MotionStyle = motion?.Style ?? FlashMotionStyle.Still;
@@ -1050,7 +1094,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                         int frameCount;
                         using (var codec = SkiaSharp.SKCodec.Create(path))
                         {
-                            if (codec is null) continue;
+                            if (codec is null) { LogDecodeFailure(path, "Unsupported or corrupt image"); continue; }
                             info = codec.Info;
                             frameCount = codec.FrameCount;
                         }
@@ -1068,7 +1112,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                         occupied.Add(rect);
                     }
                     catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { break; }
-                    catch (Exception ex) { Log.Debug("Flash: could not decode {Path}: {E}", path, ex.Message); }
+                    catch (Exception ex) { LogDecodeFailure(path, ex.Message); }
                 }
                 if (cancellationToken.IsCancellationRequested)
                 {
@@ -1082,6 +1126,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 foreach (var f in result) Drop(f.Item1);
                 throw;
             }
+        }
+
+        private static void LogDecodeFailure(string path, string error)
+        {
+            if (WarnedDecodePaths.TryAdd(path, 0))
+                Log.Warning("Flash: could not decode {Path}: {E}", path, error);
+            else
+                Log.Debug("Flash: could not decode {Path}: {E}", path, error);
         }
 
         /// <summary>The enabled images under the assets folder (WPF GetMediaFiles).</summary>
