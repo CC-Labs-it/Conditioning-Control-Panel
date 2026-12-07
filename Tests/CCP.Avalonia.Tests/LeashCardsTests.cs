@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
+using Avalonia.Media;
 using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel.Avalonia.Platform;
@@ -135,6 +136,37 @@ public sealed class LeashCardsTests
         Assert.DoesNotContain(card.GetLogicalDescendants().OfType<Border>(), t => t.Tag as string == "leash-fig-lock");
         card.Update(Held(linked: true));
         Assert.NotNull(Find<Border>(card, "leash-fig-lock"));
+    });
+    [Theory]
+    [InlineData(AssignStatus.Open, "#FFFFCF6B")]
+    [InlineData(AssignStatus.Done, "#FF5FFFD0")]
+    [InlineData(AssignStatus.Missed, "#FFFF5F7A")]
+    public void HolderAssignmentShowsStatusColorAndTaskIcon(AssignStatus status, string color) => Run(() =>
+    {
+        var card = new LeashHolderCard(Held() with { Assignment = TaskVideo with { Status = status } }, () => null);
+        var label = Find<TextBlock>(card, "leash-holder-task");
+        Assert.Equal(Color.Parse(color), Assert.IsAssignableFrom<ISolidColorBrush>(label.Foreground).Color);
+        var row = Assert.IsType<StackPanel>(label.Parent);
+        var icon = Assert.IsType<IconGlyph>(row.Children[0]);
+        Assert.Equal(IconKind.TaskList, icon.Kind);
+        Assert.Equal(Color.Parse(color), Assert.IsAssignableFrom<ISolidColorBrush>(icon.Foreground).Color);
+    });
+    [Fact]
+    public void HolderCardUsesGoldVioletGradientAndHighlightsOnlyOpenSheet() => Run(() =>
+    {
+        var card = new LeashHolderCard(Held(), () => null);
+        var gradient = Assert.IsType<LinearGradientBrush>(card.Background);
+        Assert.Equal(Color.Parse("#FF2A1D12"), gradient.GradientStops[0].Color);
+        Assert.Equal(Color.Parse("#FF1F1528"), gradient.GradientStops[1].Color);
+        Assert.Equal(Color.Parse("#FF6B5320"), Assert.IsAssignableFrom<ISolidColorBrush>(card.BorderBrush).Color);
+        foreach (var id in new[] { "assign", "reward", "punish" })
+        {
+            card.ToggleSheet(id);
+            foreach (var other in new[] { "assign", "reward", "punish", "tug" })
+                Assert.Equal(other == id, Assert.IsAssignableFrom<ISolidColorBrush>(Find<Button>(card, "leash-btn:" + other).BorderBrush).Color == Color.Parse("#FFF1EAFF"));
+        }
+        card.ToggleSheet("punish");
+        Assert.NotEqual(Color.Parse("#FFF1EAFF"), Assert.IsAssignableFrom<ISolidColorBrush>(Find<Button>(card, "leash-btn:punish").BorderBrush).Color);
     });
     [Fact]
     public void MissingReportKeepsAllThreeFiguresUnknownAndTheRingEmpty() => Run(() =>
