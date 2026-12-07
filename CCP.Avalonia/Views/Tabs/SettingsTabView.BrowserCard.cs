@@ -196,10 +196,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 if (BrowserWebHost.CurrentUrl is { } current) InstallRemixMediaWatch(current, true);
                 else if (BrowserWebHost.Source != null) BeginRemixMediaWatch();
             };
-            BrowserWebHost.DetachedFromVisualTree += (_, _) => Dispatcher.UIThread.Post(() =>
+            BrowserWebHost.DetachedFromVisualTree += (_, _) =>
             {
-                if (!BrowserWebHost.IsAttachedToVisualTree()) { Views.Windows.LockCardWindow.EndWebVideo(); _remixMediaId = null; _remixWatchActive = false; RemixBrowserMediaBusy = InterruptingBrowserMedia = false; }
-            });
+                // The post can run after this window closed; it must not end a claim a later owner made.
+                var claim = Views.Windows.LockCardWindow.WebVideoClaimGeneration;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (!BrowserWebHost.IsAttachedToVisualTree()) { Views.Windows.LockCardWindow.EndWebVideo(claim); _remixMediaId = null; _remixWatchActive = false; RemixBrowserMediaBusy = InterruptingBrowserMedia = false; }
+                });
+            };
             BrowserWebHost.NavigationFinished += (url, success) =>
                 _ = Browser.BrowserAdCss.ApplyAsync(url, success, BrowserWebHost.InvokeScriptAsync);
             BrowserWebHost.PropertyChanged += (_, e) => { if (e.Property == WebHost.SourceProperty) SyncBrowserPrompt(); };
