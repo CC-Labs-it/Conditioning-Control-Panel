@@ -9,7 +9,7 @@ import { CONFIG } from '../data/config.js';
 import { brandText } from '../data/brand.js';
 import { purchaseHint as emiPurchaseHint } from '../sim/takeover.js';
 import * as E from '../sim/economy.js';
-import { adClickFactor, moodOf } from '../sim/moods.js';
+import { adClickFactor, musicLevel } from '../sim/moods.js';
 import { noteSeen, recordEnding, ENDING_IDS } from '../sim/save.js';
 import { familyOf, liveOn, panelGroups, parentOf, switchable } from '../sim/switches.js';
 import { makeContext } from './context.js';
@@ -77,7 +77,7 @@ export function createEngine({ run, life, ui, audio, registry, prestigeRegistry 
    * stamp. A reload of a saved run keeps its stamp and never settles. */
   if (freshRun && life?.prestige && !small) P.settleLater(life.prestige);
   const stamp = small ? null : freshRun ? stampRun(run, prestigeOf()) : run.prestige || null;
-  const journey = env.journey ? createJourney(run) : null;
+  const journey = env.journey ? createJourney(run, { canOffer: env.canOffer || null }) : null;   // canOffer: the phone cockpit only (main.js)
   if (freshRun && stamp) {
     if (stamp.skip && journey) skipChapter(run, journey, stamp, prestigeOf().last);
     if (stamp.start) { run.fuzz += stamp.start; run.total += stamp.start; stamp.gift += stamp.start; }
@@ -422,7 +422,7 @@ export function createEngine({ run, life, ui, audio, registry, prestigeRegistry 
     const extra = bank ? E.lump(run,bank,'activity_rank') : 0;
     const adF = source === 'ad' ? adClickFactor(run) * (P.lit(prestigeOf(), 'o_out') ? 2 : 1) : 1;   // Living Ad: ads pay double
     const got = extra + E.sideLump(run, amount * run.pace * adF, source);
-    ui.paid?.(got, at);
+    ui.paid?.(got, at, owner);   // owner: feedback round 2, item A (a timed toy's win flies bigger on the phone)
     ui.draw?.();
     return got;
   }
@@ -460,10 +460,12 @@ export function createEngine({ run, life, ui, audio, registry, prestigeRegistry 
   let wallCarry = 0;   // phone caps: the part of a wall hit not counted yet (whole hits only reach run.walls)
   /** times: on a capped phone (ui/phone-caps.js) one drawn copy stands for several owned ones, so its hit pays them all,
    *  exactly as that many hits would. Money takes the fractional share; counts stay whole: the remainder waits in
-   *  wallCarry (this page only, never saved) and the event says how many whole hits this one was (`hits`). */
-  function wallHit({ x, y, corner = false, times = 1 } = {}, owner = 'stray') {
+   *  wallCarry (this page only, never saved) and the event says how many whole hits this one was (`hits`).
+   *  multi: the hitting copy's rally (sim/economy.js rallyStep); out, if given, gets { ratio }, this hit's honest multi
+   *  (what it paid against the same hit with no rally), the same with or without `times`. */
+  function wallHit({ x, y, corner = false, times = 1, multi = 1, out = null } = {}, owner = 'stray') {
     if (paused || suspended || stopped) return 0;
-    let gain = E.wallHit(run, mods, now, owner, corner);
+    let gain = E.wallHit(run, mods, now, owner, corner, multi, out);
     let hits = 1;
     if (times > 1) {
       if (gain > 0) gain += E.earn(run, gain * (times - 1), 'wall');
@@ -636,9 +638,11 @@ export function createEngine({ run, life, ui, audio, registry, prestigeRegistry 
     for (const it of ITEMS) if (it.group === 'after') mount(it.id);
   }
 
+  /* No mood keeps the game silent any more (owner 2026-12-01): a save whose run carries Hushed plays sound at once, and
+   * the mood only sets the music a little softer. */
   function syncQuiet() {
-    const until = moodOf(run)?.silentUntil;
-    audio?.setQuiet(!!until && !until.some((id) => E.has(run, id)));
+    audio?.setQuiet(false);
+    audio?.setMusic?.(musicLevel(run));
   }
 
   /* ---- dev door ---- */
