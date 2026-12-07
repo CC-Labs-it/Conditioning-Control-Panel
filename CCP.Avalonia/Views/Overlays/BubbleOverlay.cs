@@ -1777,11 +1777,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<AmbientBubble, Point[]> BrittleCracks = new();
         private static readonly IBrush CrackBrush = new ImmutableSolidColorBrush(Color.FromArgb(0xD8, 0xEC, 0xF7, 0xFF));
         // WPF's cold DropShadowEffect (BlurRadius 22, :5207), painted as a soft ring instead of a per-frame blur.
-        private static readonly IBrush BrittleGlow = new RadialGradientBrush
-        {
-            Center = RelativePoint.Center, GradientOrigin = RelativePoint.Center,
-            GradientStops = { new GradientStop(Color.FromArgb(200, 0xBF, 0xE6, 0xFF), 0.70), new GradientStop(Color.FromArgb(0, 0xBF, 0xE6, 0xFF), 1.0) }
-        };
+        // Immutable: a static brush is built on whichever thread first touches the type (StaticBrushThreadTests).
+        private static readonly IBrush BrittleGlow = new ImmutableRadialGradientBrush(
+            new[] { new ImmutableGradientStop(0.70, Color.FromArgb(200, 0xBF, 0xE6, 0xFF)), new ImmutableGradientStop(1.0, Color.FromArgb(0, 0xBF, 0xE6, 0xFF)) },
+            center: RelativePoint.Center, gradientOrigin: RelativePoint.Center,
+            radiusX: new RelativeScalar(0.5, RelativeUnit.Relative), radiusY: new RelativeScalar(0.5, RelativeUnit.Relative));
 
         /// <summary>WPF :5216-5236: three jagged 3-point cracks from near the centre to the rim, in units of the bubble size.</summary>
         private static Point[] NewCracks(AmbientBubble _)
@@ -1817,7 +1817,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             private static readonly Dictionary<(string, int), (FormattedText Text, FormattedText Shadow)> LabelCache = new();
             private static readonly Typeface LabelFace = new(FontFamily.Default, FontStyle.Normal, FontWeight.Bold);
             private static readonly IBrush LabelShadow = new ImmutableSolidColorBrush(Colors.Black, 0.8);
-            private static readonly EllipseGeometry TeaseClip = new(new Rect(0, 0, 1, 1));
+            // Per layer, not static: a Geometry is a thread-bound AvaloniaObject, and a static one is built on whichever
+            // thread first touches the type (StaticBrushThreadTests PartD). One per layer still saves the per-frame allocation.
+            private readonly EllipseGeometry TeaseClip = new(new Rect(0, 0, 1, 1));
             private static readonly Typeface HintFace = new(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold);
             private static readonly Dictionary<(string, double), FormattedText> HintCache = new();
 
