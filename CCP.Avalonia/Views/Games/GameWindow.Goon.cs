@@ -2,12 +2,14 @@ using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia.Controls;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Services.Friends;
 using ConditioningControlPanel.Services.GoonGame;
 using ConditioningControlPanel.Services.Transfer;
 using Newtonsoft.Json.Linq;
+using Serilog;
 
 namespace ConditioningControlPanel.Avalonia.Views.Games;
 
@@ -88,6 +90,11 @@ internal sealed partial class GameWindow
         catch (Exception ex) { Diag.Swallowed(ex); }
         RaiseSafe(GoonRoomCodeChanged);
     }
+    private Windows.MainShellWindow? _goonDuckPanel;
+    private WindowState? _goonDuckedFrom;
+    private bool _goonDuckPreference;
+    internal static Action<GameWindow>? GoonFocusPageForTests;
+    internal Action? GoonActivatePanelForTests;
 
     private void StartGoonWatch()
     {
@@ -175,8 +182,49 @@ internal sealed partial class GameWindow
         var epoch = _goonPanicEpoch;
         Close();
         if (!retry || epoch != _goonPanicEpoch) return;
-        var next = LaunchWindow(Spec);
+        var next = LaunchWindow(Spec, panel: _goonDuckPanel, duckMainWindow: _goonDuckPreference);
         if (next != null) _goonRetried = next._goonRetried = true;
+    }
+
+    // WPF GoonHostService.cs:397-412: plain minimize of a visible, non-minimized panel.
+    private void DuckGoonPanel(Windows.MainShellWindow? main, bool duckMainWindow)
+    {
+        _goonDuckPanel = main;
+        _goonDuckPreference = duckMainWindow;
+        if (_closing || !duckMainWindow || main == null || !main.IsVisible || main.WindowState == WindowState.Minimized) return;
+        try
+        {
+            var was = main.WindowState;
+            main.WindowState = WindowState.Minimized;
+            _goonDuckedFrom = was;
+            Activate();
+            GoonFocusPageForTests?.Invoke(this);
+            Web.FocusPage();
+            Log.Information("GoonHostService: ducked MainWindow (was {S})", was);
+        }
+        catch (Exception ex) { Log.Debug("GoonHostService.DuckMainWindow: {E}", ex.Message); }
+    }
+
+    private void CancelGoonRestore() => _goonDuckedFrom = null;
+
+    // WPF GoonHostService.cs:417-434,2240: restore only our own duck if the panel is still visible and minimized.
+    private void RestoreGoonPanel()
+    {
+        if (_goonDuckedFrom is not { } was) return;
+        _goonDuckedFrom = null;
+        try
+        {
+            var main = _goonDuckPanel ?? Windows.MainShellWindow.Current;
+            if (main == null || !main.IsVisible || main.WindowState != WindowState.Minimized) return;
+            main.WindowState = was == WindowState.Maximized ? WindowState.Maximized : WindowState.Normal;
+            try
+            {
+                if (GoonActivatePanelForTests is { } activate) activate();
+                else main.Activate();
+            }
+            catch (Exception ex) { Log.Debug("GoonHostService.RestoreMainWindow: {E}", ex.Message); }
+        }
+        catch (Exception ex) { Log.Debug("GoonHostService.RestoreMainWindow: {E}", ex.Message); }
     }
 
     private void PostGoonCache(object frame) => Dispatcher.UIThread.Post(() =>

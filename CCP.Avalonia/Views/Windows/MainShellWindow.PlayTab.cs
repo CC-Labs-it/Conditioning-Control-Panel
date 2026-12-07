@@ -22,11 +22,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         internal void LaunchPlayChess() => Games.GameWindow.Launch("piecebypiece");
 
-        // WPF MainWindow.PlayTab.cs:60-64: Goon asks for an account first.
+        // WPF MainWindow.PlayTab.cs:65-69: Goon asks for an account first and ducks the panel.
         internal void LaunchPlayGoon()
         {
             if (!CoreAccount.IsLoggedIn) { _ = OpenUnifiedLoginDialog(); return; }
-            Tabs.PlayTabView.LaunchGame("goon");
+            Tabs.PlayTabView.LaunchFromPanel("goon", this);
         }
 
         // WPF MainWindow.Lab.cs:302-313: Back Room is free and reports launch failures.
