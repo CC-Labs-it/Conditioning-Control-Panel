@@ -104,6 +104,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
             var tier = PremiumSparkRules.TierFrom(CoreAccount.HasPremiumAccess, CoreAccount.HasLabAccess);
             var motion = PremiumSparkRules.MotionFrom(AmbientFxCanvas.Env.Level,
                 AmbientFxCanvas.Env.AllowAmbientMotion(AmbientFxCanvas.Env.CurrentTier));
+            if (AmbientFxCanvas.Env.PanelQuiet) motion = SparkMotion.Off;   // WPF PremiumSpark.xaml.cs:130
             Apply(tier, motion, AmbientFxCanvas.Env.AllowParticles);
         }
 

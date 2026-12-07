@@ -112,6 +112,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (Named<Border>("XPBar") is not { Parent: Control track } bar) return;
             var available = track.Bounds.Width;
             if (available <= 0) return;
+            if (AmbientFxCanvas.Env.PanelQuiet) animate = false;   // WPF MotionFx.AnimateBar: snaps while the panel is quiet
             bar.Transitions = animate && AmbientFxCanvas.Env.AllowTransitions
                 ? _xpFillTransition ??= new Transitions
                 {
@@ -187,7 +188,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // WPF MainWindow.ChromeFx.cs:677 selects the text independently of visibility.
             bool wpfCounts = AmbientFxCanvas.Env.AllowTransitions && Math.Abs(xp - from) >= 0.5;
             _xpReadoutTarget = wpfCounts ? target : $"{(int)xp} / {(int)needed} XP";
-            if (_heroClosed || !AmbientFxCanvas.Env.AllowTransitions || !IsVisible
+            // WPF MotionFx.Odometer (206eb40a0e): snaps instead of tweening per award while the panel is quiet.
+            if (_heroClosed || !AmbientFxCanvas.Env.AllowTransitions || AmbientFxCanvas.Env.PanelQuiet || !IsVisible
                 || WindowState == WindowState.Minimized || Math.Abs(xp - from) < 0.5)
             {
                 txt.Text = _xpReadoutTarget;

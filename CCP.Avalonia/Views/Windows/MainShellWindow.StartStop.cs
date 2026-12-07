@@ -153,6 +153,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>WPF MainWindow.StartStop.cs:365-367: Audio Only forces the existing layered bed.</summary>
         internal void OnEngineStarted()
         {
+            global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.SyncShowRunning();   // WPF App.IsEngineRunning setter: the panel stands down
             global::ConditioningControlPanel.Services.Super.SuperStageHost.Sync();
             Possession.PossessionAvaloniaHead.Warden?.ResumeForEngineStart();
             var settings = CoreSettings.Current;
@@ -177,6 +178,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary><see cref="CoreEngine.StoppedHook"/>: the head half of StopEngineCore.</summary>
         internal void OnEngineStopped()
         {
+            global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.SyncShowRunning();
             global::ConditioningControlPanel.Services.Super.SuperStageHost.Stop();
             StopVideoEnhanceNudgeForPanic(this);
             // Direct Core stops (a remote panic) also freeze the session clock. A session's own Stop
