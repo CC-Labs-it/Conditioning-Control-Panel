@@ -11,6 +11,7 @@ using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Views.Controls;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
@@ -118,26 +119,28 @@ public sealed class HolidayCardTests
     });
 
     [Fact]
-    public Task PanicDropsAPendingOfferAndTheNextSeasonChangeArmsItAgain() => AvaloniaTestDispatcher.RunAsync(async () =>
+    public Task PanicHoldsAPendingOfferThroughTheSeasonChangeItRaisesAndOffersItOnceTheHoldEnds() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         using var scope = new Scope();
         StartupLadder.ResetForTests();
         HolidayCardHead.ResetForTests();
         HolidayCardHead.Delay = TimeSpan.FromMilliseconds(60);
+        HolidayCardHead.PanicHold = TimeSpan.FromMilliseconds(600);
         HolidayCardHead.Disabled = false;
         var panel = new Window();
         HolidayCardHead.Watch(panel);
         try
         {
             panel.Show();               // armed
-            WinterSeason.RaisePanic();  // the pending offer goes
-            await Until(() => HolidayCardHead.Offered, tries: 30);
-            Assert.False(HolidayCardHead.Offered);
+            // the order a real panic produces: the winter surface, then the engine stop's season change
+            WinterSeason.RaisePanic();
+            WinterSeason.RaiseChanged();
+            await Until(() => HolidayCardHead.Offered, tries: 25);
+            Assert.False(HolidayCardHead.Offered);   // held, though the season change re-armed past the 60 ms delay
 
-            WinterSeason.RaiseChanged();   // re-armed: offered once the panel has been up a moment
-            await Until(() => HolidayCardHead.Offered);
+            await Until(() => HolidayCardHead.Offered);   // the hold ends: one re-arm, then the offer
             Assert.True(HolidayCardHead.Offered);
         }
-        finally { panel.Close(); }
+        finally { panel.Close(); HolidayCardHead.PanicHold = WinterGiftButton.PanicHold; }
     });
 }

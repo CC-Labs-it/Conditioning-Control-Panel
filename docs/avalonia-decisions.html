@@ -1902,11 +1902,11 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Deviation from WPF: <code>Services/Season/WinterGiftButton.cs:141-144</code> only stops the wiggle, so the engine-stop season change that a panic itself causes re-arms it at once.</li>
 <li>Tests: <code>WinterGiftHeadTests.PresentMountsInSlotShowsStateAndPanicStopsWiggle</code>.</li>
 </ul>
-<h2 id="2026-12-07-holiday-card-panic-drops-offer">2026-12-07: A panic drops a pending holiday card offer (row s22-holiday-card)</h2>
+<h2 id="2026-12-07-holiday-card-panic-drops-offer">2026-12-07: A panic holds a pending holiday card offer (row s22-holiday-card)</h2>
 <ul>
-<li>Decision: <code>HolidayCardHead</code> stops its 2.5 s offer timer on <code>WinterSeason.Panic</code>; the next panel show or season change arms it again.</li>
+<li>Decision: on <code>WinterSeason.Panic</code>, <code>HolidayCardHead</code> stops its 2.5 s offer timer and holds the offer for <code>WinterGiftButton.PanicHold</code> (20 s): no arm and no offer while held, so the engine-stop season change a panic itself raises cannot re-arm it, and one re-arm runs when the hold ends.</li>
 <li>Deviation from WPF: <code>Services/Season/HolidayCard.cs</code> Watch keeps the timer, so a card can be offered right after a panic.</li>
-<li>Tests: <code>HolidayCardTests.PanicDropsAPendingOfferAndTheNextSeasonChangeArmsItAgain</code>.</li>
+<li>Tests: <code>HolidayCardTests.PanicHoldsAPendingOfferThroughTheSeasonChangeItRaisesAndOffersItOnceTheHoldEnds</code>.</li>
 </ul>
 <h2 id="2026-12-07-chaos-reveal-debounce-per-run">2026-12-07: A new Chaos run resets the 8 s reveal feed debounce (ChaosRunHost)</h2>
 <ul>

@@ -1,6 +1,7 @@
 using System;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using ConditioningControlPanel.Avalonia.Views.Controls;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services.EmiDesk;
@@ -26,13 +27,16 @@ internal sealed class HolidayCardModel
 /// <summary>
 /// WPF Services/Season/HolidayCard.cs HolidayCard: offers the holiday card once per winter, the first time the panel
 /// is really on screen while the winter look is on. It goes through the startup ladder, so it waits as an Inbox row
-/// while a session or the engine runs and never stacks on another card. Panic drops a pending offer.
+/// while a session or the engine runs and never stacks on another card. Panic drops a pending offer and holds any new
+/// one off for <see cref="PanicHold"/> (the engine-stop season change a panic itself raises would re-arm it at once).
 /// DEBUG: env <c>CCP_HOLIDAY_CARD=1</c> shows it on every launch.
 /// </summary>
 internal static class HolidayCardHead
 {
     /// <summary>How long after the panel is on screen the card is offered (a test shortens it).</summary>
     internal static TimeSpan Delay = TimeSpan.FromSeconds(2.5);
+    /// <summary>How long a panic holds the offer off (<see cref="WinterGiftButton.PanicHold"/>; a test shortens it).</summary>
+    internal static TimeSpan PanicHold = WinterGiftButton.PanicHold;
     private static bool _offered;
 
     internal static bool Offered => _offered;
@@ -55,15 +59,18 @@ internal static class HolidayCardHead
     internal static void Watch(Window panel)
     {
         var timer = new DispatcherTimer(DispatcherPriority.Normal);
-        timer.Tick += (_, _) => { timer.Stop(); Offer(panel); };
-        void Arm() { if (!_offered && !Disabled && panel.IsVisible) { timer.Stop(); timer.Interval = Delay; timer.Start(); } }
+        var hold = new DispatcherTimer(DispatcherPriority.Normal);
+        timer.Tick += (_, _) => { timer.Stop(); if (!hold.IsEnabled) Offer(panel); };
+        hold.Tick += (_, _) => { hold.Stop(); Arm(); };   // the one re-arm once the hold ends
+        void Arm() { if (!_offered && !Disabled && !hold.IsEnabled && panel.IsVisible) { timer.Stop(); timer.Interval = Delay; timer.Start(); } }
+        void Hold() { timer.Stop(); hold.Stop(); hold.Interval = PanicHold; hold.Start(); }
         void OnSeason() => Dispatcher.UIThread.Post(Arm);
-        void OnPanic() => Dispatcher.UIThread.Post(timer.Stop);
+        void OnPanic() { if (Dispatcher.UIThread.CheckAccess()) Hold(); else Dispatcher.UIThread.Post(Hold, DispatcherPriority.Send); }
         panel.PropertyChanged += (_, e) => { if (e.Property == global::Avalonia.Visual.IsVisibleProperty) Arm(); };
         panel.Opened += (_, _) => Arm();
         WinterSeason.Changed += OnSeason;
         WinterSeason.Panic += OnPanic;
-        panel.Closed += (_, _) => { timer.Stop(); WinterSeason.Changed -= OnSeason; WinterSeason.Panic -= OnPanic; };
+        panel.Closed += (_, _) => { timer.Stop(); hold.Stop(); WinterSeason.Changed -= OnSeason; WinterSeason.Panic -= OnPanic; };
     }
 
     private static void Offer(Window panel)

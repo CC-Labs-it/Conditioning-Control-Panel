@@ -63,6 +63,18 @@ internal static class WinterGiftHead
         Refresh();
     }
 
+    /// <summary>App exit: the poll timer and the static hooks <see cref="Start"/> wired go.</summary>
+    internal static void Stop()
+    {
+        _timer?.Stop();
+        _timer = null;
+        if (!_started) return;
+        _started = false;
+        WinterSeason.Changed -= OnSeasonChanged;
+        try { if (CoreSettings.Service is { } svc) svc.CurrentReplaced -= OnAccountMaybeChanged; } catch { }
+        AccountSeed.ProfileLoaded -= OnAccountMaybeChanged;
+    }
+
     /// <summary>For tests: the wire, and a clean slate between tests.</summary>
     internal static void UseApi(WinterGiftApi api) => _api = api;
 

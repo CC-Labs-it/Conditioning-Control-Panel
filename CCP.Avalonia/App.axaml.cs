@@ -2324,6 +2324,7 @@ namespace ConditioningControlPanel.Avalonia
             Platform.RainWardrobeHost.Active?.Dispose();
             Platform.ScrolllerHead.Stop();   // WPF App.OnExit:6284-6285: the share's ledger and the cache index
             try { Platform.ScrolllerAwayHost.Stop(); } catch { /* WPF App.OnExit:6308 */ }
+            try { Platform.WinterGiftHead.Stop(); } catch { /* the gift poll timer and its static hooks */ }
             try { Platform.DareHead.Shutdown(); } catch { }
             try { Platform.DareMeterHead.Stop(); } catch { /* WPF App.OnExit:6726 _dareHooks.Dispose */ }
             try { Platform.LeashTaskHost.Stop(); } catch { /* WPF App.OnExit: the task and its window go first */ }

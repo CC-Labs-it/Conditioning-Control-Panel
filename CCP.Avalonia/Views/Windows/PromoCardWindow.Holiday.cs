@@ -39,6 +39,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private HolidayFace _holidayFace = HolidayFace.Thanks;
         private bool _holidayClaimed, _holidayFailed, _holidayWired;
         private Grid? _emi;
+        private Bitmap? _emiBody;
         private EmiFace? _emiFace;
         private DispatcherTimer? _holidayLeave;
         private double _messageSize = 15;
@@ -108,7 +109,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 var path = _holiday!.Body();
                 if (string.IsNullOrEmpty(path) || !System.IO.File.Exists(path)) return null;
                 var emi = new Grid { Width = w, Height = h, RenderTransformOrigin = new RelativePoint(0.5, 0.85, RelativeUnit.Relative) };
-                var body = new Image { Source = new Bitmap(path), Stretch = Stretch.Fill };
+                var body = new Image { Source = _emiBody = new Bitmap(path), Stretch = Stretch.Fill };
                 RenderOptions.SetBitmapInterpolationMode(body, BitmapInterpolationMode.None);
                 emi.Children.Add(body);
                 _emiFace = new EmiFace
@@ -257,6 +258,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private void StopHoliday()
         {
             _holidayLeave?.Stop();
+            _emiBody?.Dispose();   // one sprite per card, freed when the card closes
+            _emiBody = null;
             if (!_holidayWired) return;
             _holidayWired = false;
             WinterGiftHead.Changed -= OnGiftChanged;
