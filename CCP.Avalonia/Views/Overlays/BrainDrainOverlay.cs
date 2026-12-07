@@ -111,6 +111,7 @@ internal static class BrainDrainOverlay
             {
                 _blurUnavailableLogged = true;
                 Serilog.Log.Information("Brain Drain: compositor blur unavailable on this desktop; skipped");
+                NotifyNoFrames();   // the old failure path's rate-limited toast, so the switch is not silently dead
             }
             return;
         }
