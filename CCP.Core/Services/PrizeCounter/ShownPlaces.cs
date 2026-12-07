@@ -17,6 +17,8 @@ internal static class ShownPlaces
     public const string Profile = "profile", Desk = "desk", Race = "race", Chess = "chess",
         Bubbles = "bubbles", Deck = "flash", Words = "subliminal", Fog = "pinkfilter";
 
+    internal static readonly string[] GameDoors = { "glassroad", "piecebypiece", "backroom", "rain-wardrobe" };
+
     public static readonly IReadOnlyList<string> All = new[] { Profile, Desk, Race, Chess, Bubbles, Deck, Words, Fog };
 
     /// <summary>The panel tab the profile page is (ShowTab: "discord" IS the Profile tab, "profile" matches no case).</summary>
@@ -41,7 +43,7 @@ internal static class ShownPlaces
     /// </summary>
     public static string[] Goes(string? from, bool deskOn)
     {
-        if (from != null && PrizeCounterHostService.GameDoors.Contains(from, StringComparer.Ordinal)) return Array.Empty<string>();
+        if (from != null && GameDoors.Contains(from, StringComparer.Ordinal)) return Array.Empty<string>();
         return All.Where(p => p != Desk || deskOn).ToArray();
     }
 }

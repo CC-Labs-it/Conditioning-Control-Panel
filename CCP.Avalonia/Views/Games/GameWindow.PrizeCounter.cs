@@ -162,6 +162,39 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                         RouteCounterWear(wearId, wearFrom);
                     });
                     break;
+                case "go":
+                    var place = o["place"]?.Type == JTokenType.String ? (string?)o["place"] : null;
+                    var goGeneration = _counterGeneration;
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (_closing || goGeneration != _counterGeneration || !ShownPlaces.Goes(_counterFrom, CoreSettings.Current.EmiDeskEnabled).Contains(place)) return;
+                        CloseFor(PrizeCounterRules.CloseBack);
+                        try
+                        {
+                            switch (place)
+                            {
+                                case ShownPlaces.Chess: Launch(PbpId); return;
+                                case ShownPlaces.Race: Launch(GlassroadId); return;
+                                case ShownPlaces.Desk: _ = Windows.EmiDesk.EmiDeskService.Instance.Summon("shop"); return;
+                            }
+                            void Open(Windows.MainShellWindow panel)
+                            {
+                                var rack = ShownPlaces.RackKey(place);
+                                if (rack != null) panel.OpenStudioModule(rack);
+                                else panel.ShowTab(ShownPlaces.ProfileTab);
+                            }
+                            if (Windows.MainShellWindow.Current is { } panel)
+                            {
+                                // WPF PrizeCounterHostService.GoTo: straight there only when the panel is up and the launcher is not.
+                                var launcher = Windows.LauncherWindow.Instance;
+                                if (panel.IsVisible && launcher is not { IsVisible: true }) Open(panel);
+                                else if (launcher != null) launcher.OpenPanel(Open);
+                                else { panel.ShowFromTray(); Open(panel); }
+                            }
+                        }
+                        catch (Exception ex) { Log.Warning(ex, "PrizeCounter: go {Place} failed", place); }
+                    });
+                    break;
                 case "signin": Dispatcher.UIThread.Post(() => _ = SignInFromCounterPage()); break;   // never inside the page's message callback
                 default:
                     Log.Debug("PrizeCounter: page message '{Type}' {Msg}", (string?)o["type"], (string?)o["msg"]);
@@ -243,7 +276,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 motion = PrizeCounterRules.MotionWire(s.MotionLevel, GentleVisuals.On),
                 gentle = GentleVisuals.On, reducedMotion = !UiMotionPreference.AnimationsEnabled,   // WPF :535 ClientAreaAnimation
                 tab = !RainV2Gate.On && PrizeCounterRules.IsRainId(_counterTab) ? null : _counterTab,
-                from = _counterFrom, wears = CounterWearsFor(_counterFrom), platform = "desktop",
+                from = _counterFrom, wears = CounterWearsFor(_counterFrom), goes = ShownPlaces.Goes(_counterFrom, s.EmiDeskEnabled), platform = "desktop",
                 companion = CompanionName.ForActiveMod(), rainV2 = RainV2Gate.On,
             };
         }
