@@ -37,8 +37,6 @@ namespace ConditioningControlPanel.Services
             _volatileRoot = Path.GetFullPath(volatileRoot ?? Path.GetTempPath());
         }
 
-        public static ModCreatorDraftStore ForApp() => new(Path.Combine(App.UserDataPath, "mod-creator"));
-
         public string Root { get; }
         public string DraftPath => Path.Combine(Root, "draft.json");
         private string ExportStampPath => Path.Combine(Root, "last-export.json");
@@ -77,7 +75,7 @@ namespace ConditioningControlPanel.Services
                 var draft = File.Exists(DraftPath) ? JsonConvert.DeserializeObject<ModCreatorDraft>(File.ReadAllText(DraftPath)) : null;
                 return draft?.Manifest == null ? null : draft;
             }
-            catch (Exception ex) { App.Logger?.Warning(ex, "Mod Creator: draft unreadable"); return null; }
+            catch (Exception ex) { Serilog.Log.Warning(ex, "Mod Creator: draft unreadable"); return null; }
         }
 
         public DateTime? LastExportUtc() =>
