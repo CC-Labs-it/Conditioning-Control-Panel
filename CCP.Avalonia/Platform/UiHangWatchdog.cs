@@ -134,9 +134,7 @@ internal sealed class UiHangWatchdog
 
             WriteThrough(path, text);
             WriteThrough(SentinelIn(_logsDir), text);
-            foreach (var f in new DirectoryInfo(_logsDir).GetFiles("hang_*.txt")
-                         .OrderByDescending(f => f.LastWriteTimeUtc).Skip(KeepReports))
-                try { f.Delete(); } catch { }
+            PruneReports();
 
             // File name only: this head's log file is not redacted, and the full path names the user.
             Serilog.Log.Error("[WATCHDOG] hang report written: {File}", Path.GetFileName(path));
@@ -149,6 +147,18 @@ internal sealed class UiHangWatchdog
             try { Serilog.Log.Error("[WATCHDOG] hang report file failed ({E})", ex.Message); } catch { }
             return null;
         }
+    }
+
+    // WPF CleanupOldReports (UiHangWatchdog.cs:602-614): its own try, so a listing that throws cannot skip the dump.
+    internal void PruneReports()
+    {
+        try
+        {
+            foreach (var f in new DirectoryInfo(_logsDir).GetFiles("hang_*.txt")
+                         .OrderByDescending(f => f.LastWriteTimeUtc).Skip(KeepReports))
+                try { f.Delete(); } catch { }
+        }
+        catch { }
     }
 
     // WriteThrough: a hard power-off must not take the file back with it.

@@ -83,6 +83,13 @@ public class UiHangWatchdogTests : IDisposable
     }
 
     [Fact]
+    public void APruneThatCannotListTheFolderDoesNotThrowIntoTheReport()
+    {
+        // WPF CleanupOldReports has its own try: a pruning failure must not skip the log line and the dump.
+        new UiHangWatchdog(Path.Combine(_dir, "missing")).PruneReports();
+    }
+
+    [Fact]
     public void TheNextLaunchReplaysTheSentinelOnceAtErrorAndCleanExitClearsIt()
     {
         new UiHangWatchdog(_dir).Observe(30_000, started: true);
