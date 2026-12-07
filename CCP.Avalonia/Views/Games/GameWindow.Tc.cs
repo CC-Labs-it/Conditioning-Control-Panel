@@ -121,7 +121,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 var s = CoreSettings.Current;
                 var caps = TcRules.Caps(_tcEdition, saveSlot: false);   // no save carry on this head yet (s20-tc-save)
                 Post(TcMediaInit(TcHostRules.InitFrame(LocalizationManager.Instance.CurrentLanguage, s.MotionLevel, GentleVisuals.On, CoreMods.ActiveModId, caps,
-                    picturesOn: TcPicturesOnNow, sparkles: TcSparklesOn, toys: false, toysConnected: false)));
+                    picturesOn: TcPicturesOnNow, sparkles: TcSparklesOn, toys: false, toysConnected: false, offlineMode: s.OfflineMode)));
             }
             catch (Exception ex) { Log.Warning("Tc: init post failed: {E}", ex.Message); }
             try { Web.Focus(); } catch (Exception ex) { Diag.Swallowed(ex); }
