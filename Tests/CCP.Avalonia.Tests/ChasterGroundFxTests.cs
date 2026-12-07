@@ -64,9 +64,10 @@ public class ChasterGroundFxTests
             Assert.Equal(held, turn.Angle);
             Assert.Equal(1, art.ScaleX);
             settings.MotionLevel = MotionLevel.Full;
-            AmbientFxCanvas.Env.RaiseMotionGateChanged();
+            AmbientFxCanvas.Env.RaiseMotionGateChanged(); Settle();
             clock.Step(5);
             Assert.True(turn.Angle > held);
+            Assert.False(ambient.IsTicking); // WPF ChasterTabView.Fx.cs:149: the fog waits for the next visit
             shell.ShowTab("settings"); Settle();
             held = turn.Angle;
             clock.Step(5);

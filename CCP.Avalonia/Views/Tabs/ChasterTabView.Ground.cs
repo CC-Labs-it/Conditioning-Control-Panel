@@ -41,7 +41,7 @@ public partial class ChasterTabView
             SpiralPath.Data = geometry;
         }
         _groundVisibility = EffectiveVisibility.Watch(this, RefreshGround);
-        AmbientFxCanvas.Env.MotionGateChanged += RefreshGround;
+        AmbientFxCanvas.Env.MotionGateChanged += RefreshGroundMotion;
         Ground.Unloaded += GroundUnloaded;
         RefreshGround();
     }
@@ -51,20 +51,28 @@ public partial class ChasterTabView
         Ground.Unloaded -= GroundUnloaded;
         _groundVisibility?.Dispose();
         _groundVisibility = null;
-        AmbientFxCanvas.Env.MotionGateChanged -= RefreshGround;
+        AmbientFxCanvas.Env.MotionGateChanged -= RefreshGroundMotion;
         ParkGround();
     }
 
-    private void RefreshGround()
+    private void RefreshGround() => RefreshGround(shown: true);
+
+    // A motion change leaves the fog to the tab registry: WPF resumes it only on a visit (ChasterTabView.Fx.cs:149).
+    private void RefreshGroundMotion() => RefreshGround(shown: false);
+
+    private void RefreshGround(bool shown)
     {
         if (!IsEffectivelyVisible || VisualRoot == null) { ParkGround(); return; }
-        if (!_groundStarted)
+        if (shown)
         {
-            _groundStarted = true;
-            GroundAmbient.StartLayers(new AmbientFxConfig { Layers = AmbientFxLayers.FogDrift | AmbientFxLayers.DustField, Intensity = 0.85, FogPuffs = 3 });
+            if (!_groundStarted)
+            {
+                _groundStarted = true;
+                GroundAmbient.StartLayers(new AmbientFxConfig { Layers = AmbientFxLayers.FogDrift | AmbientFxLayers.DustField, Intensity = 0.85, FogPuffs = 3 });
+            }
+            else GroundAmbient.Resume();
+            (TopLevel.GetTopLevel(this) as MainShellWindow)?.RegisterTabFx("chaster", GroundAmbient);
         }
-        else GroundAmbient.Resume();
-        (TopLevel.GetTopLevel(this) as MainShellWindow)?.RegisterTabFx("chaster", GroundAmbient);
         if (!AmbientFxCanvas.Env.AllowAmbientLoops || AmbientFxCanvas.Env.Level != MotionLevel.Full)
         {
             StopGroundMotion();
