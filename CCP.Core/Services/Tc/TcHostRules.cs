@@ -68,9 +68,11 @@ internal static class TcHostRules
     /// <paramref name="sparkles"/> is true when a claim can be made (signed in); <paramref name="toysConnected"/>
     /// is the toy read at run start (CONTRACT.md 3.1). Words are the Circe recorded bank for every mod (never synthetic speech).
     /// <paramref name="ownMedia"/> false leaves <c>caps.ownMedia</c> out, for a host that cannot answer <c>own-media-list</c> yet.
+    /// <paramref name="offlineMode"/> picks the remote music cap (<see cref="TcRemoteMediaRules.Cap"/>): bases online,
+    /// an empty <c>media</c> in Offline Mode.
     /// </summary>
     public static JObject InitFrame(string? lang, MotionLevel motion, bool gentle, string? activeModId, JObject v2Caps,
-        bool picturesOn = false, bool sparkles = false, bool toys = false, bool toysConnected = false, bool ownMedia = true)
+        bool picturesOn = false, bool sparkles = false, bool toys = false, bool toysConnected = false, bool ownMedia = true, bool offlineMode = false)
     {
         var caps = (JObject)v2Caps.DeepClone();
         caps["scrolller"] = TcMediaRules.ScrolllerCap(picturesOn);
@@ -79,6 +81,7 @@ internal static class TcHostRules
         caps["toys"] = toys;
         caps["toysConnected"] = toys && toysConnected;
         if (ownMedia) caps["ownMedia"] = OwnMediaCap();   // "Use local files" = the app's own ticked pictures (CONTRACT.md 3.3)
+        caps["media"] = TcRemoteMediaRules.Cap(offlineMode);   // 7.4.3: music the installer leaves out, from the media host
         return new JObject
         {
             ["type"] = "init",

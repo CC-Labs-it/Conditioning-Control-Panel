@@ -404,9 +404,28 @@ public sealed class FlashLayer : BaseLayer
     public override bool Dirty => _dirty;
     public override void ClearDirty() => _dirty = false;
 
+    /// <summary>The Year One band's own clock (DeckLooks.Gilt*): it runs only while a Deck card wears that band and
+    /// motion is on, and asks for a redraw GiltFps times a second, never every tick.</summary>
+    private double _giltClock, _giltSince;
+
+    private void StepGilt(double dt)
+    {
+        if (DeckLookChoice.Back != DeckBack.YearOne) return;
+        bool any = false;
+        for (int i = 0; i < _items.Count; i++) if (_items[i].Deck != null) { any = true; break; }
+        if (!any) return;
+        var level = MotionFx.Level;
+        double speed = DeckLooks.GiltSpeed(level == MotionLevel.Off, Safety.GentleVisuals.On, level == MotionLevel.Reduced ? 0.5 : 1.0);
+        if (speed <= 0) return;
+        _giltClock += dt * speed;
+        _giltSince += dt;
+        if (_giltSince >= 1.0 / DeckLooks.GiltFps) { _giltSince = 0; _dirty = true; }
+    }
+
     public override void Update(TimeSpan delta)
     {
         UpdateDeckHover();
+        StepGilt(delta.TotalSeconds);
         // Backwards: a finished shatter drops its item right here, on the existing flash tick, so
         // the break needs no timer of its own.
         for (int i = _items.Count - 1; i >= 0; i--)
@@ -639,13 +658,14 @@ public sealed class FlashLayer : BaseLayer
                 canvas.DrawImage(image, fit, _imagePaint);
                 // Shop look "card": a worn frame grows in with the card (it follows the morphing corner).
                 if (item.Deck != null && DeckLookChoice.Back is var entering && DeckLooks.FrameShows(entering))
-                    _deckLook.DrawFrame(canvas, inner, radius, entering, (byte)(alpha * item.EntranceProgress));
+                    _deckLook.DrawFrame(canvas, inner, radius, entering, (byte)(alpha * item.EntranceProgress), _giltClock, Safety.GentleVisuals.On);
                 canvas.RestoreToCount(saves);
                 continue;
             }
 
             if (pose is { } shadowPose) DrawDeckShadow(canvas, item, fit, shadowPose.Lift, alpha);
 
+            int beforeClip = canvas.Save();   // the card's clip sits in its own save: the Year One sparkles leave the card
             if (item.HasGlow)
             {
                 // Halo: blurred round-rect behind the image (DropShadow depth-0 equivalent).
@@ -732,7 +752,7 @@ public sealed class FlashLayer : BaseLayer
             var badgeBox = fit;
             if (item.Deck != null && DeckLooks.FrameShows(back))
             {
-                var band = _deckLook.DrawFrame(canvas, fit, item.CornerRadiusPx, back, alpha);
+                var band = _deckLook.DrawFrame(canvas, fit, item.CornerRadiusPx, back, alpha, _giltClock, Safety.GentleVisuals.On);
                 if (band > 0) badgeBox = SKRect.Inflate(fit, -band, -band);
             }
             if (exit is { Whiten: > 0 } lit)
@@ -758,6 +778,9 @@ public sealed class FlashLayer : BaseLayer
                 DrawCracks(canvas, crackDeck, fit, cracked.Crack, cracked.CrackReach, alpha);
             if (item.DodgeUntilMs > 0 && item.Exit == null) DrawDodgeRing(canvas, badgeBox, alpha, item.DodgeUntilMs);
             if (item.Credit && item.Exit == null && !onBack) DrawCredit(canvas, badgeBox, alpha, dpiScale);
+            canvas.RestoreToCount(beforeClip);
+            if (item.Deck != null && back == DeckBack.YearOne && exit == null)
+                _deckLook.DrawGiltSparks(canvas, fit, alpha, _giltClock);
             canvas.RestoreToCount(saves);
             if (item.Exit != null) DrawSparks(canvas, item);
             if (item.DeckSparks != null && item.Deck != null) DrawDeckPuff(canvas, item.DeckSparks, rect.MidX, rect.MidY, item.Opacity);
