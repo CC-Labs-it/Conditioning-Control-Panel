@@ -155,6 +155,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             global::ConditioningControlPanel.Services.Super.SuperStageHost.Sync();
             Possession.PossessionAvaloniaHead.Warden?.ResumeForEngineStart();
+            Platform.DareMeterHead.Wake();   // counting resumes after a panic or Lockdown-end stop (WPF's sampler never stops)
             var settings = CoreSettings.Current;
             Services.EngineCrashSentinel.Mark(
                 $"started {System.DateTime.Now:yyyy-MM-dd HH:mm:ss} | flash {settings.FlashFrequency}/min x{settings.SimultaneousImages}" +
