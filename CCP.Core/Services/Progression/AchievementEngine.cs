@@ -41,6 +41,22 @@ internal sealed class AchievementEngine
             TryUnlock("relapse");
     }
 
+    public void CheckEffectCombinations(AppSettings settings)
+    {
+        if (!Progress.HasSystemOverload && settings.BubblesEnabled && settings.BouncingTextEnabled && settings.SpiralEnabled)
+        {
+            Progress.HasSystemOverload = true;
+            IsDirty = true;
+            TryUnlock("system_overload");
+        }
+        if (!Progress.HasTotalLockdown && settings.StrictLockEnabled && !settings.PanicKeyEnabled && settings.PinkFilterEnabled)
+        {
+            Progress.HasTotalLockdown = true;
+            IsDirty = true;
+            TryUnlock("total_lockdown");
+        }
+    }
+
     public AchievementProgress Progress { get; private set; }
 
     /// <summary>Set by any mutation; cleared by a save; re-armed by a failed write.</summary>
