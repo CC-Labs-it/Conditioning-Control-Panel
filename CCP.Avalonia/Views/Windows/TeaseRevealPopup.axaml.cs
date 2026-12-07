@@ -149,14 +149,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <para>WPF asks two services; this head asks <see cref="AmbientFxCanvas.Env"/>, which
         /// carries both verbatim over the same <c>CoreSettings</c> fields. The conjunction collapses:
         /// <c>AllowGlow(tier)</c> is <c>tier != Performance</c>, which is <c>Env.AllowAmbientMotion</c>,
-        /// and <c>Env.AllowAmbientLoops</c> is <c>Level == Full &amp;&amp; AllowAmbientMotion(tier)</c> -
-        /// so <c>AllowAmbientLoops</c> alone IS the WPF pair, not a weakened stand-in.</para>
+        /// and <c>Env.AmbientAllowedByLevel</c> is <c>Level == Full &amp;&amp; AllowAmbientMotion(tier)</c> -
+        /// so <c>AmbientAllowedByLevel</c> alone IS the WPF pair, not a weakened stand-in.</para>
         /// </summary>
         private void StartShimmer()
         {
             try
             {
-                if (!AmbientFxCanvas.Env.AllowAmbientLoops)
+                if (!AmbientFxCanvas.Env.AmbientAllowedByLevel)
                 {
                     _shimmerHost.IsVisible = false;
                     return;

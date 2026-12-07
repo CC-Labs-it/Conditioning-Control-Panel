@@ -22,6 +22,7 @@ internal sealed partial class EmiDeskService
     private AutonomyScheduler? _momentAutonomy;
     private SpeechEngine? _momentSpeech;
     private DailyFreeService? _momentDailyFree;
+    private ConditioningControlPanel.Services.Bark.BarkEngine? _momentBark;
     private bool _eventsWired;
     private DateTime _takeoverSinceUtc = DateTime.MinValue;
 
@@ -40,6 +41,8 @@ internal sealed partial class EmiDeskService
         _momentAutonomy = autonomy;
         _momentSpeech = speech;
         _momentDailyFree = dailyFree;
+        _momentBark = Platform.BarkHead.Engine;
+        if (_momentBark != null) _momentBark.BarkSpoken += OnBarkSpoken;
         ProgressionBank.XPAwarded += OnXpAwarded;
         if (autonomy != null) autonomy.EnabledChanged += OnAutonomyEnabled;
         if (speech != null) speech.ListeningChanged += OnListeningChanged;
@@ -57,12 +60,16 @@ internal sealed partial class EmiDeskService
         if (_momentAutonomy != null) _momentAutonomy.EnabledChanged -= OnAutonomyEnabled;
         if (_momentSpeech != null) _momentSpeech.ListeningChanged -= OnListeningChanged;
         if (_momentDailyFree != null) _momentDailyFree.TodayChanged -= OnDailyFreeChanged;
+        if (_momentBark != null) _momentBark.BarkSpoken -= OnBarkSpoken;
+        _momentBark = null;
         _momentAutonomy = null;
         _momentSpeech = null;
         _momentDailyFree = null;
         _takeoverSinceUtc = DateTime.MinValue;
         _eventsWired = false;
     }
+
+    private void OnBarkSpoken(ConditioningControlPanel.Services.Bark.BarkRule _, string __) => NoteAvatarSpeaking();
 
     private void OnXpAwarded(ProgressionBank.XpAward award)
     {

@@ -367,7 +367,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
             if (_targetFps <= 0) return false;
             // The reduced-motion / Performance-tier kill switch. It stops the CLOCK only: Render
             // still paints, so "off" is a still orb rather than a hole in the hero row.
-            if (!AmbientFxCanvas.Env.AllowAmbientLoops) return false;
+            if (!AmbientFxCanvas.Env.AmbientAllowedByLevel) return false;
             var w = _window;
             if (w != null)
             {

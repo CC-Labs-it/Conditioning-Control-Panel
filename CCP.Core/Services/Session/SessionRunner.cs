@@ -732,6 +732,7 @@ namespace ConditioningControlPanel.Services
             Step("flash-ramp", s.ClearSessionFlashRamp);   // SessionEngine.cs:390, ahead of the restore
             PinkOpacity = SpiralOpacity = null;   // WPF ReleaseOpacityRampHolds
             bool restored = RestoreSettings();
+            if (completed) Dares.DareTaps.RaiseSessionFinished(session.Difficulty);
             Step("engine", CoreEngine.Stop);   // MainWindow.Presets.cs:1951
             if (restored) Step("save-settings", () => CoreSettings.Save());
 
@@ -749,6 +750,8 @@ namespace ConditioningControlPanel.Services
                     Log.Information("Session completed: {Name}, XP: {XP} (banked {Banked}, paused {PauseCount}x, penalty: -{Penalty})",
                         session.Name, award, xp, PauseCount, XPPenalty);
                 });
+                // Dares: a finished session of a difficulty (CONTRACT "Counting", session).
+                Step("dares-session", () => Dares.DareTaps.RaiseSessionFinished(session.Difficulty));
             }
             else Log.Information("Session stopped early");
 

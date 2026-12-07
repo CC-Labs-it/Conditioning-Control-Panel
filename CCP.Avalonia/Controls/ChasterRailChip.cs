@@ -347,6 +347,14 @@ namespace ConditioningControlPanel.Avalonia.Controls
             _tick.Start();
             Apply();
             StartIdle();
+            AmbientFxCanvas.Env.MotionGateChanged -= OnAmbientChanged;
+            AmbientFxCanvas.Env.MotionGateChanged += OnAmbientChanged;
+        }
+
+        /// <summary>WPF OnAmbientChanged (206eb40a0e): the idle loop re-reads the gate (show start or stop, motion level).</summary>
+        private void OnAmbientChanged()
+        {
+            if (AmbientFxCanvas.Env.AllowAmbientLoops) StartIdle(); else StopIdle();
         }
 
         private void Unwire()
@@ -360,6 +368,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
             }
             _tick?.Stop();
             _tick = null;
+            AmbientFxCanvas.Env.MotionGateChanged -= OnAmbientChanged;
             StopIdle();
         }
 
