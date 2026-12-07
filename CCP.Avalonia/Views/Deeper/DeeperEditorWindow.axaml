@@ -211,6 +211,7 @@
                            ToolTip.Tip="{loc:Str deeper_editor_unsaved_marker}"/>
                 <Button x:Name="BtnEditorHelp" DockPanel.Dock="Right" Margin="0,0,0,0"
                         ToolTip.Tip="{loc:Str deeper_editor_help_tooltip}"
+                        AutomationProperties.Name="{loc:Str deeper_editor_help_tooltip}"
                         Width="30" Height="26" Padding="0" Cursor="Hand"
                         Background="{DynamicResource DeeperAccentTransparent20Brush}"
                         BorderBrush="{DynamicResource DeeperAccentBrush}" BorderThickness="1">
@@ -1049,6 +1050,7 @@
                                         <TextBlock Text="{loc:Str deeper_editor_rule_trigger}" Theme="{StaticResource EditorLabel}" DockPanel.Dock="Left"/>
                                         <Button x:Name="BtnTriggerHelp" DockPanel.Dock="Right" Content="?"
                                                 ToolTip.Tip="{loc:Str deeper_editor_help_browse_triggers}"
+                                                AutomationProperties.Name="{loc:Str deeper_editor_help_browse_triggers}"
                                                 Width="20" Height="20" Padding="0" FontSize="11" Cursor="Hand"
                                                 Background="Transparent"
                                                 Foreground="{DynamicResource DeeperAccentBrush}"
@@ -1064,6 +1066,7 @@
                                         <TextBlock Text="{loc:Str deeper_editor_rule_action}" Theme="{StaticResource EditorLabel}" DockPanel.Dock="Left"/>
                                         <Button x:Name="BtnActionHelp" DockPanel.Dock="Right" Content="?"
                                                 ToolTip.Tip="{loc:Str deeper_editor_help_browse_actions}"
+                                                AutomationProperties.Name="{loc:Str deeper_editor_help_browse_actions}"
                                                 Width="20" Height="20" Padding="0" FontSize="11" Cursor="Hand"
                                                 Background="Transparent"
                                                 Foreground="{DynamicResource DeeperAccentBrush}"
@@ -1079,6 +1082,7 @@
                                         <TextBlock Text="{loc:Str deeper_editor_rule_region_constraint}" Theme="{StaticResource EditorLabel}" DockPanel.Dock="Left"/>
                                         <Button x:Name="BtnRegionHelp" DockPanel.Dock="Right" Content="?"
                                                 ToolTip.Tip="{loc:Str deeper_editor_help_region}"
+                                                AutomationProperties.Name="{loc:Str deeper_editor_help_region}"
                                                 Width="20" Height="20" Padding="0" FontSize="11" Cursor="Hand"
                                                 Background="Transparent"
                                                 Foreground="{DynamicResource DeeperAccentBrush}"
