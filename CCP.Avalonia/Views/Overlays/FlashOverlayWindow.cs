@@ -608,7 +608,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         }
         internal object? Picture => _image.Source;
 
-        public FlashOverlayWindow(Bitmap picture, string? path = null, bool ownsPicture = true)
+        public FlashOverlayWindow(Bitmap picture, string? path = null, bool ownsPicture = true, bool scrolller = false)
         {
             SourcePath = path;
             WindowDecorations = WindowDecorations.None;
@@ -634,7 +634,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center,
             };
             // WPF FlashService.cs:2045-2059: mark the picture, sharing its motion and fade.
-            if (ScrolllerCreditRules.IsScrolllerMedia(path))
+            if (scrolller || ScrolllerCreditRules.IsScrolllerMedia(path))
             {
                 CreditMark = new ScrolllerCreditBadge { Margin = new Thickness(0, 0, 6, 4) };
                 _card.Children.Add(CreditMark);

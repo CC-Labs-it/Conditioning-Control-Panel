@@ -15,6 +15,10 @@ internal static partial class FlashOverlay
     /// <summary>WPF FlashDelivery.Duration.</summary>
     internal const double DeliverySeconds = 0.32;
 
+    /// <summary>A "\0poster[\0clip]" lead came from Scrolller: its cached poster has a hash name, not a
+    /// Scrolller one, so the mark is the proof (as ChaosGifCascadeOverlay.OnSpawned reads it).</summary>
+    internal static bool IsRemoteLead(Delivered? delivery) => delivery?.Path.StartsWith('\0') == true;
+
     /// <summary>The lead rect centred on the bubble and kept on its screen (WPF FlashService.cs:849-852).</summary>
     internal static PixelRect AtBubble(PixelRect rect, PixelRect screen, double x, double y) => new(
         (int)Math.Clamp(x - rect.Width / 2.0, screen.X, screen.X + Math.Max(0, screen.Width - rect.Width)),

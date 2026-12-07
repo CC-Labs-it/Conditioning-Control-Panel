@@ -222,9 +222,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         // (picked off the UI thread: a pack pick decrypts).
         internal static async void LoadFlashFace(AmbientBubble bubble)
         {
-            var s = CoreSettings.Current;
-            var path = await Task.Run(() => ChaosGifCascadeOverlay.PickForTests(1, s).FirstOrDefault());
-            if (path != null && Field.Bubbles.Contains(bubble) && !bubble.Popping) LoadTeaseFace(bubble, path);
+            try
+            {
+                var s = CoreSettings.Current;
+                var path = await Task.Run(() => ChaosGifCascadeOverlay.PickForTests(1, s).FirstOrDefault());
+                if (path != null && Field.Bubbles.Contains(bubble) && !bubble.Popping) LoadTeaseFace(bubble, path);
+            }
+            catch (Exception ex) { Log.Debug("Flash bubble face pick failed: {E}", ex.Message); }   // WPF PrepareFlashFace catches and logs
         }
 
         /// <summary>WPF BubbleFace.Diameter: the picture sits inside the sprite's glass rim.</summary>

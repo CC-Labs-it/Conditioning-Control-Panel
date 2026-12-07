@@ -168,8 +168,8 @@ public sealed class FlashBubbleDeliveryTests
         var pick = ChaosGifCascadeOverlay.PickForTests;
         var seams = (FlashOverlay.OverlaysAvailable, FlashOverlay.Present, FlashOverlay.VoiceLead, FlashOverlay.After, FlashClipPlayer.Create);
         var skip = ChaosFlashOverlay.SkipPlatformChecksForTests;
-        // RemoteFlashSource names its cached posters with ScrolllerDiskCache.TempPrefix.
-        var poster = Path.Combine(Path.GetTempPath(), $"ccp_temp_remote_{Guid.NewGuid():N}.png");
+        // The app runs RemoteFlashSource.ClipConsumer: posters sit in .scrolller-cache/ under a sha256 name.
+        var poster = Path.Combine(Path.GetTempPath(), ConditioningControlPanel.Services.Fyp.Online.ScrolllerDiskCache.FileNameFor($"https://images.scrolller.com/{Guid.NewGuid():N}.png"));
         var clip = poster + ".mp4";
         string? started = null;
         var flash = new FlashPayload();
@@ -201,18 +201,22 @@ public sealed class FlashBubbleDeliveryTests
             FlashClipPlayer.Create = (path, _, _, _) => { started = path; return new Probe(); };
             host.Show();
             var bounds = host.Screens.All[0].Bounds;
+            ConditioningControlPanel.Services.Remote.RemoteScreenFeed.Open();
             FlashOverlay.TriggerOwned(host, 1, 60_000, null, false, null,
                 delivery: new FlashOverlay.Delivered(flash.ImagePath!, bounds.X + bounds.Width / 2.0, bounds.Y + bounds.Height / 2.0, 80));
             for (int i = 0; i < 300 && FlashOverlay.Active.Count == 0; i++) { await Task.Delay(10); Dispatcher.UIThread.RunJobs(); }
             Assert.Single(FlashOverlay.Active);
             Assert.Equal(clip, started);
             Assert.NotNull(FlashOverlay.Active[0].Window.CreditMark);   // the delivered lead carries its own credit (WPF FlashService.cs:2045-2059)
+            // WPF RemoteControlService.Screen.cs:117-120: the remote screen shows it as an online picture.
+            Assert.Contains(ConditioningControlPanel.Services.Remote.RemoteScreenFeed.Read().Events, e => e.Kind == "flash" && e.Src == "online");
             BubbleOverlay.Field.Bubbles.Remove(b);
             BubbleOverlay.PruneTeaseFaces();
             Assert.Equal(holders, ScrolllerCreditChip.HolderCount);
         }
         finally
         {
+            ConditioningControlPanel.Services.Remote.RemoteScreenFeed.Close();
             FlashOverlay.CloseAll(final: false);
             host.Close();
             (FlashOverlay.OverlaysAvailable, FlashOverlay.Present, FlashOverlay.VoiceLead, FlashOverlay.After, FlashClipPlayer.Create) = seams;
@@ -223,6 +227,42 @@ public sealed class FlashBubbleDeliveryTests
             ChaosFlashOverlay.SkipPlatformChecksForTests = skip;
             File.Delete(poster);
             File.Delete(clip);
+        }
+    });
+
+    [Fact]
+    public Task Panic_while_a_remote_face_is_up_releases_its_credit() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var pick = ChaosGifCascadeOverlay.PickForTests;
+        var skip = ChaosFlashOverlay.SkipPlatformChecksForTests;
+        var poster = Path.Combine(Path.GetTempPath(), ConditioningControlPanel.Services.Fyp.Online.ScrolllerDiskCache.FileNameFor($"https://images.scrolller.com/{Guid.NewGuid():N}.png"));
+        var b = new AmbientBubble { Screen = -1, X = 100, Y = 200, Size = 100, Spec = new EffectBubbleSpec { VariantId = "flash", Payload = new FlashPayload() } };
+        try
+        {
+            using (var src = AssetLoader.Open(new System.Uri(FaceUri))) using (var dst = File.Create(poster)) src.CopyTo(dst);
+            ChaosGifCascadeOverlay.PickForTests = (_, _) => new() { "\0" + poster };
+            ChaosFlashOverlay.SkipPlatformChecksForTests = true;
+            var holders = ScrolllerCreditChip.HolderCount;
+            BubbleOverlay.Field.Bubbles.Add(b);
+            BubbleOverlay.LoadFlashFace(b);
+            for (int i = 0; i < 300 && !BubbleOverlay.TeaseFaces.ContainsKey(b); i++) { await Task.Delay(10); Dispatcher.UIThread.RunJobs(); }
+            Assert.True(BubbleOverlay.TeaseFaces.ContainsKey(b), "the remote poster never showed on the bubble");
+            Assert.Equal(holders + 1, ScrolllerCreditChip.HolderCount);
+
+            // WPF BubbleService.cs:5698 Destroy: panic takes the face and its "via Scrolller" with it.
+            PanicSurfaces.All.Single(x => x.Id == "bubble-host").Stop(null!);
+            Assert.False(BubbleOverlay.TeaseFaces.ContainsKey(b));
+            Assert.Equal(holders, ScrolllerCreditChip.HolderCount);
+        }
+        finally
+        {
+            ChaosGifCascadeOverlay.PickForTests = pick;
+            BubbleOverlay.Field.Bubbles.Remove(b);
+            if (BubbleOverlay.TeaseFaces.Remove(b, out var face)) foreach (var f in face.Frames) f.Dispose();
+            ScrolllerCreditChip.Release(b);
+            ChaosFlashOverlay.SkipPlatformChecksForTests = skip;
+            Dispatcher.UIThread.RunJobs();
+            File.Delete(poster);
         }
     });
 
