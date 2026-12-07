@@ -55,7 +55,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         });
 
         private Task _voiceConfirmationSpoken = Task.CompletedTask;
-        private int _voiceConfirmationGeneration;
+        private int _voicePromptGeneration;
 
         /// <summary>Keep the manifest text paired with its clip and record completion BEFORE posting:
         /// the command chain can ask for quiet before the dispatcher has started the voiced line.</summary>
@@ -63,11 +63,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             _voiceConfirmationSpoken = done.Task;
-            var generation = Volatile.Read(ref _voiceConfirmationGeneration);
+            var generation = Volatile.Read(ref _voicePromptGeneration);
             Dispatcher.UIThread.Post(() =>
             {
                 // Panic can run before this queued speech: never resurrect her audio afterward.
-                if (generation != Volatile.Read(ref _voiceConfirmationGeneration)) { done.TrySetResult(); return; }
+                if (generation != Volatile.Read(ref _voicePromptGeneration)) { done.TrySetResult(); return; }
                 if (_avatarTubeWindow is not { } tube) { done.TrySetResult(); return; }
                 tube.GigglePriority(text, playSound: audio != null, aiGenerated: false,
                     phraseAudioPath: audio, barkVoice: audio != null, onSpoken: () => done.TrySetResult());
@@ -206,7 +206,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// loop and push-to-talk stay armed (decisions "Panic ↔ mic").</summary>
         internal void CancelVoicePrompt()
         {
-            Interlocked.Increment(ref _voiceConfirmationGeneration);
+            Interlocked.Increment(ref _voicePromptGeneration);
             try { _voicePromptCts?.Cancel(); } catch { }
             try { VoiceSpeech?.StopListening(); } catch { }
         }
@@ -241,18 +241,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// cut any capture and stand both modes down until the next reconcile.</summary>
         internal void StopVoiceInput()
         {
-            // First: a command prompt in flight must end too, or its "you called?" re-prompt / retry
-            // would reopen the mic after the user closed it.
+            _pttArmed = false;
+            // A command prompt in flight must end too, or its "you called?" retry would reopen the mic.
             CancelVoicePrompt();
             StopWakeLoop();
-            _pttArmed = false;
         }
 
         private void OnPushToTalkKey()
         {
+            var generation = Volatile.Read(ref _voicePromptGeneration);
             if (!_pttArmed || Volatile.Read(ref _voiceBusyFlag) != 0 || !CoreSpeech.IsAvailable) return;
             Log.Information("Push-to-talk pressed");
-            Dispatcher.UIThread.Post(() => OnWakeWordHeard(null));
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_pttArmed && !_windowClosed && generation == Volatile.Read(ref _voicePromptGeneration))
+                    OnWakeWordHeard(null);
+            });
         }
 
         /// <summary>WPF OnWakeWordHeard: a one-breath command runs at once, else the Tier 0 listen.</summary>
