@@ -37,9 +37,11 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             CancelVideoReaction();
             System.Threading.Interlocked.Increment(ref _levelReactionVersion);
             System.Threading.Interlocked.Increment(ref _speechStopGeneration);
+            System.Threading.Interlocked.Increment(ref _gameReactionGeneration);
             RunOnAvatar(() =>
             {
                 _videoAnnouncementShowing = false;
+                _gameReactionShowing = false;
                 LockReactionGeneration++;
                 try { StopAvatarGlow(); } catch { }
                 try { StopClickBounce(); } catch { }
