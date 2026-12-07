@@ -347,11 +347,13 @@ internal sealed class KeywordAudioRuntime
     internal static bool ShouldListen(bool active, bool disposed, bool sessionPaused)
         => active && !disposed && !sessionPaused;
 
+    // WPF KeywordTriggerService.cs:58-67: the one listen gate for keys and OCR.
+    private bool Listening => ShouldListen(IsActive, false, CoreSession.IsSessionRunning && CoreSession.IsSessionPaused);
+
     private bool Accept(string? process, bool own)
     {
         var s = CoreSettings.Current;
-        if (!ShouldListen(IsActive, false, CoreSession.IsSessionRunning && CoreSession.IsSessionPaused) || !s.KeywordTriggersEnabled ||
-            !HasAccess) return false;
+        if (!Listening || !s.KeywordTriggersEnabled || !HasAccess) return false;
         RememberSeenApp(process, own);
         if (KeywordMatchRules.AppAllowed(s, process, own)) return true;
         _input.Clear(); // never join text typed on either side of a blocked app
@@ -422,7 +424,7 @@ internal sealed class KeywordAudioRuntime
         NeedsOcrConfirmation = false;
         var s = CoreSettings.Current;
         // WPF :716-743: a lapse or stop keeps the streak; an empty scan or a blocked app clears it.
-        if (!IsActive || !HasAccess) return false;
+        if (!Listening || !HasAccess) return false;   // WPF :908 paused session too
         if (words.Count > 0) RememberSeenApp(process, own);   // WPF :763 IsForegroundAppAllowed samples the chips
         if (words.Count == 0 || !KeywordMatchRules.AppAllowed(s, process, own)) { ClearOcr(); return false; }
         if (!s.KeywordTriggersEnabled || !s.ScreenOcrEnabled) return false;

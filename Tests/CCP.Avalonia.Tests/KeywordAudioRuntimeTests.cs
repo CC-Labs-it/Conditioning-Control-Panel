@@ -866,6 +866,7 @@ public sealed class KeywordAudioRuntimeTests
     {
         var running = CoreSession.IsSessionRunningProvider;
         var paused = CoreSession.IsSessionPausedProvider;
+        var ocr = (s.ScreenOcrEnabled, s.OcrConfirmationScans);
         try
         {
             CoreSession.IsSessionRunningProvider = () => true;
@@ -875,11 +876,17 @@ public sealed class KeywordAudioRuntimeTests
             CoreSession.IsSessionPausedProvider = () => false;
             Type(engine, "sit");
             Assert.Single(engine.GetRecentFires());
+            // WPF KeywordTriggerService.cs:908: the screen read shares the paused-session gate.
+            s.ScreenOcrEnabled = true; s.OcrConfirmationScans = 1; engine.Now = () => new DateTime(2026, 10, 14, 12, 0, 30);
+            CoreSession.IsSessionPausedProvider = () => true;
+            engine.CheckOcrWords(new[] { new ScreenOcrService.Word("sit", new(20, 20, 20, 20)) });
+            Assert.Single(engine.GetRecentFires());
         }
         finally
         {
             CoreSession.IsSessionRunningProvider = running;
             CoreSession.IsSessionPausedProvider = paused;
+            (s.ScreenOcrEnabled, s.OcrConfirmationScans) = ocr;
         }
     });
 

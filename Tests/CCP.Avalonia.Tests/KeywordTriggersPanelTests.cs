@@ -72,6 +72,17 @@ public sealed class KeywordTriggersPanelTests
         return Task.CompletedTask;
     });
 
+    [Fact] // WPF MainWindow.Awareness.cs:107: the tab sync re-reads the drawer, so a regained access shows OCR detail.
+    public Task AwarenessTabSyncRefreshesTheAccessGatedOcrDetail() => Run((view, panel, s) =>
+    {
+        s.ScreenOcrEnabled = true;
+        panel.SyncFromSettings();
+        Assert.False(Find<StackPanel>(panel, "ScreenOcrIntervalPanel").IsVisible);
+        CoreEntitlement.HasPremiumProvider = () => true;
+        view.SyncAwarenessTabUi();
+        Assert.True(Find<StackPanel>(panel, "ScreenOcrIntervalPanel").IsVisible);
+    });
+
     [Fact]
     public Task OcrIntervalEditsPersistMillisecondsAndSyncDoesNotRoundStoredValue() => Run((_, panel, s) =>
     {
