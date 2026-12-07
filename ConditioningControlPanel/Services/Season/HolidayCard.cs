@@ -38,11 +38,6 @@ namespace ConditioningControlPanel.Services.Season
             forced || (seasonOn && ConversionRules.Owed(stamps, StampKey, SeasonKey(local)));
     }
 
-    /// <summary>What the anniversary gift held (owner 2026-12-02), for the card's Year One face: the Sparkles booked
-    /// in all, the day a gifted Prime pass runs to (null: none, the account already pays for Prime), whether the account owns
-    /// the Year One set, and the last day a free account can still earn it by subscribing.</summary>
-    public sealed record YearOnePresent(int Sparkles, DateTime? PrimeUntil, bool Set, DateTime SetBy);
-
     /// <summary>What the card window needs from the outside; the defaults are the live app, a test swaps them.</summary>
     internal sealed class HolidayCardModel
     {
