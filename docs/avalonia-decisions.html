@@ -1866,6 +1866,13 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Deviation from WPF: <code>WebcamTrackingService.cs:1777-1778</code> tests the substring &quot;ETW&quot; case-insensitive, which also matches &quot;network&quot; and &quot;between&quot;, so an unrelated load error could disable webcam tracking until restart.</li>
 <li>Tests: <code>WebcamTrackerTests.IsEtwFailure_MatchesEtwOnlyAsAWordOrTheSink</code>.</li>
 
+<h2 id="2026-12-07-dares-buttons-keep-keyboard-focus">2026-12-07: Dares card buttons keep keyboard focus (area B follow-ups)</h2>
+<ul>
+<li>Decision: the chromeless Dares buttons (<code>DareLook.Bare</code>: Accept, Pass, Pay, the slip's tiles and word stamps) stay focusable, so Tab and Enter reach every choice on the cards and the slip.</li>
+<li>Deviation from WPF: <code>Controls/Dares/DareLook.cs:314-321</code> builds them with <code>Focusable = false</code>, which leaves the cards mouse-only.</li>
+<li>Exception kept from WPF: the large choice cards (<code>DareLook.Choice</code>, WPF :808) stay unfocusable, as there.</li>
+</ul>
+
 <h2 id="2026-12-06-dares-hold-after-panic">2026-12-06: Dares hold after panic (CB review 2026-12-03)</h2>
 <ul>
 <li>Decision: a panic cancels any Dares call still on the wire and holds the Dares poll, its reports and the counting meter until the user next starts the engine or a session (<code>Platform/DareHead.cs</code> <code>StopForSafety</code>, the <code>dares</code> entry in <code>PanicSurfaces</code>). An ordinary stop cancels the same calls but keeps polling and counting, as WPF does.</li>
