@@ -59,7 +59,7 @@ public partial class MainShellWindow
         try
         {
             await FirstRunAssetsDelay(TimeSpan.FromMilliseconds(500));
-            while (IsVisible && (!CoreSettings.Current.HasAcceptedAgeVerification || IsAgeGatePending ||
+            while (IsVisible && (!CoreSettings.Current.HasAcceptedAgeVerification ||
                    IsStartupDialogShowing || AppUpdater.IsUpdateDialogActive || StartupLadder.ModalPending))
                 await FirstRunAssetsDelay(TimeSpan.FromMilliseconds(100));
             if (!IsVisible || !NeedsFirstRunAssetsPrompt()) return;
