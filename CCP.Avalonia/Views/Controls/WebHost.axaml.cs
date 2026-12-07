@@ -767,6 +767,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                 native.NavigationStarted += (_, e) => { if (ReferenceEquals(_web, native) && !_startupFailed) OnNavigationStarted(native, e); else e.Cancel = true; };
                 native.NavigationCompleted += (_, e) => {
                     if (!ReferenceEquals(_web, native) || _startupFailed) return;
+                    // Keep the video script from probing the microphone before its handler is installed.
+                    if (HandleVideoPermissions && OperatingSystem.IsWindows() &&
+                        (_sinkInstall is not { IsCompletedSuccessfully: true } install || !install.Result)) return;
                     // The native core exists now; subscribe before observers can reveal a scene.
                     AttachFailureWatch(native, true);
                     if (BrowserProcessFailed != null && _failureWatch == null) return;
