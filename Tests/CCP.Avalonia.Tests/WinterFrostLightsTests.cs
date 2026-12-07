@@ -105,6 +105,22 @@ public sealed class WinterFrostLightsTests
         Assert.Equal(0, layer.FrostHoleSum(0)); Assert.False(layer.TimerRunning);
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UnhealedHole_DoesNotKeepTheClockRunning_OnceTheLookIsOff(bool stoodDown) => AvaloniaTestDispatcher.Run(() =>
+    {
+        using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20));
+        double now = 10; var layer = Calm(scope, () => now);
+        using (var surf = SKSurface.Create(new SKImageInfo(640, 360, SKColorType.Bgra8888, SKAlphaType.Premul))) layer.Draw(surf, surf.Canvas); // builds the frost
+        Assert.True(layer.WipeFrost(20, 20)); Assert.True(layer.FrostHoleSum(0) > 0);
+        if (stoodDown) WinterSeason.AllowAmbientLoopsProvider = () => false;
+        CoreSettings.Current.WinterLook = false; WinterSeason.RaiseChanged();
+        for (int i = 0; i < 30; i++) { now += 0.033; layer.Tick(0.033f); }
+        Assert.True(layer.FrostAlpha == 0 && layer.FrostHoleSum(0) > 0); // the hole never healed
+        Assert.False(layer.TimerRunning || layer.IsVisible);
+    });
+
     [Fact]
     public void Panic_DropsFrostAndLightsAtOnce_AndTheyEaseBackAfterTheHold() => AvaloniaTestDispatcher.Run(() =>
     {
