@@ -755,7 +755,9 @@ public sealed class FypPanicLadderTests
             var homePos = feed.Position;
             feed.HandleMessage("{\"type\":\"settings-changed\",\"key\":\"clickThrough\",\"value\":true}");
             Assert.True(feed.IsFypGhosted);
-            Assert.Empty(events);
+            // #5960 (WPF FypHostService.cs:543): ghost entry wakes the parked feed once before the mirror opens.
+            Assert.Equal(new[] { "resync" }, events);
+            events.Clear();
 
             // Simulate a minimize slipping through right before exit (WPF FypHostService.cs:959-963).
             feed.WindowState = WindowState.Minimized;
@@ -765,6 +767,8 @@ public sealed class FypPanicLadderTests
                 if (e.Property == Window.WindowDecorationsProperty && feed.WindowDecorations != WindowDecorations.None)
                     stateAtBoundsRestore = feed.WindowState;
             };
+            // #6160 keeps the chrome while parked (WPF FypHostService.cs:776-824), so the bounds restore shows as a move.
+            feed.PositionChanged += (_, _) => stateAtBoundsRestore ??= feed.WindowState;
 
             shell.HandlePanicKeyPress(now.ToLocalTime());
             Assert.False(feed.IsFypGhosted);
@@ -788,6 +792,9 @@ public sealed class FypPanicLadderTests
             feed.Show();
             feed.HandleMessage("{\"type\":\"settings-changed\",\"key\":\"clickThrough\",\"value\":true}");
             Assert.True(feed.IsFypGhosted);
+            // #5960 (WPF FypHostService.cs:543): ghost entry wakes the parked feed once before the mirror opens.
+            Assert.Equal(new[] { "resync" }, events);
+            events.Clear();
             var park = feed.Position;
 
             bool handled = false;
@@ -821,6 +828,9 @@ public sealed class FypPanicLadderTests
             feed.Show();
             feed.HandleMessage("{\"type\":\"settings-changed\",\"key\":\"clickThrough\",\"value\":true}");
             Assert.True(feed.IsFypGhosted);
+            // #5960 (WPF FypHostService.cs:543): ghost entry wakes the parked feed once before the mirror opens.
+            Assert.Equal(new[] { "resync" }, events);
+            events.Clear();
             var buttons = feed.FypGhostButtons.ToArray();
 
             // Queue both hide-heal and minimize-heal, then panic-close before the dispatcher drains them.
