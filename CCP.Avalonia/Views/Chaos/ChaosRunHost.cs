@@ -207,8 +207,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         /// <summary>WPF IsDescending: the clock is running (countdown over, recap not up).</summary>
         internal static bool IsDescending => _spawning;
         internal static bool IsManuallyPaused => _manualPaused;
-        /// <summary>Tests: stop the real 4 Hz timer so only stepped <see cref="Tick"/> calls move the clock (P08).</summary>
-        internal static void StopTimerForTests() => _runTimer?.Stop();
+        /// <summary>Tests: stop the real 4 Hz and spawn timers so only stepped <see cref="Tick"/> and <see cref="SpawnTick"/> calls move the run (P08).</summary>
+        internal static void StopTimerForTests() { _runTimer?.Stop(); _spawnTimer?.Stop(); }
 
         public static void StartRun(ChaosRunConfig? config = null, bool isRestart = false)
         {
