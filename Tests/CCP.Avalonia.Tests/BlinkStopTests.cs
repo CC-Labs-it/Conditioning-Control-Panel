@@ -180,6 +180,32 @@ public sealed class BlinkStopTests
         }
     });
 
+    /// <summary>WPF MainWindow.LabTab.cs:483: the pill stops Focus Gaze at once, before the camera's
+    /// teardown (up to 5 s on a wedged driver) can let a queued dwell or blink still pop.</summary>
+    [Fact]
+    public Task TheCameraPillStopsFocusGazeBeforeTheCamera() => WithShell(async (shell, _) =>
+    {
+        var gaze = GazeFocus.Instance;
+        var oldCanRun = gaze.CanRun;
+        var oldMaster = gaze.MasterEnabled;
+        try
+        {
+            gaze.Stop();
+            gaze.CanRun = () => true;
+            gaze.MasterEnabled = true;
+            Assert.True(gaze.IsActive);
+            var stop = shell.StopWebcamFromPillAsync();
+            Assert.False(gaze.IsActive);   // synchronous, before the awaited camera stop or any posted state
+            await stop;
+        }
+        finally
+        {
+            gaze.CanRun = oldCanRun;
+            gaze.MasterEnabled = oldMaster;
+            gaze.Stop();
+        }
+    });
+
     /// <summary>WPF :134/:477: the pill lights while the camera runs; Enter on it (P17) stops the camera.</summary>
     [Fact]
     public Task TheCameraPillShowsAndStopsTheCamera() => WithShell(async (shell, _) =>
