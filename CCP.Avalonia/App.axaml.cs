@@ -238,7 +238,7 @@ namespace ConditioningControlPanel.Avalonia
 
         /// <summary>The achievement engine (achievements.json), or null on the headless render path.
         /// Login streak startup is handled by LoginStreakHead.</summary>
-        internal static AchievementEngine? Achievements { get; private set; }
+        internal static AchievementEngine? Achievements { get; set; }
         private DispatcherTimer? _achievementSaveTimer;
         private DispatcherTimer? _achievementEffectsTimer;
 

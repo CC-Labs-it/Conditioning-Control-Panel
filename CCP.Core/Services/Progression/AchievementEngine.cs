@@ -71,6 +71,37 @@ internal sealed class AchievementEngine
         }
     }
 
+    // WPF AchievementService.cs:905-969. The caller supplies the session-start settings.
+    public void TrackSessionComplete(string sessionName, double durationMinutes, bool noPanicEnabled, bool strictLockEnabled)
+    {
+        Progress.CompletedSessions.Add(sessionName);
+        if (durationMinutes > Progress.LongestSessionMinutes) Progress.LongestSessionMinutes = durationMinutes;
+        if (durationMinutes >= 180) TryUnlock("deep_sleep");
+        if (noPanicEnabled)
+        {
+            Progress.CompletedSessionWithNoPanic = true;
+            TryUnlock("what_panic_button");
+        }
+        var name = sessionName.ToLowerInvariant();
+        if (name.Contains("distant doll")) TryUnlock("sofa_decor");
+        if (name.Contains("good girls") && strictLockEnabled)
+        {
+            Progress.CompletedGoodGirlsWithStrictLock = true;
+            TryUnlock("look_but_dont_touch");
+        }
+        if (name.Contains("morning drift") && DateTime.Now.Hour is >= 6 and < 9)
+        {
+            Progress.CompletedMorningDriftInMorning = true;
+            TryUnlock("morning_glory");
+        }
+        if (name.Contains("gamer girl") && !Progress.AltTabPressedThisSession)
+        {
+            Progress.CompletedGamerGirlNoAltTab = true;
+            TryUnlock("player_2_disconnected");
+        }
+        IsDirty = true;
+    }
+
     public AchievementProgress Progress { get; private set; }
 
     /// <summary>Set by any mutation; cleared by a save; re-armed by a failed write.</summary>
