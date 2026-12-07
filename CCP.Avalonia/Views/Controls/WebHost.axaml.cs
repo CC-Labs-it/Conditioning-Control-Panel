@@ -188,6 +188,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             ClearActiveNavigation();
             if (url is null || _panicBlank) return;
             CurrentUrl = url;
+            if (TopFrameGated)
+            {
+                TopFrameToken = Guid.NewGuid().ToString("N");
+                _ = InvokeScriptAsync(TopFrameWrapper(TopFrameToken));
+            }
             if (InjectCarrier) _ = InvokeScriptAsync(CarrierShim);
             NavigationCompleted?.Invoke(url);
             NavigationFinished?.Invoke(url, success);
@@ -344,12 +349,55 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             return true;
         }
 
+        /// <summary>
+        /// WPF BrowserService.cs:479-488 forwards a subframe message only when BrowserFrameRules allows it.
+        /// WebKitGTK gives every frame invokeCSharpAction and no sender identity, so the top document
+        /// alone is handed a per-navigation token (injected through InvokeScriptAsync, main frame only).
+        /// Windows keeps WebView2's own per-frame channel, so the gate is off there.
+        /// </summary>
+        internal bool TrustTopFrameOnly { get; set; }
+        internal string? TopFrameToken { get; private set; }
+        // No native view means no frames to gate; headless tests that exercise the gate opt in here.
+        internal bool TopFrameGateWithoutEngine { get; set; }
+        private bool TopFrameGated => TrustTopFrameOnly && !OperatingSystem.IsWindows() && (_web != null || TopFrameGateWithoutEngine);
+
+        // Keeps the engine's original across re-injection in the same document, so a hash navigation never double-wraps.
+        internal static string TopFrameWrapper(string token) =>
+            "(function(t){var w=window,o=w.__ccpInvoke||w.invokeCSharpAction;if(typeof o!=='function')return;"
+            + "try{Object.defineProperty(w,'__ccpInvoke',{value:o,configurable:true});}catch(e){}"
+            + "w.invokeCSharpAction=function(x){return o.call(w,JSON.stringify({ccpTop:t,m:typeof x==='string'?x:JSON.stringify(x)}));};"
+            + "})('" + token + "');";
+
+        // Tokened: the inner message. Untokened: only what a frame may send (shortcut: a top-frame post before the
+        // wrapper lands is held to the frame rule too; WebKitGTK has no main-frame document-start hook to close it).
+        // The engine may deliver the carrier JSON-quoted (as BrowserCard and BrowserMedia decode), so a string root is unwrapped first.
+        private string? UnwrapTopFrame(string body)
+        {
+            var text = body;
+            try
+            {
+                using var outer = System.Text.Json.JsonDocument.Parse(body);
+                if (outer.RootElement.ValueKind == System.Text.Json.JsonValueKind.String) text = outer.RootElement.GetString()!;
+                using var inner = text == body ? null : System.Text.Json.JsonDocument.Parse(text);
+                var root = (inner ?? outer).RootElement;
+                if (root.ValueKind == System.Text.Json.JsonValueKind.Object
+                    && root.TryGetProperty("ccpTop", out var t) && t.ValueKind == System.Text.Json.JsonValueKind.String)
+                    return t.GetString() == TopFrameToken && root.TryGetProperty("m", out var m)
+                        && m.ValueKind == System.Text.Json.JsonValueKind.String ? m.GetString() : null;
+            }
+            catch (System.Text.Json.JsonException) { }
+            return ConditioningControlPanel.Services.Browser.BrowserFrameRules.IsAllowedFromFrame(text) ? body : null;
+        }
+
         /// <summary>The seam the engine's WebMessageReceived routes through (headless tests drive it).</summary>
         internal void OnWebMessage(string? body)
         {
             // WPF ChaosWebViewHost.cs:1700-1737 contains the whole dispatch, including field casts.
             try
             {
+                // Seeded before the first load completes, so an iframe on the first page is gated too (WPF hooks FrameCreated at start).
+                if (TopFrameGated) TopFrameToken ??= Guid.NewGuid().ToString("N");
+                if (TopFrameToken != null && !string.IsNullOrEmpty(body)) body = UnwrapTopFrame(body);
                 if (!string.IsNullOrEmpty(body)) WebMessage?.Invoke(body);
             }
             catch (Exception ex) { Log.Debug("WebHost.OnWebMessage: {E}", ex.Message); }
@@ -592,7 +640,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         {
             if (PopupRequested is { } popup) { popup(target); return true; }
             if (!RouteBrowserPopups) return false;
-            if (target is not { IsAbsoluteUri: true }) return true;
+            if (target is not { IsAbsoluteUri: true } || !ConditioningControlPanel.Services.Browser.BrowserFrameRules.IsNavigablePopupUri(target.AbsoluteUri)) return true;
             if (ConditioningControlPanel.Services.Browser.BrowserPopupRule.ShouldBlock(
                     (DocumentUrlReader ?? (() => Platform.ScrolllerWebHostGate.CurrentDocumentUrl(_web?.TryGetPlatformHandle())))(), target.AbsoluteUri)) return true;
             Navigate(target);

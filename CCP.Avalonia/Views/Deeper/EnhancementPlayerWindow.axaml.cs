@@ -328,6 +328,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             _sliderVolume = this.FindControl<Slider>("SliderVolume")!;
             _eventScroll = this.FindControl<ScrollViewer>("EventScroll")!;
             _videoBrowser = this.FindControl<Controls.WebHost>("VideoBrowser")!;
+            _videoBrowser.TrustTopFrameOnly = true;
+            _videoBrowser.SuppressNewWindows = true; // WPF EnhancementPlayerWindow.xaml.cs OnVideoNewWindowRequested: every player popup swallowed
             _lstEvents = this.FindControl<ItemsControl>("LstEvents")!;
             _pillAll = this.FindControl<ToggleButton>("PillFilterAll")!;
             _pillActions = this.FindControl<ToggleButton>("PillFilterActions")!;
