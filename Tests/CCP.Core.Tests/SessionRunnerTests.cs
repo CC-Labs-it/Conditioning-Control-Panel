@@ -1379,6 +1379,25 @@ public sealed class SessionRunnerTests : IDisposable
         }
     }
 
+    [Fact]
+    public void DareSessionTapFiresOnlyOnCompletedSession()
+    {
+        SessionDifficulty? seen = null;
+        void OnFinished(SessionDifficulty d) => seen = d;
+        ConditioningControlPanel.Services.Dares.DareTaps.SessionFinished += OnFinished;
+        try
+        {
+            _runner.Start(OneMinute());
+            _runner.Stop(completed: false);
+            Assert.Null(seen);
+
+            _runner.Start(OneMinute());
+            _runner.Stop(completed: true);
+            Assert.Equal(SessionDifficulty.Medium, seen);
+        }
+        finally { ConditioningControlPanel.Services.Dares.DareTaps.SessionFinished -= OnFinished; }
+    }
+
     private static string Fixture([CallerFilePath] string here = "") =>
         Path.Combine(Path.GetDirectoryName(here)!, "Fixtures", "session_log_runner_wpf.json");
 }

@@ -70,6 +70,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     runner.Stop(completed: false);
                 }
                 ClearRemoteStartedSession();
+                if (!remote) Platform.DareHead.Resume();   // a user start lifts a Dares panic hold; a remote start does not
                 try
                 {
                     Named<Tabs.PresetsTabView>("PresetsTab")?.ApplyCornerGifOption(session);   // WPF StartSession :1588
@@ -111,6 +112,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 }
                 catch (Exception ex)
                 {
+                    Platform.DareHead.Interrupt();
                     Log.Error(ex, "Failed to start session");
                     _ = MessageDialog.ShowAsync(this, Loc.Get("title_error"), Loc.GetF("msg_failed_to_start_session", ex.Message));
                 }

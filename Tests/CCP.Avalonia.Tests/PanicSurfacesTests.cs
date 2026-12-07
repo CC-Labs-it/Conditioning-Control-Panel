@@ -292,6 +292,7 @@ public sealed class PanicSurfacesTests
         "foreground-grab",
         "lights-down",
         "emergency-exit",
+        "dares",
         "companion-audio",
         "audio-playlist",
         "radio",
@@ -399,6 +400,7 @@ public sealed class PanicSurfacesTests
         "quick-recal",
         "mod-creator-preview",
         "asset-preview",
+        "dare-meter",
         "camera",
     };
 

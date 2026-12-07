@@ -34,6 +34,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("emergency-exit", _ => EmergencyExitWindow.Current?.Close(), () => EmergencyExitWindow.Current != null),
             // WPF HandlePanicKeyPress / TriggerPanicFromRemote (main 7e14c2870): Circe's Tab opens its ten-minute
             // safety hold on EVERY panic (key, tray, voice, leash gate); the way out is never priced.
+            new("dares", _ => Platform.DareHead.StopForSafety()),   // the live service or the DEBUG preview and its real Lockdown host
             new("chaster-hold", _ => ConditioningControlPanel.Services.Safety.PanicChasterHold.Open("panic")),
             // WPF LeashOnPanicPress, the first thing a panic press does: the leash task parks (kept pending), its
             // video window closes, the gate stands back ten minutes.
@@ -213,6 +214,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("launcher-lobby-claim", _ => LauncherWindow.CancelLobbyClaimForPanic()),
             // Stricter than WPF MainWindow.xaml.cs:1934-2013: retire calibration before camera teardown.
             new("webcam-calibration", _ => WebcamCalibrationWindow.CloseAllForPanic()),
+            // Safety-adjacent: panic stops Dares counting and releases any camera check opened by the meter.
+            new("dare-meter", _ => Platform.DareMeterHead.StopForPanic(), After: ["engine"]),
             new("camera", _ => MainShellWindow.StopCameraForPanic(), After: ["gaze-minigame", "webcam-calibration"]),   // decision C: last, fire-and-forget; gaze reads it
         };
 
