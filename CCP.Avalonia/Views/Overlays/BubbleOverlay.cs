@@ -1462,10 +1462,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <summary>WPF: left or right press on a bubble pops it (topmost first); a miss passes through.</summary>
         private void OnPressed(object? sender, PointerPressedEventArgs e)
         {
+            var button = e.GetCurrentPoint(this).Properties.PointerUpdateKind;
+            if (button is not (PointerUpdateKind.LeftButtonPressed or PointerUpdateKind.RightButtonPressed)) return;
+
             var p = e.GetPosition(this);
             var b = BubbleOverlay.Field.HitTest(Index, (Bounds.X + p.X * RenderScaling) / Scaling, (Bounds.Y + p.Y * RenderScaling) / Scaling);
             if (b == null) return;
-            if (b.Spec != null && e.GetCurrentPoint(this).Properties.IsRightButtonPressed &&
+            if (b.Spec != null && button == PointerUpdateKind.RightButtonPressed &&
                 ChaosRunHost.OnBubbleRightDown(new Point(Bounds.X + p.X * RenderScaling, Bounds.Y + p.Y * RenderScaling),
                     Screens.Primary?.Scaling ?? 1))
             {
