@@ -108,6 +108,16 @@ public sealed partial class GameWindowTests
         Assert.Equal(("GET", "/v2/tc/save?unified_id=tc-uid", ""), (call.Method, call.Path, call.Body));
     });
 
+    // A throwing server or client hook still answers the page, or it would wait on its busy guard.
+    [Fact]
+    public void TcSave_AThrowingHookStillAnswers() => RunTcSave((_, w, sent, transport) =>
+    {
+        GameWindow.PbpServerBase = () => throw new InvalidOperationException("no base");
+        w.HandleMessage("{\"type\":\"save-offer\",\"save\":\"x\"}");
+        Assert.Equal("save-result", (string?)TcSaveAnswer(w, sent)["type"]);
+        Assert.Empty(transport.Calls);
+    });
+
     // e7cf5a7ccc: Offline mode answers offline before any request is built.
     [Fact]
     public void TcSave_OfflineModeStandsTheCarryDown() => RunTcSave((_, w, sent, transport) =>

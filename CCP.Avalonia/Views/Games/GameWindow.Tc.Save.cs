@@ -55,10 +55,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         {
             int status = 0;
             string? reply = null;
-            var baseUrl = PbpServerBase();
-            var http = PbpHttpClient();
             try
             {
+                // Inside the try: a throwing hook still answers the page, which otherwise waits on its busy guard.
+                var baseUrl = PbpServerBase();
+                var http = PbpHttpClient();
                 if (!string.IsNullOrEmpty(baseUrl))
                 {
                     using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));   // WPF SaveHttp timeout
