@@ -318,7 +318,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             // Glassroad speaks only chrome.webview (WebView2 native); WebKitGTK gets it from the shim.
             if (spec.Id == "goon" || IsGlassroad || IsTc) Web.InjectCarrier = true; // before the native view or first navigation
             if (spec.Id == JustDropId) Web.BrowserProcessFailed += () => { ConditioningControlPanel.Services.Haptics.JustDropHapticDirector.Stop(); if (!_closing) Close(); };
-            if (spec.Id == FypId || spec.Id == "loom" || IsRace || IsGlassroad || IsTc) Web.BrowserProcessFailed += () => { if (!_closing) Close(); };
+            if (spec.Id == FypId || spec.Id == "loom" || spec.Id == PbpId || IsRace || IsGlassroad || IsTc) Web.BrowserProcessFailed += () => { if (!_closing) Close(); };
             if (IsGlassroad) Web.BrowserProcessUnresponsive += () => _grUnresponsive = true;
             // WPF ChaosWebViewHost.cs:1645: Just Drop owns its window mode.
             if (spec.Id != JustDropId)
