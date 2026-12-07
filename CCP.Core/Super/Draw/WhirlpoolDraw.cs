@@ -53,34 +53,24 @@ public sealed class WhirlpoolDraw : IDisposable
         if (from != null)
         {
             _loom ??= new LoomSpiral(LoomSize);
-            _loomBmp ??= new SKBitmap(new SKImageInfo(LoomSize, LoomSize, SKColorType.Bgra8888, SKAlphaType.Premul));
             _loomPx ??= new byte[LoomSize * LoomSize * 4];
             double k = to == null ? 0 : Math.Clamp(mix, 0, 1);
             // The same picture is asked for once per monitor and again on every present another layer
-            // causes: work it out only when what goes into it has moved.
+            // causes: work it out only when what goes into it has moved, and keep an immutable SKImage
+            // so Skia caches the GPU texture instead of re-uploading a mutable SKBitmap every frame.
             var made = (from, to, k, p.Angle, phase);
-            if (!_loomMade.HasValue || !_loomMade.Value.Equals(made))
+            if (_loomImg == null || !_loomMade.HasValue || !_loomMade.Value.Equals(made))
             {
                 _loomMade = made;
                 _loom.Clear();
                 _loom.Add(from, p.Angle, phase, 1 - k);
                 if (to != null) _loom.Add(to, p.Angle, phase, k);
-                _loom.CopyTo(_loomPx);
-                // The rim fade goes into the pixels, so the picture needs no offscreen layer to fade out.
-                var rim = RimFade;
-                for (int q = 0, c = 0; q < _loomPx.Length; q += 4, c++)
-                {
-                    int f = rim[c];
-                    if (f == 255) continue;
-                    _loomPx[q] = (byte)(_loomPx[q] * f / 255); _loomPx[q + 1] = (byte)(_loomPx[q + 1] * f / 255);
-                    _loomPx[q + 2] = (byte)(_loomPx[q + 2] * f / 255); _loomPx[q + 3] = (byte)(_loomPx[q + 3] * f / 255);
-                }
-                // The compositor's fast stretch wants Bgra8888: swap red and blue.
-                for (int q = 0; q < _loomPx.Length; q += 4) (_loomPx[q], _loomPx[q + 2]) = (_loomPx[q + 2], _loomPx[q]);
-                System.Runtime.InteropServices.Marshal.Copy(_loomPx, 0, _loomBmp.GetPixels(), _loomPx.Length);
-                _loomBmp.NotifyPixelsChanged();
+                // Fused BGRA + rim-fade copy in one pass (avoids 3 separate 400 KB pixel passes per frame).
+                _loom.CopyToBgraPremul(_loomPx, RimFade);
+                _loomImg?.Dispose();
+                _loomImg = SKImage.FromPixelCopy(LoomInfo, _loomPx, LoomSize * 4);
             }
-            DrawPicture(canvas, _loomBmp, r, master, (float)e);
+            DrawPicture(canvas, _loomImg, r, master, (float)e);
             canvas.Restore();
             return;
         }
@@ -127,8 +117,9 @@ public sealed class WhirlpoolDraw : IDisposable
     // The Loom spiral is worked out small and stretched: it is all soft curves, and this keeps
     // a frame well under a millisecond or two on the CPU.
     private const int LoomSize = 320;
+    private static readonly SKImageInfo LoomInfo = new(LoomSize, LoomSize, SKColorType.Bgra8888, SKAlphaType.Premul);
     private LoomSpiral? _loom;
-    private SKBitmap? _loomBmp;
+    private SKImage? _loomImg;
     private byte[]? _loomPx;
     private (LoomSpec From, LoomSpec? To, double Mix, double Angle, double Phase)? _loomMade;
     private readonly SKPaint _pic = new() { IsAntialias = true, FilterQuality = SKFilterQuality.Low };
@@ -152,16 +143,16 @@ public sealed class WhirlpoolDraw : IDisposable
 
     /// <summary>The picture as a disc that fades out over its outer part (the fade is already in its
     /// pixels). The canvas is already centred on the pool.</summary>
-    private void DrawPicture(SKCanvas canvas, SKBitmap picture, float r, float master, float e)
+    private void DrawPicture(SKCanvas canvas, SKImage picture, float r, float master, float e)
     {
         _pic.Color = SKColors.White.WithAlpha((byte)(255 * master * (0.55f + 0.45f * e)));
-        canvas.DrawBitmap(picture, new SKRect(-r, -r, r, r), _pic);
+        canvas.DrawImage(picture, new SKRect(-r, -r, r, r), _pic);
     }
 
     public void Dispose()
     {
         _pic.Dispose();
-        _loomBmp?.Dispose(); _loomBmp = null;
+        _loomImg?.Dispose(); _loomImg = null;
         _glowShader?.Dispose(); _glowShader = null;
         _armShader?.Dispose(); _armShader = null;
         _arm.Dispose(); _glow.Dispose(); _path.Dispose();

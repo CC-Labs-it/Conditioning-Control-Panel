@@ -71,6 +71,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private static BubbleAvatarEgg Egg => EggOverride ?? DefaultEgg;
         private static readonly List<BubbleOverlayWindow> Windows = new();
         private static readonly List<Screen> Targets = new();
+        private static TopLevel? _frameHost;
+        private static bool _hostedOnDemand;
+        private static Action<TimeSpan>? _hostedFrameCallback;
         private static DispatcherTimer? _spawnTimer;
         internal static Func<SuperEffect, bool> FrothEffectOn = SuperAccess.IsOn;
         private static bool _frothHooked, _frothStar;
@@ -376,7 +379,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             foreach (var window in Windows)
             {
                 if (window.StageWindow is { IsVisible: true } stage) raise(stage);   // drawing under its input window
-                if (window.IsVisible) raise(window);
+                if (!window.HostedOnDemand && window.IsVisible) raise(window);
             }
         }
 
@@ -393,6 +396,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             spec != null && image == null && !string.IsNullOrEmpty(spec.Label);
 
         public static bool IsRunning => _running && !_chaosOpenedWindows && !_oneShotWindows;
+
+        // WPF's bubble host never activates (ChaosBubbleHostOverlay.cs:230). A Free Desktop stage on X11 is WM-managed
+        // (SharedOverlayHost.Place), so a click could focus it: keep the override-redirect input window instead.
+        // Read live at Start and at every stage acquire, so a run start or pin change applies at the next acquire.
+        internal static bool OnDemandStageAllowed =>
+            OperatingSystem.IsWindows() || !ChaosRunHost.IsActive || CoreSettings.Current.ChaosPinOnTop;
         internal static bool IsFrameOwner(BubbleOverlayWindow w) => Windows.Count > 0 && Windows[0] == w;
 
         /// <summary><paramref name="frequency"/> per minute overrides the setting (WPF Start's).</summary>
@@ -417,11 +426,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             LoadBubbleImage();
             TeaseImage = ChaosArt.Resolve("bubbles", "tease");
             BrainDrainImage = ChaosArt.Resolve("bubbles", Services.Chaos.BrainDrainBubble.VariantId);
+            _frameHost = TopLevel.GetTopLevel(host);
+            _hostedOnDemand = s.UnifiedOverlayHost && SharedOverlayHost.CanUseHost && OnDemandStageAllowed;
             foreach (var i in PinkFilterOverlay.ResolveScreenIndices(MonitorTarget.FollowGlobal, s.GlobalTargetMonitor, s.DualMonitorEnabled, screens.Count, primary))
             {
                 var sc = screens[i];
                 var topmost = !ChaosRunHost.IsActive || s.ChaosPinOnTop;
                 var w = new BubbleOverlayWindow(Targets.Count, sc.Bounds, sc.Scaling > 0 ? sc.Scaling : 1, topmost);
+                if (_hostedOnDemand)
+                {
+                    w.HostedOnDemand = true;
+                    Windows.Add(w);
+                    Targets.Add(sc);
+                    continue;
+                }
                 if (!SkipPlatformChecksForTests && (!X11Overlay.SetInputRects(w, w.Rects, 0) || !X11Overlay.SetOverrideRedirect(w, sc.Bounds, topmost: topmost)))
                 {
                     Log.Warning("Bubbles: the platform refused a click-through topmost overlay window; skipped");
@@ -478,6 +496,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             RabbitTrailSteps.Clear();
             _oneShotWindows = false;
             _running = false;
+            _hostedOnDemand = false;
+            _frameHost = null;
+            _hostedFrameCallback = null;   // a frame the stopped run still has requested must not become a second chain
             Field.StepFroth(false, 0, FrothFresh, CoreSettings.Current.FrothMaxSize, Pop);
             _pending = false;
             _spawnTimer?.Stop();
@@ -524,6 +545,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var bubble = CreateAmbient(i, a, Windows[i].Scaling, s, mod, clickable);
             Field.Bubbles.Add(bubble);
             if (bubble.AmbientTrigger && bubble.Spec?.VariantId == "flash") LoadFlashFace(bubble);
+            if (_hostedOnDemand && i < Windows.Count) Windows[i].Sync();
             RequestFrame();
         }
 
@@ -558,6 +580,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             if (_pending || !_running || Windows.Count == 0) return;
             _pending = true;
+            if (_hostedOnDemand)
+            {
+                var driver = Windows.FirstOrDefault(w => w.StageWindow is { IsVisible: true })?.StageWindow ?? _frameHost;
+                if (driver != null)
+                {
+                    if (_hostedFrameCallback == null)
+                    {
+                        Action<TimeSpan>? chain = null;
+                        chain = now => { if (ReferenceEquals(chain, _hostedFrameCallback)) OnFrame(now); };
+                        _hostedFrameCallback = chain;
+                    }
+                    driver.RequestAnimationFrame(_hostedFrameCallback);
+                    return;
+                }
+            }
             Windows[0].RequestAnimationFrame(Windows[0].FrameCallback);
         }
 
@@ -1572,6 +1609,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private int _lastCount = -1;
         private readonly Layer _layer;
         private SharedOverlayHost.Lease? _stage;
+        private bool _stageInputHooked;
+        internal bool HostedOnDemand;
         internal Window? StageWindow { get; private set; }
         /// <summary>Cached (no per-frame closure); a closed window's late frame is ignored.</summary>
         internal readonly Action<TimeSpan> FrameCallback;
@@ -1635,17 +1674,71 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _layer.ZIndex = CompositorLayers.Bubbles;
             lease.Canvas.Children.Add(_layer);
             (_stage, StageWindow) = (lease, stage);
+            // Windows: keep WS_EX_NOACTIVATE even while SetInputRects clears WS_EX_TRANSPARENT over a bubble.
+            X11Overlay.SetPassive(stage);
             stage.Closed += StageClosed;
             return true;
         }
 
-        private void StageClosed(object? sender, EventArgs e) => ReleaseStage(restore: true);
+        private void StageClosed(object? sender, EventArgs e) => ReleaseStage(restore: !HostedOnDemand);
+
+        private void OnStagePressed(object? sender, PointerPressedEventArgs e)
+        {
+            if (StageWindow is not { } sw) return;
+            HandlePressed(sw, e);
+        }
+        private void OnStageEntered(object? sender, PointerEventArgs e) { if (StageWindow is { } sw) UpdateHover(sw, e); }
+        private void OnStageMoved(object? sender, PointerEventArgs e) { if (StageWindow is { } sw) { UpdateHover(sw, e); OnHold(sw, e, true); } }
+        private void OnStageExited(object? sender, PointerEventArgs e) => BubbleOverlay.ClearHover(Index);
+        private void OnStageReleased(object? sender, PointerReleasedEventArgs e) { if (StageWindow is { } sw) OnHold(sw, e, false); }
+        private void OnStageCaptureLost(object? sender, PointerCaptureLostEventArgs e)
+        {
+            if (BubbleOverlay.Field.Held) BubbleOverlay.PointerHold(false, BubbleOverlay.Field.CursorX, BubbleOverlay.Field.CursorY);
+        }
+
+        private bool AcquireOnDemandStage()
+        {
+            if (_stage != null) return true;
+            if (!BubbleOverlay.OnDemandStageAllowed) return false;   // Sync falls back to this override-redirect window
+            var lease = SharedOverlayHost.Acquire(Bounds);
+            if (lease == null) return false;
+            if (lease.WmManaged) { lease.Dispose(); return false; }   // a stage born in a Free Desktop run, kept open by another lease
+            if (TopLevel.GetTopLevel(lease.Canvas) is not Window stage) { lease.Dispose(); return false; }
+            if (ReferenceEquals(Content, _layer)) Content = null;
+            _layer.ZIndex = CompositorLayers.Bubbles;
+            lease.Canvas.Children.Add(_layer);
+            (_stage, StageWindow) = (lease, stage);
+            // Windows: keep WS_EX_NOACTIVATE even while SetInputRects clears WS_EX_TRANSPARENT over a bubble.
+            X11Overlay.SetPassive(stage);
+            stage.Closed += StageClosed;
+            stage.PointerPressed += OnStagePressed;
+            stage.PointerEntered += OnStageEntered;
+            stage.PointerMoved += OnStageMoved;
+            stage.PointerExited += OnStageExited;
+            stage.PointerReleased += OnStageReleased;
+            stage.PointerCaptureLost += OnStageCaptureLost;
+            _stageInputHooked = true;
+            return true;
+        }
 
         /// <summary>Stage closed under a live run: draw classically again. Own close: drop only this lease.</summary>
         private void ReleaseStage(bool restore)
         {
             if (_stage is not { } lease) return;
-            StageWindow!.Closed -= StageClosed;
+            var stage = StageWindow!;
+            stage.Closed -= StageClosed;
+            if (_stageInputHooked)
+            {
+                _stageInputHooked = false;
+                stage.PointerPressed -= OnStagePressed;
+                stage.PointerEntered -= OnStageEntered;
+                stage.PointerMoved -= OnStageMoved;
+                stage.PointerExited -= OnStageExited;
+                stage.PointerReleased -= OnStageReleased;
+                stage.PointerCaptureLost -= OnStageCaptureLost;
+                stage.IsHitTestVisible = false;
+                if (stage.IsVisible) X11Overlay.SetClickThrough(stage, true);
+            }
             (_stage, StageWindow) = (null, null);
             lease.Canvas.Children.Remove(_layer);
             if (restore) { Content = _layer; _layer.InvalidateVisual(); }
@@ -1653,40 +1746,49 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         }
 
         /// <summary>Global bubble DIPs (screen px / scaling) to this window's DIPs.</summary>
-        private double K => Scaling / RenderScaling;
+        private double K => Scaling / (StageWindow?.RenderScaling is > 0 and var s ? s : RenderScaling);
 
         /// <summary>WPF: left or right press on a bubble pops it (topmost first); a miss passes through.</summary>
-        private void OnPressed(object? sender, PointerPressedEventArgs e)
+        private void OnPressed(object? sender, PointerPressedEventArgs e) => HandlePressed(this, e);
+
+        private void HandlePressed(Window source, PointerPressedEventArgs e)
         {
-            var button = e.GetCurrentPoint(this).Properties.PointerUpdateKind;
+            var button = e.GetCurrentPoint(source).Properties.PointerUpdateKind;
             if (button is not (PointerUpdateKind.LeftButtonPressed or PointerUpdateKind.RightButtonPressed)) return;
 
-            var p = e.GetPosition(this);
-            var b = BubbleOverlay.Field.HitTest(Index, (Bounds.X + p.X * RenderScaling) / Scaling, (Bounds.Y + p.Y * RenderScaling) / Scaling);
+            var p = e.GetPosition(source);
+            var rs = source.RenderScaling;
+            var b = BubbleOverlay.Field.HitTest(Index, (Bounds.X + p.X * rs) / Scaling, (Bounds.Y + p.Y * rs) / Scaling);
             if (b == null) return;
             if (b.Spec != null && button == PointerUpdateKind.RightButtonPressed &&
-                ChaosRunHost.OnBubbleRightDown(new Point(Bounds.X + p.X * RenderScaling, Bounds.Y + p.Y * RenderScaling),
-                    Screens.Primary?.Scaling ?? 1))
+                ChaosRunHost.OnBubbleRightDown(new Point(Bounds.X + p.X * rs, Bounds.Y + p.Y * rs),
+                    source.Screens.Primary?.Scaling ?? 1))
             {
                 e.Handled = true;
                 return;
             }
-            BubbleOverlay.Press(b, (Bounds.X + p.X * RenderScaling) / Scaling, (Bounds.Y + p.Y * RenderScaling) / Scaling);
+            BubbleOverlay.Press(b, (Bounds.X + p.X * rs) / Scaling, (Bounds.Y + p.Y * rs) / Scaling);
             e.Handled = true;
         }
 
-        private void UpdateHover(PointerEventArgs e)
+        private void UpdateHover(PointerEventArgs e) => UpdateHover(this, e);
+
+        private void UpdateHover(Window source, PointerEventArgs e)
         {
-            var p = e.GetPosition(this);
-            BubbleOverlay.SetHover(Index, (Bounds.X + p.X * RenderScaling) / Scaling, (Bounds.Y + p.Y * RenderScaling) / Scaling);
+            var p = e.GetPosition(source);
+            var rs = source.RenderScaling;
+            BubbleOverlay.SetHover(Index, (Bounds.X + p.X * rs) / Scaling, (Bounds.Y + p.Y * rs) / Scaling);
         }
 
         /// <summary>The press is captured, so the hold's moves and release land here (WPF TickChannel reads them).</summary>
-        private void OnHold(PointerEventArgs e, bool held)
+        private void OnHold(PointerEventArgs e, bool held) => OnHold(this, e, held);
+
+        private void OnHold(Window source, PointerEventArgs e, bool held)
         {
             if (!BubbleOverlay.Field.Held) return;
-            var p = e.GetPosition(this);
-            BubbleOverlay.PointerHold(held, (Bounds.X + p.X * RenderScaling) / Scaling, (Bounds.Y + p.Y * RenderScaling) / Scaling);
+            var p = e.GetPosition(source);
+            var rs = source.RenderScaling;
+            BubbleOverlay.PointerHold(held, (Bounds.X + p.X * rs) / Scaling, (Bounds.Y + p.Y * rs) / Scaling);
         }
 
         /// <summary>After a step: input region = live clickable bubbles here; repaint if any were drawn.</summary>
@@ -1734,6 +1836,42 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }
             InputRectCount = n;
             var drawn = HasBubbles() || BubbleOverlay.HasSkinFx(Index);
+            if (HostedOnDemand)
+            {
+                if (!drawn)
+                {
+                    if (_stage != null) ReleaseStage(restore: false);
+                    _lastCount = 0;
+                    return;
+                }
+                if (_stage == null && !AcquireOnDemandStage())
+                {
+                    // Stage refused mid-run: fall back to showing this classic window.
+                    HostedOnDemand = false;
+                    if (!ReferenceEquals(Content, _layer)) Content = _layer;
+                    if (!IsVisible)
+                    {
+                        if (!BubbleOverlay.SkipPlatformChecksForTests)
+                        {
+                            X11Overlay.SetInputRects(this, Rects, InputRectCount);
+                            X11Overlay.SetOverrideRedirect(this, Bounds, topmost: Topmost);
+                        }
+                        Show();
+                    }
+                    X11Overlay.SetInputRects(this, Rects, InputRectCount);
+                    _layer.InvalidateVisual();
+                    _lastCount = 1;
+                    return;
+                }
+                if (StageWindow is { } sw)
+                {
+                    sw.IsHitTestVisible = InputRectCount > 0;
+                    X11Overlay.SetInputRects(sw, Rects, InputRectCount);
+                }
+                _layer.InvalidateVisual();
+                _lastCount = 1;
+                return;
+            }
             if (!drawn && _lastCount == 0) return;   // stayed empty: region already empty, nothing to repaint
             X11Overlay.SetInputRects(this, Rects, InputRectCount);
             _layer.InvalidateVisual();

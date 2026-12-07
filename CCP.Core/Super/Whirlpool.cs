@@ -143,6 +143,9 @@ public sealed class Whirlpool
     /// <summary>Drop to nothing at once (panic, switch off, base feature off).</summary>
     public void Reset() { Size = 0; _placed = false; }
 
+    /// <summary>Shallow scalar copy for the render thread so drawing does not hold the simulation gate.</summary>
+    public Whirlpool Snapshot() => (Whirlpool)MemberwiseClone();
+
     /// <summary>
     /// The pull on a thing at (x, y). Heavier things (mass above 1) move less. Scale is how small
     /// to draw it: 1 at the rim, about 0.14 at the eye. Eaten is true once it reaches the eye.
