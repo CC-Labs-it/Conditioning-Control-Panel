@@ -412,6 +412,24 @@ public sealed class BarkEngineTests : IDisposable
         Assert.False(e.IsWhisperAudioPlaying);
     }
 
+    [Fact]   // WPF BarkService.cs:1704: Chaos narrator holds ordinary barks, not guaranteed or safety lines.
+    public void NarratorHoldBlocksOrdinaryBarksButNotGuaranteedOrSafetyLines()
+    {
+        var clock = new PopQuizSchedulerTests.FakeClock();
+        var panic = Rule("Panic", "safe"); panic.ClassRaw = "safety";
+        var e = Engine(Rule("AttentionCheckFail", "eyes"), Rule("PossessionEffect", "mine"), panic);
+        e.Clock = clock;
+        bool speaking = true;
+        e.IsNarratorPlaying = () => speaking;
+        Assert.False(e.Raise("AttentionCheckFail"));
+        Assert.False(e.Raise("PossessionEffect"));
+        Assert.True(e.Raise("AttentionCheckFail", guaranteed: true));
+        Assert.True(e.Raise("Panic"));
+        speaking = false;
+        clock.Advance(TimeSpan.FromSeconds(6.1));
+        Assert.True(e.Raise("AttentionCheckFail"));
+    }
+
     [Fact]
     public void IdleRotationPersistsAcrossEnginesAndHonorsSpeechAndVolumeGates()
     {
