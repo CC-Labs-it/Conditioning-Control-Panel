@@ -64,7 +64,7 @@ public partial class ChasterTabView
         };
     }
 
-    internal void StopFxForPanic() { StopTagTug(); StopInteractionFx(resetBase: true); StopClockCountUp(snap: true); StopCalendarDraw(); }
+    internal void StopFxForPanic() { StopTagTug(); StopBursts(); foreach (var row in _rowPops.Keys.ToArray()) CancelRowPop(row); StopInteractionFx(resetBase: true); StopClockCountUp(snap: true); StopCalendarDraw(); }
     private void OnFxVisibilityChanged() { if (!IsEffectivelyVisible) StopFxForPanic(); else { GlowDigits(); SyncHoverStates(); } }
     private void OnFxMotionGateChanged() { GlowDigits(); if (!Env.AllowTransitions) { StopInteractionFx(resetBase: false); StopClockCountUp(snap: true); } }
     private void OnFxModChanged(object? sender, ModPackage mod) => Dispatcher.UIThread.Post(GlowDigits);
