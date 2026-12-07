@@ -34,6 +34,7 @@ public class MergedSignInOfferTests
         CoreSettings.ServiceProvider = () => settings;
         settings.Current.Welcomed = true;
         settings.Current.HasAcceptedAgeVerification = true;
+        settings.Current.FirstRunAssetsPromptShown = true;   // #4809: a welcomed profile with no assets folder is asked for one 500 ms after Show
         StartupLadder.ResetForTests();
         MainShellWindow? shell = null;
         try

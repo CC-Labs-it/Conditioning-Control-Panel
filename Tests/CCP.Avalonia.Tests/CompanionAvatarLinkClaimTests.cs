@@ -121,9 +121,11 @@ public sealed class CompanionAvatarLinkClaimTests
             Assert.Null(media.Owner);
             Assert.False(media.TickArmed);
 
-            // Refused Scrolller gate holds during the wait, then releases on refusal.
+            // The claim holds during the gate wait and releases when the page is refused after it. The Home host
+            // loads past a failed gate since f95c387b06 (WPF never gates Home, BrowserService.cs:126-187), so the
+            // refusal here is the engine's own.
             host.ScriptInvoker = script => { scripts.Add(script); return Task.FromResult<string?>(null); };
-            host.NavigationInvoker = _ => true;
+            host.NavigationInvoker = _ => false;
             var report = host.NewScrolllerEngine();
             var refused = shell.NavigateCompanionUrlAsync("https://127.0.0.1/refused");
             Assert.True(media.HoldsScreen);

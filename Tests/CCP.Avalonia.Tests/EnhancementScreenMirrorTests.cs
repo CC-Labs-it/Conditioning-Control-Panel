@@ -253,7 +253,8 @@ public sealed class EnhancementScreenMirrorTests {
     public Task ReassertRaisesOnlyTheEffectWindowsWpfSweeps() => Run(false, (player, host, topo, mirror) => {
         var tint = new ConditioningControlPanel.Avalonia.Views.Overlays.TintOverlayWindow();
         var spiral = new ConditioningControlPanel.Avalonia.Views.Overlays.SpiralOverlayWindow();
-        var stage = new ConditioningControlPanel.Avalonia.Views.Overlays.SharedOverlayStageWindow();
+        // Only a pinned (topmost) stage is reasserted since d0c77305d7 (WPF ChaosBubbleHostOverlay.cs:127-146).
+        var stage = new ConditioningControlPanel.Avalonia.Views.Overlays.SharedOverlayStageWindow { Topmost = true };
         var notices = new ConditioningControlPanel.Avalonia.Views.Overlays.FriendNotices(); var hidden = new ConditioningControlPanel.Avalonia.Views.Overlays.TintOverlayWindow();
         var all = new Window[] { notices, stage, spiral, tint }; foreach (var w in all) w.Show();
         var raised = new List<Window>(); player.EffectWindows = () => all.Append(hidden); player.RaiseEffect = raised.Add;

@@ -132,8 +132,10 @@ public sealed class ExclusivesVaultClickTests
                 .SetupWithoutStarting();
         var settings = CoreSettings.Current;
         var old = (settings.MotionLevel, settings.PerformanceMode);
-        // The Back Room has a host now (WPF MainWindow.Exclusives.cs:236); the Arcademy card is shown but still hostless.
+        // The Back Room has a host now (WPF MainWindow.Exclusives.cs:236), and so has the Arcademy since 71df0162b0: the
+        // Arcademy card is shown with its host taken away for this run, the one hostless card the shelf can show.
         ExclusiveFeature.ArcademyDoorProvider = () => true;
+        ConditioningControlPanel.Avalonia.Views.Games.GameWindow.Games.Remove("arcademy", out var registered);
         var shell = new MainShellWindow { Width = 1400, Height = 900 };
         try
         {
@@ -167,6 +169,7 @@ public sealed class ExclusivesVaultClickTests
         {
             shell.Close();
             ExclusiveFeature.ArcademyDoorProvider = null;
+            if (registered != null) ConditioningControlPanel.Avalonia.Views.Games.GameWindow.Games["arcademy"] = registered;
             (settings.MotionLevel, settings.PerformanceMode) = old;
         }
         return Task.CompletedTask;
@@ -179,7 +182,7 @@ public sealed class ExclusivesVaultClickTests
     [InlineData("dtrh", true)]
     [InlineData("focusgaze", true)]
     [InlineData("backroom", true)]
-    [InlineData("arcademy", false)]
+    [InlineData("arcademy", true)]   // its door opened in 71df0162b0 (class settlement lands)
     public void PremiumCardsMatchThePlayWallDoors(string key, bool onThisBuild) =>
         Assert.Equal(onThisBuild, ExclusivesTabView.IsOnThisBuild(key));
 }

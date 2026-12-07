@@ -40,8 +40,6 @@ public class PageContractTests
     /// <summary>Known rejections on this base. Each must still fail; a fixed one fails the test until it is removed here.</summary>
     static readonly Dictionary<(string Page, string Form), string> KnownRejects = new()
     {
-        // toAssetUrl rewrites the root-relative path to https://ccp.assets/ccp.assets/... (fixed on avalonia-port/s10-arcademy-local-assets, 277a8d8f88).
-        [("arcademy", "AssetPath")] = "toAssetUrl prefixes root-relative urls with ASSET_HOST",
         // isLocalUrl knows only https?://ccp.*/ hosts, so a 127.0.0.1 url is a tainted remote; the host should send AssetPath.
         [("arcademy", "AssetUrl")] = "isLocalUrl treats the 127.0.0.1 origin as remote",
         // LOCAL_URL_RE knows https?://ccp.*/ and root-relative only. GameWindow.Dtrh.cs sends AssetPath, but
