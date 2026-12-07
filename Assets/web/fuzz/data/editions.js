@@ -37,8 +37,11 @@ export const SMALL_CUT_IDS = Object.freeze(Object.values(SMALL_CUT).flat());
  *  row here instead. */
 export const SMALL_REQ = Object.freeze({});
 
-/** The most a phone shows at once in the small edition. Caps, not options: the late game stays readable. */
-export const PHONE_CAPS = Object.freeze({ bouncingButtons: 4, bouncingWords: 1, pictureFrames: 1, adBanners: 1 });
+/** The most a phone shows at once in the small edition. Caps, not options: the late game stays readable.
+ *  bouncingButtons 12 = the shop's max (round ten, owner on his iPhone 2026-11-29: "seems like max 4 are on screen"):
+ *  every owned copy is drawn and pays its own hits, as on the desktop and in the full edition on a phone. The copies hold
+ *  no endless loop, canvas seat or video (ui/live-budget.js never counts them); the stand-in rule stays for a lower cap. */
+export const PHONE_CAPS = Object.freeze({ bouncingButtons: 12, bouncingWords: 1, pictureFrames: 1, adBanners: 1 });
 
 /** The small edition's balance (lane S8): every small-only number, in one place. minutes: the Journey plan's planned
  *  length (sim/journey.js timeline), the small run's only length knob. No row price or pay changes: the full game
@@ -79,3 +82,7 @@ export const LLAMA8_GAP_MS = 300000;
 export const EXPO_FAIL_REASONS = Object.freeze(['offline', 'disk', 'refused']);
 /** Where the Expo's files load from when they sit in the tree (a local preview). A desktop host names its own base. */
 export const EXPO_DEFAULT_BASE = 'assets/expo/';
+/** The only hosts a WEB host's Expo base may name (contract C1, handoff-1130/tc-phone-beta/BRIEF.md, 2026-11-30): the
+ *  live game's own host and the beta game's. The web pack streams from there as plain files (no download step). A beta
+ *  served from another hostname is added here by name, never by a wildcard. */
+export const EXPO_WEB_HOSTS = Object.freeze(['tc.cclabs.app', 'tc-beta.cclabs.app']);

@@ -73,7 +73,7 @@ export const CLAUSES = Object.freeze({
   "Nobody is tilting my device. Straightening my head will not help. My head is getting heavy anyway."
  ],
  "wallpaper": [
-  "I accept that the CCP app changes my real desktop wallpaper. The web only pretends.",
+  "I accept a desktop that is only a picture, wearing my pictures. My real one is left alone.",
   "I will minimise everything to check, then keep it minimised, and keep looking."
  ],
  "tunnel": [
@@ -426,29 +426,29 @@ export const CLAUSES = Object.freeze({
   "I waive the credits. I waive the ending. I keep the button. I understand what I have kept."
  ],
  "m_mood": [
-  "I accept that each run starts with one (1) random mood that changes the rules.",
-  "A rule I did not choose is still a rule. Those are the easiest to follow."
+  "I accept that each run I may pick one (1) of two (2) moods, or none, and that a mood only ever helps.",
+  "I chose how I feel today. That is new. I will try not to make a habit of it."
  ],
  "m_static": [
-  "I accept a busy day: bouncing buttons move twice as fast, words come half as often."
+  "I accept a busy day: bouncing buttons move a little faster and pay 25% more."
  ],
  "m_pink": [
-  "I accept a pink day: Colour is free, looks cost half, everything else costs more."
+  "I accept a pink day: Colour is free and looks cost half. Nothing else changes, except the pink."
  ],
  "m_quiet": [
-  "I accept a quiet day: the game stays silent at first and Rest pays extra. Shh."
+  "I accept a hushed day: Rest pays 25% more and the music sits a little softer. Shh."
  ],
  "m_rush": [
-  "I accept a rush: everything is cheaper and the shop shows three (3) items at once."
+  "I accept a rush: everything costs 15% less, and a car goes past for no reason."
  ],
  "m_lucky": [
-  "I accept a lucky day: the golden button comes twice as often, lucky taps pay less."
+  "I accept a lucky day: the golden button comes twice as often, and each one brings a clover."
  ],
  "m_broke": [
-  "I accept a broke day: adverts pay double and everything else pays a bit less."
+  "I accept a sponsored day: adverts pay double, and every press tells me it was worth it."
  ],
  "m_watch": [
-  "I accept that EMI arrives far too early today and comments on everything I do.",
+  "I accept that EMI arrives far too early today, comments on everything I do, and tips me a little for it.",
   "I understand that she was not invited, has not noticed, and will take my silence as encouragement."
  ],
  "z_map": [

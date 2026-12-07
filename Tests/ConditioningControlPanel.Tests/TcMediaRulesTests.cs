@@ -178,6 +178,31 @@ public class TcMediaRulesTests
         Assert.Contains("DisposePictures();", Src("TcHostService.cs"));
     }
 
+    /// <summary>ccp-bugs 1771: the Offline Mode refusal names Offline Mode and the place to switch it, with the
+    /// same words the Settings tab shows, and every code the host can send has its own line on the card.</summary>
+    [Fact]
+    public void The_offline_refusal_names_offline_mode_and_where_to_switch_it()
+    {
+        var root = FindRoot();
+        var terms = File.ReadAllText(Path.Combine(root, "Assets", "web", "fuzz", "data", "content", "terms.js"));
+        var lang = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(Path.Combine(SourceRoots.LanguagesDirectory, "en.json")));
+        var line = System.Text.RegularExpressions.Regex.Match(terms, @"'offline': '([^']*)'").Groups[1].Value;
+        Assert.Contains((string)lang["setting_offline_mode"]!, line);
+        Assert.Contains("Settings > " + (string)lang["set2_section_data"]! + " > " + (string)lang["setting_offline_mode"]!, line);
+        Assert.DoesNotContain("profile", line);
+        foreach (var code in new[] { TcMediaRules.RefusalReason(false, true), TcMediaRules.RefusalReason(false, false) })
+            Assert.Contains("'" + code + "':", terms);
+    }
+
+    private static string FindRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "ConditioningControlPanel", "Services", "Tc")))
+            dir = dir.Parent;
+        Assert.NotNull(dir);
+        return dir!.FullName;
+    }
+
     [Fact]
     public void The_medal_is_always_the_same_claim_and_the_receipt_goes_back_unchanged()
     {

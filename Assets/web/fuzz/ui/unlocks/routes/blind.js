@@ -82,7 +82,7 @@ export default {
     mount(ctx) {
       const next = deck(RADIO_LINES, ctx);
       ctx.audio.loop('assets/audio/ambient/radio.ogg', { bus: 'ambient', gain: 0.5 });
-      const host = ctx.el('div', 'height:130px;background:#6b4a2b;border-radius:6px;box-sizing:border-box;padding:8px;', null, ctx.dock({ edge: 'left' }));
+      const host = ctx.el('div', 'height:130px;background:#6b4a2b;border-radius:6px;box-sizing:border-box;padding:8px;', null, ctx.dock({ edge: 'left', phone: { kind: 'passive', aspect: 1.7, minW: 96 } }));   // phone cockpit: decorative radio
       const dial = ctx.el('div', 'position:relative;height:18px;background:#f3e6c0;border:1px solid #3a2815;box-sizing:border-box;overflow:hidden;', null, host);
       const needle = ctx.el('div', 'position:absolute;top:0;left:2px;width:2px;height:100%;background:#b3121d;', null, dial);
       if (!ctx.gentle) ctx.anim(needle, [{ left: '2%' }, { left: '96%' }], { duration: 3200, iterations: Infinity, direction: 'alternate', easing: 'ease-in-out' });

@@ -71,7 +71,7 @@ const ITEM_NAMES = {
   'profile.frame.gilt': 'Gilt Frame', 'profile.frame.polaroid': 'Polaroid Frame', 'profile.avatar.emi-pixel': 'Pixel EMI',
   'profile.avatar.rain-portrait': '{companion} Portrait', 'desk.hat.top-hat': 'The Pompous Topper', 'desk.hat.party': 'The Giddy Cone',
   'desk.toy.rubber-duck': 'The Suggestible Duck', 'desk.toy.snow-globe': 'The Foggy Forecast', 'prime.paint.host-gold': 'Host Gold Paint',
-  'prime.trail.podium': 'Podium Ribbons', 'prime.frame.room-host': 'Room Host Frame', 'prime.banner.arena': 'Arena Banner',
+  'prime.trail.podium': 'Podium Ribbons', 'prime.frame.room-host': 'Room Host Frame', 'profile.frame.year-one': 'Year One Frame', 'prime.banner.arena': 'Arena Banner',
   jackpot_remix: 'Jackpot Remix', rt_demo: 'Racing Thoughts Demo', high_roller: 'High Roller', flashes_v2: 'Extra Flashes',
   bubbles_v2: 'Extra Bubbles', rt_bundle_1: 'Racing Thoughts Vol. 1', rt_bundle_2: 'Racing Thoughts Vol. 2',
   rt_bundle_3: 'Racing Thoughts Vol. 3',
