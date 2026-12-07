@@ -104,6 +104,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         // no run, and cancels a boot-error fallback still queued on the dispatcher.
         internal static void CancelPendingDtrhFallbacks() => _dtrhPanicEpoch++;
 
+        /// <summary>WPF App.xaml.cs:3239-3249: --dtrh opens DtRH at startup for a tier that may play it.
+        /// A refusal only logs: a dialog would fire before the user has done anything.</summary>
+        internal static GameWindow? LaunchDtrhFromArgs(string[]? args)
+        {
+            if (args == null || !args.Contains("--dtrh", StringComparer.Ordinal)) return null;
+            if (DtrhLocked()) { Log.Information("--dtrh ignored: the tier gate refused"); return null; }
+            return Launch(DtrhId);
+        }
+
+        /// <summary>WPF App.OnExit:5948 CloseActive. Stricter than WPF: the window closes now, because the
+        /// 1,200 ms end-run watchdog cannot tick during exit; the close still banks a mid-run snapshot.</summary>
+        internal static void CloseDtrhForExit()
+        {
+            _dtrhPanicEpoch++; // a queued heartbeat recovery must not relaunch during exit
+            GameWindow[] windows;
+            lock (Open) windows = Open.Where(w => w.IsDtrh).ToArray();
+            foreach (var window in windows) { window._dtrhExiting = true; window.Close(); }
+        }
+
         internal static void CloseDtrhForModSwitch()
         {
             _dtrhPanicEpoch++; // cancel a queued recovery of the old mod

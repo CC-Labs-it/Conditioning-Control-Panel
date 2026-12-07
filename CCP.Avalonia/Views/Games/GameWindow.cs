@@ -149,8 +149,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 else if (live.Spec.Id == JustDropId) live.FocusJustDropPage();
                 else ActivateAndFocusWeb(live, live.Web);   // the shell's window is never shown
                 if (live.IsRace) live.QueueRaceFocus();
-                // WPF PieceByPieceHostService.cs:165: reopening a live board returns its keyboard too.
-                if (live.Spec.Id == PbpId)
+                // WPF PieceByPieceHostService.cs:165 and DtrhHostService.cs:142: reopening returns the page its keyboard too.
+                if (live.Spec.Id == PbpId || live.IsDtrh)
                     Dispatcher.UIThread.Post(() => { if (!live._closing) live.Web.FocusPage(); }, DispatcherPriority.Loaded);
                 if (live.IsBreakout && live.Spec.Id != spec.Id)
                 {
