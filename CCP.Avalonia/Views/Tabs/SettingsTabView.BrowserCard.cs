@@ -176,7 +176,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         private void HookBrowserCard()
         {
-            BrowserWebHost.AllFramesDocumentStartScript = FrameMediaScript;
+            BrowserWebHost.AllFramesDocumentStartScript = FrameMediaScript + "\n" + Windows.MainShellWindow.BrowserMediaReporterScript;
+            BrowserWebHost.ConfigureNative = Platform.HomeBrowserWebView2Settings.Attach;
             BrowserWebHost.RouteBrowserPopups = true; // WPF BrowserService.cs:538-562
             // WPF BrowserService.cs:182-187 (#449/#439: black video, audio plays). Own folder: WebView2 refuses a
             // profile reopened with other arguments (GameWindow.cs:248-255).

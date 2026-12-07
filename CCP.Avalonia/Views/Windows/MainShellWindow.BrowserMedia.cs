@@ -1,7 +1,9 @@
-// PORTED from ConditioningControlPanel/MainWindow/MainWindow.Browser.cs:1089-1240 (OnBrowserWebMessageReceived,
-// HandleBrowserMediaMessage) and the always-on media reporter of Services/Browser/BrowserService.cs:337-460.
-// The session itself is Core BrowserMediaSession. The reporter is injected after each completed Home navigation
-// (WebHost has no general document-created script); its bound flag keeps a second injection harmless.
+// PORTED from ConditioningControlPanel/MainWindow/MainWindow.Browser.cs:104-108, 1089-1240
+// (FrameWebMessageReceived, OnBrowserWebMessageReceived, HandleBrowserMediaMessage) and the always-on
+// media reporter of Services/Browser/BrowserService.cs:344-491.
+// The session itself is Core BrowserMediaSession. The reporter is installed for all frames at document
+// start via WebHost.AllFramesDocumentStartScript, with NavigationFinished as a top-frame fallback; its
+// bound flag keeps a second injection harmless.
 
 using System.Text.Json;
 using ConditioningControlPanel.Services.Browser;
@@ -11,17 +13,37 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 {
     public partial class MainShellWindow
     {
-        /// <summary>WPF BrowserService.cs:343-460, posting through invokeCSharpAction where WebKitGTK provides it.</summary>
+        /// <summary>WPF BrowserService.cs:344-462, adapted for top frame and iframes across WebView2, WebKitGTK, WPE and WKWebView.</summary>
         internal const string BrowserMediaReporterScript = """
             (function() {
                 if (window.__ccpMediaBound) return;
                 window.__ccpMediaBound = true;
+                var isTop = true;
+                try { isTop = !window.top || window === window.top; } catch (_) { isTop = false; }
+                function sendHost(s) {
+                    if (typeof window.invokeCSharpAction === 'function') { window.invokeCSharpAction(s); return true; }
+                    if (window.chrome && window.chrome.webview && typeof window.chrome.webview.postMessage === 'function') {
+                        window.chrome.webview.postMessage(s); return true;
+                    }
+                    return false;
+                }
                 function post(o) {
-                    try {
-                        var s = JSON.stringify(o);
-                        if (typeof window.invokeCSharpAction === 'function') window.invokeCSharpAction(s);
-                        else window.chrome.webview.postMessage(s);
-                    } catch (_) {}
+                    if (!isTop) {
+                        try {
+                            if (window.top && typeof window.top.postMessage === 'function') {
+                                window.top.postMessage({ __ccpMediaFrame: true, payload: o }, '*');
+                                return;
+                            }
+                        } catch (_) {}
+                    }
+                    try { sendHost(JSON.stringify(o)); } catch (_) {}
+                }
+                if (isTop) {
+                    window.addEventListener('message', function(e) {
+                        var d = e && e.data;
+                        if (e.source !== window && d && d.__ccpMediaFrame === true && d.payload && d.payload.type === 'ccpMedia')
+                            post(d.payload);
+                    });
                 }
                 function durOf(m) { var d = m.duration; return (isFinite(d) && d > 0) ? d : 0; }
                 function playedOf(m) {
@@ -43,12 +65,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         post({ type: 'ccpMedia', state: 'progress', pos: active.currentTime || 0, dur: durOf(active), played: playedOf(active) });
                     }, 1000);
                 }
+                function cancelPendingStop() { if (pauseTimer) { clearTimeout(pauseTimer); pauseTimer = null; } }
                 function report(reason) {
+                    cancelPendingStop();
                     active = null;
                     if (beat) { clearInterval(beat); beat = null; }
                     post({ type: 'ccpMedia', state: 'stopped', reason: reason });
                 }
-                function cancelPendingStop() { if (pauseTimer) { clearTimeout(pauseTimer); pauseTimer = null; } }
                 function onPlaying(e) {
                     var m = e.target;
                     if (!isRealPlayback(m)) return;
@@ -59,7 +82,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 }
                 function onEnded(e) {
                     if (active && e.target !== active) return;
-                    cancelPendingStop();
                     report('ended');
                 }
                 // A pause must last 2 s before it counts: seeks, buffering and ad breaks pause too.
