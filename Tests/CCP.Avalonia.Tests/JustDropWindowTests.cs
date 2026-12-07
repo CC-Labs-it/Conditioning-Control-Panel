@@ -115,6 +115,43 @@ public sealed class JustDropWindowTests
         .GetMethod("SetJustDropFullscreen", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(window, new object[] { on });
 
     [Theory]
+    [InlineData("gtk")]
+    [InlineData("wpe")]
+    [InlineData("windows")]
+    public void JustDropUsesItsOwnPersistentProfile(string engine) => Run(shell =>
+    {
+        JustDropService.SetServerEnabledForTests(true);
+        shell.ShowTab("justdrop");
+        var web = Open()!.Web;
+        var folder = Path.Combine(CorePaths.UserData, "browser_data_avalonia_justdrop");
+        Assert.Equal(folder, web.PersistentUserDataFolder);
+        Assert.Equal(folder, web.WindowsUserDataFolder);
+        var type = engine switch
+        {
+            "gtk" => typeof(global::Avalonia.Platform.GtkWebViewEnvironmentRequestedEventArgs),
+            "wpe" => typeof(global::Avalonia.Platform.LinuxWpeWebViewEnvironmentRequestedEventArgs),
+            _ => typeof(global::Avalonia.Platform.WindowsWebView2EnvironmentRequestedEventArgs),
+        };
+        var args = (global::Avalonia.Controls.WebViewEnvironmentRequestedEventArgs)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(type);
+        web.ApplyPersistentProfile(args);
+        switch (args)
+        {
+            case global::Avalonia.Platform.GtkWebViewEnvironmentRequestedEventArgs gtk:
+                Assert.Equal(folder, gtk.BaseDataDirectory);
+                Assert.Equal(Path.Combine(folder, "cache"), gtk.BaseCacheDirectory);
+                Assert.False(gtk.EphemeralDataManager);
+                break;
+            case global::Avalonia.Platform.LinuxWpeWebViewEnvironmentRequestedEventArgs wpe:
+                Assert.Equal(folder, wpe.DataDirectory);
+                Assert.Equal(Path.Combine(folder, "cache"), wpe.CacheDirectory);
+                break;
+            case global::Avalonia.Platform.WindowsWebView2EnvironmentRequestedEventArgs windows:
+                Assert.Equal(folder, windows.UserDataFolder);
+                break;
+        }
+    });
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void FullscreenRestoresMovedFrameAndMaximizedState(bool maximized) => Run(shell =>
