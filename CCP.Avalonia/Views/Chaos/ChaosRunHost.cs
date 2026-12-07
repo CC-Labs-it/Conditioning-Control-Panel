@@ -413,24 +413,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                         BubbleOverlay.SpawnChaos(ChaosBubbleVariants.BuildPrism(effIntensity, cfg.EffectIntensity,
                             treatOnly: _state.PrismTreatOnly), hitboxScale: cfg.HitboxScale, liveMagnet: _state.MagnetEnabled);
                     }
-                }
 
-                // WPF ChaosModeService.cs:1182-1199: The Brittle rides alongside ordinary spawns from Tempted+, half odds on Gentle.
-                if (ChaosMeta.AtLeast(ChaosRank.Tempted)
-                    && Rng.NextDouble() < ChaosTuning.BRITTLE_SPAWN_CHANCE * (cfg.Difficulty == ChaosDifficulty.Easy ? 0.5 : 1.0))
-                {
-                    if (!ChaosMeta.State.SeenBrittle)
+                    // WPF ChaosModeService.cs:1182-1199: from Tempted+ (half odds on Gentle) the Brittle rides an ordinary spawn only, never a Chaperone, Bound or Tease slot.
+                    if (ChaosMeta.AtLeast(ChaosRank.Tempted)
+                        && Rng.NextDouble() < ChaosTuning.BRITTLE_SPAWN_CHANCE * (cfg.Difficulty == ChaosDifficulty.Easy ? 0.5 : 1.0))
                     {
-                        ChaosMeta.State.SeenBrittle = true;
-                        ChaosMeta.Save();
-                        ChaosAnnouncerOverlay.Announce(
-                            $"{Loc.Get("chaos_brittle_title")}: {Loc.Get("chaos_brittle_hint")}",
-                            ChaosAnnounceKind.Temptation, artKey: "brittle", subText: Loc.Get("chaos_brittle_hint"));
-                        _state.PushEvent(Loc.Get("chaos_brittle_event"));
+                        if (!ChaosMeta.State.SeenBrittle)
+                        {
+                            ChaosMeta.State.SeenBrittle = true;
+                            ChaosMeta.Save();
+                            ChaosAnnouncerOverlay.Announce(
+                                $"{Loc.Get("chaos_brittle_title")}: {Loc.Get("chaos_brittle_hint")}",
+                                ChaosAnnounceKind.Temptation, artKey: "brittle", subText: Loc.Get("chaos_brittle_hint"));
+                            _state.PushEvent(Loc.Get("chaos_brittle_event"));
+                        }
+                        ChaosMeta.MarkDiscovered("bubble:brittle");
+                        var brittle = ChaosBubbleVariants.BuildBrittle(effIntensity, cfg.EffectIntensity, _state.BubbleScale);
+                        BubbleOverlay.SpawnChaos(brittle, motion: brittle.Motion, hitboxScale: cfg.HitboxScale, liveMagnet: _state.MagnetEnabled);
                     }
-                    ChaosMeta.MarkDiscovered("bubble:brittle");
-                    var brittle = ChaosBubbleVariants.BuildBrittle(effIntensity, cfg.EffectIntensity, _state.BubbleScale);
-                    BubbleOverlay.SpawnChaos(brittle, motion: brittle.Motion, hitboxScale: cfg.HitboxScale, liveMagnet: _state.MagnetEnabled);
                 }
             }
             // WPF :1202-1212: darters roll on their own, independent of the bubble cap.
