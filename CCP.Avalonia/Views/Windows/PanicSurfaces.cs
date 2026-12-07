@@ -34,6 +34,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("emergency-exit", _ => EmergencyExitWindow.Current?.Close(), () => EmergencyExitWindow.Current != null),
             // WPF HandlePanicKeyPress / TriggerPanicFromRemote (main 7e14c2870): Circe's Tab opens its ten-minute
             // safety hold on EVERY panic (key, tray, voice, leash gate); the way out is never priced.
+            // The Dares cards close (a consent walk ends with them) before "dares" cancels a start on the wire.
+            // The slip goes with them, at once: stricter than WPF, whose slip stays up through a panic.
+            new("dares-cards", _ => { Dialogs.Dares.DareDebtCard.CloseForPanic(); Dialogs.Dares.DareOfferCard.CloseForPanic(); Dialogs.Dares.DareSlipWindow.CloseForPanic(); }),
+            new("dares", _ => Platform.DareHead.StopForSafety()),
             new("chaster-hold", _ => ConditioningControlPanel.Services.Safety.PanicChasterHold.Open("panic")),
             // WPF LeashOnPanicPress, the first thing a panic press does: the leash task parks (kept pending), its
             // video window closes, the gate stands back ten minutes.
@@ -43,6 +47,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("deeper-editor-error", _ => MainShellWindow.CloseDeeperEditorErrors()),
             new("deeper-tutorial", _ => Deeper.DeeperEditorWindow.StopTutorialContinuationForPanic()),
             new("lights-down", _ => Overlays.LightsDownOverlay.CloseAll()), // WPF LightsDownService.cs:89
+            // WPF App.xaml.cs KillAllAudio (f4b6705ea6): snow layers clear, radio and winter sounds stop.
+            new("winter", _ => Platform.WinterSounds.StopAllForPanic()),
             new("help-video", _ => HelpVideoWindow.CloseCurrent(forPanic: true)), // Stricter than WPF MainWindow.xaml.cs:2017: include tutorial media in stop-all.
             new("emi-ring", _ => EmiDesk.EmiDeskService.Instance.Window?.CloseRing()), // stricter safety: fold on every panic route
             // Stricter than WPF MainWindow.Patreon.cs:1544: panic discards pending trigger edits.
@@ -63,6 +69,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("quest-stamps", sh => sh?.StopQuestStampsForPanic()),   // #3235 HideStampPopup, then the stamped pop (flash, scale) resets
             new("quest-voice", _ => ConditioningControlPanel.Services.Flash.FlashCelebrationVoice.Stop()),
             new("voice-capture", sh => sh?.CancelVoicePrompt(), After: ["intake"]),   // intake loops end before the mic abort
+            new("wake-calibration", sh => sh?.CancelWakeCalibration()),   // stricter than WPF, which never cancelled it: the mic closes now
             // decisions "Panic <-> mic": capture and the command chain end first; WPF :1553 FirstShowService.Stop() before CancelPendingAi.
             // WPF ConversationPage.xaml.cs:42 cancels on unload; keep the old lane's stricter explicit panic stop.
             new("companion-conversation", sh => sh?.Named<Tabs.CompanionTabView>("CompanionTab")
@@ -72,6 +79,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("blink-trainer", _ => Overlays.BlinkTrainerSession.Stop()),
             new("gaze-minigame", _ => Lab.GazeMinigame.GazeMinigameWindow.CloseAllForPanic(), Lab.GazeMinigame.GazeMinigameWindow.IsAnyRunning),   // ends before the camera stop below
             new("quiz", _ => QuizWindow.ForceCloseAll()), // WPF MainWindow.xaml.cs:2080
+            new("promo-card", _ => PromoCardWindow.CloseForPanic()), // tray, voice, remote; the key closes it first (PanicKey.cs)
             // WPF MainWindow/MainWindow.xaml.cs:2104 KillAllAudio: stop level-up audio, plus interaction flashes.
             new("shell-hero", sh => sh?.StopHeroForPanic()),   // also the companion milestone sound: one WPF PlayLevelUpSound handle
             new("mantra-chant", _ => Platform.MantraChantHost.StopForPanic()), // WPF App.xaml.cs:1880: stop and clear opt-in
@@ -185,7 +193,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("roster-personality", _ => Controls.Companion.WorkshopAccordion.CloseRosterMessagesForPanic()),
             new("companion-transcript", _ => Controls.Companion.CompanionTranscriptWindow.CloseForPanic()),   // P06; WPF left the History modal up
             new("screen-shake", _ => Deeper.ScreenShake.Stop()),
-            new("possession", _ => { Possession.PossessionAvaloniaHead.Warden?.Stop(); App.Possession?.UndoAll(); Possession.PossessionRuntime.UndoAllLive(); Possession.WhereYouAreScene.UndoAllLive(); Possession.XpDrainEffect.UndoAllLive(); }),   // every touched control gets its own transform back now (WPF PossessionDirector.UndoAll)
+            new("possession", _ => { Possession.PossessionAvaloniaHead.Warden?.Stop(); App.Possession?.UndoAll(); Possession.PossessionRuntime.UndoAllLive(); Possession.WhereYouAreScene.UndoAllLive(); Possession.XpDrainEffect.UndoAllLive(); Possession.RailSweepScene.UndoAllLive(); Possession.TheCountScene.UndoAllLive(); }),   // every touched control gets its own transform back now (WPF PossessionDirector.UndoAll)
             // WPF Features/VideoFeatureControl.xaml.cs:533 error box; also close it on panic.
             new("video-test-error", _ => Features.VideoFeatureControl.CloseTestErrorsForPanic()),
             new("chaster-booked-pop", _ => Overlays.ChasterBookedPop.CloseAll()),
@@ -213,6 +221,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("launcher-lobby-claim", _ => LauncherWindow.CancelLobbyClaimForPanic()),
             // Stricter than WPF MainWindow.xaml.cs:1934-2013: retire calibration before camera teardown.
             new("webcam-calibration", _ => WebcamCalibrationWindow.CloseAllForPanic()),
+            // Safety-adjacent: panic stops Dares counting and releases any camera check opened by the meter.
+            new("dare-meter", _ => Platform.DareMeterHead.StopForPanic(), After: ["engine"]),
             new("camera", _ => MainShellWindow.StopCameraForPanic(), After: ["gaze-minigame", "webcam-calibration"]),   // decision C: last, fire-and-forget; gaze reads it
         };
 

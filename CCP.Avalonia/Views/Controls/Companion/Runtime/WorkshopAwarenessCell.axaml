@@ -126,7 +126,7 @@
                         Minimum="10" Maximum="300" Value="90" Margin="0,4,0,8"/>
                 <Grid>
                     <TextBlock Text="{loc:Str label_reaction_cooldown_max}" Theme="{StaticResource CmpCellLabelStyle}"/>
-                    <TextBlock x:Name="TxtAwarenessCooldownMax" Text="Off"
+                    <TextBlock x:Name="TxtAwarenessCooldownMax" Text="{loc:Str label_cooldown_off}"
                                Theme="{StaticResource CmpCellValueStyle}"/>
                 </Grid>
                 <Slider x:Name="SliderAwarenessCooldownMax" Theme="{DynamicResource PinkSlider}"

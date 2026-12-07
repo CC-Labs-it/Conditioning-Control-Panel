@@ -19,12 +19,12 @@ namespace ConditioningControlPanel.Avalonia.Controls.HelpLoops.Scenes
 
         private static readonly IBrush Ghost = LoopPalette.Solid("#ffb3dc");
         private static readonly IBrush CellOff = LoopPalette.Solid("#3b3060");
-        private static readonly Pen Edge = new(LoopPalette.Solid("#342a55"), 1);   // palette Border
+        private static readonly IPen Edge = new ImmutablePen(LoopPalette.Solid("#342a55"), 1);   // palette Border
 
         // Accent-derived brushes/pen, rebuilt only when the accent changes.
         private Color? _accent;
         private IBrush _glow = null!, _cellHalo = null!;
-        private Pen _hotEdge = null!;
+        private IPen _hotEdge = null!;
         // Letter widths and the "16 ms" label never change: measured once, on the first frame.
         private double[]? _widths;
         private FormattedText? _label;
@@ -50,7 +50,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.HelpLoops.Scenes
                 _accent = c;
                 _glow = Alpha(c, .22);
                 _cellHalo = Alpha(c, .4);
-                _hotEdge = new Pen(f.P.Accent, 1);
+                _hotEdge = new ImmutablePen(f.P.Accent, 1);
             }
 
             bool on = false;

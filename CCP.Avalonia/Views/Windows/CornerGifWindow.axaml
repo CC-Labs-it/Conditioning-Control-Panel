@@ -15,6 +15,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+        xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
         x:Class="ConditioningControlPanel.Avalonia.Views.Windows.CornerGifWindow"
         Title="Corner GIFs"
         Width="460" Height="640"
@@ -54,7 +55,7 @@
                 Padding="16,8"
                 HorizontalAlignment="Right"
                 Margin="0,14,0,0">
-            <TextBlock Text="Done"/>
+            <TextBlock Text="{loc:Str btn_done}"/>
         </Button>
     </Grid>
 </Window>

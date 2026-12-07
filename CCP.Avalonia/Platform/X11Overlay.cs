@@ -651,6 +651,10 @@ internal static class X11Overlay
         }
     }
 
+    // WPF ChaosWindowZ.cs:47-50: explicitly leave the native topmost band on every request.
+    internal static bool Demote(TopLevel window) =>
+        TryGet(window, OverlayBackend.Win32, out var hwnd) && Win32Overlay.SetStacking(hwnd, false);
+
     /// <summary>WPF OverlayService.cs:3376-3381: repin at the top without activation.
     /// Managed clients can be reparented: ask the WM to raise the client and also raise its
     /// root-level frame. Override-redirect windows are already children of root.</summary>

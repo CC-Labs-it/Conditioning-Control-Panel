@@ -148,16 +148,6 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             GiggleFromCategory("FlashClicked");
         }
 
-        // WPF AvatarTubeWindow.Speech.cs:2346-2371.
-        private void GiggleFromCategory(string category)
-        {
-            var phrases = CompanionPhraseEditorDialog.LoadPhrases()
-                .Where(p => p.Category == category && p.IsEnabled).ToArray();
-            if (phrases.Length == 0) return;
-            var phrase = phrases[_random.Next(phrases.Length)];
-            Giggle(phrase.Text, phraseAudioPath: phrase.AudioFilePath ?? CompanionEventAudio.Resolve(phrase.Text));
-        }
-
         /// <summary>WPF gates shared by both handlers: startup cooldown, bubble up, category.</summary>
         private bool MayReact(ActivityCategory category) =>
             (DateTime.Now - _startupTime).TotalSeconds >= StartupCooldownSeconds

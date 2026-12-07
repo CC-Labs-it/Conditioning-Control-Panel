@@ -189,13 +189,13 @@ namespace ConditioningControlPanel.Avalonia.Possession
 
         internal static PossessionDirectorHead CreateDirectorHead() => new()
         {
-            Scenes = () => new[] { new WhereYouAreScene() },
+            Scenes = () => new global::ConditioningControlPanel.Services.Possession.Scenes.IPossessionScene[] { new RailSweepScene(), new WhereYouAreScene(), new TheCountScene() },
             OnUi = OnUi,
             UiAlive = () => Application.Current != null && !_shutdownStarted,
             Settings = () => CoreSettings.Service?.Current,
             MainHost = () => (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow as IPossessionHost,
             Attribution = AttributionFor,
-            StopReleasedEffects = host => { try { DokiDialogEffect.StopFades(host); } finally { XpDrainEffect.StopForHost(host); } },
+            StopReleasedEffects = host => { try { DokiDialogEffect.StopFades(host); DeleteDialogEffect.StopFades(host); } finally { XpDrainEffect.StopForHost(host); } },
             Pointer = () => LastPointer(),
             BoundsOf = (host, el) => host is IAvaloniaPossessionHost h && el is Control c && h.BoundsOnGhostLayer(c) is { } r
                 ? (r.X, r.Y, r.Width, r.Height)

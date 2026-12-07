@@ -29,7 +29,7 @@ public sealed class FriendsPickerAppearanceTests
             var stamp = drawer.GetLogicalDescendants().OfType<Button>().First(x => (x.Tag as string)?.StartsWith("friends-poke:") == true);
             // WPF FriendsDrawer.Pickers.cs:31-45 and DareLook.cs:172,797: compact stamp, radius 6, Video edge.
             Assert.Equal(new CornerRadius(6), stamp.CornerRadius);
-            Assert.Equal(Color.FromRgb(0xCC, 0x3D, 0x7A), Assert.IsType<SolidColorBrush>(stamp.BorderBrush).Color);
+            Assert.Equal(Color.FromRgb(0xCC, 0x3D, 0x7A), Assert.IsAssignableFrom<ISolidColorBrush>(stamp.BorderBrush).Color);
             drawer.OpenPickerFor("u_on", "invite");
             var tile = drawer.GetLogicalDescendants().OfType<Button>().Single(x => (string?)x.Tag == "friends-invite:goon");
             Assert.False(tile.IsEnabled);
@@ -38,7 +38,7 @@ public sealed class FriendsPickerAppearanceTests
             // WPF Pickers.cs:116 and DareLook.cs:826-833: Ink block with a 5 px radius.
             var badge = Assert.IsType<Border>(tile.GetLogicalDescendants().Single(x => x is Control c && (string?)c.Tag == "friends-invite-lock:goon"));
             Assert.Equal(new CornerRadius(5), badge.CornerRadius);
-            Assert.Equal(Color.FromRgb(0x3A, 0x1D, 0x78), Assert.IsType<SolidColorBrush>(badge.Background).Color);
+            Assert.Equal(Color.FromRgb(0x3A, 0x1D, 0x78), Assert.IsAssignableFrom<ISolidColorBrush>(badge.Background).Color);
             // WPF Pickers.cs:107-108: the picture keeps rounded corners, so the clip is a rounded Border.
             var clip = Assert.IsType<Border>(Assert.IsType<Grid>(badge.Parent).Parent);
             Assert.True(clip.ClipToBounds);

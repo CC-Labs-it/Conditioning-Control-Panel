@@ -12,6 +12,7 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using ConditioningControlPanel.Avalonia.Controls.Fx;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Localization;
@@ -138,6 +139,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             catch (Exception ex) { Serilog.Log.Debug("[Chaster] booked pop close: {E}", ex.Message); }
         }
 
+        protected override void OnClosed(EventArgs e)
+        {
+            Gone = true; _clock?.Stop(); Live.Remove(this); base.OnClosed(e);
+        }
+
         private void Run()
         {
             _clock = Frames is { } f ? new FrameClock(f) : new FrameClock(this);
@@ -199,8 +205,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal sealed class PopStage : Control
         {
             private static readonly FontFamily Display = new("Fredoka, Segoe UI");
-            private static readonly IBrush OutlineBrush = new SolidColorBrush(Color.FromArgb(0xF0, 0x1A, 0x0C, 0x1E));
-            private static readonly IBrush BadgeBrush = new SolidColorBrush(Color.FromArgb(0xC8, 0x1A, 0x0C, 0x1E));
+            private static readonly IBrush OutlineBrush = new ImmutableSolidColorBrush(Color.FromArgb(0xF0, 0x1A, 0x0C, 0x1E));
+            private static readonly IBrush BadgeBrush = new ImmutableSolidColorBrush(Color.FromArgb(0xC8, 0x1A, 0x0C, 0x1E));
             private readonly BookedPopLayout.PopPlan _plan;
             private readonly (double Angle, double Dist, double Size, double Ms, bool White)[] _sparks;
             private Geometry? _geometry;

@@ -21,19 +21,37 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         public string OpenLabel { get; } = Str("inbox_open", "Open");
         public string DismissLabel { get; } = Str("inbox_dismiss", "Dismiss");
 
+        private readonly System.Collections.ObjectModel.ObservableCollection<InboxItem> _inbox;
+        private bool _inboxSubscribed;
+
         public InboxFlyout()
         {
             InitializeComponent();
-
-            TxtInboxTitle.Text = Str("inbox_title", "Inbox");
-            TxtInboxEmpty.Text = Str("inbox_empty", "Nothing waiting.");
-
-            var inbox = StartupLadder.Inbox.Items;
-            ItemsInbox.ItemsSource = inbox;
-            inbox.CollectionChanged += OnInboxChanged;
-            Unloaded += (_, _) => inbox.CollectionChanged -= OnInboxChanged;
+            _inbox = StartupLadder.Inbox.Items;
+            SetInboxSubscription(true);
 
             RefreshEmptyState();
+        }
+
+        private void SetInboxSubscription(bool on)
+        {
+            if (_inboxSubscribed == on) return;
+            _inboxSubscribed = on;
+            if (on) { ItemsInbox.ItemsSource = _inbox; _inbox.CollectionChanged += OnInboxChanged; }
+            else { _inbox.CollectionChanged -= OnInboxChanged; ItemsInbox.ItemsSource = null; }
+        }
+
+        protected override void OnAttachedToVisualTree(global::Avalonia.VisualTreeAttachmentEventArgs e)
+        {
+            base.OnAttachedToVisualTree(e);
+            SetInboxSubscription(true);
+            RefreshEmptyState();
+        }
+
+        protected override void OnDetachedFromVisualTree(global::Avalonia.VisualTreeAttachmentEventArgs e)
+        {
+            SetInboxSubscription(false);
+            base.OnDetachedFromVisualTree(e);
         }
 
         private void OnInboxChanged(object? sender, NotifyCollectionChangedEventArgs e) => RefreshEmptyState();

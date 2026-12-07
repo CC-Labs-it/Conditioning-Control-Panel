@@ -98,14 +98,14 @@
                                            Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
                                 <Slider Grid.Column="1" x:Name="SliderVideoMinDur" sessionLock:SessionLock.Owned="True" Minimum="0" Maximum="600" Value="0"
                                         VerticalAlignment="Center" Margin="14,0,8,0"/>
-                                <TextBlock Grid.Column="2" x:Name="TxtVideoMinDur" Text="off" HorizontalAlignment="Right"
+                                <TextBlock Grid.Column="2" x:Name="TxtVideoMinDur" Text="{loc:Str chaster_switch_off}" HorizontalAlignment="Right"
                                            VerticalAlignment="Center" Foreground="{DynamicResource PinkBrush}"
                                            FontSize="13" FontWeight="Bold"/>
                                 <fx:IconGlyph Grid.Column="3" Kind="ArrowRight" HorizontalAlignment="Center" VerticalAlignment="Center"
                                               Foreground="{StaticResource TextDimBrush}" Size="11"/>
                                 <Slider Grid.Column="4" x:Name="SliderVideoMaxDur" sessionLock:SessionLock.Owned="True" Minimum="0" Maximum="1800" Value="0"
                                         VerticalAlignment="Center" Margin="8,0,8,0"/>
-                                <TextBlock Grid.Column="5" x:Name="TxtVideoMaxDur" Text="off" HorizontalAlignment="Right"
+                                <TextBlock Grid.Column="5" x:Name="TxtVideoMaxDur" Text="{loc:Str chaster_switch_off}" HorizontalAlignment="Right"
                                            VerticalAlignment="Center" Foreground="{DynamicResource PinkBrush}"
                                            FontSize="13" FontWeight="Bold"/>
                             </Grid>

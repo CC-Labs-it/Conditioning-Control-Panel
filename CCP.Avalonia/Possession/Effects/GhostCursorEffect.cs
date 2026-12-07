@@ -22,8 +22,8 @@ internal sealed class GhostCursorEffect : PossessionEffectBase
     private PossessionLease? _lease;
     private TimeSpan? _start;
     private Point _from, _landing, _exit;
-    private double _slow, _glide, _leaveMs, _bow, _leaveBow;
-    private bool _press, _leaving;
+    private double _slow, _glide, _leaveMs, _bow, _leaveBow, _restoreMs, _restoreFrom;
+    private bool _press, _leaving, _restoring;
     private TaskCompletionSource? _completion;
 
     public override string Id => "ghostcursor";
@@ -91,6 +91,13 @@ internal sealed class GhostCursorEffect : PossessionEffectBase
         if (_arrow == null) return;
         _start ??= now;
         double ms = Math.Max(0, (now - _start.Value).TotalMilliseconds);
+        if (_restoring)
+        {
+            double r = Math.Clamp(ms / _restoreMs, 0, 1);
+            if (_lease != null) _lease.Scale.ScaleX = _lease.Scale.ScaleY = _restoreFrom + (1 - _restoreFrom) * HeadEffect.CubicOut(r);
+            if (r >= 1) _completion?.TrySetResult();
+            return;
+        }
         var p = _leaving ? Curve(_landing, _exit, Math.Clamp(ms / _leaveMs, 0, 1), _leaveBow) : Curve(_from, _landing, Math.Clamp(ms / _glide, 0, 1), _bow);
         Canvas.SetLeft(_arrow, p.X); Canvas.SetTop(_arrow, p.Y);
         _arrow.Opacity = _leaving ? .7 * (1 - Math.Clamp(ms / _leaveMs, 0, 1)) : .7 * Math.Clamp(ms / (300 * _slow), 0, 1);
@@ -123,6 +130,16 @@ internal sealed class GhostCursorEffect : PossessionEffectBase
 
     protected override async Task UndoCoreAsync(TimeSpan duration)
     {
+        // WPF GhostCursorEffect.cs:245-254: ease the squeeze back over 120-260 ms before handing the lease over.
+        var lease = _lease;
+        if (lease != null && duration > TimeSpan.Zero && _frames != null)
+        {
+            _restoring = true; _start = null; _restoreMs = Math.Clamp(duration.TotalMilliseconds, 120, 260); _restoreFrom = lease.Scale.ScaleX;
+            _completion = new TaskCompletionSource();
+            await Task.WhenAny(_completion.Task, Task.Delay((int)_restoreMs + 20)).ConfigureAwait(true);
+            _restoring = false;
+            if (!ReferenceEquals(_lease, lease)) return;
+        }
         _lease?.ReleaseImmediate(); _lease = null;
         if (duration > TimeSpan.Zero && _arrow != null && _frames != null)
         {
@@ -134,6 +151,6 @@ internal sealed class GhostCursorEffect : PossessionEffectBase
         }
         _frames?.Unsubscribe(Frame); _frames = null;
         if (_layer != null) { if (_arrow != null) _layer.Children.Remove(_arrow); if (_ripple != null) _layer.Children.Remove(_ripple); }
-        _arrow = null; _ripple = null; _layer = null; _start = null; _leaving = false; _completion = null;
+        _arrow = null; _ripple = null; _layer = null; _start = null; _leaving = _restoring = false; _completion = null;
     }
 }

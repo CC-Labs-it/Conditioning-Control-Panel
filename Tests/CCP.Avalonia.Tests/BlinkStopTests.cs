@@ -66,10 +66,11 @@ public sealed class BlinkStopTests
         Assert.Empty(stopped);
         WebcamTracker.Instance.RaiseBlinkForTest();
         Dispatcher.UIThread.RunJobs();
-        // Exactly WPF StopAllForRecalibration's set, in registry order: the engine stop PAUSES the session
+        // Exactly WPF StopAllForRecalibration's set, leash first then registry order: the engine stop PAUSES the session
         // (StopEngine -> Sessions.Pause), lock cards close (App.xaml.cs:1778), the tube is silenced.
         // Plus keyword-triggers (hard rule 6, restack fixkwstop): the panic pass switches them off, so this stop does too.
-        Assert.Equal(new[] { "leash-task", "blink-trainer", "mantra-chant", "audio-playlist", "radio", "companion-audio", "mantra", "keyword-triggers", "takeover", "engine", "pink-rush", "tube-speech", "lock-cards", "gaze-refine" }, stopped);
+        // dares-cards: the Dares cards close on the 6-blink stop, stricter than WPF StopAllForRecalibration (decisions 2026-11-28).
+        Assert.Equal(new[] { "leash-task", "dares-cards", "dares", "winter", "blink-trainer", "mantra-chant", "audio-playlist", "radio", "companion-audio", "mantra", "keyword-triggers", "takeover", "engine", "pink-rush", "tube-speech", "lock-cards", "gaze-refine" }, stopped);
         // A recalibration stop, not a panic: today's program run is paused by the engine stop, never ended,
         // and the camera, mic, AI and toys are left alone.
         foreach (var kept in new[] { "program-session", "camera", "voice-capture", "ai-followups", "haptics", "remote-haptics", "intake", "chaos" })
@@ -177,6 +178,32 @@ public sealed class BlinkStopTests
         {
             settings.CameraHeldOff = oldHeld;
             CoreSettings.Save();
+        }
+    });
+
+    /// <summary>WPF MainWindow.LabTab.cs:483: the pill stops Focus Gaze at once, before the camera's
+    /// teardown (up to 5 s on a wedged driver) can let a queued dwell or blink still pop.</summary>
+    [Fact]
+    public Task TheCameraPillStopsFocusGazeBeforeTheCamera() => WithShell(async (shell, _) =>
+    {
+        var gaze = GazeFocus.Instance;
+        var oldCanRun = gaze.CanRun;
+        var oldMaster = gaze.MasterEnabled;
+        try
+        {
+            gaze.Stop();
+            gaze.CanRun = () => true;
+            gaze.MasterEnabled = true;
+            Assert.True(gaze.IsActive);
+            var stop = shell.StopWebcamFromPillAsync();
+            Assert.False(gaze.IsActive);   // synchronous, before the awaited camera stop or any posted state
+            await stop;
+        }
+        finally
+        {
+            gaze.CanRun = oldCanRun;
+            gaze.MasterEnabled = oldMaster;
+            gaze.Stop();
         }
     });
 

@@ -22,7 +22,7 @@ public partial class LauncherWindow
     private bool StepBadgeMotion(double dt)
     {
         bool busy = false;
-        if (_fxActive && Env.AllowAmbientLoops)
+        if (_fxActive && Env.AmbientAllowedByLevel)
         {
             busy = true;
             bool running = CoreEngine.IsRunning;

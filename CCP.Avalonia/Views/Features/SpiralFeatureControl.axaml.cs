@@ -84,6 +84,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             RebindToCurrentSettings();
             DtrhLoomStore.Changed += OnLoomStoreChanged;
             CoreMods.ModChanged += OnModChanged;
+            LocalizationManager.Instance.LanguageChanged += OnLanguageChanged;
             RefreshLibrary();
         }
 
@@ -92,9 +93,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             if (CoreSettings.Service is { } svc) svc.CurrentReplaced -= RebindToCurrentSettings;
             DtrhLoomStore.Changed -= OnLoomStoreChanged;
             CoreMods.ModChanged -= OnModChanged;
+            LocalizationManager.Instance.LanguageChanged -= OnLanguageChanged;
             Unhook();
             base.OnDetachedFromVisualTree(e);
         }
+
+        private void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() =>
+        {
+            if (_hooked != null) { PopulateMonitors(); RefreshLibrary(); }
+        });
 
         // WPF Loaded/Unloaded: live Loom saves and mod switches repaint the attached library.
         private void OnLoomStoreChanged() => Dispatcher.UIThread.Post(() =>
@@ -281,7 +288,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             // glyph, which is exactly the "no mod override" answer.
             // The other half is the shipped Resources/spiral.gif, linked as content like WPF's resource.
             var builtIn = CoreModArt.SpiralOverridePath() ?? Path.Combine(AppContext.BaseDirectory, "Resources", "spiral.gif");
-            SpiralLibraryPanel.Children.Add(BuildSpiralCard("", "Default", File.Exists(builtIn) ? builtIn : null));
+            SpiralLibraryPanel.Children.Add(BuildSpiralCard("", Loc.Get("label_default"), File.Exists(builtIn) ? builtIn : null));
 
             int fileCount = 0;
             try
@@ -477,7 +484,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             RefreshLibrary();
             Overlays.SpiralOverlay.Refresh(this);
             if (TopLevel.GetTopLevel(this) is Window owner)
-                await Dialogs.MessageDialog.ShowAsync(owner, "Spiral Selected", $"Selected: {Path.GetFileName(file)}");
+                await Dialogs.MessageDialog.ShowAsync(owner, "Spiral Selected", Loc.GetF("msg_selected_0", Path.GetFileName(file)));
         }
 
         private async void BtnSelectGif_Click(object? sender, RoutedEventArgs e)

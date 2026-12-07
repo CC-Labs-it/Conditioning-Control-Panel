@@ -156,8 +156,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private readonly Stopwatch _sinceShow = new();
         private readonly Stopwatch _sinceReady = new();
 
-        // WPF VideoService.cs:2305: the game owns its lead-in, answer and retry cards too.
-        public bool BubbleCountActive => CoreEngine.BubbleCount?.IsBusy == true;
+        // WPF VideoService.cs:2305: the game owns its lead-in, answer and retry cards too. A forced Test
+        // (WPF VideoFeatureControl.xaml.cs:547-553, ForceReset then TriggerVideo) plays at once.
+        public bool BubbleCountActive => !Views.Windows.LockCardWindow.ForcedRun && CoreEngine.BubbleCount?.IsBusy == true;
 
         private MandatoryVideoOverlay() : this(null) { }
 
@@ -192,6 +193,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (d == null && lengths != null) _ = lengths.GetOrComputeDurationAsync(path);
             return d;
         }
+        // WPF EmiOffers.VideoCtx reads the warm cache only: never claim a length it has not measured.
+        internal static double? TryCachedLengthOf(string path) => _lengths?.TryGetDuration(path);
 
         /// <summary>WPF FypAssetManifest.cs:101-106 (App.Video.MetadataCache.TryGetDuration): the cache
         /// is created (loading its file) on first use, but a miss stays unknown without a parse.</summary>
@@ -749,6 +752,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             return new Surface(w, fill, scrim, video, layer, grace, countdown, buttons, picture, reveal) { Screen = screen, PanicTunnel = PanicTunnel, OnKey = OnKey };
         }
 
+        /// <summary>Schedules the delayed chaos restack kick; tests step it instead of sleeping on wall time.</summary>
+        internal static Action<Action, TimeSpan> ScheduleChaosRestack = (action, delay) => DispatcherTimer.RunOnce(action, delay);
+
         /// <summary>WPF ChaosModeService.cs:816-828 and VideoService.cs:5810-5822:
         /// lift the Pocket Watch after video activation settles, without taking keyboard focus.</summary>
         private static void WireChaosTimerStacking(Window video)
@@ -769,7 +775,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     });
                 }
                 Dispatcher.UIThread.Post(Kick);
-                DispatcherTimer.RunOnce(Kick, TimeSpan.FromMilliseconds(60));
+                ScheduleChaosRestack(Kick, TimeSpan.FromMilliseconds(60));
             }
             video.Opened += (_, _) => Raise();
             video.Activated += (_, _) => Raise();
@@ -841,6 +847,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         // ---- grace pause (WPF TryGracePauseFromPanic / DoGracePause / ResumeFromGrace, #735) ----
 
         internal bool GracePaused => _gracePaused;
+        /// <summary>WPF DareMeterHooks.AppLive video predicate: playing unpaused primary clip or any floating instance.</summary>
+        internal bool IsLiveForDares => (Scheduler.IsPlaying && !_gracePaused && !PrimaryPaused && _playback?.IsPlaying == true) || _floaters.Count > 0;
 
         /// <summary>WPF VideoService.WantsGlobalEscape (:6361): a NON-strict clip is on screen, so a plain Esc
         /// from the global hook may reach it when its window lost focus (Platform/Win32Input.EscapeDoor).</summary>

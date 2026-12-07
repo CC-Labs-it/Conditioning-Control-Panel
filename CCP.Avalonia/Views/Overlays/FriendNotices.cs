@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Controls.Documents;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Avalonia.Platform;
@@ -30,6 +31,7 @@ internal sealed class NoticeLook
 internal sealed class FriendNotices : Window
 {
     internal static FriendNotices? Current { get; private set; }
+    private static bool _closing;
     internal readonly FriendNoticeStack Stack = new();
     private readonly Dictionary<FriendNotice, NoticeLook> _looks = new();
     private readonly Dictionary<FriendNotice, (ScaleTransform Bar, TextBlock Ago)> _drawn = new();
@@ -63,6 +65,7 @@ internal sealed class FriendNotices : Window
         PointerEntered += (_, _) => Stack.Paused = true;
         PointerExited += (_, _) => Stack.Paused = false;
         SizeChanged += (_, _) => Place();
+        ScalingChanged += (_, _) => Dispatcher.UIThread.Post(Place, DispatcherPriority.Normal);
         Opened += (_, _) => {
             if (TryGetPlatformHandle() is { } handle)
                 Win32Overlay.SetOverrideRedirect(this, handle.Handle, passive: true);
@@ -82,6 +85,7 @@ internal sealed class FriendNotices : Window
         Closed += (_, _) => { _beat.Stop(); if (ReferenceEquals(Current, this)) Current = null; };
     }
     internal static void Present(Window? anchor, FriendNotice notice, NoticeLook look) {
+        if (_closing) return;
         try {
             var w = Current ??= new FriendNotices();
             w._anchor = anchor ?? w._anchor;
@@ -95,11 +99,17 @@ internal sealed class FriendNotices : Window
         catch (Exception ex) { Serilog.Log.Debug(ex, "Friend notice presentation failed"); }
     }
     internal static void CloseAll(bool fold = false) {
+        if (_closing) return;
         var w = Current;
+        Current = null;
         if (w == null) return;
-        if (fold) foreach (var n in new List<FriendNotice>(w.Stack.All)) w.Leave(n, false, true);
-        w.Stack.Clear();
-        w.Close();
+        _closing = true;
+        try {
+            if (fold) foreach (var n in new List<FriendNotice>(w.Stack.All)) w.Leave(n, false, true);
+            w.Stack.Clear();
+            w.Close();
+        }
+        finally { _closing = false; }
     }
     internal void Advance(double ms) { StepEnter(ms); StepFades(ms); Tick(ms); }
     private void Tick(double ms) {
@@ -194,7 +204,7 @@ internal sealed class FriendNotices : Window
             words.Children.Add(line);
             if (look.ActionLabel != null && look.Act != null)
             {
-                var act = FriendsDrawer.Pill(look.ActionLabel, FriendsDrawer.Mint, Brushes.Black, "friend-notice-action");
+                var act = FriendsDrawer.Pill(look.ActionLabel, FriendsDrawer.Mint, Brushes.Black, "friend-notice-action", hoverBg: FriendsDrawer.Mint);
                 act.Focusable = false;
                 act.Margin = new Thickness(0, 7, 0, 0);
                 act.Click += (_, e) => { e.Handled = true; Dismiss(n, true); };

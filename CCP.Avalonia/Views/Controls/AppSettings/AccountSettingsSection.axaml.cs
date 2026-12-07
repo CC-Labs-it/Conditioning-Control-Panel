@@ -9,6 +9,7 @@ using Avalonia.Input;
 using ConditioningControlPanel.Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.VisualTree;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Dialogs;
@@ -33,9 +34,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
     {
         // The same fixed brand values as the WPF original and the header chip: gold is the Tier-1
         // lock everywhere in the app, violet the Tier-2 "Lab" flask. Not mod-owned.
-        private static readonly IBrush TierBadgeTier1Brush = new SolidColorBrush(Color.FromRgb(0xFF, 0xD7, 0x00));
-        private static readonly IBrush TierBadgeTier2Brush = new SolidColorBrush(Color.FromRgb(0xB4, 0x7B, 0xFF));
-        private static readonly IBrush TierBadgeNeutralBrush = new SolidColorBrush(Color.FromRgb(0x3D, 0x3D, 0x60));
+        private static readonly IBrush TierBadgeTier1Brush = new ImmutableSolidColorBrush(Color.FromRgb(0xFF, 0xD7, 0x00));
+        private static readonly IBrush TierBadgeTier2Brush = new ImmutableSolidColorBrush(Color.FromRgb(0xB4, 0x7B, 0xFF));
+        private static readonly IBrush TierBadgeNeutralBrush = new ImmutableSolidColorBrush(Color.FromRgb(0x3D, 0x3D, 0x60));
 
         private const string PatreonUrl = "https://www.patreon.com/CodeBambi";
         private const string PrivacyPolicyUrl = "https://cclabs.app/privacy-policy.html";
@@ -253,7 +254,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             }
         }
 
-        private static readonly IBrush PatreonRedBrush = new SolidColorBrush(Color.FromRgb(0xFF, 0x42, 0x4D));
+        private static readonly IBrush PatreonRedBrush = new ImmutableSolidColorBrush(Color.FromRgb(0xFF, 0x42, 0x4D));
 
         /// <summary>WPF MainWindow.Patreon.cs UpdateAccountLinkingUI: the linking row, its Reconnect
         /// state (PatreonReconnectRule owns the decision) and the cloud-identity sections.</summary>
@@ -326,6 +327,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
         // ProfilePrivacyPanel reuses these account flows; do not fork OAuth or provider logout logic.
         internal Task DiscordFromProfileAsync() => ProviderClickAsync("discord", Find<Button>("BtnDiscordLogin"), "TxtBtnDiscordLogin");
 
+        private void BtnRedeemCode_Click(object? sender, RoutedEventArgs e) { if (Owner is { } owner) PostCodeDialog.Present(owner, passDoor: true); }
         private async void BtnPatreonLogin_Click(object? sender, RoutedEventArgs e) => await Guard(ProviderClickAsync("patreon", Find<Button>("BtnPatreonLogin"), "TxtBtnPatreonLogin"));
         private async void BtnSubscribeStarLogin_Click(object? sender, RoutedEventArgs e) => await Guard(ProviderClickAsync("substar", Find<Button>("BtnSubscribeStarLogin"), "TxtBtnSubscribeStarLogin"));
         private async void BtnDiscordLogin_Click(object? sender, RoutedEventArgs e) => await Guard(ProviderClickAsync("discord", Find<Button>("BtnDiscordLogin"), "TxtBtnDiscordLogin"));

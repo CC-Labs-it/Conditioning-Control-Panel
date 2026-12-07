@@ -168,6 +168,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     ev => App.FeatureDayLog?.Note(ev), DateTime.UtcNow); }
                 catch (Exception ex) { Diag.Swallowed(ex); }
             }
+            if (spec.Id == "arcademy")
+            {
+                try { ConditioningControlPanel.Services.EmiDesk.EmiState.NoteUsage("arcademy"); }
+                catch (Exception ex) { Log.Debug(ex, "[Game] arcademy usage failed"); }
+                var emi = Windows.EmiDesk.EmiDeskService.Instance;
+                try { emi.FarewellForArcademy(); }
+                catch (Exception ex) { Log.Debug(ex, "[Game] arcademy farewell failed"); }
+                emi.Fire("arcademyOpened");
+            }
             if (spec.Id == FypId) OpenFypVisit();
             // WPF App.xaml.cs:2828 loads the active save before any DtRH door. Do not
             // replace the state under a live classic hub or descent.
@@ -190,11 +199,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 }
                 else window.Load(Server(), room);
                 if (spec.Id == JustDropId) window.CenterJustDrop(panel ?? Windows.MainShellWindow.Current ?? (global::Avalonia.Visual)window);
-                else window.CenterDefaultFrame();
+                else window.CenterDefaultFrame(onMain: spec.Id == BackRoomId);
                 window.Show();
                 // WPF ChaosWebViewHost.cs:904-1013 AttachMainWindowGlue: the shop window is owned by the panel.
+                // The room too (WPF BackRoomHostService.cs:367-370), so a minimized panel never takes it down.
                 if ((panel ?? Windows.MainShellWindow.Current) is { } shell)
-                    window.AttachEligibleGameOwner(shell);
+                {
+                    if (spec.Id == BackRoomId) window.AttachJustDropOwner(shell);
+                    else window.AttachEligibleGameOwner(shell);
+                }
                 return window;
             }
             catch
@@ -392,6 +405,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 Opened += (_, _) => StartGoonWatch();
                 Closed += (_, _) => { StopGoonWatch(); CloseGoonInbox(); };
             }
+            if (spec.Id == BackRoomId)
+            {
+                OpenBackRoom(); // the bridge must exist before an early page ready
+                Closed += (_, _) => DisposeBackRoom();
+                Activated += (_, _) => ResumeBackRoomAfterPanic();
+                PropertyChanged += (_, e) =>
+                {
+                    bool min = WindowState == WindowState.Minimized; // WPF BackRoomHostService.cs:572-576.
+                    if (e.Property == WindowStateProperty && min != _roomMinimised) { _roomMinimised = min; _room?.Suspend(min, "minimise"); }
+                };
+            }
             if (spec.Id == PbpId) Opened += (_, _) => OpenPbp();
             if (IsTc) Opened += (_, _) => OpenTc();
             if (spec.Id == FypId)
@@ -585,6 +609,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     break;
                 case "fx-release" when IsBreakout:
                     _backRoomFx?.Release((string?)o["token"] ?? "", (string?)o["station"] ?? "");
+                    break;
+                case "station-open" when IsBreakout:
+                    // WPF BackRoomBridge.cs:186-192 with the Station id check (:355).
+                    if ((string?)o["station"] is { } open && BreakoutStationId.IsMatch(open))
+                        try { BreakoutNoteEvent("e_backroom_" + open); } catch (Exception ex) { Log.Debug("[Breakout] note threw: {E}", ex.Message); }
                     break;
                 case "station-close" when IsBreakout:
                     _backRoomFx?.ReleaseStation((string?)o["station"] ?? "");

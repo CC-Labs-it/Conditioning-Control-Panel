@@ -151,7 +151,7 @@ public sealed class PanicSurfacesTests
         }
     });
 
-    private static void EnsureApp()
+    internal static void EnsureApp()
     {
         if (Application.Current is null)
             // Use the shipped bootstrap, including Inter and AppFonts: the first app setup
@@ -291,7 +291,12 @@ public sealed class PanicSurfacesTests
     {
         "foreground-grab",
         "lights-down",
+        "winter",
         "emergency-exit",
+        "wake-calibration",
+        "promo-card",
+        "dares-cards",
+        "dares",
         "companion-audio",
         "audio-playlist",
         "radio",
@@ -399,6 +404,7 @@ public sealed class PanicSurfacesTests
         "quick-recal",
         "mod-creator-preview",
         "asset-preview",
+        "dare-meter",
         "camera",
     };
 

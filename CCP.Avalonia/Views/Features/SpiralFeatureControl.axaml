@@ -174,7 +174,7 @@
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Grid.Column="0"
-                                           Text="SPIRAL LIBRARY"
+                                           Text="{loc:Str label_spiral_library}"
                                            Foreground="{StaticResource TextLightBrush}"
                                            FontSize="13"
                                            FontWeight="SemiBold"
@@ -192,7 +192,7 @@
                                         Theme="{DynamicResource OutlineButton}"
                                         Padding="10,5"
                                         FontSize="11">
-                                    <fx:IconLabel Kind="ArrowClockwise" Text="Refresh" Spacing="4"/>
+                                    <fx:IconLabel Kind="ArrowClockwise" Key="btn_refresh" Spacing="4"/>
                                 </Button>
                             </Grid>
 

@@ -198,6 +198,8 @@ internal static class Win32PanicKey
         return CallNextHookEx(_hook, nCode, wParam, lParam);
     }
 
+    internal static bool AltDown => GetAsyncKeyState(0x12) < 0;
+
     /// <summary>One key-down on the listener thread (internal so a test can drive it without a hook).</summary>
     internal static void OnDown(int vk, DateTime nowUtc)
     {
