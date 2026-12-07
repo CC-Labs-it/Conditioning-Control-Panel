@@ -394,6 +394,10 @@ namespace ConditioningControlPanel.Avalonia.Platform
             line.Contains("'new' on sink #", StringComparison.Ordinal) || line.Contains("'remove' on sink #", StringComparison.Ordinal)
             || line.Contains("'change' on server", StringComparison.Ordinal);
 
+        /// <summary>pactl translates its event lines; <see cref="IsEndpointEvent"/> matches the untranslated text.</summary>
+        internal static ProcessStartInfo PulseSubscribeStartInfo() =>
+            new("pactl", "subscribe") { RedirectStandardOutput = true, UseShellExecute = false, Environment = { ["LC_ALL"] = "C" } };
+
         /// <summary>App start-up only, beside <see cref="StartDuckJournal"/>; <see cref="Shutdown"/> stops it.</summary>
         internal void StartEndpointWatcher()
         {
@@ -409,7 +413,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 var started = Stopwatch.StartNew();
                 try
                 {
-                    using var p = Process.Start(new ProcessStartInfo("pactl", "subscribe") { RedirectStandardOutput = true, UseShellExecute = false })!;
+                    using var p = Process.Start(PulseSubscribeStartInfo())!;
                     lock (_watchGate) { if (_watchStopped) { p.Kill(); return; } _watchProcess = p; }
                     while (p.StandardOutput.ReadLine() is { } line)
                         if (IsEndpointEvent(line)) OnEndpointChanged(line.Trim());
@@ -418,8 +422,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 lock (_watchGate) { _watchProcess = null; if (_watchStopped) return; }
                 // A subscription that ran and then dropped is a sound server restart; one that fails at
                 // once is no server, and must not keep re-arming the breaker.
-                if (started.Elapsed > TimeSpan.FromSeconds(5)) OnEndpointChanged("sound server restarted");
-                Thread.Sleep(5_000);
+                if (started.Elapsed > TimeSpan.FromSeconds(5)) { OnEndpointChanged("sound server restarted"); Thread.Sleep(5_000); }
+                else Thread.Sleep(60_000);   // no sound server: retry slowly instead of a pactl process every 5 s
             }
         }
 

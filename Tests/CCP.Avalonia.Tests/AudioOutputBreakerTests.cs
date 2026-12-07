@@ -117,6 +117,7 @@ public sealed class AudioOutputBreakerTests
         Assert.True(LibVlcAudio.IsEndpointEvent("Event 'change' on server #-1"));
         Assert.False(LibVlcAudio.IsEndpointEvent("Event 'change' on sink #57"));   // volume moves, every few ms
         Assert.False(LibVlcAudio.IsEndpointEvent("Event 'new' on sink-input #812"));
+        Assert.Equal("C", LibVlcAudio.PulseSubscribeStartInfo().Environment["LC_ALL"]);   // pactl translates its event lines
     }
 
     [Fact]
