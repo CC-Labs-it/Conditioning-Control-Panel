@@ -28,6 +28,8 @@ namespace ConditioningControlPanel.Services
                 settings.LastPerfectWeekStreakAwarded = 0;
                 settings.SeasonResetPending = true;
                 ProfileAdopt.ClearXpWatermark(settings, "restore season rollover");
+                // WPF ProfileSyncService.cs:1420-1421: the restore rollover nudges the shell's season pass.
+                ProfileAdopt.RaiseSeasonAdvanced(settings);
             }
             else if (user.Xp > localXp)
                 ProfileAdopt.ApplyUserData(settings, user, settings.AuthToken, nowUtc);
