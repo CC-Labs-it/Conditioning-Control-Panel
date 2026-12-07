@@ -1,15 +1,18 @@
 // WPF MainWindow.Browser.cs:2814-2859, 2889-2936, 2953-3136.
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Controls;
 using ConditioningControlPanel.Avalonia.Views.Features;
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Browser;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows;
 
@@ -27,9 +30,8 @@ public partial class MainShellWindow
     internal Window? BrowserTakeoverWindow => _browserTakeoverWindow;
     private bool _browserTakeoverClosing;
     private double? _browserPreFullscreenZoom;
-    private DisplayMirror? _browserMirror;
 
-    // A page may report exit, but only the native engine signal can enter fullscreen.
+    // A page may report exit; native signals and the guarded takeover fallback can enter.
     private const string BrowserFullscreenExitScript = @"(function(){
         if(window.__ccpBrowserFsExit)return;
         function changed(){if(document.fullscreenElement||document.webkitFullscreenElement)return;
@@ -47,7 +49,7 @@ public partial class MainShellWindow
         document.addEventListener('dblclick',dbl,true);
     })();";
 
-    private const string BrowserFullscreenCleanupScript = "try { var f=window.__ccpBrowserFsExit; if(f){ document.removeEventListener('fullscreenchange',f.changed); document.removeEventListener('webkitfullscreenchange',f.changed); window.removeEventListener('dblclick',f.dbl,true); document.removeEventListener('dblclick',f.dbl,true); delete window.__ccpBrowserFsExit; } if (document.fullscreenElement) document.exitFullscreen(); else if (document.webkitFullscreenElement) document.webkitExitFullscreen(); } catch (_) {}";
+    private const string BrowserFullscreenCleanupScript = "try { if (window.__ccpTakeoverFallbackExit) window.__ccpTakeoverFallbackExit(); var f=window.__ccpBrowserFsExit; if(f){ document.removeEventListener('fullscreenchange',f.changed); document.removeEventListener('webkitfullscreenchange',f.changed); window.removeEventListener('dblclick',f.dbl,true); document.removeEventListener('dblclick',f.dbl,true); delete window.__ccpBrowserFsExit; } if (document.fullscreenElement) document.exitFullscreen(); else if (document.webkitFullscreenElement) document.webkitExitFullscreen(); } catch (_) {}";
 
     // An engine may complete a queued install after panic, native exit, or navigation.
     private async Task InstallBrowserFullscreenExitScriptAsync(WebHost host)
@@ -69,6 +71,7 @@ public partial class MainShellWindow
 
     private void BrowserFullscreenNavigationStarted()
     {
+        CancelTakeoverGestureRetry();
         _browserNavigationFullscreenSession = _browserFullscreenWindow == null ? null : _browserFullscreenSession;
         ExitBrowserPopoutFullscreen();
     }
@@ -82,12 +85,14 @@ public partial class MainShellWindow
     }
     private void BrowserFullscreenMessage(string message)
     {
-        if (message.Trim().Trim('"') == "ccp_browser_fullscreen_off") ExitBrowserPopoutFullscreen();
+        if (message.Trim().Trim('"') == "ccp_browser_fullscreen_off") ExitBrowserFullscreenByUser();
     }
 
     private void EnterBrowserFullscreen()
     {
         if (_browserFullscreenWindow != null || _browserFullscreenHost is not { } host) return;
+        var takeover = ReferenceEquals(_takeoverRetryHost, host) || BrowserMediaSession.Shared.IsTakeover;
+        CancelTakeoverGestureRetry();
         // WPF :2821-2828 RemoteBrowserStopRule.HideBrowser: the remote card refuses page fullscreen unless the
         // page is the controller's own video (#4423).
         if (Named<Border>("RemoteControlOverlay")?.IsVisible == true && !_remoteBrowserVideoActive)
@@ -97,10 +102,11 @@ public partial class MainShellWindow
         }
         var window = _browserPopoutWindow;
         var page = BrowserPage;
+        if (window == null && (page == null || !page.BrowserContainer.Children.Contains(host))) return;
+        var (allScreens, contentScreens) = GlobalContentScreens();
         if (window == null)
         {
-            if (page == null || !page.BrowserContainer.Children.Contains(host)) return;
-            var screen = Screens.ScreenFromWindow(this)?.Bounds ?? default;
+            var screen = PickFullscreenScreen(takeover, allScreens, contentScreens)?.Bounds ?? default;
             // WPF :3011-3024: borderless, topmost, off the taskbar, shown small and then sized to the screen.
             window = new Window
             {
@@ -123,9 +129,6 @@ public partial class MainShellWindow
         window.AddHandler(KeyDownEvent, BrowserFullscreenKeyDown, RoutingStrategies.Tunnel);
         try
         {
-            // WPF :2831-2842: clone the screens only when "Show content on" covers more than one.
-            if (GlobalScreenCount() > 1 && _browserMirror == null && ScreenMirrorHead.For(this) is { } mirror && mirror.EnableMirror())
-                _browserMirror = mirror;
             // WPF :2963-2964: the page runs at 100 % while it fills the screen.
             _browserPreFullscreenZoom = host.BrowserZoom;
             if (_browserPreFullscreenZoom != null) host.SetBrowserZoom(1.0);
@@ -155,20 +158,37 @@ public partial class MainShellWindow
     }
 
     // WPF App.GetGlobalScreens (:2833): the screens the "Show content on" pick covers.
-    private int GlobalScreenCount()
+    private (IReadOnlyList<Screen> All, Screen[] Content) GlobalContentScreens()
     {
         var screens = ScreenList.Enumerate(this);
         var s = CoreSettings.Current;
-        return Overlays.PinkFilterOverlay.ResolveScreenIndices(Services.UI.MonitorTarget.FollowGlobal, s.GlobalTargetMonitor,
-            s.DualMonitorEnabled, screens.Count, screens.ToList().FindIndex(x => x.IsPrimary)).Length;
+        var content = Overlays.PinkFilterOverlay.ResolveScreenIndices(Services.UI.MonitorTarget.FollowGlobal,
+            s.GlobalTargetMonitor, s.DualMonitorEnabled, screens.Count, screens.ToList().FindIndex(x => x.IsPrimary))
+            .Select(i => screens[i]).ToArray();
+        return (screens, content);
     }
+
+    // WPF MainWindow.Browser.cs:3199-3211: takeovers use the primary content screen; hand fullscreens stay
+    // on the panel's screen when it already shows content, otherwise move to the primary content screen.
+    private Screen? PickFullscreenScreen(bool takeover, IReadOnlyList<Screen> allScreens, Screen[] contentScreens)
+    {
+        var panelScreen = (ScreenList.QueryOverride != null ? allScreens.FirstOrDefault(s => s.Bounds.Contains(Position)) : null)
+            ?? Screens.ScreenFromWindow(this);
+        if (!takeover && BrowserFullscreenScreen.PanelShowsContent(ScreenKey(panelScreen), contentScreens.Select(ScreenKey)))
+            return panelScreen;
+        return contentScreens.FirstOrDefault(s => s.IsPrimary) ?? contentScreens.FirstOrDefault() ?? panelScreen;
+    }
+
+    // Include Bounds so identical DisplayNames (Windows friendly names) or empty names (headless/X11) stay distinct.
+    private static string? ScreenKey(Screen? screen) =>
+        screen == null ? null : $"{screen.DisplayName}@{screen.Bounds}";
 
     // Alt+F4 or the OS closing the takeover window is an exit too (WPF :3029-3048).
     private void BrowserTakeoverClosing(object? sender, WindowClosingEventArgs e)
     {
         if (sender != _browserTakeoverWindow) return;
         _browserTakeoverClosing = true;
-        try { ExitBrowserPopoutFullscreen(); }
+        try { ExitBrowserFullscreenByUser(); }
         finally { _browserTakeoverClosing = false; }
     }
 
@@ -184,13 +204,11 @@ public partial class MainShellWindow
     {
         if (e.Key != Key.Escape && e.Key != Key.F11) return;
         e.Handled = true;
-        ExitBrowserPopoutFullscreen();
+        ExitBrowserFullscreenByUser();
     }
 
     internal void ExitBrowserPopoutFullscreen()
     {
-        // WPF :3085-3089: mirroring goes first, and a failed restore is retried by the next stop.
-        if (_browserMirror is { } mirror && mirror.DisableMirror()) _browserMirror = null;
         var window = _browserFullscreenWindow;
         if (window == null) return;
         _browserFullscreenWindow = null;
@@ -226,6 +244,7 @@ public partial class MainShellWindow
 
     private void DisposeBrowserFullscreen()
     {
+        CancelTakeoverGestureRetry();
         ExitBrowserPopoutFullscreen();
         if (_browserFullscreenHost is not { } host) return;
         host.NativeFullscreenEntered -= EnterBrowserFullscreen;
