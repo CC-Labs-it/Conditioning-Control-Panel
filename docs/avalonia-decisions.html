@@ -1944,5 +1944,12 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Deviation from WPF: <code>Services/Chaos/ChaosModeService.cs:228-242</code> keeps the timestamp across runs.</li>
 <li>Tests: <code>ChaosRunHostTests.Reveal_batch_posts_one_line_only_during_the_run</code> (restart step).</li>
 </ul>
+<h2 id="2026-12-07-home-own-browser-profile-notice">2026-12-07: Home keeps its own browser profile; upgraders are signed out once and told so (owner decision 2026-12-07, area B follow-up 130)</h2>
+<ul>
+<li>Decision (Mich, 2026-12-07): on Windows, Home stays in its own WebView2 folder <code>browser_data_avalonia_home</code> (<code>WebViewProfile.HomeFolderName</code>, set in <code>SettingsTabView.BrowserCard.cs</code>), which it needs for WPF's two browser arguments (WPF <code>Services/Browser/BrowserService.cs:174-187</code>; WebView2 refuses a profile reopened with other arguments). The old shared <code>browser_data_avalonia</code> profile is not copied: copying a live, shared WebView2 profile risks corrupting it. So a user who signed in to sites in Home before the move is signed out of them once.</li>
+<li>Notice: such a user sees one message, once (<code>AppUpdater.DecideHomeProfileNotice</code> and <code>ShowHomeProfileNoticeAsync</code>, house <code>MessageDialog</code>, strings <code>title_home_profile_signed_out</code> and <code>msg_home_profile_signed_out</code> in all ten languages). It is decided on the first launch with this code, before the shell builds any web view: owed only when <code>browser_data_avalonia</code> exists and <code>browser_data_avalonia_home</code> does not. The answer is kept per user in <code>home-browser-profile-notice.txt</code> under the user data folder ("owed", then "shown"; written before the dialog opens, so it never shows twice). A fresh install, a user whose Home already moved, and Linux (Home keeps the engine's own location there) never see it. It queues on the startup ladder at 25, after the WPF browser reset notice (20) and before the update offer (80).</li>
+<li>Deviation from WPF: none in behaviour; WPF never had this move. The notice is new copy.</li>
+<li>Tests: <code>HomeProfileNoticeTests</code> (headless).</li>
+</ul>
 </body>
 </html>

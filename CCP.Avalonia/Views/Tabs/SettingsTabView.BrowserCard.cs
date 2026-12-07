@@ -182,7 +182,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             // WPF BrowserService.cs:182-187 (#449/#439: black video, audio plays). Own folder: WebView2 refuses a
             // profile reopened with other arguments (GameWindow.cs:248-255).
             BrowserWebHost.WindowsBrowserArguments = "--autoplay-policy=no-user-gesture-required --disable-direct-composition-video-overlays";
-            BrowserWebHost.WindowsUserDataFolder = System.IO.Path.Combine(CorePaths.UserData, "browser_data_avalonia_home");
+            BrowserWebHost.WindowsUserDataFolder = System.IO.Path.Combine(CorePaths.UserData, Platform.WebViewProfile.HomeFolderName);
             BrowserWebHost.TrustTopFrameOnly = true; // WPF BrowserService.cs:479-488
             _ = BrowserWebHost.SetMutedAsync(CoreSettings.Current.BrowserVideoMuted); // seed before adapter creation
             BrowserWebHost.BrowserProcessFailed += OnBrowserCrash;

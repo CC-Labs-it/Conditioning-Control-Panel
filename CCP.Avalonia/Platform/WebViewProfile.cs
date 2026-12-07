@@ -17,6 +17,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
     internal static class WebViewProfile
     {
         internal const string FolderName = "browser_data_avalonia";
+        /// <summary>Home's own folder (it needs WPF's WebView2 arguments); Home used <see cref="FolderName"/> before.</summary>
+        internal const string HomeFolderName = "browser_data_avalonia_home";
 
         /// <summary>The WebView2 user-data folder: under <see cref="CorePaths.UserData"/>, so a
         /// CCP_USERDATA_DIR sandbox keeps its own profile too.</summary>
