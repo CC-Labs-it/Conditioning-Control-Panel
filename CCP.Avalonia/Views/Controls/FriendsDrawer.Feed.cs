@@ -14,6 +14,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Platform;
@@ -30,7 +31,7 @@ public sealed partial class FriendsDrawer
 
     /// <summary>WPF FriendsLook.Body and HoverBrush (white at 0x14).</summary>
     internal static readonly FontFamily Body = new("Segoe UI");
-    internal static readonly IBrush Hover = new SolidColorBrush(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF));
+    internal static readonly IBrush Hover = new ImmutableSolidColorBrush(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF));
 
     private readonly StackPanel _feedBox = new() { Tag = "friends-feed", IsVisible = false };
     /// <summary>Lines that were unread when this open first showed them: they keep the dot until the drawer folds.</summary>

@@ -24,9 +24,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls;
 
 public sealed partial class FriendsDrawer
 {
-    private static readonly IBrush ButtonBg = new SolidColorBrush(Color.FromRgb(0x1C, 0x12, 0x33)),
-        Ground = new SolidColorBrush(Color.FromRgb(0x10, 0x0A, 0x1E)),
-        PokeInk = new SolidColorBrush(Color.FromRgb(0x2A, 0x0A, 0x1C));
+    private static readonly IBrush ButtonBg = Rgb(0x1C, 0x12, 0x33),
+        Ground = Rgb(0x10, 0x0A, 0x1E),
+        PokeInk = Rgb(0x2A, 0x0A, 0x1C);
 
     /// <summary>The picker open inside the open card: "poke", "invite", "watch" or null.</summary>
     private string? _picker;

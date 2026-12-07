@@ -11,6 +11,7 @@ using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Helpers;
@@ -25,8 +26,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Leash;
 /// lines, the intensity switch with the punishments it allows lit, then "Not now" and "Put it on".</summary>
 public sealed class LeashAskCard : Border
 {
-    internal static readonly IBrush Ink = new SolidColorBrush(Color.FromRgb(0x1B, 0x10, 0x26));
-    internal static readonly IBrush GoldDeep = new SolidColorBrush(Color.FromRgb(0x6B, 0x53, 0x20));
+    internal static readonly IBrush Ink = Rgb(0x1B, 0x10, 0x26);
+    internal static readonly IBrush GoldDeep = Rgb(0x6B, 0x53, 0x20);
     internal static readonly IBrush Card = Gradient(0x2A1D12, 0x1F1528);
     internal static readonly IBrush Glass = Gradient(0x241742, 0x1C1233);
     private static readonly IBrush Chip = Rgb(0x24, 0x18, 0x38);
@@ -336,10 +337,13 @@ public sealed class LeashAskCard : Border
         b.CornerRadius = new CornerRadius(12);
         return b;
     }
-    private static IBrush Rgb(byte r, byte g, byte b) => new SolidColorBrush(Color.FromRgb(r, g, b));
-    internal static IBrush Gradient(uint top, uint bottom) => new LinearGradientBrush
-    {
-        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
-        GradientStops = { new GradientStop(Color.FromUInt32(0xFF000000 | top), 0), new GradientStop(Color.FromUInt32(0xFF000000 | bottom), 1) },
-    };
+    private static IBrush Rgb(byte r, byte g, byte b) => new ImmutableSolidColorBrush(Color.FromRgb(r, g, b));
+    internal static IBrush Gradient(uint top, uint bottom) => new ImmutableLinearGradientBrush(
+        new[]
+        {
+            new ImmutableGradientStop(0, Color.FromUInt32(0xFF000000 | top)),
+            new ImmutableGradientStop(1, Color.FromUInt32(0xFF000000 | bottom)),
+        },
+        startPoint: new RelativePoint(0, 0, RelativeUnit.Relative),
+        endPoint: new RelativePoint(0, 1, RelativeUnit.Relative));
 }

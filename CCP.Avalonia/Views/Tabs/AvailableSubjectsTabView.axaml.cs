@@ -9,6 +9,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Media.Immutable;
 using ConditioningControlPanel.Services.UI;
 using ConditioningControlPanel.Services.Friends;
 using ConditioningControlPanel.Services.GoonGame;
@@ -332,11 +333,10 @@ public sealed record LobbyCardView
     private static IBrush CreateCardShadow()
     {
         var c = Color.FromUInt32(DepthLaw.ShadowColor(NavStripTable.AccentRgb(NavSections.Social) | 0xFF000000, DepthLaw.FloatAlpha));
-        return new LinearGradientBrush
-        {
-            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
-            GradientStops = { new(c, 0), new(Color.FromArgb(0, c.R, c.G, c.B), 1) },
-        };
+        return new ImmutableLinearGradientBrush(
+            new[] { new ImmutableGradientStop(0, c), new ImmutableGradientStop(1, Color.FromArgb(0, c.R, c.G, c.B)) },
+            startPoint: new RelativePoint(0, 0, RelativeUnit.Relative),
+            endPoint: new RelativePoint(0, 1, RelativeUnit.Relative));
     }
     public string Title { get; }
     public string Line { get; }

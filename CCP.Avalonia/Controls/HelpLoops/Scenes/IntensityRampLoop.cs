@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using Avalonia;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using static ConditioningControlPanel.Avalonia.Controls.HelpLoops.LoopMath;
 
 namespace ConditioningControlPanel.Avalonia.Controls.HelpLoops.Scenes
@@ -27,15 +28,15 @@ namespace ConditioningControlPanel.Avalonia.Controls.HelpLoops.Scenes
         };
         private const double PopLife = 620;
 
-        private static readonly Pen Axis = new(LoopPalette.Solid("#a497c4"), 1);   // palette Dim
-        private static readonly Pen Grid = new(LoopPalette.Solid("#3b306080"), 1);
-        private static readonly Pen LilacLine = Line(LoopPalette.Solid("#b99cff"));
-        private static readonly Pen LilacRim = new(LoopPalette.Solid("#b99cff"), 2);
+        private static readonly IPen Axis = new ImmutablePen(LoopPalette.Solid("#a497c4"), 1);   // palette Dim
+        private static readonly IPen Grid = new ImmutablePen(LoopPalette.Solid("#3b306080"), 1);
+        private static readonly IPen LilacLine = Line(LoopPalette.Solid("#b99cff"));
+        private static readonly IPen LilacRim = new ImmutablePen(LoopPalette.Solid("#b99cff"), 2);
 
         // WPF draws the curve's 40 straight segments up to u each frame; the same polyline, built
         // once and clipped at the head, looks the same: the cut and the missing round end cap sit under
         // the head dot (pinned by HelpLoopScenesTests.IntensityRampCurveStopsAtItsHead).
-        private static readonly StreamGeometry ClimbCurve = Polyline(Climb), FallCurve = Polyline(Fall);
+        private StreamGeometry? _climbCurve, _fallCurve;
 
         // The readouts the WPF code formats each frame: RAMP 1.0x..2.0x, RANGE 0%..100%.
         private static readonly string[] RampLabels = Enumerable.Range(0, 11)
@@ -43,7 +44,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.HelpLoops.Scenes
         private static readonly string[] RangeLabels = Enumerable.Range(0, 11)
             .Select(k => "RANGE " + (k * 10).ToString(CultureInfo.InvariantCulture) + "%").ToArray();
 
-        private Pen? _accentLine, _accentRim;
+        private IPen? _accentLine, _accentRim;
 
         public override string Id => "IntensityRamp";
         public override double DurationMs => 7600;
@@ -95,14 +96,14 @@ namespace ConditioningControlPanel.Avalonia.Controls.HelpLoops.Scenes
             if (_accentLine?.Brush != p.Accent)
             {
                 _accentLine = Line(p.Accent);
-                _accentRim = new Pen(p.Accent, 2);
+                _accentRim = new ImmutablePen(p.Accent, 2);
             }
             if (climbO > 0)
                 using (f.Fade(dc, climbO))
-                    Curve(f, ClimbCurve, Climb, cu, _accentLine, _accentRim!);
+                    Curve(f, _climbCurve ??= Polyline(Climb), Climb, cu, _accentLine, _accentRim!);
             if (t > FallStart && fallO > 0)
                 using (f.Fade(dc, fallO))
-                    Curve(f, FallCurve, Fall, fu, LilacLine, LilacRim);
+                    Curve(f, _fallCurve ??= Polyline(Fall), Fall, fu, LilacLine, LilacRim);
 
             // --- the readout ---
             if (t < 5150)
@@ -118,7 +119,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.HelpLoops.Scenes
             }
         }
 
-        private static Pen Line(IBrush brush) => new(brush, 2.5, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+        private static IPen Line(IImmutableBrush brush) => new ImmutablePen(brush, 2.5, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
 
         private static Point At(Func<double, double> y, double x) => new(Plot.X + Plot.Width * x, Plot.Bottom - Plot.Height * y(x));
 
@@ -135,7 +136,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.HelpLoops.Scenes
         }
 
         /// <summary>The curve drawn from the left edge to u (0..1) with a dot at its head.</summary>
-        private static void Curve(LoopFrame f, StreamGeometry curve, Func<double, double> y, double u, Pen line, Pen rim)
+        private static void Curve(LoopFrame f, StreamGeometry curve, Func<double, double> y, double u, IPen line, IPen rim)
         {
             var head = At(y, u);
             if (u > 0)

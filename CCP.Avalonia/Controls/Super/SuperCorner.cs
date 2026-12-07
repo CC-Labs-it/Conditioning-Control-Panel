@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Rendering;
 using Avalonia.Threading;
 using ConditioningControlPanel.Localization;
@@ -26,16 +27,16 @@ public sealed class SuperCorner : Control, ICustomHitTest
     public const double Inset = 5;
 
     private static readonly Color Gold = Color.FromRgb(0xFF, 0xCF, 0x6B);
-    private static readonly IBrush GoldBrush = new SolidColorBrush(Gold);
-    private static readonly IBrush OnFill = new SolidColorBrush(Color.FromArgb(0xD0, 0xFF, 0xCF, 0x6B));
-    private static readonly IBrush GoldHot = new SolidColorBrush(Color.FromArgb(0xF2, 0xFF, 0xE0, 0x9A));
-    private static readonly IBrush OffFill = new SolidColorBrush(Color.FromArgb(0x8C, 0x12, 0x0E, 0x22));
-    private static readonly IBrush OffHot = new SolidColorBrush(Color.FromArgb(0xC8, 0x3A, 0x30, 0x52));
-    private static readonly IPen EdgeGlow = new Pen(new SolidColorBrush(Color.FromArgb(0x50, 0xFF, 0xCF, 0x6B)), 5);
-    private static readonly IBrush Ink = new SolidColorBrush(Color.FromRgb(0x1A, 0x10, 0x30));
-    private static readonly IBrush DimStar = new SolidColorBrush(Color.FromRgb(0xFF, 0xD9, 0x85));
-    private static readonly IPen Edge = new Pen(DimStar, 1.6);
-    private static readonly IPen StarLine = new Pen(DimStar, 1.1, lineJoin: PenLineJoin.Round);
+    private static readonly IBrush GoldBrush = new ImmutableSolidColorBrush(Gold);
+    private static readonly IBrush OnFill = new ImmutableSolidColorBrush(Color.FromArgb(0xD0, 0xFF, 0xCF, 0x6B));
+    private static readonly IBrush GoldHot = new ImmutableSolidColorBrush(Color.FromArgb(0xF2, 0xFF, 0xE0, 0x9A));
+    private static readonly IBrush OffFill = new ImmutableSolidColorBrush(Color.FromArgb(0x8C, 0x12, 0x0E, 0x22));
+    private static readonly IBrush OffHot = new ImmutableSolidColorBrush(Color.FromArgb(0xC8, 0x3A, 0x30, 0x52));
+    private static readonly IPen EdgeGlow = new ImmutablePen(new ImmutableSolidColorBrush(Color.FromArgb(0x50, 0xFF, 0xCF, 0x6B)), 5);
+    private static readonly IBrush Ink = new ImmutableSolidColorBrush(Color.FromRgb(0x1A, 0x10, 0x30));
+    private static readonly IImmutableBrush DimStar = new ImmutableSolidColorBrush(Color.FromRgb(0xFF, 0xD9, 0x85));
+    private static readonly IPen Edge = new ImmutablePen(DimStar, 1.6);
+    private static readonly IPen StarLine = new ImmutablePen(DimStar, 1.1, lineJoin: PenLineJoin.Round);
 
     public SuperEffect Kind { get; }
     public bool BottomRight { get; }

@@ -8,6 +8,7 @@ using ConditioningControlPanel.Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using ConditioningControlPanel.Helpers;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
@@ -29,11 +30,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion.Runtime
     /// </summary>
     public partial class WorkshopLibraryCell : UserControl
     {
-        private static readonly IBrush UrlBrush = new SolidColorBrush(Color.FromRgb(120, 200, 255));
-        private static readonly IBrush WarnBrush = new SolidColorBrush(Color.FromRgb(0xFF, 0x8B, 0x5A));
-        private static readonly IBrush BoxBorder = new SolidColorBrush(Color.FromArgb(0x55, 0x80, 0x80, 0x80));
-        private static readonly IBrush BoxBack = new SolidColorBrush(Color.FromRgb(0x1A, 0x1A, 0x2E));
-        private static readonly IBrush RemoveBrush = new SolidColorBrush(Color.FromRgb(255, 100, 100));
+        private static readonly IBrush UrlBrush = new ImmutableSolidColorBrush(Color.FromRgb(120, 200, 255));
+        private static readonly IBrush WarnBrush = new ImmutableSolidColorBrush(Color.FromRgb(0xFF, 0x8B, 0x5A));
+        private static readonly IBrush BoxBorder = new ImmutableSolidColorBrush(Color.FromArgb(0x55, 0x80, 0x80, 0x80));
+        private static readonly IBrush BoxBack = new ImmutableSolidColorBrush(Color.FromRgb(0x1A, 0x1A, 0x2E));
+        private static readonly IBrush RemoveBrush = new ImmutableSolidColorBrush(Color.FromRgb(255, 100, 100));
 
         private readonly StackPanel _pool;
         private readonly TextBlock _noLinks;

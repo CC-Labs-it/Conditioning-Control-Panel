@@ -10,6 +10,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Styling;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Controls;
@@ -544,5 +545,5 @@ public sealed partial class VaultGateDialog : Window
         return l;
     }
 
-    private static IBrush B(string hex) => new SolidColorBrush(Color.Parse(hex));
+    private static IBrush B(string hex) => new ImmutableSolidColorBrush(Color.Parse(hex));
 }
