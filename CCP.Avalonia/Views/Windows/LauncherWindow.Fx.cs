@@ -4,7 +4,7 @@
 // Services/Launcher/LauncherSfx.cs (the cues; the melody is Core's LauncherMelody).
 // WPF runs one storyboard per tween; here ONE frame clock steps every tween, and only while the launcher is shown
 // and not minimised (P01) and something is moving. It stops the moment nothing is. No allocation per frame.
-// Not ported (docs/avalonia-parity.html win-launcher): sparkle trail, running-dot breath.
+// Not ported (docs/avalonia-parity.html win-launcher): running-dot breath. The sparkle trail is LauncherWindow.Trail.cs.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -202,6 +202,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 _shakeT = -1; ShakeSlide.X = ShakeSlide.Y = 0;
                 _cardFx.Dim.On = false; PanelCard.Opacity = 1;
                 _fadeThen = null;
+                ClearTrail();
+                _trailQuietUntil = LauncherSfx.Clock.GetUtcNow().UtcDateTime.AddMilliseconds(TrailQuietAfterShowMs);
                 if (Env.AllowTransitions) { RootGrid.Opacity = 0; _fade.Go(0, 1, FadeInSeconds); }
                 else { _fade.On = false; RootGrid.Opacity = 1; }
 
@@ -238,6 +240,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             ParkBadgeMotion();
             try
             {
+                ClearTrail();
                 _edgeFlareT = _glintT = -1;
                 EdgeGlow.Opacity = EdgeGlowRest;
                 EdgeGlint.Opacity = 0;
@@ -285,6 +288,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 busy |= StepDoors(dt);
                 busy |= StepWordmarkSheen(dt);
                 busy |= StepDepth(dt);
+                busy |= StepTrail(dt);
                 // WPF Edge.cs:124 gates the breath on transitions only. On the CPU path it repaints the whole
                 // launcher 30 times a second (render thread pinned, lane perf): between flares and glints the
                 // edge holds at rest there (Env.SoftwareFloorHoldsIdleLoops).
@@ -369,7 +373,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (active) ResetWordmarkSheenGap(); else StopWordmarkSheen();
             }
             _fxActive = active;
-            if (!active) ClearHoverComet();
+            if (!active) { ClearHoverComet(); ClearTrail(); }
             RefreshPanelComet();
             if (active) StartSheens(); else StopSheens();
             if (active) { EnsureFxClock(); OnEdgeActivated(); }
@@ -536,6 +540,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private void BleedGlow(Color hue)
         {
             _glowRest ??= GlowLayer.Background;
+            _trailTint = hue;
             GlowLayer.Background = new RadialGradientBrush
             {
                 GradientOrigin = new RelativePoint(0.72, 0.18, RelativeUnit.Relative),
@@ -549,6 +554,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private void RestoreGlow()
         {
+            _trailTint = null;
             if (_glowRest != null) GlowLayer.Background = _glowRest;
             AnimateGlow(GlowRestOpacity);
         }

@@ -639,7 +639,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     menu.Items.Add(new Separator());
                 }
                 var manage = new MenuItem { Header = Loc.Get("launcher_mod_manage") };
-                manage.Click += (_, _) => OpenPanel(p => p.OpenModManagerFromLauncher());
+                // WPF LauncherWindow.xaml.cs:365, :375: a menu row is no Button, so the window-wide click cue misses it.
+                manage.Click += (_, _) => { LauncherSfx.Click(); OpenPanel(p => p.OpenModManagerFromLauncher()); };
                 menu.Items.Add(manage);
                 ModPill.ContextMenu = menu;
                 menu.Open(ModPill);
@@ -650,6 +651,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal void SwitchMod(string modId)
         {
             if (MainShellWindow.LockdownActive) { Log.Information("[Launcher] mod switch refused under Lockdown"); return; }
+            LauncherSfx.Click();
             try
             {
                 var panel = Panel;

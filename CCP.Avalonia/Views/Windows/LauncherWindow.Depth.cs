@@ -131,7 +131,7 @@ public partial class LauncherWindow
         GlowLayer.RenderTransform = _depth[0].Shift;
         PoolLayer.RenderTransform = _depth[1].Shift;
         Ambient.RenderTransform = _depth[2].Shift;
-        AddHandler(PointerMovedEvent, (_, e) => MoveDepth(e.GetPosition(this)), handledEventsToo: true);
+        AddHandler(PointerMovedEvent, (_, e) => { MoveDepth(e.GetPosition(this)); TrailAt(e.GetPosition(TrailCanvas)); }, handledEventsToo: true);
         PointerExited += (_, _) => TargetDepth(0, 0);
     }
 

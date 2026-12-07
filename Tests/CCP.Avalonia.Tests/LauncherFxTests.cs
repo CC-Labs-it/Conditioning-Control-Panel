@@ -805,6 +805,116 @@ public sealed class LauncherFxTests
         Assert.NotEqual(parked, launcher.SpiralTurn.Angle);
     });
 
+    // ------------------------------------------------------------------ the sparkle trail (WPF Fx.cs:302-372, Choreo.cs:500-556)
+
+    private static IEnumerable<global::Avalonia.Controls.Shapes.Ellipse> Sparks(LauncherWindow w) =>
+        w.FindControl<Canvas>("TrailCanvas")!.Children.OfType<global::Avalonia.Controls.Shapes.Ellipse>();
+
+    // TrailAt directly: a headless MouseMove runs the real frame clock on wall time, which retires the sparks.
+    [Fact]
+    public void Trail_SparksUnderThePointer_ThrottledCappedTintedAndGone() => Run(MotionLevel.Full, (_, w, _) =>
+    {
+        var clock = new SteppedUtc();
+        LauncherWindow.LauncherSfx.Clock = clock;
+        try
+        {
+            w.OnFxActivated(true);                        // headless never activates the window
+            var canvas = w.FindControl<Canvas>("TrailCanvas")!;
+            var tile = Tile(w);
+            var centre = tile.TranslatePoint(new Point(tile.Bounds.Width / 2, tile.Bounds.Height / 2), w)!.Value;
+            w.TileHover(tile, true);                      // the hovered tile's hue tints the trail
+            w.TrailAt(centre);
+            Assert.InRange(w.TrailLive, 3, 5);
+            Assert.Equal(w.TrailLive, canvas.Children.Count);
+            var hue = ((RadialGradientBrush)w.FindControl<Border>("GlowLayer")!.Background!).GradientStops[0].Color;
+            Assert.All(Sparks(w), s => Assert.Equal(hue, ((ISolidColorBrush)s.Fill!).Color));
+            int first = w.TrailLive;
+            w.TrailAt(new Point(centre.X + 4, centre.Y)); // same instant: inside the 30 ms throttle
+            Assert.Equal(first, w.TrailLive);
+
+            for (int i = 0; i < 20; i++) { clock.Now += TimeSpan.FromMilliseconds(31); w.TrailAt(centre); }
+            Assert.Equal(48, w.TrailLive);                // TrailMaxLive
+            Assert.Contains(canvas.Children, c => c is global::Avalonia.Controls.Shapes.Path);   // every eighth a star
+
+            Step(w, 0.6);                                 // sparks live 460 ms, stars 520 ms
+            Assert.Equal(0, w.TrailLive);
+            Assert.Empty(canvas.Children);
+
+            w.TileHover(tile, false);
+            clock.Now += TimeSpan.FromMilliseconds(31);
+            w.TrailAt(new Point(4, 4));                   // nothing hovered: the particle colour
+            Assert.All(Sparks(w), s => Assert.Equal(global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.ParticleColor,
+                ((ISolidColorBrush)s.Fill!).Color));
+
+            w.OnFxActivated(false);                       // WPF ParkFx clears the canvas and spawns nothing
+            Assert.Empty(canvas.Children);
+            clock.Now += TimeSpan.FromMilliseconds(31);
+            w.TrailAt(centre);
+            Assert.Equal(0, w.TrailLive);
+
+            w.OnFxActivated(true);                        // the real pointer reaches it
+            clock.Now += TimeSpan.FromMilliseconds(31);
+            int spawned = w.TrailSpawned;
+            w.MouseMove(centre);
+            Assert.InRange(w.TrailSpawned - spawned, 3, 5);
+        }
+        finally { LauncherWindow.LauncherSfx.Clock = TimeProvider.System; }
+    });
+
+    [Fact]
+    public void Trail_QuietAfterAShow_AndUnderTheVeil() => Run(MotionLevel.Full, (_, w, _) =>
+    {
+        var clock = new SteppedUtc();
+        LauncherWindow.LauncherSfx.Clock = clock;
+        try
+        {
+            Reopen(w);
+            w.OnFxActivated(true);
+            w.TrailAt(new Point(40, 40));
+            Assert.Equal(0, w.TrailLive);                 // WPF MarkTransition: 650 ms after a show
+            clock.Now += TimeSpan.FromMilliseconds(651);
+            w.TrailAt(new Point(50, 40));
+            Assert.True(w.TrailLive > 0);
+
+            Step(w, 0.6);
+            w.FindControl<Border>("LockdownVeil")!.IsVisible = true;
+            clock.Now += TimeSpan.FromMilliseconds(31);
+            w.TrailAt(new Point(40, 40));
+            Assert.Equal(0, w.TrailLive);
+        }
+        finally { LauncherWindow.LauncherSfx.Clock = TimeProvider.System; }
+    });
+
+    [Fact]
+    public void Trail_StaysOffBelowFullMotion() => Run(MotionLevel.Reduced, (_, w, _) =>
+    {
+        var clock = new SteppedUtc();
+        LauncherWindow.LauncherSfx.Clock = clock;
+        try
+        {
+            w.OnFxActivated(true);
+            w.TrailAt(new Point(40, 40));
+            Assert.Equal(0, w.TrailLive);
+        }
+        finally { LauncherWindow.LauncherSfx.Clock = TimeProvider.System; }
+    });
+
+    /// <summary>WPF LauncherWindow.xaml.cs:365 and :375: a mod row and Manage mods click. A MenuItem is no Button,
+    /// so the window-wide click cue never hears them.</summary>
+    [Fact]
+    public void ModMenu_RowsClick() => Run(MotionLevel.Full, (_, w, cues) =>
+    {
+        var pill = w.FindControl<Button>("ModPill")!;
+        pill.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var manage = pill.ContextMenu!.Items.OfType<MenuItem>().Last();
+        cues.Clear();
+        w.SwitchMod("no-such-mod");
+        Assert.Equal(new[] { "launcher-click" }, cues);
+        cues.Clear();
+        manage.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Assert.Equal(new[] { "launcher-click" }, cues);
+    });
+
     [Fact]
     public void Close_DropsAPendingExit() => Run(MotionLevel.Full, (shell, launcher, _) =>
     {
