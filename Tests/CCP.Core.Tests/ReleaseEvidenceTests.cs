@@ -74,7 +74,13 @@ public sealed class ReleaseEvidenceTests : IDisposable
         Write("model/vosk-model-small-en-us-0.15/conf/mfcc.conf", "config fixture");
         Write("bin/dotnet", "#!/bin/bash\nmkdir -p CCP.Avalonia/bin/publish/linux-x64\ntouch CCP.Avalonia/bin/publish/linux-x64/libvosk.so\n");
         Run("chmod", root, "+x", Path.Combine(root, "bin/dotnet"));
-        var archive = Run("bash", root, "-c", "PATH=\"$PWD/bin:$PATH\" bash packaging/linux/build-tarball.sh").Trim();
+        // The libVLC runtime (#4657) is the other expensive boundary: a fixture pin with no RUNTIME_URL takes the
+        // local-build path, and a stamped fixture runtime stands in for vlc/build.sh and vlc/check.sh.
+        Write("packaging/linux/vlc/versions.env", "ARTIFACT=ccp-vlc-runtime-fixture\nRUNTIME_URL=\nRUNTIME_SHA256=\nSOURCES_SHA256=\n");
+        Write("packaging/linux/VLC-NOTICES.txt", File.ReadAllText(Path.Combine(Repo(), "packaging/linux/VLC-NOTICES.txt")));
+        Write("vlcfix/lib/libvlc.so.5", "libvlc fixture");
+        Run("bash", root, "-c", "tar czf vlc-rt.tar.gz -C vlcfix lib && sha256sum < vlc-rt.tar.gz | cut -d' ' -f1 > vlc-rt.tar.gz.checked");
+        var archive = Run("bash", root, "-c", "PATH=\"$PWD/bin:$PATH\" CCP_VLC_RUNTIME=\"$PWD/vlc-rt.tar.gz\" bash packaging/linux/build-tarball.sh").Trim();
         var extracted = Directory.CreateDirectory(Path.Combine(root, "extracted")).FullName;
         Run("tar", root, "xzf", archive, "-C", extracted);
         var install = Path.Combine(extracted, "ConditioningControlPanel");
@@ -89,6 +95,8 @@ public sealed class ReleaseEvidenceTests : IDisposable
         Assert.True(File.Exists(Path.Combine(install, "LICENSE")));
         Assert.True(File.Exists(Path.Combine(install, "libvosk.so")));
         Assert.True(File.Exists(Path.Combine(install, "conditioning-control-panel.sh")));
+        Assert.True(File.Exists(Path.Combine(install, "lib", "libvlc.so.5")));
+        Assert.True(File.Exists(Path.Combine(install, "VLC-NOTICES.txt")));
         var notices = File.ReadAllText(Path.Combine(install, "THIRD-PARTY-NOTICES.txt"));
         Assert.Contains("skiasharp.nativeassets.linux 1.0.0", notices);
         Assert.Contains("microsoft.ml.onnxruntime ThirdPartyNotices.txt fixture", notices);
