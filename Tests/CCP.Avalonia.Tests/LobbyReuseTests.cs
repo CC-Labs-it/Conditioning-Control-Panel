@@ -38,9 +38,11 @@ public sealed class LobbyReuseTests
             var row = new LobbyRow { Key = "one", HostName = "One", Game = LobbyGame.Chess };
             var snapshot = new LobbySnapshot(new[] { row, row with { Key = "two", HostName = "Two" } },
                 Array.Empty<LobbyRow>(), Array.Empty<LobbyRow>(), true);
-            page.PaintSnapshot(snapshot, gates);
             window = new Window { Width = 1200, Height = 800, Content = page };
             window.Show();
+            // Loaded paints the poll's cached snapshot first (WPF EnterLobbyTab); the fixture rows go on after it.
+            Dispatcher.UIThread.RunJobs();
+            page.PaintSnapshot(snapshot, gates);
             window.UpdateLayout();
             var lists = new[] { "AvailableSubjectsList", "LobbyPlayingList", "LobbyFriendsList" }
                 .Select(n => page.FindControl<ItemsControl>(n)!).ToArray();
