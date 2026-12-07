@@ -151,7 +151,7 @@ public sealed class ChaosHubRevealTests
             using var hub = new Hub();
             Assert.Equal(0, ChaosMeta.SlotsFor(ChaosBoonCategory.Skill));
             var tile = Part<Panel>(hub.Window, "TilesSkills").Children
-                .Single(c => (ToolTip.GetTip(c) as string)?.Contains("click to equip") == true);
+                .Single(c => ((ToolTip.GetTip(c) as ToolTip)?.Content as StackPanel)?.Children.OfType<TextBlock>().Any(t => t.Text == "click to equip") == true);
             tile.RaiseEvent(new PointerPressedEventArgs(tile, new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true), hub.Window, default, 0,
                 new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed), KeyModifiers.None));
             Assert.False(ChaosMeta.IsBoonActive("vibe_popping"));

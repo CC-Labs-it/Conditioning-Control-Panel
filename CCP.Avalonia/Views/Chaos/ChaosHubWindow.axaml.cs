@@ -682,6 +682,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
 
             // ---- icon: shipped art, or a branch-tinted glyph ----
             var icon = ArtIcon(UpgradeArt(u), u.Glyph, 72, 14, accent, owned ? 1.0 : 0.5);
+            AttachChaosTip(icon, u.Name, u.Desc, accent: accent, flavor: u.Flavor);
             Grid.SetColumn(icon, 0);
             grid.Children.Add(icon);
 
@@ -711,7 +712,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             {
                 if (on) right.Children.Add(StateBadge("ON"));
                 var toggle = StepperButton(on ? "switch off" : "switch on", u.Id);
-                ToolTip.SetTip(toggle, on ? "switched on — shapes your next descent." : "switched off — sits out the descent.");
+                AttachChaosTip(toggle, u.Name,
+                    on ? "switched on — shapes your next descent." : "switched off — sits out the descent.", accent: accent);
                 toggle.Click += HabitToggle_Click;
                 right.Children.Add(toggle);
             }
@@ -831,6 +833,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             }));
             target.DetachedFromVisualTree += (_, _) => { timer.Stop(); ToolTip.SetIsOpen(target, false); };
             return timer;
+        }
+
+        private static void AttachChaosTip(Control target, string title, string? desc,
+            string? extra = null, Color? accent = null, string? flavor = null)
+        {
+            ChaosOverlayWindow.ChaosTips.Attach(target, title, desc, extra, accent, flavor);
+            AttachLessonTip(target, (StackPanel)ToolTip.GetTip(target)!);
         }
 
         /// <summary>The card every shelf row sits in: gold edge while switched on, pink otherwise,
@@ -974,7 +983,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
 
             var icon = ArtIcon(ChaosArt.Resolve(rankLocked ? "hub" : "boons", rankLocked ? "tile_unknown" : b.Id), rankLocked ? "?" : b.Glyph, 72, 14, BoonAccent,
                                  unlocked ? 1.0 : (rankLocked ? 0.6 : 0.5));
-            ToolTip.SetTip(icon, rankLocked ? RankLockedTip : b.Desc);
+            if (rankLocked)
+                AttachChaosTip(icon, "? ? ?", RankLockedTip, RankSpecifics(b.RankFloor));
+            else
+                AttachChaosTip(icon, unlocked ? $"{b.Name} · L{level}" : b.Name, b.Desc,
+                    string.IsNullOrEmpty(b.CapstoneDesc) ? null : "max: " + b.CapstoneDesc,
+                    flavor: b.Flavor);
             Grid.SetColumn(icon, 0);
             grid.Children.Add(icon);
 
@@ -1072,6 +1086,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                     // Mystery: hide the cost too — show only the depth gate.
                     var held = BuyButton(Glyphed(13, IconKind.LockClosed, $"{b.RankFloor}"), b.Id, false, BoonUnlock_Click);
                     ToolTip.SetTip(held, RankLockedTip + "\n" + RankSpecifics(b.RankFloor));
+                    ToolTip.SetShowOnDisabled(held, true);
                     right.Children.Add(held);
                 }
                 else if (ChaosMeta.IsAccessoryScriptLocked(b.Id))
@@ -1487,8 +1502,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 {
                     if (e.GetCurrentPoint(cell).Properties.IsLeftButtonPressed) onClick();
                 };
-            // WPF attached a rich ChaosTips card here; Avalonia gets the same words as a tooltip.
-            ToolTip.SetTip(cell, string.Join("\n", new[] { title, desc, flavor, extra }.Where(s => !string.IsNullOrEmpty(s))));
+            AttachChaosTip(cell, title, desc, extra, accent, flavor: flavor);
             return cell;
         }
 
@@ -1583,7 +1597,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             {
                 right = new IconGlyph { Kind = IconKind.LockClosed, Size = 13, Opacity = 0.7, VerticalAlignment = VerticalAlignment.Center };
                 AutomationProperties.SetName(right, DeeperTip);
-                ToolTip.SetTip(right, DeeperTip);
             }
             else
             {
@@ -1609,7 +1622,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             Grid.SetColumn(right, 2);
             grid.Children.Add(right);
 
-            return new Border
+            var card = new Border
             {
                 Child = grid,
                 Background = RowBg,
@@ -1618,8 +1631,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 CornerRadius = new CornerRadius(8),
                 Padding = new Thickness(10),
                 Margin = new Thickness(0, 0, 0, 6),
-                Opacity = rankShort ? 0.6 : 1.0,   // WPF Bench.cs:163
+                Opacity = rankShort ? 0.6 : 1.0,   // WPF Bench.cs:221
             };
+            if (rankShort) AttachChaosTip(card, item.Label, DeeperTip,
+                item.RankNeed.HasValue ? ChaosRanks.RankSpecifics(item.RankNeed.Value, Live.RunsCompleted) : null);
+            else AttachChaosTip(card, item.Label, item.Line, accent: goldColor);
+            return card;
         }
 
         /// <summary>A name on the bench with nothing behind it yet.</summary>
@@ -1639,7 +1656,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 Margin = new Thickness(0, 0, 0, 6),
                 Opacity = 0.7,
             };
-            ToolTip.SetTip(border, tip);
+            AttachChaosTip(border, name, tip);
             return border;
         }
 
@@ -1724,10 +1741,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 Cursor = new Cursor(pickable ? StandardCursorType.Hand : StandardCursorType.Arrow)
             };
             if (seen)
-                ToolTip.SetTip(card, b.Name + "\n" + b.Desc + "\n" +
-                    (b.IsCurse ? "a sin. it can only be taken mid-fall."
-                               : isStart ? "whispered on the way down. click to fall in bare."
-                                         : "click to whisper it on the way down."));
+                AttachChaosTip(card, b.Name, b.Desc,
+                    b.IsCurse ? "a sin. it can only be taken mid-fall."
+                              : isStart ? "whispered on the way down. click to fall in bare."
+                                        : "click to whisper it on the way down.",
+                    accent, flavor: b.Flavor);
             if (pickable)
                 card.PointerPressed += (_, e) =>
                 {
@@ -1881,7 +1899,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                     : SlotGlyph(null, new SolidColorBrush(Color.FromRgb(0x88, 0x88, 0xA0)), 19)
             };
             icon.VerticalAlignment = VerticalAlignment.Center;
-            if (seen) ToolTip.SetTip(icon, name + "\n" + desc);
+            if (seen) AttachChaosTip(icon, name, desc, accent: accent);
             row.Children.Add(icon);
 
             var mid = new StackPanel { VerticalAlignment = VerticalAlignment.Center, MaxWidth = maxWidth };
