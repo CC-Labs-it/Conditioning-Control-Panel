@@ -145,7 +145,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>Answers the announcement when <paramref name="record"/>, then fades and sinks out (quick: closes at once).</summary>
         private void Leave(bool record, bool quick = false)
         {
-            if (_leaving) return;
+            // a card already fading out (Not now, the offer's end) still goes at once on panic
+            if (_leaving) { if (quick) Close(); return; }
             _leaving = true;
             _countdownTimer.Stop();
             StopArt();
