@@ -352,6 +352,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 _spawnTimer?.Stop();
                 _spawnTimer = null;
                 Field.Bubbles.RemoveAll(b => b.Spec == null || b.AmbientTrigger);
+                ClearSkinFx();
                 _chaosOpenedWindows = true;
                 foreach (var w in Windows) w.Sync();
                 if (wasRunning) App.DiscordRpc?.SetIdleActivity();   // WPF BubbleService.cs:853
@@ -369,6 +370,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _spawnTimer?.Stop();
             _spawnTimer = null;
             Field.Bubbles.Clear();
+            ClearSkinFx();   // WPF PopAllBubbles :2366: and every skin pop burst
             PruneTeaseFaces();   // WPF PopAllBubbles: force-destroy, no animation
             foreach (var w in Windows) w.Close();
             Windows.Clear();
@@ -432,6 +434,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 b = AmbientBubble.SpawnChaos(rng, screen, a.X, a.Y, a.Width, a.Height, scaling, spec, spec.Motion, settings.BubbleSpeedBoost);
             b.AmbientTrigger = spec != null;
             b.Clickable = clickable;
+            ApplySkin(b, ConditioningControlPanel.BubbleCore.BubbleSkinChoice.Current());   // WPF :1310, the worn skin (Baubles: a free pick on the Bubbles page)
             return b;
         }
 
@@ -824,6 +827,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             ClearBoundPairs();
             Field.Held = false;
             Field.Bubbles.Clear();
+            ClearSkinFx();
             ChaosRipples.Clear();   // hand-ported from #4776: no ripple or hover outlives the field
             ChaosResidues.Clear();
             RabbitTrails.Clear();
@@ -1207,6 +1211,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (Environment.TickCount64 - _frothAsked >= 1000) RefreshFroth();
                 StepFrothNow(frothDt);
                 StepChaosField();
+                StepSkins();
                 Egg.Scan();
                 PruneTeaseFaces();
                 TickChaosRipples();
@@ -1216,7 +1221,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 foreach (var w in Windows) w.Sync();
                 if (Stats) Sample(Stopwatch.GetElapsedTime(t0).TotalMilliseconds);
                 if (Field.Bubbles.Count == 0 && ChaosRipples.Count == 0 && PlayerRipples.Count == 0
-                    && ChaosResidues.Count == 0)
+                    && ChaosResidues.Count == 0 && SkinBursts.Count == 0)
                 {
                     _lastStep = null;
                     if (_oneShotWindows && _chaosPopped == null) Stop();
@@ -1537,7 +1542,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 }
             }
             InputRectCount = n;
-            var drawn = HasBubbles();
+            var drawn = HasBubbles() || BubbleOverlay.HasSkinFx(Index);
             if (!drawn && _lastCount == 0) return;   // stayed empty: region already empty, nothing to repaint
             X11Overlay.SetInputRects(this, Rects, InputRectCount);
             _layer.InvalidateVisual();
@@ -1675,7 +1680,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                                 var (fill, pen) = TintPaint(b.Spec.Tint);
                                 dc.DrawEllipse(fill, pen, new Point(cx, cy), size / 2 - 5, size / 2 - 5);
                             }
-                            if (img != null) dc.DrawImage(img, new Rect(cx - size / 2, cy - size / 2, size, size));
+                            // WPF BubbleLayer.cs:226-248: a skin that owns the body draws it in place of the sprite (or its burst draws the pop).
+                            if (b.Skin != null)
+                            {
+                                if (!b.SkinBodyHanded)
+                                    dc.Custom(new BubbleOverlay.SkinOp(b.Skin, b.SkinSeed, (Environment.TickCount64 - b.SkinStartMs) / 1000.0,
+                                        BubbleOverlay.SkinMotion(), cx, cy, size / 2 * BubbleOverlay.GlassOfHalf));
+                            }
+                            else if (img != null) dc.DrawImage(img, new Rect(cx - size / 2, cy - size / 2, size, size));
                             else dc.DrawEllipse(FallbackFill, FallbackPen, new Point(cx, cy), size / 2 - 5, size / 2 - 5);
                             if (b.FrothRim > 0)
                             {
@@ -1760,6 +1772,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     }
                     finally { glow?.Dispose(); }
                 }
+                // WPF BubbleLayer.Render :418: the skin pop bursts over every bubble.
+                long nowMs = Environment.TickCount64;
+                foreach (var fx in BubbleOverlay.SkinBursts)
+                    if (fx.Screen == _w.Index)
+                        dc.Custom(new BubbleOverlay.SkinOp(fx, (nowMs - fx.StartMs) / 1000.0, (fx.X - ox) * k, (fx.Y - oy) * k, fx.R * k, new Rect(Bounds.Size)));
             }
             /// <summary>WPF Bubble.SetLucky: #FFD700 at 0.8, no offset. The shadow is taken of what is drawn,
             /// so it fades with the bubble and its sparkles. Bounds cover the turned sprite and every live sparkle.</summary>

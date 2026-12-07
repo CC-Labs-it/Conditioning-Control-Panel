@@ -1227,6 +1227,7 @@ namespace ConditioningControlPanel.Avalonia
                     return current == null || string.IsNullOrWhiteSpace(current.UnifiedId)
                         || string.IsNullOrWhiteSpace(current.AuthToken) ? null : current.UnifiedId;
                 }).Wire();
+                Platform.LookWardrobe.Wire();   // WPF LookWardrobe.Worn: the free Baubles pick rides on the account's looks
                 // Core RacingAccess asks this head's prize store (WPF seeds PrizeGrants.IsGranted in App()).
                 global::ConditioningControlPanel.Services.Race.RacingAccess.IsGrantedProvider = id => Platform.PrizeOwnership.IsGranted(id);
                 CorePaths.EffectiveAssetsProvider = ResolveEffectiveAssetsPath;
