@@ -110,6 +110,57 @@ public sealed class DiscordRichPresenceTests
         }));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UnlinkedEnableResetsBothSwitchesEvenWithASavedPreference(bool fromProfile)
+    {
+        await WithRuntimeDir(dir => AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup();
+            DiscordRichPresenceService.Sandboxed = () => true;
+            var service = new SettingsService(Path.Combine(dir, "settings.json"));   // never the shared settings.json
+            CoreSettings.ServiceProvider = () => service;
+            var s = CoreSettings.Current;
+            (s.DiscordRichPresenceEnabled, s.HasLinkedDiscord, s.OfflineMode) = (true, false, false);
+            var oldRpc = AvApp.DiscordRpc;
+            var oldSuppressDialogs = SettingsTabView.SuppressDialogsForTest;
+            using var rpc = AvApp.DiscordRpc = new DiscordRichPresenceService();
+            SettingsTabView.SuppressDialogsForTest = true;
+            var tab = new SettingsTabView();
+            var panel = new ProfilePrivacyPanel();
+            var window = new Window { Content = new StackPanel { Children = { tab, panel } } };
+            try
+            {
+                window.Show();
+                var quick = tab.FindControl<CheckBox>("ChkQuickDiscordRichPresence")!;
+                var profile = panel.FindControl<CheckBox>("ChkDiscordTabRichPresence")!;
+                var clicked = fromProfile ? profile : quick;
+                var other = fromProfile ? quick : profile;
+
+                // Reproduce a settings refresh that leaves the two controls out of step.
+                s.DiscordRichPresenceEnabled = false;
+                clicked.IsChecked = false;
+                s.DiscordRichPresenceEnabled = true;
+                Assert.True(other.IsChecked);
+
+                clicked.IsChecked = true;
+
+                Assert.False(other.IsChecked);
+                Assert.False(clicked.IsChecked);
+                Assert.True(s.DiscordRichPresenceEnabled);
+                Assert.False(rpc.IsEnabled);
+            }
+            finally
+            {
+                window.Close();
+                AvApp.DiscordRpc = oldRpc;
+                SettingsTabView.SuppressDialogsForTest = oldSuppressDialogs;
+            }
+            return Task.CompletedTask;
+        }));
+    }
+
     [Fact]
     public async Task StartupArmsOnlyWhenAskedAndLinked()
     {

@@ -369,8 +369,8 @@ namespace ConditioningControlPanel.Avalonia
         /// <summary>WPF App.DiscordRpc. Null until startup built it (and in headless tests).</summary>
         internal static Services.DiscordRichPresenceService? DiscordRpc { get; set; }
 
-        /// <summary>The presence switch moved (either surface): the other one repaints from the setting.</summary>
-        internal static event Action? RichPresenceChanged;
+        /// <summary>The checked state to paint on both Rich Presence switches.</summary>
+        internal static event Action<bool>? RichPresenceChanged;
 
         /// <summary>WPF ProfileSyncService.ApplyServerCurveEpoch -> RaiseProfileLoadedIfProgressionChanged: follow the
         /// server's curve, save, and repaint the level header on the UI thread.</summary>
@@ -415,13 +415,18 @@ namespace ConditioningControlPanel.Avalonia
         /// </summary>
         internal static void ApplyRichPresence()
         {
+            var s = CoreSettings.Current;
             try
             {
-                var s = CoreSettings.Current;
                 if (DiscordRpc is { } rpc) rpc.IsEnabled = s.DiscordRichPresenceEnabled && s.HasLinkedDiscord && !s.OfflineMode;
             }
             catch (Exception ex) { Serilog.Log.Debug("ApplyRichPresence: {E}", ex.Message); }
-            try { RichPresenceChanged?.Invoke(); }
+            RepaintRichPresenceSwitches(s.DiscordRichPresenceEnabled);
+        }
+
+        internal static void RepaintRichPresenceSwitches(bool enabled)
+        {
+            try { RichPresenceChanged?.Invoke(enabled); }
             catch (Exception ex) { Serilog.Log.Debug("RichPresenceChanged: {E}", ex.Message); }
         }
 

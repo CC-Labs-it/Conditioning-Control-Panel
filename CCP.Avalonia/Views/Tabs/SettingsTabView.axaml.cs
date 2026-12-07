@@ -244,11 +244,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             BtnQuickLogout.Click += BtnQuickLogout_Click;
             BtnLinkPhone.Click += BtnLinkPhone_Click;
             BtnDiscord.Click += BtnDiscord_Click;
-            SyncQuickRichPresence();
+            SyncQuickRichPresenceTo(CoreSettings.Current.DiscordRichPresenceEnabled);
             ChkQuickDiscordRichPresence.IsCheckedChanged += ChkDiscordRichPresence_Changed;
             // The Profile privacy switch moved: repaint (WPF syncs both boxes, AccountShell.cs:300).
-            AttachedToVisualTree += (_, _) => { App.RichPresenceChanged -= SyncQuickRichPresence; App.RichPresenceChanged += SyncQuickRichPresence; };
-            DetachedFromVisualTree += (_, _) => App.RichPresenceChanged -= SyncQuickRichPresence;
+            AttachedToVisualTree += (_, _) => { App.RichPresenceChanged -= SyncQuickRichPresenceTo; App.RichPresenceChanged += SyncQuickRichPresenceTo; };
+            DetachedFromVisualTree += (_, _) => App.RichPresenceChanged -= SyncQuickRichPresenceTo;
 
             // Quick-toggles row.
             VelvetBtnWebcam.Click += VelvetBtnWebcam_Click;
@@ -429,9 +429,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         private bool _syncingRichPresence;
 
-        /// <summary>Seeds the quick checkbox from settings without running its handler.</summary>
-        internal void SyncQuickRichPresence() => SyncQuickRichPresenceTo(CoreSettings.Current.DiscordRichPresenceEnabled);
-
         /// <summary>WPF ChkDiscordRichPresence_Changed (MainWindow.AccountShell.cs:279-316): refused, with
         /// the reason, unless a Discord is linked; otherwise the setting is written and the presence
         /// client armed or dropped (App.ApplyRichPresence), which repaints the Profile switch.</summary>
@@ -444,7 +441,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 bool on = ChkQuickDiscordRichPresence.IsChecked == true;
                 if (on && !s.HasLinkedDiscord)
                 {
-                    SyncQuickRichPresenceTo(false);
+                    App.RepaintRichPresenceSwitches(false);
                     if (TopLevel.GetTopLevel(this) is Window { IsVisible: true } owner && !SuppressDialogsForTest)
                         _ = Dialogs.MessageDialog.ShowAsync(owner, "Discord Not Linked",   // WPF's literal title
                             ConditioningControlPanel.Localization.Loc.Get("msg_discord_rich_presence_requires_a_linked_disco"));
