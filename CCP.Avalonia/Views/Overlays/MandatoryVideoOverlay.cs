@@ -782,7 +782,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             w.Closed += (_, _) => watchdog?.Remove(wedgeHandle);
             w.Closed += (_, _) =>
             {
-                if (inst != null) CloseInstance(inst, "window closed");
+                if (inst != null) { if (!FinishVanishing(inst)) CloseInstance(inst, "window closed"); }
                 else if (!_closing && _surfaces.Any(x => x.Window == w)) EndPrimary("window closed");
             };
             WireChaosTimerStacking(w);
