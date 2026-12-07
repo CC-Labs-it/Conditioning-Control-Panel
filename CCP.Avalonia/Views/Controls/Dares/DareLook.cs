@@ -120,19 +120,19 @@ internal static class DareLook
 
     /// <summary>WPF Choice(compact): a word stamp, 15 px bold print on a light face with an <paramref name="edge"/>
     /// base, pressing onto it; <paramref name="on"/> sits pressed in, white, outlined in ink. The word shrinks to fit.</summary>
-    private static Button WordStamp(string label, Color edge, string? tip, Action onClick, string tag, bool on, bool compact = true)
+    private static Button WordStamp(string label, Color edge, string? tip, Action onClick, string tag, bool on)
     {
-        var t = new TextBlock { Text = label, FontFamily = PrintFont, FontSize = compact ? CompactWord : 19, FontWeight = FontWeight.Bold, Foreground = CardInkBrush,
+        var t = new TextBlock { Text = label, FontFamily = PrintFont, FontSize = CompactWord, FontWeight = FontWeight.Bold, Foreground = CardInkBrush,
             FontFeatures = new FontFeatureCollection { FontFeature.Parse("tnum") } };   // WPF :789 tabular figures
         var face = new Border
         {
             Background = on ? Brushes.White : new SolidColorBrush(TileFace), BorderBrush = on ? InkBrush : new SolidColorBrush(edge),
-            BorderThickness = on ? new Thickness(1.5) : compact ? new Thickness(1.5, 1.5, 1.5, 4) : new Thickness(1, 1, 1, 4),
-            CornerRadius = new CornerRadius(compact ? 6 : 7), Padding = compact ? new Thickness(9, 3, 9, 3) : new Thickness(14, 6, 14, 5),
+            BorderThickness = on ? new Thickness(1.5) : new Thickness(1.5, 1.5, 1.5, 4),
+            CornerRadius = new CornerRadius(6), Padding = new Thickness(9, 3, 9, 3),
             Margin = on ? new Thickness(0, 0, 0, 2.5) : default,
-            Child = compact ? new Viewbox { Child = t, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly } : t,
+            Child = new Viewbox { Child = t, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly },
         };
-        var b = Pressable(face, face, tag, label, on ? 2.5 : 0, compact || on ? 2.5 : 0);
+        var b = Pressable(face, face, tag, label, on ? 2.5 : 0, 2.5);
         b.Margin = new Thickness(0, 0, 8, 8);
         ToolTip.SetTip(b, tip);
         b.Click += (_, _) => onClick();
