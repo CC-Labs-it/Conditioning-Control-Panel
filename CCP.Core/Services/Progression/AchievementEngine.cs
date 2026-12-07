@@ -103,6 +103,21 @@ internal sealed class AchievementEngine
         IsDirty = true;
     }
 
+    // WPF GamificationBridge.cs:531-562.
+    public void RemoteSessionStarted()
+    {
+        Progress.RemoteCommandsThisSession = 0;
+        TryUnlockExclusive("hand_over_control");
+    }
+
+    public void RemoteSessionEnded() => Progress.RemoteCommandsThisSession = 0;
+
+    public void TrackRemoteCommand()
+    {
+        Progress.RemoteCommandsThisSession++;
+        if (Progress.RemoteCommandsThisSession >= AchievementRules.PuppetStringsRemoteCommands) TryUnlockExclusive("puppet_strings");
+    }
+
     public AchievementProgress Progress { get; private set; }
 
     /// <summary>Set by any mutation; cleared by a save; re-armed by a failed write.</summary>
@@ -353,6 +368,16 @@ internal sealed class AchievementEngine
         Progress.GazePops++;
         _isDirty = true;
         if (Progress.GazePops >= AchievementRules.HandsFreeGazePops) TryUnlockExclusive("hands_free");
+    }
+
+    /// <summary>WPF GamificationBridge.cs:79,441-469: Deeper editor save increments EnhancementsBuilt,
+    /// unlocks not_a_video_editor, and unlocks mad_scientist at 5+ rules.</summary>
+    public void TrackEnhancementSaved(int ruleCount)
+    {
+        Progress.EnhancementsBuilt++;
+        _isDirty = true;
+        TryUnlock("not_a_video_editor");
+        if (ruleCount >= AchievementRules.MadScientistRules) TryUnlock("mad_scientist");
     }
 
     /// <summary>WPF AchievementService.TrackSkillPointsEarned:823: the lifetime Sparkles-earned stat.</summary>

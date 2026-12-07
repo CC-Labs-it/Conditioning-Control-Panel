@@ -86,6 +86,61 @@ public sealed class AchievementEngineTests : IDisposable
         Assert.False(restarted.Progress.AltTabPressedThisSession);
     }
 
+    // WPF GamificationBridge.cs:531-562.
+    [Fact]
+    public void RemoteAchievementsCountPerSessionAndRespectEntitlement()
+    {
+        var engine = new AchievementEngine(new AchievementStore(MainPath), () => true);
+        var start = typeof(AchievementEngine).GetMethod("RemoteSessionStarted");
+        var command = typeof(AchievementEngine).GetMethod("TrackRemoteCommand");
+        var end = typeof(AchievementEngine).GetMethod("RemoteSessionEnded");
+        Assert.NotNull(start);
+        Assert.NotNull(command);
+        Assert.NotNull(end);
+        start!.Invoke(engine, null);
+        Assert.True(engine.Progress.IsUnlocked("hand_over_control"));
+        for (var i = 0; i < 99; i++) command!.Invoke(engine, null);
+        Assert.False(engine.Progress.IsUnlocked("puppet_strings"));
+        end!.Invoke(engine, null);
+        Assert.Equal(0, engine.Progress.RemoteCommandsThisSession);
+        start.Invoke(engine, null);
+        for (var i = 0; i < 100; i++) command!.Invoke(engine, null);
+        Assert.True(engine.Progress.IsUnlocked("puppet_strings"));
+        var denied = new AchievementEngine(new AchievementStore(Path.Combine(_dir, "denied.json")), () => false);
+        start.Invoke(denied, null);
+        for (var i = 0; i < 100; i++) command!.Invoke(denied, null);
+        Assert.False(denied.Progress.IsUnlocked("hand_over_control"));
+        Assert.False(denied.Progress.IsUnlocked("puppet_strings"));
+    }
+
+    // WPF GamificationBridge.cs:79,441-469.
+    [Fact]
+    public void DeeperSaveCountsBuildsAndUnlocksNotAVideoEditorAndMadScientist()
+    {
+        var engine = new AchievementEngine(new AchievementStore(MainPath), () => false);
+        engine.TrackEnhancementSaved(4);
+        Assert.Equal(1, engine.Progress.EnhancementsBuilt);
+        Assert.True(OnDisk(MainPath, "not_a_video_editor"));
+        Assert.False(engine.Progress.IsUnlocked("mad_scientist"));
+
+        engine.IsDirty = false;
+        engine.TrackEnhancementSaved(4);
+        Assert.Equal(2, engine.Progress.EnhancementsBuilt);
+        Assert.True(engine.IsDirty);
+        Assert.False(engine.Progress.IsUnlocked("mad_scientist"));
+
+        engine.TrackEnhancementSaved(5);
+        Assert.Equal(3, engine.Progress.EnhancementsBuilt);
+        Assert.True(OnDisk(MainPath, "mad_scientist"));
+
+        var fivePath = Path.Combine(_dir, "five.json");
+        var fresh = new AchievementEngine(new AchievementStore(fivePath), () => false);
+        fresh.TrackEnhancementSaved(6);
+        Assert.Equal(1, fresh.Progress.EnhancementsBuilt);
+        Assert.True(OnDisk(fivePath, "not_a_video_editor"));
+        Assert.True(OnDisk(fivePath, "mad_scientist"));
+    }
+
     // Restack b164 (#3712): WPF ProfileSyncService.cs:2099-2118.
     [Fact]
     public void CloudRestoreUnionsPersistsUnknownAndExclusiveIdsWithoutAnnouncing()
