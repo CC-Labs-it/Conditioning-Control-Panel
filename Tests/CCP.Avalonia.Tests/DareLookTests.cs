@@ -34,6 +34,15 @@ public class DareLookTests
         Assert.Equal(Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb), DareLook.ToneColor(tone));
     }
 
+    // WPF Controls/Dares/DareLook.cs:248-263: line height = size (BlockLineHeight) and tabular figures.
+    [Fact]
+    public void HandwritingSitsAtLineHeightOneWithTabularFigures()
+    {
+        var t = DareLook.Hand("30", 29, Brushes.Black);
+        Assert.Equal(29, t.LineHeight);
+        Assert.Contains(t.FontFeatures!, f => f.Tag == "tnum");
+    }
+
     [Theory]
     [InlineData(DareTone.Pics, "picture")]
     [InlineData(DareTone.Minutes, "clock")]

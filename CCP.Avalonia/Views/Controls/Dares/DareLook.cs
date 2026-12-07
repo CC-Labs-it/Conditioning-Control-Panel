@@ -488,10 +488,12 @@ internal static class DareLook
         TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0), Tag = tag,
     };
 
-    /// <summary>WPF :248: handwriting (Caveat Bold).</summary>
+    /// <summary>WPF :248-263: handwriting (Caveat Bold) at line height 1, so Caveat's tall line gap does not
+    /// stretch a fill box; tabular figures.</summary>
     public static TextBlock Hand(string text, double size, IBrush fg) => new()
     {
-        Text = text, FontFamily = HandFont, FontWeight = FontWeight.Bold, FontSize = size, Foreground = fg,
+        Text = text, FontFamily = HandFont, FontWeight = FontWeight.Bold, FontSize = size, Foreground = fg, LineHeight = size,
+        FontFeatures = new FontFeatureCollection { FontFeature.Parse("tnum") },
         HorizontalAlignment = HorizontalAlignment.Center,
     };
 
