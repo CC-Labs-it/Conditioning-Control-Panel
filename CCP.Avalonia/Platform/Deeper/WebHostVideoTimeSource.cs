@@ -80,16 +80,19 @@ internal sealed class WebHostVideoTimeSource : IPlaybackTimeSource, IDisposable
     public void Pause() => Send("(function(){var v=document.querySelector('video');if(v)v.pause();})();");
     public void Play() => Send("(function(){var v=document.querySelector('video');if(v)v.play();})();");
     private void Send(string script) { if (!_playbackRetired && (_playbackAllowed?.Invoke() ?? true)) _ = _host.InvokeScriptAsync(script); }
-    public PlaybackRect GetVideoRect()
+    public PlaybackRect GetVideoRect() => ScreenRect(_host, _x, _y, _width, _height);
+
+    // Viewport-fraction video rect to screen DIPs (WPF BrowserVideoTimeSource.cs:206).
+    internal static PlaybackRect ScreenRect(WebHost host, double x, double y, double width, double height)
     {
-        if (TopLevel.GetTopLevel(_host) is not { } top || _host.Bounds.Width <= 0 || _host.Bounds.Height <= 0)
+        if (TopLevel.GetTopLevel(host) is not { } top || host.Bounds.Width <= 0 || host.Bounds.Height <= 0)
             return PlaybackRect.Empty;
         try
         {
-            var origin = _host.PointToScreen(new Point(0, 0));
+            var origin = host.PointToScreen(new Point(0, 0));
             double scale = top.RenderScaling;
-            return new PlaybackRect(origin.X / scale + _x * _host.Bounds.Width, origin.Y / scale + _y * _host.Bounds.Height,
-                _width * _host.Bounds.Width, _height * _host.Bounds.Height);
+            return new PlaybackRect(origin.X / scale + x * host.Bounds.Width, origin.Y / scale + y * host.Bounds.Height,
+                width * host.Bounds.Width, height * host.Bounds.Height);
         }
         catch (InvalidOperationException) { return PlaybackRect.Empty; }
     }
