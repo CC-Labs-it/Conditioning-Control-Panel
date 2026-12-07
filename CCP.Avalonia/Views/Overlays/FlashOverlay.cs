@@ -108,7 +108,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         internal static async void TriggerOwned(Visual host, int? amount, int? durationMs, int? size, bool ambient, CancellationTokenSource? owner, bool suppressHaptic = false)
         {
-            if (owner?.IsCancellationRequested == true || IsBusy) return;
+            if (owner?.IsCancellationRequested == true || IsBusy || Services.UI.DisplayChangeCoordinator.SpawnsSuppressed) return;
             if (!OverlaysAvailable())
             {
                 if (!_warnedUnavailable) Log.Warning("Flash: this platform cannot show click-through overlays, so flashes are skipped");
