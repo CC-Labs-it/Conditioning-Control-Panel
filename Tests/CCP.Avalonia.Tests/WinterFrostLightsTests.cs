@@ -67,6 +67,29 @@ public sealed class WinterFrostLightsTests
     });
 
     [Fact]
+    public void BulbGlow_OverOpaqueContent_BlendsLikeAnOverlay_NotAddedToTheWindow() => AvaloniaTestDispatcher.Run(() =>
+    {
+        using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20));
+        double now = 10; var layer = Calm(scope, () => now);
+        SKColor Paint(SKColor under)
+        {
+            using var surf = SKSurface.Create(new SKImageInfo(640, 360, SKColorType.Bgra8888, SKAlphaType.Premul));
+            surf.Canvas.Clear(under); layer.Draw(surf, surf.Canvas);
+            using var img = surf.Snapshot(); using var bmp = SKBitmap.FromImage(img);
+            var b = layer.Strings[0].Bulbs.First(o => o.X is > 260 and < 380); // clear of the corner frost and the wallet
+            return bmp.GetPixel((int)b.X + 10, (int)(b.Y + 6.4f)); // in the glow, beside the lamp
+        }
+        var glow = Paint(SKColors.Transparent); var grey = new SKColor(128, 128, 128);
+        Assert.InRange((int)glow.Alpha, 20, 254);
+        var got = Paint(grey); float a = glow.Alpha / 255f;
+        // glow (unpremultiplied by GetPixel) laid SrcOver on grey, as WPF composites its own surface over the window
+        int Over(byte c, byte g) => (int)MathF.Round(c * a + g * (1 - a));
+        Assert.InRange((int)got.Red, Over(glow.Red, 128) - 3, Over(glow.Red, 128) + 3);
+        Assert.InRange((int)got.Green, Over(glow.Green, 128) - 3, Over(glow.Green, 128) + 3);
+        Assert.InRange((int)got.Blue, Over(glow.Blue, 128) - 3, Over(glow.Blue, 128) + 3);
+    });
+
+    [Fact]
     public void PointerWipe_HolesTheFrost_ThenItFreezesBackAfterTheDelay() => AvaloniaTestDispatcher.Run(() =>
     {
         using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20));

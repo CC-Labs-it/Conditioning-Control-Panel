@@ -22,10 +22,12 @@ public sealed partial class WinterLayer
     {
         SKColor.Parse("#ff5fae"), SKColor.Parse("#ffd36b"), SKColor.Parse("#7ff0c8"), SKColor.Parse("#bfe3ff"), SKColor.Parse("#c39bff"),
     };
+
     private float _aLights, _aFrost, _aTwinkle;
     private SKImage[]? _glow;
     private readonly SKBitmap?[] _frost = new SKBitmap?[4], _frostSrc = new SKBitmap?[4];
     private float _frostSize;
+
     // WPF Paint.cs:24-37 refreeze: _wipe is a coarse 0..255 hole mask per corner that the pointer raises and time lowers
     private readonly byte[]?[] _wipe = new byte[]?[4];
     private readonly double[] _wipedAt = new double[4];
@@ -34,27 +36,34 @@ public sealed partial class WinterLayer
     private SKBitmap? _wipeBmp;
     private const int WipeCells = 75;
     internal const double RefreezeDelaySecs = 4.0, RefreezeSecs = 30.0;
+
     private readonly SKPaint _fill = new() { IsAntialias = true, Style = SKPaintStyle.Fill };
     private readonly SKPaint _stroke = new() { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeCap = SKStrokeCap.Round };
     private readonly SKPaint _img = new() { FilterQuality = SKFilterQuality.Low, IsAntialias = false };
     private readonly SKPath _path = new();
+
     internal sealed class Bulb { public float X, Y, Ang, Ph, Sp; public int C; }
-    internal sealed class LightString { public SKPoint[] Wire = Array.Empty<SKPoint>(); public List<Bulb> Bulbs = new(); public List<SKRect> Gaps = new(); }
+    internal sealed class LightString { public SKPoint[] Wire = Array.Empty<SKPoint>(); public List<Bulb> Bulbs = new(); public List<SKRect> Gaps = new(); public SKRect Band; }
     private readonly List<LightString> _strings = new();
     private bool _stringsDirty = true;
     internal const float GapPad = 2f;
+
     // anchors in layer DIP, refreshed on tick and layout (WPF WinterLayer.cs:602-615); null = not on screen
     private Rect? _topBar, _marquee, _wallet;
     private readonly Dictionary<string, Control> _anchors = new();
     private double _lastFind = -100;
     private static readonly string[] PanelAnchors = { "TitleBarBorder", "MarqueeBanner", "HeaderSparkleWallet" }, LauncherAnchors = { "ContentRoot" };
     private string[] AnchorNames => _kind == WinterWindowKind.Panel ? PanelAnchors : LauncherAnchors;
+
     internal float LightsAlpha => _aLights;
     internal float FrostAlpha => _aFrost;
     internal IReadOnlyList<LightString> Strings { get { lock (_gate) { if (_stringsDirty) RebuildStrings(); return _strings.ToArray(); } } }
+
     internal int FrostHoleSum(int k) { lock (_gate) return _wipe[k]?.Sum(b => (int)b) ?? 0; }
+
     /// <summary>WPF Paint.cs:62: what one bulb paints (lamp and the bright part of its glow) in layer DIP.</summary>
     internal static SKRect BulbFootprint(float x, float y) => new(x - 15 * P, y - 5 * P, x + 15 * P, y + 30 * P);
+
     /// <summary>WPF Paint.cs:72-104: one string, five bulbs a span; a bulb meeting a keep-clear box is left off and the wire is clipped out of it.</summary>
     internal static LightString MakeString(float x0, float x1, float y, float sag, int seg, int seed, IReadOnlyList<SKRect>? clear = null)
     {
@@ -78,9 +87,12 @@ public sealed partial class WinterLayer
             }
         }
         s.Wire = wire.ToArray();
+        s.Band = new SKRect(x0 - 26 * P, wire.Min(p => p.Y) - 18 * P, x1 + 26 * P, wire.Max(p => p.Y) + 34 * P); // wire plus the glow sprite's reach
         return s;
     }
+
     private static SKRect Sk(Rect r) => SKRect.Create((float)r.X, (float)r.Y, (float)r.Width, (float)r.Height);
+
     /// <summary>WPF Paint.cs:106-125: the top string under the title bar (launcher: the very top) clear of the wallet, one along the marquee.</summary>
     private void RebuildStrings()
     {
@@ -95,7 +107,9 @@ public sealed partial class WinterLayer
             _strings.Add(MakeString((float)mq.Left, (float)mq.Right, panel ? (float)mq.Bottom - 2 : (float)mq.Top, (panel ? 10 : 12) * P, Math.Max(3, (int)Math.Round(mq.Width / 190.0)), 23));
         }
     }
+
     private Rect? BoundsIn(Control? c) => c != null && c.IsEffectivelyVisible && c.TranslatePoint(default, this) is { } p ? new Rect(p, c.Bounds.Size) : null;
+
     /// <summary>Read the anchors (re-found by name at most every 1.2 s, WPF WalkEvery) and the layer size. True when the strings moved.</summary>
     private bool UpdateGeometry(double now)
     {
@@ -120,12 +134,15 @@ public sealed partial class WinterLayer
             _stringsDirty = true; return true;
         }
     }
+
     private void OnRootLayout(object? s, EventArgs e) { if (IsVisible && (_aLights > 0 || _aFrost > 0) && UpdateGeometry(Clock())) InvalidateVisual(); }
+
     private static float Ease(float cur, float target, float dt, double secs)
     {
         float d = (float)(dt / Math.Max(0.01, secs));
         return target > cur ? Math.Min(target, cur + d) : Math.Max(target, cur - d);
     }
+
     /// <summary>WPF WinterLayer.cs:305-324: frost and lights ease with the season, twinkle with the snowfall, wiped frost heals. True while anything still moves.</summary>
     private bool StepDress(double now, float dt, bool visible, bool active, bool falling, bool snap, bool quiet)
     {
@@ -144,6 +161,7 @@ public sealed partial class WinterLayer
             return healing || _holed.Any(x => x) || _aLights != td || _aFrost != td || _aTwinkle != tw || _aTwinkle > 0;
         }
     }
+
     private static SKImage RadialSprite(SKColor c)
     {
         using var surf = SKSurface.Create(new SKImageInfo(64, 64, SKColorType.Bgra8888, SKAlphaType.Premul));
@@ -152,11 +170,13 @@ public sealed partial class WinterLayer
         p.Shader = sh; surf.Canvas.Clear(SKColors.Transparent); surf.Canvas.DrawRect(0, 0, 64, 64, p);
         return surf.Snapshot();
     }
+
     private void EnsureArt()
     {
         _glow ??= BulbColours.Select(RadialSprite).ToArray();
         if (_frost[0] == null) BuildFrost();
     }
+
     /// <summary>WPF Paint.cs:150-198. Corner order: top-left, top-right, bottom-left, bottom-right; 1 px per DIP.</summary>
     private void BuildFrost()
     {
@@ -195,7 +215,9 @@ public sealed partial class WinterLayer
             _frostSrc[k] = bmp; _frost[k] = bmp.Copy(); _wipe[k] = new byte[WipeCells * WipeCells]; _holed[k] = false;
         }
     }
+
     private SKRect FrostRect(int k) => SKRect.Create(k % 2 == 0 ? 0 : _w - _frostSize, k < 2 ? 0 : _h - _frostSize, _frostSize, _frostSize);
+
     /// <summary>WPF Paint.cs:206-243: the pointer wipes a 38 DIP soft hole in the frost. True when it touched any.</summary>
     internal bool WipeFrost(float x, float y)
     {
@@ -226,6 +248,7 @@ public sealed partial class WinterLayer
             return any;
         }
     }
+
     /// <summary>WPF Paint.cs:250-276: RefreezeDelaySecs after the last wipe every hole fills back at one rate (RefreezeSecs for a full hole), recomposed at most five times a second.</summary>
     private bool HealFrost(double now, double dt)
     {
@@ -243,6 +266,7 @@ public sealed partial class WinterLayer
         }
         return any;
     }
+
     /// <summary>WPF Paint.cs:279-296: drawn frost = untouched frost with the hole mask cut out.</summary>
     private void ComposeFrost(int k)
     {
@@ -258,6 +282,7 @@ public sealed partial class WinterLayer
         cv.DrawBitmap(_wipeBmp, SKRect.Create(0, 0, dst.Width, dst.Height), cut);
         cv.Flush();
     }
+
     /// <summary>Panic (WPF WinterLayer.cs:133) and detach: the dressing is gone at once. Detach also frees the art.</summary>
     private void ClearDress(bool dispose)
     {
@@ -272,6 +297,7 @@ public sealed partial class WinterLayer
             _fill.Dispose(); _stroke.Dispose(); _img.Dispose(); _path.Dispose();
         }
     }
+
     /// <summary>WPF Paint.cs:311-326: frost from the corners, growing in. Caller holds _gate.</summary>
     private void DrawFrost(SKCanvas cv)
     {
@@ -289,6 +315,7 @@ public sealed partial class WinterLayer
         }
         _img.Color = SKColors.White;
     }
+
     /// <summary>Caller holds _gate.</summary>
     private void DrawLights(SKCanvas cv)
     {
@@ -297,11 +324,14 @@ public sealed partial class WinterLayer
         if (_stringsDirty) RebuildStrings();
         foreach (var st in _strings) DrawString(cv, st, _aLights, (float)Clock(), _aTwinkle, _stroke, _fill, _img, _glow);
     }
-    /// <summary>WPF Paint.cs:353-395: the wire is clipped out of each gap (glows are not), bulbs twinkle no faster than 0.76 blinks a second.</summary>
+
+    /// <summary>WPF Paint.cs:353-395: the wire is clipped out of each gap (glows are not), bulbs twinkle no faster than 0.76 blinks a second.
+    /// WPF adds the glows Plus on its own transparent surface; a layer over the string's band is that surface here (a bare Plus would add the window under it too).</summary>
     private static void DrawString(SKCanvas cv, LightString st, float alpha, float now, float twinkle, SKPaint stroke, SKPaint fill, SKPaint img, SKImage[]? glow)
     {
         if (st.Wire.Length < 2) return;
         static byte A(float a) => (byte)(Math.Clamp(a, 0, 1) * 255);
+        cv.SaveLayer(st.Band, null);
         cv.Save();
         foreach (var g in st.Gaps) cv.ClipRect(g, SKClipOperation.Difference, true);
         stroke.Color = SKColor.Parse("#1d2b22").WithAlpha(A(alpha)); stroke.StrokeWidth = 1.8f * P;
@@ -321,5 +351,6 @@ public sealed partial class WinterLayer
             img.BlendMode = SKBlendMode.SrcOver;
         }
         img.Color = SKColors.White;
+        cv.Restore();
     }
 }
