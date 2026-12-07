@@ -9519,6 +9519,7 @@
   "native_repair_message": "Conditioning Control Panel ne peut pas charger ses bibliothèques graphiques et ne peut pas démarrer.\n\nFermez l'application, supprimez ce dossier temporaire, puis relancez-la :\n\n{0}\n\nIl sera recréé automatiquement. Si le problème persiste, vérifiez si votre antivirus a mis des fichiers en quarantaine.\n\nDétails : {1}",
   "brain_drain_capture_failed": "Brain Drain ne peut pas capturer l’écran. Envoyez un rapport de bug.",
   "avatar_companion_switch_greeting": "Salut. {0} est là maintenant~",
+  "emi_arcademy_bye_fallback": "au revoir. on se voit à l’école.",
   "title_please_wait": "Veuillez patienter",
   "msg_another_interaction_in_progress_0": "Une autre interaction est en cours ({0}).\n\nSi cela semble bloqué, clique sur Oui pour réinitialiser et réessayer."
 }

@@ -9519,6 +9519,7 @@
   "native_repair_message": "Conditioning Control Panel kann seine Grafikbibliotheken nicht laden und nicht starten.\n\nSchließe die App, lösche diesen temporären Ordner und starte sie erneut:\n\n{0}\n\nDer Ordner wird automatisch neu erstellt. Falls das nicht hilft, prüfe, ob dein Virenschutz Dateien in Quarantäne verschoben hat.\n\nDetails: {1}",
   "brain_drain_capture_failed": "Brain Drain konnte den Bildschirm nicht aufnehmen. Bitte sende einen Fehlerbericht.",
   "avatar_companion_switch_greeting": "Hallo. {0} ist jetzt hier~",
+  "emi_arcademy_bye_fallback": "tschüss. wir sehen uns in der schule.",
   "title_please_wait": "Bitte warten",
   "msg_another_interaction_in_progress_0": "Eine andere Interaktion läuft bereits ({0}).\n\nWenn dies festzustecken scheint, klicke auf Ja, um zurückzusetzen und es erneut zu versuchen."
 }

@@ -9519,6 +9519,7 @@
   "native_repair_message": "グラフィックライブラリを読み込めないため、Conditioning Control Panel を起動できません。\n\nアプリを閉じ、この一時フォルダーを削除してから、もう一度起動してください。\n\n{0}\n\nフォルダーは自動的に再作成されます。解決しない場合は、ウイルス対策ソフトがファイルを隔離していないか確認してください。\n\n詳細: {1}",
   "brain_drain_capture_failed": "Brain Drain は画面をキャプチャできませんでした。バグを報告してください。",
   "avatar_companion_switch_greeting": "こんにちは。{0}が来たよ~",
+  "emi_arcademy_bye_fallback": "ばいばい。また学校でね。",
   "title_please_wait": "お待ちください",
   "msg_another_interaction_in_progress_0": "別のインタラクションが進行中です ({0})。\n\n止まっているように見える場合は、はいを押してリセットしてやり直してください。"
 }
