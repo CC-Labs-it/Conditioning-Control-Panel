@@ -31,6 +31,7 @@ public sealed partial class AccountSeedTests
         public readonly List<(string Path, JObject? Body)> Seen = new();
         public string? Profile;
         public HttpStatusCode SyncStatus = HttpStatusCode.OK;
+        public HttpStatusCode HeartbeatStatus = HttpStatusCode.OK;
         public string SyncReply = "{\"success\":true}";
         public TaskCompletionSource? HeartbeatHold;
         public TaskCompletionSource? HeartbeatStarted;
@@ -60,6 +61,8 @@ public sealed partial class AccountSeedTests
                 await heartbeatHold.Task;
                 return new(HttpStatusCode.OK) { Content = new StringContent("{\"effective_tier\":2}") };
             }
+            if (path == "POST /v2/user/heartbeat")
+                return new(HeartbeatStatus) { Content = new StringContent("{}") };
             if (path == "POST /v2/user/sync")
             {
                 SyncSeen.TrySetResult();
@@ -112,10 +115,14 @@ public sealed partial class AccountSeedTests
             Assert.True(AccountSeed.Seed(Make, p => new DiscordAccount(() => p, () => new AppSettings())));
             ProgressionClear.Apply(s, clearMigration: true);
             s.DescentMigrationCompleted = false;
+            // A 401 runs auth recovery; empty settings make it fail offline instead of calling the live server.
+            AuthRecovery.ResetForTest();
+            AuthRecovery.SettingsForTest = () => new AppSettings();
             await body();
         }
         finally
         {
+            AuthRecovery.ResetForTest();
             AccountSeed.Sync?.Reset();
             AccountSeed.Sync = null;
             foreach (var n in Touched) Set(s, n, saved[n]);
@@ -125,6 +132,43 @@ public sealed partial class AccountSeedTests
             CoreDispatch.PostProvider = oldPost;
         }
     }
+
+    [Fact]
+    public void Push_401_runs_auth_recovery() => WithFreshInstall(async () =>
+    {
+        var (wire, sync, _) = SignIn("first", null);
+        AuthRecovery.ResetForTest();
+        AuthRecovery.HandlerForTest = wire;
+        int recovered = 0;
+        AuthRecovery.Recovered = () => recovered++;
+        try
+        {
+            wire.SyncStatus = HttpStatusCode.Unauthorized;
+            sync.MarkLoaded(null);
+            Assert.False(await sync.PushAsync("test"));
+            Assert.Equal(1, recovered);
+        }
+        finally { AuthRecovery.ResetForTest(); AuthRecovery.Recovered = null; }
+    });
+
+    [Fact]
+    public void Failed_heartbeat_401_stops_timer() => WithFreshInstall(async () =>
+    {
+        var (wire, sync, _) = SignIn("first", null);
+        AuthRecovery.ResetForTest();
+        AuthRecovery.HandlerForTest = wire;
+        AuthRecovery.SettingsForTest = () => new AppSettings();
+        wire.HeartbeatStatus = HttpStatusCode.Unauthorized;
+        try
+        {
+            // The timer's immediate tick is the 401 under test; wait for it so no tick outlives the test's recovery stubs.
+            sync.StartHeartbeat();
+            for (var i = 0; i < 500 && sync.HeartbeatRunning; i++) await Task.Delay(10);
+            Assert.False(await sync.HeartbeatAsync());
+            Assert.False(sync.HeartbeatRunning);
+        }
+        finally { sync.StopHeartbeat(); AuthRecovery.ResetForTest(); }
+    });
 
     [Fact]
     public void Heartbeat_response_keeps_the_identity_used_for_the_request() => WithFreshInstall(async () =>
