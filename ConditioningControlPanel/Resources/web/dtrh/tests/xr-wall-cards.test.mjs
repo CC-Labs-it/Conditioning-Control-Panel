@@ -218,7 +218,7 @@ test('wall cards: presenting, a card drifts so it is in view above 12 degrees fo
         if (up.dot(f.normal) < 0.8) s.upright = false;
         // turned toward the head part of the way, never all the way
         const n = new THREE.Vector3(0, 0, 1).applyQuaternion(o.quaternion);
-        if (d > 3 && d < 15) s.turned.push(n.angleTo(rel.clone().negate().normalize()));
+        if (d > 3 && d < 15 && rel.dot(f.tangent) > 0) s.turned.push(n.angleTo(rel.clone().negate().normalize()));   // approaching (wave 12: a card behind is the fall-away test's)
         seen.set(rec, s);
       });
     } });
@@ -327,4 +327,52 @@ test('wall cards: the headset parts reach the spawner only by a dynamic import t
   assert.equal((src.match(/import\('\.\/xr\/cards\/wallCards\.js'\)/g) || []).length, 1);
   const wc = read('engine/xr/cards/wallCards.js');
   assert.ok(/import \{ addCardDepth, CARD_DEPTH \} from '\.\.\/depth\/cardDepth\.js'/.test(wc), 'reuses the wave 6 card depth parts');
+});
+
+// ---- wave 12: pictures fall away behind (an admin: "watch them fall away behind") ----
+test('wall cards: a still picture that passes keeps falling away behind, facing the head, fading out by 24 units; clips leave at 6', async () => {
+  quality.setQuality('xr');
+  const { BEHIND, behindFade } = cards;
+  assert.equal(behindFade(0), 1); assert.equal(behindFade(BEHIND.keepM - BEHIND.fadeM), 1);
+  assert.ok(behindFade(BEHIND.keepM - BEHIND.fadeM / 2) > 0.2 && behindFade(BEHIND.keepM - BEHIND.fadeM / 2) < 0.8);
+  assert.equal(behindFade(BEHIND.keepM), 0);
+  const xr = { presenting: true, on() { return () => {}; } };
+  const seen = new Map();
+  const head = new THREE.Vector3(), rel = new THREE.Vector3();
+  let maxLinger = 0, maxAhead = 0;
+  await fall({ xrLink: { xr, createWallCardsXR: cards.createWallCardsXR }, media: fakeMedia(), v: 40, seconds: 60,
+    onFrame: ({ scene, camera, depth, sp }) => {
+      camera.getWorldPosition(head);
+      let linger = 0, ahead = 0;
+      scene.traverse((o) => {
+        const rec = o.userData && o.userData.rec;
+        if (!rec || o !== rec.group || !rec.assetName || !rec.xrSeat || rec.isSpotlight) return;
+        const past = depth - rec.depth;
+        if (past > XB.despawnBehind) linger++;
+        if (past < 0) ahead++;
+        const s = seen.get(rec) || { kind: rec.loopEl ? 'loop' : rec.videoEl ? 'clip' : rec.gifAnim ? 'gif' : 'still', maxPast: -1e9, faceBack: [], opAt: [] };
+        s.maxPast = Math.max(s.maxPast, past);
+        if (past > XB.despawnBehind + 1 && o.visible) {
+          rel.subVectors(head, o.position).normalize();
+          s.faceBack.push(new THREE.Vector3(0, 0, 1).applyQuaternion(o.quaternion).dot(rel));
+          s.opAt.push([past, rec.contentMat ? rec.contentMat.opacity : 1]);
+        }
+        seen.set(rec, s);
+      });
+      maxLinger = Math.max(maxLinger, linger);
+      maxAhead = Math.max(maxAhead, ahead);
+    } });
+  const stills = [...seen.values()].filter((s) => s.kind === 'still' && s.maxPast > 0);
+  const moving = [...seen.values()].filter((s) => (s.kind === 'clip' || s.kind === 'loop') && s.maxPast > 0);
+  assert.ok(stills.length >= 6, `stills passed (${stills.length})`);
+  const fell = stills.filter((s) => s.maxPast > XB.despawnBehind + 4);
+  assert.ok(fell.length >= stills.length / 2, `most stills fell away behind (${fell.length} of ${stills.length})`);
+  for (const s of stills) assert.ok(s.maxPast <= BEHIND.keepM + 2, `gone by ${BEHIND.keepM} behind (${s.maxPast.toFixed(1)})`);
+  for (const s of fell) {
+    for (const f of s.faceBack) assert.ok(f > 0.3, `faces back toward the head (${f.toFixed(2)})`);
+    for (const [past, op] of s.opAt) if (past > BEHIND.keepM - 1) assert.ok(op < 0.2, `faded near the end (${op.toFixed(2)} at ${past.toFixed(1)})`);
+  }
+  for (const s of moving) assert.ok(s.maxPast <= XB.despawnBehind + 2, `a moving picture leaves at the old line (${s.maxPast.toFixed(1)})`);
+  assert.ok(maxLinger <= BEHIND.maxLinger, `at most ${BEHIND.maxLinger} linger (${maxLinger})`);
+  assert.ok(maxAhead <= XB.maxLive, `the cards ahead keep the live budget (${maxAhead})`);
 });
