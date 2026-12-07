@@ -111,6 +111,7 @@ public partial class AvatarTubeWindow
         int i = Array.IndexOf(sets, _currentAvatarSet);
         this.FindControl<Border>("BtnPrevAvatar")!.IsVisible = sets.Length > 1 && i > 0;
         this.FindControl<Border>("BtnNextAvatar")!.IsVisible = sets.Length > 1 && i >= 0 && i < sets.Length - 1;
+        UpdateGenerationPill();
     }
 
     private void StepAvatarSet(int delta)

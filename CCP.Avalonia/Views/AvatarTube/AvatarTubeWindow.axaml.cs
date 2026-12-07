@@ -255,6 +255,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             {
                 if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) StepAvatarSet(+1);
             };
+            if (this.FindControl<Border>("BtnAvatarGeneration") is { } genPill)
+                genPill.PointerPressed += OnGenerationPillPointerPressed;
             this.FindControl<ContextMenu>("AvatarContextMenu")!.Opened += (_, _) => { UpdateQuickMenuState(); PopulatePersonalityMenu(); };
 
             // Pose switching for static avatars. ApplyAvatarSet below starts it only when more than
@@ -353,6 +355,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             System.Threading.Interlocked.Increment(ref _speechStopGeneration);
             LockReactionGeneration++;
             if (_rainSettings != null) _rainSettings.PropertyChanged -= RainSettingsChanged;
+            StopGenerationPillFade();
             StopRainPlayback();
             ReleaseLegacyGif();
             _imgAvatar.Source = null;
@@ -745,6 +748,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 }
 
                 layer.IsVisible = true;
+                UpdateGenerationPill();
 
                 _possessionGlitchTimer = new DispatcherTimer
                 {
@@ -774,6 +778,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 if (layer == null) return;
                 layer.Children.Clear();
                 layer.IsVisible = false;
+                UpdateGenerationPill();
             }
             catch (Exception ex) { Log.Debug("AvatarTube ClearGlitchPortrait failed: {Error}", ex.Message); }
         });
@@ -1181,7 +1186,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
 
         internal void RefreshTitleDisplay() => RunOnAvatar(UpdateTitleDisplay);
 
-        private void OnTubeLanguageChanged(object? sender, EventArgs e) => RunOnAvatar(UpdateTitleDisplay);
+        private void OnTubeLanguageChanged(object? sender, EventArgs e) => RunOnAvatar(() => { UpdateTitleDisplay(); UpdateGenerationPill(); });
 
         /// <summary>Avatar-set titles, in set order. Loc keys, from AvatarTubeWindow.Avatar.cs.</summary>
         private static readonly string[] AvatarTitleKeys =
