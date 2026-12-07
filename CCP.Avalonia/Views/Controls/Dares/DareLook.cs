@@ -462,7 +462,10 @@ internal static class DareLook
         if (upsell && FriendsDrawer.TierPlate(1, 13) is { } plate) { plate.Margin = new Thickness(0, 4, 0, 0); plate.HorizontalAlignment = HorizontalAlignment.Center; sp.Children.Add(plate); }
         var face = new Border { Background = pressed ? Brushes.White : new SolidColorBrush(TileFace), BorderBrush = new SolidColorBrush(TileEdge), BorderThickness = new Thickness(1, 1, 1, 0),
             CornerRadius = new CornerRadius(8, 8, 3, 3), Padding = new Thickness(8, 10, 8, 8), Margin = new Thickness(0, 0, 0, 4), Child = sp };
-        var g = new Grid { MinWidth = 92, Children = { new Border { Background = new SolidColorBrush(accent ?? TileEdge), CornerRadius = new CornerRadius(8) }, face } };
+        // WPF :753 ShadowUnder(margin 4,8,4,0; blur 10; depth 5; 0.6), as a BoxShadow layer like Choice's.
+        var shadow = new Border { Background = new SolidColorBrush(TileFace), CornerRadius = new CornerRadius(8), Margin = new Thickness(4, 8, 4, 0), IsHitTestVisible = false,
+            Tag = "dares-tile-shadow", BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 5, Blur = 10, Color = Color.FromArgb(0x99, 0, 0, 0) }) };
+        var g = new Grid { MinWidth = 92, Children = { shadow, new Border { Background = new SolidColorBrush(accent ?? TileEdge), CornerRadius = new CornerRadius(8) }, face } };
         if (pressed) g.Children.Add(new Border { BorderBrush = InkBrush, BorderThickness = new Thickness(3), CornerRadius = new CornerRadius(8), IsHitTestVisible = false });
         var b = Bare(g, upsell ? tag + ":locked" : tag);
         (b.Margin, b.VerticalAlignment) = (new Thickness(0, 0, 10, 10), VerticalAlignment.Top);

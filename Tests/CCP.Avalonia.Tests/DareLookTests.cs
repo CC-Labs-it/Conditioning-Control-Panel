@@ -35,6 +35,19 @@ public class DareLookTests
         Assert.Equal(Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb), DareLook.ToneColor(tone));
     }
 
+    // WPF Controls/Dares/DareLook.cs:753: an option tile sits on a soft shadow under its ledge.
+    [Fact]
+    public void OptionTileCastsAShadowUnder() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>
+    {
+        var tile = DareLook.Tile(new TextBlock(), "Pics", Colors.Red, null, null, false, () => { }, "t");
+        var g = (Grid)tile.Content!;
+        var shadow = Assert.IsType<Border>(g.Children[0]);
+        Assert.Equal("dares-tile-shadow", shadow.Tag);
+        Assert.False(shadow.IsHitTestVisible);
+        Assert.Equal(1, shadow.BoxShadow.Count);
+        Assert.Equal(5, shadow.BoxShadow[0].OffsetY);
+    });
+
     // WPF Controls/Dares/DareLook.cs:1104-1120: PopIn rises with QuadraticEase out and settles with ElasticEase out.
     [Fact]
     public void PopInRisesEasedAndSettlesWithABounce()
