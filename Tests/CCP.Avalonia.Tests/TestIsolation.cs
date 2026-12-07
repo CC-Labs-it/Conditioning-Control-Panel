@@ -392,6 +392,12 @@ internal sealed class ProcessStateSnapshot
         foreach (var f in typeof(ConditioningControlPanel.Services.Safety.PanicAftermath).GetFields(AnyStatic)
                      .Where(f => !f.IsInitOnly && !f.IsLiteral)) found.Add(f);
 
+        // The panel's stand-down (#6395, WPF MotionFx) is cached by SetShowRunning / SetLockdownRunning from the
+        // engine, session and Lockdown hooks: a test that starts the show and ends it by resetting a Core seam left
+        // PanelQuiet on for every later test (Spiral, StatusPulse and TubeMotes ambient tests, Windows CI run 47828456080).
+        foreach (var name in new[] { "_showRunning", "_lockdownRunning" })
+            found.Add(typeof(ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env).GetField(name, AnyStatic)!);
+
         // Every `Type.Member =` a test writes, through `using Alias = ...;` too.
         var alias = new Regex(@"^using\s+(\w+)\s*=\s*(?:global::)?([\w.]+)\s*;", RegexOptions.Multiline);
         var assign = new Regex(@"(?<![\w.])(?:global::)?((?:\w+\.)*\w+)\.(\w+)\s*=(?![=>])");

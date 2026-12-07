@@ -18,6 +18,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Media.Transformation;
 using ConditioningControlPanel.Controls.Dares;
 
@@ -219,12 +220,14 @@ internal static class DareLook
     public static readonly Color SlipPaper = Color.FromRgb(0xFF, 0xD3, 0xE6), SlipLine = Color.FromRgb(0xF3, 0xA9, 0xC9),
         Print = Color.FromRgb(0x4B, 0x1F, 0x45), Ink = Color.FromRgb(0x3A, 0x1D, 0x78), StampRed = Color.FromRgb(0xD2, 0x26, 0x5F),
         TileFace = Color.FromRgb(0xF7, 0xEE, 0xF8), TileEdge = Color.FromRgb(0xDC, 0xC6, 0xDD), CardInk = Color.FromRgb(0x2E, 0x18, 0x3A);
-    public static readonly IBrush ChalkBrush = new SolidColorBrush(Color.FromRgb(0xEF, 0xE6, 0xFF));
-    public static readonly IBrush MutedBrush = new SolidColorBrush(Color.FromRgb(0xA9, 0x93, 0xCF));
-    public static readonly IBrush WarnBrush = new SolidColorBrush(Color.FromRgb(0xFF, 0xCF, 0x6B));
-    public static readonly IBrush PrintBrush = new SolidColorBrush(Print), InkBrush = new SolidColorBrush(Ink),
-        CardInkBrush = new SolidColorBrush(CardInk), GoodOnCardBrush = new SolidColorBrush(Color.FromRgb(0x17, 0x80, 0x5A)),
-        WarnOnCardBrush = new SolidColorBrush(Color.FromRgb(0xA8, 0x6A, 0x00));
+    // Immutable: plain callers (DareLookTests' palette theories, PopScale) run this initialiser on any thread, and a
+    // mutable brush belongs to the thread that made it: drawn on the UI thread it threw (Linux CI, run 47828456080).
+    public static readonly IBrush ChalkBrush = new ImmutableSolidColorBrush(Color.FromRgb(0xEF, 0xE6, 0xFF));
+    public static readonly IBrush MutedBrush = new ImmutableSolidColorBrush(Color.FromRgb(0xA9, 0x93, 0xCF));
+    public static readonly IBrush WarnBrush = new ImmutableSolidColorBrush(Color.FromRgb(0xFF, 0xCF, 0x6B));
+    public static readonly IBrush PrintBrush = new ImmutableSolidColorBrush(Print), InkBrush = new ImmutableSolidColorBrush(Ink),
+        CardInkBrush = new ImmutableSolidColorBrush(CardInk), GoodOnCardBrush = new ImmutableSolidColorBrush(Color.FromRgb(0x17, 0x80, 0x5A)),
+        WarnOnCardBrush = new ImmutableSolidColorBrush(Color.FromRgb(0xA8, 0x6A, 0x00));
 
     // WPF :86-89, the same OFL files (ConditioningControlPanel/Fonts/Dares).
     public static readonly FontFamily PrintFont = new("avares://CCP.Avalonia/Resources/fonts/dares#Barlow Condensed");
@@ -365,7 +368,9 @@ internal static class DareLook
     }
 
     // WPF :399-409: a 5 px dash, 4 px gap underline in print ink.
-    private static readonly IBrush PrintDash = new DrawingBrush
+    // Built per blank: a DrawingBrush has no immutable form, and a static one would belong to whichever thread
+    // first touched DareLook.
+    private static IBrush PrintDash() => new DrawingBrush
     {
         Drawing = new DrawingGroup
         {
@@ -386,7 +391,7 @@ internal static class DareLook
         {
             Child = Caps(seg.Text, 14, current ? InkBrush : PrintBrush, FontWeight.Medium, 0.12), MinWidth = 92, Height = 28, Padding = new Thickness(6, 0),
             Margin = new Thickness(4, 0), BorderThickness = new Thickness(0, 0, 0, 2), Opacity = current ? 1 : 0.55, VerticalAlignment = VerticalAlignment.Center,
-            BorderBrush = current ? InkBrush : PrintDash, Tag = "dares-blank:" + seg.Step,
+            BorderBrush = current ? InkBrush : PrintDash(), Tag = "dares-blank:" + seg.Step,
         };
         AutomationProperties.SetName(b, seg.Text);
         if (current) { PopIn(b); Nudge(b); }
@@ -562,7 +567,10 @@ internal static class DareLook
     }
 
     // WPF :311-338: no chrome, the content is the look. An empty theme keeps Fluent's hover box and press scale off.
-    private static readonly ControlTheme BareTheme = new(typeof(Button));
+    // Made on first use (always while building a button on the UI thread), not in the type initialiser:
+    // a ControlTheme is an AvaloniaObject, and the initialiser can run on any thread.
+    private static ControlTheme? _bareTheme;
+    private static ControlTheme BareTheme => _bareTheme ??= new(typeof(Button));
 
     private static Button Bare(Control content, string tag)
     {
@@ -644,7 +652,7 @@ internal static class DareLook
     /// <summary>WPF :516-528: the paper and its rules every 44 px from 70 px down.</summary>
     private sealed class SlipPaperFace : Control
     {
-        private static readonly IPen Rule = new Pen(new SolidColorBrush(SlipLine), 1);
+        private static readonly IPen Rule = new ImmutablePen(new ImmutableSolidColorBrush(SlipLine), 1);
         public override void Render(DrawingContext ctx)
         {
             var w = Bounds.Width;
