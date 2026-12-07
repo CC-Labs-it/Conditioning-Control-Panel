@@ -18,7 +18,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
     /// the hover x and the settings switch all route here, so none of them owns her twice.</para>
     ///
     /// <para>ponytail: not here yet, each a named WPF member: other offers and
-    /// backSoon/weekend/bedtime beats and the nudge machine. Not ported because WPF never reaches
+    /// backSoon/weekend/bedtime beats. Not ported because WPF never reaches
     /// them: the knock (<c>TryKnock</c>; its only caller <c>MainWindow.QueueEmiKnock</c> has no call
     /// site) and the tube hand-off (<c>SetTubeEmiVisible</c> has no caller; the <c>TubeDeskVisibility</c>
     /// rule itself is in CCP.Core). The system-wide chord
@@ -80,7 +80,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 }
                 if (!Dispatcher.UIThread.CheckAccess())
                 {
-                    Dispatcher.UIThread.Post(() => _ = Summon(why));
+                    long queuedGen = System.Threading.Volatile.Read(ref _summonGen);
+                    Dispatcher.UIThread.Post(() => { if (System.Threading.Volatile.Read(ref _summonGen) == queuedGen) _ = Summon(why); });
                     return;
                 }
                 if (IsOut) return;
@@ -89,12 +90,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 if (win == null) return;
 
                 IsOut = true;
-                long gen = ++_summonGen;
+                long gen = System.Threading.Interlocked.Increment(ref _summonGen);
 
                 // THE MODAL RE-ENTRY TRAP (WPF :295): the chip and the x still work while the
                 // prompt is up, so a summon overtaken during it must not finish.
                 await MaybeAskAboutMuting();
-                if (_summonGen != gen || !IsOut)
+                if (System.Threading.Volatile.Read(ref _summonGen) != gen || !IsOut)
                 {
                     Log.Information("[EmiDesk] summon abandoned: she was sent away while the mute prompt was up");
                     return;
@@ -106,6 +107,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 win.RunSummon();
                 bool first = !EmiState.Current.FirstBootSeen;
                 int summons = EmiState.NoteSummon();
+                StartNudges(summons);
                 ScheduleGreeting(why);
                 // WPF EmiDeskService.cs:870: offer the book from the second summon.
                 try
@@ -130,12 +132,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             {
                 if (!Dispatcher.UIThread.CheckAccess())
                 {
+                    System.Threading.Interlocked.Increment(ref _summonGen);
                     Dispatcher.UIThread.Post(Dismiss);
                     return;
                 }
                 // Invalidate a summon parked behind the mute prompt before anything else.
-                _summonGen++;
+                System.Threading.Interlocked.Increment(ref _summonGen);
                 CancelGreeting();
+                StopNudges();
                 _pendingMuteMoment = null;
                 EmiMutePromptWindow.Cancel();
                 _window?.StopDeskEquipment();
@@ -173,7 +177,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             if (window == null) return null;
             CancelGreeting();
             window.StartDeskEquipment();
-            _summonGen++;   // a summon parked behind the mute prompt must not finish over the show
+            System.Threading.Interlocked.Increment(ref _summonGen);   // a summon parked behind the mute prompt must not finish over the show
             if (!IsOut) window.RestorePlacement();
             IsOut = true; RaiseOutChanged();
             return window;
@@ -190,6 +194,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                     if (!ReferenceEquals(_window, win)) return;
                     _window = null;
                     CancelGreeting();
+                    StopNudges();
                     IsOut = false;
                     RaiseOutChanged();
                 };
@@ -227,9 +232,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 if (!TakeoverTalking() && !EmiMuteRule.SettingsTalk(s) && !RemoteTalking()) { _muteAccepted = false; return; }
 
                 _mutePromptShownThisSession = true;
-                long gen = _summonGen;
+                long gen = System.Threading.Volatile.Read(ref _summonGen);
                 var choice = await AskMute();
-                if (gen != _summonGen || !IsOut) return;
+                if (gen != System.Threading.Volatile.Read(ref _summonGen) || !IsOut) return;
                 _muteAccepted = choice != EmiMuteChoice.Keep;
                 if (choice == EmiMuteChoice.DontAsk)
                 {
@@ -364,14 +369,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             HotkeyStateChanged?.Invoke();
         }
 
-        /// <summary>
-        /// QA ONLY, WPF EmiDeskService.cs:1392: wipe the onboarding latches and nudge counts. WPF then
-        /// re-arms its nudge machine; this head has none yet, so the reset is the whole replay here.
-        /// </summary>
+        /// <summary>QA ONLY, WPF EmiDeskService.cs:1369: wipe onboarding latches and re-arm nudges when out.</summary>
         public void ResetOnboarding()
         {
-            EmiState.ResetOnboarding();
-            Log.Information("[EmiDesk] onboarding replayed (QA)");
+            try { EmiState.ResetOnboarding(); if (IsOut) StartNudges(EmiState.Current.SummonCount); Log.Information("[EmiDesk] onboarding replayed (QA)"); }
+            catch (Exception ex) { Log.Warning(ex, "[EmiDesk] onboarding replay failed"); }
         }
 
         /// <summary>The mute question. A seam only so a test can hold the prompt open.</summary>

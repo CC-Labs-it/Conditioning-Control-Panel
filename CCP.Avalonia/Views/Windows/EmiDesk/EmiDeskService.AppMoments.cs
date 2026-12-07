@@ -50,6 +50,7 @@ internal sealed partial class EmiDeskService
     internal void UnwireAppEvents()
     {
         StopClock();
+        StopNudges();
         if (!_eventsWired) return;
         HapticService.EmiDeskFire = null;
         ProgressionBank.XPAwarded -= OnXpAwarded;
