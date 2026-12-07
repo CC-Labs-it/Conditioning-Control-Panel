@@ -1530,6 +1530,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
 
             public static void PlayRippleCast() => PlayFirstAvailable(new[] { "chaos/ripple_cast.mp3", "chaos/snap.mp3" }, 0.6f);
 
+            public static void PlayGlassShatter() => PlayFirstAvailable(new[] { "chaos/glass_shatter.mp3", "chaos/trigger.mp3" }, 0.55f);
+
             /// <summary>First candidate that exists on disk wins; a miss in all of them is
             /// silence, never an exception.</summary>
             private static void PlayFirstAvailable(string[] candidates, float scale)

@@ -540,11 +540,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _hoverScreen = screen;
             _hoverX = x;
             _hoverY = y;
+            Field.CursorX = x;
+            Field.CursorY = y;
         }
 
         internal static void ClearHover(int screen)
         {
-            if (_hoverScreen == screen) _hoverScreen = -1;
+            if (_hoverScreen != screen) return;
+            _hoverScreen = -1;
+            if (!Field.Held) { Field.CursorX = double.PositiveInfinity; Field.CursorY = double.PositiveInfinity; }
         }
 
         // WPF BubbleService.IsCursorOverLiveChaosBubble: scan all armed lives, even behind a treat.
@@ -561,6 +565,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         }
         private static Func<AmbientBubble, bool>? _chaosCanChannel;
         private static Action<AmbientBubble>? _chaosTeaseTouched;
+        private static Action<AmbientBubble>? _chaosBrittleShattered;
 
         // WPF BubbleService.cs:1640-1664, 1722-1736: expanding player wavefronts.
         private sealed class PlayerRipple
@@ -647,6 +652,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 RequestFrame();
                 return;
             }
+            // WPF BubbleService.cs:4677-4684: deliberate press shatters Brittle even during arm grace or freeze.
+            if (b.Spec?.IsBrittle == true)
+            {
+                if (Field.HoldChaos || b.Popping) return;
+                b.Popping = true;
+                AnchorPop(b);
+                _chaosBrittleShattered?.Invoke(b);
+                RequestFrame();
+                return;
+            }
             if (!b.IsLiveThreat)
             {
                 bool wasPopping = b.Popping;
@@ -664,6 +679,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static void PointerHold(bool held, double x, double y)
         {
             Field.Held = held;
+            if (!held && _hoverScreen < 0)
+            {
+                Field.CursorX = double.PositiveInfinity;
+                Field.CursorY = double.PositiveInfinity;
+                return;
+            }
             Field.CursorX = x; Field.CursorY = y;
         }
         private static bool _chaosOpenedWindows;
@@ -756,14 +777,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             Action<AmbientBubble>? onDefuse = null, Action<AmbientBubble>? onDetonate = null,
             Func<AmbientBubble, bool>? canChannel = null,
             Action<AmbientBubble>? onTeaseTouched = null, Action<AmbientBubble>? onTeaseDenied = null,
-            Action<AmbientBubble>? onTreatExpired = null, Action<AmbientBubble>? onBoundEnraged = null)
+            Action<AmbientBubble>? onTreatExpired = null, Action<AmbientBubble>? onBoundEnraged = null,
+            Action<AmbientBubble>? onBrittleShattered = null)
         {
             _chaosPopped = onPop;
             _chaosBoundEnraged = onBoundEnraged;
             Field.StepFroth(false, 0, FrothFresh, CoreSettings.Current.FrothMaxSize, Pop);
             _chaosCanChannel = canChannel;
             _chaosTeaseTouched = onTeaseTouched;
+            _chaosBrittleShattered = onBrittleShattered;
             Field.ChaosTeaseDenied = onTeaseDenied == null ? null : b => { AnchorPop(b); onTeaseDenied(b); };
+            Field.ChaosBrittleShattered = onBrittleShattered == null ? null : b => { AnchorPop(b); onBrittleShattered(b); RequestFrame(); };
             Field.Held = false;
             Field.ChaosDefused = onDefuse == null ? null : b =>
             {
@@ -801,6 +825,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             RabbitTrails.Clear();
             RabbitTrailSteps.Clear();
             _hoverScreen = -1;
+            Field.CursorX = double.PositiveInfinity;
+            Field.CursorY = double.PositiveInfinity;
             foreach (var w in Windows) w.Sync();
             RequestFrame();
         }
@@ -820,11 +846,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             RabbitTrailSteps.Clear();
             ChaosRunHost.ClearBodyBuzzHops();
             _hoverScreen = -1;
+            Field.CursorX = double.PositiveInfinity;
+            Field.CursorY = double.PositiveInfinity;
             _chaosPopped = null;
             _chaosCanChannel = null;
             _chaosTeaseTouched = null;
+            _chaosBrittleShattered = null;
             _chaosBoundEnraged = null;
             Field.ChaosTeaseDenied = null;
+            Field.ChaosBrittleShattered = null;
             Field.ChaosDefused = Field.ChaosDetonated = Field.ChaosTreatExpired = null;
             Field.Held = false;
             PlayerRipples.Clear();
@@ -1535,6 +1565,36 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             return effect;
         }
 
+        internal static double BrittleCrackOpacity(AmbientBubble b) => b.BrittleCrackOpacity(BubbleOverlay.Field.FreezeChaos);
+
+        /// <summary>WPF Shatter (:4994-5002): the mimic's sprite ghosts out 0.6 -> 0 under the burst; gone with the bubble.</summary>
+        internal static double BrittleGhostOpacity(AmbientBubble b) =>
+            b.Spec?.IsBrittle == true && b.Popping ? 0.6 * Math.Clamp(b.Fade, 0, 1) : 0;
+
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<AmbientBubble, Point[]> BrittleCracks = new();
+        private static readonly IBrush CrackBrush = new ImmutableSolidColorBrush(Color.FromArgb(0xD8, 0xEC, 0xF7, 0xFF));
+        // WPF's cold DropShadowEffect (BlurRadius 22, :5207), painted as a soft ring instead of a per-frame blur.
+        private static readonly IBrush BrittleGlow = new RadialGradientBrush
+        {
+            Center = RelativePoint.Center, GradientOrigin = RelativePoint.Center,
+            GradientStops = { new GradientStop(Color.FromArgb(200, 0xBF, 0xE6, 0xFF), 0.70), new GradientStop(Color.FromArgb(0, 0xBF, 0xE6, 0xFF), 1.0) }
+        };
+
+        /// <summary>WPF :5216-5236: three jagged 3-point cracks from near the centre to the rim, in units of the bubble size.</summary>
+        private static Point[] NewCracks(AmbientBubble _)
+        {
+            var r = Random.Shared;
+            var pts = new Point[9];
+            for (int i = 0; i < 3; i++)
+            {
+                double a = r.NextDouble() * Math.PI * 2, k1 = a + (r.NextDouble() - .5) * .7, k2 = k1 + (r.NextDouble() - .5) * .7;
+                pts[i * 3] = new Point(Math.Cos(a) * .12, Math.Sin(a) * .12);
+                pts[i * 3 + 1] = new Point(Math.Cos(k1) * .27, Math.Sin(k1) * .27);
+                pts[i * 3 + 2] = new Point(Math.Cos(k2) * .44, Math.Sin(k2) * .44);
+            }
+            return pts;
+        }
+
         private sealed class Layer : Control
         {
             private readonly BubbleOverlayWindow _w;
@@ -1596,6 +1656,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                                 using (dc.PushOpacity(BubbleOverlay.Field.FreezeAuraOpacity))
                                     dc.DrawEllipse(FreezeAura, null, new Point(cx, cy), (size + 6 * k) / 2, (size + 6 * k) / 2);
                             }
+                            if (b.Spec?.IsBrittle == true)
+                            {
+                                if (BrittleGhostOpacity(b) is > 0 and var ghostOp && ChaosArt.Resolve("bubbles", b.Spec.MimicVariantId) is { } ghost)
+                                    using (dc.PushOpacity(ghostOp / Math.Max(b.DisplayFade, 0.01)))   // undo the bubble fade: the ghost runs its own 0.6 -> 0
+                                        dc.DrawImage(ghost, new Rect(cx - size * .45, cy - size * .45 + 14 * k, size * .9, size * .9));
+                                using (dc.PushOpacity(.6)) dc.DrawEllipse(BrittleGlow, null, new Point(cx, cy), size / 2 + 11 * k, size / 2 + 11 * k);
+                            }
                             if (b.Spec != null && variantImage == null)   // WPF skips tint for a variant sprite
                             {
                                 var (fill, pen) = TintPaint(b.Spec.Tint);
@@ -1612,6 +1679,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                                     dc.DrawEllipse(null, FrothRimHalo, new Point(cx, cy), rr, rr);
                                     dc.DrawEllipse(null, FrothRimPen, new Point(cx, cy), rr, rr);
                                 }
+                            }
+                            if (b.Spec?.IsBrittle == true)
+                            {
+                                var crack = BrittleCracks.GetValue(b, NewCracks);
+                                var pen = new Pen(CrackBrush, 1.6 * k);
+                                using (dc.PushOpacity(BrittleCrackOpacity(b)))
+                                    for (int c = 0; c < crack.Length; c++)
+                                        if (c % 3 != 2)
+                                            dc.DrawLine(pen, new Point(cx + crack[c].X * size, cy + crack[c].Y * size),
+                                                new Point(cx + crack[c + 1].X * size, cy + crack[c + 1].Y * size));
                             }
                             if (HasChaosShine(b, variantImage != null))
                                 dc.DrawEllipse(ChaosShine, null, new Point(cx, cy), size / 2, size / 2);
