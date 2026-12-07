@@ -255,6 +255,39 @@ public sealed class LauncherWindowTests
     });
 
     [Fact]
+    public void LobbyJoinAfterSignOutOpensSignInOverLauncher() => Run(shell =>
+    {
+        var launcher = new LauncherWindow();
+        typeof(LauncherWindow).GetField("_panel", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(launcher, shell);
+        var signedIn = true;
+        launcher.ReadLobbyGates = () => LobbyGates.From(signedIn, true, true);
+        launcher.CreateLobby = () => new LobbyPoll(new LobbyTimer(), () => signedIn, () => Array.Empty<Friend>(),
+            () => Task.FromResult(new PbpLobbyReply(new[] { new PbpOpenSeat("p_table", "Host", 300000, 0, 0) }, Array.Empty<PbpPlayingGame>(), true)),
+            () => Task.FromResult(OpenTablesReply.Empty),
+            () => Task.FromResult(((IReadOnlyList<RemoteSeat>)Array.Empty<RemoteSeat>(), true)));
+        var launches = 0;
+        launcher.OpenLobbyGame = _ => { launches++; return null; };
+        try
+        {
+            launcher.Show();
+            var chip = launcher.FindControl<Button>("LobbyChip")!;
+            chip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var join = JoinButton((MenuItem)chip.ContextMenu!.Items[0]!);
+            signedIn = false;
+            join.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+            Assert.Equal(0, launches);
+            Assert.False(chip.ContextMenu.IsOpen);
+            Assert.True(LoginOpen(launcher));
+        }
+        finally
+        {
+            foreach (var dialog in launcher.OwnedWindows.Concat(shell.OwnedWindows).ToArray()) dialog.Close();
+            launcher.Close();
+        }
+    });
+
+    [Fact]
     public void LobbyRemoteJoinClaimsAndOpensTheReturnedSession() => Run(shell =>
     {
         var launcher = new LauncherWindow();

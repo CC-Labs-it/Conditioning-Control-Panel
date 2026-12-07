@@ -160,7 +160,11 @@ public partial class LauncherWindow
     {
         if (MainShellWindow.LockdownActive || !row.CanJoin) return;
         var gates = ReadLobbyGates();
-        if (!gates.CanJoin(row.Game)) { if (Panel is { } panel) _ = panel.OpenUnifiedLoginDialog(); return; }
+        if (!gates.SignedIn || !gates.CanJoin(row.Game))
+        {
+            OpenSignIn();
+            return;
+        }
         if (row.Game == LobbyGame.Chess && MainShellWindow.LeashBlocksGames)
         {
             OpenPanel(p => p.PresentLeashGateFromLauncher());
