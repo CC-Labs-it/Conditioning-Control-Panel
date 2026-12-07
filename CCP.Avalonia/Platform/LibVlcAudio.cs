@@ -366,7 +366,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 catch (Exception ex) { Log.Debug(ex, "[Audio] {Tag}: onStarted threw", tag); }
             };
             player.EndReached += (_, _) => Finish();
-            player.EncounteredError += (_, _) => { NoteOutputFailure(tag); Finish(); };
+            // Counted once: a clip the safety timer already released and counted must not count again.
+            player.EncounteredError += (_, _) => { if (Finish()) NoteOutputFailure(tag); };
             player.Stopped += (_, _) => Finish();
             // Pause/resume work items can run out of order, so each applies the latest request, not its own.
             void ApplyPause() => ThreadPool.QueueUserWorkItem(_ =>
