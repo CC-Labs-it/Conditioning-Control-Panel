@@ -54,6 +54,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             LuckyProc = multiplier => FlashOverlay.LuckyProc(App.Mods?.GetLuckyBubbleLabel()
                 ?? ConditioningControlPanel.Localization.Loc.Get("skill_lucky_bubble"), multiplier),
+            AmbientMissed = _ => { try { Missed?.Invoke(); } catch (Exception ex) { Log.Debug("bubble missed handler: {E}", ex.Message); } },
         };
         internal static readonly AmbientPayloadRunner Payloads = new();
         private static readonly BubbleAvatarEgg DefaultEgg = new(
@@ -245,6 +246,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         /// <summary>WPF BubbleService.OnBubblePopped (the leash bubble task counts these).</summary>
         internal static event Action? Popped;
+
+        /// <summary>WPF BubbleService.OnBubbleMissed: a bubble exited the screen unpopped.</summary>
+        internal static event Action? Missed;
 
         // CCP_FRAME_STATS=1: one stdout line per 10 s - step+region cost per frame with N bubbles.
         private static readonly bool Stats = Environment.GetEnvironmentVariable("CCP_FRAME_STATS") == "1";
