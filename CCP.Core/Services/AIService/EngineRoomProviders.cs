@@ -51,11 +51,14 @@ namespace ConditioningControlPanel.Views.Controls.Companion
         public static bool ClearsLiveActions(CompanionProviderMode mode) =>
             mode is CompanionProviderMode.Off or CompanionProviderMode.Cloud;
 
+        /// <summary>The status line for a missing or invalid Ollama host (WPF EngineRoomRuntimeVm.cs:116, MainWindow.Patreon.cs:1908).</summary>
+        public static (string Text, bool Healthy) InvalidHostStatus => (Loc.Get("label_status_failed"), false);
+
         /// <summary>GET {host}/api/tags with a 3 s budget, exactly as the WPF button.</summary>
         public static async Task<(string Text, bool Healthy)> TestOllamaAsync(string? configuredHost)
         {
             var host = (configuredHost ?? string.Empty).Trim();
-            if (string.IsNullOrEmpty(host)) return (Loc.Get("label_status_failed"), false);
+            if (string.IsNullOrEmpty(host)) return InvalidHostStatus;
             var url = host.TrimEnd('/') + "/api/tags";
 
             var sw = System.Diagnostics.Stopwatch.StartNew();
