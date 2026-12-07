@@ -16,6 +16,7 @@ using Avalonia.Platform;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls.Fx;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Views.Features;
 using ConditioningControlPanel.Services.Chaos;
 using Serilog;
 using M = ConditioningControlPanel.Services.Chaos.ChaosEStimMath;
@@ -129,6 +130,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         private long _start;
         private int _step;
         private double _scale = 1;
+        internal double Scale => _scale;
+        internal PixelRect StageBounds { get; private set; }
         private double _alpha;
         private bool _gentle;
         private int _riseMs, _fadeMs;
@@ -158,15 +161,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         }
 
         /// <summary>WPF StageBounds (every monitor when DualMonitorEnabled, else the primary) +
-        /// WS_EX_TRANSPARENT/NOACTIVATE, before Show. Mixed-DPI desktops use the primary's scaling.</summary>
+        /// WS_EX_TRANSPARENT/NOACTIVATE, before Show. The px-to-DIP scale is the one
+        /// SetOverrideRedirect sizes the window with, so bolts land where they were aimed on mixed-DPI desktops.</summary>
         private bool Prepare()
         {
-            var screen = Screens?.Primary ?? Screens?.All?.FirstOrDefault();
+            var all = ScreenList.Enumerate(this);
+            var screen = all.FirstOrDefault(s => s.IsPrimary) ?? all.FirstOrDefault();
             if (screen == null) return SkipPlatformChecksForTests;
-            _scale = screen.Scaling > 0 ? screen.Scaling : 1;
             var bounds = screen.Bounds;
             if (CoreSettings.Current.DualMonitorEnabled)
-                foreach (var s in Screens!.All) bounds = bounds.Union(s.Bounds);
+                foreach (var s in all) bounds = bounds.Union(s.Bounds);
+            StageBounds = bounds;
+            _scale = X11Overlay.BoundsScaling(this, bounds);
+            if (_scale <= 0) _scale = 1;
             if (SkipPlatformChecksForTests) return true;
             if (!SetClickThrough(this, true) | !SetOverrideRedirect(this, bounds, false, Topmost))
             {
