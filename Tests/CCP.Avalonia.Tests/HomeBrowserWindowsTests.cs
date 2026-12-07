@@ -64,6 +64,12 @@ public sealed class HomeBrowserWindowsTests
             Assert.False(host.NativeView!.IsVisible); // the native view would draw over the panel
             Assert.Equal(ConditioningControlPanel.Avalonia.Controls.IconText.BareLoc("label_error_2"),
                 host.FindControl<TextBlock>("TxtReason")!.Text);
+            host.AllowNavigation = _ => false;
+            var refused = new WebViewNavigationStartingEventArgs { Request = new Uri("http://127.0.0.1:5555/x.html") };
+            host.OnNavigationStarted(null, refused);
+            Assert.True(refused.Cancel);
+            Assert.True(panel.IsVisible); // a page the host's own gate refuses must not clear the panel to a blank view
+            host.AllowNavigation = null;
             var local = new WebViewNavigationStartingEventArgs { Request = new Uri("http://127.0.0.1:5555/x.html") };
             host.OnNavigationStarted(null, local);
             Assert.False(local.Cancel);

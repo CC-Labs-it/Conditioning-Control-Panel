@@ -835,22 +835,29 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                 if (_scrolllerGate == false && !_loadedOnThisEngine) ShowGateError(target);
                 return;
             }
-            if (_gateError) { _gateError = false; _fallback.IsVisible = _web is null; if (_web != null) _web.IsVisible = true; }
-            if (target?.Scheme != "about") _loadedOnThisEngine = true;
             // The Scrolller licence switch is off: no web view of this app opens a Scrolller page (WPF ScrolllerWebGate Block).
             if (ConditioningControlPanel.Services.Fyp.Online.ScrolllerPolicyService.Blocks(target?.AbsoluteUri)) { e.Cancel = true; return; }
             var gate = AllowNavigation;
-            if (gate is null) { RecordAllowedNavigation(target); NavigationBeginning?.Invoke(); return; }
+            if (gate is null) { AcceptNavigation(target); return; }
             // No URL to judge: refuse. A navigation the gate cannot see is exactly the one a
             // hostile page would use to slip past it.
             if (target is null) { e.Cancel = true; return; }
-            if (gate(target)) { RecordAllowedNavigation(target); NavigationBeginning?.Invoke(); return; }
+            if (gate(target)) { AcceptNavigation(target); return; }
             e.Cancel = true;
             // Host + path only: a signed media URL's query string must not reach the log.
             Log.Warning("WebHost: navigation blocked to {Host}{Path}", target.Host, target.AbsolutePath);
         }
 
         internal void RecordAllowedNavigation(Uri? target) => ActiveNavigation = target;
+
+        // Only a page that passed every check clears the gate error: a later refused one would otherwise show blank.
+        private void AcceptNavigation(Uri? target)
+        {
+            if (_gateError) { _gateError = false; _fallback.IsVisible = _web is null; if (_web != null) _web.IsVisible = true; }
+            if (target?.Scheme != "about") _loadedOnThisEngine = true;
+            RecordAllowedNavigation(target);
+            NavigationBeginning?.Invoke();
+        }
 
         // A page refused for a failed gate leaves a blank engine: say so on this host's own panel instead.
         private bool _gateError;
