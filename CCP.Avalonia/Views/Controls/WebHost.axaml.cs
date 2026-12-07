@@ -602,7 +602,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                 // the adapter's generic "Install webkit2gtk 4.0+ package.", which stays the fallback.
                 // CCP_LINUX_WEBVIEW=off: the reason is the user's own choice, not a missing package.
                 var hint = LinuxChoice == "off" ? null : _linuxHint.Value;
-                _txtReason.Text = hint?.Text ?? UnavailableReason!;   // the hint ends with LinuxDependencies.RestartHint
+                var reason = hint?.Text ?? UnavailableReason;   // the hint ends with LinuxDependencies.RestartHint
+                if (reason != NoEngineReason) _txtReason.Text = reason;   // else the XAML {loc:Str} stays live
                 if (hint?.Command is { } command)
                 {
                     var copy = this.FindControl<Button>("BtnCopyCommand")!;

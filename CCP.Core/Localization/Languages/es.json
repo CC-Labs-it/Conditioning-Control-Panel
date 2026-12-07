@@ -9536,5 +9536,13 @@
   "avatar_companion_switch_greeting": "Hola. {0} ya está aquí~",
   "bubble_avatar_pop_fallback": "Ooh, déjame reventar esta por ti~",
   "title_please_wait": "Espera",
-  "msg_another_interaction_in_progress_0": "Hay otra interacción en curso ({0}).\n\nSi parece bloqueada, haz clic en Sí para restablecer e intentarlo de nuevo."
+  "msg_another_interaction_in_progress_0": "Hay otra interacción en curso ({0}).\n\nSi parece bloqueada, haz clic en Sí para restablecer e intentarlo de nuevo.",
+  "webhost_unavailable_title": "Vista web no disponible",
+  "webhost_unavailable_no_engine": "No hay vista web nativa en esta plataforma.",
+  "webhost_copy_command": "Copiar comando",
+  "btn_close_esc": "Cerrar (Esc)",
+  "label_mind_wipe_custom_audio": "AUDIO PERSONALIZADO",
+  "label_spiral_library": "BIBLIOTECA DE ESPIRALES",
+  "btn_subliminal_messages": "Mensajes",
+  "setting_lockcard_solve_by_voice": "Resolver por voz"
 }

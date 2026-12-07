@@ -9536,5 +9536,13 @@
   "avatar_companion_switch_greeting": "Hallo. {0} ist jetzt hier~",
   "bubble_avatar_pop_fallback": "Ooh, lass mich die hier für dich platzen lassen~",
   "title_please_wait": "Bitte warten",
-  "msg_another_interaction_in_progress_0": "Eine andere Interaktion läuft bereits ({0}).\n\nWenn dies festzustecken scheint, klicke auf Ja, um zurückzusetzen und es erneut zu versuchen."
+  "msg_another_interaction_in_progress_0": "Eine andere Interaktion läuft bereits ({0}).\n\nWenn dies festzustecken scheint, klicke auf Ja, um zurückzusetzen und es erneut zu versuchen.",
+  "webhost_unavailable_title": "Webansicht nicht verfügbar",
+  "webhost_unavailable_no_engine": "Keine native Webansicht auf dieser Plattform.",
+  "webhost_copy_command": "Befehl kopieren",
+  "btn_close_esc": "Schließen (Esc)",
+  "label_mind_wipe_custom_audio": "EIGENES AUDIO",
+  "label_spiral_library": "SPIRALEN-BIBLIOTHEK",
+  "btn_subliminal_messages": "Nachrichten",
+  "setting_lockcard_solve_by_voice": "Per Sprache lösen"
 }

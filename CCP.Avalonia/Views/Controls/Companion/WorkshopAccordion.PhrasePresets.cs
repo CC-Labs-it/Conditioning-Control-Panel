@@ -72,10 +72,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
                 Margin = new Thickness(0, 0, 0, 8) };
             grid.Children.Add(label); Grid.SetRow(input, 1); grid.Children.Add(input);
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-            var save = new Button { Content = "Save", Width = 80, Padding = new Thickness(8, 5),
+            var save = new Button { Content = new TextBlock { Text = Loc.Get("btn_save") }, Width = 80, Padding = new Thickness(8, 5),
                 Margin = new Thickness(0, 0, 8, 0), Foreground = Brushes.White, BorderThickness = new Thickness(0),
                 Background = new SolidColorBrush(Color.Parse(CoreMods.AccentColorHex)) };
-            var cancel = new Button { Content = "Cancel", Width = 80, Padding = new Thickness(8, 5),
+            var cancel = new Button { Content = new TextBlock { Text = Loc.Get("btn_cancel") }, Width = 80, Padding = new Thickness(8, 5),
                 Foreground = Brushes.White, BorderThickness = new Thickness(0), Background = Brush("PanelAccentBrush") };
             save.Click += (_, _) => dialog.Close(true); cancel.Click += (_, _) => dialog.Close(false);
             buttons.Children.Add(save); buttons.Children.Add(cancel); Grid.SetRow(buttons, 2); grid.Children.Add(buttons);
@@ -97,11 +97,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
             if (TopLevel.GetTopLevel(this) is not Window { IsVisible: true } owner) return;
             if (parts.Triggers.FindControl<ComboBox>("CmbPhrasePresets")!.SelectedItem is not PhrasePreset preset)
             {
-                await MessageDialog.ShowAsync(owner, "No Preset Selected", Loc.Get("msg_please_select_a_preset_to_delete"));
+                await MessageDialog.ShowAsync(owner, Loc.Get("title_no_preset_selected"), Loc.Get("msg_please_select_a_preset_to_delete"));
                 return;
             }
-            if (!await MessageDialog.ConfirmAsync(owner, "Delete Preset",
-                $"Delete phrase preset '{preset.Name}'?\n\nThis cannot be undone.", okText: "Yes", cancelText: "No")) return;
+            if (!await MessageDialog.ConfirmAsync(owner, Loc.Get("title_delete_preset"),
+                $"Delete phrase preset '{preset.Name}'?\n\nThis cannot be undone.", okText: Loc.Get("btn_yes"), cancelText: Loc.Get("btn_no"))) return;
             CoreSettings.Current.PhrasePresets.Remove(preset);
             CoreSettings.Current.CurrentPhrasePresetId = null;
             CoreSettings.Save();

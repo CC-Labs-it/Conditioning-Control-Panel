@@ -276,7 +276,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
 
         private static string FormatDuration(int seconds)
         {
-            if (seconds <= 0) return "off";
+            if (seconds <= 0) return Loc.Get("chaster_switch_off");
             if (seconds < 60) return $"{seconds}s";
             var m = seconds / 60;
             var rem = seconds % 60;
@@ -467,7 +467,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             if (on && TopLevel.GetTopLevel(this) is Window owner)
             {
                 var confirmed = await WarningDialog.ShowDoubleWarningAsync(owner,
-                    "Strict Lock",
+                    Loc.Get("setting_strict_lock"),
                     "• You will NOT be able to skip or close videos\n" +
                     "• Videos MUST be watched to completion\n" +
                     "• The only way out is the panic key (if enabled)\n" +

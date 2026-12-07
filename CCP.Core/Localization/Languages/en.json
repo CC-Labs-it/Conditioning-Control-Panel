@@ -10292,5 +10292,13 @@
   "avatar_companion_switch_greeting": "Hi. {0} is here now~",
   "bubble_avatar_pop_fallback": "Ooh, let me pop this one for you~",
   "title_please_wait": "Please Wait",
-  "msg_another_interaction_in_progress_0": "Another interaction is in progress ({0}).\n\nIf this seems stuck, click Yes to force reset and try again."
+  "msg_another_interaction_in_progress_0": "Another interaction is in progress ({0}).\n\nIf this seems stuck, click Yes to force reset and try again.",
+  "webhost_unavailable_title": "Web view unavailable",
+  "webhost_unavailable_no_engine": "No native web view on this platform.",
+  "webhost_copy_command": "Copy command",
+  "btn_close_esc": "Close (Esc)",
+  "label_mind_wipe_custom_audio": "CUSTOM AUDIO",
+  "label_spiral_library": "SPIRAL LIBRARY",
+  "btn_subliminal_messages": "Messages",
+  "setting_lockcard_solve_by_voice": "Solve by voice"
 }
