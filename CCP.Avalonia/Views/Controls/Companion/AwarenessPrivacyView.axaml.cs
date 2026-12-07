@@ -84,6 +84,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
         protected override void OnAttachedToVisualTree(global::Avalonia.VisualTreeAttachmentEventArgs e)
         {
             base.OnAttachedToVisualTree(e);
+            Observe(ViewModel);
             _visibilityWatch?.Dispose();
             _visibilityWatch = ConditioningControlPanel.Avalonia.Controls.EffectiveVisibility.Watch(this, () =>
             {
@@ -96,6 +97,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
         {
             _visibilityWatch?.Dispose();
             _visibilityWatch = null;
+            StopCursorBlink();
+            StopRefresh();
+            WipeConfirm.Disarm();
+            Observe(null);
             base.OnDetachedFromVisualTree(e);
         }
 

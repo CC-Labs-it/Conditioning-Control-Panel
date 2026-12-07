@@ -74,6 +74,14 @@ internal static class KeywordHighlightOverlay
                     if (!Configure(window, screen.Bounds)) { window.Close(); continue; }
                     window.Show();
                     entry = new Entry(window, canvas); Windows.Add(screen.Bounds, entry);
+                    var (key, created) = (screen.Bounds, entry);
+                    window.Closed += (_, _) =>
+                    {
+                        if (!Windows.TryGetValue(key, out var cur) || !ReferenceEquals(cur, created)) return;
+                        Windows.Remove(key); created.Canvas.Children.Clear(); created.Window.Content = null;
+                        created.Capture?.Dispose(); created.Capture = null;
+                        if (Windows.Count == 0) UnwatchSettings();
+                    };
                     WatchSettings();
                     RefreshCaptureVisibility();
                 }
@@ -116,6 +124,12 @@ internal static class KeywordHighlightOverlay
         if (_settingsService != null) _settingsService.CurrentReplaced += SettingsReplaced;
         BindSettings();
     }
+    private static void UnwatchSettings()
+    {
+        if (_settings != null) _settings.PropertyChanged -= SettingsChanged;
+        if (_settingsService != null) _settingsService.CurrentReplaced -= SettingsReplaced;
+        _settings = null; _settingsService = null;
+    }
     private static void BindSettings()
     {
         if (_settings != null) _settings.PropertyChanged -= SettingsChanged;
@@ -148,10 +162,9 @@ internal static class KeywordHighlightOverlay
     }
     internal static void CloseAll()
     {
-        if (_settings != null) _settings.PropertyChanged -= SettingsChanged;
-        if (_settingsService != null) _settingsService.CurrentReplaced -= SettingsReplaced;
-        _settings = null; _settingsService = null;
-        foreach (var entry in Windows.Values) { entry.Canvas.Children.Clear(); entry.Capture?.Dispose(); entry.Window.Close(); }
+        UnwatchSettings();
+        var entries = Windows.Values.ToArray();
         Windows.Clear();
+        foreach (var entry in entries) { entry.Canvas.Children.Clear(); entry.Window.Content = null; entry.Capture?.Dispose(); entry.Window.Close(); }
     }
 }

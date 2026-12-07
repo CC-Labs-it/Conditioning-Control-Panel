@@ -139,6 +139,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             catch (Exception ex) { Serilog.Log.Debug("[Chaster] booked pop close: {E}", ex.Message); }
         }
 
+        protected override void OnClosed(EventArgs e)
+        {
+            Gone = true; _clock?.Stop(); Live.Remove(this); base.OnClosed(e);
+        }
+
         private void Run()
         {
             _clock = Frames is { } f ? new FrameClock(f) : new FrameClock(this);

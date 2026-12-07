@@ -96,6 +96,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
         /// <summary>Test seam: what was opened last (null until History is clicked).</summary>
         internal static CompanionTranscriptWindow? LastShown { get; private set; }
 
+        protected override void OnClosed(EventArgs e)
+        {
+            if (ReferenceEquals(LastShown, this)) LastShown = null;
+            base.OnClosed(e);
+        }
+
         /// <summary>WPF ShowFor: load the stored session (a failed load shows the empty state) and open modal.</summary>
         internal static void ShowFor(Window? owner)
         {

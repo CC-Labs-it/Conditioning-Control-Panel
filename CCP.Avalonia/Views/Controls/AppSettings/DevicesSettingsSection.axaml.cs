@@ -130,8 +130,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
         /// <summary>WPF MainWindow.Lab.cs:659-663 (activate) / 741-745 (deactivate).</summary>
         internal void ApplyLockdownHold() => Windows.MainShellWindow.HoldUnderLockdown(ChkNoPanic, NoPanicHeld);
 
+        private Action? _cancelPanicCapture, _cancelPauseCapture, _cancelPttCapture;
+
         protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
         {
+            _cancelPanicCapture?.Invoke();
+            _cancelPauseCapture?.Invoke();
+            _cancelPttCapture?.Invoke();
             LocalizationManager.Instance.LanguageChanged -= OnLanguageChanged;
             Platform.WebcamTracker.Instance.StateChanged -= RefreshWebcamStatus;
             SubscribeWebcamDiagnostics(false);
@@ -851,9 +856,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             // WPF's global hook always got the next key; an in-window capture can be abandoned by
             // clicking away, which would leave the panic key disabled for good. Losing the window cancels.
             if (top is Window window) window.Deactivated += OnCancel;
+            _cancelPanicCapture = () => OnCancel(null, EventArgs.Empty);
 
             void Detach()
             {
+                _cancelPanicCapture = null;
                 _capturingPanicKey = false;
                 top.RemoveHandler(KeyDownEvent, OnCaptureKey);
                 if (top is Window w) w.Deactivated -= OnCancel;
@@ -907,9 +914,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             SetButtonLabel(BtnPauseKey, "Press any key...");
             top.AddHandler(KeyDownEvent, OnCaptureKey, RoutingStrategies.Tunnel);
             if (top is Window window) window.Deactivated += OnCancel;
+            _cancelPauseCapture = () => OnCancel(null, EventArgs.Empty);
 
             void Detach()
             {
+                _cancelPauseCapture = null;
                 _capturingPauseKey = false;
                 top.RemoveHandler(KeyDownEvent, OnCaptureKey);
                 if (top is Window w) w.Deactivated -= OnCancel;

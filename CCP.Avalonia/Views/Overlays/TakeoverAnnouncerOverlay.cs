@@ -107,6 +107,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }
             if (!platform) { w.Width = bounds.Width / k; w.Height = bounds.Height / k; }
             w.Place((work.X - bounds.X) / k, (work.Y - bounds.Y) / k, work.Width / k);
+            w.Closed += (_, _) => { if (ReferenceEquals(_window, w)) { _window = null; _chain++; _frameRequested = false; Queue.Clear(); } };
             return _window = w;
         }
     }
