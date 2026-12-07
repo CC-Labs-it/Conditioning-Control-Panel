@@ -1369,6 +1369,11 @@ around GTK init. NVIDIA (live-safety S18, RTX 4080, WebKitGTK 2.54.2): blank vie
 <code>WEBKIT_DISABLE_DMABUF_RENDERER=1</code>. The launcher and <code>Program.Main</code> (libc <code>setenv</code>: .NET's own copy is invisible to WebKit)
 set it when <code>/proc/driver/nvidia/version</code> or <code>/sys/module/nvidia</code> exists and the user has not set it (<code>LinuxWebKitEnv</code>).
 Not unconditional: with it WebKit turns off GPU acceleration for every web view, which the WebGL pages would pay for on Mesa. Fractional/HiDPI scale between GTK and Avalonia is not measured.</li>
+<li>2026-12-07, stream mute: WebKitGTK puts a page's <code>&lt;video muted&gt;</code> and element volume on the PulseAudio stream (playbin to pulsesink),
+and WirePlumber stores and restores it per <code>application.name</code>, the same "CCP.Avalonia" for every web view, so one muted clip left
+Terms and Conditioning's Web Audio stream muted. WebView2 never touches the system mixer. <code>Program.Main</code> sets <code>PULSE_PROP=state.restore-props=false</code>
+(libc <code>setenv</code>, inherited by WebKitWebProcess and libVLC) unless the user set <code>PULSE_PROP</code>. Cost: a per-app volume set in the desktop mixer
+is not remembered for CCP streams. Not chosen: <code>WEBKIT_GST_ENABLE_AUDIO_MIXER=1</code>, which keeps element mute off the stream but still restores a stored mute.</li>
 <li>Residuals: airspace (Avalonia popups under the X11 child), a shutdown-only SIGABRT seen once, and Avalonia 12.1 surfaces no
 web-process-terminated event, so a future web-process crash would again freeze a page silently.</li>
 <li>Follow-up: drop the WPE <code>LinuxDependencies</code> entry, <code>linux_dep_wpe_unavailable</code> and the Flatpak WPE line once WPEPlatform lands or WPE is retired.</li>
