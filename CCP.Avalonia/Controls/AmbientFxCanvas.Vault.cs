@@ -170,7 +170,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
                         haloPaint.ColorFilter = filter;
                         haloPaint.Color = SKColors.White.WithAlpha(VaultAlpha(0.42f * m.Alpha));
                         float hr = s * 2.1f;
-                        canvas.DrawImage(FogDot.Value, new SKRect(x - hr, y - hr, x + hr, y + hr), haloPaint);
+                        canvas.DrawImage(DotSprite.Value, new SKRect(x - hr, y - hr, x + hr, y + hr), haloPaint);
 
                         shapePaint.Color = new SKColor((byte)(m.Rgb >> 16), (byte)(m.Rgb >> 8), (byte)m.Rgb, VaultAlpha(0.95f * m.Alpha));
                         if (m.Diamond)
