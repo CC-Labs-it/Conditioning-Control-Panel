@@ -39,6 +39,11 @@ public partial class MainShellWindow
     internal Action<Window> RaiseBrowserFullscreenEffect = w => X11Overlay.Raise(w);
     internal bool IsBrowserFullscreenEffectTimerRunning => _browserFullscreenEffectTimer?.IsEnabled == true;
     internal TimeSpan? BrowserFullscreenEffectTimerInterval => _browserFullscreenEffectTimer?.Interval;
+    // WPF :3090-3141 (#1639): live copies of the fullscreen host on the other content screens, never a display clone.
+    internal static Func<TopLevel, TopLevel, IDisposable?> BrowserCopyThumbnail = Win32BrowserCopyThumb.Open;
+    private readonly List<(Window Copy, IDisposable Thumb)> _browserCopies = new();
+    private Window? _browserCopiesHost;
+    internal IReadOnlyList<Window> BrowserFullscreenCopies => _browserCopies.Select(c => c.Copy).ToList();
 
     private void ReassertBrowserFullscreenEffects() =>
         Overlays.SharedOverlayHost.ReassertEffects(BrowserFullscreenEffectWindows, RaiseBrowserFullscreenEffect);
@@ -212,6 +217,7 @@ public partial class MainShellWindow
             if (takeoverEnter) ReassertTakeoverFullscreenLater(host, transition);
             StartBrowserFullscreenEffectTimer();
             ReassertBrowserFullscreenEffects();
+            ShowBrowserFullscreenCopiesLater(window, _browserFullscreenSession);
         }
         catch (Exception ex)
         {
@@ -225,10 +231,74 @@ public partial class MainShellWindow
     {
         var screens = ScreenList.Enumerate(this);
         var s = CoreSettings.Current;
-        var content = Overlays.PinkFilterOverlay.ResolveScreenIndices(Services.UI.MonitorTarget.FollowGlobal,
-            s.GlobalTargetMonitor, s.DualMonitorEnabled, screens.Count, screens.ToList().FindIndex(x => x.IsPrimary))
-            .Select(i => screens[i]).ToArray();
+        var content = Overlays.PinkFilterOverlay.ResolveScreenIndices(Services.UI.MonitorTarget.FollowGlobal, s.GlobalTargetMonitor,
+            s.DualMonitorEnabled, screens.Count, screens.ToList().FindIndex(x => x.IsPrimary)).Select(i => screens[i]).ToArray();
         return (screens, content);
+    }
+
+    // WPF ShowBrowserFullscreenMirrorsLater (:3099-3133): queued after the switch; a newer enter or exit stands it down.
+    private void ShowBrowserFullscreenCopiesLater(Window host, long session) => Dispatcher.UIThread.Post(() =>
+    {
+        if (_browserFullscreenWindow != host || _browserFullscreenSession != session) return;
+        CloseBrowserFullscreenCopies();
+        try
+        {
+            var (all, content) = GlobalContentScreens();
+            var hostScreen = (ScreenList.QueryOverride != null ? all.FirstOrDefault(s => s.Bounds.Contains(host.Position)) : null)
+                ?? Screens.ScreenFromWindow(host);
+            var extra = BrowserFullscreenMirrorRule.ExtraScreens(ScreenKey(hostScreen), content.Select(ScreenKey));
+            if (extra.Count == 0) return;
+            _browserCopiesHost = host;
+            host.SizeChanged += BrowserCopiesRepoint;
+            foreach (var screen in content.Where(s => extra.Contains(ScreenKey(s)!))) OpenBrowserFullscreenCopy(host, screen);
+            Serilog.Log.Information("Browser fullscreen copied to {Count} of {Asked} more screen(s)", _browserCopies.Count, extra.Count);
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Warning("Browser fullscreen copies failed: {Error}", ex.Message);
+            CloseBrowserFullscreenCopies();
+        }
+    }, DispatcherPriority.Background);
+
+    // WPF Mirror (:144-245, 5e7bb01c54): black, borderless, never activated, owned by the host so it stays above it,
+    // follows its topmost and closes with it. A click hands focus to the host; a double-click leaves fullscreen.
+    private void OpenBrowserFullscreenCopy(Window host, Screen screen)
+    {
+        var scale = screen.Scaling > 0 ? screen.Scaling : 1.0;
+        var copy = new Window
+        {
+            WindowDecorations = WindowDecorations.None, CanResize = false, ShowInTaskbar = false, ShowActivated = false,
+            Topmost = host.Topmost, Background = Brushes.Black, WindowStartupLocation = WindowStartupLocation.Manual,
+            Position = screen.Bounds.Position, Width = screen.Bounds.Width / scale, Height = screen.Bounds.Height / scale,
+            Title = "Fullscreen copy",
+        };
+        copy.Show(host);
+        IDisposable? thumb = null;
+        try { thumb = BrowserCopyThumbnail(host, copy); }
+        catch (Exception ex) { Serilog.Log.Debug("Browser fullscreen copy thumbnail: {E}", ex.Message); }
+        if (thumb == null) { copy.Close(); return; }
+        copy.PointerPressed += (_, _) => { if (_browserFullscreenWindow == host) host.Activate(); };
+        copy.DoubleTapped += (_, _) => Dispatcher.UIThread.Post(() => { if (_browserFullscreenWindow == host) ExitBrowserPopoutFullscreen(); });
+        copy.SizeChanged += BrowserCopiesRepoint;
+        _browserCopies.Add((copy, thumb));
+    }
+
+    private void BrowserCopiesRepoint(object? sender, SizeChangedEventArgs e)
+    {
+        foreach (var (_, thumb) in _browserCopies) (thumb as Win32BrowserCopyThumb)?.Point();
+    }
+
+    private void CloseBrowserFullscreenCopies()
+    {
+        if (_browserCopiesHost is { } host) host.SizeChanged -= BrowserCopiesRepoint;
+        _browserCopiesHost = null;
+        var copies = _browserCopies.ToArray();
+        _browserCopies.Clear();
+        foreach (var (copy, thumb) in copies)
+        {
+            try { thumb.Dispose(); copy.SizeChanged -= BrowserCopiesRepoint; copy.Close(); }
+            catch (Exception ex) { Serilog.Log.Debug("Browser fullscreen copy close: {E}", ex.Message); }
+        }
     }
 
     // WPF MainWindow.Browser.cs:3199-3211: takeovers use the primary content screen; hand fullscreens stay
@@ -278,6 +348,8 @@ public partial class MainShellWindow
         _browserFsGate.Clear();
         _browserFsGate.BeginTransition();
         StopBrowserFullscreenEffectTimer();
+        // WPF :3389-3390: the copies go first, before the host they show, even when the host already left.
+        CloseBrowserFullscreenCopies();
         var window = _browserFullscreenWindow;
         if (window == null) return;
         _browserFullscreenWindow = null;
