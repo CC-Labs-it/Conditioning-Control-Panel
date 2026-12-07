@@ -88,6 +88,46 @@ public sealed class WindowDropTests
         done.Close();
     });
 
+    // WPF MainWindow.SessionIO.cs:1694-1707: an image import refreshes Flash's file list and the asset tree.
+    // This head keeps no Flash list cache: each burst re-reads the folder, so the next flash can deal it.
+    [Fact]
+    public Task ImageDropReachesTheNextFlashAndTheAssetTree() => Run(async (shell, root, assets) =>
+    {
+        var flashFiles = typeof(global::ConditioningControlPanel.Avalonia.Views.Overlays.FlashOverlay)
+            .GetMethod("FlashFiles", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        System.Collections.Generic.List<string> Pool() => (System.Collections.Generic.List<string>)flashFiles.Invoke(null, new object[] { ConditioningControlPanel.CoreSettings.Current })!;
+        Assert.Empty(Pool());
+        var image = Path.Combine(root, "new.png");
+        File.WriteAllBytes(image, new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A });
+
+        Drop(shell, image);
+        var done = await WaitFor(() => shell.OwnedWindows.OfType<MessageDialog>().SingleOrDefault());
+        var imported = Path.Combine(assets, "images", "new.png");
+        Assert.Equal(new[] { imported }, Pool());
+        Assert.Equal(imported, global::ConditioningControlPanel.Avalonia.Views.Overlays.FlashOverlay.NextFlashPath(Pool()));
+        Assert.Equal("assets", shell.CurrentTab);
+        Assert.Contains(shell.Named<global::ConditioningControlPanel.Avalonia.Views.Tabs.AssetsTabView>("AssetsTab")!.AssetTree, n => n.Name == "images");
+        done.Close();
+    });
+
+    // WPF MainWindow.DeeperTab.cs:767-775: no enhancement library yet, so the import says so and writes nothing.
+    [Fact]
+    public Task EnhancementDropWithoutALibraryToastsNotReady() => Run(async (shell, root, _) =>
+    {
+        const System.Reflection.BindingFlags F = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        var library = typeof(MainShellWindow).GetField("_deeperLibrary", F)!;
+        var closed = typeof(MainShellWindow).GetField("_deeperHubClosed", F)!;
+        var (oldLibrary, oldClosed) = (library.GetValue(shell), closed.GetValue(shell));
+        try
+        {
+            library.SetValue(shell, null);
+            closed.SetValue(shell, true);   // EnsureDeeperLibrary then builds nothing
+            shell.ImportEnhancementFiles(new[] { Path.Combine(root, "a.ccpenh") });
+            await WaitFor(() => Toast(shell, Loc.Get("deeper_import_library_not_ready")));
+        }
+        finally { library.SetValue(shell, oldLibrary); closed.SetValue(shell, oldClosed); }
+    });
+
     private sealed class PackWinsRandom : Random
     {
         public readonly System.Collections.Generic.List<int> Bounds = new();
