@@ -19,6 +19,7 @@ app=$tmp/ConditioningControlPanel
 test -x "$app/CCP.Avalonia"
 test -x "$app/conditioning-control-panel.sh"
 test -f "$app/libvosk.so"
+test -f "$app/models/v5/latin_PP-OCRv5_rec_mobile_infer.onnx"   # Screen OCR models (Platform/RapidScreenOcrEngine)
 test -f "$app/lib/libvlc.so.5"
 test -s "$app/lib/vlc/plugins/plugins.dat"
 test -f "$app/VLC-NOTICES.txt"

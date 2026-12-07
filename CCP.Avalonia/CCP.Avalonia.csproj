@@ -101,7 +101,14 @@
          libtiff5, gtk2...); 4.13 needs only glibc 2.28 + GTK3 (ldd: nothing missing). OnnxRuntime carries CPU natives
          for every RID; a RID publish keeps only its own. -->
     <PackageReference Include="OpenCvSharp4" Version="4.13.0.20260627" />
-    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.20.1" />
+    <!-- 1.32.0, not WPF's 1.20.1: RapidOcrNet needs >= 1.29 (docs/avalonia-decisions.html 2026-11-15 and 2026-12-07). -->
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />
+    <!-- Linux Screen OCR engine (Platform/RapidScreenOcrEngine.cs): PaddleOCR PP-OCRv5 via ONNX Runtime, Apache-2.0.
+         Its build/ targets are excluded: the models ship as Content in the Linux group below, so they also reach the test outputs.
+         Its SkiaSharp >= 3.119.1 is Avalonia.Skia's 3.119.4; its NoDependencies Linux native is excluded so the one
+         libSkiaSharp.so stays SkiaSharp.NativeAssets.Linux 3.119.4 (mixed natives fail at runtime). -->
+    <PackageReference Include="RapidOcrNet" Version="4.2.0" ExcludeAssets="build" GeneratePathProperty="true" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="3.119.4" ExcludeAssets="all" />
   </ItemGroup>
 
   <ItemGroup Condition="$(RuntimeIdentifier.StartsWith('win')) Or ('$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('Windows')))">
@@ -113,7 +120,11 @@
     <PackageReference Include="OpenCvSharp4.official.runtime.linux-x64" Version="4.13.0.20260627" />
     <!-- OnnxRuntime's props copy the win-x64 onnxruntime.dll to the root on any AnyCPU build (11 MB of
          Windows native in the Linux tarball). -->
-    <None Remove="$(NuGetPackageRoot)microsoft.ml.onnxruntime/1.20.1/runtimes/win-x64/native/*.dll" />
+    <None Remove="$(NuGetPackageRoot)microsoft.ml.onnxruntime/1.32.0/runtimes/win-x64/native/*.dll" />
+    <!-- OCR models read from AppContext.BaseDirectory/models/v5 by Platform/RapidScreenOcrEngine: the package's det, cls and
+         Latin recognizer plus Assets/OcrModels, the zh/ja, ko and ru recognizers (PaddleOCR PP-OCRv5, Apache-2.0), as listed
+         with their SHA256 in RapidOCR python/rapidocr/default_models.yaml v3.10.0. -->
+    <Content Include="$(PkgRapidOcrNet)\models\v5\*;..\Assets\OcrModels\*" Link="models\v5\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <!-- Program.HideType1Fonts points fontconfig at this. -->
     <Content Include="Platform\fontconfig-no-type1.conf" Link="fontconfig-no-type1.conf" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
