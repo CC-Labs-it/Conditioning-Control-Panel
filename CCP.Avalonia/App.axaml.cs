@@ -1198,7 +1198,7 @@ namespace ConditioningControlPanel.Avalonia
                 // including the phrase draw - therefore runs on the UI thread, which is what keeps
                 // the scheduler's rotation state single-threaded.
                 CoreLockCard.ShowHandler = Views.Windows.LockCardWindow.PostNext;
-                CoreLockCard.CloseAllHandler = Views.Windows.LockCardWindow.ForceCloseAll;   // callers are on the UI thread (RemoteRelay marshals)
+                CoreLockCard.CloseAllHandler = Views.Windows.LockCardWindow.ForceCloseAll;
 
                 // Pop quiz: Core schedules, PopQuizHost opens the window (WPF App.PopQuiz).
                 CoreEngine.PopQuiz = Views.Windows.PopQuizHost.Instance.Scheduler;
