@@ -66,6 +66,7 @@ internal sealed class RaceEngineFetchAdapter : IRaceEngineFetch
         catch (TimeoutException) { return RaceEngineFetchResult.Network; }
         catch (InvalidDataException) { return RaceEngineFetchResult.Checksum; }
         catch (IOException) { return RaceEngineFetchResult.Storage; }
+        catch (UnauthorizedAccessException) { return RaceEngineFetchResult.Storage; }
     }
     private sealed class EngineProgress(IProgress<double> progress) : IProgress<RaceEngineProgress>
     {
