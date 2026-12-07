@@ -1972,6 +1972,13 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Not sure which is right: we picked the map that matches WPF today, but we cannot tell whether the older map's icons were meant to come back. CB, please confirm.</li>
 <li>Visible difference: none. Every drawn tone icon (the slip chips, the tone disc, the friend drawer's camera eye) already used the WPF-matching map; the older map was only read by a test. Still a difference from WPF: WPF draws "ldn" (Lockdown) as a screen with a lock, here it is the same lock as Lock (as IconMap's lockdown); that is unchanged.</li>
 <li>Tests: <code>DareLookTests.ToneIconsFollowWpf</code> (every tone).</li>
+<h2 id="2026-12-07-x11-rendering-switch-gl-storm">2026-12-07: CCP_X11_RENDERING, and a GL failure in the render loop is reported once a minute (area-a-glx-1207)</h2>
+<ul>
+<li>Cause: on the owner's CachyOS (RTX 4080, XWayland GLX) another process held 12.5 of 16 GB video memory. <code>glXMakeContextCurrent</code> then failed with BadAlloc on the large overlay windows (3328x1872, 1440x2560), and Avalonia 12.2.1 throws that <code>OpenGlException</code> on every render tick: <code>ServerCompositor.RenderCore</code> does not catch it, so the windows after the failing one in the compositor's list never draw and the loop never idles (about 430 stack traces a second, the app lagged while the engine ran).</li>
+<li>Decision: <code>CCP_X11_RENDERING</code> (<code>glx</code>, <code>egl</code>, <code>software</code>, a comma list in priority order) sets <code>X11PlatformOptions.RenderingMode</code> (<code>Program.X11Options</code>), the Linux twin of <code>CCP_WIN32_RENDERING</code>; unset keeps Avalonia's default. <code>software</code> needs no video memory. This is a Linux-only addition, not a difference from WPF.</li>
+<li>Decision: <code>Platform/RenderLoopStormSink</code> wraps Avalonia's log sink: the first render-loop <code>OpenGlException</code> keeps its full stack in the trace log, later ones are counted and reported as at most one Serilog warning a minute, with the open window sizes and the hint. Avalonia does not say which surface failed, so the warning lists the window sizes.</li>
+<li>Not fixed here: the spin itself is Avalonia's (no recovery for a render target whose GL session cannot begin).</li>
+<li>Tests: <code>RenderLoopStormSinkTests</code>, <code>RenderBudgetTests.Linux_rendering_switch_picks_software_and_unset_keeps_the_default</code> (both fail-proven).</li>
 </ul>
 </body>
 </html>
