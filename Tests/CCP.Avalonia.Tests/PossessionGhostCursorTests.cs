@@ -177,6 +177,47 @@ public class PossessionGhostCursorTests
         finally { window.Close(); }
     });
 
+    // WPF GhostCursorEffect.cs:185-188: the path bows Amp(Rand(50, 130)) to a random side, so photosafe halves it.
+    // At t = 0.5 the cubic's sideways offset is 0.16875 of the bow.
+    [Theory]
+    [InlineData(false, 8.4, 22)]
+    [InlineData(true, 4.2, 11)]
+    public void GlideBowsToEitherSideAndPhotosafeHalvesIt(bool photosafe, double min, double max) => AvaloniaTestDispatcher.Run(() =>
+    {
+        var offsets = new List<double>();
+        for (int seed = 1; seed <= 24; seed++)
+        {
+            var frames = new FakeFrames(); var host = new Host(frames);
+            host.GhostLayer!.Measure(new Size(400, 300)); host.GhostLayer.Arrange(new Rect(0, 0, 400, 300));
+            var button = new Button { Width = 100, Height = 40 };
+            var window = new Window { Content = button }; window.Show();
+            try
+            {
+                window.UpdateLayout();
+                var target = new PossessionTarget { Visual = button, Role = PossessionRole.Button, Key = "button" };
+                var context = new PossessionContext { Host = host, Attribution = new Attribution(), Rung = PossessionRung.Drift,
+                    Intensity = PossessionIntensity.Eerie, Photosafe = photosafe, Rng = new Random(seed), ElapsedFraction = 0,
+                    Remaining = TimeSpan.Zero, Name = (_, _) => { } };
+                var effect = new GhostCursorEffect(); _ = effect.ApplyAsync(context, target, CancellationToken.None);
+                var arrow = Assert.IsType<Path>(Assert.Single(host.GhostLayer.Children));
+                double glide = 1200 * (photosafe ? 1.35 : 1);
+                frames.Frame(TimeSpan.Zero);
+                var from = new Point(Canvas.GetLeft(arrow), Canvas.GetTop(arrow));
+                frames.Frame(TimeSpan.FromMilliseconds(glide / 2));
+                var mid = new Point(Canvas.GetLeft(arrow), Canvas.GetTop(arrow));
+                frames.Frame(TimeSpan.FromMilliseconds(glide));
+                var to = new Point(Canvas.GetLeft(arrow), Canvas.GetTop(arrow));
+                var v = new Vector(to.X - from.X, to.Y - from.Y); var m = new Vector(mid.X - from.X, mid.Y - from.Y);
+                offsets.Add((v.X * m.Y - v.Y * m.X) / v.Length);
+                effect.UndoAsync(TimeSpan.Zero).GetAwaiter().GetResult();
+            }
+            finally { window.Close(); }
+        }
+        Assert.All(offsets, o => Assert.InRange(Math.Abs(o), min, max));
+        Assert.Contains(offsets, o => o > 0);
+        Assert.Contains(offsets, o => o < 0);
+    });
+
     [Theory]
     [InlineData(false, 1)]
     [InlineData(true, 1.35)]

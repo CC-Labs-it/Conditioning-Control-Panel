@@ -22,7 +22,7 @@ internal sealed class GhostCursorEffect : PossessionEffectBase
     private PossessionLease? _lease;
     private TimeSpan? _start;
     private Point _from, _landing, _exit;
-    private double _slow, _glide, _leaveMs;
+    private double _slow, _glide, _leaveMs, _bow, _leaveBow;
     private bool _press, _leaving;
     private TaskCompletionSource? _completion;
 
@@ -57,6 +57,8 @@ internal sealed class GhostCursorEffect : PossessionEffectBase
         _press = ctx.Rung >= PossessionRung.Melt;
         _slow = ctx.Photosafe ? 1.35 : 1;
         _glide = (_press ? 1500 : 1200) * _slow;
+        // WPF GhostCursorEffect.cs:142,185-188,263: each glide bows Amp(Rand(50, 130)) to a random side.
+        _bow = Bow(ctx); _leaveBow = Bow(ctx);
         _arrow = new Path { Data = Geometry.Parse("M 0,0 L 0,17.5 L 4.4,13.2 L 7.3,19.2 L 10.1,17.9 L 7.2,12.1 L 12.4,12.1 Z"),
             Fill = new SolidColorBrush(EmberAttribution.Ember), Stroke = new SolidColorBrush(EmberAttribution.Ember), StrokeThickness = .8,
             Opacity = 0, IsHitTestVisible = false, RenderTransform = new ScaleTransform(1.45, 1.45),
@@ -69,13 +71,16 @@ internal sealed class GhostCursorEffect : PossessionEffectBase
         ct.ThrowIfCancellationRequested();
     }
 
-    private static Point Curve(Point a, Point b, double t)
+    private static double Bow(PossessionContext ctx)
+        => (50 + ctx.Rng.NextDouble() * 80) * (ctx.Photosafe ? .5 : 1) * (ctx.Rng.Next(2) == 0 ? -1 : 1);
+
+    private static Point Curve(Point a, Point b, double t, double bow)
     {
         var v = new Vector(b.X - a.X, b.Y - a.Y);
         var length = v.Length;
         var n = length > .001 ? new Vector(-v.Y / length, v.X / length) : default;
-        var c1 = a + v * .32 + n * 75;
-        var c2 = a + v * .68 - n * 41.25;
+        var c1 = a + v * .32 + n * bow;
+        var c2 = a + v * .68 - n * (bow * .55);
         double u = 1 - t;
         return new Point(u*u*u*a.X + 3*u*u*t*c1.X + 3*u*t*t*c2.X + t*t*t*b.X,
             u*u*u*a.Y + 3*u*u*t*c1.Y + 3*u*t*t*c2.Y + t*t*t*b.Y);
@@ -86,7 +91,7 @@ internal sealed class GhostCursorEffect : PossessionEffectBase
         if (_arrow == null) return;
         _start ??= now;
         double ms = Math.Max(0, (now - _start.Value).TotalMilliseconds);
-        var p = _leaving ? Curve(_landing, _exit, Math.Clamp(ms / _leaveMs, 0, 1)) : Curve(_from, _landing, Math.Clamp(ms / _glide, 0, 1));
+        var p = _leaving ? Curve(_landing, _exit, Math.Clamp(ms / _leaveMs, 0, 1), _leaveBow) : Curve(_from, _landing, Math.Clamp(ms / _glide, 0, 1), _bow);
         Canvas.SetLeft(_arrow, p.X); Canvas.SetTop(_arrow, p.Y);
         _arrow.Opacity = _leaving ? .7 * (1 - Math.Clamp(ms / _leaveMs, 0, 1)) : .7 * Math.Clamp(ms / (300 * _slow), 0, 1);
         if (_leaving) { if (ms >= _leaveMs) _completion?.TrySetResult(); return; }
