@@ -153,7 +153,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             Closed += (_, _) => { JustDropAssets = null; Platform.JustDropAssetTransport.Detach(assets); try { assets.Clear(); } catch (Exception ex) { Log.Debug(ex, "[Game] justdrop: asset cleanup failed"); } };
             // WPF ChaosWebViewHost.cs:1227-1231,1562-1578: register before the first document.
             Web.WindowsDocumentStartScript = JustDropEscapeScript;
-            // Keep the fallback for WebKit and for a failed WebView2 registration.
+            // Keep the fallback for WPE, macOS and a failed document-start registration.
             Web.NavigationCompleted += uri =>
             {
                 if (JustDropHandoff.IsSite(uri)) _ = Web.InvokeScriptAsync(JustDropEscapeScript);
