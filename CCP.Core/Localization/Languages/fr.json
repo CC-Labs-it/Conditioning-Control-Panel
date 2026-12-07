@@ -8930,6 +8930,7 @@
   "chaos_expiry_name_braindrain": "brain drain",
   "chaos_expiry_name_gif": "cascade de GIF",
   "webcam_camera_unavailable_detail": "Caméra indisponible. Une autre application l’utilise peut-être ou les paramètres de confidentialité la bloquent.",
+  "webcam_etw_unavailable_detail": "Le suivi webcam est indisponible : le Suivi d’événements Windows (ETW) est restreint sur cette machine (stratégie de groupe, antivirus ou service Journal des événements désactivé). Redémarrez l’application une fois le problème résolu.",
   "webcam_capture_retry_fmt": "La caméra répond lentement. Essai d’une autre méthode ({0}/{1}).",
   "installer_fileassoc_task": "Ajouter 'Ouvrir avec CCP' au menu contextuel des fichiers multimédias (.mp4, .mp3, etc.)",
   "installer_fileassoc_group": "Associations de fichiers :",
