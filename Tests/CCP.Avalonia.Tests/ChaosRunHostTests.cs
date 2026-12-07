@@ -2375,6 +2375,65 @@ public sealed class ChaosRunHostTests
         });
     }
 
+    // WPF ChaosLessonHooks.cs:81-123, :262-296 and ChaosModeService.cs:1006: treat pops feed
+    // vibe_popping (5 s high water), chain_reaction (bursts within 170 px and 0.4 s) and the_pull
+    // (cursor within 3 px of a 0.15-0.6 s old run-loop sample).
+    [Fact]
+    public async Task Treat_pops_teach_vibe_popping_chain_reaction_and_the_pull()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup();
+            FreshMeta();
+            var oldCursor = ChaosRunHost.ReadCursor;
+            try
+            {
+                ChaosRunHost.StartRun(Cfg());
+                ChaosRunHost.Overlay!.FinishCountdown();
+                ChaosRunHost.StopTimerForTests();
+                var t = DateTime.UnixEpoch;
+                BubbleOverlay.Field.Clock = () => t;
+                (int X, int Y)? cursor = null;
+                ChaosRunHost.ReadCursor = () => cursor;
+                void Pop(double x, double after)
+                {
+                    t = t.AddSeconds(after);
+                    var b = BubbleOverlay.SpawnChaos(new EffectBubbleSpec { VariantId = "flash", SizePx = 100, Payload = new FlashPayload() });
+                    b.X = x; b.Y = 300;
+                    BubbleOverlay.PopChaos(b);
+                }
+
+                Pop(100, 0);
+                Pop(150, 0.2);     // glowing burst 50 px away: one interlaced pair
+                Assert.Equal(1, ChaosLessons.Progress("chain_reaction"));
+                Pop(1000, 0.1);    // too far
+                Pop(150, 1.0);     // the earlier bursts have faded
+                Assert.Equal(1, ChaosLessons.Progress("chain_reaction"));
+                Assert.Equal(4, ChaosLessons.Progress("vibe_popping"));
+                Pop(150, 5.5);     // the window dropped the first four: high water stays
+                Assert.Equal(4, ChaosLessons.Progress("vibe_popping"));
+
+                Assert.Equal(0, ChaosLessons.Progress("the_pull"));   // no cursor sample yet
+                cursor = (500, 500);
+                ChaosRunHost.Tick();
+                Pop(150, 0.3);
+                Assert.Equal(1, ChaosLessons.Progress("the_pull"));
+                ChaosRunHost.Tick();
+                cursor = (510, 500);
+                Pop(150, 0.3);     // moved since the sample
+                Assert.Equal(1, ChaosLessons.Progress("the_pull"));
+            }
+            finally
+            {
+                ChaosRunHost.ReadCursor = oldCursor;
+                ChaosRunHost.ForceShutdown();
+                BubbleOverlay.Field.Clock = () => DateTime.UtcNow;
+                FreshMeta();
+            }
+            return Task.CompletedTask;
+        });
+    }
+
     // WPF ChaosModeService :2434: preserve English and localize the same regen event.
     [Theory]
     [InlineData("en", "♥ resistance regrows")]
