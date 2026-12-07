@@ -1827,7 +1827,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             /// soft black shadow, centred. Cached per glyph and size so the render pass stays allocation-free
             /// (hand-ported from #3890).</summary>
             /// <summary>One picture clipped to a circle of <paramref name="edge"/> with the soft glass edge.</summary>
-            private static void DrawFace(DrawingContext dc, Bitmap frame, double cx, double cy, double edge, bool disc, bool shine)
+            private void DrawFace(DrawingContext dc, Bitmap frame, double cx, double cy, double edge, bool disc, bool shine)
             {
                 // Candidate fa26045ae4 (no per-frame geometry): drawn in a unit square scaled to the face, one shared clip.
                 if (edge <= 0) return;
