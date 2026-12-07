@@ -216,6 +216,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private void BtnTutorialModding_Click(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e)
         {
             CloseTutorialOverlay();
+            if (ModCreatorWindow.BringOpenToFront()) return;
             new ModCreatorWindow(startWithTutorial: true).Show(this);
         }
 
