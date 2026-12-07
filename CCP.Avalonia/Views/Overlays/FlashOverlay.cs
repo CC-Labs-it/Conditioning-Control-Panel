@@ -128,7 +128,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         public static void TriggerOnce(Visual host, int? amount = null, int? durationMs = null, int? size = null, bool ambient = false, bool suppressHaptic = false)
             => TriggerOwned(host, amount, durationMs, size, ambient, null, suppressHaptic);
 
-        internal static async void TriggerOwned(Visual host, int? amount, int? durationMs, int? size, bool ambient, CancellationTokenSource? owner, bool suppressHaptic = false)
+        internal static async void TriggerOwned(Visual host, int? amount, int? durationMs, int? size, bool ambient, CancellationTokenSource? owner, bool suppressHaptic = false, Delivered? delivery = null)
         {
             if (owner?.IsCancellationRequested == true || IsBusy || Services.UI.DisplayChangeCoordinator.SpawnsSuppressed) return;
             if (!OverlaysAvailable())
@@ -140,24 +140,28 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
             var screens = ScreenList.Enumerate(host);
             if (screens.Count == 0) return;
+            // WPF FlashService.cs:843-847: the bubble's monitor, or no flash.
+            var leadScreen = delivery is { } at ? screens.FirstOrDefault(x => x.Bounds.Contains(new PixelPoint((int)at.X, (int)at.Y))) : null;
+            if (delivery != null && leadScreen == null) return;
             var generation = BeginBurst();
             lock (BurstGate) _burstOwner = owner;
             var scheduled = false;
             try
             {
                 var s = CoreSettings.Current;
-                if (await TryShowRemix(s, screens, durationMs, ambient && amount == null, generation, suppressHaptic)) return;
+                if (delivery == null && await TryShowRemix(s, screens, durationMs, ambient && amount == null, generation, suppressHaptic)) return;
                 if (generation != _generation || _closed || owner?.IsCancellationRequested == true) return;
                 var primary = Math.Max(0, screens.ToList().FindIndex(x => x.IsPrimary));
                 var targets = PinkFilterOverlay.ResolveScreenIndices(Services.UI.MonitorTarget.FollowGlobal, s.GlobalTargetMonitor, s.DualMonitorEnabled, screens.Count, primary);
                 var occupied = Active.Select(a => a.Rect).Concat(Hosted.Select(h => h.Rect)).ToList();
                 RemoteFlashSource.EnsurePrefetch();
                 var burstCount = BurstCount(amount, s, Rng);
-                // Test seam: a replaced loader both selects and decodes.
-                var customLoad = !ReferenceEquals(LoadPicturesAsync, DefaultLoadPicturesAsync);
-                var selection = customLoad ? default : await Task.Run(() => SelectPictures(burstCount, s));
+                if (delivery != null) burstCount = Math.Clamp(burstCount, 1, 20);   // WPF FlashService.cs:856: the lead plus the rest
+                // Test seam: a replaced loader both selects and decodes. A bubble's picture always decodes its own face.
+                var customLoad = delivery == null && !ReferenceEquals(LoadPicturesAsync, DefaultLoadPicturesAsync);
+                var selection = customLoad || delivery != null ? default : await Task.Run(() => SelectPictures(burstCount, s));
                 if (generation != _generation || _closed || owner?.IsCancellationRequested == true) return;
-                if (!customLoad && (selection.Picks.Count == 0 || targets.Length == 0))
+                if (delivery == null && !customLoad && (selection.Picks.Count == 0 || targets.Length == 0))
                 {
                     if (!_warnedEmpty) Log.Warning("Flash: no images found in {Path}", ImagesPath());
                     _warnedEmpty = true;
@@ -167,14 +171,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     return;
                 }
 
-                // WPF FlashService.cs:955,993-1019: select, announce, wait, then decode.
-                if (!Announce(generation)) return;
                 var flashes = new List<(Bitmap Bitmap, PixelRect Rect, string Path, Screen Screen)>();
-                var timing = new BurstLifetime(s, ambient, durationMs);
-                await VoiceAfterLead(s, generation, durationChanged: seconds => Dispatcher.UIThread.Post(() =>
-                {
-                    if (!_closed && generation == _generation && owner?.IsCancellationRequested != true) timing.Report(seconds);
-                }), owner: owner, prepare: async () =>
+                async Task<bool> Decode()
                 {
                     if (customLoad) flashes = await LoadPicturesAsync(burstCount, screens, targets, s, occupied, size);
                     else
@@ -183,10 +181,29 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                         var genToken = CurrentGenerationToken();
                         using var linked = owner != null ? CancellationTokenSource.CreateLinkedTokenSource(genToken, owner.Token) : null;
                         flashes = await LoadPicturesOffThreadAsync(burstCount, screens, targets, s, occupied, size, decodeMax,
-                            linked?.Token ?? genToken, selection.Files, selection.Picks);
+                            linked?.Token ?? genToken, selection.Files, selection.Picks, delivery == null ? null : (delivery, leadScreen!));
                     }
                     return flashes.Count > 0;
+                }
+                var timing = new BurstLifetime(s, ambient, durationMs);
+                Action<double> durationChanged = seconds => Dispatcher.UIThread.Post(() =>
+                {
+                    if (!_closed && generation == _generation && owner?.IsCancellationRequested != true) timing.Report(seconds);
                 });
+                if (delivery != null)
+                {
+                    // WPF LoadAndShowSpecificImage (FlashService.cs:822-874) decodes, then calls ShowImages at once:
+                    // no pre-announce lead. A face that fails to load gets no substitute and no empty-pool notice.
+                    if (!await Decode()) return;
+                    if (_closed || generation != _generation || owner?.IsCancellationRequested == true) { foreach (var f in flashes) Drop(f.Bitmap); return; }
+                    await PlayFlashVoice(s, null, generation, durationChanged, owner);
+                }
+                else
+                {
+                    // WPF FlashService.cs:955,993-1019: select, announce, wait, then decode.
+                    if (!Announce(generation)) return;
+                    await VoiceAfterLead(s, generation, durationChanged: durationChanged, owner: owner, prepare: Decode);
+                }
                 if (_closed || generation != _generation || owner?.IsCancellationRequested == true) { foreach (var f in flashes) Drop(f.Bitmap); return; }
                 if (flashes.Count == 0) return;
                 var clickable = s.FlashClickable;
@@ -197,7 +214,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 // WPF waits 1 s after FlashAboutToDisplay so the avatar's line lands first, then
                 // staggers 300 ms per image.
                 ScheduleOwned(flashes, 0, StaggerMs, generation, alpha, fade, lifetime, clickable, ambient, hydraGeneration: 0,
-                    done: () => FinishOwnedBurst(generation, owner), inheritMotion: null, timing: timing, owner: owner, suppressHaptic: suppressHaptic);
+                    done: () => FinishOwnedBurst(generation, owner), inheritMotion: null, timing: timing, owner: owner, suppressHaptic: suppressHaptic, delivery: delivery);
                 scheduled = true;
             }
             catch (Exception ex) { Log.Error(ex, "Flash: burst failed"); }
@@ -380,25 +397,26 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         private static void ScheduleOwned(List<(Bitmap Bitmap, PixelRect Rect, string Path, Screen Screen)> flashes, int firstMs, int staggerMs,
             int generation, double alpha, TimeSpan fade, TimeSpan lifetime, bool clickable, bool ambient, int hydraGeneration, Action? done,
-            FlashMotionStyle? inheritMotion, BurstLifetime? timing, CancellationTokenSource? owner, bool suppressHaptic = false)
+            FlashMotionStyle? inheritMotion, BurstLifetime? timing, CancellationTokenSource? owner, bool suppressHaptic = false, Delivered? delivery = null)
         {
             // WPF FlashService.cs:1674: FlashDisplayed once per batch, right after its spawns are queued.
             if (flashes.Count > 0) Platform.BarkHead.Engine?.Raise("FlashDisplayed");
             if (flashes.Count > 0)   // WPF RemoteControlService.Screen.cs:117-120: online when any picture came from Scrolller
-                ConditioningControlPanel.Services.Remote.RemoteScreenFeed.Flash(flashes.Any(f => ConditioningControlPanel.Services.Fyp.Online.ScrolllerCreditRules.IsScrolllerMedia(f.Path)));
+                ConditioningControlPanel.Services.Remote.RemoteScreenFeed.Flash(IsRemoteLead(delivery) || flashes.Any(f => ConditioningControlPanel.Services.Fyp.Online.ScrolllerCreditRules.IsScrolllerMedia(f.Path)));
             var refused = false;
             var notified = false; // WPF FlashService.cs:1674: one display event per burst.
             for (var i = 0; i < flashes.Count; i++)
             {
                 var (bmp, rect, path, screen) = flashes[i];
                 var last = i == flashes.Count - 1;
+                var lead = i == 0 ? delivery : null;
                 After(() =>
                 {
                     try
                     {
                         // WPF FlashService.cs:1705-1711 reads the current cap at each spawn.
                         if (refused || _closed || generation != _generation || owner?.IsCancellationRequested == true || OnScreen >= Cap(CoreSettings.Current, ambient)) { Drop(bmp); return; }
-                        refused = !ShowOwned(bmp, rect, path, screen, alpha, fade, timing?.Current ?? lifetime, clickable, ambient, hydraGeneration, inheritMotion, !notified, timing, owner, suppressHaptic, flashes.Count);
+                        refused = !ShowOwned(bmp, rect, path, screen, alpha, fade, timing?.Current ?? lifetime, clickable, ambient, hydraGeneration, inheritMotion, !notified, timing, owner, suppressHaptic, flashes.Count, lead);
                         notified |= !refused;
                     }
                     catch (Exception ex) { refused = true; Log.Error(ex, "Flash: spawn failed"); }
@@ -420,7 +438,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         }
 
         private static bool ShowOwned(Bitmap bmp, PixelRect rect, string path, Screen screen, double alpha, TimeSpan fade,
-            TimeSpan lifetime, bool clickable, bool ambient, int hydraGeneration, FlashMotionStyle? inheritMotion, bool notify, BurstLifetime? timing, CancellationTokenSource? owner, bool suppressHaptic, int batchCount = 1)
+            TimeSpan lifetime, bool clickable, bool ambient, int hydraGeneration, FlashMotionStyle? inheritMotion, bool notify, BurstLifetime? timing, CancellationTokenSource? owner, bool suppressHaptic, int batchCount = 1, Delivered? delivery = null)
         {
             var generation = Volatile.Read(ref _generation);
             var s = CoreSettings.Current;
@@ -439,7 +457,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 multiplier > 1 && perkFx, perkFx ? SkillTreeRules.GetSparkleBoostTier(s) : 0, natasha);
             // An owned burst (Deeper one-shot) stays a window so StopOwned can close it; hosted items carry no owner.
             // A lit Whirlpool drags every still flash (FlashOverlay.Stage rides the windows): those stay windows too.
-            if (owner == null && !PoolOn() && CanHost(s, clickable, glow.HasGlow, inheritMotion, path, GazeFocus.Instance.IsActive) && !GifFrames.TryGetValue(bmp, out _)
+            // A picture flying out of its bubble moves its window, so it never rides the shared stage.
+            if (owner == null && delivery == null && !PoolOn() && CanHost(s, clickable, glow.HasGlow, inheritMotion, path, GazeFocus.Instance.IsActive) && !GifFrames.TryGetValue(bmp, out _)
                 && ShowHosted(bmp, rect, screen, lifetime, timing))
             {
                 if (!suppressHaptic)
@@ -451,10 +470,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 Paid(path, s, hydraGeneration, multiplier);
                 return true;
             }
-            var w = new FlashOverlayWindow(bmp, path)
+            var w = new FlashOverlayWindow(bmp, path, scrolller: IsRemoteLead(delivery))
             {
                 HydraGeneration = hydraGeneration, Ambient = ambient, Lifetime = lifetime, FlashOwner = owner,
-                SpawnedAt = Clock.GetTimestamp(), SpawnScreen = screen, InheritMotion = inheritMotion,
+                SpawnedAt = Clock.GetTimestamp(), SpawnScreen = screen, InheritMotion = inheritMotion, Delivery = delivery,
                 IsNatasha = natasha,
             };
             // WPF FlashService.cs:1774-1776 + heartbeat :3328-3340: an animated flash plays at the GIF speed slider.
@@ -739,12 +758,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (w.IsNatasha) w.AttachNatashaRing();
             w.Show();
             SubliminalOverlay.RestackStages(); // CompositorLayers: Flash (30) stays under a hosted subliminal card (40)
-            w.Run(alpha, fade, lifetime);
+            // WPF FlashService.cs:3614-3618: a delivered picture fades in over .18 s (0 with motion Off), not the Fade slider.
+            w.Run(alpha, fade, lifetime, w.Delivery == null ? null
+                : TimeSpan.FromSeconds(global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.Level == MotionLevel.Off ? 0 : .18));
             if (w.IsNatasha) w.BoostLifetime(NatashasFavourite.DodgeMinLifetimeMs);
             w.StartLuckyPulse();
-            var motion = BuildMotion(rect, screen, CoreSettings.Current, Rng, w.InheritMotion);
+            var motion = BuildMotion(rect, screen, CoreSettings.Current, Rng, w.InheritMotion, delivered: w.Delivery != null);
             w.MotionStyle = motion?.Style ?? FlashMotionStyle.Still;
+            // The entrance rides the drift tick, so a still lead gets a still state there (as MotionForDrag does).
+            if (w.Delivery != null) motion ??= FlashMotion.Create(FlashMotionStyle.Still, rect.X, rect.Y, rect.Width, rect.Height,
+                screen.X, screen.Y, screen.Width, screen.Height, CoreSettings.Current.MotionLevel, Rng);
             if (motion != null) StartDrift(w, motion);
+            if (w.Delivery != null) StepDelivery(w, motion!);   // starts at the bubble, before the first frame
             return true;
         }
 
@@ -761,7 +786,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// + #1265 speed, in screen pixels. Pendulums separate their pivots and phases from live
         /// neighbours on the same monitor (WPF FlashPendulumRig).
         /// </summary>
-        internal static FlashMotionState? BuildMotion(PixelRect rect, PixelRect screen, AppSettings s, Random rng, FlashMotionStyle? inherit = null)
+        internal static FlashMotionState? BuildMotion(PixelRect rect, PixelRect screen, AppSettings s, Random rng, FlashMotionStyle? inherit = null, bool delivered = false)
         {
             // WPF ResolveMotionStyle: a hydra child takes its parent's motion kind (inheritMotion).
             var picked = inherit ?? s.FlashMotionStyle;
@@ -769,6 +794,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var style = FlashMotion.Resolve(picked, PrizeOwnership.IsGranted(PrizeOwnership.FlashDriftBounce),
                 PrizeOwnership.IsGranted(Services.Prizes.PrizeGrants.FlashPendulum), s.MotionLevel, rng);
             if (style == FlashMotionStyle.Still) return null;
+            // WPF FlashService.cs:2077-2080 (a24b6bd0c0): a picture flying out of a bubble cannot land on a tilted rope, so it drifts.
+            if (delivered && style == FlashMotionStyle.Pendulum) style = FlashMotionStyle.DriftBounce;
             var m = FlashMotion.Create(style, rect.X, rect.Y, rect.Width, rect.Height,
                 screen.X, screen.Y, screen.Width, screen.Height, s.MotionLevel, rng,
                 Drifting.Where(e => e.Motion.Style == FlashMotionStyle.Pendulum
@@ -825,7 +852,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var now = Clock.GetTimestamp();
             var dt = Clock.GetElapsedTime(_lastDriftTick, now).TotalSeconds;
             _lastDriftTick = now;
-            foreach (var (w, m) in Drifting)
+            for (var d = Drifting.Count - 1; d >= 0; d--)   // backwards: a landed still delivery leaves the list (StepDelivery)
+            {
+                var (w, m) = Drifting[d];
+                if (w is FlashOverlayWindow { Delivery: not null, Exit: null, Shatter: null, DeckShatter: null } entering) { StepDelivery(entering, m); continue; }
                 if (w is not FlashOverlayWindow { Exit: not null } && w is not FlashOverlayWindow { Shatter: not null }
                     && w is not FlashOverlayWindow { DeckShatter: not null }
                     && FlashMotion.Step(m, dt))   // a leaving flash holds still
@@ -838,6 +868,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     for (var i = 0; i < Active.Count; i++)   // a loop, not FindIndex: no closure per frame
                         if (Active[i].Window == w) Active[i] = (Active[i].Window, new PixelRect(p, new PixelSize((int)Math.Ceiling(m.W), (int)Math.Ceiling(m.H))));
                 }
+            }
         }
 
         /// <summary>Close every flash on screen and drop the spawns still queued. <paramref name="final"/>
@@ -1113,8 +1144,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         private static Task<List<(Bitmap Bitmap, PixelRect Rect, string Path, Screen Screen)>> LoadPicturesOffThreadAsync(
             int count, IReadOnlyList<Screen> screens, int[] targets, AppSettings s, List<PixelRect> occupied, int? size, int decodeMax, CancellationToken cancellationToken,
-            IReadOnlyList<string>? files = null, List<(string Path, RemoteFlashItem? Remote)>? picks = null) =>
-            Task.Run(() => LoadPicturesCore(count, screens, targets, s, occupied, size, decodeMax, cancellationToken, files, picks));
+            IReadOnlyList<string>? files = null, List<(string Path, RemoteFlashItem? Remote)>? picks = null, (Delivered Request, Screen Screen)? lead = null) =>
+            Task.Run(() => LoadPicturesCore(count, screens, targets, s, occupied, size, decodeMax, cancellationToken, files, picks, lead));
 
         private static List<(Bitmap Bitmap, PixelRect Rect, string Path, Screen Screen)> LoadPictures(int count, IReadOnlyList<Screen> screens,
             int[] targets, AppSettings s, List<PixelRect> occupied, int? size) =>
@@ -1122,9 +1153,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         private static List<(Bitmap Bitmap, PixelRect Rect, string Path, Screen Screen)> LoadPicturesCore(int count, IReadOnlyList<Screen> screens,
             int[] targets, AppSettings s, List<PixelRect> occupied, int? size, int decodeMax, CancellationToken cancellationToken,
-            IReadOnlyList<string>? files = null, List<(string Path, RemoteFlashItem? Remote)>? picks = null)
+            IReadOnlyList<string>? files = null, List<(string Path, RemoteFlashItem? Remote)>? picks = null, (Delivered Request, Screen Screen)? lead = null)
         {
             var result = new List<(Bitmap, PixelRect, string, Screen)>(count);
+            var leadTried = false;
             if (targets.Length == 0 || cancellationToken.IsCancellationRequested) return result;
             files ??= FlashFiles(s);
             // Pre-announce picks decode first; unreadable ones are replaced as in WPF LoadImagesUntilAsync.
@@ -1135,7 +1167,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 for (var tries = Math.Max(count * 5, 20); result.Count < count && tries > 0; tries--)
                 {
                     if (cancellationToken.IsCancellationRequested) break;
-                    var candidate = pending.Count > 0 ? pending.Dequeue() : DrawPicture(files, s);
+                    // WPF FlashService.cs:809: never substitute another picture for the face the user saw.
+                    var leadTurn = lead != null && result.Count == 0;
+                    if (leadTurn && leadTried) break;
+                    leadTried |= leadTurn;
+                    // A remote face is "\0poster\0clip\0url" (BubbleOverlay.PickFlashFace): decode the poster, play the clip, record the URL.
+                    var leadParts = leadTurn ? lead!.Value.Request.Path.Split('\0') : null;
+                    var leadClip = leadParts is { Length: > 2 } ? leadParts[2] : null;
+                    var leadUrl = leadParts is { Length: > 3 } ? leadParts[3] : null;
+                    (string Path, RemoteFlashItem? Remote)? candidate = leadParts != null ? (leadParts[Math.Min(1, leadParts.Length - 1)], null)
+                        : pending.Count > 0 ? pending.Dequeue() : DrawPicture(files, s);
                     if (candidate is not { } chosen) break;
                     var (path, remote) = chosen;
                     try
@@ -1149,16 +1190,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                             frameCount = codec.FrameCount;
                         }
                         if (info.Width <= 0 || info.Height <= 0) continue;
-                        var screen = screens[targets[Rng.Next(targets.Length)]];
+                        var screen = leadTurn ? lead!.Value.Screen : screens[targets[Rng.Next(targets.Length)]];
                         var rect = Place(screen.Bounds, screen.Scaling, info.Width, info.Height, s, Rng, occupied, size);
+                        if (leadTurn) rect = AtBubble(rect, screen.Bounds, lead!.Value.Request.X, lead!.Value.Request.Y);
                         Bitmap? bmp = frameCount > 1 && FlashFrames.IsSourceWithinGuard(info.Width, info.Height)
                             ? DecodeAnimated(path, rect, decodeMax, cancellationToken)
                             : null;
                         bmp ??= DecodeStill(path, info.Width, info.Height, rect, decodeMax, cancellationToken);
                         if (cancellationToken.IsCancellationRequested) { Drop(bmp); break; }
-                        result.Add((bmp, rect, remote?.Url ?? path, screen));
-                        if (remote is { } item && !string.IsNullOrEmpty(item.ClipPath))
-                            ClipPaths.Add(bmp, new ClipPathRecord(item.ClipPath));
+                        result.Add((bmp, rect, remote?.Url ?? leadUrl ?? path, screen));
+                        if ((remote?.ClipPath ?? leadClip) is { Length: > 0 } clip)
+                            ClipPaths.Add(bmp, new ClipPathRecord(clip));
                         occupied.Add(rect);
                     }
                     catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { break; }

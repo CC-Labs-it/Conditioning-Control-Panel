@@ -22,19 +22,15 @@ namespace ConditioningControlPanel.Services.Season;
 /// </summary>
 public static class WinterGiftService
 {
-    /// <summary>Refresh at least this often while the season runs and the server answered.</summary>
-    public static readonly TimeSpan MaxPoll = TimeSpan.FromHours(1);
-    /// <summary>Retry after no answer.</summary>
-    public static readonly TimeSpan RetryPoll = TimeSpan.FromMinutes(20);
-    /// <summary>A beat after the server's UTC midnight so its clock has turned too.</summary>
-    public static readonly TimeSpan DayTurnSlack = TimeSpan.FromSeconds(20);
+    public static readonly TimeSpan MaxPoll = WinterGiftRules.MaxPoll;
+    public static readonly TimeSpan RetryPoll = WinterGiftRules.RetryPoll;
+    public static readonly TimeSpan DayTurnSlack = WinterGiftRules.DayTurnSlack;
 
     private static WinterGiftApi _api = new();
     private static DispatcherTimer? _timer;
     private static bool _started, _fetching, _claiming;
 
-    /// <summary>Outside the winter look the server is asked this seldom, and only inside the Year One window.</summary>
-    public static readonly TimeSpan OffSeasonPoll = TimeSpan.FromHours(6);
+    public static readonly TimeSpan OffSeasonPoll = WinterGiftRules.OffSeasonPoll;
 
     /// <summary>The last status the server gave. Null = not asked yet or no answer.</summary>
     public static WinterGiftStatus? Status { get; private set; }
@@ -54,38 +50,19 @@ public static class WinterGiftService
     /// <summary>The last claim failed (raised on the UI thread with the reason).</summary>
     public static event Action<string>? ClaimFailed;
 
-    // ------------------------------------------------------------------ pure rules
+    // ------------------------------------------------------------------ pure rules (CCP.Core WinterGiftRules)
 
-    /// <summary>The present is on the bar: season look on, signed in, the server flag on and today a gift day
-    /// (open, or already opened today).</summary>
-    public static bool ShouldShow(bool seasonOn, bool signedIn, WinterGiftStatus? s)
-        => seasonOn && signedIn && s is { On: true } && (s.Open || s.Claimed);
+    public static bool ShouldShow(bool seasonOn, bool signedIn, WinterGiftStatus? s) => WinterGiftRules.ShouldShow(seasonOn, signedIn, s);
 
-    /// <summary>The present wiggles: unopened today, ambient loops allowed (stands down while the engine or a
-    /// session runs), Gentle visuals off, motion not Off.</summary>
     public static bool ShouldWiggle(WinterGiftStatus? s, bool ambientAllowed, bool gentle, MotionLevel level)
-        => s is { On: true, Open: true } && ambientAllowed && !gentle && level != MotionLevel.Off;
+        => WinterGiftRules.ShouldWiggle(s, ambientAllowed, gentle, level);
 
-    /// <summary>When to ask again: just after the UTC day turns, never later than <see cref="MaxPoll"/>.</summary>
-    public static TimeSpan NextPoll(WinterGiftStatus? s)
-    {
-        if (s == null) return RetryPoll;
-        if (!s.On || s.NextInMs <= 0) return MaxPoll;
-        var turn = TimeSpan.FromMilliseconds(s.NextInMs) + DayTurnSlack;
-        return turn < MaxPoll ? turn : MaxPoll;
-    }
+    public static TimeSpan NextPoll(WinterGiftStatus? s) => WinterGiftRules.NextPoll(s);
 
-    /// <summary>The balance to write for a claim receipt, or null for none (raise only, same account).</summary>
     public static int? WalletAfterClaim(bool sameAccount, WinterGiftClaimOutcome o, int localSp)
-    {
-        if (!o.Ok || o.Credited <= 0 || o.Sp is not int sp) return null;
-        return V2WalletAdoption.Decide(sameAccount, fromBuy: false, sp, localSp, out var next) ? next : null;
-    }
+        => WinterGiftRules.WalletAfterClaim(sameAccount, o, localSp);
 
-    /// <summary>Ask the server at all: signed in, and either the winter look is on or a Year One card may be owed
-    /// (the gift days and the weeks after them, whatever the look switch says).</summary>
-    public static bool ShouldAsk(bool seasonOn, bool signedIn, DateTime utcNow)
-        => signedIn && (seasonOn || YearOneRules.InWindow(utcNow));
+    public static bool ShouldAsk(bool seasonOn, bool signedIn, DateTime utcNow) => WinterGiftRules.ShouldAsk(seasonOn, signedIn, utcNow);
 
     public static bool SignedIn => BackRoomApi.AppIdentity() != null;
 

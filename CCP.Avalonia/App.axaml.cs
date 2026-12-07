@@ -654,8 +654,8 @@ namespace ConditioningControlPanel.Avalonia
 
         // WPF Services/Chaos/EffectPayloadFiring.cs:225-237. Only the global multiplier
         // applies to rain, including on a prism pop (DurationMult is deliberately ignored).
-        internal static Action<Visual, int?, int?, int?, bool> FireChaosFlash =
-            (host, amount, duration, size, ambient) => Views.Overlays.FlashOverlay.TriggerOnce(host, amount, duration, size, ambient);
+        internal static Action<Visual, int?, int?, int?, bool, Views.Overlays.FlashOverlay.Delivered?> FireChaosFlash =
+            (host, amount, duration, size, ambient, delivery) => Views.Overlays.FlashOverlay.TriggerOwned(host, amount, duration, size, ambient, null, delivery: delivery);
         internal static void FireChaosPayload(Services.Chaos.EffectPayload payload)
         {
             var host = Views.Chaos.ChaosRunHost.Overlay;
@@ -677,7 +677,8 @@ namespace ConditioningControlPanel.Avalonia
                 if (host != null)
                 {
                     var (amount, duration, size) = flash.ResolveBurst(CoreSettings.Current);
-                    FireChaosFlash(host, amount, duration, size, false);
+                    // WPF EffectPayload.cs:99-108: a run's flash bubble delivers the picture it showed.
+                    FireChaosFlash(host, amount, duration, size, false, Views.Overlays.FlashOverlay.DeliveryOf(flash));
                 }
                 return;
             }
@@ -1173,12 +1174,14 @@ namespace ConditioningControlPanel.Avalonia
         private Platform.WinterSounds? _winterSounds;
 
         /// <summary>Seeds Core <see cref="Services.Season.WinterSeason"/> with this head's ambient-motion gate
-        /// (including the WPF MotionFx.PanelQuiet stand-down while the engine or a session runs).</summary>
+        /// (including the WPF MotionFx.PanelQuiet stand-down while the engine, a session or a Lockdown runs,
+        /// whatever Auto performance says: WPF MotionFx.cs:64,118,121 QuietRule).</summary>
         internal static void SeedWinter()
         {
             Services.Season.WinterSeason.AllowAmbientLoopsProvider = () =>
                 Controls.AmbientFxCanvas.Env.AllowAmbientLoops
-                && !((CoreSession.IsEngineRunning || CoreSession.IsSessionRunning) && CoreSettings.Current.AutoPerformanceMode);
+                && !(CoreSession.IsEngineRunning || CoreSession.IsSessionRunning
+                     || ConditioningControlPanel.Services.LockdownService.Current?.IsActive == true);
             Controls.AmbientFxCanvas.Env.MotionGateChanged -= Services.Season.WinterSeason.RaiseChanged;
             Controls.AmbientFxCanvas.Env.MotionGateChanged += Services.Season.WinterSeason.RaiseChanged;
             Views.Overlays.WinterHats.Wire();
@@ -1277,6 +1280,7 @@ namespace ConditioningControlPanel.Avalonia
                     return current == null || string.IsNullOrWhiteSpace(current.UnifiedId)
                         || string.IsNullOrWhiteSpace(current.AuthToken) ? null : current.UnifiedId;
                 }).Wire();
+                Platform.LookWardrobe.Wire();   // WPF LookWardrobe.Worn: the free Baubles pick rides on the account's looks
                 // Core RacingAccess asks this head's prize store (WPF seeds PrizeGrants.IsGranted in App()).
                 global::ConditioningControlPanel.Services.Race.RacingAccess.IsGrantedProvider = id => Platform.PrizeOwnership.IsGranted(id);
                 CorePaths.EffectiveAssetsProvider = ResolveEffectiveAssetsPath;
@@ -2359,6 +2363,7 @@ namespace ConditioningControlPanel.Avalonia
             Platform.RainWardrobeHost.Active?.Dispose();
             Platform.ScrolllerHead.Stop();   // WPF App.OnExit:6284-6285: the share's ledger and the cache index
             try { Platform.ScrolllerAwayHost.Stop(); } catch { /* WPF App.OnExit:6308 */ }
+            try { Platform.WinterGiftHead.Stop(); } catch { /* the gift poll timer and its static hooks */ }
             try { Platform.DareHead.Shutdown(); } catch { }
             try { Platform.DareMeterHead.Stop(); } catch { /* WPF App.OnExit:6726 _dareHooks.Dispose */ }
             try { Platform.LeashTaskHost.Stop(); } catch { /* WPF App.OnExit: the task and its window go first */ }

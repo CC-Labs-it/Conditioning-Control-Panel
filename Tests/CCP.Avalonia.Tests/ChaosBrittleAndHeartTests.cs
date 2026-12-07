@@ -131,6 +131,7 @@ public sealed class ChaosBrittleAndHeartTests
                 double scoreBefore = state.Score, focusBefore = state.Focus;
                 int comboBefore = state.Combo;
                 played.Clear(); labels.Clear(); pulses.Clear();
+                ChaosAnnouncerOverlay.CloseActive();   // the ripple offer (elapsed > 6 s) holds the line; the heart's announce would queue behind it
 
                 BubbleOverlay.PopChaos(heart);
 

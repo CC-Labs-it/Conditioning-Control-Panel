@@ -177,6 +177,16 @@ public class ChaosRabbitTrailFeedTests
             state.SpankerActive = true; state.SpankGrowFactor = 1.5;
             var ally = BubbleOverlay.SpawnChaos(ChaosBubbleVariants.BuildDarter(0), new Random(5)); var language = ConditioningControlPanel.Localization.LocalizationManager.Instance.CurrentLanguage; try { ConditioningControlPanel.Localization.LocalizationManager.Instance.SetLanguage("de"); BubbleOverlay.Press(ally, ally.CenterX, ally.CenterY); } finally { ConditioningControlPanel.Localization.LocalizationManager.Instance.SetLanguage(language); }
             Assert.False(ally.Popping); Assert.True(ally.Spanked); Assert.Equal(1.5, ally.SpankGrowth); Assert.Single(cues, "VERSOHLT");
+            // WPF BubbleService.cs:4961-4972, ChaosLessonHooks.cs:134: only a rabbit's first smack ticks rabbit_caller; sweepers are born spanked.
+            var meta = ChaosMeta.State; bool callerDone = meta.LessonsComplete.Remove("rabbit_caller"); meta.LessonProgress.TryGetValue("rabbit_caller", out long callerWas); meta.LessonProgress["rabbit_caller"] = 0;
+            try
+            {
+                var fresh = BubbleOverlay.SpawnChaos(ChaosBubbleVariants.BuildDarter(0), new Random(6)); BubbleOverlay.PopChaos(fresh);
+                Assert.Equal(1, ChaosLessons.Progress("rabbit_caller"));
+                BubbleOverlay.PopChaos(ally); BubbleOverlay.PopChaos(BubbleOverlay.SpawnChaos(ChaosBubbleVariants.BuildDarter(0, sweeper: true), new Random(8)));
+                Assert.Equal(1, ChaosLessons.Progress("rabbit_caller"));
+            }
+            finally { meta.LessonProgress["rabbit_caller"] = callerWas; if (callerDone) meta.LessonsComplete.Add("rabbit_caller"); }
             BubbleOverlay.Field.Bubbles.Clear(); var homer = BubbleOverlay.SpawnChaos(ChaosBubbleVariants.BuildDarter(0), new Random(5));
             homer.X = homer.Y = 500; while (homer.DarterTelegraphing) homer.Step();
             double x0 = homer.X, y0 = homer.Y; homer.Step(); double h = Math.Atan2(homer.Y - y0, homer.X - x0); (x0, y0) = (homer.X, homer.Y);

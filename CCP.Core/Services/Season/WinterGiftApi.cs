@@ -21,6 +21,11 @@ public sealed record WinterGiftStatus(bool On, bool Open, bool Claimed, int Amou
     public bool IsLastDay => Day != null && Day == LastDay;
 }
 
+/// <summary>What the anniversary gift held (owner 2026-12-02), for the card's Year One face: the Sparkles booked
+/// in all, the day a gifted Prime pass runs to (null: none, the account already pays for Prime), whether the account owns
+/// the Year One set, and the last day a free account can still earn it by subscribing.</summary>
+public sealed record YearOnePresent(int Sparkles, DateTime? PrimeUntil, bool Set, DateTime SetBy);
+
 /// <summary>What one claim came to. <see cref="Sp"/> is the server balance after the booking.</summary>
 public sealed record WinterGiftClaimOutcome(int? Sp, int Credited, string? Reason, YearOnePresent? YearOne = null)
 {
@@ -170,7 +175,7 @@ public sealed class WinterGiftApi
         catch (OperationCanceledException) { return (0, null); }
         catch (Exception ex)
         {
-            App.Logger?.Debug("Winter gift {Path} failed: {E}", path, ex.Message);
+            Serilog.Log.Debug("Winter gift {Path} failed: {E}", path, ex.Message);
             return (0, null);
         }
     }

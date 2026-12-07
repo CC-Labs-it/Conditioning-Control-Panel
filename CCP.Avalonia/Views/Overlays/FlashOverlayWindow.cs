@@ -668,6 +668,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <summary>The motion a hydra parent passes down (WPF inheritMotion), and the one this flash resolved.</summary>
         internal FlashMotionStyle? InheritMotion { get; set; }
         internal FlashMotionStyle MotionStyle { get; set; }
+        /// <summary>Non-null while this lead picture still flies out of its bubble (FlashOverlay.StepDelivery).</summary>
+        internal FlashOverlay.Delivered? Delivery { get; set; }
 
         /// <summary>--render-all only: the flash card art as a sample picture.</summary>
         internal FlashOverlayWindow()
@@ -685,7 +687,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         }
         internal object? Picture => _image.Source;
 
-        public FlashOverlayWindow(Bitmap picture, string? path = null, bool ownsPicture = true)
+        public FlashOverlayWindow(Bitmap picture, string? path = null, bool ownsPicture = true, bool scrolller = false)
         {
             SourcePath = path;
             WindowDecorations = WindowDecorations.None;
@@ -711,7 +713,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center,
             };
             // WPF FlashService.cs:2045-2059: mark the picture, sharing its motion and fade.
-            if (ScrolllerCreditRules.IsScrolllerMedia(path))
+            if (scrolller || ScrolllerCreditRules.IsScrolllerMedia(path))
             {
                 CreditMark = new ScrolllerCreditBadge { Margin = new Thickness(0, 0, 6, 4) };
                 _card.Children.Add(CreditMark);
@@ -734,13 +736,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// Fade in to <paramref name="alpha"/> over <paramref name="fade"/>, hold until
         /// <paramref name="lifetime"/> after spawn, fade out over <paramref name="fade"/>, close.
         /// Same envelope as WPF's heartbeat: ExpiresAt = spawn + lifetime, ramps inside it.
+        /// <paramref name="fadeIn"/> overrides the way in only (a bubble's delivered picture).
         /// </summary>
-        public void Run(double alpha, TimeSpan fade, TimeSpan lifetime)
+        public void Run(double alpha, TimeSpan fade, TimeSpan lifetime, TimeSpan? fadeIn = null)
         {
             if (_closed || Exit != null || Shatter != null || DeckShatter != null) return;
             var s = CoreSettings.Current;
             _alpha = Math.Clamp(alpha, 0, 1);
             _fade = fade;
+            _fadeIn = fadeIn;
             _opacityAtRun = s.FlashOpacity;
             _fadeDurationAtRun = s.FadeDuration;
             _fadeAlpha = 0;
@@ -750,6 +754,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             StartFadeClock();
             ScheduleExpiry();
         }
+
+        private TimeSpan? _fadeIn;
 
         private void StartFadeClock()
         {
@@ -793,7 +799,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (!IsFadingOut && _expiresAt > 0 && now >= _expiresAt) { _lifetimeTimer?.Stop(); _lifetimeTimer = null; IsFadingOut = true; }
 
             var target = IsFadingOut ? 0.0 : _alpha;
-            var fadeSeconds = ConditioningControlPanel.Services.Safety.GentleVisuals.Fade(_fade.TotalSeconds);
+            var fadeSeconds = ConditioningControlPanel.Services.Safety.GentleVisuals.Fade((!IsFadingOut && _fadeIn is { } fadeIn ? fadeIn : _fade).TotalSeconds);
             var step = fadeSeconds > 0 ? dt / fadeSeconds : 1.0;
             var next = target > _fadeAlpha ? Math.Min(target, _fadeAlpha + step)
                 : target < _fadeAlpha ? Math.Max(target, _fadeAlpha - step) : _fadeAlpha;
