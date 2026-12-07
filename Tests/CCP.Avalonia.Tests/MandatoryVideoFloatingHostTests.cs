@@ -261,6 +261,82 @@ public sealed class MandatoryVideoFloatingHostTests
         }
     });
 
+    /// <summary>WPF VideoService.FloatingInstances.cs:696,814-818,843: the length cap shrinks a shown joined window
+    /// (silent, still playing) at full motion; panic finishes it at once; the run ending with it spares it.</summary>
+    [Theory]
+    [InlineData("natural")]
+    [InlineData("panic")]
+    [InlineData("last")]
+    [InlineData("reduced")]
+    public Task Length_cap_vanishes_a_joined_window_and_panic_cuts_it_short(string mode) => Run((o, decoders) =>
+    {
+        var settings = CoreSettings.Current;
+        var saved = (settings.MotionLevel, settings.VideoCutRandomStart);
+        var oldProbe = ConditioningControlPanel.Avalonia.Platform.UiMotionPreference.OsProbe;
+        var oldTime = BeatLoop.Time;
+        var previous = CoreEngine.Video;
+        var time = new SteppedTime();
+        try
+        {
+            settings.MotionLevel = mode == "reduced" ? ConditioningControlPanel.Models.MotionLevel.Reduced : ConditioningControlPanel.Models.MotionLevel.Full;
+            settings.VideoCutRandomStart = false;
+            ConditioningControlPanel.Avalonia.Platform.UiMotionPreference.OsProbe = () => true;
+            ConditioningControlPanel.Avalonia.Platform.UiMotionPreference.CacheStamp = long.MinValue;
+            BeatLoop.Time = time;
+            CoreEngine.Video = o.Scheduler;
+            Assert.True(o.TryFloatingTrigger(userInitiated: true));
+            var joined = Assert.Single(o.Floaters);
+            var decoder = decoders[^1];
+            time.Advance(TimeSpan.FromMilliseconds(260));
+            BeatLoop.StepAll();
+            Assert.True(joined.Surface.Buttons.Row.IsVisible);
+            if (mode == "last")
+                typeof(MandatoryVideoOverlay).GetMethod("RetirePrimary", BindingFlags.NonPublic | BindingFlags.Instance)!
+                    .Invoke(o, new object[] { "test", true });
+            settings.VideoMaxDurationSeconds = 1;
+            decoder.Time = 5000;
+            typeof(MandatoryVideoOverlay).GetMethod("WatchInstance", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .Invoke(o, new object[] { joined });
+            Assert.Empty(o.Floaters);
+            if (mode == "reduced")
+            {
+                Assert.Equal(0, o.VanishingCount);
+                Assert.False(joined.Window.IsVisible);
+                Assert.True(decoder.Stopped);
+                return;
+            }
+            Assert.Equal(1, o.VanishingCount);
+            Assert.True(joined.Window.IsVisible);
+            Assert.True(joined.Surface.Reveal!.IsAnimating);
+            Assert.False(decoder.Stopped);
+            Assert.True(decoder.AudioOff);
+            Assert.False(joined.Surface.Buttons.Row.IsVisible);
+            Assert.Equal(mode != "last", o.Scheduler.IsPlaying);
+            if (mode == "panic") PanicSurfaces.All.Single(s => s.Id == "engine").Stop(null);
+            else
+            {
+                time.Advance(TimeSpan.FromMilliseconds(90));
+                BeatLoop.StepAll();
+                Assert.True(joined.Window.IsVisible);
+                Assert.False(decoder.Stopped);
+                time.Advance(TimeSpan.FromMilliseconds(90));
+                BeatLoop.StepAll();
+            }
+            Assert.Equal(0, o.VanishingCount);
+            Assert.False(joined.Window.IsVisible);
+            Assert.True(decoder.Stopped);
+            Assert.False(joined.Surface.Reveal!.IsAnimating);
+        }
+        finally
+        {
+            CoreEngine.Video = previous;
+            BeatLoop.Time = oldTime;
+            (settings.MotionLevel, settings.VideoCutRandomStart) = saved;
+            ConditioningControlPanel.Avalonia.Platform.UiMotionPreference.OsProbe = oldProbe;
+            ConditioningControlPanel.Avalonia.Platform.UiMotionPreference.CacheStamp = long.MinValue;
+        }
+    });
+
     [Fact]
     public Task Joined_blur_uses_its_own_frames_and_panic_releases_it() => Run((o, decoders) =>
     {
