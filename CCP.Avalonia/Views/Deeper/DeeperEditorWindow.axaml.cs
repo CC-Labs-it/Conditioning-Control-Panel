@@ -2518,6 +2518,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 TxtValidationSummary.Foreground = Res("TextLightBrush");
                 TxtValidationSummary.Cursor = null;
                 TxtValidationSummary.TextDecorations = null;
+                ToolTip.SetTip(TxtValidationSummary, Loc.Get("deeper_editor_tt_validation"));
                 if (ValidationDetailsPopup != null) ValidationDetailsPopup.IsOpen = false;
             }
             else
@@ -2622,53 +2623,33 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         // ---------------------------------------------------------------------------------
         // File ops
         //
-        // The library's file conventions are inlined below rather than taken from
-        // CCP.Core/Services/Deeper/EnhancementLibrary.cs. It reached Core in deeper-core-a, but
-        // this head does not construct one yet (it owns a FileSystemWatcher and seeds demos, so it
-        // wants one app-level instance, not one per window). Only
-        // five of its members matter to this window - FileSuffix, LibraryFolder, LastDirectory,
-        // SuggestedFileName and Save - and every one of them reduces to CorePaths, CoreSettings and
-        // Core's EnhancementSerializer.
-        //
-        // ponytail: five inlined members beats blocking the whole file-ops group on a service move
-        // this layer does not own. Once the head holds an EnhancementLibrary instance (listed
-        // as the next deeper-core unit), delete this region and call it. Deliberately NOT inlined: LibraryChanged (nothing on this head listens - the
-        // catalogue browser is not ported), the demo seeding, and ScanLibrary/FindMatch, whose
-        // absence is visible in exactly one place and noted there.
+        // Delegates to App.DeeperLibrary (WPF App.EnhancementLibrary) whenever the app-level
+        // library is active. Static fallbacks remain only for standalone headless tests and
+        // sibling callers that run without App.StartDeeperLibrary().
         // ---------------------------------------------------------------------------------
 
-        private const string EnhancementFileSuffix = ConditioningControlPanel.Services.Deeper.EnhancementLibrary.FileSuffix;
+        private const string EnhancementFileSuffix = EnhancementLibrary.FileSuffix;
         private const int MaxRecentFiles = 10;
 
         private static readonly string[] AudioPatterns = { "*.mp3", "*.wav", "*.m4a", "*.aac", "*.flac", "*.ogg" };
         private static readonly string[] VideoPatterns = { "*.mp4", "*.webm", "*.mkv", "*.mov", "*.avi", "*.m4v" };
 
-        /// <summary>EnhancementLibrary.LibraryFolder.</summary>
-        private static string LibraryFolder => IOPath.Combine(CorePaths.UserData, "enhancements");
+        /// <summary>App.DeeperLibrary.LibraryFolder, with fallback when the app library is not started.</summary>
+        private static string LibraryFolder => App.DeeperLibrary?.LibraryFolder ?? IOPath.Combine(CorePaths.UserData, "enhancements");
 
-        /// <summary>EnhancementLibrary.LastDirectory: where the last save or open happened,
+        /// <summary>App.DeeperLibrary.LastDirectory: where the last save or open happened,
         /// falling back to the library folder.</summary>
         internal static string LastDirectory
         {
             get
             {
+                if (App.DeeperLibrary is { } library) return library.LastDirectory;
                 var d = CoreSettings.Current.DeeperLastDirectory;
                 return !string.IsNullOrEmpty(d) && Directory.Exists(d) ? d : LibraryFolder;
             }
         }
 
-        /// <summary>EnhancementLibrary.SuggestedFileName.</summary>
-        private static string SuggestedProjectFileName(Enhancement e)
-        {
-            var name = e.Metadata?.Name;
-            if (string.IsNullOrWhiteSpace(name)) name = "Untitled";
-            foreach (var c in IOPath.GetInvalidFileNameChars()) name = name!.Replace(c, '_');
-            return name + EnhancementFileSuffix;
-        }
-
-        /// <summary>EnhancementLibrary.Save, with its TouchRecent and RememberDirectory folded in -
-        /// those two writes are what puts a saved project in the recent list and seeds the next
-        /// picker, so dropping them would quietly lose behaviour the strip depends on.</summary>
+        /// <summary>Fallback writer used only when App.DeeperLibrary is not started.</summary>
         private static void WriteProjectFile(Enhancement e, string path)
         {
             var dir = IOPath.GetDirectoryName(path);
@@ -2729,11 +2710,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
 
         private async Task SaveAsAsync()
         {
+            var library = App.DeeperLibrary;
             var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
                 Title = Loc.Get("deeper_editor_save_dialog_title"),
-                SuggestedFileName = SuggestedProjectFileName(_enhancement),
-                SuggestedStartLocation = await TryFolderAsync(LastDirectory),
+                SuggestedFileName = library?.SuggestedFileName(_enhancement) ?? ("Untitled" + EnhancementFileSuffix),
+                SuggestedStartLocation = await TryFolderAsync(library?.LastDirectory ?? LastDirectory),
                 FileTypeChoices = new[]
                 {
                     new FilePickerFileType("Deeper Enhancement") { Patterns = new[] { "*" + EnhancementFileSuffix } },
@@ -2771,7 +2753,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                         _enhancement.Metadata.MediaDurationSeconds = Math.Round(_totalSeconds, 1);
                 }
 
-                WriteProjectFile(_enhancement, path);
+                if (App.DeeperLibrary is { } library)
+                    library.Save(_enhancement, path);
+                else
+                    WriteProjectFile(_enhancement, path);
                 _filePath = path;
                 _isDirty = false;
                 TxtDirty.IsVisible = false;
@@ -2880,10 +2865,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             }
 
             var result = EnhancementMediaBundler.Export(_enhancement, sourcePath!, destPath!);
-            await MessageDialog.ShowAsync(this, Loc.Get("deeper_editor_export_dialog_title"),
-                result.Success
-                    ? Loc.GetF("deeper_editor_export_success_fmt", result.OutputPath ?? destPath!)
-                    : Loc.GetF("deeper_editor_export_failed_fmt", result.Error ?? "(unknown)"));
+            if (result.Success)
+            {
+                App.Notifications.Show(
+                    Loc.GetF("deeper_editor_export_success_fmt", result.OutputPath ?? destPath!),
+                    Helpers.NotificationType.Success, TimeSpan.FromSeconds(8));
+            }
+            else
+            {
+                await MessageDialog.ShowAsync(this, Loc.Get("deeper_editor_export_dialog_title"),
+                    Loc.GetF("deeper_editor_export_failed_fmt", result.Error ?? "(unknown)"));
+            }
         }
 
         private void MenuClose_Click(object? sender, RoutedEventArgs e) => Close();
@@ -3017,8 +3009,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         {
             try
             {
-                var enhancement = EnhancementSerializer.LoadFromFile(path);
-                TouchRecent(path);
+                Enhancement enhancement;
+                if (App.DeeperLibrary is { } library)
+                    enhancement = library.Open(path);
+                else
+                {
+                    enhancement = EnhancementSerializer.LoadFromFile(path);
+                    TouchRecent(path);
+                }
                 TeardownPreview();
                 LoadEnhancement(enhancement, path);
                 _ = InitializePreviewAsync();
