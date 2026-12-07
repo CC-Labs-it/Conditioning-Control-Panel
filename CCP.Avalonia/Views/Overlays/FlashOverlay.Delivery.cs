@@ -12,6 +12,10 @@ internal static partial class FlashOverlay
 {
     internal sealed record Delivered(string Path, double X, double Y, double Diameter);
 
+    /// <summary>WPF EffectPayload.cs:104-108: a bubble that showed a picture delivers that picture; else a plain burst.</summary>
+    internal static Delivered? DeliveryOf(ConditioningControlPanel.Services.Chaos.FlashPayload p) =>
+        p.ImagePath != null && p.OriginPx is { } o ? new Delivered(p.ImagePath, o.X, o.Y, p.FaceDiameterPx) : null;
+
     /// <summary>WPF FlashDelivery.Duration.</summary>
     internal const double DeliverySeconds = 0.32;
 

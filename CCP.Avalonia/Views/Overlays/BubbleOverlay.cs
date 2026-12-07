@@ -281,8 +281,49 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static bool ShowsTeaseHint(AmbientBubble b) =>
             b.Spec?.IsTease == true && !b.Popping && !Services.Chaos.ChaosMeta.State.BubbleHintsLearned.Contains("tease");
 
+        /// <summary>Super Froth: the stills a merged bubble took in (WPF BubbleItem.FrothPictures), and the
+        /// carriers holding "via Scrolller" for a remote picture inside (WPF Bubble._frothCredit).</summary>
+        internal static readonly Dictionary<AmbientBubble, List<Bitmap>> FrothFaces = new();
+        private static readonly HashSet<AmbientBubble> FrothCredit = new();
+
+        // WPF BubbleService.Froth.cs:405-437: a merge takes the part's face in as a still, then what the part
+        // carried, up to FrothRules.MaxPictures; "via Scrolller" moves to the carrier with a Scrolller picture.
+        private static void AdoptFrothFaces()
+        {
+            foreach (var carrier in Field.Bubbles)
+            {
+                if (carrier.FrothParts is not { } parts) continue;
+                foreach (var part in parts)
+                {
+                    bool hadFace = TeaseFaces.Remove(part, out var face);
+                    FrothFaces.Remove(part, out var carried);
+                    bool credit = FrothCredit.Remove(part) | (hadFace && (part.Spec?.Payload as FlashPayload)?.ImagePath is { } picture
+                        && (picture.StartsWith('\0') || Services.Fyp.Online.ScrolllerCreditRules.IsScrolllerMedia(picture)));
+                    if (!hadFace && carried == null && !credit) continue;
+                    var incoming = new List<Bitmap>();
+                    if (hadFace)
+                    {
+                        incoming.Add(face.Frames[0]);
+                        for (int i = 1; i < face.Frames.Count; i++) face.Frames[i].Dispose();
+                        if (face.Animated) _teaseAnimated--;
+                    }
+                    if (carried != null) incoming.AddRange(carried);
+                    // Hold for the carrier before the part lets go, so the chip never blinks; no credit, no pictures.
+                    if (credit && global::ConditioningControlPanel.Avalonia.Controls.ScrolllerCreditChip.Hold(carrier,
+                            carrier.Screen >= 0 && carrier.Screen < Targets.Count ? Targets[carrier.Screen].Bounds : default)) FrothCredit.Add(carrier);
+                    else if (credit) { foreach (var still in incoming) still.Dispose(); incoming.Clear(); }
+                    global::ConditioningControlPanel.Avalonia.Controls.ScrolllerCreditChip.Release(part);
+                    if (!FrothFaces.TryGetValue(carrier, out var stills)) FrothFaces[carrier] = stills = new();
+                    int room = FrothRules.MaxPictures - (TeaseFaces.ContainsKey(carrier) ? 1 : 0) - stills.Count;
+                    foreach (var still in incoming) if (room-- > 0) stills.Add(still); else still.Dispose();
+                    if (stills.Count == 0) FrothFaces.Remove(carrier);
+                }
+            }
+        }
+
         internal static void PruneTeaseFaces()
         {
+            AdoptFrothFaces();
             foreach (var entry in TeaseFaces)
                 if (!Field.Bubbles.Contains(entry.Key))
                 {
@@ -291,6 +332,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     TeaseFaces.Remove(entry.Key);
                     global::ConditioningControlPanel.Avalonia.Controls.ScrolllerCreditChip.Release(entry.Key);   // WPF BubbleService.cs:5698
                 }
+            foreach (var entry in FrothFaces)
+                if (!Field.Bubbles.Contains(entry.Key))
+                {
+                    foreach (var still in entry.Value) still.Dispose();
+                    FrothFaces.Remove(entry.Key);
+                }
+            // WPF BubbleService.Froth.cs:431-436: the carrier's credit is released in its Destroy.
+            FrothCredit.RemoveWhere(b =>
+            {
+                if (Field.Bubbles.Contains(b)) return false;
+                global::ConditioningControlPanel.Avalonia.Controls.ScrolllerCreditChip.Release(b);
+                return true;
+            });
         }
         internal static int WindowCount => Windows.Count;
         internal static IReadOnlyList<BubbleOverlayWindow> OpenWindows => Windows;
@@ -862,7 +916,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 PlayChaosCue(b.DefusedViaChannel && File.Exists(ChaosCuePath("defuse_hiss")) ? "defuse_hiss" : "snap", 0.6f);
                 onDefuse(b);
             };
-            Field.ChaosDetonated = onDetonate == null ? null : b => { AnchorPop(b); onDetonate(b); ResolveBound(b, false); };   // WPF BubbleService.cs:1611-1612
+            // WPF BubbleService.cs:1611-1612, :5111: a detonation delivers the picture its bubble shows.
+            Field.ChaosDetonated = onDetonate == null ? null : b => { AnchorPop(b); PrepareFlashDelivery(b); onDetonate(b); ResolveBound(b, false); };
             Field.ChaosTreatExpired = onTreatExpired;
             if (_running) return;
             Start(host, null, ambient: false);
@@ -1058,6 +1113,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             b.ApplyChaosHitbox(hitboxScale, liveMagnet);
             Field.Bubbles.Add(b);
             if (spec.IsTease) LoadTeaseFace(b);
+            else if (spec.VariantId == "flash") LoadFlashFace(b);   // WPF BubbleService.cs:5182-5183: a run's flash bubble wears its picture too
             ChaosRunHost.RefreshRippleInput();
             RequestFrame();
             return b;
@@ -1107,6 +1163,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 b.Spec.IsLive ? 1.3 : 1.0);
             // WPF BubbleService.cs:1614-1616: the darter and freeze pickups have their own catch cue.
             PlayChaosCue(b.Spec.IsFreeze ? "freeze_catch" : b.Spec.IsDarter ? "rabbit_catch" : null, b.Spec.IsFreeze || b.Spec.IsDarter ? 0.6f : 1f);
+            if (!b.Spec.IsDarter && !b.Spec.IsFreeze) PrepareFlashDelivery(b);   // WPF BubbleService.cs:4933: a treat delivers its picture
             _chaosPopped?.Invoke(b);
             RequestFrame();
         }
@@ -1217,7 +1274,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (partPaid > 0) CoreProgression.AddXP(partPaid, "Bubble");
                 if (Stopped()) return;
                 if (part.AmbientTrigger && part.Spec?.Payload is { } partPayload && flashes++ < FrothRules.MaxPictures)
+                {
+                    // WPF BubbleService.Froth.cs:231-237: a part's picture leaves from the carrier's centre.
+                    if (partPayload is FlashPayload { ImagePath: not null } partFlash)
+                    {
+                        var c = CenterPx(b);
+                        partFlash.OriginPx = (c.X, c.Y);
+                        partFlash.FaceDiameterPx = b.FrothRadius * ScaleFor(b);
+                    }
                     BubblePayloadHost.Run(partPayload);
+                }
                 if (Stopped()) return;
                 XpBudgetChanged?.Invoke();
                 if (Stopped()) return;
@@ -1683,6 +1749,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             /// <summary>WPF variant label (BubbleService.cs:4967): white bold glyph at 30% of the bubble with a
             /// soft black shadow, centred. Cached per glyph and size so the render pass stays allocation-free
             /// (hand-ported from #3890).</summary>
+            /// <summary>One picture clipped to a circle of <paramref name="edge"/> with the soft glass edge.</summary>
+            private static void DrawFace(DrawingContext dc, Bitmap frame, double cx, double cy, double edge, bool disc, bool shine)
+            {
+                var rect = new Rect(cx - edge / 2, cy - edge / 2, edge, edge);
+                double side = Math.Min(frame.Size.Width, frame.Size.Height);
+                var src = new Rect((frame.Size.Width - side) / 2, (frame.Size.Height - side) / 2, side, side);
+                using (dc.PushGeometryClip(new EllipseGeometry(rect)))
+                using (dc.PushOpacityMask(TeaseEdge, rect))
+                {
+                    if (disc) dc.DrawEllipse(TeaseBack, null, new Point(cx, cy), edge / 2, edge / 2);
+                    using (dc.PushOpacity(.92)) dc.DrawImage(frame, src, rect);
+                    if (shine)
+                        using (dc.PushOpacity(.16 + .14 * (.5 + .5 * Math.Sin(Environment.TickCount64 / 1000.0 * 5.2))))
+                            dc.DrawEllipse(TeaseShine, null, new Point(cx, cy), edge / 2, edge / 2);
+                }
+            }
+
             internal static void DrawLabel(DrawingContext dc, string label, double cx, double cy, double size, double k)
             {
                 int em = (int)Math.Round(Math.Max(14 * k, size * 0.30));
@@ -1761,26 +1844,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                             }
                             if (HasChaosShine(b, variantImage != null))
                                 dc.DrawEllipse(ChaosShine, null, new Point(cx, cy), size / 2, size / 2);
-                            if (BubbleOverlay.TeaseFaces.TryGetValue(b, out var face)) using (dc.PushTransform(m.TryInvert(out var inverse) ? inverse : Matrix.Identity))
+                            var hasFace = BubbleOverlay.TeaseFaces.TryGetValue(b, out var face);
+                            var own = hasFace ? face.Frames[face.Animated
+                                ? (int)((Environment.TickCount64 - face.Start) / face.Delay % face.Frames.Count) : 0] : null;
+                            if (BubbleOverlay.FrothFaces.TryGetValue(b, out var stills)) using (dc.PushTransform(m.TryInvert(out var inverse) ? inverse : Matrix.Identity))
                             {
-                                var frame = face.Frames[face.Animated
-                                    ? (int)((Environment.TickCount64 - face.Start) / face.Delay % face.Frames.Count) : 0];
-                                double edge = size * BubbleOverlay.FaceScale(b), x = cx - edge / 2, y = cy - edge / 2;
-                                var rect = new Rect(x, y, edge, edge);
-                                double side = Math.Min(frame.Size.Width, frame.Size.Height);
-                                var src = new Rect((frame.Size.Width - side) / 2, (frame.Size.Height - side) / 2, side, side);
-                                using (dc.PushGeometryClip(new EllipseGeometry(rect)))
+                                // WPF BubbleLayer.Froth.cs:35-72: its own face first, then the stills it took in, circling inside the glass.
+                                int count = Math.Min(FrothRules.MaxPictures, stills.Count + (own != null ? 1 : 0));
+                                double glass = size * b.FrothScale * FrothRules.GlassOfSprite;
+                                for (int slotIndex = 0; slotIndex < count; slotIndex++)
                                 {
-                                    using (dc.PushOpacityMask(TeaseEdge, rect))
-                                    {
-                                        // WPF BubbleService.cs:5457: only the Tease gets the dark backing disc.
-                                        if (b.Spec?.IsTease == true) dc.DrawEllipse(TeaseBack, null, new Point(cx, cy), edge / 2, edge / 2);
-                                        using (dc.PushOpacity(.92)) dc.DrawImage(frame, src, rect);
-                                        using (dc.PushOpacity(.16 + .14 * (.5 + .5 * Math.Sin(Environment.TickCount64 / 1000.0 * 5.2))))
-                                            dc.DrawEllipse(TeaseShine, null, new Point(cx, cy), edge / 2, edge / 2);
-                                    }
+                                    var slot = FrothRules.PictureSlot(slotIndex, count, Environment.TickCount64 / 1000.0);
+                                    DrawFace(dc, own != null ? (slotIndex == 0 ? own : stills[slotIndex - 1]) : stills[slotIndex],
+                                        cx + slot.Dx * glass, cy + slot.Dy * glass, slot.Size * glass, disc: true, shine: false);
                                 }
                             }
+                            else if (own != null) using (dc.PushTransform(m.TryInvert(out var inverse) ? inverse : Matrix.Identity))
+                                // WPF BubbleService.cs:5457: only the Tease gets the dark backing disc.
+                                DrawFace(dc, own, cx, cy, size * BubbleOverlay.FaceScale(b), disc: b.Spec?.IsTease == true, shine: true);
                             // WPF BubbleService.cs:4967-4975: the tease face sits under the label.
                             if (BubbleOverlay.ShowVariantLabel(b.Spec, variantImage)) DrawLabel(dc, b.Spec!.Label, cx, cy, size, k);
                             if (!b.Popping && BubbleOverlay.IsShielded(b))
