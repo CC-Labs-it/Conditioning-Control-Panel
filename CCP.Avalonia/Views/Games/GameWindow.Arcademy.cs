@@ -321,6 +321,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             return bag[key];
         }
 
+        // #6224 (WPF MainWindow.Patreon.cs:279-290): a Lab access lapse closes the live window.
+        internal static void CloseArcademy()
+        {
+            GameWindow[] windows;
+            lock (Open) windows = Open.Where(w => w.Spec.Id == "arcademy").ToArray();
+            foreach (var window in windows) window.Close();
+        }
+
         internal static Func<DateTime> ArcademyUtcNow = () => DateTime.UtcNow;
         internal static bool ArcademyRelaunchedOnce;
         private DispatcherTimer? _arcademyWatch;
