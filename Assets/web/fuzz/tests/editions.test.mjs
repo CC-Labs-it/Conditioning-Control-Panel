@@ -228,13 +228,14 @@ test('Renewal is a full-edition thing, for everyone', () => {
   assert.equal(Ed.isSmall(small) && Ed.isFull(full) && !Ed.isFull(small) && !Ed.isSmall(full), true);
 });
 
-test('the phone caps apply on a phone in small, nowhere else', () => {
-  assert.deepEqual(PHONE_CAPS, { bouncingButtons: 4, bouncingWords: 1, pictureFrames: 1, adBanners: 1 });
+test('the phone caps apply on a phone in both editions (lane FULL, 2026-11-30), nowhere else', () => {
+  assert.deepEqual(PHONE_CAPS, { bouncingButtons: 12, bouncingWords: 1, pictureFrames: 1, adBanners: 1 });
   const phone = { matchMedia: (q) => ({ matches: q === PHONE_QUERY }) };
   const desk = { matchMedia: () => ({ matches: false }) };
   assert.equal(Ed.phoneCaps(phone, small), PHONE_CAPS);
   assert.equal(Ed.phoneCaps(desk, small), null);
-  assert.equal(Ed.phoneCaps(phone, full), null);
+  assert.equal(Ed.phoneCaps(phone, full), PHONE_CAPS);
+  assert.equal(Ed.phoneCaps(desk, full), null);
   assert.equal(Ed.phoneCaps(undefined, small), null);
 });
 

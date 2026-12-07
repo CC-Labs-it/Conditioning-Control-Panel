@@ -106,6 +106,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             InitializeComponent();
             // A page swap shows the scroller with no layout yet: seat the tiles once it has a height.
             GamesScroller.SizeChanged += (_, _) => SeatGrid();
+            RefreshEyebrows();
+            LocalizationManager.Instance.LanguageChanged += OnEyebrowLanguageChanged;
             AddHandler(DragDrop.DragOverEvent, Launcher_DragOver);
             AddHandler(DragDrop.DropEvent, Launcher_Drop);
             GamesColumn.SizeChanged += (_, _) => SeatGrid();
@@ -117,6 +119,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 if (ReferenceEquals(_window, this)) _window = null;
                 _statusTimer.Stop();
+                LocalizationManager.Instance.LanguageChanged -= OnEyebrowLanguageChanged;
                 StopLobby();
                 CancelLobbyClaim();
                 _lobby?.Dispose();
@@ -140,6 +143,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             HookLinks();
             PaintSoundButton();
         }
+
+        // WPF LauncherWindow.xaml.cs:83-90, also reapplied when the language changes.
+        private void RefreshEyebrows()
+        {
+            PanelEyebrow.Text = Loc.Get("launcher_section_panel").ToUpperInvariant();
+            GamesEyebrow.Text = Loc.Get("launcher_section_games").ToUpperInvariant();
+        }
+
+        private void OnEyebrowLanguageChanged(object? sender, EventArgs e) =>
+            Dispatcher.UIThread.Post(RefreshEyebrows);
 
         /// <summary>WPF OnShown; its FX half is FxOnShown (LauncherWindow.Fx.cs).</summary>
         private void OnShown()
