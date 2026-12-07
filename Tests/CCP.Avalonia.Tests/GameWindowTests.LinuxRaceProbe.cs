@@ -97,7 +97,8 @@ public sealed partial class GameWindowTests
             (helper, child) = (int.Parse(pids[0]), int.Parse(pids[1]));
             Assert.True(GameWindow.IsAnyOpen());
             PanicSurfaces.All.Single(x => x.Id == "games").Stop(null!);
-            PumpUntil(() => w.RaceLaunchPending.IsCompleted);
+            // Well under the probe's 6 s deadline: panic cancels the check instead of waiting it out.
+            PumpUntil(() => w.RaceLaunchPending.IsCompleted, 3000);
             Assert.True(w.RaceLaunchPending.IsCompleted && !GameWindow.IsAnyOpen() && !w.IsVisible && LinuxRaceHost.Current == null && !File.Exists(started));
             Assert.True(SpinWait.SpinUntil(() => !ProcessIsRunning(helper) && !ProcessIsRunning(child), 4000));
         }
