@@ -5,7 +5,9 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -44,6 +46,36 @@ public sealed class InputMenuThemeTests
         Assert.Equal(Colors.Red, ((ISolidColorBrush)menu.Background).Color);
         Assert.Equal(new CornerRadius(8), menu.CornerRadius);
         menu.Close();
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task TextBoxFlyoutUsesHouseSurfaceRowsAndDividers() => Run(window =>
+    {
+        var box = new TextBox { Text = "abc" };
+        var flyout = new MenuFlyout { Items = { new MenuItem { Header = "Cut" }, new Separator(), new MenuItem { Header = "Copy", IsEnabled = false } } };
+        box.ContextFlyout = flyout;
+        window.Content = box;
+        window.Show();
+        flyout.ShowAt(box);
+        Dispatcher.UIThread.RunJobs();
+
+        var presenter = ((MenuItem)flyout.Items[0]!).FindLogicalAncestorOfType<MenuFlyoutPresenter>()!;
+        Assert.Same(Application.Current!.FindResource("InputMenuFlyoutPresenterTheme"), presenter.Theme);
+        var surface = presenter.GetVisualDescendants().OfType<Border>().First(b => b.Name == "LayoutRoot");
+        Assert.Equal(Colour(window, "ElevatedSurfaceBrush"), ((ISolidColorBrush)surface.Background!).Color);
+        Assert.Equal(Colour(window, "TransparentPink20Brush"), ((ISolidColorBrush)surface.BorderBrush!).Color);
+        Assert.Equal(new CornerRadius(10), surface.CornerRadius);
+        Assert.Equal(new Thickness(4), surface.Padding);
+
+        var cut = (MenuItem)flyout.Items[0]!;
+        Assert.Equal(new Thickness(10, 6), cut.Padding);
+        Assert.Equal(new CornerRadius(6), cut.CornerRadius);
+        Assert.Equal(0.45, ((MenuItem)flyout.Items[2]!).Opacity);
+        var divider = (Separator)flyout.Items[1]!;
+        Assert.Same(Application.Current.FindResource("InputSeparatorTheme"), divider.Theme);
+        Assert.Equal(new Thickness(6, 4), divider.Margin);
+        flyout.Hide();
         return Task.CompletedTask;
     });
 
@@ -154,6 +186,49 @@ public sealed class InputMenuThemeTests
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(0.45, row.Opacity);
         top.IsSubMenuOpen = false;
+        return Task.CompletedTask;
+    });
+
+    // WPF Inputs.xaml:543-612: TopLevelItem / TopLevelHeader chrome and the dropdown shell.
+    [Fact]
+    public Task MenuBarTopLevelEntriesUseHouseRolesAndDropdownShell() => Run(window =>
+    {
+        var plain = new MenuItem { Header = "Plain" };
+        var top = new MenuItem { Header = "Top", Items = { new MenuItem { Header = "Row" } } };
+        window.Content = new Menu { Items = { top, plain } };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+
+        foreach (var item in new[] { top, plain })
+        {
+            Assert.Equal(new Thickness(10, 4), item.Padding);
+            Assert.Equal(new CornerRadius(6), item.CornerRadius);
+            Assert.Equal(Colour(window, "TextLightBrush"), ((ISolidColorBrush)item.Foreground!).Color);
+        }
+        plain.IsSelected = true;
+        Dispatcher.UIThread.RunJobs();
+        var plainRoot = plain.GetVisualDescendants().OfType<Border>().First(x => x.Name == "PART_LayoutRoot");
+        Assert.Equal(Colour(window, "TransparentPink20Brush"), ((ISolidColorBrush)plainRoot.Background!).Color);
+
+        top.IsSubMenuOpen = true;
+        Dispatcher.UIThread.RunJobs();
+        var topRoot = top.GetVisualDescendants().OfType<Border>().First(x => x.Name == "PART_LayoutRoot");
+        Assert.Equal(Colour(window, "TransparentPink40Brush"), ((ISolidColorBrush)topRoot.Background!).Color);
+        var shell = (Border)top.GetVisualDescendants().OfType<Popup>().Single(x => x.Name == "PART_Popup").Child!;
+        Assert.Same(Application.Current!.FindResource("InputTopLevelMenuItemTheme"), top.Theme);
+        Assert.Equal(Colour(window, "ElevatedSurfaceBrush"), ((ISolidColorBrush)shell.Background!).Color);
+        Assert.Equal(Colour(window, "TransparentPink20Brush"), ((ISolidColorBrush)shell.BorderBrush!).Color);
+        Assert.Equal(new Thickness(1), shell.BorderThickness);
+        Assert.Equal(new CornerRadius(10), shell.CornerRadius);
+        Assert.Equal(new Thickness(4), shell.Padding);
+        Assert.Equal(new Thickness(0, 4, 0, 0), shell.Margin);
+        var rows = shell.GetVisualDescendants().OfType<ItemsPresenter>().Single(x => x.Name == "PART_ItemsPresenter");
+        Assert.Equal(new Thickness(0), rows.Margin);
+        top.IsSubMenuOpen = false;
+
+        plain.IsEnabled = false;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(0.45, plain.Opacity);
         return Task.CompletedTask;
     });
 
