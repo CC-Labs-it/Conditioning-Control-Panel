@@ -10,7 +10,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs.Dares;
 internal static class DareRenderSample
 {
     private static readonly DateTimeOffset At = new(2026, 11, 28, 20, 0, 0, TimeSpan.Zero);
-    private static readonly DareFriend Moth = new("render-moth", "Moth", null);
+    internal static readonly DareFriend Moth = new("render-moth", "Moth", null);
 
     /// <summary>I lost a pics bet and owe 20 min Lock.</summary>
     internal static readonly DareBet Debt = new("render-debt", DareSide.To, Moth, DareType.Cant, new(DareKind.Pics, "5"),

@@ -67,8 +67,9 @@ public class DareLookTests
     }
 
     [Fact]
-    public void ChoiceIsSquareCorneredAndInvokesAction()
+    public void ChoiceIsSquareCorneredAndInvokesAction() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>
     {
+        PanicSurfacesTests.EnsureApp();
         var clicks = 0;
         var choice = DareLook.Choice("10", Colors.Red, "tip", () => clicks++, "choice");
         var grid = Assert.IsType<Grid>(choice.Content);
@@ -97,7 +98,7 @@ public class DareLookTests
         Assert.Equal("choice", choice.Tag);
         choice.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         Assert.Equal(1, clicks);
-    }
+    });
 
     // WPF DareLook.Bare :311-338: no chrome (the content is the look), Big/Quiet sit left, disabled fades to 0.45.
     [Fact]
