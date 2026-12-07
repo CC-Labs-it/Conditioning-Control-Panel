@@ -28,9 +28,10 @@ internal sealed partial class MandatoryVideoOverlay
     internal IReadOnlyList<Window> ControlHosts => _controlHosts;
 
     /// <summary>The native web view paints over everything drawn in its window, so a clip that needs
-    /// in-window attention targets, floating chrome or the gentle curtain stays on LibVLC (WPF draws
-    /// those inside the page, VideoService.Browser.cs:150-171).</summary>
-    private bool BrowserFits() => !_forceLibVlc && !Floating && !_attention && !Services.Safety.GentleVisuals.On;
+    /// floating chrome or the gentle curtain stays on LibVLC (WPF draws those inside the page,
+    /// VideoService.Browser.cs:150-171). Attention targets are drawn in the page, as WPF
+    /// VideoService.Browser.cs:238 arms them for a browser session.</summary>
+    private bool BrowserFits() => !_forceLibVlc && !Floating && !Services.Safety.GentleVisuals.On;
 
     /// <summary>WPF StartBrowserVideoPlayback (VideoService.Browser.cs:110): false leaves nothing to undo.</summary>
     private bool TryStartBrowser(string path)
@@ -95,6 +96,23 @@ internal sealed partial class MandatoryVideoOverlay
                     window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = alt ? KeyModifiers.Alt : KeyModifiers.None });
                 });
             }
+            return;
+        }
+        if (type is "attentionClick" or "attentionMove")
+        {
+            // WPF OnBrowserAttentionClicked / OnBrowserAttentionMoved (VideoService.Browser.cs:756-800): any page,
+            // mirrors included, since each monitor carries its own copy of the batch.
+            if (!message.TryGetProperty("id", out var idProp) || idProp.GetString() is not { Length: > 0 } id) return;
+            double P(string n) => message.TryGetProperty(n, out var v) && v.TryGetDouble(out var d) ? d : 0;
+            var bounds = (P("xPct"), P("yPct"), P("wPct"), P("hPct"));
+            // Hit plays the pop and scores, so it runs after the page callback, on the thread that owns _targets.
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_browser == null || _closing || !_browser.Views.Contains(view)) return;
+                var target = _targets.FirstOrDefault(t => t.Page == view && t.Id == id);
+                if (type == "attentionMove") target?.PageMoved(bounds.Item1, bounds.Item2, bounds.Item3, bounds.Item4);
+                else if (!_gracePaused && !PrimaryPaused) target?.Hit();   // a paused clip takes no hits (WPF SetPaused)
+            });
             return;
         }
         if (!BrowserCurrent(view)) return;

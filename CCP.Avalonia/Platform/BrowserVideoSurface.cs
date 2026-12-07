@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -62,7 +63,8 @@ internal sealed class BrowserVideoSurface : IDisposable
     private readonly Func<string, Task<string?>> _execute;
     private readonly string _id = Guid.NewGuid().ToString("N");
     private DispatcherTimer? _startup;
-    private bool _closed, _loaded, _primary, _paused, _failed;
+    private bool _closed, _loaded, _ready, _primary, _paused, _failed;
+    private readonly List<string> _queued = new();
     private string _url = "";
     internal BrowserVideoSurface(Func<string, Task<string?>>? execute = null) {
         _execute = execute ?? View.InvokeScriptAsync;
@@ -87,6 +89,9 @@ internal sealed class BrowserVideoSurface : IDisposable
             var result = await _execute(BuildScript(_url, Volume, _id, _primary, _paused));
             if (_closed) return;
             if (result != "true") { Fail(); return; }
+            _ready = true;
+            foreach (var script in _queued) Control(script);
+            _queued.Clear();
         }
         catch { if (!_closed) Fail(); }
     }
@@ -132,6 +137,12 @@ internal sealed class BrowserVideoSurface : IDisposable
         _paused = false;
         if (!Playing && !_closed && !_failed) _startup?.Start();
         Control("window.ccpVideo?.resume();");
+    }
+    // WPF BrowserVideoWindow.Post: a target spawned during a cold start is queued until the page script runs.
+    internal void Attention(string call, object payload)
+    {
+        var script = $"window.ccpVideo?.{call}?.({JsonSerializer.Serialize(payload)});";
+        if (_ready) Control(script); else if (!_closed) _queued.Add(script);
     }
     internal void Seek(long milliseconds) => Control($"window.ccpVideo?.seek({Math.Max(0, milliseconds)});");
     // WPF BrowserVideoEngine.cs:652-669: mirrors always stay muted, including after volume changes.

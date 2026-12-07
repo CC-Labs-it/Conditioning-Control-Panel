@@ -450,7 +450,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             // WPF VideoService.cs:3542-3550: windows are up and the duck is done; the pre-roll stall does not count.
             // WPF VideoService.Browser.cs:229-235 disarms: no native player to rescue. Stay unarmed but keep the 28 s escape hatch.
             if (_surfaces.Count > 0 && !browser) _wedge?.ArmPlayback();
-            if (browser) { StartBrowserClocks(path); return true; }
+            if (browser)
+            {
+                StartBrowserClocks(path);
+                if (_attention) DispatcherTimer.RunOnce(SetupAttention, TimeSpan.FromSeconds(2));   // WPF VideoService.Browser.cs:238
+                return true;
+            }
             if (RoutedPlaybackForTests is { } routedPlayback)
             {
                 Volatile.Write(ref _playback, routedPlayback());
@@ -1215,9 +1220,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (!_attention || !Scheduler.IsPlaying || _surfaces.Count == 0) return;
             var s = CoreSettings.Current;
             var total = MandatoryVideoScheduler.AttentionTargetCount(s.AttentionDensity, s.RandomizeAttentionTargets, _random);
-            _spawnTimes = MandatoryVideoScheduler.AttentionSpawnTimes(total, (_player?.Length ?? 0) / 1000.0, _random, s.AttentionLifespan);
+            _spawnTimes = MandatoryVideoScheduler.AttentionSpawnTimes(total, (_playback?.Length ?? 0) / 1000.0, _random, s.AttentionLifespan);
             _lastFrame = null;
-            Log.Information("Attention: {Count} targets over {Duration}s", _spawnTimes.Count, (_player?.Length ?? 0) / 1000);
+            Log.Information("Attention: {Count} targets over {Duration}s", _spawnTimes.Count, (_playback?.Length ?? 0) / 1000);
             NextFrame();
         }
 
@@ -1301,9 +1306,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }
             foreach (var x in _surfaces)
             {
-                var t = new Target(x.Layer, text, Math.Max(40, s.AttentionSize), elapsed + s.AttentionLifespan, _random);
+                // The native web view covers the layer, so a browser surface gets the target inside its page.
+                var page = _browser?.Views.FirstOrDefault(v => x.Picture.Children.Contains(v.View));
+                var t = page != null
+                    ? new Target(page, x.Window, text, Math.Max(40, s.AttentionSize), elapsed + s.AttentionLifespan, _random)
+                    : new Target(x.Layer, text, Math.Max(40, s.AttentionSize), elapsed + s.AttentionLifespan, _random);
                 t.OnHit = () => Hit(t);   // gaze and pointer share the one batch catch
-                t.Root.PointerPressed += (_, e) => { e.Handled = true; t.Hit(); };
+                if (t.Root != null) t.Root.PointerPressed += (_, e) => { e.Handled = true; t.Hit(); };
                 batch.Add(t);
                 _targets.Add(t);
             }
@@ -1337,17 +1346,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal sealed class Target
         {
             internal const double Speed = 187.5, Outline = 7.5;
-            public readonly Border Root;
+            public readonly Border? Root;   // null for a page target
             public readonly double Due;
-            private readonly Canvas _layer;
+            private readonly Canvas? _layer;
             internal Action? OnHit;
-            private bool _hit;
-            internal void Hit() { if (_hit || !_layer.Children.Contains(Root)) return; _hit = true; OnHit?.Invoke(); }
+            private bool _hit, _pageGone;
+            private bool Live => Page != null ? !_pageGone : _layer!.Children.Contains(Root!);
+            internal void Hit() { if (_hit || !Live) return; _hit = true; OnHit?.Invoke(); }
             internal Rect GazeBounds
             {
                 get
                 {
-                    if (!_layer.Children.Contains(Root) || TopLevel.GetTopLevel(Root) is not { } top) return default;
+                    if (Page != null) return _pageGone ? default : _pageBounds;
+                    if (!Live || TopLevel.GetTopLevel(Root) is not { } top) return default;
                     var p = Root.PointToScreen(default);
                     var k = top.RenderScaling;
                     return new Rect(p.X / k, p.Y / k, _w, _h);
@@ -1355,6 +1366,49 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }
             private double _x, _y, _vx, _vy, _minX, _minY, _maxX, _maxY;
             private readonly double _w, _h;
+
+            // WPF BrowserAttentionTarget (AttentionTargets.cs:538-644): the page paints, moves and fades it;
+            // the host keeps text, style, lifetime and scoring, and the page's reported bounds for gaze.
+            private static int _pageSeq;
+            internal readonly BrowserVideoSurface? Page;
+            internal readonly string? Id;
+            private readonly Window? _window;
+            private Rect _pageBounds;
+
+            public Target(BrowserVideoSurface page, Window window, string text, int size, double due, Random r)
+            {
+                (Page, _window, Due) = (page, window, due);
+                Id = "at" + Interlocked.Increment(ref _pageSeq);
+                var s = CoreSettings.Current;
+                static string Css(string? hex, string fallback) => Color.TryParse(hex, out var c)
+                    ? $"rgba({c.R},{c.G},{c.B},{(c.A / 255.0).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)})" : fallback;
+                var a = r.NextDouble() * Math.PI * 2;
+                page.Attention("attentionShow", new
+                {
+                    id = Id, text, size, font = s.AttentionFont,
+                    color1 = Css(s.AttentionColor1, "#FF1493"), color2 = Css(s.AttentionColor2, "#FF69B4"),
+                    textColor = Css(s.AttentionTextColor, "#FF1493"), borderColor = Css(s.AttentionBorderColor, "#FF1493"),
+                    floating = s.AttentionFloatingText, showBorder = s.AttentionShowBorder,
+                    xPct = r.NextDouble(), yPct = r.NextDouble(), vx = Math.Cos(a) * Speed, vy = Math.Sin(a) * Speed,
+                    reportMotion = s.VideoGazeClickEnabled,   // the 10 Hz move reports only feed gaze
+                });
+            }
+
+            /// <summary>WPF UpdateBounds: the page fills its window, so viewport fractions map onto the window's DIP rectangle.</summary>
+            internal void PageMoved(double x, double y, double w, double h)
+            {
+                if (_pageGone || _window is not { } win || win.Bounds.Width <= 0 || win.Bounds.Height <= 0) return;
+                var k = win.RenderScaling;
+                double W = win.Bounds.Width, H = win.Bounds.Height;
+                _pageBounds = new Rect(win.Position.X / k + x * W, win.Position.Y / k + y * H, w * W, h * H);
+            }
+
+            private void HidePage(bool fade)
+            {
+                if (_pageGone) return;
+                _pageGone = true;
+                Page!.Attention("attentionHide", new { id = Id, fade });
+            }
 
             public Target(Canvas layer, string text, int size, double due, Random r)
             {
@@ -1410,6 +1464,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
             public void Move(double dt)
             {
+                if (Page != null) return;   // the page bounces it
                 _x += _vx * dt;
                 _y += _vy * dt;
                 if (_x < _minX) { _x = _minX; _vx = Math.Abs(_vx); }
@@ -1419,14 +1474,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 Place();
             }
 
-            private void Place() { Canvas.SetLeft(Root, _x); Canvas.SetTop(Root, _y); }
+            private void Place() { Canvas.SetLeft(Root!, _x); Canvas.SetTop(Root!, _y); }
 
-            public void Remove() => _layer.Children.Remove(Root);
+            public void Remove() { if (Page != null) HidePage(false); else _layer!.Children.Remove(Root!); }
 
             /// <summary>WPF: the caught target fades out over 300 ms.</summary>
             public void FadeOut()
             {
-                Root.IsHitTestVisible = false;
+                if (Page != null) { HidePage(true); return; }
+                Root!.IsHitTestVisible = false;
                 Root.Transitions = new global::Avalonia.Animation.Transitions
                 {
                     new global::Avalonia.Animation.DoubleTransition { Property = Visual.OpacityProperty, Duration = TimeSpan.FromMilliseconds(300) },
