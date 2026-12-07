@@ -103,6 +103,8 @@ Views/Tabs/DiscordTabView.axaml :: <Path x:Name="ProfileVatChargeArc" :: path: D
 Views/Tabs/SpiralTabView.axaml :: <Path x:Name="SplashGlyph" :: path: D6 art - spiral splash glyph
 Views/Windows/LauncherWindow.axaml :: <Path x:Name="SpiralPath" :: path: D6 art - launcher spiral
 Views/Windows/LauncherWindow.axaml :: <Path x:Name="SpiralSmallPath" :: path: D6 art - launcher spiral
+Views/Windows/LauncherWindow.Trail.cs :: Geometry.Parse("M 0,-6 L 1.6,-1.6 :: path: D6 art - cursor trail four-point star particle shape (WPF LauncherWindow.Choreo.cs SpawnStar), not an icon slot
+Views/Windows/LauncherWindow.Trail.cs :: s.Dot = new Path :: path: D6 art - one animated cursor trail star particle (WPF LauncherWindow.Choreo.cs SpawnStar), not an icon slot
 Views/Windows/MainShellWindow.axaml :: <Path Stretch="Fill" Stroke="#FFE5C76B" StrokeThickness="1.2" :: path: D6 art - fuse ticket frame
 
 Views/Dialogs/TubeFitDialog.axaml.cs :: "🧍", "🙋", "💃", "🧎" :: pose pictograms drawn in place of a pose image that failed to load (oracle (c) ambiguous 3: default keep, content)
