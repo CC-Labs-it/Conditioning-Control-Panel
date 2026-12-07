@@ -10254,6 +10254,7 @@
   "native_repair_message": "Conditioning Control Panel non può caricare le librerie grafiche e non può avviarsi.\n\nChiudi l'app, elimina questa cartella temporanea e riavvia:\n\n{0}\n\nLa cartella viene ricreata automaticamente. Se non basta, controlla se l'antivirus ha messo i file in quarantena.\n\nDettagli: {1}",
   "brain_drain_capture_failed": "Brain Drain non è riuscito a catturare lo schermo. Invia una segnalazione.",
   "avatar_companion_switch_greeting": "Ciao. {0} è qui adesso~",
+  "bubble_avatar_pop_fallback": "Ooh, lascia che questa la scoppi io per te~",
   "title_please_wait": "Attendi",
   "msg_another_interaction_in_progress_0": "Un'altra interazione è in corso ({0}).\n\nSe sembra bloccata, fai clic su Sì per reimpostare e riprovare."
 }

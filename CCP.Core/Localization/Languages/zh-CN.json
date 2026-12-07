@@ -10020,6 +10020,7 @@
   "native_repair_message": "Conditioning Control Panel 无法加载图形库，因此无法启动。\n\n请关闭应用，删除此临时文件夹，然后重新启动：\n\n{0}\n\n文件夹会自动重建。如果仍无法启动，请检查杀毒软件是否隔离了应用文件。\n\n详情：{1}",
   "brain_drain_capture_failed": "Brain Drain 无法捕获屏幕。请提交错误报告。",
   "avatar_companion_switch_greeting": "你好。{0}现在来了~",
+  "bubble_avatar_pop_fallback": "哦，这个让我帮你戳破吧~",
   "title_please_wait": "请稍候",
   "msg_another_interaction_in_progress_0": "另一项交互正在进行中 ({0})。\n\n如果似乎卡住，请点击是以强制重置并重试。"
 }
