@@ -52,6 +52,37 @@ public sealed class MandatoryVideoBrowserTests
     });
 
     [Fact]
+    public Task DecryptedPackClipIsServedWithRanges() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var rig = new Rig();
+        var path = Path.Combine(CorePaths.MediaTemp(), "ccp_temp_0123456789abcdef0123456789abcdef.mp4");
+        File.WriteAllBytes(path, new byte[] { 1, 2, 3, 4 });
+        try
+        {
+            var url = Assert.IsType<string>(BrowserVideoSurface.Map(path));
+            Assert.Contains("ccp.packs/", url);
+            using var client = new System.Net.Http.HttpClient();
+            using var denied = await client.GetAsync(url.Split('?')[0]);
+            Assert.Equal(System.Net.HttpStatusCode.Forbidden, denied.StatusCode);
+            Assert.Null(WebAssetServer.Shared.ResolveFile("/ccp.packs/../settings.json"));
+            using var request = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, url);
+            request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(1, 2);
+            using var response = await client.SendAsync(request);
+            Assert.Equal(System.Net.HttpStatusCode.PartialContent, response.StatusCode);
+            Assert.Equal(new byte[] { 2, 3 }, await response.Content.ReadAsByteArrayAsync());
+        }
+        finally { File.Delete(path); }
+    });
+
+    [Theory]
+    [InlineData("https://example.com/a%20clip.mp4?x=1")]
+    [InlineData("http://example.com/clip.webm")]
+    public void RemoteClipPassesThroughToBrowser(string url)
+    {
+        Assert.Equal(new Uri(url).AbsoluteUri, BrowserVideoSurface.Map(url));
+    }
+
+    [Fact]
     public Task EligibleClipPlaysInTheBrowserAndPanicClosesIt() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         using var rig = new Rig();
@@ -72,7 +103,7 @@ public sealed class MandatoryVideoBrowserTests
             Assert.Equal(o.EffectivePlayerVolume / 100.0, page.Volume);
             Assert.Equal(1, rig.Ducks);
 
-            page.View.OnNavigationCompleted(new Uri("about:blank"));
+            page.View.OnNavigationCompleted(BrowserVideoSurface.Page);
             await Task.Delay(10);
             var times = new List<long>();
             using var sub = new Unsub(MandatoryVideoOverlay.SubscribePlaybackTime(times.Add));
@@ -135,7 +166,7 @@ public sealed class MandatoryVideoBrowserTests
             Assert.True(o.EnhancementRunning);
             var browser = o.Browser!;
             var page = browser.Views[0];
-            page.View.OnNavigationCompleted(new Uri("about:blank"));
+            page.View.OnNavigationCompleted(BrowserVideoSurface.Page);
             await Task.Delay(10);
             Send(page, new { type = "playing" });
             Send(page, new { type = "time", ms = 1500, playedMs = 1500, paused = false });
@@ -205,7 +236,7 @@ public sealed class MandatoryVideoBrowserTests
 
         Assert.True(o.TryGracePause(false));                            // Esc before the page is even loaded
         Assert.False(page.StartupArmed);
-        page.View.OnNavigationCompleted(new Uri("about:blank"));
+        page.View.OnNavigationCompleted(BrowserVideoSurface.Page);
         await Task.Delay(10);
         Assert.Contains("\"paused\":true", scripts.Single(s => s.StartsWith("(function(c)")));   // the page starts paused
         Dispatcher.UIThread.RunJobs();
@@ -219,6 +250,63 @@ public sealed class MandatoryVideoBrowserTests
         Send(page, new { type = "playing" });
         Assert.True(browser.IsPlaying);
         Assert.False(page.StartupArmed);
+    });
+
+    /// <summary>WPF BrowserVideoEngine.cs:61-67,554-557 and VideoService.Browser.cs:179: strict rides the load
+    /// script on every surface (mirrors included) so OS/Bluetooth media keys cannot pause the clip, while panic
+    /// still stops every surface and releases the guard.</summary>
+    [Fact]
+    public Task StrictClipArmsMediaSessionGuardOnEverySurfaceAndPanicStopsIt() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var rig = new Rig();
+        rig.TwoScreens();
+        var perSurface = new List<List<string>>();
+        BrowserVideoSurface.Create = () =>
+        {
+            var scripts = new List<string>();
+            perSurface.Add(scripts);
+            return new BrowserVideoSurface(s => { scripts.Add(s); return Task.FromResult<string?>("true"); });
+        };
+        var o = MandatoryVideoOverlay.Instance;
+        await rig.Open(strict: true, windows: 2);
+        var browser = o.Browser!;
+        foreach (var page in browser.Views) page.View.OnNavigationCompleted(new Uri("about:blank"));
+        await Task.Delay(10);
+        Assert.Equal(2, perSurface.Count);
+        Assert.All(perSurface, scripts => Assert.Contains("\"strict\":true", scripts.Single(s => s.StartsWith("(function(c)"))));
+
+        PanicSurfaces.All.Single(s => s.Id == "engine").Stop(null);
+        Assert.Empty(o.Windows);
+        Assert.Null(o.Browser);
+        Assert.False(BrowserVideoSurface.SessionActive);
+        Assert.All(perSurface, scripts => Assert.Contains("window.ccpVideo?.stop();", scripts));
+
+        perSurface.Clear();
+        await rig.Open(strict: false, windows: 2);
+        foreach (var page in o.Browser!.Views) page.View.OnNavigationCompleted(new Uri("about:blank"));
+        await Task.Delay(10);
+        Assert.All(perSurface, scripts => Assert.Contains("\"strict\":false", scripts.Single(s => s.StartsWith("(function(c)"))));
+    });
+
+    /// <summary>WPF VideoService.Browser.cs:166 and BrowserVideoEngine.cs:546: VideoBlurredBackgroundEnabled
+    /// reaches every browser surface (primary and mirrors alike).</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task BlurredBackgroundSettingReachesEveryBrowserSurface(bool enabled) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var rig = new Rig();
+        rig.TwoScreens();
+        rig.Settings.Current.VideoBlurredBackgroundEnabled = enabled;
+        var scripts = new List<string>();
+        BrowserVideoSurface.Create = () => new BrowserVideoSurface(s => { scripts.Add(s); return Task.FromResult<string?>("true"); });
+        await rig.Open(strict: false, windows: 2);
+        foreach (var v in MandatoryVideoOverlay.Instance.Browser!.Views) v.View.OnNavigationCompleted(new Uri("about:blank"));
+        await Task.Delay(10);
+        var loads = scripts.Where(s => s.StartsWith("(function(c)")).ToList();
+        Assert.Equal(2, loads.Count);
+        var expected = enabled ? "\"blurBackground\":true" : "\"blurBackground\":false";
+        Assert.All(loads, s => Assert.Contains(expected, s));
     });
 
     private sealed class SourceRecorder : IActionDispatcher
@@ -276,7 +364,7 @@ public sealed class MandatoryVideoBrowserTests
         var mirrorClosed = false;
         mirrorSurface.Window.Closed += (_, _) => mirrorClosed = true;
 
-        primary.View.OnNavigationCompleted(new Uri("about:blank"));
+        primary.View.OnNavigationCompleted(BrowserVideoSurface.Page);
         Send(primary, new { type = "playing" });
         for (var i = 0; i < 5; i++)
         {
@@ -286,7 +374,7 @@ public sealed class MandatoryVideoBrowserTests
         Assert.Equal(2, o.ControlHosts.Count);
         Assert.Equal(!strict, mirrorSurface.Buttons.Close.IsVisible);
 
-        mirror.View.OnNavigationCompleted(new Uri("about:blank"));
+        mirror.View.OnNavigationCompleted(BrowserVideoSurface.Page);
         if (mirrorStarted)
         {
             Send(mirror, new { type = "playing" });
@@ -361,7 +449,7 @@ public sealed class MandatoryVideoBrowserTests
         var o = MandatoryVideoOverlay.Instance;
         await rig.Open(strict);
         var page = o.Browser!.Views[0];
-        page.View.OnNavigationCompleted(new Uri("about:blank"));
+        page.View.OnNavigationCompleted(BrowserVideoSurface.Page);
         await Task.Delay(10);
         if (started) Send(page, new { type = "playing" });
         Send(page, new { type = "error", code });
@@ -396,7 +484,7 @@ public sealed class MandatoryVideoBrowserTests
         await rig.Open(strict, windows: 2);
         var mirror = o.Browser!.Views[1];
         Assert.Contains(mirror.View, o.Surfaces[1].Picture.Children);
-        mirror.View.OnNavigationCompleted(new Uri("about:blank"));
+        mirror.View.OnNavigationCompleted(BrowserVideoSurface.Page);
         await Task.Delay(10);
         Send(o.Browser.Views[0], new { type = "playing" });
         Send(mirror, new { type = "key", key = dom });
@@ -424,7 +512,7 @@ public sealed class MandatoryVideoBrowserTests
             await rig.Open(strict: true);
             lockdown.Activate(TimeSpan.FromMinutes(10));
             var page = o.Browser!.Views[0];
-            page.View.OnNavigationCompleted(new Uri("about:blank"));
+            page.View.OnNavigationCompleted(BrowserVideoSurface.Page);
             await Task.Delay(10);
             Send(page, new { type = "playing" });
             Send(page, new { type = "key", key = "Escape" });

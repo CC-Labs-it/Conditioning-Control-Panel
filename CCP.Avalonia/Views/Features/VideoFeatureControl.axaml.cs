@@ -276,7 +276,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
 
         private static string FormatDuration(int seconds)
         {
-            if (seconds <= 0) return "off";
+            if (seconds <= 0) return Loc.Get("chaster_switch_off");
             if (seconds < 60) return $"{seconds}s";
             var m = seconds / 60;
             var rem = seconds % 60;
@@ -467,7 +467,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             if (on && TopLevel.GetTopLevel(this) is Window owner)
             {
                 var confirmed = await WarningDialog.ShowDoubleWarningAsync(owner,
-                    "Strict Lock",
+                    Loc.Get("setting_strict_lock"),
                     "• You will NOT be able to skip or close videos\n" +
                     "• Videos MUST be watched to completion\n" +
                     "• The only way out is the panic key (if enabled)\n" +
@@ -610,7 +610,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
                         Loc.GetF("msg_another_interaction_in_progress_0", active ?? Windows.LockCardWindow.FirstPendingInteractionName ?? "Interaction"))) return;
                 ForceResetVideoAndInteractions(video);
             }
-            video.Trigger(userInitiated: true);
+            // WPF: past the checks the slot is free, so the clip starts now rather than queueing (#6381). A strict card or
+            // Lockdown that the reset above deliberately kept still holds the slot: then the clip queues as before.
+            if (Windows.LockCardWindow.ActiveInteractionName == null && !Windows.LockCardWindow.HasPendingInteraction)
+                Windows.LockCardWindow.RunUnqueued(() => video.Trigger(userInitiated: true));
+            else video.Trigger(userInitiated: true);
         }
     }
 }

@@ -104,6 +104,11 @@ namespace ConditioningControlPanel.Services
 
         /// <summary>WPF SessionEngine.cs:428-431: an incomplete stop not suppressed by the caller, raised just before Stopped.</summary>
         public event Action? Abandoned;
+        /// <summary>WPF SessionEngine.cs:190-192: achievement inputs captured at start, before the session's overrides.</summary>
+        public bool StartStrictLock { get; private set; }
+        public bool StartPanicKey { get; private set; }
+        /// <summary>The finished run's elapsed time, valid inside Stopped (WPF finalElapsedTime).</summary>
+        public TimeSpan StoppedElapsed { get; private set; }
 
         /// <summary>WPF SessionEngine.SessionStarted, PhaseChanged (index), ProgressUpdated (timer ticks only),
         /// SessionPaused (pause count) and SessionResumed (time paused): the head's companion barks.</summary>
@@ -178,6 +183,8 @@ namespace ConditioningControlPanel.Services
             try { SettleBeforeSnapshot?.Invoke(); }
             catch (Exception ex) { Log.Debug(ex, "[Session] Takeover pulse settle failed"); }
             _snapshot = SessionSettingsSnapshot.Capture(s);
+            StartStrictLock = s.StrictLockEnabled;
+            StartPanicKey = s.PanicKeyEnabled;
             _custody = PhrasePoolCustody.Begin(s, session.Settings, CoreMods.ActiveModId, session);
             // Main 8a89eaeb0: on disk too, so a crash or kill mid-session cannot leave the session's
             // values in settings.json for good (healed at the next launch).
@@ -767,6 +774,7 @@ namespace ConditioningControlPanel.Services
                 try { Abandoned?.Invoke(); }
                 catch (Exception ex) { Log.Warning(ex, "SessionRunner.Abandoned handler failed"); }
             }
+            StoppedElapsed = elapsed;
             // WPF SessionEngine.SessionStopped + SessionCompleted, as one call (ProgramEngineBridge).
             try { Stopped?.Invoke(session, completed); }
             catch (Exception ex) { Log.Warning(ex, "SessionRunner.Stopped handler failed"); }

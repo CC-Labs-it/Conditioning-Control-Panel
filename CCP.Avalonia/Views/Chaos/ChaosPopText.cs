@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Helpers;
@@ -103,7 +104,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         internal IBrush LabelFill => _label.Fill;
         internal double RiseY => _rise.Y;
 
-        private static readonly IBrush StrokeBrush = new SolidColorBrush(Color.FromRgb(0x0B, 0x08, 0x12));
+        private static readonly IBrush StrokeBrush = new ImmutableSolidColorBrush(Color.FromRgb(0x0B, 0x08, 0x12));
 
         /// <summary>--render-all only: one word mid-life on a grey plate (the proof has no desktop).</summary>
         internal ChaosPopText() : this(sample: true) { }

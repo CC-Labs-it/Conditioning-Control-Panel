@@ -504,9 +504,8 @@ public sealed class BrowserEmbeddedFullscreenTests
             new global::Avalonia.Media.Imaging.WriteableBitmap(new PixelSize(1, 1), new Vector(96, 96)));
         var sub = new ConditioningControlPanel.Avalonia.Views.Overlays.SubliminalOverlayWindow("test");
         var bubble = new ConditioningControlPanel.Avalonia.Views.Overlays.BubbleOverlayWindow(0, new PixelRect(0, 0, 100, 100), 1.0);
-        // Pinned as SharedOverlayHost.Acquire builds it; a Free Desktop (unpinned) stage is never raised
-        // (WPF ChaosBubbleHostOverlay.cs:137-146 GetActiveHandle, OverlayService.cs:3374).
-        var stage = new ConditioningControlPanel.Avalonia.Views.Overlays.SharedOverlayStageWindow { Topmost = true };
+        var stage = new ConditioningControlPanel.Avalonia.Views.Overlays.SharedOverlayStageWindow { Topmost = true };   // pinned: an unpinned stage is never re-raised
+        // A Free Desktop (unpinned) stage is never raised (WPF ChaosBubbleHostOverlay.cs:137-146 GetActiveHandle, OverlayService.cs:3374).
         var unpinned = new ConditioningControlPanel.Avalonia.Views.Overlays.SharedOverlayStageWindow { Topmost = false };
         var hiddenTint = new ConditioningControlPanel.Avalonia.Views.Overlays.TintOverlayWindow();
         var lockCard = new LockCardWindow();
@@ -554,9 +553,8 @@ public sealed class BrowserEmbeddedFullscreenTests
     {
         var tint = new ConditioningControlPanel.Avalonia.Views.Overlays.TintOverlayWindow();
         var spiral = new ConditioningControlPanel.Avalonia.Views.Overlays.SpiralOverlayWindow();
-        // Pinned as SharedOverlayHost.Acquire builds it; a Free Desktop (unpinned) stage is never raised
-        // (WPF ChaosBubbleHostOverlay.cs:137-146 GetActiveHandle, OverlayService.cs:3374).
-        var stage = new ConditioningControlPanel.Avalonia.Views.Overlays.SharedOverlayStageWindow { Topmost = true };
+        var stage = new ConditioningControlPanel.Avalonia.Views.Overlays.SharedOverlayStageWindow { Topmost = true };   // pinned: an unpinned stage is never re-raised
+        // A Free Desktop (unpinned) stage is never raised (WPF ChaosBubbleHostOverlay.cs:137-146 GetActiveHandle, OverlayService.cs:3374).
         var unpinned = new ConditioningControlPanel.Avalonia.Views.Overlays.SharedOverlayStageWindow { Topmost = false };
         var notices = new ConditioningControlPanel.Avalonia.Views.Overlays.FriendNotices();
         var visible = new Window[] { notices, unpinned, stage, spiral, tint };

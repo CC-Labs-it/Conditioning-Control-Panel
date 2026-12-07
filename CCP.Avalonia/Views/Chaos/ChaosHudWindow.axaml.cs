@@ -190,7 +190,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             // (regen or a boon) so the player always knows a point came back. Window outlives no
             // run (closed in CleanupAfterRun), so no unsubscribe bookkeeping is needed.
             _lastShields = state.Shields;
-            state.PropertyChanged += (_, args) =>
+            PropertyChangedEventHandler onStateChanged = (_, args) =>
             {
                 if (args.PropertyName == nameof(ChaosRunState.FocusLow))
                 {
@@ -228,6 +228,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 _lastShields = now;
                 if (grew) { PulseShields(); FlashShields(gain: true); }
             };
+            state.PropertyChanged += onStateChanged;
             SetFocusLowVisual(state.FocusLow);
             SetRippleReadyVisual(state.RippleReady);
             _lastCombo = state.Combo;                          // seeding must not read as a GAIN
@@ -245,6 +246,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             Closed += (_, _) =>
             {
                 _closed = true;
+                state.PropertyChanged -= onStateChanged;
+                DataContext = null;
                 (_portrait.Source as Bitmap)?.Dispose();
                 _portrait.Source = null;
                 _tweens.Clear();

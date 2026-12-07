@@ -104,12 +104,29 @@ internal static class BarkHead
         Wire<Action<string, int, int>>(h => Views.Windows.LockCardWindow.ReactionCompleted += h,
             h => Views.Windows.LockCardWindow.ReactionCompleted -= h,
             (phrase, mistakes, repeats) => _ = LockCardReactionAsync(e, phrase, mistakes, repeats, Random.Shared.Next(2) == 0));
+        // WPF BarkService.cs:690-699: video lifecycle events (also mirrored to EmiBarkBridge).
+        if (CoreEngine.Video is { } video)
+        {
+            Wire<Action>(h => video.VideoAboutToStart += h, h => video.VideoAboutToStart -= h, () => e.Raise("VideoAboutToStart"));
+            Wire<Action>(h => video.VideoStarted += h, h => video.VideoStarted -= h, () => e.Raise("VideoStarted"));
+            Wire<Action>(h => video.VideoEnded += h, h => video.VideoEnded -= h, () => e.Raise("VideoEnded"));
+        }
         // WPF BarkService.cs:720-725: only the completed round reaches the companion.
         if (CoreEngine.BubbleCount is { } game)
         {
             Wire<Action>(h => game.GameCompleted += h, h => game.GameCompleted -= h, () => e.Raise("BubbleCountCompleted"));
             Wire<Action>(h => game.GameFailed += h, h => game.GameFailed -= h, () => e.Raise("BubbleCountFailed"));
         }
+        // WPF BarkService.cs:896-902: the app-lifetime relay, wired whether or not it is connected.
+        var relay = Views.Tabs.RemoteControlTabView.Relay.Value;
+        Wire<EventHandler<string>>(h => relay.CommandReceived += h, h => relay.CommandReceived -= h,
+            (_, action) => e.Raise("RemoteCommandReceived", c => c.Set("command", action ?? "")));
+        Wire<EventHandler>(h => relay.ControllerConnectedChanged += h, h => relay.ControllerConnectedChanged -= h,
+            (_, _) => e.Raise("ControllerConnectedChanged"));
+        // WPF BarkService.cs:939-941: TutorialHead.Service is the head's App.Tutorial singleton.
+        var tutorial = Tours.TutorialHead.Service;
+        Wire<EventHandler>(h => tutorial.TutorialCompleted += h, h => tutorial.TutorialCompleted -= h,
+            (_, _) => e.Raise("TutorialCompleted"));
         Wire<Action>(h => Views.Overlays.BubbleOverlay.Popped += h, h => Views.Overlays.BubbleOverlay.Popped -= h, () => e.Raise("BubblePopped"));
         Wire<Action>(h => Views.Overlays.BubbleOverlay.Missed += h, h => Views.Overlays.BubbleOverlay.Missed -= h, () => e.Raise("BubbleMissed"));
         // WPF AttachSessionEngine (BarkService.cs:956-1003, MainWindow.Presets.cs:1627). Stopped fuses WPF's

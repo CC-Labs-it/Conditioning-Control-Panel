@@ -12,6 +12,21 @@ namespace CCP.Avalonia.Tests
     /// <summary>WPF App.xaml.cs:1819-1899: a second launch asks the primary to show, waits for the ack, exits.</summary>
     public class SingleInstanceTests
     {
+        /// <summary>The Windows preview runs beside WPF (owner, 2026-11-26): its own mutex and pipe, so neither app
+        /// wakes, blocks or kills the other. A sandbox still wins, and a plain build keeps WPF's exact names.</summary>
+        [Fact]
+        public void ThePreviewHoldsItsOwnNames()
+        {
+            Assert.Equal("", SingleInstance.SuffixFor(null, preview: false));
+            Assert.Equal("", SingleInstance.SuffixFor("", preview: false));
+            Assert.Equal("_Preview", SingleInstance.SuffixFor(null, preview: true));
+            Assert.Equal(SingleInstance.PreviewSuffix, SingleInstance.SuffixFor("", preview: true));
+            var sandbox = SingleInstance.SuffixFor(@"C:\sandbox", preview: false);
+            Assert.Equal(13, sandbox.Length);
+            Assert.Equal(sandbox, SingleInstance.SuffixFor(@"C:\sandbox", preview: true));
+            Assert.Equal("ConditioningControlPanel_SingleInstance_Mutex_Preview", SingleInstance.MutexName + SingleInstance.PreviewSuffix);
+        }
+
         [Fact]
         public void SecondLaunchRaisesThePrimaryAndExits()
         {

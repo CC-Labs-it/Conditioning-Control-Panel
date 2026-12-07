@@ -142,9 +142,12 @@ public sealed class LauncherEntranceTests
         var entrance = Assert.IsType<ScaleTransform>(chip.RenderTransform);
         var press = Assert.IsType<ScaleTransform>(w.FindControl<Border>("UpdateChipPressHost")!.RenderTransform);
         var pointer = new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true);
-        void Down() => chip.RaiseEvent(new PointerPressedEventArgs(chip, pointer, w, new Point(1, 1), 0,
+        // Away from the window's edge: the launcher's resize border (#3433) takes a press at the window's (1, 1).
+        var at = new Point(w.Bounds.Width / 2, w.Bounds.Height / 2);
+        Assert.Null(MainShellWindow.EdgeAt(at, w.Bounds.Size));
+        void Down() => chip.RaiseEvent(new PointerPressedEventArgs(chip, pointer, w, at, 0,
             new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed), KeyModifiers.None, 1));
-        void Up() => chip.RaiseEvent(new PointerReleasedEventArgs(chip, pointer, w, new Point(1, 1), 0,
+        void Up() => chip.RaiseEvent(new PointerReleasedEventArgs(chip, pointer, w, at, 0,
             new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.LeftButtonReleased), KeyModifiers.None, MouseButton.Left));
         Down();
         Assert.Equal(ConditioningControlPanel.Services.UI.InteractionPressMotion.ScaleFor(true), press.ScaleX);

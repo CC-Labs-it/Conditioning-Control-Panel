@@ -25,10 +25,19 @@ namespace ConditioningControlPanel
         /// </summary>
         public static string UserData { get; } = ResolveUserData();
 
-        /// <summary>WPF's roaming data location; sandbox runs stay under their isolated root.</summary>
-        public static string RoamingData => UserData == UserDataFor(null)
-            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ConditioningControlPanel")
+        /// <summary>WPF's roaming data location; sandbox runs and the Windows preview (<see cref="PreviewProfile"/>)
+        /// stay under their own root.</summary>
+        public static string RoamingData => UserData == WpfUserData
+            ? WpfRoamingData
             : Path.Combine(UserData, "roaming", "ConditioningControlPanel");
+
+        /// <summary>The WPF app's own folders, whatever this process uses. The preview only reads them (first-start copy).</summary>
+        public static string WpfUserData => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), PreviewProfile.WpfFolderName);
+        public static string WpfRoamingData => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), PreviewProfile.WpfFolderName);
+
+        /// <summary>The roaming folder the older services name by hand (custom presets, custom sessions, moderation counter):
+        /// WPF's for every head as before, the preview's own copy when <see cref="PreviewProfile.IsActive"/>.</summary>
+        public static string LegacyRoamingData => PreviewProfile.IsActive ? RoamingData : WpfRoamingData;
 
         private static string ResolveUserData()
         {
@@ -42,6 +51,13 @@ namespace ConditioningControlPanel
                 // failed must fail loudly, never fall back quietly to the real profile.
                 Services.SandboxNet.Install();
             }
+            else if (PreviewProfile.IsActive)
+            {
+                // First start of the Windows preview: copy the WPF profile once. A failed copy leaves an empty preview
+                // profile, never a crash and never a write into WPF's folders.
+                try { PreviewProfile.Seed(WpfUserData, WpfRoamingData, root); }
+                catch (Exception ex) { Log.Warning(ex, "[PREVIEW] Could not copy the WPF profile into {Root}", root); }
+            }
             return root;
         }
 
@@ -49,7 +65,8 @@ namespace ConditioningControlPanel
         public static string UserDataFor(string? overrideDir) =>
             !string.IsNullOrWhiteSpace(overrideDir) && Path.IsPathRooted(overrideDir)
                 ? overrideDir
-                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ConditioningControlPanel");
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    PreviewProfile.IsActive ? PreviewProfile.FolderName : PreviewProfile.WpfFolderName);
 
         /// <summary>
         /// Supplied by the host head. Invoked on every <see cref="EffectiveAssets"/> read on purpose:

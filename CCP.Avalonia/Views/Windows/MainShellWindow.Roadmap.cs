@@ -66,7 +66,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                             "Congratulations! You've unlocked a new track!\n\n" +
                             "Check the track tabs to continue your transformation.");
                     if (e.EarnedBadge)
-                        await MessageDialog.ShowAsync(owner, "Badge Earned!",
+                        await MessageDialog.ShowAsync(owner, ConditioningControlPanel.Localization.Loc.Get("label_badge_earned"),
                             "🏆 CONGRATULATIONS! 🏆\n\n" +
                             "You have completed the entire Transformation Roadmap!\n\n" +
                             "You have earned the \"Certified Blowdoll\" badge!");

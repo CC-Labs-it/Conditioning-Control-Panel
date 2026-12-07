@@ -17,6 +17,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+             xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
              x:Class="ConditioningControlPanel.Avalonia.Views.Windows.FeatureSettingsPopup"
              Width="320" Background="Transparent">
 
@@ -62,10 +63,14 @@
 
             <!-- Buttons -->
             <Grid Grid.Row="3" Margin="0,15,0,0" ColumnDefinitions="Auto,*,Auto">
-                <Button x:Name="BtnDelete" Content="Delete"
-                        Theme="{StaticResource DangerButton}" Padding="15,8" Cursor="Hand"/>
-                <Button Grid.Column="2" x:Name="BtnDone" Content="Done"
-                        Theme="{StaticResource ActionButton}" Padding="20,8" Cursor="Hand"/>
+                <Button x:Name="BtnDelete"
+                        Theme="{StaticResource DangerButton}" Padding="15,8" Cursor="Hand">
+                    <TextBlock Text="{loc:Str btn_delete}"/>
+                </Button>
+                <Button Grid.Column="2" x:Name="BtnDone"
+                        Theme="{StaticResource ActionButton}" Padding="20,8" Cursor="Hand">
+                    <TextBlock Text="{loc:Str btn_done}"/>
+                </Button>
             </Grid>
         </Grid>
     </Border>

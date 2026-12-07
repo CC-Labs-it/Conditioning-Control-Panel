@@ -28,10 +28,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls;
 
 public sealed partial class FriendsDrawer
 {
-    private static readonly IBrush Ground = new SolidColorBrush(Color.FromRgb(0x10, 0x0A, 0x1E));
-    // Base poke chip + invite tile look (FriendsPickerAppearanceTests pins them to WPF).
-    private static readonly IBrush ButtonBg = new SolidColorBrush(Color.FromRgb(0x1C, 0x12, 0x33)),
-        PokeInk = new SolidColorBrush(Color.FromRgb(0x2A, 0x0A, 0x1C));
+    private static readonly IBrush Ground = Rgb(0x10, 0x0A, 0x1E);
+    // Base poke chip + invite tile look (FriendsPickerAppearanceTests pins them to WPF); immutable as in #6296.
+    private static readonly IBrush ButtonBg = Rgb(0x1C, 0x12, 0x33),
+        PokeInk = Rgb(0x2A, 0x0A, 0x1C);
     // WPF 67fadbf70f DareLook.Gold: the watch stamps' edge.
     private static readonly Color StampGold = DareLook.ToneColor(DareTone.Sp);
 
@@ -153,6 +153,7 @@ public sealed partial class FriendsDrawer
         var b = Pill(sp, ButtonBg, Text, "friends-invite:" + id, Line2);
         (b.CornerRadius, b.Padding, b.HorizontalAlignment, b.HorizontalContentAlignment) =
             (new CornerRadius(10), new Thickness(0), HorizontalAlignment.Stretch, HorizontalAlignment.Stretch);
+        b.Resources["ButtonBorderBrushPointerOver"] = b.Resources["ButtonBorderBrushPressed"] = Lilac;
         b.PointerEntered += (_, _) => { if (b.IsEnabled) b.BorderBrush = Lilac; };
         b.PointerExited += (_, _) => b.BorderBrush = Line2;
         return b;

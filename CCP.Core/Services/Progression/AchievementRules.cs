@@ -21,6 +21,9 @@ internal static class AchievementRules
     /// <summary>"eyes_front" — attention checks passed, lifetime.</summary>
     internal const int EyesFrontAttentionChecks = 100;
 
+    /// <summary>"puppet_strings": remote commands executed in one session.</summary>
+    internal const int PuppetStringsRemoteCommands = 100;
+
     /// <summary>"word_perfect" — lock cards completed, lifetime.</summary>
     internal const int WordPerfectLockCards = 50;
 

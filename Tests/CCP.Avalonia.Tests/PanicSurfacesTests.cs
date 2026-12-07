@@ -293,6 +293,8 @@ public sealed class PanicSurfacesTests
         "lights-down",
         "winter",
         "emergency-exit",
+        "wake-calibration",
+        "promo-card",
         "dares-cards",
         "dares",
         "companion-audio",

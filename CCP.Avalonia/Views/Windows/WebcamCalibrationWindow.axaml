@@ -30,6 +30,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+        xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
         x:Class="ConditioningControlPanel.Avalonia.Views.Windows.WebcamCalibrationWindow"
         Title="Webcam Calibration"
         Background="#000000"
@@ -270,7 +271,7 @@
                         Background="#FF69B4" Foreground="Black" BorderThickness="0"
                         FontWeight="Bold" Cursor="Hand"
                         HorizontalAlignment="Center">
-                    <TextBlock Text="Close"/>
+                    <TextBlock Text="{loc:Str btn_close}"/>
                 </Button>
             </StackPanel>
         </Border>
@@ -309,12 +310,12 @@
                     <Button x:Name="BtnVerifyRecalibrate" Padding="20,10"
                             Background="#33333A" Foreground="White" BorderThickness="0"
                             Cursor="Hand" Margin="0,0,8,0">
-                        <TextBlock Text="Recalibrate"/>
+                        <TextBlock Text="{loc:Str toast_legacy_calibration_action}"/>
                     </Button>
                     <Button x:Name="BtnVerifyDone" Padding="20,10"
                             Background="#FF69B4" Foreground="Black" BorderThickness="0"
                             FontWeight="Bold" Cursor="Hand">
-                        <TextBlock Text="Done"/>
+                        <TextBlock Text="{loc:Str btn_done}"/>
                     </Button>
                 </StackPanel>
             </StackPanel>

@@ -214,7 +214,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             var volLabel = new TextBlock
             {
-                Text = "Volume",
+                Text = ConditioningControlPanel.Localization.Loc.Get("setting_volume"),
                 Foreground = new SolidColorBrush(Color.FromRgb(0xB0, 0xB0, 0xC0)),
                 FontSize = 12,
                 VerticalAlignment = VerticalAlignment.Center,
@@ -288,7 +288,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 AllowMultiple = true,
                 FileTypeFilter = new[]
                 {
-                    new FilePickerFileType("Audio Files")
+                    new FilePickerFileType(ConditioningControlPanel.Localization.Loc.Get("audio_player_picker_filter"))
                     {
                         Patterns = new[] { "*.mp3", "*.wav", "*.ogg", "*.flac", "*.m4a", "*.aac", "*.wma" }
                     },

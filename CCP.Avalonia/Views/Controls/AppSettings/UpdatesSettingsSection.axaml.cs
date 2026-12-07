@@ -55,7 +55,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                     Loc.GetF("set2_whats_new_title_0", CoreReleaseContent.AppVersion),
                     CoreReleaseContent.PatchNotes,
                     tourAction: () => CoreTutorial.Start("UpgradeTour"),
-                    tourButtonText: "Show me around (60s)");
+                    tourButtonText: Loc.Get("upgrade_notes_tour_button"));
                 await dialog.ShowDialogSafe(owner);
             }
             catch (Exception ex)

@@ -274,6 +274,159 @@ public sealed class CompanionBarkHeadTests
         Assert.Null(field.GetValue(KeywordTriggerHead.Engine));
     });
 
+    [Theory]   // WPF BarkService.cs:896-902; the relay is never started, so remote control stays off
+    [InlineData("CommandReceived", "RemoteCommandReceived")]
+    [InlineData("ControllerConnectedChanged", "ControllerConnectedChanged")]
+    public void RemoteEventsReachBarkAndStopDetaches(string source, string trigger) => WithSeamsRestored(_ =>
+    {
+        BarkHead.Stop();
+        var old = ConditioningControlPanel.Avalonia.Views.Tabs.RemoteControlTabView.Relay;
+        var relay = new ConditioningControlPanel.Services.RemoteRelay(() => null, () => null, "test", (_, _) => null, _ => { });
+        ConditioningControlPanel.Avalonia.Views.Tabs.RemoteControlTabView.Relay = new(() => relay);
+        // The command rule only matches when the command text reaches the bark context.
+        var rule = Rule(trigger, "reacted", source == "CommandReceived" ? ("command", "pink_filter") : null); rule.ClassRaw = "safety";
+        var e = Seeded(rule, out var spoken);
+        try
+        {
+            BarkHead.WireSources(e);
+            var field = typeof(ConditioningControlPanel.Services.RemoteRelay).GetField(source, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            if (field.GetValue(relay) is System.EventHandler<string> cmd) cmd(relay, "pink_filter");
+            else ((System.EventHandler?)field.GetValue(relay))?.Invoke(relay, System.EventArgs.Empty);
+            Assert.Equal("reacted", spoken());
+            BarkHead.Stop();
+            Assert.Null(field.GetValue(relay));
+        }
+        finally { BarkHead.Stop(); ConditioningControlPanel.Avalonia.Views.Tabs.RemoteControlTabView.Relay = old; }
+    });
+
+    [Theory]   // WPF BarkService.cs:939-941 and TutorialService.cs:254,548-560: finish and skip both raise TutorialCompleted
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TutorialCompletionReachesBarkAndStopDetaches(bool walkToEnd) => WithSeamsRestored(_ =>
+    {
+        BarkHead.Stop();
+        var service = ConditioningControlPanel.Avalonia.Tours.TutorialHead.Service;
+        if (service.IsActive) service.Skip();
+        // A finished tour latches into EMI's state file; keep it and the live shell out of this test.
+        var oldStore = ConditioningControlPanel.Avalonia.Tours.TutorialService.CompletionStore;
+        var oldShell = ConditioningControlPanel.Avalonia.Tours.TutorialHeadHooks.ShellProvider;
+        var rule = Rule("TutorialCompleted", "understood");
+        rule.ClassRaw = "safety";
+        var e = Seeded(rule, out var spoken);
+        int count = 0;
+        e.BarkSpoken += (_, _) => count++;
+        try
+        {
+            ConditioningControlPanel.Avalonia.Tours.TutorialService.CompletionStore = new NoTourStore();
+            ConditioningControlPanel.Avalonia.Tours.TutorialHeadHooks.ShellProvider = () => null;
+            BarkHead.WireSources(e);
+            service.Start(ConditioningControlPanel.Avalonia.Tours.TutorialType.Achievements);
+            if (walkToEnd) while (service.IsActive) service.Next();
+            else service.Skip();
+            Assert.Equal("understood", spoken());
+            Assert.Equal(1, count);
+
+            BarkHead.Stop();
+            e.ReloadRules();
+            service.Start(ConditioningControlPanel.Avalonia.Tours.TutorialType.Achievements);
+            if (walkToEnd) while (service.IsActive) service.Next();
+            else service.Skip();
+            Assert.Equal(1, count);
+        }
+        finally
+        {
+            BarkHead.Stop();
+            if (service.IsActive) service.Skip();
+            ConditioningControlPanel.Avalonia.Tours.TutorialService.CompletionStore = oldStore;
+            ConditioningControlPanel.Avalonia.Tours.TutorialHeadHooks.ShellProvider = oldShell;
+        }
+    });
+
+    private sealed class NoTourStore : ConditioningControlPanel.Avalonia.Tours.TutorialService.ITourCompletionStore
+    {
+        public bool Has(string name) => false;
+        public void Latch(string name) { }
+    }
+
+    [Fact]   // WPF BarkService.cs:690-699: video lifecycle events reach bark and EmiBarkBridge, and Stop detaches them
+    public void VideoEventsReachBarkAndEmiAndStopDetaches() => WithSeamsRestored(s =>
+    {
+        BarkHead.Stop();
+        var old = (CoreEngine.Video, CoreDispatch.PostProvider, CoreSubliminal.BambiFreezeProvider, s.AttentionChecksEnabled);
+        var clock = new VideoStepClock();
+        var video = new ConditioningControlPanel.Services.MandatoryVideoScheduler(new VideoStubHost(), clock, () => new[] { "/v/pink_dream.mp4" });
+        CoreEngine.Video = video;
+        CoreDispatch.PostProvider = a => a();
+        CoreSubliminal.BambiFreezeProvider = null;
+        s.AttentionChecksEnabled = false;
+        var rules = new[] { Rule("VideoAboutToStart", "about"), Rule("VideoStarted", "started"), Rule("VideoEnded", "ended") };
+        foreach (var r in rules) r.ClassRaw = "safety";
+        var e = new BarkEngine(() => new BarkRuleSet(rules));
+        BarkHead.Seed(e);
+        e.Start();
+        var spoken = new List<string>();
+        var moments = new List<(string Moment, string? Target)>();
+        e.BarkSpoken += (_, line) => spoken.Add(line);
+        System.Action<string, object?> record = (name, ctx) =>
+            moments.Add((name, ctx?.GetType().GetProperty("target")?.GetValue(ctx)?.ToString()));
+        ConditioningControlPanel.Services.EmiDesk.EmiBarkBridge.DeskFire = () => record;
+        try
+        {
+            BarkHead.WireSources(e);
+            Assert.True(video.Trigger(userEarned: true, path: "/v/pink_dream.mp4"));
+            Assert.Equal(new[] { "about" }, spoken);
+            Assert.Empty(moments);
+            clock.Fire();
+            Assert.Equal(new[] { "about", "started" }, spoken);
+            Assert.Equal(new[] { ("videoRunning", (string?)"pink dream") }, moments);
+            video.End();
+            Assert.Equal(new[] { "about", "started", "ended" }, spoken);
+            Assert.Equal(new[] { ("videoRunning", (string?)"pink dream"), ("videoEnded", (string?)null) }, moments);
+
+            BarkHead.Stop();
+            ConditioningControlPanel.Services.EmiDesk.EmiBarkBridge.DeskFire = () => record;
+            Assert.True(video.Trigger(userEarned: true, path: "/v/pink_dream.mp4"));
+            clock.Fire();
+            video.End();
+            Assert.Equal(3, spoken.Count);
+            Assert.Equal(2, moments.Count);
+
+            CoreEngine.Video = null;
+            BarkHead.WireSources(e);
+        }
+        finally
+        {
+            BarkHead.Stop();
+            video.ForceCleanup();
+            (CoreEngine.Video, CoreDispatch.PostProvider, CoreSubliminal.BambiFreezeProvider, s.AttentionChecksEnabled) = old;
+        }
+    });
+
+    private sealed class VideoStubHost : ConditioningControlPanel.Services.IMandatoryVideoHost
+    {
+        public int FloatingLimit => 1;
+        public int FloatingUp => 0;
+        public void Show(string path, bool strict) { }
+        public double CloseAll() => 0;
+        public void ShowMessage(ConditioningControlPanel.Services.AttentionVerdict verdict, int ms, System.Action then) => then();
+    }
+
+    private sealed class VideoStepClock : System.TimeProvider
+    {
+        private StepTimer? _timer;
+        public void Fire() => _timer?.Fire();
+        public override System.Threading.ITimer CreateTimer(System.Threading.TimerCallback callback, object? state, System.TimeSpan dueTime, System.TimeSpan period)
+            => _timer = new StepTimer(() => callback(state));
+        private sealed class StepTimer(System.Action callback) : System.Threading.ITimer
+        {
+            private bool _disposed;
+            public void Fire() { if (!_disposed) callback(); }
+            public bool Change(System.TimeSpan dueTime, System.TimeSpan period) => !_disposed;
+            public void Dispose() => _disposed = true;
+            public System.Threading.Tasks.ValueTask DisposeAsync() { Dispose(); return default; }
+        }
+    }
+
     [Fact]
     public void BrainDrainTriggerReachesBarkAndStopDetaches() => WithSeamsRestored(_ =>
     {

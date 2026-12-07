@@ -26,6 +26,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+        xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
         x:Class="ConditioningControlPanel.Avalonia.Views.Windows.FeatureIntroPopup"
         Title="Feature Intro"
         Width="620" SizeToContent="Height" MaxHeight="640"
@@ -124,7 +125,7 @@
                     HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                     Background="Transparent" Foreground="{DynamicResource TextMutedBrush}"
                     BorderThickness="0" Cursor="Hand"
-                    AutomationProperties.Name="Close"
+                    AutomationProperties.Name="{loc:Str btn_close}"
                     ZIndex="1">
                 <fx:IconGlyph Kind="Dismiss" Size="14"/>
             </Button>
@@ -167,10 +168,11 @@
                             Cursor="Hand"
                             FontSize="14" FontWeight="SemiBold"/>
                     <Button x:Name="BtnDismiss" Theme="{StaticResource CardButtonStyle}"
-                            Content="Got it"
                             Height="37" MinWidth="132"
                             Cursor="Hand"
-                            FontSize="14" FontWeight="SemiBold"/>
+                            FontSize="14" FontWeight="SemiBold">
+                        <TextBlock Text="{loc:Str btn_got_it}"/>
+                    </Button>
                 </StackPanel>
             </StackPanel>
             </ScrollViewer>

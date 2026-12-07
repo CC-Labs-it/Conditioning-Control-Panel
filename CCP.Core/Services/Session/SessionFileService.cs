@@ -31,8 +31,7 @@ namespace ConditioningControlPanel.Services
         {
             get
             {
-                var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-                return Path.Combine(appData, "ConditioningControlPanel", "CustomSessions");
+                return Path.Combine(CorePaths.LegacyRoamingData, "CustomSessions");
             }
         }
 

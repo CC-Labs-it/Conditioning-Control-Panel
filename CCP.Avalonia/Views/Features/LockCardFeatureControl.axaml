@@ -192,13 +192,13 @@
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
-                                    <fx:IconLabel Grid.Column="0" Kind="Mic" Text="Solve by voice" TextElement.FontSize="13" TextElement.FontWeight="SemiBold"
+                                    <fx:IconLabel Grid.Column="0" Kind="Mic" Key="setting_lockcard_solve_by_voice" TextElement.FontSize="13" TextElement.FontWeight="SemiBold"
                                                   TextElement.Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
                                     <CheckBox Grid.Column="1" x:Name="ChkVoiceMode"
                                               Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                                 </Grid>
                                 <TextBlock x:Name="TxtVoiceHint"
-                                           Text="Say the phrase out loud instead of typing it (offline mic). Falls back to typing if no mic."
+                                           Text="{loc:Str lockcard_voice_hint_off}"
                                            Foreground="{StaticResource TextMutedBrush}" FontSize="10.5" FontStyle="Italic"
                                            TextWrapping="Wrap" Margin="0,0,0,4"/>
 

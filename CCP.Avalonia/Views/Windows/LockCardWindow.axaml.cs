@@ -904,7 +904,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             if (_voiceListening || !_voiceMode) return;
             _voiceListening = true;
-            if (MainShellWindow.Current is { } shell && (shell.WakeLoopArmed || shell.PushToTalkArmed))
+            if (MainShellWindow.Current is { UserDrivenVoiceArmed: true } shell)
             {
                 shell.StopVoiceInput();
                 _evictedVoiceInput = true;
@@ -1275,9 +1275,28 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal static void CancelWebVideoTakeover() { if (_webTakeover && !_webPlaying) EndWebVideo(); }
         internal static void EndWebVideo() { _webSession = _webClaim = _webPlaying = _webNavigating = _webTakeover = false; _webDeadline = 0; }
 
-        private static bool OtherInteractionActive => IsAnyOpen() || PopQuizWindow.IsAnyOpen()
-            || CoreEngine.Video?.IsPlaying == true || CoreEngine.BubbleCount?.IsBusy == true
-            || Overlays.MandatoryVideoOverlay.Instance.Messages.Count != 0 || WebVideoClaimed;
+        private static bool OtherInteractionActive => CurrentInteraction != null;
+
+        /// <summary>WPF InteractionQueue.CurrentInteraction (InteractionType names): what holds the screen, else null.</summary>
+        internal static string? CurrentInteraction =>
+            IsAnyOpen() ? "LockCard" : PopQuizWindow.IsAnyOpen() ? "PopQuiz"
+            : CoreEngine.Video?.IsPlaying == true || Overlays.MandatoryVideoOverlay.Instance.Messages.Count != 0 ? "Video"
+            : CoreEngine.BubbleCount?.IsBusy == true ? "BubbleCount" : WebVideoClaimed ? "WebVideo" : null;
+
+        /// <summary>WPF InteractionQueue.ForceReset: free the slot (the web video claim) and drop every queued request.</summary>
+        internal static void ForceResetQueue() { DropPendingCard(); EndWebVideo(); }
+
+        /// <summary>Run a request that the slot already admitted (WPF TryStart when not busy): it is never queued.</summary>
+        internal static T RunUnqueued<T>(Func<T> run)
+        {
+            var (was, wasForced) = (_replaying, ForcedRun);
+            _replaying = ForcedRun = true;
+            try { return run(); }
+            finally { (_replaying, ForcedRun) = (was, wasForced); }
+        }
+
+        /// <summary>True inside <see cref="RunUnqueued"/>: WPF's ForceReset cleared the slot, so a bubble round does not hold the clip.</summary>
+        internal static bool ForcedRun { get; private set; }
 
         internal static bool InteractionBusy => !_replaying && (OtherInteractionActive || _pending.Count != 0);
         internal static bool HasPendingInteraction => _pending.Count != 0;

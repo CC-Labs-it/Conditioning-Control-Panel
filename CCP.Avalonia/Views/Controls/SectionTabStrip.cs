@@ -26,6 +26,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
@@ -35,8 +36,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
 {
     public sealed partial class SectionTabStrip : UserControl
     {
-        private static readonly IBrush FocusRing = new SolidColorBrush(Color.FromArgb(0xCC, 0xFF, 0xFF, 0xFF));
-        private static readonly IBrush BadgePlate = new SolidColorBrush(NavStripRules.WithAlpha(NavStripRules.DarkInk, 0.85));
+        private static readonly IBrush FocusRing = new ImmutableSolidColorBrush(Color.FromArgb(0xCC, 0xFF, 0xFF, 0xFF));
+        private static readonly IBrush BadgePlate = new ImmutableSolidColorBrush(NavStripRules.WithAlpha(NavStripRules.DarkInk, 0.85));
 
         /// <summary>One pill's parts and its paint (WPF PillParts :141).</summary>
         internal sealed class PillParts

@@ -62,14 +62,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             {
                 _hooked = CoreSettings.Current;
                 _hooked.PropertyChanged += OnSettingsPropertyChanged;
+                LocalizationManager.Instance.LanguageChanged += OnLanguageChanged;
             }
             LoadFromSettings();
         }
+
+        private void OnLanguageChanged(object? sender, EventArgs e) =>
+            Dispatcher.UIThread.Post(() => UpdateAudioFileLabel(CoreSettings.Current));
 
         private void Unhook()
         {
             if (_hooked != null) _hooked.PropertyChanged -= OnSettingsPropertyChanged;
             _hooked = null;
+            LocalizationManager.Instance.LanguageChanged -= OnLanguageChanged;
         }
 
         private void LoadFromSettings()
@@ -94,7 +99,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             var path = s.MindWipeAudioPath;
             TxtAudioFile.Text = !string.IsNullOrWhiteSpace(path) && File.Exists(path)
                 ? Path.GetFileName(path)
-                : "Default (built-in clips)";
+                : Loc.Get("label_mind_wipe_audio_default");
         }
 
         private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs e)

@@ -316,6 +316,8 @@ namespace ConditioningControlPanel.Avalonia
             // and exits; the primary routes it (WPF RouteSurfaceHandoff / LauncherHost.OnBareRelaunch).
             // A handoff that arrives before the shell has opened waits for it (Platform/HandoffQueue).
             var handoffs = new Platform.HandoffQueue();
+            // The Windows preview beside WPF (CCP.Core PreviewProfile) holds its own mutex and pipe.
+            Platform.SingleInstance.Preview = PreviewProfile.IsActive;
             using var instance = Platform.SingleInstance.Claim(Platform.SingleInstance.SandboxSuffix(), handoffs.Enqueue,
                 Services.Deeper.DeeperFileOpen.Encode(args) ?? Services.Launcher.LauncherHandoff.Encode(args));
             if (instance is null)

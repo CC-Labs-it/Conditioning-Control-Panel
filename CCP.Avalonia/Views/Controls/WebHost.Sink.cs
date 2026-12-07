@@ -12,7 +12,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls;
 public partial class WebHost
 {
     internal bool HostedPageSink { get; set; }
-    /// <summary>Test seam; a null script means the microphone handler alone.</summary>
+    internal bool HandleVideoPermissions { get; set; }
+    /// <summary>Test seam; a null or empty script means the permission handler alone.</summary>
     internal Func<string?, Task<bool>>? SinkScriptInstaller { get; set; }
     internal static Func<bool> IsWindowsHost = OperatingSystem.IsWindows;
     private Task<bool>? _sinkInstall;
@@ -21,6 +22,9 @@ public partial class WebHost
     /// (BrowserSinkLabel.Resolve); on Windows the microphone handler even without one.</summary>
     private Task<bool>? SinkInstall()
     {
+        // The video page runs its own routing script, so it gets only the permission handler (WPF BrowserVideoSurface.cs:219-235).
+        if (HandleVideoPermissions && (IsWindowsHost() || SinkScriptInstaller != null))
+            return _sinkInstall ??= InstallSinkAsync(string.Empty);
         if (!HostedPageSink) return null;
         var script = BrowserSinkLabel.Resolve() is { } label ? BrowserSinkLabel.RoutingScript(label) : null;
         if (script == null && !IsWindowsHost()) return null;
@@ -34,13 +38,19 @@ public partial class WebHost
             if (SinkScriptInstaller is { } install) return await install(script);
             if (OperatingSystem.IsWindows()) { await InstallWindowsSink(script); return true; }
             // WebKitGTK exposes no setSinkId, so the script stays inert there and never runs the mic probe.
-            return script != null && await Platform.WebViewCarrier.InstallAsync(_web?.TryGetPlatformHandle(), script);
+            return !string.IsNullOrEmpty(script) && await Platform.WebViewCarrier.InstallAsync(_web?.TryGetPlatformHandle(), script);
         }
         catch (Exception ex) { Log.Debug("WebHost: sink routing install failed: {E}", ex.Message); return false; }
     }
 
-    // WPF OnPermissionRequested (ChaosWebViewHost.cs:1374-1389, GoonHostService.cs:631-657): the microphone
-    // only for this app's own local pages; any other origin is denied; other permissions are left alone.
+    // WPF BrowserVideoSurface.cs:219-235 denies every other permission on the video surface.
+    // Hosted pages handle only the microphone (WPF ChaosWebViewHost.cs:1374-1389).
+    internal bool? DecideSinkPermission(bool microphone, string? uri)
+    {
+        if (microphone) return Platform.WebAssetServer.AllowsSharedMicrophone(uri);
+        return HandleVideoPermissions ? false : null;
+    }
+
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     private async Task InstallWindowsSink(string? script)
@@ -50,8 +60,8 @@ public partial class WebHost
         var core = Microsoft.Web.WebView2.Core.CoreWebView2.CreateFromComICoreWebView2(win.CoreWebView2);
         core.PermissionRequested += (_, e) =>
         {
-            if (e.PermissionKind != Microsoft.Web.WebView2.Core.CoreWebView2PermissionKind.Microphone) return;
-            var allow = Platform.WebAssetServer.AllowsSharedMicrophone(e.Uri);
+            var microphone = e.PermissionKind == Microsoft.Web.WebView2.Core.CoreWebView2PermissionKind.Microphone;
+            if (DecideSinkPermission(microphone, e.Uri) is not { } allow) return;
             e.State = allow
                 ? Microsoft.Web.WebView2.Core.CoreWebView2PermissionState.Allow
                 : Microsoft.Web.WebView2.Core.CoreWebView2PermissionState.Deny;
@@ -64,7 +74,7 @@ public partial class WebHost
         if (Platform.WebAssetServer.SharedOrigin is { } origin)
             ClearBankedMicDenial(() => core.Profile?.SetPermissionStateAsync(Microsoft.Web.WebView2.Core.CoreWebView2PermissionKind.Microphone,
                 origin, Microsoft.Web.WebView2.Core.CoreWebView2PermissionState.Allow));
-        if (script != null) await core.AddScriptToExecuteOnDocumentCreatedAsync(script);
+        if (!string.IsNullOrEmpty(script)) await core.AddScriptToExecuteOnDocumentCreatedAsync(script);
     }
 
     /// <summary>WPF ClearBankedMicDenial (GoonHostService.cs:622-640): best effort. A runtime without the

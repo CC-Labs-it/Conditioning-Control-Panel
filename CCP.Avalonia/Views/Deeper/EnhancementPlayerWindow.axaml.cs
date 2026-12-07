@@ -157,6 +157,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         private bool _closing;
 
 
+        private readonly Platform.OverlayQuestMinutes _deeperMinutes = new(minutes => App.Achievements?.TrackDeeperMinutes(minutes));
         private DispatcherTimer? _uiTimer;
         private float[]? _peaks;
 
@@ -328,6 +329,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             _sliderVolume = this.FindControl<Slider>("SliderVolume")!;
             _eventScroll = this.FindControl<ScrollViewer>("EventScroll")!;
             _videoBrowser = this.FindControl<Controls.WebHost>("VideoBrowser")!;
+            _videoBrowser.TrustTopFrameOnly = true;
+            _videoBrowser.SuppressNewWindows = true; // WPF EnhancementPlayerWindow.xaml.cs OnVideoNewWindowRequested: every player popup swallowed
             _lstEvents = this.FindControl<ItemsControl>("LstEvents")!;
             _pillAll = this.FindControl<ToggleButton>("PillFilterAll")!;
             _pillActions = this.FindControl<ToggleButton>("PillFilterActions")!;
@@ -1185,6 +1188,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         private void UiTimer_Tick(object? sender, EventArgs e)
         {
             TickPlayerInput();
+            _deeperMinutes.Follow(_deeperEngine?.IsRunning == true && _deeperSource?.IsPlaying == true);
             if (_miniScrubbing) return;
 
             if (_isVideoMode) _ = PollVideoTimeAsync();
@@ -2033,6 +2037,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         private void Window_Closing()
         {
             StopPlayNow();
+            _deeperMinutes.Follow(false);
             _videoClosing = true; CancelEscHold();
             ExitVideoFullscreen();
             _videoBrowser.NavigationCompleted -= OnVideoNavigationCompleted;

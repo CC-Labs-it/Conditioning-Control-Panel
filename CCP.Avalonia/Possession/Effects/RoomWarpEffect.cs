@@ -1,4 +1,4 @@
-// WPF: Services/Possession/Effects/RoomWarpEffect.cs:29-115, 154-223, 263-365.
+// WPF: Services/Possession/Effects/RoomWarpEffect.cs:29-115, 154-223, 228-260 (rung wash), 263-365.
 using System;
 using System.Linq;
 using System.Collections.Generic;
@@ -34,6 +34,12 @@ internal sealed class RoomWarpEffect : PossessionEffectBase
     private bool _subscribed, _returning;
     private double _returnMs, _returnAngle, _returnSag, _returnOpacity;
     private TaskCompletionSource? _returned;
+    private double _amp = 1;
+    private PossessionDirector? _rungSource;
+    private Action<PossessionRung>? _onRung;
+    private TimeSpan? _washStart;
+    private double _washFrom;
+    private bool _washSubscribed;
     public override string Id => "roomwarp";
     public override PossessionRung MinRung => PossessionRung.Collapse;
     public override PossessionIntensity MinIntensity => PossessionIntensity.Eerie;
@@ -66,10 +72,10 @@ internal sealed class RoomWarpEffect : PossessionEffectBase
         if (_lease == null) return;
         Live.Add(this);
         _lease.SetOrigin(0.5, 0.5);
-        double amp = ctx.Photosafe ? 0.5 : 1;
+        double amp = _amp = ctx.Photosafe ? 0.5 : 1;
         _angle = (0.5 + ctx.Rng.NextDouble() * 0.5) * (ctx.Rng.Next(2) == 0 ? -1 : 1) * amp;
         _sag = 4 * amp;
-        _opacity = (ctx.Rung >= PossessionRung.ItKnows ? 0.08 : 0.04) * amp;
+        _opacity = WashFor(ctx.Rung);
         _layer = layer;
         _wash = new Border { Width = layer.Bounds.Width, Height = layer.Bounds.Height,
             Background = new SolidColorBrush(Color.FromRgb(0xdc, 0x14, 0x3c)), Opacity = 0, IsHitTestVisible = false };
@@ -80,6 +86,13 @@ internal sealed class RoomWarpEffect : PossessionEffectBase
         _window = host.PossessionWindow;
         _lockdown = LockdownService.Current;
         if (_lockdown != null) _lockdown.EscapeAttempted += OnEscape;
+        // WPF RoomWarpEffect.cs:244-251: the wash deepens with the rung while the room stays warped.
+        if (App.Possession is { } director)
+        {
+            _onRung = r => global::Avalonia.Threading.Dispatcher.UIThread.Post(() => RetargetWash(r));
+            _rungSource = director;
+            director.RungChanged += _onRung;
+        }
     }
 
     private void OnEscape(EscapeAttempt attempt)
@@ -99,6 +112,44 @@ internal sealed class RoomWarpEffect : PossessionEffectBase
         if (_shrunk == 0) { _width0 = width; _height0 = height; _position0 = position; }
         w.Width = nextWidth; w.Height = nextHeight; w.Position = next;
         _shrunk++;
+    }
+
+    /// <summary>WPF ApplyWashOpacity: 0.04 below It Knows, 0.08 from it, halved under photosafe.</summary>
+    private double WashFor(PossessionRung rung) => (rung >= PossessionRung.ItKnows ? 0.08 : 0.04) * _amp;
+
+    private void RetargetWash(PossessionRung rung)
+    {
+        if (_wash == null || _returning || _frames == null) return;
+        _opacity = WashFor(rung);
+        if (_subscribed) return;   // still leaning in: OnFrame eases to the new target
+        _washFrom = _wash.Opacity;
+        _washStart = null;
+        if (!_washSubscribed) { _frames.Subscribe(OnWashFrame); _washSubscribed = true; }
+    }
+
+    // WPF eases the wash to the new rung over 1200 ms (RoomWarpEffect.cs:248).
+    private void OnWashFrame(TimeSpan now)
+    {
+        _washStart ??= now;
+        double t = Math.Clamp((now - _washStart.Value).TotalMilliseconds / 1200, 0, 1);
+        double ease = t < 0.5 ? 4 * t * t * t : 1 - Math.Pow(-2 * t + 2, 3) / 2;
+        if (_wash != null) _wash.Opacity = _washFrom + (_opacity - _washFrom) * ease;
+        if (t >= 1) StopWash();
+    }
+
+    private void StopWash()
+    {
+        if (_washSubscribed) _frames?.Unsubscribe(OnWashFrame);
+        _washSubscribed = false;
+        _washStart = null;
+    }
+
+    private void UnhookRung()
+    {
+        if (_rungSource != null && _onRung != null) _rungSource.RungChanged -= _onRung;
+        _rungSource = null;
+        _onRung = null;
+        StopWash();
     }
 
     private void OnFrame(TimeSpan now)
@@ -126,6 +177,7 @@ internal sealed class RoomWarpEffect : PossessionEffectBase
     {
         if (_lockdown != null) _lockdown.EscapeAttempted -= OnEscape;
         _lockdown = null;
+        UnhookRung();
         if (duration <= TimeSpan.Zero || _lease == null || _frames == null) { Finish(); return; }
         Park();
         _returning = true;
@@ -152,6 +204,7 @@ internal sealed class RoomWarpEffect : PossessionEffectBase
 
     private void Finish()
     {
+        UnhookRung();
         Park();
         if (_shrunk > 0 && _window is { WindowState: WindowState.Normal } window)
         { window.Width = _width0; window.Height = _height0; window.Position = _position0; }

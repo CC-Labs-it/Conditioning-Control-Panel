@@ -168,7 +168,7 @@
                                 </Grid>
 
                                 <!-- Font: any family installed on the system, plus the bundled Fredoka. -->
-                                <Grid Height="36" ToolTip.Tip="Any font installed on Windows. Applies live - no restart.">
+                                <Grid Height="36" ToolTip.Tip="{loc:Str tooltip_bouncing_font_any_installed}">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto" MinWidth="120"/>
                                         <ColumnDefinition Width="*"/>

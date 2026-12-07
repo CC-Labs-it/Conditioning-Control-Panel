@@ -196,6 +196,7 @@ public partial class MainShellWindow
         UpdateLevelDisplay();
         Platform.OsNotifications.Show(Loc.Get("toast_level_up_title"), Loc.GetF("toast_level_up_body", level));
         PlayHeroLevelSound();
+        _avatarTubeWindow?.UpdateAvatarForLevel(level);
     }
 
     private void PlayHeroLevelSound()

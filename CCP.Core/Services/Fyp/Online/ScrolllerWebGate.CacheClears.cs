@@ -65,8 +65,8 @@ internal static partial class ScrolllerWebGate
         {
             return new[]
             {
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "ConditioningControlPanel", "browser_data_video"),
+                // The preview clears its own profile only, never the WPF app's.
+                Path.Combine(PreviewProfile.IsActive ? CorePaths.UserData : CorePaths.WpfUserData, "browser_data_video"),
             };
         }
         catch { return Array.Empty<string>(); }

@@ -14,6 +14,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+             xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
              x:Class="ConditioningControlPanel.Avalonia.Views.Controls.WebHost"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -38,7 +39,7 @@
                               Size="40"
                               Opacity="0.75"
                               HorizontalAlignment="Center"/>
-                <TextBlock Text="Web view unavailable"
+                <TextBlock Text="{loc:Str webhost_unavailable_title}"
                            FontSize="15"
                            FontWeight="SemiBold"
                            Foreground="{DynamicResource TextLightBrush}"
@@ -46,7 +47,7 @@
                 <!-- Filled from the adapter's own UnavailableReason ("WebKitGtk library is not
                      installed. Install webkit2gtk 4.0+ package."), so the panel names the fix. -->
                 <TextBlock x:Name="TxtReason"
-                           Text="No native web view on this platform."
+                           Text="{loc:Str webhost_unavailable_no_engine}"
                            FontSize="12"
                            MaxWidth="380"
                            TextWrapping="Wrap"
@@ -55,7 +56,7 @@
                            HorizontalAlignment="Center"/>
                 <!-- Shown when TxtReason names a distro install command. TextBlock content: '_' access keys. -->
                 <Button x:Name="BtnCopyCommand" HorizontalAlignment="Center" IsVisible="False">
-                    <TextBlock Text="Copy command"/>
+                    <TextBlock Text="{loc:Str webhost_copy_command}"/>
                 </Button>
                 <!-- The page that would have loaded. Hidden until Source is set. -->
                 <TextBlock x:Name="TxtSource"

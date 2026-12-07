@@ -285,8 +285,10 @@ public sealed class WebAssetServer : IDisposable
         if (path == null) { ctx.Response.StatusCode = 404; return; }
         // A Scrolller copy (DtRH's .temp/ccp_temp_remote_*) is no-store: the engine's disk cache must never keep a
         // second copy that outlives the copy's 24 h or the off switch (licence 3.4).
+        var requestPath = Uri.UnescapeDataString(ctx.Request.Url!.AbsolutePath).TrimStart('/');
         SendFile(ctx, path, Types.GetValueOrDefault(Path.GetExtension(path), "application/octet-stream"),
-            Uri.UnescapeDataString(ctx.Request.Url!.AbsolutePath).TrimStart('/').StartsWith("__goon_recv__/", StringComparison.Ordinal) ? "no-store" : CacheControlFor(path));
+            requestPath.StartsWith("__goon_recv__/", StringComparison.Ordinal) || requestPath.StartsWith("ccp.packs/", StringComparison.Ordinal)
+                ? "no-store" : CacheControlFor(path));
     }
 
     /// <summary>The relay port's rule: its own Host, loopback only, GET / HEAD (and an OPTIONS preflight, answered 204),
@@ -451,6 +453,20 @@ public sealed class WebAssetServer : IDisposable
     {
         var rel = Uri.UnescapeDataString(urlPath).TrimStart('/');
         var root = _root;
+        // Pack decrypts use a flat generated name, even when the media temp directory is system temp.
+        if (rel.StartsWith("ccp.packs/", StringComparison.Ordinal))
+        {
+            var name = rel["ccp.packs/".Length..];
+            var ext = Path.GetExtension(name);
+            var stem = Path.GetFileNameWithoutExtension(name);
+            if (name.Contains('/') || name.Contains('\\') || !stem.StartsWith("ccp_temp_", StringComparison.Ordinal)
+                || !Guid.TryParseExact(stem[9..], "N", out _)
+                || !MediaTypeSniffer.MediaExtensions.Contains(ext)) return null;
+            var folder = CorePaths.MediaTemp();
+            var file = Path.Combine(folder, name);
+            return File.Exists(file) && LinksStayInside(file, folder.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar)
+                ? file : null;
+        }
         // WPF maps ccp.cache/recv to the ephemeral inbox. Only flat hash-named media is exposed,
         // under the same loopback/token gate as the page, never the profile or index.
         if (rel.StartsWith("__goon_recv__/", StringComparison.Ordinal))

@@ -31,11 +31,11 @@ public sealed class SettingsConcurrentRecoveryTests
             Assert.True(ready.Wait(TimeSpan.FromSeconds(10)));
             read = Task.Run(() => { readerStarted.Set(); return new SettingsService(path); });
             Assert.True(readerStarted.Wait(TimeSpan.FromSeconds(10)));
-            // Give the loader an opportunity to run while the completed temp is still unpublished.
-            await Task.WhenAny(read, Task.Delay(500));
+            // The loader runs while the completed temp is still unpublished: it reads the last published file
+            // without waiting on the save (SettingsPublicationConcurrencyTests), and it leaves the temp alone.
+            Assert.Equal(160, (await read.WaitAsync(TimeSpan.FromSeconds(10))).Current.DeeperEditorTimelineHeight);
             release.Set();
             Assert.True(await write.WaitAsync(TimeSpan.FromSeconds(10)));
-            Assert.Equal(225, (await read.WaitAsync(TimeSpan.FromSeconds(10))).Current.DeeperEditorTimelineHeight);
             Assert.Equal(225, new SettingsService(path).Current.DeeperEditorTimelineHeight);
         }
         finally
