@@ -230,6 +230,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 _overlay.OnRunAgain = RunAgain;
                 _overlay.OnDismissed = OnOverlayClosed;
                 _overlay.Show();
+                Overlays.SpiralOverlay.WarmCache();   // WPF ChaosModeService.cs:409
                 ChaosEffectBannerOverlay.EnsureCreated();   // WPF :410 birth the banner window NOW, not mid-chaos
                 Overlays.ChaosFieldFxOverlay.EnsureCreated();   // WPF ChaosModeService.cs:411
                 ChaosTunnelWindow.Open(preload: true);   // WPF ChaosModeService.cs:348

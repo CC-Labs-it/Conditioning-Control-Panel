@@ -27,6 +27,54 @@ public sealed class SpiralOverlayTests(ITestOutputHelper output)
         "R0lGODlhBAAEAIEAAP8AAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAAwAAACwAAAAABAAEAAAICQABCBxIsCCAgAAh+QQBAwABACwAAAAABAAEAIEA/wAAAAAAAAAAAAAICQABCBxIsCCAgAAh+QQBAwABACwAAAAABAAEAIEAAP8AAAAAAAAAAAAICQABCBxIsCCAgAA7";
 
     [Fact]
+    public async Task WarmCacheShowsFirstSpiralWithoutAnotherDecode()
+    {
+        var dir = Directory.CreateTempSubdirectory("ccp-warm-spiral-").FullName;
+        var gif = Path.Combine(dir, "tiny.gif");
+        File.WriteAllBytes(gif, Convert.FromBase64String(TinyGif));
+        try
+        {
+            await AvaloniaTestDispatcher.RunAsync(async () =>
+            {
+                if (Application.Current is null)
+                    AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                        .WithInterFont().With(AppFonts.Options()).ConfigureFonts(AppFonts.Register)
+                        .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                        .SetupWithoutStarting();
+                var s = CoreSettings.Current;
+                var saved = (s.SpiralEnabled, s.SpiralPath, s.SpiralRandomize, CoreSession.IsEngineRunningProvider,
+                    SpiralOverlay.SkipPlatformChecksForTests);
+                var host = new Window();
+                try
+                {
+                    if (SpiralOverlay.Decoding is { } prior) await prior;
+                    SpiralOverlay.Stop();
+                    s.SpiralEnabled = true; s.SpiralPath = gif; s.SpiralRandomize = false;
+                    CoreSession.IsEngineRunningProvider = () => true;
+                    SpiralOverlay.SkipPlatformChecksForTests = true;
+                    SpiralOverlay.WarmCache();
+                    var pending = SpiralOverlay.Decoding;
+                    Assert.NotNull(pending);
+                    SpiralOverlay.Stop();   // WPF keeps a warm-up across a stop
+                    await pending;
+                    Assert.False(SpiralOverlay.IsShowing);
+                    host.Show();
+                    SpiralOverlay.Refresh(host);
+                    Assert.True(SpiralOverlay.IsShowing);
+                    Assert.Null(SpiralOverlay.Decoding);
+                }
+                finally
+                {
+                    SpiralOverlay.Stop(); host.Close();
+                    (s.SpiralEnabled, s.SpiralPath, s.SpiralRandomize, CoreSession.IsEngineRunningProvider,
+                        SpiralOverlay.SkipPlatformChecksForTests) = saved;
+                }
+            });
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public async Task DecodeFinishingAfterStopDoesNotRefresh()
     {
         var dir = Directory.CreateTempSubdirectory("ccp-late-spiral-").FullName;
