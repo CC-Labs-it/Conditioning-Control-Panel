@@ -1889,5 +1889,12 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Visible difference: none from WPF's point of view; every game window WPF's single host would have covered is reached on press 1, and the counter no longer survives two presses.</li>
 <li>Tests: <code>BackRoomWindowTests.LegacyPanicReachesBreakoutOpenNextToTheRoom</code>, <code>BackRoomWindowTests.LegacyPanicClosesTheCounterOpenNextToTheRoom</code> (both fail-proven).</li>
 </ul>
+<h2 id="2026-12-07-froth-part-picture-shown-only">2026-12-07: A Froth part brings in and delivers only a picture its bubble showed (area-c-flash-bubble-chaos; worker)</h2>
+<ul>
+<li>Decision: when a Froth bubble takes a flash bubble in, the carrier keeps that bubble's picture (as a still) and holds "via Scrolller" for it only if the picture was on the bubble's face (<code>BubbleOverlay.AdoptFrothFaces</code>); at the carrier's pop the part delivers that picture from the carrier's centre, otherwise a plain burst.</li>
+<li>Deviation from WPF: <code>BubbleService.Froth.cs:405-437</code> records the part's <code>_flashFacePath</code> as soon as it is picked and holds the credit for a Scrolller path even before the face loads; <code>:231-237</code> then delivers it. Here a part delivers only a face the user saw, as the ambient bubble already does (WPF <code>BubbleService.cs:5418</code>). A remote picture never shows without the credit: if the carrier cannot hold it, the pictures it took in are dropped.</li>
+<li>Also: the pictures circle on the shared clock, not on the bubble's own Froth time (WPF <code>BubbleItem.FrothTime</code>); the speed and slots are WPF's (<code>FrothRules.PictureSlot</code>).</li>
+<li>Tests: <code>FlashBubbleChaosFrothTests</code>.</li>
+</ul>
 </body>
 </html>

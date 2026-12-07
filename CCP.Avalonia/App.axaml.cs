@@ -635,8 +635,8 @@ namespace ConditioningControlPanel.Avalonia
 
         // WPF Services/Chaos/EffectPayloadFiring.cs:225-237. Only the global multiplier
         // applies to rain, including on a prism pop (DurationMult is deliberately ignored).
-        internal static Action<Visual, int?, int?, int?, bool> FireChaosFlash =
-            (host, amount, duration, size, ambient) => Views.Overlays.FlashOverlay.TriggerOnce(host, amount, duration, size, ambient);
+        internal static Action<Visual, int?, int?, int?, bool, Views.Overlays.FlashOverlay.Delivered?> FireChaosFlash =
+            (host, amount, duration, size, ambient, delivery) => Views.Overlays.FlashOverlay.TriggerOwned(host, amount, duration, size, ambient, null, delivery: delivery);
         internal static void FireChaosPayload(Services.Chaos.EffectPayload payload)
         {
             var host = Views.Chaos.ChaosRunHost.Overlay;
@@ -658,7 +658,8 @@ namespace ConditioningControlPanel.Avalonia
                 if (host != null)
                 {
                     var (amount, duration, size) = flash.ResolveBurst(CoreSettings.Current);
-                    FireChaosFlash(host, amount, duration, size, false);
+                    // WPF EffectPayload.cs:99-108: a run's flash bubble delivers the picture it showed.
+                    FireChaosFlash(host, amount, duration, size, false, Views.Overlays.FlashOverlay.DeliveryOf(flash));
                 }
                 return;
             }
