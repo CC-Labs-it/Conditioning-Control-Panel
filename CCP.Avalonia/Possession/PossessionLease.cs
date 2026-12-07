@@ -176,7 +176,7 @@ namespace ConditioningControlPanel.Avalonia.Possession
 
         /// <summary>Keeps a control and its subtree out of the haunt (WPF Possession.Exclude).</summary>
         public static readonly AttachedProperty<bool> ExcludeProperty =
-            AvaloniaProperty.RegisterAttached<PossessionTree, Control, bool>("Exclude");
+            AvaloniaProperty.RegisterAttached<PossessionTree, Control, bool>("Exclude", inherits: true);
 
         public static bool GetExclude(Control c) => c.GetValue(ExcludeProperty);
         public static void SetExclude(Control c, bool v) => c.SetValue(ExcludeProperty, v);

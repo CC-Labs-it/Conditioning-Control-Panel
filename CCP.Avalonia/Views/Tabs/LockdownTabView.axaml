@@ -495,6 +495,7 @@
                                                  deliberately cropped clear of any baked-in
                                                  lettering, so the words stay a loc key. The face plate uses that same shipped art. -->
                                             <Button x:Name="BtnEmergencyExit"
+                                                    poss:PossessionTree.Exclude="True"
                                                     Cursor="Hand" Background="Transparent" BorderThickness="0"
                                                     RenderTransform="none"
                                                     Padding="0" Margin="0,16,0,2" MinHeight="150"
@@ -584,6 +585,7 @@
                                             </Button>
 
                                             <TextBox x:Name="TxtLockdownExit" IsVisible="False"
+                                                     poss:PossessionTree.Exclude="True"
                                                      Background="#1A0A0A" Foreground="#DC143C" BorderBrush="#DC143C" BorderThickness="1"
                                                      FontSize="13" Padding="8,6" Margin="0,8,0,0"
                                                      KeyDown="TxtLockdownExit_KeyDown"/>

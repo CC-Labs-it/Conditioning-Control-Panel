@@ -12,10 +12,12 @@ using Avalonia.VisualTree;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Possession;
 using ConditioningControlPanel.Avalonia.Views.Dialogs;
 using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Possession;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -636,5 +638,74 @@ public sealed class LockdownTests
         Assert.Equal(!opens, ld.IsActive);
         if (ld.IsActive) ld.Deactivate();
         Assert.True(CoreSettings.Current.PanicKeyEnabled);
+    }
+
+    /// <summary>WPF LockdownTabView.xaml:455-456,552-553 and Possession.cs:81-86: both lockdown escape
+    /// controls carry Exclude (inherited to their subtrees) so neither the Possession target walk nor
+    /// PossessionPointer ever tracks or claims them.</summary>
+    [Fact]
+    public async Task EmergencyExitAndSecretExitBoxAreExcludedFromPossessionAndPointerTracking()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            EnsureApp();
+            Arm(forceStrict: false, disablePanic: false);
+            var ld = LockdownService.Current = new LockdownService();
+            var shell = new MainShellWindow();
+            var pointer = new PossessionPointer();
+            var hovered = 0;
+            var pressed = 0;
+            pointer.HoverChanged += c => { if (c != null) hovered++; };
+            pointer.Pressed += _ => pressed++;
+            try
+            {
+                shell.Show();
+                shell.ShowTab("lockdown");
+                ld.Activate(TimeSpan.FromMinutes(30));
+                Dispatcher.UIThread.RunJobs();
+                var tab = shell.Named<LockdownTabView>("LockdownTab")!;
+                tab.TxtLockdownExit.IsVisible = true;
+                Dispatcher.UIThread.RunJobs();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                Dispatcher.UIThread.RunJobs();
+
+                var eeRoot = tab.FindControl<Grid>("EERoot")!;
+                Assert.True(PossessionTree.GetExclude(tab.BtnEmergencyExit));
+                Assert.True(PossessionTree.GetExclude(tab.TxtLockdownExit));
+                Assert.True(PossessionTree.GetExclude(eeRoot));
+
+                Assert.Null(PossessionPointer.Interesting(tab.BtnEmergencyExit));
+                Assert.Null(PossessionPointer.Interesting(eeRoot));
+                Assert.Null(PossessionPointer.Interesting(tab.TxtLockdownExit));
+                Assert.All(tab.BtnEmergencyExit.GetVisualDescendants(), v => Assert.Null(PossessionPointer.Interesting(v)));
+                Assert.All(tab.TxtLockdownExit.GetVisualDescendants(), v => Assert.Null(PossessionPointer.Interesting(v)));
+
+                pointer.Attach(shell);
+                var now = DateTime.Now;
+                pointer.Move(new Point(10, 10), tab.BtnEmergencyExit, now);
+                pointer.Press(new Point(10, 10), tab.BtnEmergencyExit, now.AddMilliseconds(20));
+                pointer.Move(new Point(20, 20), eeRoot, now.AddMilliseconds(40));
+                pointer.Move(new Point(30, 30), tab.TxtLockdownExit, now.AddMilliseconds(60));
+                pointer.Press(new Point(30, 30), tab.TxtLockdownExit, now.AddMilliseconds(80));
+                Assert.Null(pointer.Hovered);
+                Assert.Null(pointer.LastClicked);
+                Assert.Equal(0, hovered);
+                Assert.Equal(0, pressed);
+
+                shell.InvalidatePossessionTargets();
+                var targets = ((IPossessionHost)shell).Targets;
+                Assert.DoesNotContain(targets, t => t.Visual is Visual v && (v == tab.BtnEmergencyExit || tab.BtnEmergencyExit.IsVisualAncestorOf(v)));
+                Assert.DoesNotContain(targets, t => t.Visual is Visual v && (v == tab.TxtLockdownExit || tab.TxtLockdownExit.IsVisualAncestorOf(v)));
+            }
+            finally
+            {
+                pointer.Detach();
+                ld.Dispose();
+                LockdownService.Current = null;
+                shell.RequestExit();
+                shell.Close();
+            }
+            return Task.CompletedTask;
+        });
     }
 }
