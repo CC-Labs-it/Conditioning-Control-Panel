@@ -516,6 +516,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             Title = _syncIssueTitle ? $"{title} - {Loc.Get("cloud_sync_issue")}" : title;
         }
 
+        /// <summary>A language switch: the window title (page crumb and sync-issue suffix) is written from
+        /// code on navigation only, so write it again for the tab on screen. WPF RelabelSectionChrome
+        /// (1d6b12dcdb); the strip relabels itself on the same event.</summary>
+        private void RelabelNavTitle()
+        {
+            if (_windowClosed) return;
+            var (section, tab, page) = _navTitleParts;
+            UpdateNavTitle(section, tab, section == NavSections.Settings ? CurrentSettingsSectionLabel() : page);
+        }
+
         /// <summary>The label of the Settings section whose pill is checked (null if none). WPF :340.</summary>
         private string? CurrentSettingsSectionLabel()
         {

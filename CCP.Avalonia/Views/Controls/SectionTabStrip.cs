@@ -281,11 +281,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             _movedNote.IsVisible = false;
         }
 
+        /// <summary>
+        /// A language switch: forget the built pills and crumb, so the next <see cref="Show"/> writes
+        /// them again without a crumb crossfade. WPF Relabel (1d6b12dcdb); Show rewrites the separator.
+        /// </summary>
+        public void Relabel()
+        {
+            _section = null;
+            _crumbKey = null;
+        }
+
         /// <summary>Rebuilds the pills (language switch, a tier change).</summary>
         public void Rebuild()
         {
             var section = _section;
-            _section = null;
+            Relabel();
             Show(section, _tab, section == NavSections.Settings ? SettingsPageLabel?.Invoke() : null);
         }
 
