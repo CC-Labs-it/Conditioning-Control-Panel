@@ -43,6 +43,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\ConditioningControlPanel\Services\Speech\SileroVadGate.cs" Link="Platform\SileroVadGate.cs" />
     <Compile Include="..\ConditioningControlPanel\Services\ChromeFxNav.cs" Link="Services\ChromeFxNav.cs" />
     <!-- Reuse WPF's SMTC watcher; the Windows projection is only activated on Windows. -->
     <Compile Include="..\ConditioningControlPanel\Services\Awareness\SmtcMediaWatcher.cs" Link="Platform\SmtcMediaWatcher.cs" />
@@ -90,6 +91,9 @@
     <!-- Vosk speech (Core SpeechEngine): the head references it itself so libvosk ships with it.
          Vosk.targets picks the native lib by the BUILD machine's OS; build Linux releases on Linux. -->
     <PackageReference Include="Vosk" Version="0.3.38" />
+    <PackageReference Include="org.k2fsa.sherpa.onnx" Version="1.13.3" />
+    <PackageReference Include="org.k2fsa.sherpa.onnx.runtime.win-x64" Version="1.13.3" />
+    <PackageReference Include="org.k2fsa.sherpa.onnx.runtime.linux-x64" Version="1.13.3" />
     <!-- DPAPI for the Windows secret store (Platform/SecretStore.cs), same package WPF uses. -->
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
     <!-- Same file sink and version WPF ships (ConditioningControlPanel.csproj:130). -->
@@ -310,6 +314,8 @@
     <AvaloniaResource Include="..\Assets\fonts\fredoka\*.ttf" Link="Resources\fonts\fredoka\%(Filename)%(Extension)" />
     <!-- Readable Rows (Controls/Rows/RowFonts): WPF's bundled Nunito Bold + ExtraBold static cuts (OFL), own folder. -->
     <AvaloniaResource Include="..\Assets\fonts\nunito\*.ttf" Link="Resources\fonts\nunito\%(Filename)%(Extension)" />
+    <!-- The promo card uses the exact static faces shipped by the WPF head. -->
+    <AvaloniaResource Include="..\ConditioningControlPanel\Fonts\Promo\*.ttf" Link="Resources\fonts\promo\%(Filename)%(Extension)" />
     <!-- WPF unlock-card art convention, without staging artwork. -->
     <Content Include="..\ConditioningControlPanel\assets\Chaos\upgrades\*.png"
              Link="assets\Chaos\upgrades\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
@@ -325,7 +331,7 @@
     <AvaloniaResource Include="..\Assets\fonts\display\*.ttf" Link="Resources\fonts\display\%(Filename)%(Extension)" />
     <!-- WPF Controls/Dares/DareLook.cs:86-89: the Dares cards' print and hand faces (OFL). -->
     <AvaloniaResource Include="..\ConditioningControlPanel\Fonts\Dares\*.ttf" Link="Resources\fonts\dares\%(Filename)%(Extension)" />
-    <Content Include="..\ConditioningControlPanel\Fonts\OFL-Fredoka.txt;..\ConditioningControlPanel\Fonts\OFL-Nunito.txt;..\Assets\fonts\OFL-NotoEmoji.txt;..\Assets\emi\fonts\OFL-NotoSansMono.txt;..\Assets\fonts\OFL-CCPSans.txt;..\Assets\fonts\OFL-Anton.txt;..\Assets\fonts\OFL-ComicNeue.txt;..\ConditioningControlPanel\Fonts\Dares\OFL-*.txt" Link="ThirdPartyNotices\%(Filename)%(Extension)"
+    <Content Include="..\ConditioningControlPanel\Fonts\OFL-Fredoka.txt;..\ConditioningControlPanel\Fonts\OFL-Nunito.txt;..\ConditioningControlPanel\Fonts\Promo\OFL.txt;..\Assets\fonts\OFL-NotoEmoji.txt;..\Assets\emi\fonts\OFL-NotoSansMono.txt;..\Assets\fonts\OFL-CCPSans.txt;..\Assets\fonts\OFL-Anton.txt;..\Assets\fonts\OFL-ComicNeue.txt;..\ConditioningControlPanel\Fonts\Dares\OFL-*.txt" Link="ThirdPartyNotices\%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <!-- WPF ConditioningControlPanel.csproj:393-394: the V1 avatar0 emote set (BambiSleep, Sissy, CCP Default) plays on the tube. -->
     <AvaloniaResource Include="..\Assets\avatar0_emotes\*.gif;..\Assets\avatar0_emotes\emotes.json" Link="Resources\avatar0_emotes\%(Filename)%(Extension)" />

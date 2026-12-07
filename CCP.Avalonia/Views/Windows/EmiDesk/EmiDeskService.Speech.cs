@@ -4,11 +4,35 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Threading;
 using ConditioningControlPanel.Services.EmiDesk;
+using ConditioningControlPanel.Localization;
 using Serilog;
 namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk;
 internal sealed partial class EmiDeskService
 {
     private DispatcherTimer? _greetingTimer;
+    private DispatcherTimer? _emptyLibraryTimer;
+    internal Action<string> EmptyLibraryMoment;
+    private DispatcherTimer? _farewellTimer;
+    private DateTime _farewellUntilUtc = DateTime.MinValue;
+    private const string ArcademyByeMoment = "arcademyBye";
+
+    internal void FarewellForArcademy()
+    {
+        if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(FarewellForArcademy); return; }
+        if (!IsOut || UtcNow() < _farewellUntilUtc || _window is not { IsVisible: true, PresentationActive: false } win) return;
+        _farewellUntilUtc = UtcNow().AddMilliseconds(3210);
+        LineDraw? line = null;
+        try { line = LineEngine.Draw(ArcademyByeMoment); }
+        catch (Exception ex) { Log.Debug(ex, "[EmiDesk] arcademy farewell draw failed"); }
+        if (line == null || line.Hold || string.IsNullOrWhiteSpace(line.Text))
+            line = new LineDraw("arcademyBye.fallback", ArcademyByeMoment, Loc.Get("emi_arcademy_bye_fallback"), "^_~", null, 3, false, 0);
+        win.SpeakLine(line, LineEngine);
+        _farewellTimer?.Stop();
+        _farewellTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2960) };
+        _farewellTimer.Tick += (_, _) => { _farewellTimer?.Stop(); _farewellTimer = null; Dismiss(); };
+        _farewellTimer.Start();
+    }
+
     internal Action<string, object?>? SummonMoment;
     private void FireSummonMoment(string id, object? context = null)
     {
@@ -26,6 +50,7 @@ internal sealed partial class EmiDeskService
     // Tests build isolated desks (new EmiDeskService()); the engine's probes stay on the shared desk.
     internal EmiDeskService()
     {
+        EmptyLibraryMoment = moment => Fire(moment);
         EmiLineEngine.AskSituationProbe = static () => Instance.AskSituationOk();
         EmiLineEngine.EffectFeasibleProbe = EmiOffers.EffectFeasible;
         EmiNudgeWorld.QuietProbe = static () => Instance.NudgeQuiet();
@@ -57,6 +82,12 @@ internal sealed partial class EmiDeskService
             var engine = LineEngine;
             if (!IsOut)
             {
+                if (engine.IsHoldMoment(moment)) engine.Draw(moment, EmiLineEngine.ToCtx(context));
+                return;
+            }
+            if (UtcNow() < _farewellUntilUtc && moment is not ("dismissed" or "appClosing"))
+            {
+                // Stricter than WPF (:740 drops it): a panic during the farewell still arms her silence.
                 if (engine.IsHoldMoment(moment)) engine.Draw(moment, EmiLineEngine.ToCtx(context));
                 return;
             }
@@ -175,11 +206,31 @@ internal sealed partial class EmiDeskService
         // WPF EmiDeskService.cs:819,847-855: delayed, ordered greetings.
         var moment = !LineEngine.EverSpent("firstContact") ? "firstContact"
             : !LineEngine.EverSpent("desktopFirstBoot") ? "desktopFirstBoot" : "summoned";
+        ScheduleEmptyLibraryBeat();
         // WPF :913-933 submits the verdict first; the engine arbitrates it with the greeting.
         var mute = _pendingMuteMoment;
         _pendingMuteMoment = null;
         if (mute != null) FireSummonMoment(mute);
         FireSummonMoment(moment, new { via = _summonVia, minutes = MinutesOut(), touring = _summonTouring });
+    }
+    private void ScheduleEmptyLibraryBeat()
+    {
+        CancelEmptyLibraryBeat();
+        if (!EmiOffers.LibraryIsEmpty()) return;
+        _emptyLibraryTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(7) };
+        _emptyLibraryTimer.Tick += (_, _) => EmptyLibraryDue();
+        _emptyLibraryTimer.Start();
+    }
+    internal void EmptyLibraryDue()
+    {
+        if (_emptyLibraryTimer == null) return;
+        CancelEmptyLibraryBeat();
+        if (IsOut) EmiOffers.AnnounceEmptyLibrary(this);
+    }
+    private void CancelEmptyLibraryBeat()
+    {
+        _emptyLibraryTimer?.Stop();
+        _emptyLibraryTimer = null;
     }
     private void CancelGreeting()
     {
@@ -196,6 +247,7 @@ internal sealed partial class EmiDeskService
         if (IsOut && _window?.IsVisible != true) { IsOut = false; RaiseOutChanged(); }
         CancelGreeting();
         StopNudges();
+        CancelEmptyLibraryBeat();
         _window?.CancelAsk();
         _window?.CancelChain();
         Fire("panicPressed");

@@ -2770,6 +2770,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
 
                 CoreTutorialEvents.LastSavedEnhancementPath = path;
                 CoreTutorialEvents.Emit("FileSaved");
+                // WPF GamificationBridge.cs:79,441-469: FileSaved credits not_a_video_editor and mad_scientist.
+                try { App.Achievements?.TrackEnhancementSaved(_enhancement.Rules?.Count ?? 0); }
+                catch (Exception ex) { Log.Warning(ex, "DeeperEditor: achievement tracking failed"); }
             }
             catch (Exception ex)
             {

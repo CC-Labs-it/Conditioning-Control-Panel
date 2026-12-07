@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
+using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows
@@ -112,7 +113,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             var title = new TextBlock
             {
-                Text = "Personality",
+                Text = Loc.Get("modmgr_label_personality"),
                 Foreground = new SolidColorBrush(Color.Parse("#FF69B4")),
                 FontSize = 13,
                 FontWeight = FontWeight.SemiBold,
@@ -155,7 +156,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             cardStack.Children.Add(CreateSubHeader("AI Prompt Settings"));
             foreach (var (key, label, hint) in _personalityPromptFields)
             {
-                cardStack.Children.Add(CreateFieldLabel(label));
+                cardStack.Children.Add(CreateFieldLabel(key switch { "Personality" => Loc.Get("modmgr_label_personality"), "SlutModePersonality" => Loc.Get("setting_slut_mode_personality"), "KnowledgeBase" => Loc.Get("setting_knowledge_base"), "OutputRules" => Loc.Get("setting_output_rules"), _ => label }));
                 cardStack.Children.Add(CreatePersonalityHint(hint, 3));
                 var box = CreateDarkTextBox(multiline: true, height: 70);
                 box.Width = 500;

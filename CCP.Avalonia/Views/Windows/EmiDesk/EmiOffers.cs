@@ -6,6 +6,7 @@ using System.Threading;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel;
 using ConditioningControlPanel.Services.EmiDesk;
 using ConditioningControlPanel.Avalonia.Tours;
 using ConditioningControlPanel.Services.Safety;
@@ -16,6 +17,30 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk;
 // WPF Services/EmiDesk/EmiOffers.cs:42,267,414-511,536,581-711. Unsupported effects stay infeasible.
 internal static class EmiOffers
 {
+    // WPF EmiOffers.cs:346-370. Scan again at the tick so newly installed media counts.
+    internal static bool LibraryIsEmpty()
+    {
+        try
+        {
+            // WPF :354 UsesRemoteMedia: unconsented mixed/online still draws only local files.
+            if (CoreSettings.Current?.UsesRemoteMedia == true) return false;
+            bool Has(string folder, string[] extensions)
+            {
+                var dir = Path.Combine(CorePaths.EffectiveAssets, folder);
+                return Directory.Exists(dir) && Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories)
+                    .Any(f => extensions.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase));
+            }
+            return !Has("images", new[] { ".gif", ".png", ".jpg", ".jpeg", ".webp", ".bmp" })
+                && !Has("videos", new[] { ".mp4", ".webm", ".mkv", ".avi", ".mov", ".wmv", ".m4v" });
+        }
+        catch (Exception ex) { Log.Debug(ex, "[EmiDesk] empty-library probe failed"); return false; }
+    }
+
+    internal static void AnnounceEmptyLibrary(EmiDeskService? desk = null)
+    {
+        if (LibraryIsEmpty()) (desk ?? EmiDeskService.Instance).EmptyLibraryMoment("noMediaYet");
+    }
+
     private static readonly string[] VideoExts = { ".mp4", ".webm", ".mkv", ".avi", ".mov", ".wmv", ".m4v" };
     private static readonly Random Rng = new();
     private static MandatoryVideoScheduler? _ownedVideo;

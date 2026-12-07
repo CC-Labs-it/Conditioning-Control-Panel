@@ -25,6 +25,7 @@ internal sealed class AchievementEngine
         _store = store;
         _canUnlockExclusive = canUnlockExclusive ?? (() => CanUnlockExclusive);
         Progress = store.Load();
+        Progress.AltTabPressedThisSession = false; // WPF AchievementService.cs:145
         ResetContinuousSpiral(); // WPF AchievementService.cs:85-86: a saved run never resumes.
     }
 
@@ -71,6 +72,52 @@ internal sealed class AchievementEngine
         }
     }
 
+    // WPF AchievementService.cs:905-969. The caller supplies the session-start settings.
+    public void TrackSessionComplete(string sessionName, double durationMinutes, bool noPanicEnabled, bool strictLockEnabled)
+    {
+        Progress.CompletedSessions.Add(sessionName);
+        if (durationMinutes > Progress.LongestSessionMinutes) Progress.LongestSessionMinutes = durationMinutes;
+        if (durationMinutes >= 180) TryUnlock("deep_sleep");
+        if (noPanicEnabled)
+        {
+            Progress.CompletedSessionWithNoPanic = true;
+            TryUnlock("what_panic_button");
+        }
+        var name = sessionName.ToLowerInvariant();
+        if (name.Contains("distant doll")) TryUnlock("sofa_decor");
+        if (name.Contains("good girls") && strictLockEnabled)
+        {
+            Progress.CompletedGoodGirlsWithStrictLock = true;
+            TryUnlock("look_but_dont_touch");
+        }
+        if (name.Contains("morning drift") && DateTime.Now.Hour is >= 6 and < 9)
+        {
+            Progress.CompletedMorningDriftInMorning = true;
+            TryUnlock("morning_glory");
+        }
+        if (name.Contains("gamer girl") && !Progress.AltTabPressedThisSession)
+        {
+            Progress.CompletedGamerGirlNoAltTab = true;
+            TryUnlock("player_2_disconnected");
+        }
+        IsDirty = true;
+    }
+
+    // WPF GamificationBridge.cs:531-562.
+    public void RemoteSessionStarted()
+    {
+        Progress.RemoteCommandsThisSession = 0;
+        TryUnlockExclusive("hand_over_control");
+    }
+
+    public void RemoteSessionEnded() => Progress.RemoteCommandsThisSession = 0;
+
+    public void TrackRemoteCommand()
+    {
+        Progress.RemoteCommandsThisSession++;
+        if (Progress.RemoteCommandsThisSession >= AchievementRules.PuppetStringsRemoteCommands) TryUnlockExclusive("puppet_strings");
+    }
+
     public AchievementProgress Progress { get; private set; }
 
     /// <summary>Set by any mutation; cleared by a save; re-armed by a failed write.</summary>
@@ -91,6 +138,13 @@ internal sealed class AchievementEngine
     private void Write()
     {
         if (!_store.Write(() => Progress)) _isDirty = true;
+    }
+
+    // WPF AchievementService.cs:855-859.
+    public void TrackAltTab()
+    {
+        Progress.AltTabPressedThisSession = true;
+        _isDirty = true;
     }
 
     // WPF AchievementService.cs:814-818.
@@ -314,6 +368,16 @@ internal sealed class AchievementEngine
         Progress.GazePops++;
         _isDirty = true;
         if (Progress.GazePops >= AchievementRules.HandsFreeGazePops) TryUnlockExclusive("hands_free");
+    }
+
+    /// <summary>WPF GamificationBridge.cs:79,441-469: Deeper editor save increments EnhancementsBuilt,
+    /// unlocks not_a_video_editor, and unlocks mad_scientist at 5+ rules.</summary>
+    public void TrackEnhancementSaved(int ruleCount)
+    {
+        Progress.EnhancementsBuilt++;
+        _isDirty = true;
+        TryUnlock("not_a_video_editor");
+        if (ruleCount >= AchievementRules.MadScientistRules) TryUnlock("mad_scientist");
     }
 
     /// <summary>WPF AchievementService.TrackSkillPointsEarned:823: the lifetime Sparkles-earned stat.</summary>

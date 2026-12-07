@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
+using ConditioningControlPanel.Localization;
 using Serilog;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows
@@ -88,7 +89,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 return;
             }
 
-            _txtCountdown.Text = $"{(int)remaining.TotalSeconds}s remaining";
+            _txtCountdown.Text = Loc.GetF("pink_rush_remaining", (int)remaining.TotalSeconds);
         }
 
         private void FadeOutAndClose()

@@ -8,6 +8,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
+using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows
@@ -71,7 +72,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _customTriggerPanel = new StackPanel { Width = 500, HorizontalAlignment = HorizontalAlignment.Left };
             stack.Children.Add(_customTriggerPanel);
 
-            var addTriggerBtn = CreatePoolAddButton("+ Add Trigger", new Thickness(0, 4, 0, 0));
+            var addTriggerBtn = CreatePoolAddButton(Loc.Get("btn_add_trigger"), new Thickness(0, 4, 0, 0));
             addTriggerBtn.Click += (_, _) => AddCustomTriggerRow("");
             stack.Children.Add(addTriggerBtn);
         }
@@ -85,7 +86,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var rowsPanel = new StackPanel { Width = 500, HorizontalAlignment = HorizontalAlignment.Left };
             stack.Children.Add(rowsPanel);
 
-            var addBtn = CreatePoolAddButton("+ Add", new Thickness(0, 4, 0, 12));
+            var addBtn = CreatePoolAddButton(Loc.Get("btn_add_2"), new Thickness(0, 4, 0, 12));
             addBtn.Click += (_, _) => AddPoolRow(rowsPanel, rows, "", true);
             stack.Children.Add(addBtn);
             return rowsPanel;

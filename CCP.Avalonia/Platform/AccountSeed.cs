@@ -311,6 +311,8 @@ internal static class AccountSeed
             Prizes = PrizeOwnership.Feed,
             // WPF ProfileSyncService.cs:2099-2118: cloud achievements are restored silently (restack b164, #3712).
             RestoreAchievements = ids => App.Achievements?.RestoreCloudAchievements(ids),
+            // WPF ProfileSyncService.cs:1983-1994: sync whitelist enables Patreon/Lab access for non-Patreon logins.
+            WhitelistGranted = () => Patreon?.SetWhitelistStatus(true),
             SyncProgressionChanged = () => ProfileLoaded?.Invoke(),
             ReceiptReceived = PrizeOwnership.SyncReceipt,
             Countdown = App.DescentCountdown,

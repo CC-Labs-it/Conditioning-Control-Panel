@@ -114,8 +114,9 @@ public sealed partial class GameWindowTests
         Assert.Equal(initial == MotionLevel.Full, (bool)sent[^1]["reduced"]!);
         service.RestoreFrom(new AppSettings { MotionLevel = MotionLevel.Reduced });
         Dispatcher.UIThread.RunJobs();
-        Assert.Equal("reduced", (string?)sent[^1]["motion"]);
-        Assert.True((bool)sent[^1]["reduced"]!);
+        var replaced = System.Linq.Enumerable.Last(sent, x => (string?)x["type"] == "settings");   // a balance sync follows it
+        Assert.Equal("reduced", (string?)replaced["motion"]);
+        Assert.True((bool)replaced["reduced"]!);
         sent.Clear();
         settings.MotionLevel = MotionLevel.Reduced; // replaced model is detached
         Dispatcher.UIThread.RunJobs();

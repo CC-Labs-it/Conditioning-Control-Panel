@@ -23,14 +23,14 @@
        Click="X_Click"                          -> wired in the constructor
        Opacity fade in/out (DoubleAnimation)    -> dropped, see the code-behind note.
 
-     Every string here is hardcoded English in the WPF original too — the card's text comes from
-     TutorialStep, not from the resource dictionary — so there is no {loc:Str} and no key has been
-     invented for one. No Content string carries an underscore, so the access-key trap does not
+     The card's text comes from TutorialStep, as in WPF. The chrome buttons and fallback title use
+     {loc:Str} keys although WPF hardcodes them in English. No Content string carries an underscore, so the access-key trap does not
      bite the XAML buttons; the follow-up buttons, whose text comes from step data, get a TextBlock
      in code-behind for exactly that reason. -->
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+        xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
         x:Class="ConditioningControlPanel.Avalonia.Views.Windows.TutorialOverlay"
         Title="Tutorial"
         SystemDecorations="None"
@@ -216,7 +216,7 @@
                 <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,12">
                     <fx:IconGlyph x:Name="TxtIcon" Kind="Sparkle" Size="24" Foreground="{DynamicResource PinkBrush}" Margin="0,0,10,0" VerticalAlignment="Center"/>
                     <TextBlock x:Name="TxtTitle"
-                               Text="Welcome!"
+                               Text="{loc:Str login_welcome}"
                                Foreground="{DynamicResource PinkBrush}"
                                FontSize="18"
                                FontWeight="Bold"
@@ -242,11 +242,12 @@
 
                 <Button x:Name="BtnSupport"
                         Grid.Row="3"
-                        Content="Visit linktr.ee/CodeBambi"
                         Theme="{StaticResource TutorialPrimaryButton}"
                         IsVisible="False"
                         HorizontalAlignment="Center"
-                        Margin="0,5,0,15"/>
+                        Margin="0,5,0,15">
+                    <TextBlock Text="{loc:Str tutorial_visit_support}"/>
+                </Button>
 
                 <!-- Follow-up card action buttons (3 max) shown only when step.IsFollowUpCard. -->
                 <StackPanel x:Name="FollowUpPanel" Grid.Row="4" Orientation="Vertical" IsVisible="False" Margin="0,4,0,12">
@@ -274,28 +275,32 @@
 
                     <Button x:Name="BtnSkip"
                             Grid.Column="0"
-                            Content="Skip Tutorial"
                             Theme="{StaticResource TutorialSkipButton}"
-                            VerticalAlignment="Center"/>
+                            VerticalAlignment="Center">
+                        <TextBlock Text="{loc:Str tutorial_skip}"/>
+                    </Button>
 
                     <Button x:Name="BtnSkipStep"
                             Grid.Column="2"
-                            Content="Skip step"
                             Theme="{StaticResource TutorialSkipStepButton}"
                             Margin="0,0,10,0"
-                            IsVisible="False"/>
+                            IsVisible="False">
+                        <TextBlock Text="{loc:Str tutorial_skip_step}"/>
+                    </Button>
 
                     <Button x:Name="BtnPrevious"
                             Grid.Column="3"
-                            Content="Previous"
                             Theme="{StaticResource TutorialOutlineButton}"
                             Margin="0,0,10,0"
-                            IsVisible="False"/>
+                            IsVisible="False">
+                        <TextBlock Text="{loc:Str btn_previous}"/>
+                    </Button>
 
                     <Button x:Name="BtnNext"
                             Grid.Column="4"
-                            Content="Next"
-                            Theme="{StaticResource TutorialPrimaryButton}"/>
+                            Theme="{StaticResource TutorialPrimaryButton}">
+                        <TextBlock Text="{loc:Str btn_next}"/>
+                    </Button>
                 </Grid>
             </Grid>
         </Border>

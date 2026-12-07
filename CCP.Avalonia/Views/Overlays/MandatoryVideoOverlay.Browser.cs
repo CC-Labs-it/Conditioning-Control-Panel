@@ -55,6 +55,7 @@ internal sealed partial class MandatoryVideoOverlay
         var gentle = Services.Safety.GentleVisuals.On;
         var rate = MandatoryVideoPlaybackRules.PlaybackRate(gentle, Services.Safety.GentleVisuals.Speed);
         var fadeMs = gentle ? (int)Math.Round(Services.Safety.GentleVisuals.FadeSeconds * 1000) : 0;
+        var blur = CoreSettings.Current.VideoBlurredBackgroundEnabled;
         for (var i = 0; i < views.Count; i++)
         {
             var (x, view) = (_surfaces[i], views[i]);
@@ -62,7 +63,8 @@ internal sealed partial class MandatoryVideoOverlay
             x.Picture.Children.Add(view.View);
             view.Message += m => OnBrowserMessage(view, m);
             view.Failed += media => OnBrowserFailed(view, media);
-            view.Start(url!, i == 0, PlayerVolume, rate, fadeMs);
+            // WPF BrowserVideoEngine.cs:554-557 and VideoService.Browser.cs:179: every surface carries strict.
+            view.Start(url!, i == 0, PlayerVolume, rate, fadeMs, _strict, blur);
         }
         Log.Information("VideoService: {File} plays in the browser engine", System.IO.Path.GetFileName(path));
         return true;
@@ -322,7 +324,7 @@ internal sealed partial class MandatoryVideoOverlay
             (view.View.Parent as Panel)?.Children.Remove(view.View);
             view.Dispose();
         }
-        public void Stop() { foreach (var v in views) v.Pause(); }
+        public void Stop() { foreach (var v in views) v.Stop(); }
         public void Dispose()
         {
             foreach (var v in views.ToList()) Drop(v);

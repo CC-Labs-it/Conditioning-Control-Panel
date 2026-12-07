@@ -19,6 +19,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private void InitializeOfflineModeUI()
         {
             if (CoreSettings.Current.OfflineMode) UpdateOfflineModeUI(true);
+            void onLanguage(object? _, EventArgs __) { if (CoreSettings.Current.OfflineMode) UpdateOfflineModeUI(true); }
+            LocalizationManager.Instance.LanguageChanged += onLanguage;
+            Closed += (_, _) => LocalizationManager.Instance.LanguageChanged -= onLanguage;
         }
 
         /// <summary>WPF SyncOfflineModeState / the tail of ChkOfflineMode_Changed: offline stops
@@ -77,7 +80,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 SetOfflineDisabled(page?.FindControl<Button>("BtnPopOutBrowser"), isOffline);
                 if (page?.FindControl<TextBlock>("TxtBrowserStatus") is { } status)
                 {
-                    status.Text = isOffline ? "● Offline" : "● Ready";
+                    status.Bind(TextBlock.TextProperty, new global::Avalonia.Data.Binding(
+                        isOffline ? "[lb_tooltip_offline]" : "[modpicker_status_done]")
+                    {
+                        Source = LocalizationManager.Instance,
+                        Mode = global::Avalonia.Data.BindingMode.OneWay,
+                        StringFormat = "● {0}",
+                    });
                     if (isOffline) status.Foreground = new SolidColorBrush(Color.FromRgb(128, 128, 128));
                     else status.Bind(TextBlock.ForegroundProperty, status.GetResourceObservable("PinkBrush"));
                 }
