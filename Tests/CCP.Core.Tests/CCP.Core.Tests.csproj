@@ -49,6 +49,7 @@
     <Compile Include="..\ConditioningControlPanel.Tests\WpfBootstrapWait.cs" Link="WpfBootstrapWait.cs" />
     <Compile Include="..\ConditioningControlPanel.Tests\AwarenessEntitlementWiringTests.cs" Link="AwarenessEntitlementWiringTests.cs" />
     <Compile Include="..\ConditioningControlPanel.Tests\LockdownDoseRecoverySharingTests.cs" Link="LockdownDoseRecoverySharingTests.cs" />
+    <Compile Include="..\ConditioningControlPanel.Tests\MemoryStoreTests.cs" Link="MemoryStoreTests.cs" />
   </ItemGroup>
 
   <ItemGroup>
