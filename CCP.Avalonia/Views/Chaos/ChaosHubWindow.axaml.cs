@@ -376,8 +376,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 _tabImprove.IsEnabled = glass;
                 _tabImprove.Opacity = glass ? 1.0 : 0.40;
                 _tabImprove.Content = glass ? "the Looking Glass" : Glyphed(13, "???", IconKind.LockClosed);
-                ToolTip.SetTip(_tabImprove, glass ? null
-                    : RevealWallTip + "\n" + ChaosRanks.RankSpecifics(ChaosRank.Slipping, ChaosMeta.State.RunsCompleted));
+                // WPF Reveals.cs:66-72: the locked wall gets a rich ChaosTips card.
+                if (glass) ToolTip.SetTip(_tabImprove, null);
+                else ChaosOverlayWindow.ChaosTips.Attach(_tabImprove, "???", RevealWallTip,
+                    ChaosRanks.RankSpecifics(ChaosRank.Slipping, ChaosMeta.State.RunsCompleted));
                 ToolTip.SetShowOnDisabled(_tabImprove, !glass);
                 if (!glass && _tabImprove.IsChecked == true) ShowTab("loadout");
 
@@ -388,10 +390,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 foreach (var name in new[] { "HdrAccessories", "BoonHostAccessories", "CardBagAccessories" }) Part<Control>(name).IsVisible = accessories;
                 Part<Control>("StubToys").IsVisible = !toys;
                 Part<Control>("StubAccessories").IsVisible = !accessories;
-                ToolTip.SetTip(Part<Control>("StubToys"), RevealWallTip
-                    + "\nopens with your first toy pocket. she sews pockets for gold (her corner, later her bench).");
-                ToolTip.SetTip(Part<Control>("StubAccessories"), RevealWallTip
-                    + "\nopens with your first accessory pocket. she sews pockets for gold (her corner, later her bench).");
+                // WPF Reveals.cs:46-49.
+                ChaosOverlayWindow.ChaosTips.Attach(Part<Control>("StubToys"), "???", RevealWallTip,
+                    "opens with your first toy pocket. she sews pockets for gold (her corner, later her bench).");
+                ChaosOverlayWindow.ChaosTips.Attach(Part<Control>("StubAccessories"), "???", RevealWallTip,
+                    "opens with your first accessory pocket. she sews pockets for gold (her corner, later her bench).");
 
                 _herCornerCard.IsVisible = RevealService.IsUnlocked(RevealIds.HerCorner);
                 if (_herCornerCard.IsVisible) BuildHerCorner();
@@ -1498,7 +1501,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             _improvementsHost.Children.Clear();
             _improvementsHost.Children.Add(GoldBalanceLine());
             foreach (var item in ChaosBench.Items) _improvementsHost.Children.Add(BenchRow(item));
-            foreach (var name in ChaosBench.ReservedRows) _improvementsHost.Children.Add(HazyRow(name, WallTip));
+            foreach (var name in ChaosBench.ReservedRows) _improvementsHost.Children.Add(HazyRow(name, RevealWallTip));
             if (ChaosMeta.AtLeast(ChaosRank.Devoted))
                 foreach (var name in ChaosBench.ClaimedReservedRows) _improvementsHost.Children.Add(HazyRow(name, BottomTip));
         }
@@ -1514,7 +1517,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             _herCornerCard.IsVisible = RevealService.IsUnlocked(RevealIds.HerCorner);
         }
 
-        private const string WallTip = "not yet. she hasn't decided what it costs.";
         private const string DeeperTip = "she'll sell this to someone deeper.";
         private const string BottomTip = "the bottom is not where you think it is.";
 
@@ -1535,7 +1537,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         /// owned, or for sale.</summary>
         private Border BenchRow(ChaosBenchItem item)
         {
-            if (ChaosBench.IsHazy(item)) return HazyRow("???", WallTip);
+            if (ChaosBench.IsHazy(item)) return HazyRow("???", RevealWallTip);
             bool owned = ChaosBench.IsOwned(item), rankShort = ChaosBench.IsRankShort(item);
 
             var goldColor = Color.FromRgb(0xE8, 0xB4, 0x43);
