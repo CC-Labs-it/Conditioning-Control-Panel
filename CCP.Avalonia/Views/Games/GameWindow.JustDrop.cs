@@ -410,11 +410,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     if (JustDropBridge.ParseHaptic(payload) is { } h) JustDropHapticDirector.OnHaptic(h);
                     break;
                 case "caps-request":
-                    var s = CoreSettings.Service?.Current;
-                    // shortcut: local asset counts come from JustDropAssetHost in s19-justdrop-host-b; report 0/0 until then.
-                    Post(JustDropBridge.Caps(JustDropHapticDirector.Ready, CoreHaptics.Service?.IsConnected == true,
-                        images: 0, videos: 0,
-                        JustDropBridge.EffectiveMediaSource(s?.MediaSource, s?.HasRemoteMediaConsent ?? false)));
+                    // WPF JustDropHostService.cs:313-323: count the player's assets off the UI thread, answer on it.
+                    var assets = JustDropAssets;
+                    _ = System.Threading.Tasks.Task.Run(JustDropAssetMap.Count).ContinueWith(t =>
+                    {
+                        if (_closing || JustDropAssets != assets) return;
+                        var (images, videos) = t.IsFaulted ? (0, 0) : t.Result;
+                        var s = CoreSettings.Service?.Current;
+                        Post(JustDropBridge.Caps(JustDropHapticDirector.Ready, CoreHaptics.Service?.IsConnected == true,
+                            images, videos,
+                            JustDropBridge.EffectiveMediaSource(s?.MediaSource, s?.HasRemoteMediaConsent ?? false)));
+                    }, System.Threading.Tasks.TaskScheduler.FromCurrentSynchronizationContext());
                     break;
             }
         }

@@ -89,6 +89,13 @@ public sealed class JustDropHostBridgeTests
         });
     }
 
+    // caps counts the assets off the UI thread (WPF JustDropHostService.cs:313), so the answer lands a few jobs later.
+    private static void PumpUntilCaps(List<JObject> posted)
+    {
+        for (var i = 0; i < 300 && !posted.Exists(m => (string?)m["type"] == "caps"); i++) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }
+        Dispatcher.UIThread.RunJobs();
+    }
+
     private static void RaiseConnectionChanged(HapticService haptics, bool connected)
     {
         var field = typeof(HapticService).GetField("ConnectionChanged", BindingFlags.Instance | BindingFlags.NonPublic);
@@ -125,7 +132,7 @@ public sealed class JustDropHostBridgeTests
     public void CapsRequest_AnswersInCcpHostEnvelope_AndRequiresMasterHapticsSwitch() => RunWithJustDropWindow((win, posted, _) =>
     {
         win.Web.OnWebMessage("{\"source\":\"justdrop\",\"v\":1,\"type\":\"caps-request\"}");
-        Dispatcher.UIThread.RunJobs();
+        PumpUntilCaps(posted);
 
         var caps = Assert.Single(posted, m => (string?)m["type"] == "caps");
         Assert.Equal(JustDropBridge.HostSource, (string?)caps["source"]);
@@ -134,6 +141,38 @@ public sealed class JustDropHostBridgeTests
         Assert.False((bool)caps["payload"]!["haptics"]!);
         Assert.Equal("local", (string?)caps["payload"]!["mediaSource"]);
     }, hapticsEnabled: false, remoteConsent: false, mediaSource: "mixed");
+
+    /// <summary>WPF JustDropHostService.cs:313-323 + JustDropBridge.cs:84-88: caps carries the player's real local
+    /// image and video counts (JustDropAssetMap.Count), not 0/0.</summary>
+    [Fact]
+    public void CapsRequest_CarriesTheLocalAssetCounts()
+    {
+        var root = System.IO.Directory.CreateTempSubdirectory("jd-caps-").FullName;
+        var oldAssets = CorePaths.EffectiveAssetsProvider;
+        var oldPacks = ContentPackStore.Current;
+        try
+        {
+            System.IO.Directory.CreateDirectory(System.IO.Path.Combine(root, "images", "sub"));
+            System.IO.Directory.CreateDirectory(System.IO.Path.Combine(root, "videos"));
+            foreach (var f in new[] { "images/a.png", "images/b.jpg", "images/sub/c.webp", "images/notes.txt", "videos/d.mp4", "videos/e.webm" })
+                System.IO.File.WriteAllBytes(System.IO.Path.Combine(root, f.Replace('/', System.IO.Path.DirectorySeparatorChar)), new byte[] { 1 });
+            CorePaths.EffectiveAssetsProvider = () => root;
+            ContentPackStore.Current = null;
+            RunWithJustDropWindow((win, posted, _) =>
+            {
+                win.Web.OnWebMessage("{\"source\":\"justdrop\",\"v\":1,\"type\":\"caps-request\"}");
+                PumpUntilCaps(posted);
+                var assets = Assert.Single(posted, m => (string?)m["type"] == "caps")["payload"]!["assets"]!;
+                Assert.Equal((3, 2), ((int)assets["images"]!, (int)assets["videos"]!));
+            });
+        }
+        finally
+        {
+            CorePaths.EffectiveAssetsProvider = oldAssets;
+            ContentPackStore.Current = oldPacks;
+            System.IO.Directory.Delete(root, true);
+        }
+    }
 
     [Fact]
     public void CapsRequest_SentDuringFirstNavigation_IsAnsweredOnceItCompletes() => RunWithJustDropWindow((win, posted, _) =>
@@ -149,7 +188,7 @@ public sealed class JustDropHostBridgeTests
         Assert.DoesNotContain(posted, m => (string?)m["type"] == "caps");
 
         win.Web.OnNavigationCompleted(LiveShopUrl);
-        Dispatcher.UIThread.RunJobs();
+        PumpUntilCaps(posted);
         Assert.Single(posted, m => (string?)m["type"] == "caps");
     }, completeNavigation: false);
 
