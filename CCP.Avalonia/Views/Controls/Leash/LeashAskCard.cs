@@ -1,8 +1,9 @@
 // WPF Controls/Leash/LeashAskCard.cs:70-138 (layout), :141-240 (levels), :244-278 (answer).
 // WPF Controls/Leash/Explain/LeashExplainCard.cs:70-225 (grid), :232-246 (visible read clock).
 // WPF Controls/Leash/Explain/LeashExplainer.cs:278-282 (remember the answered intro).
-// Missing: LeashFx chip pops (the Denied cue, avatar photo and explainer art/entrance are wired). WPF cut copy: Explain/LeashExplainCard.cs:91.
+// Missing: nothing listed (the Denied cue, avatar photo, explainer art/entrance, window thud and level chip pop are wired). WPF cut copy: Explain/LeashExplainCard.cs:91.
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -12,8 +13,10 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls;
+using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Localization;
+using ConditioningControlPanel.Services.EmiDesk;
 using ConditioningControlPanel.Services.Leash;
 using F = ConditioningControlPanel.Avalonia.Views.Controls.FriendsDrawer;
 using LeashUiRules = ConditioningControlPanel.Controls.Leash.LeashUiRules;
@@ -34,6 +37,8 @@ public sealed class LeashAskCard : Border
     private readonly Border _switchHost = new();
     private readonly Border _guideHost = new();
     private readonly WrapPanel _allowed = new() { Margin = new Thickness(0, 8, 0, 0), Tag = "leash-ask-allowed" };
+    private readonly List<ScaleTransform> _popScales = new();
+    private BeatLoop? _chipPop;
     private readonly TextBlock _error;
     private LeashIntensity _level = LeashIntensity.Standard;
     private DispatcherTimer? _readTimer;
@@ -101,6 +106,7 @@ public sealed class LeashAskCard : Border
             TextAlignment = TextAlignment.Center, Margin = new Thickness(2, 10, 2, 0), IsVisible = false, Tag = "leash-ask-error",
         };
         _body.Children.Add(_error);
+        DetachedFromVisualTree += (_, _) => StopChipPop();
         // WPF LeashAskCard.Build: the first ask keeps "Put it on" off until the explainer was on screen long enough.
         if (LeashIntroRule.ShouldExplain(CoreSettings.Current, LeashIntroSide.Leashed))
         {
@@ -163,6 +169,7 @@ public sealed class LeashAskCard : Border
         }
         _switchHost.Child = new Border { Background = Chip, CornerRadius = new CornerRadius(10), Padding = new Thickness(3), Tag = "leash-ask-level", Child = g };
         _guideHost.Child = new LeashLevelHelp(_level, lines: false, maxTable: 220);
+        StopChipPop();
         _allowed.Children.Clear();
         foreach (var k in LeashUiRules.PunishOrder)
         {
@@ -177,10 +184,45 @@ public sealed class LeashAskCard : Border
             });
         }
     }
+    // WPF Controls/Leash/LeashAskCard.cs:231-239, Controls/Leash/LeashFx.cs:68-73, :135-147.
     internal void SetLevel(LeashIntensity level)
     {
+        var up = (int)level > (int)_level;
         _level = level;
         PaintLevel();
+        if (up) PopAllowedChips();
+    }
+    private void PopAllowedChips()
+    {
+        var k = F.FeedMotionAmount;
+        if (k <= 0 || RenderProof.Rendering) return;
+        foreach (var child in _allowed.Children)
+        {
+            if (child is not Border b || b.Tag is not string s || !s.EndsWith(":on", StringComparison.Ordinal)) continue;
+            b.RenderTransformOrigin = RelativePoint.Center;
+            var scale = new ScaleTransform(1, 1);
+            b.RenderTransform = scale;
+            _popScales.Add(scale);
+        }
+        if (_popScales.Count == 0) return;
+        _chipPop = new BeatLoop(_allowed, seconds => StepChipPop(seconds * 1000, k)) { OnParked = StopChipPop };
+        _chipPop.Start();
+    }
+    private void StepChipPop(double ms, double amount)
+    {
+        if (ms >= 360) { StopChipPop(); return; }
+        var v = ms <= 100
+            ? 1 - Math.Pow(1 - Math.Clamp(ms / 100, 0, 1), 2)
+            : 1 - EmiTossRules.ElasticOut(Math.Clamp((ms - 100) / 260, 0, 1));
+        var s = 1 + 0.18 * amount * v;
+        foreach (var scale in _popScales) scale.ScaleX = scale.ScaleY = s;
+    }
+    private void StopChipPop()
+    {
+        _chipPop?.Stop();
+        _chipPop = null;
+        foreach (var scale in _popScales) scale.ScaleX = scale.ScaleY = 1;
+        _popScales.Clear();
     }
     /// <summary>WPF AnswerAsync: only a reply the server really took closes the card; anything else keeps
     /// it open and says why. An offer that is gone leaves "Not now" as a plain close.</summary>
