@@ -46,6 +46,7 @@ internal static class AccountSeed
     internal static bool Seed(Func<string, ProviderSubscription>? make = null, Func<ProviderSubscription, DiscordAccount>? makeDiscord = null,
         IntakePassService? intakePass = null)
     {
+        LastKnownUnifiedId = null;
         PrizeOwnership.Seed();
         make ??= prefix => new ProviderSubscription(prefix);
         makeDiscord ??= peer => new DiscordAccount(() => peer);
@@ -147,6 +148,10 @@ internal static class AccountSeed
     /// <summary>WPF App.ReauthenticateAfterMergedSwapAsync: mint a fresh token from an existing provider.</summary>
     internal static Task<bool> ReauthenticateAfterMergedSwapAsync() => MergedAccountRecoveryHead.ReauthenticateAsync();
 
+    /// <summary>WPF App.xaml.cs:844 + MainWindow.Login.cs:354 (_lastKnownUnifiedId): the stored unified id at launch,
+    /// refreshed on every logout, kept after an expired session clears it, so a later sign-in to a different account still wipes the old account's local progression (LoginDialog.ClearIfOtherAccount).</summary>
+    internal static string? LastKnownUnifiedId { get; set; }
+
     /// <summary>WPF App.xaml.cs:2267 restore: the unified id persisted from the previous session. Unlike WPF,
     /// only when something can still prove it (an auth token, or a signed-in provider): with no Secret Service
     /// the token is gone after a restart, so the identity is not restored except for a pending merged swap.</summary>
@@ -154,6 +159,7 @@ internal static class AccountSeed
     {
         var id = CoreSettings.Current.UnifiedId;
         if (string.IsNullOrEmpty(id)) return;
+        LastKnownUnifiedId = id; // WPF App.xaml.cs:2073, taken before session validation can clear the stored id
         if (!CoreSettings.Current.MergedSignInPending && string.IsNullOrEmpty(CoreSettings.Current.AuthToken)
             && Patreon?.IsAuthenticated != true && Discord?.IsAuthenticated != true && SubscribeStar?.IsAuthenticated != true)
         {
@@ -298,6 +304,7 @@ internal static class AccountSeed
             ResetWeeklyQuest = () => App.Quests?.ForceRegenerateWeeklyQuest(),
             // WPF ProfileSyncService.cs:1574-1610,2031-2051: the lifetime stats block both ways.
             StatsEngine = () => App.Achievements,
+            ResolveStreakBreak = (engine, settings, id) => LoginStreakHead.Resolve(engine, settings),
             StatsQuests = () => App.Quests,
             StatsDayLog = () => App.FeatureDayLog,
             Prizes = PrizeOwnership.Feed,
@@ -617,6 +624,7 @@ internal static class AccountSeed
         // WPF MainWindow.Login.cs:278-284 (restack b164, #3916): a plain logout keeps the day's quest progress,
         // stamped with its owner so a different account's next load wipes it (ClaimLocalQuests).
         if (!accountDeleted) App.Quests?.StampOwner(CoreAccount.UnifiedUserId ?? CoreSettings.Current.UnifiedId);
+        LastKnownUnifiedId = CoreAccount.UnifiedUserId ?? CoreSettings.Current.UnifiedId ?? LastKnownUnifiedId;
         CoreAccount.UnifiedUserId = null;
         CoreSettings.Current.MergedSignInPending = false;
         var s = CoreSettings.Current;

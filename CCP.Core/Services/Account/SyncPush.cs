@@ -110,6 +110,7 @@ namespace ConditioningControlPanel.Services
         public Action<JObject?>? ApplyLoginStreak { get; set; }
         public Action? ResetDailyQuest { get; set; }
         public Action? ResetWeeklyQuest { get; set; }
+        internal Action<AchievementEngine, AppSettings, string>? ResolveStreakBreak { get; set; }
         /// <summary>The head's lifetime stores for the stats block (WPF App.Achievements, App.Quests, App.FeatureDayLog).
         /// Null engine: stats stay unknown and are neither merged nor sent.</summary>
         internal Func<AchievementEngine?>? StatsEngine { get; set; }
@@ -414,6 +415,7 @@ namespace ConditioningControlPanel.Services
             var session = Volatile.Read(ref _sessionVersion);
             if ((!Loaded && !allowUnread) || !SignedIn(s)) { Log.Debug("Profile sync skipped ({Reason}) - not loaded this session or not signed in", reason); return false; }
             if (!await _gate.WaitAsync(waitForGate ? TimeSpan.FromSeconds(5) : TimeSpan.Zero)) return false;
+            var id = s.UnifiedId!;
             try
             {
                 if (LastSyncTime is { } last && UtcNow() - last < Cooldown) { Log.Debug("Profile sync skipped - cooldown active"); return false; }
@@ -458,7 +460,6 @@ namespace ConditioningControlPanel.Services
                     SyncHealthChanged?.Invoke(this, ConsecutiveSyncFailures);
                     return false;
                 }
-                var id = s.UnifiedId!;
                 if ((!Loaded && !allowUnread) || !SignedIn(s) || !ReferenceEquals(s, CoreSettings.Current)
                     || session != Volatile.Read(ref _sessionVersion)) return false;
                 Prizes?.NoteAccount(id);
@@ -536,12 +537,14 @@ namespace ConditioningControlPanel.Services
                             SyncHealthChanged?.Invoke(this, ConsecutiveSyncFailures);
                         }
                         LastSyncTime = UtcNow();
+                        if (response.StatusCode == HttpStatusCode.Conflict) QueueStreakResolve(s, id, session);
                         Log.Warning("V2 Profile sync refused by server ({Status}), will retry after the cooldown", (int)response.StatusCode);
                         return false;
                     }
                     await AuthRecovery.HandleUnauthorizedAsync(response);
                     Log.Warning("V2 Profile sync failed: {Status} (error body {Bytes} bytes)", (int)response.StatusCode, json.Length);
                     NoteFailureForBackoff((int)response.StatusCode, tokenUsed);
+                    if ((int)response.StatusCode is >= 400 and < 500) QueueStreakResolve(s, id, session);
                     return false;
                 }
                 LastSyncTime = UtcNow();
@@ -599,6 +602,8 @@ namespace ConditioningControlPanel.Services
                     stageDue = Descent.DescentMigration.ReleaseStageCeremony(s, DateTime.Now);
                 }
                 catch (Exception ex) { Log.Debug("V2 Sync: Could not parse server flags: {Error}", ex.Message); }
+                // WPF ProfileSyncService.cs:2284,2621-2634: an accepted reply settles a deferred streak break, after the stats merge.
+                QueueStreakResolve(s, id, session);
                 // WPF ProfileSyncService.cs:2597: repaint even if later reply processing failed.
                 if (s.PlayerLevel != replyStartLevel || Math.Abs(s.PlayerXP - replyStartXp) >= 0.01)
                     CoreDispatch.Post(() =>
@@ -627,6 +632,7 @@ namespace ConditioningControlPanel.Services
                 // (a cancellation wrapping a TimeoutException) is a hung proxy and backs off like any other.
                 if (!IsExpectedCancellation(ex) || ex.InnerException is TimeoutException)
                     NoteFailureForBackoff(null, s.AuthToken);
+                QueueStreakResolve(s, id, session);
                 return false;
             }
             finally { _gate.Release(); }
@@ -649,6 +655,25 @@ namespace ConditioningControlPanel.Services
                 if (!unread && Loaded && daily) ResetDailyQuest?.Invoke();
                 if (!unread && Loaded && weekly) ResetWeeklyQuest?.Invoke();
             });
+        }
+
+        private void QueueStreakResolve(AppSettings s, string account, int session)
+        {
+            try
+            {
+                var engine = StatsEngine?.Invoke();
+                var progress = engine?.Progress;
+                if (engine == null || progress == null || ResolveStreakBreak == null) return;
+                CoreDispatch.Post(() =>
+                {
+                    if (session != Volatile.Read(ref _sessionVersion) || !ReferenceEquals(s, CoreSettings.Current)
+                        || !SignedIn(s) || s.UnifiedId != account || !ReferenceEquals(StatsEngine?.Invoke(), engine)
+                        || !ReferenceEquals(engine.Progress, progress)) return;
+                    try { ResolveStreakBreak?.Invoke(engine, s, account); }
+                    catch (Exception ex) { Log.Warning(ex, "Deferred streak resolve failed"); }
+                });
+            }
+            catch (Exception ex) { Log.Warning(ex, "Deferred streak dispatch failed"); }
         }
 
         // WPF ProfileSyncService.cs:1802-1807,2031-2051,2097: the force override, then the stats merge, its save and
