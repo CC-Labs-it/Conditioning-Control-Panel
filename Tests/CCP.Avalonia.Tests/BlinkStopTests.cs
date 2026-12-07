@@ -70,11 +70,34 @@ public sealed class BlinkStopTests
         // (StopEngine -> Sessions.Pause), lock cards close (App.xaml.cs:1778), the tube is silenced.
         // Plus keyword-triggers (hard rule 6, restack fixkwstop): the panic pass switches them off, so this stop does too.
         // dares-cards: the Dares cards close on the 6-blink stop, stricter than WPF StopAllForRecalibration (decisions 2026-11-28).
-        Assert.Equal(new[] { "leash-task", "dares-cards", "dares", "winter", "blink-trainer", "mantra-chant", "audio-playlist", "radio", "companion-audio", "mantra", "keyword-triggers", "takeover", "engine", "pink-rush", "tube-speech", "lock-cards", "gaze-refine" }, stopped);
+        // sparkle-flight: WPF LabTab.cs:230, the flight and its bells stop.
+        Assert.Equal(new[] { "leash-task", "dares-cards", "dares", "winter", "sparkle-flight", "blink-trainer", "mantra-chant", "audio-playlist", "radio", "companion-audio", "mantra", "keyword-triggers", "takeover", "engine", "pink-rush", "tube-speech", "lock-cards", "gaze-refine" }, stopped);
         // A recalibration stop, not a panic: today's program run is paused by the engine stop, never ended,
         // and the camera, mic, AI and toys are left alone.
         foreach (var kept in new[] { "program-session", "camera", "voice-capture", "ai-followups", "haptics", "remote-haptics", "intake", "chaos" })
             Assert.DoesNotContain(kept, stopped);
+        return Task.CompletedTask;
+    });
+
+    /// <summary>WPF LabTab.cs:287 InteractionQueue.ForceReset: the stop frees the interaction slot.</summary>
+    [Fact]
+    public Task BlinkStopResetsTheInteractionQueue() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        var previous = PanicSurfaces.All;
+        try
+        {
+            LockCardWindow.BeginWebVideoTakeover();
+            Assert.True(LockCardWindow.WebVideoClaimed);
+            PanicSurfaces.All = Array.Empty<PanicSurfaces.Surface>();
+            MainShellWindow.StopAllForRecalibration(null);
+            Assert.False(LockCardWindow.WebVideoClaimed);
+        }
+        finally
+        {
+            LockCardWindow.EndWebVideo();
+            PanicSurfaces.All = previous;
+        }
         return Task.CompletedTask;
     });
 
