@@ -156,7 +156,7 @@ public sealed class VaultGateTests
     });
 
     [Fact]
-    public Task PadlockOpensTheCardAndItsLinksClick() => AvaloniaTestDispatcher.RunAsync(() =>
+    public Task PadlockOpensTheCardAndItsLinksClick() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         EnsureAvalonia();
         var shell = new MainShellWindow();
@@ -191,12 +191,12 @@ public sealed class VaultGateTests
             Click(card!, Loc.GetF("vaultgate_billing_yearly", PlanCatalog.YearlyOffPercent(PlanCatalog.Current.Basic)));
             Assert.Contains(Loc.Get("vaultgate_yearly_note"), Texts(card!));
             Click(card!, Loc.Get("vaultgate_back"));
+            await Task.Delay(ConditioningControlPanel.Services.Safety.GentleVisuals.FadeMs(190) + 150);
             Assert.Contains(Loc.Get("vaultgate_signin"), Texts(card!));
             Click(card!, Loc.Get("vaultgate_close"));
             Assert.Null(VaultGateDialog.Open);
         }
         finally { VaultGateDialog.Open?.Close(); shell.Close(); }
-        return Task.CompletedTask;
     });
 
     [Fact]
@@ -218,6 +218,17 @@ public sealed class VaultGateTests
             var struck = card.GetVisualDescendants().OfType<TextBlock>().Single(t => "struck".Equals(t.Tag));
             Assert.Equal(VaultOffer.Money(VaultOffer.PriceFor(1, cur).MonthlyCents, cur), struck.Text);
             Assert.Contains(Loc.Get("vaultgate_sale_first"), Texts(card));
+            VaultGateDialog.Sale = new VaultSaleInfo(20, DateTime.UtcNow.AddDays(2), new[] { 1 });
+            Click(card, Loc.Get("vaultgate_compare"));
+            var basic = card.GetVisualDescendants().OfType<StackPanel>().Single(p => p.Name == "BasicSale");
+            var prime = card.GetVisualDescendants().OfType<StackPanel>().Single(p => p.Name == "PrimeSale");
+            Assert.Equal(2, basic.Children.Count); Assert.Equal(Loc.GetF("vaultgate_sale_line", 20, VaultOffer.Money(VaultOffer.PriceFor(1, cur).MonthlyCents, cur)), ((TextBlock)basic.Children[0]).Text);
+            Assert.Empty(prime.Children); Assert.Equal(Loc.GetF("vaultgate_sale_ends", VaultSale.EndsText(VaultGateDialog.Sale!)!), ((TextBlock)basic.Children[1]).Text);
+            Assert.DoesNotContain(card.GetVisualDescendants().OfType<Border>().Where(b => b.Name == "PriceStamp").SelectMany(b => b.GetVisualDescendants().OfType<TextBlock>()), t => basic.Children.OfType<TextBlock>().Any(sale => sale.Text == t.Text));
+            Click(card, Loc.Get("vaultgate_billing_yearly"));
+            Assert.Empty(basic.Children);
+            Click(card, Loc.Get("vaultgate_billing_monthly"));
+            Assert.Equal(2, basic.Children.Count);
         }
         finally { VaultGateDialog.Sale = null; VaultGateDialog.Open?.Close(); }
         return Task.CompletedTask;
@@ -402,6 +413,51 @@ public sealed class VaultGateTests
         }
         finally { VaultGateDialog.Launch = previous; VaultGateDialog.Open?.Close(); }
         return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task BitcoinIsAvailableOnEveryFaceAndCountsTheClick() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        EnsureAvalonia();
+        var lines = new ConcurrentQueue<string>();
+        var oldRoot = FunnelBeacon.BaseUrlOverride;
+        var oldSend = FunnelBeacon.SendOverride;
+        var oldLaunch = VaultGateDialog.Launch;
+        var opened = new System.Collections.Generic.List<string>();
+        FunnelBeacon.BaseUrlOverride = "https://proxy.test";
+        FunnelBeacon.SendOverride = (_, body) => { lines.Enqueue(body); return Task.CompletedTask; };
+        VaultGateDialog.Launch = url => { opened.Add(url); return true; };
+        try
+        {
+            void Check(VaultGateDialog dialog, int count, bool stacked)
+            {
+                Dispatcher.UIThread.RunJobs();
+                var buttons = dialog.GetVisualDescendants().OfType<Button>().ToList();
+                var coins = buttons.Where(b => b.Content is TextBlock t && t.Text == Loc.Get("vaultgate_or_crypto")).ToList();
+                Assert.Equal(count, coins.Count);
+                Assert.Equal(count, buttons.Count(b => b.Content is TextBlock t && t.Text == Loc.Get("vaultgate_or_card")));
+                Assert.All(coins, coin => { Assert.Equal(Loc.Get("vaultgate_crypto_tip"), ToolTip.GetTip(coin)); Assert.True(coin.Focusable); });
+                if (stacked) Assert.All(coins, coin => Assert.Equal(new Thickness(0, 4, 0, 0), coin.Margin));
+            }
+            var dialog = VaultGateDialog.ShowOffer(null, null, 1, () => { });
+            Check(dialog, 1, false);
+            Click(dialog, Loc.Get("vaultgate_compare"));
+            Check(dialog, 2, true);
+            Click(dialog, Loc.Get("vaultgate_or_crypto"));
+            Assert.Null(VaultGateDialog.Open);
+            Assert.Equal(PlanCatalog.CryptoPassUrl, Assert.Single(opened));
+            for (var i = 0; i < 100 && !lines.Contains("cta_clicked|panel|vault|crypto"); i++) await Task.Delay(10);
+            Assert.Contains("cta_clicked|panel|vault|crypto", lines);
+            dialog = VaultGateDialog.ShowEnding(null, DateTime.UtcNow.AddDays(2), () => { });
+            Check(dialog, 1, false);
+        }
+        finally
+        {
+            VaultGateDialog.Open?.Close();
+            FunnelBeacon.BaseUrlOverride = oldRoot;
+            FunnelBeacon.SendOverride = oldSend;
+            VaultGateDialog.Launch = oldLaunch;
+        }
     });
 
     [Theory]
