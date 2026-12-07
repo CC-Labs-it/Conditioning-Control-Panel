@@ -35,6 +35,17 @@ public class DareLookTests
         Assert.Equal(Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb), DareLook.ToneColor(tone));
     }
 
+    // WPF Dialogs/Dares/DareSlipWindow.cs:253-262: the camera tick strip fills a star column, the pass line follows.
+    [Fact]
+    public void CameraTickStripFillsItsRow() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>
+    {
+        var how = global::ConditioningControlPanel.Avalonia.Views.Dialogs.Dares.DareSlipWindow.CameraHow();
+        var ticks = global::Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(how).OfType<Control>().Single(c => c.Tag as string == "dares-camera-ticks");
+        var row = Assert.IsType<Grid>(ticks.Parent);
+        Assert.Equal(0, Grid.GetColumn(ticks));
+        Assert.True(row.ColumnDefinitions[0].Width.IsStar);
+    });
+
     // WPF Controls/Dares/DareLook.cs:399-425: a blank not yet in hand has a dashed print underline, not a solid one.
     [Fact]
     public void OpenBlankUnderlineIsDashed() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>
