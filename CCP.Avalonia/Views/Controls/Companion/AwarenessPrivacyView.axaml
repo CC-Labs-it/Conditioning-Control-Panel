@@ -431,6 +431,7 @@
                          reports the count, so a card showing "allowed" always says for how many. -->
                     <ToggleButton Theme="{StaticResource CmpToggleSwitchStyle}" Margin="0,0,9,0"
                                   ToolTip.Tip="{Binding PageTitlesLabel}"
+                                  AutomationProperties.Name="{Binding PageTitlesLabel}"
                                   ToolTip.ShowOnDisabled="True"
                                   IsEnabled="{Binding IsEverythingAvailable}"
                                   IsChecked="{Binding AllowPageTitles, Mode=TwoWay}"/>

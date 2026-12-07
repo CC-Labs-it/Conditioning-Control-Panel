@@ -282,6 +282,7 @@
                     </StackPanel>
                     <ToggleButton x:Name="SpiceToggle" Grid.Column="2" Theme="{StaticResource CmpToggleSwitchStyle}"
                                   VerticalAlignment="Center" ToolTip.Tip="{Binding SpiceSubtitle}"
+                                  AutomationProperties.Name="{Binding SpiceSubtitle}"
                                   IsChecked="{Binding IsSpiceOn, Mode=TwoWay}"/>
                 </Grid>
             </Border>

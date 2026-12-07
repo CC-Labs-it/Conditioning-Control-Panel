@@ -73,7 +73,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 var count = StartupLadder.Inbox.UnreadCount;
                 btn.Content = count > 99 ? "99+" : count.ToString();
                 btn.IsVisible = count > 0;
-                ToolTip.SetTip(btn, InboxFlyout.Str("inbox_tooltip", "Things that were waiting for a quieter moment"));
                 if (count == 0) CloseInboxPopup();
             }
             catch (Exception ex) { Log.Debug("Inbox badge refresh: {E}", ex.Message); }

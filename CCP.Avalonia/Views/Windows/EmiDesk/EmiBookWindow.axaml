@@ -198,7 +198,8 @@
                         <Button x:Name="Tab1" Grid.Column="1" Theme="{StaticResource TabChip}"/>
                         <Button x:Name="Tab2" Grid.Column="2" Theme="{StaticResource TabChip}"/>
                         <Button x:Name="BtnClose" Grid.Column="3" Theme="{StaticResource ChromeChip}"
-                                Content="x" ToolTip.Tip="{loc:Str emi_book_close}"/>
+                                Content="x" ToolTip.Tip="{loc:Str emi_book_close}"
+                                AutomationProperties.Name="{loc:Str emi_book_close}"/>
                         <Border Grid.ColumnSpan="4" VerticalAlignment="Bottom" Height="2"
                                 Background="#FF0E0E1C"/>
                     </Grid>

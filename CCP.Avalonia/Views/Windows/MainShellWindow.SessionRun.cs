@@ -269,9 +269,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (Named<TextBlock>("TxtPauseIcon") is { } icon) icon.Text = paused ? "\u25B6" : "\u23F8";
             Named<Tabs.ProgramsTabView>("ProgramsTab")?.RefreshLiveSessionProgress();
             var count = App.Sessions?.PauseCount ?? 0;
-            b.Bind(ToolTip.TipProperty, paused || count == 0
+            Binding PauseLabel() => paused || count == 0
                 ? (Binding)new StrExtension(paused ? "tooltip_resume_session" : "tooltip_pause_session_100_xp_penalty_per_pause").ProvideValue(null!)
-                : new Binding { Source = Loc.GetF("tooltip_pause_session_100_xp_penalty_per_pause_npause", count) });
+                : new Binding { Source = Loc.GetF("tooltip_pause_session_100_xp_penalty_per_pause_npause", count) };
+            b.Bind(ToolTip.TipProperty, PauseLabel());
+            b.Bind(global::Avalonia.Automation.AutomationProperties.NameProperty, PauseLabel());
             RefreshBarStatus();
         }
 

@@ -180,7 +180,8 @@
                     HorizontalAlignment="Right" VerticalAlignment="Top"
                     Opacity="0" Cursor="Hand"
                     Focusable="False"
-                    ToolTip.Tip="{loc:Str emi_desk_tip_close}">
+                    ToolTip.Tip="{loc:Str emi_desk_tip_close}"
+                    AutomationProperties.Name="{loc:Str emi_desk_tip_close}">
                 <Button.Transitions>
                     <Transitions>
                         <DoubleTransition Property="Opacity" Duration="0:0:0.14"/>
@@ -216,7 +217,8 @@
                     HorizontalAlignment="Left" VerticalAlignment="Top"
                     Opacity="0" Cursor="Hand"
                     Focusable="False"
-                    ToolTip.Tip="{loc:Str emi_desk_tip_gear}">
+                    ToolTip.Tip="{loc:Str emi_desk_tip_gear}"
+                    AutomationProperties.Name="{loc:Str emi_desk_tip_gear}">
                 <Button.Transitions>
                     <Transitions>
                         <DoubleTransition Property="Opacity" Duration="0:0:0.14"/>
@@ -258,7 +260,8 @@
                     HorizontalAlignment="Left" VerticalAlignment="Top"
                     Opacity="0" Cursor="Hand"
                     Focusable="False"
-                    ToolTip.Tip="{loc:Str emi_desk_tip_help}">
+                    ToolTip.Tip="{loc:Str emi_desk_tip_help}"
+                    AutomationProperties.Name="{loc:Str emi_desk_tip_help}">
                 <Button.Transitions>
                     <Transitions>
                         <DoubleTransition Property="Opacity" Duration="0:0:0.14"/>
