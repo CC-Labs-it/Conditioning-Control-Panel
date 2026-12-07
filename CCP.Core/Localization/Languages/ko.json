@@ -6723,6 +6723,7 @@
   "arcademy_boot_error_body": "{0}을(를) 이 컴퓨터에서 시작할 수 없습니다.\n\n{1}",
   "intake_launch_failed_body": "Graded Intake를 시작할 수 없습니다:\n\n{0}",
   "arcademy_open_failed_body": "The Arcademy를 열 수 없습니다:\n\n{0}",
+  "fyp_open_failed_body": "For You 피드를 열 수 없습니다:\n\n{0}",
   "arcademy_boot_failed_this_session": "The Arcademy가 이 컴퓨터에서 지난번 시도에 시작하지 못했습니다.\n\n다시 열어 볼까요?",
   "_comment_pbp_door": "Piece by Piece (Play wall strip, failure dialog)",
   "play_pbp_title": "Piece by Piece",

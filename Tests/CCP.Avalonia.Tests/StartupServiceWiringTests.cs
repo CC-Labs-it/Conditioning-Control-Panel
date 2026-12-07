@@ -17,6 +17,24 @@ namespace CCP.Avalonia.Tests;
 // SubscribePlaybackTime is the one clock the effects lane and this seed share (FunScriptPlayheadTests).
 public sealed class StartupServiceWiringTests
 {
+    // WPF App.xaml.cs:3376 seeds EmiDeskFire before AutoConnect (:3434): a toy that connects at launch reaches EMI.
+    [Fact]
+    public void HapticsMomentIsSeededBeforeTheDeskWires() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var desk = ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk.EmiDeskService.Instance;
+        var (priorFire, priorClock) = (ConditioningControlPanel.Services.HapticService.EmiDeskFire, desk.ClockMoment);
+        var seen = new System.Collections.Generic.List<string>();
+        try
+        {
+            ConditioningControlPanel.Services.HapticService.EmiDeskFire = null;
+            desk.ClockMoment = (name, _) => seen.Add(name);
+            App.SeedHapticsMoment();
+            ConditioningControlPanel.Services.HapticService.EmiDeskFire!("hapticsConnected", null);
+            Assert.Equal(new[] { "hapticsConnected" }, seen);
+        }
+        finally { ConditioningControlPanel.Services.HapticService.EmiDeskFire = priorFire; desk.ClockMoment = priorClock; }
+    });
+
     [Fact]
     public void HapticClockForwardsSeeksAndDetachesTheExactSubscriber() => AvaloniaTestDispatcher.Run(() =>
     {

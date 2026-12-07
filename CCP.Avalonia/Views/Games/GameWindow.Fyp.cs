@@ -29,6 +29,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
     {
         internal const string FypId = "fyp";
 
+        /// <summary>WPF OpenFypFeed (MainWindow.Lab.cs:250-255): a feed that fails to open says why.
+        /// launch and owner are test seams.</summary>
+        internal static void OpenFypFeed(Func<GameWindow?>? launch = null, Window? owner = null)
+        {
+            try { (launch ?? (() => Launch(FypId)))(); }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "OpenFypFeed failed");
+                if ((owner ?? Windows.MainShellWindow.Current) is { } o)
+                    _ = Dialogs.MessageDialog.ShowAsync(o, Loc.Get("tab_fyp"), Loc.GetF("fyp_open_failed_body", ex.Message));
+            }
+        }
+
         // WPF FeedOwnsTheScreen (BubbleCountService.cs:225): a visible feed that is not a ghost.
         internal static bool IsForYouOnScreen()
         {

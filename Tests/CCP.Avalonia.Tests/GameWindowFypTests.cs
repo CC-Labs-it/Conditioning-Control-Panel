@@ -31,6 +31,33 @@ namespace CCP.Avalonia.Tests;
 /// the remote batch and the sub probe are seams.</summary>
 public sealed class GameWindowFypTests
 {
+    // WPF MainWindow.Lab.cs:250-255: a feed that throws on open names the failure instead of vanishing.
+    [Fact]
+    public Task AFeedThatFailsToOpenSaysWhy() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        var owner = new Window();
+        owner.Show();
+        try
+        {
+            GameWindow.OpenFypFeed(() => throw new InvalidOperationException("webview gone"), owner);
+            ConditioningControlPanel.Avalonia.Views.Dialogs.MessageDialog? dialog = null;
+            for (var i = 0; i < 200 && dialog is null; i++)
+            {
+                Dispatcher.UIThread.RunJobs();
+                dialog = owner.OwnedWindows.OfType<ConditioningControlPanel.Avalonia.Views.Dialogs.MessageDialog>().SingleOrDefault();
+                if (dialog is null) await Task.Delay(10);
+            }
+            Assert.NotNull(dialog);
+            Assert.Equal(ConditioningControlPanel.Localization.Loc.GetF("fyp_open_failed_body", "webview gone"),
+                dialog!.FindControl<TextBlock>("TxtMessage")!.Text);
+            dialog.Close();
+        }
+        finally { owner.Close(); }
+    });
+
     private static void Run(Action<MainShellWindow, string> body)
     {
         AvaloniaTestDispatcher.Run(() =>

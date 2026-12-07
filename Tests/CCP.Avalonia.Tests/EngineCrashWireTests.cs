@@ -23,9 +23,12 @@ public class EngineCrashWireTests
             App.RecoverEngineCrash(() => fires++);
             Assert.Equal(1, fires);
             EngineCrashSentinel.Mark("running");
-            App.ClearEngineCrashOnExit();
+            ConditioningControlPanel.Services.Chaos.ChaosCrashSentinel.Mark("mode=dtrh-web");
+            App.ClearCrashSentinelsOnExit();
             Assert.False(File.Exists(path));
+            // WPF App.OnExit:6571: a clean exit mid-run must not report a chaos crash next launch.
+            Assert.False(File.Exists(Path.Combine(CorePaths.UserData, "logs", "chaos_session.active")));
         }
-        finally { EngineCrashSentinel.Clear(); }
+        finally { EngineCrashSentinel.Clear(); ConditioningControlPanel.Services.Chaos.ChaosCrashSentinel.Clear(); }
     }
 }

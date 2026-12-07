@@ -85,7 +85,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             "takeover" => Premium(id, "takeover", () => Nav("bambitakeover")),
             "lockdown" => Premium(id, null, () => Nav("lockdown")),
             // WPF :215 opens the feed directly (Mw.OpenFypFeed), not the panel; the feed's gate demands premium.
-            "fyp" => Premium(id, "fyp", () => Views.Games.GameWindow.Launch(Views.Games.GameWindow.FypId)),
+            "fyp" => Premium(id, "fyp", () => Views.Games.GameWindow.OpenFypFeed()),
             "dtrh" => Premium(id, "dtrh", () => Views.Games.GameWindow.Launch(Views.Games.GameWindow.DtrhId)),
             "vault" => Free(() => Nav("premium")),
             "companion" => Free(() => Nav("companion")),
