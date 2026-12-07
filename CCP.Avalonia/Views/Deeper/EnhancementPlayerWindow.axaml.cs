@@ -157,6 +157,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         private bool _closing;
 
 
+        private readonly Platform.OverlayQuestMinutes _deeperMinutes = new(minutes => App.Achievements?.TrackDeeperMinutes(minutes));
         private DispatcherTimer? _uiTimer;
         private float[]? _peaks;
 
@@ -1187,6 +1188,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         private void UiTimer_Tick(object? sender, EventArgs e)
         {
             TickPlayerInput();
+            _deeperMinutes.Follow(_deeperEngine?.IsRunning == true && _deeperSource?.IsPlaying == true);
             if (_miniScrubbing) return;
 
             if (_isVideoMode) _ = PollVideoTimeAsync();
@@ -2035,6 +2037,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         private void Window_Closing()
         {
             StopPlayNow();
+            _deeperMinutes.Follow(false);
             _videoClosing = true; CancelEscHold();
             ExitVideoFullscreen();
             _videoBrowser.NavigationCompleted -= OnVideoNavigationCompleted;
