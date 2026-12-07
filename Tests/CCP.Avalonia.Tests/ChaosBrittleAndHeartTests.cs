@@ -99,7 +99,9 @@ public sealed class ChaosBrittleAndHeartTests
                 ChaosRunHost.ForceShutdown();
 
                 // Enabled: arms at 0.20 + 0.5 * 0.60 = 0.50 progress (10s into 20s wave = 40 ticks).
-                ChaosRunHost.Rng = new SequenceRandom(0.0, 0.10, 0.50, 0.10, 0.25);
+                // Each cleared field is refilled first on the run tick (WPF :983 before the heart roll at :2972),
+                // so its golden roll (0.99, miss) comes before each wave's heart rolls.
+                ChaosRunHost.Rng = new SequenceRandom(0.0, 0.99, 0.10, 0.50, 0.99, 0.10, 0.25);
                 var cfg = Cfg(popupHeart: true);
                 cfg.HitboxScale = 2.0;
                 ChaosRunHost.StartRun(cfg);
@@ -126,6 +128,7 @@ public sealed class ChaosBrittleAndHeartTests
                 double scoreBefore = state.Score, focusBefore = state.Focus;
                 int comboBefore = state.Combo;
                 played.Clear(); labels.Clear(); pulses.Clear();
+                ChaosAnnouncerOverlay.CloseActive();   // the ripple offer (elapsed > 6 s) holds the line; the heart's announce would queue behind it
 
                 BubbleOverlay.PopChaos(heart);
 
