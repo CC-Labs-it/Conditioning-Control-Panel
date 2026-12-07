@@ -1097,7 +1097,7 @@ namespace ConditioningControlPanel.Avalonia
         internal static async Task StartBehindSplash(Views.Windows.SplashScreen? splash,
             Func<Func<double, string, Task>, Task> start, Func<global::Avalonia.Controls.Window?> shell, Action? completed = null)
         {
-            if (splash is null) { await start(static (_, _) => Task.CompletedTask); completed?.Invoke(); return; }
+            if (splash is null) { await start(static (_, _) => Task.CompletedTask); EndStartup(completed); return; }
             try
             {
                 await start((progress, status) => { splash.ShowStep(progress, status); return splash.NextFrame(); });
@@ -1114,7 +1114,13 @@ namespace ConditioningControlPanel.Avalonia
             window?.Show();
             splash.SetProgress(1.0, "Ready!");
             splash.FadeOutAndClose(() => { if (window is { IsVisible: true }) window.Activate(); });
-            completed?.Invoke(); // WPF App.xaml.cs:4069-4074: initialization has finished successfully.
+            EndStartup(completed); // WPF App.xaml.cs:4069-4074: initialization has finished successfully.
+        }
+
+        private static void EndStartup(Action? completed)
+        {
+            Platform.UiHangWatchdog.Current?.EndStartup();
+            completed?.Invoke();
         }
 
         private Platform.GazeDriftCorrection? _gazeDrift;

@@ -28,6 +28,24 @@ public class UiHangWatchdogTests : IDisposable
     }
 
     [Fact]
+    public async System.Threading.Tasks.Task BeatsBetweenStartupStepsKeepTheStartupBudgetUntilStartupEnds()
+    {
+        var dog = new UiHangWatchdog(_dir);
+        dog.Beat();   // a frame between two steps behind the splash
+        Assert.False(dog.Started);
+        Assert.False(UiHangWatchdog.IsHung(30_000, dog.Started));   // a slow cold step is not a hang
+
+        var prior = UiHangWatchdog.Current;
+        UiHangWatchdog.Current = dog;
+        try { await ConditioningControlPanel.Avalonia.App.StartBehindSplash(null, _ => System.Threading.Tasks.Task.CompletedTask, () => null); }
+        finally { UiHangWatchdog.Current = prior; }
+        Assert.False(dog.Started);   // WPF: the first beat after OnStartup returns
+        dog.Beat();
+        Assert.True(dog.Started);
+        Assert.True(UiHangWatchdog.IsHung(10_001, dog.Started));
+    }
+
+    [Fact]
     public void AHangWritesOneReportAndSentinelPerEpisodeAndRecoveryDisarmsIt()
     {
         var dog = new UiHangWatchdog(_dir);
