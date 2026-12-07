@@ -48,6 +48,8 @@ public sealed class LoginAchievementOfferTests
         CoreSettings.ServiceProvider = () => service;
         var s = CoreSettings.Current;
         s.Welcomed = s.HasAcceptedAgeVerification = true;
+        // A welcomed profile with an empty assets folder gets the first-run folder prompt 500 ms after Show (#4809).
+        s.FirstRunAssetsPromptShown = true;
         foreach (var key in FeatureIntros.All.Keys) if (!s.SeenFeatureIntros.Contains(key)) s.SeenFeatureIntros.Add(key);
         s.DiscordShareAchievements = false;
         s.UnifiedId = null;

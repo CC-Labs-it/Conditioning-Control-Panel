@@ -218,7 +218,7 @@ public sealed class JustDropOwnerTests
                 lifetimeField.SetValue(Application.Current, lifetime);
                 shell.Show();
                 breakout = GameWindow.Launch(GameWindow.BreakoutDemoId, shell);
-                counter = GameWindow.LaunchPrizeCounter();
+                counter = GameWindow.LaunchPrizeCounter("glassroad");   // a game door: wallet doors get the sheet (904a08bb19)
                 loom = GameWindow.Launch("loom", shell);
                 Assert.True(breakout!.JustDropOwnerLinked);
                 Assert.True(counter!.JustDropOwnerLinked);

@@ -90,6 +90,7 @@ public class FirstRunAssetsPromptTests
         shell.OfferFirstRunAssets = (_, _) => offers++;
         shell.Show();
         Dispatcher.UIThread.RunJobs();
+        if (reason == "fresh") SettleLadder();
         if (reason == "fresh") Assert.Single(shell.OwnedWindows.OfType<FirstRunWizard>());
         Assert.Empty(clock.Waits);
         Assert.Equal(0, asks);
@@ -164,6 +165,7 @@ public class FirstRunAssetsPromptTests
         };
         shell.Show();
         Dispatcher.UIThread.RunJobs();
+        SettleLadder();
         var age = Assert.Single(shell.OwnedWindows.OfType<MessageDialog>());
         clock.Tick(500);
         Assert.Equal(0, asks);
@@ -222,6 +224,7 @@ public class FirstRunAssetsPromptTests
         RemoteMediaOffer.Park("earlier", shell);
         shell.Show();
         Dispatcher.UIThread.RunJobs();
+        SettleLadder();
         var age = Assert.Single(shell.OwnedWindows.OfType<MessageDialog>());
         clock.Tick(500);
         age.FindControl<Button>("BtnCancel")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -245,6 +248,14 @@ public class FirstRunAssetsPromptTests
             Assert.False(string.IsNullOrWhiteSpace((string?)json["first_run_assets_title"]));
             Assert.False(string.IsNullOrWhiteSpace((string?)json["first_run_assets_body"]));
         }
+    }
+
+    // The age gate and the first-run wizard are StartupLadder modals (the base retired IsAgeGatePending, see
+    // 48aca433cb): they open after the ladder's settle, which runs on the stepped test clock.
+    private static void SettleLadder()
+    {
+        ((StartupLadder.TestClock)StartupLadder.Time).Advance(StartupLadder.ModalSettle);
+        Dispatcher.UIThread.RunJobs();
     }
 
     private static void AddFiles(string root, string sub, int count, string extension)
@@ -283,6 +294,8 @@ public class FirstRunAssetsPromptTests
         MainShellWindow.IsStartupDialogShowing = false;
         var clock = new Clock();
         var shell = new MainShellWindow { FirstRunAssetsDelay = clock.Delay };
+        // No desktop lifetime names this shell, so the ladder is told which window its modals wait for (ResetForTests puts it back).
+        StartupLadder.ModalWindowReady = () => shell.IsVisible;
         try { await body(shell, service, root, clock); }
         finally
         {
