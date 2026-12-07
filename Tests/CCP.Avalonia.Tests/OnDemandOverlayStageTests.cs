@@ -191,6 +191,106 @@ public sealed class OnDemandOverlayStageTests
     });
 
     [Fact]
+    public void BouncingText_classic_path_places_every_monitor_copy_at_start() => AvaloniaTestDispatcher.Run(() =>
+    {
+        SubliminalSilentHintTests.EnsureAvalonia();
+        var provider = CoreSettings.ServiceProvider;
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        var s = settings.Current;
+        var saved = (ScreenList.QueryOverride, BouncingTextOverlay.SkipPlatformChecksForTests, BouncingTextOverlay.ManualFramesForTests);
+        var host = new Window();
+        try
+        {
+            // Far apart: the logo is near one screen only, so the other copy is only placed by the width-0 move.
+            ScreenList.QueryOverride = _ => new[] { MakeScreen(0, 0, 1000, 800, true), MakeScreen(5000, 0, 1000, 800, false) };
+            BouncingTextOverlay.SkipPlatformChecksForTests = true;
+            BouncingTextOverlay.ManualFramesForTests = true;
+            (s.UnifiedOverlayHost, s.DualMonitorEnabled, s.BouncingTextSecondText) = (false, true, false);
+            host.Show();
+
+            BouncingTextOverlay.Start(host, new[] { "HI" });
+            var windows = BtWindows();
+            Assert.Equal(2, windows.Count);
+            foreach (var w in windows)
+            {
+                Assert.False(w.HostedOnDemand);
+                // Unplaced = Canvas.Left unset (NaN), which draws the word frozen at the screen's top-left.
+                Assert.False(double.IsNaN(Canvas.GetLeft(w.Canvas.Children[0])));
+            }
+        }
+        finally
+        {
+            BouncingTextOverlay.Stop();
+            host.Close();
+            (ScreenList.QueryOverride, BouncingTextOverlay.SkipPlatformChecksForTests, BouncingTextOverlay.ManualFramesForTests) = saved;
+            CoreSettings.ServiceProvider = provider;
+        }
+    });
+
+    // WPF BouncingTextService.cs:444-469: Show Over Videos text has its own windows; the shared stage (spiral,
+    // tint, cards) stays under a mandatory video, so a hosted copy's 0.5 s re-assert goes through the lease's Seat.
+    [Fact]
+    public void BouncingText_show_over_videos_keeps_classic_windows_and_a_hosted_raise_stays_under_the_video() => AvaloniaTestDispatcher.Run(() =>
+    {
+        SubliminalSilentHintTests.EnsureAvalonia();
+        var provider = CoreSettings.ServiceProvider;
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        var s = settings.Current;
+        var saved = (SharedOverlayHost.Configure, ScreenList.QueryOverride, BouncingTextOverlay.SkipPlatformChecksForTests, BouncingTextOverlay.ManualFramesForTests);
+        var seams = (SharedOverlayHost.Raise, SharedOverlayHost.StackBelow, SharedOverlayHost.LiveVideos);
+        var stages = new List<Window>();
+        var host = new Window();
+        var video = new Window();
+        try
+        {
+            var sc = MakeScreen(0, 0, 1000, 800, true);
+            ScreenList.QueryOverride = _ => new[] { sc };
+            SharedOverlayHost.Configure = (w, b) => { stages.Add(w); w.Width = b.Width; w.Height = b.Height; return true; };
+            BouncingTextOverlay.SkipPlatformChecksForTests = true;
+            BouncingTextOverlay.ManualFramesForTests = true;
+            (s.UnifiedOverlayHost, s.DualMonitorEnabled, s.BouncingTextSecondText, s.BouncingTextAlwaysOnTop) = (true, false, false, true);
+            host.Show();
+
+            BouncingTextOverlay.Start(host, new[] { "HI" });
+            BouncingTextOverlay.Advance(0.016);
+            Assert.False(Assert.Single(BtWindows()).HostedOnDemand);
+            Assert.Empty(stages);
+
+            // Switching Show Over Videos off mid-run rebuilds onto the shared stage.
+            s.BouncingTextAlwaysOnTop = false;
+            BouncingTextOverlay.Refresh();
+            Assert.True(Assert.Single(BtWindows()).HostedOnDemand);
+            BouncingTextOverlay.Advance(0.016);
+            var stage = Assert.Single(stages);
+            Assert.True(stage.IsVisible);
+
+            var raised = new List<Window>();
+            var stacked = new List<Window>();
+            SharedOverlayHost.Raise = w => { raised.Add(w); return true; };
+            SharedOverlayHost.StackBelow = (w, _) => { stacked.Add(w); return true; };
+            SharedOverlayHost.LiveVideos = () => new[] { video };
+            BouncingTextOverlay.RaiseAll();
+            Assert.Contains(stage, stacked);
+            Assert.Empty(raised);
+        }
+        finally
+        {
+            BouncingTextOverlay.Stop();
+            host.Close();
+            video.Close();
+            (SharedOverlayHost.Raise, SharedOverlayHost.StackBelow, SharedOverlayHost.LiveVideos) = seams;
+            (SharedOverlayHost.Configure, ScreenList.QueryOverride, BouncingTextOverlay.SkipPlatformChecksForTests, BouncingTextOverlay.ManualFramesForTests) = saved;
+            CoreSettings.ServiceProvider = provider;
+        }
+    });
+
+    private static List<BouncingTextOverlayWindow> BtWindows() =>
+        ((System.Collections.IList)typeof(BouncingTextOverlay).GetField("Windows", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!)
+            .Cast<BouncingTextOverlayWindow>().ToList();
+
+    [Fact]
     public void Bubbles_on_demand_stage_only_opens_on_monitors_with_bubbles_and_closes_when_empty() => AvaloniaTestDispatcher.Run(() =>
     {
         SubliminalSilentHintTests.EnsureAvalonia();

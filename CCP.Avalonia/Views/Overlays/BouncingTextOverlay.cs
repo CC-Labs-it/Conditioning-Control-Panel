@@ -44,12 +44,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             foreach (var w in Windows)
             {
-                if (w.HostedOnDemand) { if (w.StageWindow is { IsVisible: true } st) X11Overlay.Raise(st); }
+                // Through the lease: a raise must keep the shared stage under a playing mandatory video.
+                if (w.HostedOnDemand) w.RaiseStage();
                 else X11Overlay.Raise(w);
             }
         };
         private static readonly List<BouncingTextOverlayWindow> Windows = new();
-        private static bool _running, _paused, _hostedMode;
+        private static bool _running, _paused, _hostedMode, _wantHosted;
         private static double _screenScale = 1;
         private static int _chain;   // bumped by PauseForVideo: a frame requested before it is dropped
         private static TimeSpan? _last;
@@ -124,7 +125,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             Engine.Measure = Measure;
             Engine.Start(s, pool);
 
-            _hostedMode = s.UnifiedOverlayHost && SharedOverlayHost.CanUseHost;
+            _hostedMode = _wantHosted = WantsHosted(s);
             var hostedOk = true;
             foreach (var screen in targets)
             {
@@ -158,7 +159,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             {
                 UpdateText(i);
                 var l = Engine.Logos[i];
-                foreach (var w in Windows) w.Move(i, l.PosX, l.PosY, 1, 1, 0, l.TextWidth, l.TextHeight);
+                // Width 0 places every copy (an unplaced one would sit at the screen's 0,0); the second call tracks nearness.
+                foreach (var w in Windows) { w.Move(i, l.PosX, l.PosY, 1, 1, 0); w.Move(i, l.PosX, l.PosY, 1, 1, 0, l.TextWidth, l.TextHeight); }
             }
             if (_hostedMode)
             {
@@ -187,6 +189,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (Stats) { FrameMs.Clear(); Cpu.Restart(); _cpuAtStart = Process.GetCurrentProcess().TotalProcessorTime; }
             Log.Information("Bouncing text started - Logos: {Count}", Engine.Logos.Count);
         }
+
+        /// <summary>Show Over Videos keeps classic windows: the shared stage holds the spiral, tint and cards,
+        /// which stay under a mandatory video (WPF BouncingTextService.cs:444-469 has its own windows).</summary>
+        private static bool WantsHosted(AppSettings s) => s.UnifiedOverlayHost && SharedOverlayHost.CanUseHost && !s.BouncingTextAlwaysOnTop;
 
         private static Window? _hostWindow;
         private static void OnHostClosed(object? sender, EventArgs e) => Stop();
@@ -234,6 +240,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             if (!_running) return;
             var s = CoreSettings.Current;
+            if (_wantHosted != WantsHosted(s)) { OnScreensChanged(null, EventArgs.Empty); return; }   // Show Over Videos moved: rebuild, keep a pause
             Engine.RefreshSpeed(s);
             Engine.RefreshFontSize(s);   // both re-measure the logos when their setting moved
             Engine.RefreshFont(s);
@@ -523,6 +530,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         }
 
         private void OnStageClosed(object? sender, EventArgs e) => ReleaseStage();
+
+        internal void RaiseStage() => _stage?.Raise(syncTint: false);
 
         internal void ReleaseStage()
         {
