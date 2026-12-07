@@ -57,6 +57,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <summary>The off-thread decode in flight, if any (tests await it).</summary>
         internal static Task? Decoding { get; private set; }
         private static string? _wantedPath;
+        private static Visual? _decodeHost;
 
         /// <summary>Refresh calls so far (tests: the session tick only refreshes on a change).</summary>
         internal static int Refreshes { get; private set; }
@@ -512,6 +513,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private static void ResetRun(bool keepOwner = false)
         {
             _wantedPath = null;
+            _decodeHost = null;
             _pulseWeight = null;
             // WPF OverlayService.cs:1562,1633,1731 retries outside the failed compositor route.
             _runId++;
@@ -562,32 +564,47 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             => !RemoteCommands.OverlaysStopped && (PinkFilterOverlay.AiHold || RemoteCommands.OverlayRunning || (App.Sessions?.IsPaused != true
                && (CoreSession.IsEngineRunningProvider is null || CoreSession.IsEngineRunning || App.Sessions?.IsRunning == true)));
 
-        private static void BeginDecode(Visual host, string path)
+        /// <summary>WPF OverlayService.WarmSpiralCache (:1907-1936): decode the GIF spiral off-thread so
+        /// the first chaos spiral does not hitch. No-op when already warm; never fails the caller.</summary>
+        internal static void WarmCache()
         {
-            if (Decoding is { IsCompleted: false }) return;   // the landing Refresh picks up any newer path
-            Decoding = DecodeThenRefresh(host, path);
+            try
+            {
+                var path = SourcePath();
+                if (!path.EndsWith(".gif", StringComparison.OrdinalIgnoreCase) ||
+                    (_framesKey == path && _frames.Count > 0) || Decoding is { IsCompleted: false }) return;
+                _wantedPath = path;
+                Decoding = DecodeThenRefresh(path);
+            }
+            catch (Exception ex) { Log.Debug("Spiral: warm-up failed: {E}", ex.Message); }
         }
 
-        private static async Task DecodeThenRefresh(Visual host, string path)
+        private static void BeginDecode(Visual host, string path)
+        {
+            _decodeHost = host;
+            if (Decoding is { IsCompleted: false }) return;
+            Decoding = DecodeThenRefresh(path);
+        }
+
+        private static async Task DecodeThenRefresh(string path)
         {
             var runId = _runId;
             var version = FileVersion(path);
-            // Publish Decoding before a fast worker can complete and clear it on the UI thread.
             await Task.Yield();
             var (frames, delay) = await Task.Run(() => Decode(path));
-            if (runId != _runId)
+            var host = _decodeHost;
+            _decodeHost = null;
+            if (runId != _runId || _wantedPath != path)
             {
-                foreach (var frame in frames) frame.Dispose();
+                // WPF :1923-1929: a warm-up nobody waits on still fills the cache if nothing is on screen.
+                if (host == null && frames.Count > 0 && _framesKey != path && Windows.Count == 0 && Hosted.Count == 0)
+                {
+                    foreach (var old in _frames) old.Dispose();
+                    (_frames, _framesKey, _delay, _index) = (frames, path, delay, 0);
+                }
+                else foreach (var frame in frames) frame.Dispose();
                 Decoding = null;
-                if (IsReconciling) Refresh(host); // a new run may be waiting for this worker
-                return;
-            }
-            // #4512: a newer request may already be showing cached frames. Never dispose those for a stale decode.
-            if (_wantedPath != path)
-            {
-                foreach (var frame in frames) frame.Dispose();
-                Decoding = null;   // Refresh can now start a decode for the newer path
-                if (_wantedPath != null) Refresh(host);
+                if (host != null && IsReconciling) Refresh(host);
                 return;
             }
             if (frames.Count == 0)
@@ -595,10 +612,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 FailedSources[path] = version;
                 Log.Warning("Spiral: no frames decoded from {Path}; spiral not shown", path);
             }
-            foreach (var old in _frames) old.Dispose();
-            (_frames, _framesKey, _delay, _index) = (frames, path, delay, 0);
-            Decoding = null;   // or the Refresh below, still inside this task, cannot start a newer path's decode
-            Refresh(host);   // the user may have stopped the engine or unticked it mid-decode
+            else
+            {
+                foreach (var old in _frames) old.Dispose();
+                (_frames, _framesKey, _delay, _index) = (frames, path, delay, 0);
+            }
+            Decoding = null;
+            if (host != null) Refresh(host);
         }
 
         /// <summary>WPF DecodeGifFrames on SkiaSharp: every frame composited in order (so partial GIF
