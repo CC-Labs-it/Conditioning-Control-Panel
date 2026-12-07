@@ -393,7 +393,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
                 {
                     names = FontManager.Current.SystemFonts
                         .Select(f => f.Name)
-                        .Where(n => !string.IsNullOrWhiteSpace(n))
+                        .Where(n => !string.IsNullOrWhiteSpace(n) && Platform.FontLetters.HasLetters(n))
                         .Distinct(StringComparer.OrdinalIgnoreCase)
                         .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
                         .ToArray();

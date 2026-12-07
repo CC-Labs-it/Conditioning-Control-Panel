@@ -100,7 +100,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         private void PopulateFonts()
         {
             string[] names;
-            try { names = FontManager.Current.SystemFonts.Select(f => f.Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray(); }
+            try { names = FontManager.Current.SystemFonts.Select(f => f.Name).Where(Platform.FontLetters.HasLetters).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray(); }
             catch (Exception ex)
             {
                 Log.Warning(ex, "Subliminal font enumeration failed, using the fallback list");
