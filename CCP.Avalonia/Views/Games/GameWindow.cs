@@ -664,7 +664,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 var goon = JObject.FromObject(init);
                 goon["identity"]!["displayName"] = CoreSettings.Current.UserDisplayName ?? "";
                 goon["media"] = JObject.FromObject(GoonMediaBlock());
-                return goon;
+                return WithGoonInit(goon);   // #6027: discord block + last opponent
             }
             if (!IsBreakout) return init;
             // WPF BackRoomHostService.cs:589-607: the page must know Off before it starts.

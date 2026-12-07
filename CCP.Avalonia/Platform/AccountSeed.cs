@@ -59,6 +59,7 @@ internal static class AccountSeed
             return false;
         }
         (Patreon, SubscribeStar, Discord) = (patreon, substar, discord);
+        Services.GoonGame.GoonAvatarCache.OwnDiscordProvider = () => (discord.IsAuthenticated && !string.IsNullOrEmpty(discord.UserId), discord.Avatar, discord.GetAvatarUrl(128));
         BindSuperTierEvents(patreon, substar);
         // New providers, new reading state: no lower reading waiting for its second look, no focus read throttled.
         (Readings, FocusRefresh, _lastLowerLogged) = (new EntitlementReadings(), new EntitlementTierMonitor(), null);
