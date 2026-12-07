@@ -3030,6 +3030,185 @@ public sealed class ChaosRunHostTests
         });
     }
 
+    /// <summary>WPF ChaosModeService.cs:2523-2548,2656-2678: when neither X11PanicKey nor Win32PanicKey is
+    /// listening, in-app KeyDown fires toy keybinds (letter and digit row) without swallowing the event, while
+    /// the panic key still wins on a key collision and teardown unhooks the fallback.</summary>
+    [Fact]
+    public async Task No_hook_keydown_fires_toy_and_panic_key_still_wins()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup();
+            var meta = ChaosMeta.State;
+            var oldPointer = ChaosRunHost.ReadToyPointer;
+            ChaosRunHost.ReadToyPointer = () => null;
+            int pockets = meta.ToyPockets;
+            bool hadVibe = meta.ActiveLifetimeBoons.Contains("vibe_popping");
+            bool hadVibeLvl = meta.LifetimeBoonLevels.TryGetValue("vibe_popping", out int vibeLvl);
+            bool hadSnap = meta.ActiveLifetimeBoons.Contains("snap_field");
+            bool hadSnapLvl = meta.LifetimeBoonLevels.TryGetValue("snap_field", out int snapLvl);
+            var s = CoreSettings.Current;
+            (bool pe, string pk, string k1, string k2) = (s.PanicKeyEnabled, s.PanicKey, s.ChaosAccessoryKey1, s.ChaosAccessoryKey2);
+            s.PanicKeyEnabled = true;
+            s.PanicKey = "Q";
+            s.ChaosAccessoryKey1 = "Q";
+            s.ChaosAccessoryKey2 = "1";
+            meta.ToyPockets = 2;
+            meta.ActiveLifetimeBoons.Add("vibe_popping");
+            meta.LifetimeBoonLevels["vibe_popping"] = 1;
+            meta.ActiveLifetimeBoons.Add("snap_field");
+            meta.LifetimeBoonLevels["snap_field"] = 1;
+            var shell = new MainShellWindow();
+            shell.Show();
+            try
+            {
+                Assert.False(X11PanicKey.IsListening || Win32PanicKey.IsListening);
+                ChaosRunHost.StartRun(Cfg());
+                ChaosRunHost.Overlay!.FinishCountdown();
+                ChaosRunHost.StopTimerForTests();
+                var overlay = ChaosRunHost.Overlay!;
+                var hud = ChaosRunHost.Hud!;
+                var vibe = ChaosRunHost.State!.ActiveToys.Single(t => t.Id == "vibe_popping");
+                var snap = ChaosRunHost.State!.ActiveToys.Single(t => t.Id == "snap_field");
+                Assert.Equal("Q", vibe.KeyLabel);
+                Assert.Equal("1", snap.KeyLabel);
+
+                int overlaySaw = 0, hudSaw = 0;
+                bool overlayHandled = true, hudHandled = true;
+                overlay.KeyDown += (_, e) => { overlaySaw++; overlayHandled = e.Handled; };
+                hud.KeyDown += (_, e) => { hudSaw++; hudHandled = e.Handled; };
+
+                // Panic key wins when bound to the same key as slot 1, without swallowing KeyDown.
+                overlay.KeyPress(global::Avalonia.Input.Key.Q, global::Avalonia.Input.RawInputModifiers.None,
+                    global::Avalonia.Input.PhysicalKey.Q, "q");
+                Assert.Equal(0, vibe.CooldownRemainingSec);
+                Assert.False(vibe.IsEffectActive);
+                Assert.Equal(1, overlaySaw);
+                Assert.False(overlayHandled);
+
+                // Rebind panic away from Q: in-app KeyDown now fires slot 1 (letter) on overlay
+                // and slot 2 (digit D1 -> "1") on HUD, leaving Handled false like the WPF hook.
+                s.PanicKey = "F8";
+                overlay.KeyPress(global::Avalonia.Input.Key.Q, global::Avalonia.Input.RawInputModifiers.None,
+                    global::Avalonia.Input.PhysicalKey.Q, "q");
+                Assert.Equal(20, vibe.CooldownRemainingSec);
+                Assert.True(vibe.IsEffectActive);
+                Assert.Equal(2, overlaySaw);
+                Assert.False(overlayHandled);
+
+                hud.KeyPress(global::Avalonia.Input.Key.D1, global::Avalonia.Input.RawInputModifiers.None,
+                    global::Avalonia.Input.PhysicalKey.Digit1, "1");
+                Assert.True(snap.CooldownRemainingSec > 0);
+                Assert.True(snap.IsEffectActive);
+                Assert.Equal(1, hudSaw);
+                Assert.False(hudHandled);
+
+                // Panic ends the run and unhooks the fallback cleanly.
+                shell.HandlePanicKeyPress(new DateTime(2026, 1, 1, 12, 0, 0));
+                Assert.False(ChaosRunHost.IsActive);
+                Assert.Empty(ChaosRunHost.ToyButtons);
+                shell.KeyPress(global::Avalonia.Input.Key.Q, global::Avalonia.Input.RawInputModifiers.None,
+                    global::Avalonia.Input.PhysicalKey.Q, "q");
+                Assert.False(ChaosRunHost.IsActive);
+            }
+            finally
+            {
+                ChaosRunHost.ForceShutdown();
+                shell.Close();
+                ChaosRunHost.ReadToyPointer = oldPointer;
+                meta.ToyPockets = pockets;
+                if (!hadVibe) meta.ActiveLifetimeBoons.Remove("vibe_popping");
+                if (hadVibeLvl) meta.LifetimeBoonLevels["vibe_popping"] = vibeLvl; else meta.LifetimeBoonLevels.Remove("vibe_popping");
+                if (!hadSnap) meta.ActiveLifetimeBoons.Remove("snap_field");
+                if (hadSnapLvl) meta.LifetimeBoonLevels["snap_field"] = snapLvl; else meta.LifetimeBoonLevels.Remove("snap_field");
+                (s.PanicKeyEnabled, s.PanicKey, s.ChaosAccessoryKey1, s.ChaosAccessoryKey2) = (pe, pk, k1, k2);
+            }
+            return Task.CompletedTask;
+        });
+    }
+
+    /// <summary>When a global hook is active (X11PanicKey / Win32PanicKey), in-app KeyDown must stay
+    /// silent to avoid double-firing; manual pause and Enter/Return panic aliases also block firing.</summary>
+    [Fact]
+    public async Task Global_hook_active_and_pause_suppress_keydown_fallback()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup();
+            var meta = ChaosMeta.State;
+            var oldPointer = ChaosRunHost.ReadToyPointer;
+            var oldHookActive = ChaosRunHost.GlobalKeyHookActive;
+            ChaosRunHost.ReadToyPointer = () => null;
+            int pockets = meta.ToyPockets;
+            bool hadVibe = meta.ActiveLifetimeBoons.Contains("vibe_popping");
+            bool hadVibeLvl = meta.LifetimeBoonLevels.TryGetValue("vibe_popping", out int vibeLvl);
+            bool hadSnap = meta.ActiveLifetimeBoons.Contains("snap_field");
+            bool hadSnapLvl = meta.LifetimeBoonLevels.TryGetValue("snap_field", out int snapLvl);
+            var s = CoreSettings.Current;
+            (bool pe, string pk, string k1, string k2) = (s.PanicKeyEnabled, s.PanicKey, s.ChaosAccessoryKey1, s.ChaosAccessoryKey2);
+            s.PanicKeyEnabled = true;
+            s.PanicKey = "F8";
+            s.ChaosAccessoryKey1 = "Q";
+            s.ChaosAccessoryKey2 = "Return";
+            meta.ToyPockets = 2;
+            meta.ActiveLifetimeBoons.Add("vibe_popping");
+            meta.LifetimeBoonLevels["vibe_popping"] = 1;
+            meta.ActiveLifetimeBoons.Add("snap_field");
+            meta.LifetimeBoonLevels["snap_field"] = 1;
+            try
+            {
+                ChaosRunHost.GlobalKeyHookActive = () => true;
+                ChaosRunHost.StartRun(Cfg());
+                ChaosRunHost.Overlay!.FinishCountdown();
+                ChaosRunHost.StopTimerForTests();
+                var overlay = ChaosRunHost.Overlay!;
+                var vibe = ChaosRunHost.State!.ActiveToys.Single(t => t.Id == "vibe_popping");
+                var snap = ChaosRunHost.State!.ActiveToys.Single(t => t.Id == "snap_field");
+                Assert.Equal("Q", vibe.KeyLabel);
+                Assert.Equal("Return", snap.KeyLabel);
+
+                // Global hook active: in-app KeyDown must not fire or double-fire the toy.
+                overlay.KeyPress(global::Avalonia.Input.Key.Q, global::Avalonia.Input.RawInputModifiers.None,
+                    global::Avalonia.Input.PhysicalKey.Q, "q");
+                Assert.Equal(0, vibe.CooldownRemainingSec);
+                Assert.False(vibe.IsEffectActive);
+
+                // Hook drops, run manually paused: KeyDown must not fire while held.
+                ChaosRunHost.GlobalKeyHookActive = () => false;
+                ChaosRunHost.ToggleManualPause();
+                overlay.KeyPress(global::Avalonia.Input.Key.Q, global::Avalonia.Input.RawInputModifiers.None,
+                    global::Avalonia.Input.PhysicalKey.Q, "q");
+                Assert.Equal(0, vibe.CooldownRemainingSec);
+                ChaosRunHost.ToggleManualPause();
+
+                // Enter/Return alias: PanicKey="Enter" outranks a toy labeled "Return".
+                s.PanicKey = "Enter";
+                overlay.KeyPress(global::Avalonia.Input.Key.Enter, global::Avalonia.Input.RawInputModifiers.None,
+                    global::Avalonia.Input.PhysicalKey.Enter, "");
+                Assert.Equal(0, snap.CooldownRemainingSec);
+
+                // Resume normal keybind: KeyDown now fires cleanly.
+                s.PanicKey = "F8";
+                overlay.KeyPress(global::Avalonia.Input.Key.Q, global::Avalonia.Input.RawInputModifiers.None,
+                    global::Avalonia.Input.PhysicalKey.Q, "q");
+                Assert.Equal(20, vibe.CooldownRemainingSec);
+            }
+            finally
+            {
+                ChaosRunHost.ForceShutdown();
+                ChaosRunHost.GlobalKeyHookActive = oldHookActive;
+                ChaosRunHost.ReadToyPointer = oldPointer;
+                meta.ToyPockets = pockets;
+                if (!hadVibe) meta.ActiveLifetimeBoons.Remove("vibe_popping");
+                if (hadVibeLvl) meta.LifetimeBoonLevels["vibe_popping"] = vibeLvl; else meta.LifetimeBoonLevels.Remove("vibe_popping");
+                if (!hadSnap) meta.ActiveLifetimeBoons.Remove("snap_field");
+                if (hadSnapLvl) meta.LifetimeBoonLevels["snap_field"] = snapLvl; else meta.LifetimeBoonLevels.Remove("snap_field");
+                (s.PanicKeyEnabled, s.PanicKey, s.ChaosAccessoryKey1, s.ChaosAccessoryKey2) = (pe, pk, k1, k2);
+            }
+            return Task.CompletedTask;
+        });
+    }
+
     [Fact]
     public async Task Blindfold_counts_snaps_during_payload_windows_and_resets_on_new_run()
     {
@@ -3135,5 +3314,4 @@ public sealed class ChaosRunHostTests
             return Task.CompletedTask;
         });
     }
-
 }
