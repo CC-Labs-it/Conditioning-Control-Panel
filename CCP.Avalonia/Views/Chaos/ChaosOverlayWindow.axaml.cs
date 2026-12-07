@@ -17,6 +17,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Localization;
 // ContentLocator: Core's two-root probe (install dir, then the downloaded content pack). The
 // chaos cue resolver ends on exactly this call in the head.
 using ConditioningControlPanel.Services;
@@ -629,7 +630,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             var pickScale = new ScaleTransform(1, 1);
             // The caption is a TextBlock child rather than Content: Avalonia parses "_" in a
             // button's Content as an access key, and SelectBoon rewrites this one to "✓ CHOSEN".
-            var pickText = new IconLabel { Text = boon.IsCurse ? "GIVE IN" : "ACCEPT", HorizontalAlignment = HorizontalAlignment.Center };
+            var pickText = new IconLabel { Text = boon.IsCurse ? Loc.Get("chaos_thought_fallback") : "ACCEPT", HorizontalAlignment = HorizontalAlignment.Center };
             var pick = new Button
             {
                 Content = pickText,
@@ -848,7 +849,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             // the run award banks as DROPS (gold only ever lands instantly, mid-run).
             // The chips pop in as their own beat once the score tally has landed.
             var takeHome = ChipRow(
-                StatChip("XP", $"{ChaosGlyphs.Xp} {finalXp:N0}", pink, $"base {baseXp:N0} x{skillMult:0.0}"),
+                StatChip(Loc.Get("label_xp"), $"{ChaosGlyphs.Xp} {finalXp:N0}", pink, $"base {baseXp:N0} x{skillMult:0.0}"),
                 StatChip("EMOTES", $"{ChaosGlyphs.Drops} {sparksEarned:N0}", gold, "banked in the dollhouse"));
             _resultsBody.Children.Add(takeHome);
             PopRewardChips(takeHome, firstDelayMs: 900);
