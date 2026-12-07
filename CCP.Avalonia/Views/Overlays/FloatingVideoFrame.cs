@@ -4,6 +4,7 @@ using System.ComponentModel;
 using Avalonia.Threading;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -17,10 +18,12 @@ internal sealed class FloatingVideoFrame
     private readonly Window _window;
     private readonly Func<(PixelPoint Position, bool Down)?>? _nativePointer;
     private readonly FloatingVideoMotion _motion;
-    private readonly HookProc _mouseHookProc;
     // Only the real cursor reader installs the system mouse hook; an injected pointer (tests) polls.
     private readonly bool _hookable;
-    private IntPtr _mouseHook;
+    private HookRun? _hookRun;
+    private readonly object _pendingLock = new();
+    private (PixelPoint Point, double Ms) _pendingMove;
+    private bool _movePosted;
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly BeatLoop _beat;
     private readonly Func<double> _nowMs;
@@ -36,7 +39,6 @@ internal sealed class FloatingVideoFrame
         Func<(PixelPoint Position, bool Down)?>? nativePointer = null)
     {
         _window = window; _frame = frame;
-        _mouseHookProc = OnNativeMouse;
         _nativePointer = nativePointer ?? (OperatingSystem.IsWindows() ? ReadNativePointer : null);
         _hookable = nativePointer == null && OperatingSystem.IsWindows();
         _audible = audible ?? (() => false);
@@ -97,12 +99,7 @@ internal sealed class FloatingVideoFrame
         _receivingNativeMoves = false;
         _motion.Press(p.X, p.Y, _nowMs());
         UpdateRate();
-        if (_hookable)
-        {
-            StopMouseHook();
-            _mouseHook = SetWindowsHookEx(14, _mouseHookProc, GetModuleHandle(null), 0);
-            if (_mouseHook == IntPtr.Zero) Serilog.Log.Warning("Floating video mouse hook failed ({Code}); polling release", Marshal.GetLastWin32Error());
-        }
+        if (_hookable) StartMouseHook();
         Refresh();
     }
     private void Move(object? sender, PointerEventArgs e)
@@ -144,7 +141,7 @@ internal sealed class FloatingVideoFrame
             if (pointer.Down)
             {
                 // With a hook, each native event already contributes its own timestamp.
-                if (_mouseHook == IntPtr.Zero && !_receivingNativeMoves) _motion.Move(pointer.Position.X, pointer.Position.Y, ms);
+                if (_hookRun is not { Hooked: true } && !_receivingNativeMoves) _motion.Move(pointer.Position.X, pointer.Position.Y, ms);
             }
             else { FinishNativeDrag(pointer.Position, ms); Place(); }
         }
@@ -169,28 +166,75 @@ internal sealed class FloatingVideoFrame
         if (!NeedsClock) _beat.Stop();
     }
     // A low-level hook follows the hand outside the window without capturing or consuming input.
+    // WPF 87b3f3bde2 (ccp-bugs #1808): it runs on its own thread, so a UI stall never holds every
+    // click on the PC, and its callback only posts; the drag itself runs on the UI thread.
     private delegate IntPtr HookProc(int code, IntPtr message, IntPtr data);
     [DllImport("user32.dll", SetLastError = true)] private static extern IntPtr SetWindowsHookEx(int id, HookProc proc, IntPtr module, uint thread);
     [DllImport("user32.dll")] private static extern bool UnhookWindowsHookEx(IntPtr hook);
     [DllImport("user32.dll")] private static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr message, IntPtr data);
+    [DllImport("user32.dll")] private static extern int GetMessage(out NativeMsg msg, IntPtr hwnd, uint min, uint max);
+    [DllImport("user32.dll")] private static extern bool PeekMessage(out NativeMsg msg, IntPtr hwnd, uint min, uint max, uint remove);
+    [DllImport("user32.dll")] private static extern bool PostThreadMessage(uint thread, uint msg, IntPtr w, IntPtr l);
+    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
     [DllImport("kernel32.dll")] private static extern IntPtr GetModuleHandle(string? name);
     [DllImport("kernel32.dll")] private static extern uint GetTickCount();
     [StructLayout(LayoutKind.Sequential)]
+    private struct NativeMsg { public IntPtr Hwnd; public uint Message; public IntPtr W, L; public uint Time; public NativePoint Point; }
+    [StructLayout(LayoutKind.Sequential)]
     private struct MouseHookData { public NativePoint Point; public uint MouseData, Flags, Time; public IntPtr ExtraInfo; }
-    private IntPtr OnNativeMouse(int code, IntPtr message, IntPtr data)
+    // One hook thread per drag. Stop flags it; the thread reads the flag after publishing its id.
+    private sealed class HookRun { public uint ThreadId; public volatile bool Stop; public volatile bool Hooked; public HookProc? Proc; }
+    private void StartMouseHook()
+    {
+        StopMouseHook();
+        var run = new HookRun();
+        run.Proc = (code, message, data) => OnNativeMouse(run, code, message, data);
+        _hookRun = run;
+        new Thread(() => HookThread(run)) { IsBackground = true, Name = "floating-video-mouse-hook" }.Start();
+    }
+    private static void HookThread(HookRun run)
+    {
+        PeekMessage(out _, IntPtr.Zero, 0, 0, 0); // PM_NOREMOVE: the queue exists before WM_QUIT can be posted
+        lock (run) { run.ThreadId = GetCurrentThreadId(); if (run.Stop) return; }
+        var hook = SetWindowsHookEx(14, run.Proc!, GetModuleHandle(null), 0);
+        if (hook == IntPtr.Zero) { Serilog.Log.Warning("Floating video mouse hook failed ({Code}); polling release", Marshal.GetLastWin32Error()); return; }
+        run.Hooked = true;
+        while (GetMessage(out _, IntPtr.Zero, 0, 0) > 0) { }
+        run.Hooked = false;
+        UnhookWindowsHookEx(hook);
+    }
+    private IntPtr OnNativeMouse(HookRun run, int code, IntPtr message, IntPtr data)
     {
         try
         {
-            if (code >= 0 && data != IntPtr.Zero && (int)message is 0x0200 or 0x0202 or 0x0205)
+            if (!run.Stop && code >= 0 && data != IntPtr.Zero && (int)message is 0x0200 or 0x0202 or 0x0205)
             {
                 var mouse = Marshal.PtrToStructure<MouseHookData>(data);
                 var point = new PixelPoint(mouse.Point.X, mouse.Point.Y);
                 var ms = EventTime(mouse.Time, GetTickCount(), _nowMs());
-                HandleNativeMouse((int)message, (int)message != 0x0200 && GetSystemMetrics(23) != 0, point, ms);
+                PostNativeMouse((int)message, (int)message != 0x0200 && GetSystemMetrics(23) != 0, point, ms);
             }
         }
         catch (Exception ex) { Serilog.Log.Debug(ex, "Floating video mouse hook failed"); }
         return CallNextHookEx(IntPtr.Zero, code, message, data);
+    }
+    /// <summary>Hook thread: hand the event to the UI thread without waiting. One priority keeps press,
+    /// moves and release in order; moves are coalesced so a stalled UI thread gets the latest point only.</summary>
+    internal void PostNativeMouse(int message, bool swapped, PixelPoint point, double eventMs)
+    {
+        if (message != 0x0200) { Dispatcher.UIThread.Post(() => HandleNativeMouse(message, swapped, point, eventMs), DispatcherPriority.Input); return; }
+        lock (_pendingLock)
+        {
+            _pendingMove = (point, eventMs);
+            if (_movePosted) return;
+            _movePosted = true;
+        }
+        Dispatcher.UIThread.Post(() =>
+        {
+            (PixelPoint Point, double Ms) move;
+            lock (_pendingLock) { move = _pendingMove; _movePosted = false; }
+            HandleNativeMouse(0x0200, false, move.Point, move.Ms);
+        }, DispatcherPriority.Input);
     }
     internal static double EventTime(uint eventTick, uint currentTick, double nowMs) =>
         nowMs - unchecked(currentTick - eventTick);
@@ -218,9 +262,11 @@ internal sealed class FloatingVideoFrame
     }
     private void StopMouseHook()
     {
-        if (_mouseHook == IntPtr.Zero) return;
-        UnhookWindowsHookEx(_mouseHook);
-        _mouseHook = IntPtr.Zero;
+        var run = Interlocked.Exchange(ref _hookRun, null);
+        if (run == null) return;
+        uint thread;
+        lock (run) { run.Stop = true; thread = run.ThreadId; }
+        if (thread != 0) PostThreadMessage(thread, 0x0012, IntPtr.Zero, IntPtr.Zero); // WM_QUIT, never waits
     }
     [StructLayout(LayoutKind.Sequential)]
     private struct NativePoint { public int X, Y; }
