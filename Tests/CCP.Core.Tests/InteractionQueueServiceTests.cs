@@ -35,6 +35,21 @@ public class InteractionQueueServiceTests
     }
 
     [Fact]
+    public void DefaultScheduler_NeverRunsTheNextTriggerInsideComplete()
+    {
+        // CoreDispatch.Post runs in place on the UI thread and with no head; the default must not (WPF :212-236).
+        var q = new InteractionQueueCoordinator();
+        int? ranOn = null;
+        using var ran = new System.Threading.ManualResetEventSlim();
+        Assert.True(q.TryStart(T.LockCard, () => { }));
+        Assert.False(q.TryStart(T.Video, () => { ranOn = Environment.CurrentManagedThreadId; ran.Set(); }));
+        q.Complete(T.LockCard);   // as from LockCardWindow's close handler
+        ran.Wait(TimeSpan.FromSeconds(5));
+        Assert.NotEqual(Environment.CurrentManagedThreadId, ranOn);
+        q.ForceReset();
+    }
+
+    [Fact]
     public void DuplicatesAreSuppressed_AndDiscardDoesNotQueue()
     {
         var q = New();

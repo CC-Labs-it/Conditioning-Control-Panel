@@ -29,12 +29,18 @@ namespace ConditioningControlPanel.Services
         private const double UserPacedMaxMinutes = 30;
         private const double HeldSlotAbandonMinutes = 60;
 
-        /// <param name="schedule">How a dequeued trigger or a stuck tick runs; defaults to a post to the head's UI thread.</param>
+        /// <param name="schedule">How a dequeued trigger or a stuck tick runs; defaults to a post to the head's UI thread
+        /// that never runs inline (<see cref="PostNeverInline"/>).</param>
         public InteractionQueueCoordinator(Action<Action>? schedule = null, TimeProvider? time = null)
         {
-            _schedule = schedule ?? CoreDispatch.Post;
+            _schedule = schedule ?? PostNeverInline;
             _time = time ?? TimeProvider.System;
         }
+
+        /// <summary>WPF InteractionQueueService.cs:212-236 BeginInvoke: CoreDispatch.Post runs in place on the UI thread
+        /// (and with no head), so a Complete from a close handler would start the next fullscreen item inside Close().
+        /// Hop off the caller first; the head's post then queues it on the UI thread.</summary>
+        private static void PostNeverInline(Action action) => System.Threading.Tasks.Task.Run(() => CoreDispatch.Post(action));
 
         /// <summary>Head hook: tears down a stuck interaction's UI (WPF :457-474). Expected to call CompleteIfCurrent itself.</summary>
         public Action<InteractionType>? ForceCleanup { get; set; }
@@ -103,7 +109,7 @@ namespace ConditioningControlPanel.Services
                     next.Trigger();
                 };
             }
-            // Never inline under the lock: Complete is called from window close handlers (WPF :206-213).
+            // Never inline under the lock: Complete is called from window close handlers (WPF :212-220).
             try { _schedule(run); }
             catch (Exception ex) { Log.Debug("InteractionQueue: trigger dispatch failed: {Error}", ex.Message); }
             return true;
