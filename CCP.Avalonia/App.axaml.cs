@@ -1595,11 +1595,11 @@ namespace ConditioningControlPanel.Avalonia
                     SettleBeforeSnapshot = () => Views.Windows.MainShellWindow.Current?.SettleAutonomyPulses(),
                     NoteFeatureDayEvent = ev => FeatureDayLog?.Note(ev),
                 };
-                Sessions.Started += Services.Season.WinterSeason.RaiseChanged;
-                Sessions.Stopped += (_, _) => Services.Season.WinterSeason.RaiseChanged();
                 // WPF App.IsSessionRunning setter: the panel stands down while a session runs.
                 Sessions.Started += Controls.AmbientFxCanvas.Env.SyncShowRunning;
                 Sessions.Stopped += (_, _) => Controls.AmbientFxCanvas.Env.SyncShowRunning();
+                Sessions.Started += Services.Season.WinterSeason.RaiseChanged;
+                Sessions.Stopped += (_, _) => Services.Season.WinterSeason.RaiseChanged();
                 IntakePunchCard = new IntakePunchCardService();
                 WireIntakeSessionCredit(Sessions);
                 // WPF Services/Session/SessionEngine.cs:396: clear session presence on every stop.
