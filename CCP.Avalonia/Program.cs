@@ -20,11 +20,11 @@ namespace ConditioningControlPanel.Avalonia
 
         private static void ApplyWebKitEnv()
         {
-            var name = ConditioningControlPanel.Services.LinuxWebKitEnv.DisableDmabuf;
+            var name = ConditioningControlPanel.Services.LinuxWebKitEnv.ForceShm;
             // CCP_NVIDIA_PROBE replaces the probe paths, as in the tarball launcher: the test seam (WebKitEnvStartupTests).
             var seam = Environment.GetEnvironmentVariable("CCP_NVIDIA_PROBE")?.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             static bool Exists(string p) => System.IO.File.Exists(p) || System.IO.Directory.Exists(p);
-            if (ConditioningControlPanel.Services.LinuxWebKitEnv.DmabufDefault(Environment.GetEnvironmentVariable(name),
+            if (ConditioningControlPanel.Services.LinuxWebKitEnv.ForceShmDefault(Environment.GetEnvironmentVariable,
                     p => seam is null ? Exists(p) : Array.Exists(seam, Exists)) is not { } value) return;
             Environment.SetEnvironmentVariable(name, value);
             setenv(name, value, 0);
@@ -61,11 +61,16 @@ namespace ConditioningControlPanel.Avalonia
             {
                 ApplyWebKitEnv();   // before any thread or WebKitGTK init (LinuxWebKitEnv)
                 HideType1Fonts();   // before Skia or GTK first reads fontconfig
-                // --webkit-env-check prints the value WebKitGTK's own getenv sees, then exits (WebKitEnvStartupTests).
+                // --webkit-env-check prints the values WebKitGTK's own getenv sees (disable, force-shm), then exits (WebKitEnvStartupTests).
                 if (Array.IndexOf(args, "--webkit-env-check") >= 0)
                 {
-                    var native = getenv(ConditioningControlPanel.Services.LinuxWebKitEnv.DisableDmabuf);
-                    Console.WriteLine(native == IntPtr.Zero ? "unset" : "=" + System.Runtime.InteropServices.Marshal.PtrToStringUTF8(native));
+                    static string Native(string n)
+                    {
+                        var v = getenv(n);
+                        return v == IntPtr.Zero ? "unset" : "=" + System.Runtime.InteropServices.Marshal.PtrToStringUTF8(v);
+                    }
+                    Console.WriteLine(Native(ConditioningControlPanel.Services.LinuxWebKitEnv.DisableDmabuf) + " "
+                        + Native(ConditioningControlPanel.Services.LinuxWebKitEnv.ForceShm));
                     return 0;
                 }
             }

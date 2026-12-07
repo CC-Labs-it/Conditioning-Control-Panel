@@ -5,12 +5,12 @@ using Xunit;
 
 namespace CCP.Avalonia.Tests;
 
-// live-safety S18: Program.Main must put WEBKIT_DISABLE_DMABUF_RENDERER=1 in the NATIVE environment (libc getenv is what
+// live-safety S18: Program.Main must put WEBKIT_DMABUF_RENDERER_FORCE_SHM=1 in the NATIVE environment (libc getenv is what
 // WebKitGTK and its web process read; .NET keeps its own copy) on NVIDIA, and never over a value the user set.
 // Runs the real Program.Main in a child process so the native setenv never touches this test host.
 public class WebKitEnvStartupTests
 {
-    private static string Run(string nvidiaProbe, string? userValue)
+    private static string Run(string nvidiaProbe, string? userName, string? userValue)
     {
         var dir = AppContext.BaseDirectory;
         var info = new ProcessStartInfo(Path.GetFullPath(Path.Combine(
@@ -25,7 +25,8 @@ public class WebKitEnvStartupTests
         info.Environment["CCP_USERDATA_DIR"] = Path.Combine(Path.GetTempPath(), "ccp-webkit-env-" + Guid.NewGuid().ToString("N"));
         info.Environment["CCP_NVIDIA_PROBE"] = "/nonexistent " + nvidiaProbe;
         info.Environment.Remove("WEBKIT_DISABLE_DMABUF_RENDERER");
-        if (userValue != null) info.Environment["WEBKIT_DISABLE_DMABUF_RENDERER"] = userValue;
+        info.Environment.Remove("WEBKIT_DMABUF_RENDERER_FORCE_SHM");
+        if (userName != null) info.Environment[userName] = userValue;
         using var proc = Process.Start(info)!;
         var stderr = proc.StandardError.ReadToEndAsync();
         var stdout = proc.StandardOutput.ReadToEnd();
@@ -35,18 +36,21 @@ public class WebKitEnvStartupTests
     }
 
     [Theory]
-    [InlineData(true, null, "=1")]
-    [InlineData(false, null, "unset")]
-    [InlineData(true, "0", "=0")]
-    [InlineData(true, "", "=")]
-    public void StartupSetsTheNativeValueOnlyOnNvidiaAndKeepsTheUsers(bool nvidia, string? user, string expected)
+    // Output: "<WEBKIT_DISABLE_DMABUF_RENDERER> <WEBKIT_DMABUF_RENDERER_FORCE_SHM>" as libc getenv sees them.
+    [InlineData(true, null, null, "unset =1")]
+    [InlineData(false, null, null, "unset unset")]
+    [InlineData(true, "WEBKIT_DISABLE_DMABUF_RENDERER", "1", "=1 unset")]
+    [InlineData(true, "WEBKIT_DISABLE_DMABUF_RENDERER", "0", "=0 unset")]
+    [InlineData(true, "WEBKIT_DMABUF_RENDERER_FORCE_SHM", "0", "unset =0")]
+    [InlineData(true, "WEBKIT_DMABUF_RENDERER_FORCE_SHM", "", "unset =")]
+    public void StartupSetsTheNativeValueOnlyOnNvidiaAndKeepsTheUsers(bool nvidia, string? userName, string? user, string expected)
     {
         if (!OperatingSystem.IsLinux()) Assert.Skip("WebKitGTK and the libc environment are Linux only.");
         var probe = Path.GetTempFileName();
         try
         {
             if (!nvidia) File.Delete(probe);
-            Assert.Equal(expected, Run(probe, user));
+            Assert.Equal(expected, Run(probe, userName, user));
         }
         finally { File.Delete(probe); }
     }
