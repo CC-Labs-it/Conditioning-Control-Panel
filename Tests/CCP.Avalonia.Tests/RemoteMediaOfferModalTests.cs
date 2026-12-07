@@ -166,13 +166,14 @@ public sealed class RemoteMediaOfferModalTests
                 for (var i = 0; i < 500 && FlashOverlay.IsBusy; i++) { Thread.Sleep(10); Dispatcher.UIThread.RunJobs(); }
                 Assert.False(FlashOverlay.IsBusy);
             }
-            // No consent yet: only local files draw, so Emi still says it (WPF EmiOffers.cs:354), the offer does not.
+            // No consent yet: only local files draw, so Emi still says it (WPF EmiOffers.cs:354). The offer keys on
+            // UsesRemoteMedia, not the source (WPF App.OfferRemoteMediaSource :948), so it opens here, once per launch.
             var consent = (CoreSettings.Current.RemoteMediaConsented, CoreSettings.Current.FypOnlineConsented);
             (CoreSettings.Current.RemoteMediaConsented, CoreSettings.Current.FypOnlineConsented) = (false, false);
             CoreSettings.Current.MediaSource = "online";
             try { Burst(); }
             finally { (CoreSettings.Current.RemoteMediaConsented, CoreSettings.Current.FypOnlineConsented) = consent; }
-            Assert.Equal(0, opened());
+            Assert.Equal(1, opened());
             CoreSettings.Current.MediaSource = "local";
             Burst();
             Assert.Equal(1, opened());
