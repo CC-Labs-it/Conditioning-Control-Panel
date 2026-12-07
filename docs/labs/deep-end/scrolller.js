@@ -50,7 +50,7 @@ export const NICHES = Object.freeze([
   { key: 'cosplay',    label: 'Cosplay',     subs: ['nsfwcosplay', 'cosplaygirls', 'CosplayLewd', 'cosplaybutts'] },
   { key: 'beta',       label: 'Beta / SPH',  subs: ['sph', 'SmallPenisHumiliation'] },
   { key: 'men',        label: 'Men',         subs: ['MassiveCock', 'GaybrosGoneWild', 'broslikeus', 'TotallyStraight'] },
-  { key: 'femboy',     label: 'Femboy',      subs: ['FemBoys', 'femboy', 'FemboyHentai'] },
+  { key: 'femboy',     label: 'Femboy',      subs: ['FemBoys', 'FemboyHentai'] },
   { key: 'trans',      label: 'Trans',       subs: ['GoneWildTrans', 'Tgirls', 'transporn', 'TransGoneWild'] },
   { key: 'chastity',   label: 'Chastity',    subs: ['SissyChastity', 'chastity', 'ChastityCouples'] },
   { key: 'femdom',     label: 'Femdom',      subs: ['femdomgonewild', 'Femdom', 'femdom_gifs', 'FemdomHumiliation'] },
@@ -60,7 +60,7 @@ export const NICHES = Object.freeze([
   { key: 'curvy',      label: 'Curvy',       subs: ['curvy', 'ThickThighs', 'BBW', 'pawg'] },
   { key: 'lingerie',   label: 'Lingerie',    subs: ['thighhighs', 'lingerie', 'pantyhose', 'stockings'] },
   { key: 'bigtits',    label: 'Big Tits',    subs: ['BigBoobsGW', 'hugeboobs', 'bigtiddygothgf', 'Boobies'] },
-  { key: 'lesbian',    label: 'Lesbian',     subs: ['lesbians', 'Lesbian_gifs', 'girlskissing', 'dykesgonewild'] },
+  { key: 'lesbian',    label: 'Lesbian',     subs: ['lesbians', 'girlskissing', 'dykesgonewild'] },
 ]);
 
 const QUERY = `query SubredditQuery($url: String!, $iterator: String, $sortBy: GallerySortBy, $filter: GalleryFilter, $limit: Int!) {

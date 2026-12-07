@@ -69,7 +69,7 @@ internal sealed class FypOnlineCoordinator
         new("beta",       "Beta / SPH",  new[] { "sph", "SmallPenisHumiliation" }),
         // Appended 2026-12-07 (owner go, handoff-1207/NICHE-ROLLOUT-BRIEF.md), in this order, after beta.
         new("men",        "Men",         new[] { "MassiveCock", "GaybrosGoneWild", "broslikeus", "TotallyStraight" }),
-        new("femboy",     "Femboy",      new[] { "FemBoys", "femboy", "FemboyHentai" }),
+        new("femboy",     "Femboy",      new[] { "FemBoys", "FemboyHentai" }),
         new("trans",      "Trans",       new[] { "GoneWildTrans", "Tgirls", "transporn", "TransGoneWild" }),
         new("chastity",   "Chastity",    new[] { "SissyChastity", "chastity", "ChastityCouples" }),
         new("femdom",     "Femdom",      new[] { "femdomgonewild", "Femdom", "femdom_gifs", "FemdomHumiliation" }),
@@ -79,7 +79,7 @@ internal sealed class FypOnlineCoordinator
         new("curvy",      "Curvy",       new[] { "curvy", "ThickThighs", "BBW", "pawg" }),
         new("lingerie",   "Lingerie",    new[] { "thighhighs", "lingerie", "pantyhose", "stockings" }),
         new("bigtits",    "Big Tits",    new[] { "BigBoobsGW", "hugeboobs", "bigtiddygothgf", "Boobies" }),
-        new("lesbian",    "Lesbian",     new[] { "lesbians", "Lesbian_gifs", "girlskissing", "dykesgonewild" }),
+        new("lesbian",    "Lesbian",     new[] { "lesbians", "girlskissing", "dykesgonewild" }),
     };
 
     /// <summary>Consumer id of the For You feed — the tenant that predates multi-tenancy and
