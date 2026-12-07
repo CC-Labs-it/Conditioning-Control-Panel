@@ -46,7 +46,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
     /// <c>CurrentReplaced</c> rebind, so a cloud restore cannot leave the rack reading - and
     /// writing back to - a discarded settings instance. Row captions go through
     /// <see cref="CoreMods.MakeModAware"/>, the accent through
-    /// <see cref="CoreMods.GetFilterColorRgb"/>, and <see cref="CoreMods.ModChanged"/> drives
+    /// FxGlowColor (<c>AmbientFxCanvas.Env.GlowColor</c>), and <see cref="CoreMods.ModChanged"/> drives
     /// <see cref="RepaintModAwareChrome"/>. The Scheduler and Ramp quick-toggles flip their
     /// panel's own master checkbox, which is what WPF does and what keeps the write and the Save
     /// in one place.</para>
@@ -202,22 +202,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         private readonly List<Action<Color>> _accentTints = new();
 
         /// <summary>
-        /// The accent this page paints with: the active mod's colour, re-read on every
-        /// <see cref="RetintChrome"/>.
-        /// <para>Deviation from WPF, which reads <c>FxTheme.GlowColor</c>. That resolves
-        /// glowColor -&gt; filterColor -&gt; accentColor; Core carries the last two links as
-        /// <see cref="CoreMods.GetFilterColorRgb"/>, so a mod that sets a DISTINCT
-        /// <c>fxPalette.glowColor</c> paints its filter colour on this rack instead. Unseeded that
-        /// is the built-in manifest's #FF69B4 - what the WPF head paints today.</para>
+        /// The accent this page paints with: FxGlowColor, as WPF reads <c>FxTheme.GlowColor</c>,
+        /// re-read on every <see cref="RetintChrome"/>. The palette publish already falls back to
+        /// #FF69B4, so a missing key cannot break the rack.
         /// </summary>
-        private static Color Accent
-        {
-            get
-            {
-                var (r, g, b) = CoreMods.GetFilterColorRgb();
-                return Color.FromRgb(r, g, b);
-            }
-        }
+        private static Color Accent => global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.GlowColor;
 
         public StudioTabView()
         {
