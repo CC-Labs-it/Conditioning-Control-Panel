@@ -80,7 +80,7 @@ public sealed class BubbleBaublesSkinTests
     }
 
     [Fact]
-    public void NewAmbientBubblesWearBaublesAndSkinsNotDrawnHereStaySoap() => AvaloniaTestDispatcher.Run(() =>
+    public void NewAmbientBubblesWearTheWornSkinAndSoapStaysPlain() => AvaloniaTestDispatcher.Run(() =>
     {
         var s = new AppSettings { BubbleTriggersEnabled = false };
         var old = BubbleSkinChoice.Worn;
@@ -89,7 +89,9 @@ public sealed class BubbleBaublesSkinTests
             BubbleSkinChoice.Worn = () => BubbleSkinIds.Baubles;
             var b = BubbleOverlay.CreateAmbient(0, new PixelRect(0, 0, 1280, 720), 1, s, null, true, new Random(1));
             Assert.Equal(BubbleSkinIds.Baubles, b.Skin);
-            BubbleSkinChoice.Worn = () => BubbleSkinIds.Heart;
+            BubbleSkinChoice.Worn = () => BubbleSkinIds.Heart;   // a bought skin is drawn on this head too now
+            Assert.Equal(BubbleSkinIds.Heart, BubbleOverlay.CreateAmbient(0, new PixelRect(0, 0, 1280, 720), 1, s, null, true, new Random(1)).Skin);
+            BubbleSkinChoice.Worn = () => BubbleSkinIds.Soap;
             Assert.Null(BubbleOverlay.CreateAmbient(0, new PixelRect(0, 0, 1280, 720), 1, s, null, true, new Random(1)).Skin);
         }
         finally { BubbleSkinChoice.Worn = old; }
@@ -138,7 +140,7 @@ public sealed class BubbleBaublesSkinTests
         Assert.Equal(0, At(2, 2).Alpha);   // nothing outside the ornament
 
         c.Clear(SKColors.Transparent);
-        paint.DrawDying(c, BubbleSkinIds.Baubles, seed, 0, 0, 1, 100, 100, 60);
+        paint.DrawDying(c, BubbleSkinIds.Baubles, seed, 0, 0, 1, false, 100, 100, 60);
         // The end of crack 0 (ball units .95 out), through the ball's drop and the sway about the loop, in pixels.
         double an = BubbleSkins.BaubleCrack(seed, 0), sway = BubbleSkins.BaubleSway(seed, 0, 0), pivot = BubbleSkins.BaublePivotY;
         double qx = Math.Cos(an) * .95 * BubbleSkins.BaubleBall, qy = Math.Sin(an) * .95 * BubbleSkins.BaubleBall + BubbleSkins.BaubleDrop - pivot;

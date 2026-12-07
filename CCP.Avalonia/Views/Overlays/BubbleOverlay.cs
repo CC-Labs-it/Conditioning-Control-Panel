@@ -1696,12 +1696,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                                 var (fill, pen) = TintPaint(b.Spec.Tint);
                                 dc.DrawEllipse(fill, pen, new Point(cx, cy), size / 2 - 5, size / 2 - 5);
                             }
-                            // WPF BubbleLayer.cs:226-248: a skin that owns the body draws it in place of the sprite (or its burst draws the pop).
+                            // WPF BubbleLayer.cs:226-248: a skinned bubble draws its skin and its own (tinted) sprite, or none for a skin
+                            // that owns the body; once its burst draws the pop, nothing here.
                             if (b.Skin != null)
                             {
                                 if (!b.SkinBodyHanded)
-                                    dc.Custom(new BubbleOverlay.SkinOp(b.Skin, b.SkinSeed, (Environment.TickCount64 - b.SkinStartMs) / 1000.0,
-                                        BubbleOverlay.SkinMotion(), cx, cy, size / 2 * BubbleOverlay.GlassOfHalf));
+                                {
+                                    double glass = size / 2 * BubbleOverlay.GlassOfHalf;
+                                    dc.Custom(new BubbleOverlay.SkinOp(b, (Environment.TickCount64 - b.SkinStartMs) / 1000.0, BubbleOverlay.SkinMotion(),
+                                        cx, cy, glass, BubbleOverlay.ArtFor(b, glass * _w.Scaling), BubbleOverlay.SkinSprite()));
+                                }
                             }
                             else if (img != null) dc.DrawImage(img, new Rect(cx - size / 2, cy - size / 2, size, size));
                             else dc.DrawEllipse(FallbackFill, FallbackPen, new Point(cx, cy), size / 2 - 5, size / 2 - 5);

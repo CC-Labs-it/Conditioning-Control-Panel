@@ -87,6 +87,8 @@ namespace ConditioningControlPanel.Services
         public int SkinSeed;
         public long SkinStartMs;
         public bool SkinBurst, SkinBodyHanded;
+        /// <summary>WPF BubbleItem.SkinPalette: the Disco ball's hues, taken from the mod when the bubble was made; null for other skins.</summary>
+        public BubbleCore.DiscoPalette? SkinPalette;
         private int _animType;
 
         /// <summary>The concrete Bubbles v2 motion this bubble flies (never Mix).</summary>
