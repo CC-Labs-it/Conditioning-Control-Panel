@@ -5,7 +5,8 @@
 // waits for init with no timeout). Hard exits (panic, title-bar X, a dead page, the watchdog) close the window at once;
 // the page's own exit ends on its exit-done or at 800 ms. Escape is its pause (GameWindow.Escape.cs); panic closes it
 // with every other game (PanicSurfaces "games"). Pictures, the library and the Sparkles medal: GameWindow.Tc.Media.cs.
-// Not on this head yet, so the init does not offer them: toy pulses and live settings (s20-tc-feel), the save carry
+// App setting changes that move the pictures (Offline Mode, source, consent) are live here (GameWindow.Tc.Media.cs).
+// Not on this head yet, so the init does not offer them: toy pulses and live gentle/motion settings (s20-tc-feel), the save carry
 // (s20-tc-save) and the Llama Expo (s20-tc-expo). Their frames are refused here with a log line.
 using System;
 using System.IO;
@@ -79,6 +80,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             _tcCloseAskedUtc = null;
             _tcLastAnyUtc = _tcLastBeatUtc = DateTime.UtcNow;
             Activated += OnTcActivated;
+            HookTcSettings(true);
             Closing += (_, _) => CloseTc();
             Closed += (_, _) => CloseTc();
             _tcWatch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
@@ -98,6 +100,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             _tcWatch = _tcCloseClock = null;
             _tcCloseAskedUtc = null;
             Activated -= OnTcActivated;
+            HookTcSettings(false);
             DisposeTcPictures();   // panic and every other close stop any picture fetch on this call
             // Post() drops frames once closing; this one goes straight to the page, as WPF posts it before Dispose.
             try
