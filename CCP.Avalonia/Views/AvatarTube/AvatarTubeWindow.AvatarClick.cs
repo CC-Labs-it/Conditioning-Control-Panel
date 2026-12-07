@@ -1,10 +1,14 @@
-// WPF AvatarTubeWindow.ChatInput.cs:48-117 and Speech.cs:839-865.
+// WPF AvatarTubeWindow.ChatInput.cs:48-117 and Speech.cs:839-865, 2611-2665.
 using System;
+using System.Collections.Generic;
+using System.IO;
 using Avalonia;
 using Avalonia.Data;
 using Avalonia.Media;
 using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Localization;
+using ConditioningControlPanel.Services;
+using Serilog;
 
 namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
 {
@@ -12,12 +16,30 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
     {
         private DateTime _avatarLastClick = DateTime.MinValue;
         private Action _cancelMutedIndicator = static () => { };
+        private readonly List<DateTime> _rapidClickTimestamps = new();
+        private int _animationRefreshClickCount;
 
         internal void HandleAvatarClick()
         {
             PulseAvatarGlow();
-            App.Achievements?.TrackAvatarClick();
             var now = SpeechNow;
+            // WPF ChatInput.cs:51-57: refresh the legacy animated GIF every 4 clicks.
+            if (++_animationRefreshClickCount >= 4)
+            {
+                _animationRefreshClickCount = 0;
+                RefreshAvatarAnimation();
+            }
+            // WPF ChatInput.cs:59-69: 50 clicks inside a minute fire the collapse trigger once.
+            _rapidClickTimestamps.Add(now);
+            _rapidClickTimestamps.RemoveAll(t => (now - t).TotalSeconds > 60);
+            if (_rapidClickTimestamps.Count >= 50)
+            {
+                _rapidClickTimestamps.Clear();
+                // Stricter than WPF: the panic quiet window silences this trigger like every other.
+                if (!ConditioningControlPanel.Services.Safety.PanicAftermath.TriggersSilenced()) TriggerCumAndCollapse();
+            }
+            App.Achievements?.TrackAvatarClick();
+            if (_random.Next(25) == 0) PlayAvatarPopSound();   // WPF ChatInput.cs:81-85
             if ((now - _avatarLastClick).TotalMilliseconds < 300)
             {
                 if (IsMuted) ShowAvatarMutedIndicator();
@@ -25,6 +47,38 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 else TryAvatarActivityComment(now);
             }
             _avatarLastClick = now;
+        }
+
+        // WPF Speech.cs:2611-2630.
+        private void PlayAvatarPopSound()
+        {
+            try
+            {
+                var rel = Path.Combine("bubbles", new[] { "Pop.mp3", "Pop2.mp3", "Pop3.mp3" }[_random.Next(3)]);
+                var path = CoreModArt.AudioOverridePath(rel) ?? ContentLocator.Resolve(Path.Combine("Resources", "sounds", rel));
+                if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;
+                CoreAudio.PlayOneShot(path, (float)Math.Pow(CoreSettings.Current.MasterVolume / 100f, 1.5), "avatar-pop");
+            }
+            catch (Exception ex) { Log.Debug("Failed to play avatar pop sound: {Error}", ex.Message); }
+        }
+
+        // WPF Speech.cs:2635-2665.
+        private void TriggerCumAndCollapse()
+        {
+            Log.Information("Bambi Cum and Collapse triggered (50 clicks in 1 minute)");
+            try
+            {
+                var file = new[] { "come and coll.mp3", "come and coll (1).mp3", "come and coll (2).mp3" }[_random.Next(3)];
+                var path = Path.Combine(ConditioningControlPanel.Services.Companion.CompanionVoiceLines.ResolveFolder().Absolute, file);
+                if (File.Exists(path))
+                {
+                    var volume = CoreSettings.Current.MasterVolume <= 0 ? 0f
+                        : CompanionVoiceGain.Current(CompanionVoiceGain.FullTrim);
+                    CoreAudio.PlayOneShot(path, volume, "cum-and-collapse");
+                }
+            }
+            catch (Exception ex) { Log.Debug("Failed to play Bambi Cum and Collapse audio: {Error}", ex.Message); }
+            GigglePriority("BAMBI CUM AND COLLAPSE", aiGenerated: false);
         }
 
         // WPF ChatInput.cs:116-142: pulse the active image shadow, then restore it.
