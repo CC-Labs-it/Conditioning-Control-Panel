@@ -76,8 +76,6 @@ public sealed class ChaosRunHostTests
         ChaosRunHost.ForceShutdown();
         global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
         Assert.Equal(1, state.RecentEvents.Count(e => e == text));
-        typeof(ChaosRunHost).GetField("_lastRevealToastUtc", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
-            .SetValue(null, DateTime.MinValue);
         ChaosRunHost.StartRun(Cfg());
         ChaosRunHost.Overlay!.FinishCountdown();
         ChaosRunHost.StopTimerForTests();

@@ -36,7 +36,7 @@ public sealed class TeaseReviewTests
             void Touch(EffectPayload payload) => BubbleOverlay.Press(BubbleOverlay.SpawnChaos(
                 new EffectBubbleSpec { IsTease = true, SizePx = 200, Payload = payload }), 0, 0);
             (int?, int?, int?) sent = default;
-            AvApp.FireChaosFlash = (_, amount, duration, size, _) => sent = (amount, duration, size);
+            AvApp.FireChaosFlash = (_, amount, duration, size, _, _) => sent = (amount, duration, size);
             var p = new FlashPayload { Strength = 50 }; if (kind == "flash") { Touch(p); var expected = p.ResolveBurst(CoreSettings.Current);
                 Assert.Equal(((int?)expected.Amount, (int?)expected.DurationMs, (int?)expected.Size), sent); }
             string? phrase = null; CoreSettings.Current.SubliminalPool = new Dictionary<string, bool> { ["test phrase"] = true };

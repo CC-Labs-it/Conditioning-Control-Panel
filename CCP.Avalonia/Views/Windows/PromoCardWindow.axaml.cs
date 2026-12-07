@@ -53,11 +53,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         /// <param name="stickers">Pictures already in hand (tests); null fetches the promo's URLs.</param>
         public PromoCardWindow(string id, string title, string message, PromoCard promo,
-            Func<DateTimeOffset>? now = null, IReadOnlyList<IImage?>? stickers = null)
+            Func<DateTimeOffset>? now = null, IReadOnlyList<IImage?>? stickers = null) : this(id, title, message, promo, now, stickers, null) { }
+
+        /// <param name="holiday">The winter holiday card (PromoCardWindow.Holiday.cs): the same window with EMI and the gift.</param>
+        private PromoCardWindow(string id, string title, string message, PromoCard promo,
+            Func<DateTimeOffset>? now, IReadOnlyList<IImage?>? stickers, Platform.HolidayCardModel? holiday)
         {
             InitializeComponent();
             _id = id;
             _promo = promo;
+            _holiday = holiday;
             _now = now ?? (() => ServerClock.UtcNow);
             Title = promo.Hook ?? title;
             Build(title, message);
@@ -67,14 +72,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 DrawCountdown(left);
             }
             BuildArt(stickers);
+            if (_holiday != null) BuildHoliday();
 
             BtnClose.Click += (_, _) => Leave(record: true);
             AutomationProperties.SetName(BtnClose, Loc.Get("btn_close"));
-            KeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; Leave(record: true); } };
+            KeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; Leave(record: true, quick: _holiday != null); } }; // the holiday card goes at once, like every winter piece
             _countdownTimer.Tick += (_, _) => TickCountdown();
             _copiedTimer.Tick += (_, _) => { _copiedTimer.Stop(); if (_copyMeta != null) _copyMeta.Text = Loc.Get("promo_copy_code"); };
             Opened += (_, _) => OnOpened();
-            Closed += (_, _) => { OpenCards.Remove(this); _countdownTimer.Stop(); _copiedTimer.Stop(); StopArt(); };
+            Closed += (_, _) => { OpenCards.Remove(this); _countdownTimer.Stop(); _copiedTimer.Stop(); StopArt(); StopHoliday(); };
         }
 
         /// <summary>The art: stickers, spiral, sparkles and the ambient loop. Partial, so the card stands without them.</summary>
@@ -111,6 +117,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
             if (_promo.EndsAt != null) { TickCountdown(); _countdownTimer.Start(); }
             StartArt();
+            if (_holiday != null) StartHoliday();
             PlayIn();
         }
 
@@ -126,11 +133,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             Transitions = Fade(300);
             Opacity = 1;
             if (!Moves) return;
-            Root.RenderTransform = TransformOperations.Parse("scale(0.92) translateY(18px)");
+            // the holiday card drops in from above (the promo rises a little from below)
+            Root.RenderTransform = TransformOperations.Parse(_holiday != null ? "scale(0.92) translateY(-64px)" : "scale(0.92) translateY(18px)");
             Root.Transitions = Fade(460);
             Root.RenderTransform = TransformOperations.Parse("none");
             var i = 0;
             foreach (var row in MenuStack.Children) PopIn(row, 140 + 55 * i++);
+            if (_holiday != null) PlayHolidayIn();
         }
 
         /// <summary>Answers the announcement when <paramref name="record"/>, then fades and sinks out (quick: closes at once).</summary>
@@ -142,7 +151,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _leaving = true;
             _countdownTimer.Stop();
             StopArt();
-            if (record)
+            // the holiday card answers no announcement: its seen stamp was written when it was handed over
+            if (record && _holiday == null)
             {
                 CoreSettings.Current.DismissedAnnouncementId = _id;
                 CoreSettings.Save();

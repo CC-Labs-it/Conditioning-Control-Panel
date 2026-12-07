@@ -45,7 +45,7 @@ public static class ChaosRunLessons
     /// with the desktop cursor at <paramref name="cursor"/> (WPF ChaosLessonHooks.cs:81-123):
     /// vibe_popping (treats in a 5 s window, high water), chain_reaction (one tick per glowing burst
     /// nearby) and the_pull (popped with the cursor at rest).</summary>
-    public static void OnTreatPopped(DateTime now, double xPx, double yPx, (int X, int Y)? cursor)
+    public static void OnTreatPopped(DateTime now, double xPx, double yPx, Func<(int X, int Y)?> readCursor)
     {
         try
         {
@@ -72,17 +72,22 @@ public static class ChaosRunLessons
             }
             else _bursts.Clear();
 
-            if (!ChaosLessons.IsComplete("the_pull") && IsCursorAtRest(now, cursor)) ChaosLessons.Tick("the_pull");
+            if (!ChaosLessons.IsComplete("the_pull") && IsCursorAtRest(now, readCursor())) ChaosLessons.Tick("the_pull");
         }
         catch (Exception ex) { Log.Debug("ChaosRunLessons.OnTreatPopped: {E}", ex.Message); }
     }
 
-    /// <summary>Run-loop cursor sample for the_pull (WPF ChaosLessonHooks.cs:262-281, every 250 ms).</summary>
-    public static void SampleCursor(DateTime now, (int X, int Y)? cursor)
+    /// <summary>Run-loop cursor sample for the_pull (WPF ChaosLessonHooks.cs:262-281, every 250 ms). The cursor is
+    /// read only while the lesson is unlearned, and a failing read is swallowed, as WPF does.</summary>
+    public static void SampleCursor(DateTime now, Func<(int X, int Y)?> readCursor)
     {
-        if (cursor is not { } p || ChaosLessons.IsComplete("the_pull")) return;
-        _cursorSamplePrev = _cursorSample;
-        _cursorSample = (p.X, p.Y, now);
+        try
+        {
+            if (ChaosLessons.IsComplete("the_pull") || readCursor() is not { } p) return;
+            _cursorSamplePrev = _cursorSample;
+            _cursorSample = (p.X, p.Y, now);
+        }
+        catch (Exception ex) { Log.Debug("ChaosRunLessons.SampleCursor: {E}", ex.Message); }
     }
 
     /// <summary>WPF ChaosLessonHooks.cs:283-296: the newest sample old enough to witness movement decides.</summary>

@@ -39,6 +39,33 @@ public class ChaosDefuseLessonTests
             ChaosMeta.Init();
         }
     }
+    // WPF ChaosLessonHooks.cs:266-276: the run-loop sample reads the cursor only while the_pull is unlearned and swallows a failing read.
+    [Fact]
+    public void Cursor_sample_skips_the_read_once_learned_and_swallows_a_failing_read()
+    {
+        int slot = CoreSettings.Current.ChaosActiveSlot;
+        try
+        {
+            ChaosMetaStore.Save(new ChaosMetaState(), 2);
+            ChaosMeta.SwitchSlot(2);
+            int reads = 0;
+            var now = System.DateTime.UnixEpoch;
+            ChaosRunLessons.SampleCursor(now, () => { reads++; throw new System.InvalidOperationException("X11 gone"); });
+            ChaosRunLessons.OnTreatPopped(now, 0, 0, () => { reads++; throw new System.InvalidOperationException("X11 gone"); });
+            Assert.Equal(2, reads);
+            (ChaosMeta.State.LessonsComplete ??= new()).Add("the_pull");
+            ChaosRunLessons.SampleCursor(now, () => { reads++; return (1, 1); });
+            ChaosRunLessons.OnTreatPopped(now, 0, 0, () => { reads++; return (1, 1); });
+            Assert.Equal(2, reads);
+        }
+        finally
+        {
+            ChaosRunLessons.OnRunStarted();
+            ChaosMetaStore.Delete(2);
+            CoreSettings.Current.ChaosActiveSlot = slot;
+            ChaosMeta.Init();
+        }
+    }
     [Fact]
     public void Channels_bank_fractional_seconds_on_snap_and_break()
     {

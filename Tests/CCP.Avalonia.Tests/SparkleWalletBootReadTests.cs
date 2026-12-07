@@ -50,6 +50,9 @@ public class SparkleWalletBootReadTests
             Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref handler.Calls) == 1, 5000));
             Assert.True(SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return s.SkillPoints == 73; }, 5000));
             Assert.Equal(1, handler.Calls);
+            // a gift just handed over: force skips the ten-minute spacing
+            SparkleWalletBootRead.Refresh(force: true);
+            Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref handler.Calls) == 2, 5000));
         }
         finally
         {

@@ -19,9 +19,11 @@ internal static class SparkleWalletBootRead
     internal static bool WalletReadDue(string? account, string? last, DateTime at, DateTime now) =>
         !string.IsNullOrEmpty(account) && (account != last || now - at >= TimeSpan.FromMinutes(10));
 
-    internal static void Refresh() => _ = RefreshAsync();
+    internal static void Refresh(bool force = false) => _ = RefreshAsync(force);
 
-    internal static Task RefreshAsync()
+    /// <summary><paramref name="force"/> skips the ten-minute spacing (a gift just handed over grants the app has
+    /// not heard of yet; WPF RefreshWalletInBackground(force)).</summary>
+    internal static Task RefreshAsync(bool force = false)
     {
         try
         {
@@ -33,7 +35,7 @@ internal static class SparkleWalletBootRead
             lock (Gate)
             {
                 var now = DateTime.UtcNow;
-                if (!WalletReadDue(account, _account, _at, now)) return Task.CompletedTask;
+                if (!force && !WalletReadDue(account, _account, _at, now)) return Task.CompletedTask;
                 _account = account; _at = now; generation = ++_generation;
             }
             return Task.Run(async () =>

@@ -1919,6 +1919,30 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Deviation from WPF: WPF runs all of OnStartup synchronously, so no beat lands and 120 s covers the whole startup (<code>Services/UI/UiHangWatchdog.cs:41-47</code>). Here the steps yield a frame each behind the splash, so the budget applies per step; a startup slower than 120 s in total but with no single step over it writes no hang report.</li>
 <li>Why: with the beat between steps counted as the first beat, a slow cold step got 10 s and wrote a false hang report and flight dump that the bug report offers to attach.</li>
 <li>Tests: <code>UiHangWatchdogTests.BeatsBetweenStartupStepsKeepTheStartupBudgetUntilStartupEnds</code> (fail-proven).</li>
+<h2 id="2026-12-07-froth-part-picture-shown-only">2026-12-07: A Froth part brings in and delivers only a picture its bubble showed (area-c-flash-bubble-chaos; worker)</h2>
+<ul>
+<li>Decision: when a Froth bubble takes a flash bubble in, the carrier keeps that bubble's picture (as a still) and holds "via Scrolller" for it only if the picture was on the bubble's face (<code>BubbleOverlay.AdoptFrothFaces</code>); at the carrier's pop the part delivers that picture from the carrier's centre, otherwise a plain burst.</li>
+<li>Deviation from WPF: <code>BubbleService.Froth.cs:405-437</code> records the part's <code>_flashFacePath</code> as soon as it is picked and holds the credit for a Scrolller path even before the face loads; <code>:231-237</code> then delivers it. Here a part delivers only a face the user saw, as the ambient bubble already does (WPF <code>BubbleService.cs:5418</code>). A remote picture never shows without the credit: if the carrier cannot hold it, the pictures it took in are dropped.</li>
+<li>Also: the pictures circle on the shared clock, not on the bubble's own Froth time (WPF <code>BubbleItem.FrothTime</code>); the speed and slots are WPF's (<code>FrothRules.PictureSlot</code>).</li>
+<li>Tests: <code>FlashBubbleChaosFrothTests</code>.</li>
+</ul>
+<h2 id="2026-12-07-winter-gift-panic-hold">2026-12-07: A panic holds the winter present's wiggle off for 20 s (row s22-winter-gift)</h2>
+<ul>
+<li>Decision: <code>WinterGiftButton</code> stops its wiggle on <code>WinterSeason.Panic</code> and keeps it off for 20 s (<code>WinterGiftButton.PanicHold</code>, the same cool-down <code>WinterLayer</code> uses after a panic); the wiggle comes back on the next sync after that.</li>
+<li>Deviation from WPF: <code>Services/Season/WinterGiftButton.cs:141-144</code> only stops the wiggle, so the engine-stop season change that a panic itself causes re-arms it at once.</li>
+<li>Tests: <code>WinterGiftHeadTests.PresentMountsInSlotShowsStateAndPanicStopsWiggle</code>.</li>
+</ul>
+<h2 id="2026-12-07-holiday-card-panic-drops-offer">2026-12-07: A panic holds a pending holiday card offer (row s22-holiday-card)</h2>
+<ul>
+<li>Decision: on <code>WinterSeason.Panic</code>, <code>HolidayCardHead</code> stops its 2.5 s offer timer and holds the offer for <code>WinterGiftButton.PanicHold</code> (20 s): no arm and no offer while held, so the engine-stop season change a panic itself raises cannot re-arm it, and one re-arm runs when the hold ends.</li>
+<li>Deviation from WPF: <code>Services/Season/HolidayCard.cs</code> Watch keeps the timer, so a card can be offered right after a panic.</li>
+<li>Tests: <code>HolidayCardTests.PanicHoldsAPendingOfferThroughTheSeasonChangeItRaisesAndOffersItOnceTheHoldEnds</code>.</li>
+</ul>
+<h2 id="2026-12-07-chaos-reveal-debounce-per-run">2026-12-07: A new Chaos run resets the 8 s reveal feed debounce (ChaosRunHost)</h2>
+<ul>
+<li>Decision: <code>ChaosRunHost.StartRun</code> clears <code>_lastRevealToastUtc</code> with the other per-run throttles, so a reveal at the end of one run cannot hide the first reveal line of a run started within 8 s.</li>
+<li>Deviation from WPF: <code>Services/Chaos/ChaosModeService.cs:228-242</code> keeps the timestamp across runs.</li>
+<li>Tests: <code>ChaosRunHostTests.Reveal_batch_posts_one_line_only_during_the_run</code> (restart step).</li>
 </ul>
 </body>
 </html>

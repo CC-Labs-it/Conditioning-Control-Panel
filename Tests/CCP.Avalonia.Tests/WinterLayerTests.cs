@@ -225,6 +225,47 @@ public sealed class WinterLayerTests
         Assert.InRange(layer.WalkCount - before, 1, 3);
     });
 
+    [Fact]
+    public void KnockOff_PuffsAndChunksRunOnTheFastClock_PanicAndStandDownClearThem_CardNeverKnocks() => AvaloniaTestDispatcher.Run(() =>
+    {
+        using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20));
+        var s = CoreSettings.Current; (s.WinterLook, s.WinterSnowfall, s.WinterHeavySnow, s.GentleVisuals) = (true, false, false, false); WinterSeason.AllowAmbientLoopsProvider = () => true;
+        Border Tile() => new() { Name = "FeatureCard", Width = 200, Height = 80, CornerRadius = new(12), Background = global::Avalonia.Media.Brushes.SlateBlue, HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Left, VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Top, Margin = new(40, 60, 0, 0) };
+        var card = Tile(); var root = new Grid { Width = 640, Height = 360, Children = { card } }; var win = scope.Show(root); double now = 10;
+        var layer = WinterLayer.Attach(win, root, WinterWindowKind.Panel)!; layer.Clock = () => now; layer.Wake(); Settle(layer, ref now);
+        var l = layer.Ledges.Single(x => ReferenceEquals(x.Key, card)); for (int i = 0; i < l.H.Length; i++) l.H[i] = l.MaxH * 0.8f;
+        int knocks = 0; Action<double, double> onKnock = (_, _) => knocks++; SeasonCues.SnowKnocked += onKnock;
+        try
+        {
+            // calm (no snowfall): a soft puff on the fast clock, then back to the idle clock
+            float before = l.H.Sum(); layer.Knock(l, 1f, l.X0 + 100);
+            Assert.True(l.H.Sum() < before && layer.Airborne && layer.TimerRunning && knocks == 1);
+            Settle(layer, ref now); Assert.False(layer.Airborne || layer.TimerRunning);
+            // WPF WinterLayer.cs:128-139: panic empties the air at once
+            s.WinterSnowfall = true; WinterSeason.RaiseChanged(); layer.Tick(0.033f);
+            layer.Knock(l, 1f, l.X0 + 100); layer.Tick(0.033f); Assert.True(layer.Airborne);
+            WinterSeason.RaisePanic(); Assert.False(layer.Airborne || layer.TimerRunning);
+            // stood down (engine or session running): nothing stays in the air and no fast clock
+            now += 21; layer.Wake(); layer.Tick(0.033f); for (int i = 0; i < l.H.Length; i++) l.H[i] = l.MaxH * 0.8f;
+            layer.Knock(l, 1f, l.X0 + 100); Assert.True(layer.Airborne);
+            WinterSeason.AllowAmbientLoopsProvider = () => false; WinterSeason.RaiseChanged(); Assert.False(layer.Airborne);
+            for (int i = 0; i < 50; i++) { now += 0.033; layer.Tick(0.033f); } // the snowfall's own 1.4 s fade-out ends too
+            Assert.False(layer.Airborne || layer.TimerRunning);
+        }
+        finally { SeasonCues.SnowKnocked -= onKnock; WinterSeason.AllowAmbientLoopsProvider = () => true; }
+
+        // WPF 0a44206f78: the holiday card's cap is a picture, a click never knocks it (closing the card made a snow sound)
+        var card2 = Tile(); var root2 = new Grid { Width = 640, Height = 360, Children = { card2 } }; var win2 = new Window { Content = root2 }; win2.Show();
+        try
+        {
+            s.WinterSnowfall = false; WinterSeason.RaiseChanged();
+            var cardLayer = WinterLayer.Attach(win2, root2, WinterWindowKind.Card)!; cardLayer.Clock = () => now; cardLayer.Wake(); Settle(cardLayer, ref now);
+            var cl = cardLayer.Ledges.Single(x => ReferenceEquals(x.Key, card2)); float had = cl.H.Sum();
+            cardLayer.Knock(cl, 1f, cl.X0 + 100); Assert.Equal(had, cl.H.Sum()); Assert.False(cardLayer.Airborne);
+        }
+        finally { win2.Close(); }
+    });
+
     private static void Settle(WinterLayer layer, ref double now) { for (int i = 0; i < 100 && (layer.TimerRunning || !layer.IdleRunning); i++) { now += 0.1; layer.Tick(0.1f); } }
 
     private static double AlphaSum(SKSurface s) { using var img = s.Snapshot(); using var pm = img.PeekPixels(); var sp = pm.GetPixelSpan(); double sum = 0; for (int i = 3; i < sp.Length; i += 4) sum += sp[i]; return sum; }

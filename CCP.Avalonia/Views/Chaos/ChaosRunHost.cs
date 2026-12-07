@@ -308,6 +308,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             _lastComboBigFired = 0;
             _runDetonations = 0; _focusLowAccumSec = 0; _focusLowBarkFired = false;   // WPF :391, :464
             _lastNoFocusAnnounceUtc = DateTime.MinValue;
+            _lastRevealToastUtc = DateTime.MinValue;   // the reveal debounce is per run feed: a stamp from the last run must not swallow this run's first line
             _invulnUntilUtc = DateTime.MinValue;
             _regenPopCount = 0;
             _lessonBusyUntilUtc = DateTime.MinValue;
@@ -423,24 +424,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                         BubbleOverlay.SpawnChaos(ChaosBubbleVariants.BuildPrism(effIntensity, cfg.EffectIntensity,
                             treatOnly: _state.PrismTreatOnly), hitboxScale: cfg.HitboxScale, liveMagnet: _state.MagnetEnabled);
                     }
-                }
 
-                // WPF ChaosModeService.cs:1182-1199: The Brittle rides alongside ordinary spawns from Tempted+, half odds on Gentle.
-                if (ChaosMeta.AtLeast(ChaosRank.Tempted)
-                    && Rng.NextDouble() < ChaosTuning.BRITTLE_SPAWN_CHANCE * (cfg.Difficulty == ChaosDifficulty.Easy ? 0.5 : 1.0))
-                {
-                    if (!ChaosMeta.State.SeenBrittle)
+                    // WPF ChaosModeService.cs:1182-1199: from Tempted+ (half odds on Gentle) the Brittle rides an ordinary spawn only, never a Chaperone, Bound or Tease slot.
+                    if (ChaosMeta.AtLeast(ChaosRank.Tempted)
+                        && Rng.NextDouble() < ChaosTuning.BRITTLE_SPAWN_CHANCE * (cfg.Difficulty == ChaosDifficulty.Easy ? 0.5 : 1.0))
                     {
-                        ChaosMeta.State.SeenBrittle = true;
-                        ChaosMeta.Save();
-                        ChaosAnnouncerOverlay.Announce(
-                            $"{Loc.Get("chaos_brittle_title")}: {Loc.Get("chaos_brittle_hint")}",
-                            ChaosAnnounceKind.Temptation, artKey: "brittle", subText: Loc.Get("chaos_brittle_hint"));
-                        _state.PushEvent(Loc.Get("chaos_brittle_event"));
+                        if (!ChaosMeta.State.SeenBrittle)
+                        {
+                            ChaosMeta.State.SeenBrittle = true;
+                            ChaosMeta.Save();
+                            ChaosAnnouncerOverlay.Announce(
+                                $"{Loc.Get("chaos_brittle_title")}: {Loc.Get("chaos_brittle_hint")}",
+                                ChaosAnnounceKind.Temptation, artKey: "brittle", subText: Loc.Get("chaos_brittle_hint"));
+                            _state.PushEvent(Loc.Get("chaos_brittle_event"));
+                        }
+                        ChaosMeta.MarkDiscovered("bubble:brittle");
+                        var brittle = ChaosBubbleVariants.BuildBrittle(effIntensity, cfg.EffectIntensity, _state.BubbleScale);
+                        BubbleOverlay.SpawnChaos(brittle, motion: brittle.Motion, hitboxScale: cfg.HitboxScale, liveMagnet: _state.MagnetEnabled);
                     }
-                    ChaosMeta.MarkDiscovered("bubble:brittle");
-                    var brittle = ChaosBubbleVariants.BuildBrittle(effIntensity, cfg.EffectIntensity, _state.BubbleScale);
-                    BubbleOverlay.SpawnChaos(brittle, motion: brittle.Motion, hitboxScale: cfg.HitboxScale, liveMagnet: _state.MagnetEnabled);
                 }
             }
             // WPF :1202-1212: darters roll on their own, independent of the bubble cap.
@@ -709,7 +710,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             FirstTime(ChaosFirstTimes.Taste);   // WPF ChaosModeService :1844
             if (spec.VariantId == "subliminal") ChaosLessons.Tick("intrusive_thoughts");   // WPF OnTreatPopped
             var popPx = BubbleOverlay.CenterPx(b);
-            ChaosRunLessons.OnTreatPopped(BubbleOverlay.Field.Clock(), popPx.X, popPx.Y, ReadCursor());   // WPF ChaosLessonHooks.cs:81-123
+            ChaosRunLessons.OnTreatPopped(BubbleOverlay.Field.Clock(), popPx.X, popPx.Y, ReadCursor);   // WPF ChaosLessonHooks.cs:81-123
             bool focusWasLow = _state.FocusLow;
             double pts = ChaosFieldMath.ApplyTreatPop(_state, spec, pendulum: PendulumMultiplier, ChaosFieldMath.ChanceFlip(_state, Rng));
             if (focusWasLow)
@@ -1363,13 +1364,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             if (!_secondRunGolden && _runsAtStart == 1 && !_state.Config.ScriptedFirstRun && _state.RunProgress >= 0.50)
             {
                 _secondRunGolden = true;
-                ChaosMeta.MarkDiscovered("bubble:golden");
-                var golden = ChaosBubbleVariants.BuildGolden();
-                BubbleOverlay.SpawnChaos(golden, motion: golden.Motion);
-                PlayChime(0.30f);
+                try   // WPF ChaosHappyPath.cs:269-275: a failed beat must not end the run tick
+                {
+                    ChaosMeta.MarkDiscovered("bubble:golden");
+                    var golden = ChaosBubbleVariants.BuildGolden();
+                    BubbleOverlay.SpawnChaos(golden, motion: golden.Motion);
+                    PlayChime(0.30f);
+                }
+                catch (Exception ex) { Log.Debug("HappyPath golden: {E}", ex.Message); }
             }
             TickToys();
-            ChaosRunLessons.SampleCursor(BubbleOverlay.Field.Clock(), ReadCursor());   // WPF :1006, the_pull
+            ChaosRunLessons.SampleCursor(BubbleOverlay.Field.Clock(), ReadCursor);   // WPF :1006, the_pull
             if (!ChaosMeta.State.SeenFocusTip && _state.Focus < ChaosTuning.DEFUSE_COST)
             {
                 ChaosMeta.State.SeenFocusTip = true; ChaosMeta.Save();

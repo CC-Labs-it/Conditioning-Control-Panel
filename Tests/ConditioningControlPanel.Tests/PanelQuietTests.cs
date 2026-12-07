@@ -76,8 +76,9 @@ public class PanelQuietTests
     [Fact]
     public void Winter_season_re_reads_the_gate_when_it_moves()
     {
-        var text = File.ReadAllText(Path.Combine(AppDir(), "Services", "Season", "WinterSeason.cs"));
-        Assert.Contains("MotionFx.AmbientChanged += RaiseChanged", text);
+        // WinterSeason lives in Core now; the WPF head hooks MotionFx's change signal into it at startup.
+        var text = File.ReadAllText(Path.Combine(AppDir(), "App.xaml.cs"));
+        Assert.Contains("MotionFx.AmbientChanged += Services.Season.WinterSeason.RaiseChanged", text);
     }
 
     [Theory]

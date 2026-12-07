@@ -25,9 +25,10 @@ public sealed class PromoCardWindowTests
 {
     private static readonly DateTimeOffset Now = new(2026, 11, 28, 12, 0, 0, TimeSpan.Zero);
 
-    internal static PromoCard Promo(bool full) => new(PromoCardRules.Layout, full ? "BLACK FRIDAY" : null, full ? "Half off everything" : null,
+    /// <param name="from">The clock the offer's end counts from: ShowFor cards read the real clock, so they pass it.</param>
+    internal static PromoCard Promo(bool full, DateTimeOffset? from = null) => new(PromoCardRules.Layout, full ? "BLACK FRIDAY" : null, full ? "Half off everything" : null,
         full ? "BF50" : null, new[] { new PromoRow("Super", "50% off"), new PromoRow("Plus", null) }, Array.Empty<Uri>(),
-        full ? Now.AddHours(26) : null, full ? new PromoCta("Get it", new Uri("https://www.patreon.com/cclabs")) : null);
+        full ? (from ?? Now).AddHours(26) : null, full ? new PromoCta("Get it", new Uri("https://www.patreon.com/cclabs")) : null);
 
     private static Task Run(Func<Task> body) => AvaloniaTestDispatcher.RunAsync(async () =>
     {
@@ -141,12 +142,14 @@ public sealed class PromoCardWindowTests
     });
 
     [Fact]
-    public Task PanicDuringTheFadeOutClosesTheCardAtOnce() => Run(() =>
+    public Task PanicClosesACardThatIsAlreadyFadingOut() => Run(() =>
     {
-        var card = new PromoCardWindow("a4", "For you", "Message", Promo(true), () => Now.AddHours(27)); // already over
+        // the offer ended before it opened: the card answers it and starts its fade-out
+        var card = new PromoCardWindow("a4", "For you", "Message", Promo(true), () => Now.AddHours(27));
         card.Show();
         Dispatcher.UIThread.RunJobs();
-        Assert.Equal("a4", CoreSettings.Current.DismissedAnnouncementId); // the ended offer started its fade-out
+        Assert.Equal("a4", CoreSettings.Current.DismissedAnnouncementId);
+        Assert.Single(PromoCardWindow.OpenForTests);
         PromoCardWindow.CloseForPanic();
         Assert.Empty(PromoCardWindow.OpenForTests);
         return Task.CompletedTask;
