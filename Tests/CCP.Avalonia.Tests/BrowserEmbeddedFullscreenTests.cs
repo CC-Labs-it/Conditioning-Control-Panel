@@ -208,6 +208,20 @@ public sealed class BrowserEmbeddedFullscreenTests
     });
 
     [Fact]
+    public Task WithoutAThumbnailSourceNoCopyWindowOpensAtAll() => WithShell(true, (shell, page, host, _) =>
+    {
+        // Off Windows (no DWM) a copy window was shown and closed again at once: a black flash on Linux.
+        MainShellWindow.BrowserCopyThumbnail = null;
+        int opened = 0;
+        using var hook = Window.WindowOpenedEvent.AddClassHandler<Window>((w, _) => { if (w.Title == "Fullscreen copy") opened++; });
+        host.OnNativeFullscreenEntered();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(0, opened);
+        Assert.Empty(shell.BrowserFullscreenCopies);
+        host.OnNativeFullscreenExited();
+    });
+
+    [Fact]
     public Task DoubleClickingACopyLeavesFullscreen() => WithShell(true, (shell, page, host, _) =>
     {
         host.OnNativeFullscreenEntered();
