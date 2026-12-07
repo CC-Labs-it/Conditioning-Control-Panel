@@ -18,8 +18,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays;
 
 public enum WinterWindowKind { Panel, Launcher, Card }
 
-/// <summary>Snowfall overlay host for Avalonia windows (WPF Services/Season/WinterLayer.cs:31-320).</summary>
-public sealed class WinterLayer : Control
+/// <summary>Snowfall overlay host for Avalonia windows (WPF Services/Season/WinterLayer.cs:31-320); frost and lights in WinterLayer.Paint.cs.</summary>
+public sealed partial class WinterLayer : Control
 {
     private const double PanicCooldownSecs = 20.0;
     private static readonly SKColor DustTint = new(214, 228, 255), PlaneTint = new(250, 252, 255);
@@ -57,7 +57,7 @@ public sealed class WinterLayer : Control
         var layer = new WinterLayer(win, root, kind); root.Children.Add(layer);
         WinterSeason.Changed += layer.OnSeasonChanged; WinterSeason.Panic += layer.OnPanic;
         win.PropertyChanged += layer.OnWinProp; win.Opened += layer.OnOpened; win.Closed += layer.OnClosed;
-        win.PointerMoved += layer.OnPtrMove; win.PointerExited += layer.OnPtrExit;
+        win.PointerMoved += layer.OnPtrMove; win.PointerExited += layer.OnPtrExit; root.LayoutUpdated += layer.OnRootLayout;
         if (win.IsVisible) layer.Wake(show: true);
         return layer;
     }
@@ -66,11 +66,13 @@ public sealed class WinterLayer : Control
     private void OnClosed(object? s, EventArgs e) => Detach();
     private void OnPtrExit(object? s, PointerEventArgs e) { _mouseIn = false; _mx = _my = -999; }
     private void OnWinProp(object? s, AvaloniaPropertyChangedEventArgs e) { if (e.Property == IsVisibleProperty || e.Property == Window.WindowStateProperty) Wake(show: Showing); }
-    private void OnPtrMove(object? s, PointerEventArgs e) { if (!IsVisible) return; var p = e.GetPosition(this); _mx = (float)p.X; _my = (float)p.Y; _mouseIn = true; }
+    private void OnPtrMove(object? s, PointerEventArgs e) { if (!IsVisible) return; var p = e.GetPosition(this); _mx = (float)p.X; _my = (float)p.Y; _mouseIn = true; if (_aFrost > 0.5f && !Quiet && WipeFrost(_mx, _my)) { InvalidateVisual(); _timer.Start(); } } // WPF WinterLayer.cs:646-654: no wipe while stood down
     private void OnSeasonChanged() { int g = Volatile.Read(ref _stopGen); if (Dispatcher.UIThread.CheckAccess()) Wake(); else Dispatcher.UIThread.Post(() => { if (Volatile.Read(ref _stopGen) == g) Wake(); }); }
     private void OnPanic() { Interlocked.Increment(ref _stopGen); if (Dispatcher.UIThread.CheckAccess()) PanicClear(); else Dispatcher.UIThread.Post(PanicClear, DispatcherPriority.Send); }
     private bool Showing => !_detached && _win.IsVisible && _win.WindowState != WindowState.Minimized;
     private void StopAndClear() { _timer.Stop(); lock (_gate) { _fall.Clear(); _fallA = 0; _seeded = false; } }
+    // WPF WinterLayer.cs:165-168 StandsDown: panel and card dressing holds still while ambient loops are off
+    private bool Quiet => _kind != WinterWindowKind.Launcher && !(WinterSeason.AllowAmbientLoopsProvider?.Invoke() ?? true);
     private void StopPanicTimer() { _panicTimer?.Stop(); _panicTimer = null; }
     internal void Wake(bool show = false) { if (_detached) return; double now = Clock(); if (show && now >= _panicUntil) _snapIn = true; _last = now; Tick(0f); }
 
@@ -78,7 +80,7 @@ public sealed class WinterLayer : Control
     {
         if (_detached) return;
         _panicUntil = Clock() + PanicCooldownSecs; _snapIn = false;
-        StopPanicTimer(); StopAndClear(); IsVisible = false; InvalidateVisual();
+        StopPanicTimer(); StopAndClear(); ClearDress(dispose: false); IsVisible = false; InvalidateVisual();
         _panicTimer = new DispatcherTimer(TimeSpan.FromSeconds(Math.Max(0.2, _panicUntil - Clock() + 0.1)), DispatcherPriority.Background, (_, _) => { StopPanicTimer(); Wake(); });
         _panicTimer.Start();
     }
@@ -88,8 +90,8 @@ public sealed class WinterLayer : Control
         _detached = true;
         WinterSeason.Changed -= OnSeasonChanged; WinterSeason.Panic -= OnPanic;
         _win.PropertyChanged -= OnWinProp; _win.Opened -= OnOpened; _win.Closed -= OnClosed;
-        _win.PointerMoved -= OnPtrMove; _win.PointerExited -= OnPtrExit;
-        StopPanicTimer(); StopAndClear(); IsVisible = false; _root.Children.Remove(this);
+        _win.PointerMoved -= OnPtrMove; _win.PointerExited -= OnPtrExit; _root.LayoutUpdated -= OnRootLayout;
+        StopPanicTimer(); StopAndClear(); ClearDress(dispose: true); IsVisible = false; _root.Children.Remove(this);
         lock (_gate) { _off?.Dispose(); _off = null; }
     }
     internal void Tick(float? fixedDt = null)
@@ -99,6 +101,7 @@ public sealed class WinterLayer : Control
         bool visible = Showing && now >= _panicUntil, active = visible && WinterSeason.IsOn;
         bool falling = active && WinterSeason.SnowfallOn && _kind != WinterWindowKind.Card;
         float w = (float)(Bounds.Width > 0 ? Bounds.Width : _win.Bounds.Width), h = (float)(Bounds.Height > 0 ? Bounds.Height : _win.Bounds.Height);
+        bool dressing = StepDress(now, dt, visible, active, falling, _snapIn && active, Quiet);
         if (!falling)
         {
             // WPF SnowScene.cs:193-201: the snowfall fades out over 1.4 s without spawning, then the air is emptied; panic and a hidden window clear at once
@@ -111,7 +114,7 @@ public sealed class WinterLayer : Control
                     if (fading = _fallA > 0) { _w = w; _h = h; _fall.Wind.Pointer(_mouseIn, _mx, _my, dt, now); _fall.Step(now, dt, w, h, spawn: false, start: false, _mouseIn, _mx, _my, null); }
                 }
             }
-            if (fading) { IsVisible = true; _timer.Start(); InvalidateVisual(); return; }
+            if (fading || dressing) { IsVisible = true; _timer.Start(); InvalidateVisual(); return; }
             IsVisible = active; StopAndClear(); InvalidateVisual(); return;
         }
         IsVisible = true;
@@ -131,7 +134,10 @@ public sealed class WinterLayer : Control
     {
         lock (_gate)
         {
-            if (_detached || _fallA <= 0 || _fall.Count == 0) return;
+            if (_detached) return;
+            // WPF Paint.cs:311-337 order is frost, far dust, caps, lights, front snow; here the snow is one pass, so it goes over the lights
+            DrawFrost(cv); DrawLights(cv);
+            if (_fallA <= 0 || _fall.Count == 0) return;
             var m = cv.TotalMatrix;
             // PeekPixels only works on a raster surface; a GPU lease (ANGLE) gets the fine snow through the reusable CPU surface
             if (surface != null && surface.Context == null && m.TransX == 0 && m.TransY == 0 && _splat.Begin(surface, cv)) { DrawFlakes(cv, splat: true); return; }
