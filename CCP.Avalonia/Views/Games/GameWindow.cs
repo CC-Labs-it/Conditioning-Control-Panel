@@ -586,6 +586,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 case "fx-release" when IsBreakout:
                     _backRoomFx?.Release((string?)o["token"] ?? "", (string?)o["station"] ?? "");
                     break;
+                case "station-open" when IsBreakout:
+                    // WPF BackRoomBridge.cs:186-192 with the Station id check (:355).
+                    if ((string?)o["station"] is { } open && BreakoutStationId.IsMatch(open))
+                        try { BreakoutNoteEvent("e_backroom_" + open); } catch (Exception ex) { Log.Debug("[Breakout] note threw: {E}", ex.Message); }
+                    break;
                 case "station-close" when IsBreakout:
                     _backRoomFx?.ReleaseStation((string?)o["station"] ?? "");
                     if ((string?)o["station"] == "breakout") StopBreakoutHaptic();
