@@ -1,4 +1,5 @@
 {
+  "race_load_track_title": "Track laden", "race_filter_audio": "Audio", "race_err_no_audio": "Audiowiedergabe ist auf diesem Gerät nicht verfügbar", "race_err_not_found": "Track-Datei nicht gefunden", "race_err_open": "Der Track konnte nicht geöffnet werden", "race_err_decode_timeout": "Das Dekodieren des Tracks hat zu lange gedauert", "race_err_decode": "Der Track konnte nicht dekodiert werden",
   "chaos_last_breath_announce": "letzter Atemzug x{0:0}",
   "chaos_no_focus_announce": "NICHT GENUG FOKUS ZUM ENTSCHÄRFEN",
   "chaos_unleashed_announce": "ENTFESSELT",
