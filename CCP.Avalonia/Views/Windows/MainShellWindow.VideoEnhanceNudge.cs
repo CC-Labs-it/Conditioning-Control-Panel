@@ -51,7 +51,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 {
                     if (generation != _nudgeGeneration || !engineRunning() || LockdownActive || RemoteControllerConnected) return;
                     var (yes, dontAsk) = await VideoEnhanceNudgeDialog(owner, body.ToString(), Loc.Get("deeper_nudge_yes_" + variant));
-                    if (generation != _nudgeGeneration || !engineRunning() || LockdownActive || RemoteControllerConnected) return;
+                    // Panic and engine stop close the dialog and bump the generation; any other answer stands (WPF DeeperTab.cs:446).
+                    if (generation != _nudgeGeneration) return;
                     if (dontAsk) s.SkipMandatoryVideoEnhanceNudge = true;
                     if (yes && enhanceOff)
                     {
