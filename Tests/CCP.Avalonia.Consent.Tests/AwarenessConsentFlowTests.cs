@@ -260,6 +260,9 @@ public sealed class AwarenessConsentFlowTests
             Language = "en",
             UseAwarenessV2 = true,
             WhatMovedCardShown = 1,   // the upgrade-only What moved card would open over the shell (sync6-nav-search)
+            // A welcomed profile with an empty assets folder gets the first-run folder prompt 500 ms after the shell
+            // opens (e11b98b4c0); a slow consent await let that MessageDialog into OwnedWindows (Windows CI run 47828456080).
+            FirstRunAssetsPromptShown = true,
         };
         // The shell queues its Dashboard feature cards on open (FeatureIntroPopup.ShowWhenStartupSettles);
         // one is held 3 s by the startup ladder and then opens over WHICHEVER test's shell is up,
