@@ -73,10 +73,10 @@ public sealed partial class GameWindowTests
             Assert.Empty(sent);
             Assert.False(w.IsReady);
             w.Web.OnNavigationCompleted(page);
-            WaitGoonReplies(sent, 2);
-            Assert.Equal(new[] { "init", "manifest" }, sent.Select(x => (string?)x["type"]));
+            WaitGoonReplies(sent, 3);
+            Assert.Equal(new[] { "init", "fullscreen", "manifest" }, sent.Select(x => (string?)x["type"]));
             Assert.True(w.IsReady);
-            var manifest = sent[1];
+            var manifest = sent[2];
             Assert.Equal("keep.png", (string?)Assert.Single((JArray)manifest["images"]!)["name"]);
             Assert.Contains("/ccp.assets/images/keep.png", (string?)manifest["images"]![0]!["url"]);
             Assert.Equal("clip.mp4", (string?)Assert.Single((JArray)manifest["videos"]!)["name"]);
@@ -100,8 +100,8 @@ public sealed partial class GameWindowTests
         w.Posted += json => sent.Add(JObject.Parse(json));
         w.Web.OnNavigationCompleted(w.PageUrl);
         w.Web.OnWebMessage("{\"type\":\"ready\"}");
-        WaitGoonReplies(sent, 2);
-        Assert.Equal(new[] { "init", "manifest" }, sent.Select(x => (string?)x["type"]));
-        Assert.IsType<JArray>(sent[1]["received"]);
+        WaitGoonReplies(sent, 3);
+        Assert.Equal(new[] { "init", "fullscreen", "manifest" }, sent.Select(x => (string?)x["type"]));
+        Assert.IsType<JArray>(sent[2]["received"]);
     });
 }

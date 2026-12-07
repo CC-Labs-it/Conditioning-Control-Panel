@@ -844,10 +844,10 @@ public sealed class LauncherWindowTests
 
         // Declutter 2026-11-15: the launcher opens on its two doors and no tiles; the Games door's page holds
         // the destinations this head has: Terms & Conditioning, the one Breakout card, Piece by Piece, Racing
-        // Thoughts and Down the Rabbit Hole game hosts, then the intake tab.
+        // Thoughts, Down the Rabbit Hole and Goon game hosts, then the intake tab.
         Assert.Empty(Tiles(launcher));
         Seat(launcher);
-        Assert.Equal(new[] { "tc", "breakout", "piecebypiece", "race", "raceclassic", "dtrh", "intake" }, Tiles(launcher));
+        Assert.Equal(new[] { "tc", "breakout", "piecebypiece", "race", "raceclassic", "dtrh", "goon", "intake" }, Tiles(launcher));
         var tile = launcher.FindControl<UniformGrid>("GamesGrid")!.Children[^1];
         Assert.Contains(Loc.Get("launcher_game_intake_title"), Texts(tile));
         Assert.Contains(Loc.Get("launcher_play"), Texts(tile));
@@ -896,7 +896,7 @@ public sealed class LauncherWindowTests
         LauncherWindow.BackToLauncher(shell);
         Dispatcher.UIThread.RunJobs();
         double old = LauncherWindow.Instance!.Bounds.Height;
-        // s20-tc-host: the Games door's seven real tiles (T&C joined) overflow the 800 px window, so seating it
+        // s20-tc-host: the Games door's eight real tiles (T&C and Goon joined) overflow the 800 px window, so seating it
         // is the one grow; after it the block fits and sits centred (WPF FitTiles).
         var w = Seat(LauncherWindow.Instance!);
         var grid = w.FindControl<UniformGrid>("GamesGrid")!;
@@ -916,6 +916,30 @@ public sealed class LauncherWindowTests
         Dispatcher.UIThread.RunJobs();
         w.SeatGrid();
         Assert.Equal(old, w.Height);
+    });
+
+    /// <summary>WPF LauncherCatalogue.cs:330: the Goon door is the Games tile, always available and never
+    /// locked; its Play opens the Goon window (#5489). CanStartGame also lists the palette row (SettingsPaletteIndex.cs:962).</summary>
+    [Fact]
+    public void GoonTile_PlayOpensTheGoonGame() => Run(shell =>
+    {
+        CoreAccount.IsLoggedInProvider = () => true;
+        try
+        {
+            LauncherWindow.BackToLauncher(shell);
+            Dispatcher.UIThread.RunJobs();
+            var launcher = Seat(LauncherWindow.Instance!);
+            Assert.True(LauncherWindow.CanStartGame("goon"));
+            Assert.False(LauncherWindow.Destinations["goon"].Locked());
+            var tile = launcher.FindControl<UniformGrid>("GamesGrid")!.Children.Single(c => Equals(c.Tag, "goon"));
+
+            ClickPlay(tile);
+            Dispatcher.UIThread.RunJobs();
+            var goon = ConditioningControlPanel.Avalonia.Views.Games.GameWindow.OpenForTests("goon");
+            Assert.NotNull(goon);
+            Assert.EndsWith("/goon/index.html", goon!.PageUrl!.AbsolutePath);
+        }
+        finally { ConditioningControlPanel.Avalonia.Views.Games.GameWindow.CloseAllForPanic(); }
     });
 
     private static void ClickPlay(Control tile) =>
