@@ -480,10 +480,18 @@
                                                    VerticalAlignment="Center" IsVisible="False" Stretch="Uniform"/>
                                         </StackPanel>
 
-                                        <!-- equipped title (Phase 2 cosmetics; an unlocked achievement's name) -->
-                                        <TextBlock x:Name="TxtProfileEquippedTitle"
-                                                   IsVisible="False" Foreground="#FFD700" FontSize="12"
-                                                   FontWeight="SemiBold" Margin="0,6,0,0" TextTrimming="CharacterEllipsis"/>
+                                        <!-- equipped title (Phase 2 cosmetics; an unlocked achievement's name).
+                                             WPF DiscordTabView.xaml:571: a DownOnly Viewbox shrinks an over-long title
+                                             instead of ellipsising it, the tooltip carries the whole name, and the
+                                             Viewbox follows the block's IsVisible so an empty title costs no height. -->
+                                        <Viewbox HorizontalAlignment="Left" Margin="0,6,0,0"
+                                                 Stretch="Uniform" StretchDirection="DownOnly"
+                                                 IsVisible="{Binding #TxtProfileEquippedTitle.IsVisible}">
+                                            <TextBlock x:Name="TxtProfileEquippedTitle"
+                                                       IsVisible="False" Foreground="#FFD700" FontSize="12"
+                                                       FontWeight="SemiBold"
+                                                       ToolTip.Tip="{Binding #TxtProfileEquippedTitle.Text}"/>
+                                        </Viewbox>
 
                                         <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
                                             <Ellipse Width="7" Height="7" Fill="#43B581" VerticalAlignment="Center" Margin="0,1,6,0"/>
@@ -581,6 +589,7 @@
                                                     Theme="{StaticResource PinkButton}"
                                                     FontSize="11" Padding="14,6" BorderThickness="1"
                                                     Margin="0,0,8,0" VerticalAlignment="Center"
+                                                    ToolTip.ShowOnDisabled="True"
                                                     ToolTip.Tip="{loc:Str profile_btn_share_tip}"
                                                     Click="BtnProfileShare_Click">
                                                 <StackPanel Orientation="Horizontal">

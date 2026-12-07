@@ -83,6 +83,11 @@ public sealed class ProfileCosmeticsPaintTests
             Assert.Equal((1, Color.Parse("#80FFD700")), (glow.Count, glow[0].Color));
             Assert.True(title.IsVisible);
             Assert.Equal(CoreMods.MakeModAware(Achievement.All["plastic_initiation"].TitleName), title.Text);
+            // WPF DiscordTabView.xaml:571: shrink-to-fit instead of an ellipsis, the whole name in the tooltip.
+            var fit = Assert.IsType<Viewbox>(title.Parent);
+            Assert.Equal((StretchDirection.DownOnly, TextTrimming.None), (fit.StretchDirection, title.TextTrimming));
+            Assert.Equal(title.Text, ToolTip.GetTip(title));
+            Assert.True(fit.IsVisible);
             var pins = page.FindControl<ItemsControl>("ProfilePinnedShowcase")!;
             var tile = Assert.Single(pins.ItemsSource!.Cast<ProfileAchievementTile>());
             Assert.Equal("plastic_initiation", tile.Id);
@@ -91,6 +96,7 @@ public sealed class ProfileCosmeticsPaintTests
             shell.ApplyViewedProfileWardrobe(null);
             Assert.Null(page.FindControl<Border>("ProfileHeroBanner")!.Background);
             Assert.False(title.IsVisible);
+            Assert.False(fit.IsVisible);
             Assert.Equal(string.Empty, title.Text);
             Assert.Null(pins.ItemsSource);
             Assert.False(page.FindControl<StackPanel>("ProfilePinnedPlaceholders")!.IsVisible);
