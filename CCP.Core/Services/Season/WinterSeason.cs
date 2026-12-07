@@ -14,10 +14,12 @@ namespace ConditioningControlPanel.Services.Season
         private static bool _serverOn = true;
         private static DateTime? _from, _to;
 
-        static WinterSeason()
-        {
-            MotionFx.AmbientChanged += RaiseChanged;
-        }
+        /// <summary>Head-seeded ambient-motion gate (WPF MotionFx.AllowAmbientLoops; Avalonia Env + show stand-down).
+        /// Defaults to true when unseeded (pure Core tests).</summary>
+        public static Func<bool>? AllowAmbientLoopsProvider;
+
+        /// <summary>Local clock seam for tests; production reads <see cref="DateTime.Now"/>.</summary>
+        internal static Func<DateTime> Clock = () => DateTime.Now;
 
         /// <summary>Built-in window: 15 Dec through 6 Jan inclusive.</summary>
         public static bool InBuiltInWindow(DateTime local) =>
@@ -49,17 +51,17 @@ namespace ConditioningControlPanel.Services.Season
         }
 
         /// <summary>The season is running (server allows it and today is inside the window), whatever the player chose.</summary>
-        public static bool SeasonActive => Forced || (_serverOn && InWindow(DateTime.Now));
+        public static bool SeasonActive => Forced || (_serverOn && InWindow(Clock()));
 
         /// <summary>The winter look is on: season running AND the player's "Winter look" switch.</summary>
-        public static bool IsOn => SeasonActive && (App.Settings?.Current?.WinterLook ?? true);
+        public static bool IsOn => SeasonActive && CoreSettings.Current.WinterLook;
 
         /// <summary>Falling snow may run: look on, the player's Snowfall switch, ambient loops allowed
         /// (stands down while the engine or a session runs) and Gentle visuals off.</summary>
         public static bool SnowfallOn =>
             IsOn
-            && (App.Settings?.Current?.WinterSnowfall ?? true)
-            && MotionFx.AllowAmbientLoops
+            && CoreSettings.Current.WinterSnowfall
+            && (AllowAmbientLoopsProvider?.Invoke() ?? true)
             && !Safety.GentleVisuals.On;
 
         /// <summary>Raised when anything above may have changed. Listeners re-read the properties.</summary>
