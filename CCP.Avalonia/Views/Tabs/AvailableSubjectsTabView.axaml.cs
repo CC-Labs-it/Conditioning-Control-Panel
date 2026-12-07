@@ -32,6 +32,9 @@ public partial class AvailableSubjectsTabView : UserControl
     internal Func<LobbyPoll> GetLobby = Platform.LobbyHead.Get;
     // Prime gate and the Linux race card live behind GameWindow.LaunchFriendRace (owner B2).
     internal Action<string> OpenRace = room => GameWindow.LaunchFriendRace(room);
+    // WPF MainWindow.Lobby.cs:265-267 calls GoonHostService.Launch(duckMainWindow: true, joinCode: row.Key).
+    // Null on this base: no Goon launch takes a join code, and a plain "goon" launch would start a different game than the table.
+    internal static Action<string>? JoinGoonTable;
     private LobbyPoll? _lobby;
     private bool _ownsLobby;
     private IDisposable? _lease;
@@ -166,8 +169,7 @@ public partial class AvailableSubjectsTabView : UserControl
         RemoteHostLock.IsVisible = !gates.CanHost(LobbyGame.Remote);
         BtnBecomeASubject.Opacity = gates.CanHost(LobbyGame.Remote) ? 1 : 0.7;
         TxtBecomeASubjectSubtitle.IsVisible = gates.SignedIn && !gates.CanHost(LobbyGame.Remote);
-        // Goon doors remain part B.
-        // Keep those destinations disabled instead of constructing a made-up game or remote claim flow.
+        // Goon row join opens once JoinGoonTable is set by a join-code Goon launch; Goon host remains deferred.
     }
 
     private static void UpdateCards(ObservableCollection<LobbyCardView> cards, IReadOnlyList<LobbyRow> rows, LobbyGates gates)
@@ -191,12 +193,27 @@ public partial class AvailableSubjectsTabView : UserControl
     private void BtnLobbyRow_Click(object? sender, RoutedEventArgs e)
     {
         if (sender is not Control { DataContext: LobbyCardView card }) return;
+        if (card.Row.Game == LobbyGame.Goon) { PressGoonRow(card.Row); return; }
         if (card.Row.Game == LobbyGame.Race) { PressRaceRow(card.Row); return; }
         if (card.Row.Game == LobbyGame.Remote) { _ = PressRemoteRow(card, sender as Button); return; }
         if (card.Row.Game != LobbyGame.Chess) return;
         if (TopLevel.GetTopLevel(this) is not MainShellWindow shell) return;
         if (!ReadGates().CanJoin(LobbyGame.Chess)) { _ = shell.OpenUnifiedLoginDialog(); return; }
         GameWindow.OpenChessLobby(card.Row.CanWatch ? "spectate" : "join", card.Row.Key);
+    }
+
+    /// <summary>WPF MainWindow.Lobby.cs:254-267: sign-in and join gate first, then hand the table join code to the Goon launch seam.</summary>
+    internal void PressGoonRow(LobbyRow row)
+    {
+        if (JoinGoonTable is not { } join || row.Game != LobbyGame.Goon || !row.CanJoin || string.IsNullOrEmpty(row.Key)) return;
+        var gates = ReadGates();
+        if (!gates.SignedIn || !gates.CanJoin(LobbyGame.Goon))
+        {
+            if (TopLevel.GetTopLevel(this) is MainShellWindow shell) _ = shell.OpenUnifiedLoginDialog();
+            return;
+        }
+        try { join(row.Key!); }
+        catch (Exception ex) { Serilog.Log.Warning(ex, "[Lobby] join {Game} failed", row.Game); }
     }
 
     /// <summary>WPF MainWindow.Lobby.cs:254-257 and :283-287: sign-in first, then a malformed room id never leaves.</summary>
@@ -302,7 +319,8 @@ public sealed record LobbyCardView
             return art;
         }
     }
-    public bool DoorAvailable => Row.Game is LobbyGame.Chess or LobbyGame.Race or LobbyGame.Remote;
+    public bool DoorAvailable => Row.Game is LobbyGame.Chess or LobbyGame.Race or LobbyGame.Remote
+        || (Row.Game == LobbyGame.Goon && AvailableSubjectsTabView.JoinGoonTable != null);
     private static IBrush? Theme(string key) =>
         global::Avalonia.Application.Current?.TryFindResource(key, out var value) == true ? value as IBrush : null;
     public IBrush? CardRim => Theme("DepthFloatRim");
