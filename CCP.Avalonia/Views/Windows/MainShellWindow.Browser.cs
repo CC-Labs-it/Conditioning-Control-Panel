@@ -37,6 +37,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private Tabs.SettingsTabView? BrowserPage => Named<Tabs.SettingsTabView>("SettingsTab");
 
         private WebHost? BrowserView => BrowserPage?.FindControl<WebHost>("BrowserWebHost");
+        internal bool HasBrowserEngine => BrowserView is { HasEngine: true };
 
         /// <summary>Panic surface "browser-media" (WPF b9368d963 PanicEndBrowserMedia): page video stops, fullscreen drops.</summary>
         internal void PanicPauseBrowserMedia()

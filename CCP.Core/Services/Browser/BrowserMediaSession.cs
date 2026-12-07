@@ -71,6 +71,36 @@ public sealed class BrowserMediaSession
         return secondsSinceEnded < Math.Max(0, graceSeconds);
     }
 
+    /// <summary>WPF origin/main:ConditioningControlPanel/Services/Browser/BrowserMediaService.cs:159-185:
+    /// claim the fullscreen slot before navigating; returns false if another session or head interaction holds it.</summary>
+    public bool BeginTakeover(MediaOwner owner, Func<bool>? slotBusy = null)
+    {
+        if (slotBusy?.Invoke() == true)
+        {
+            Log.Information("BrowserMedia: fullscreen slot busy (interaction) - {Owner} takeover refused", owner);
+            return false;
+        }
+        lock (_lock)
+        {
+            if (_owner != null || _isPlaying)
+            {
+                Log.Information("BrowserMedia: fullscreen slot busy ({Current}) - {Owner} takeover refused",
+                    _owner?.ToString() ?? "playing", owner);
+                return false;
+            }
+            _owner = owner;
+            _isTakeover = true;
+            _userCapSeconds = null;
+            _durationSeconds = 0;
+            _hasEverPlayed = false;
+            _hardStop = DateTimeOffset.MaxValue;
+            _lastHeartbeat = _time.GetUtcNow();
+        }
+        StartTick();
+        Log.Information("BrowserMedia: {Owner} takeover claimed the fullscreen slot", owner);
+        return true;
+    }
+
     /// <summary>WPF ReplaceSession: an app or user navigation hands the session over before it loads.</summary>
     public void ReplaceSession(MediaOwner owner, bool takeover, bool playerAskedFor = false)
     {

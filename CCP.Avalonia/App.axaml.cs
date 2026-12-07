@@ -697,6 +697,33 @@ namespace ConditioningControlPanel.Avalonia
                     Views.Chaos.ChaosBouncingTextEffect.Start(textHost);
                 return;
             }
+            // WPF origin/main:ConditioningControlPanel/Services/Chaos/EffectPayload.cs:310-321.
+            if (payload is Services.Chaos.BambiFreezePayload)
+            {
+                CoreSubliminal.TriggerBambiFreeze();
+                return;
+            }
+            // WPF origin/main:ConditioningControlPanel/Services/Chaos/EffectPayload.cs:262-292.
+            if (payload is Services.Chaos.HtLinkPayload)
+            {
+                var media = ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared;
+                if (media.ShouldDeferNewVideo)
+                {
+                    Serilog.Log.Debug("HtLinkPayload: browser media active (or in cool-off) - skipping");
+                    return;
+                }
+                var url = Views.Chaos.HtLinkPool.PickRandom();
+                if (CoreSettings.Current.OfflineMode || string.IsNullOrWhiteSpace(url) || Views.Windows.MainShellWindow.Current is not { HasBrowserEngine: true } shell) return;
+                if (!media.BeginTakeover(ConditioningControlPanel.Services.Browser.BrowserMediaSession.MediaOwner.Chaos,
+                        () => Views.Windows.LockCardWindow.InteractionBusy))
+                    return;
+                bool opened = false;
+                try { opened = shell.NavigateToUrlInBrowser(url, autoPlayFullscreen: true, userInitiated: false); }
+                catch (Exception ex) { Serilog.Log.Debug("HtLinkPayload: {E}", ex.Message); }
+                if (!opened && media.Owner == ConditioningControlPanel.Services.Browser.BrowserMediaSession.MediaOwner.Chaos)
+                    media.OnMediaStopped("chaos-browser-unavailable");
+                return;
+            }
             Serilog.Log.Information("Chaos payload {Payload} not fired: no effect runner on this head yet", payload.DisplayName);
         }
 
