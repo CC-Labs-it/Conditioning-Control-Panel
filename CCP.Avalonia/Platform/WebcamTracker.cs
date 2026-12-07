@@ -539,6 +539,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
         private void Loop(Run run)
         {
+            const string cameraReadError = "The camera stopped delivering frames.";
+            string? error = null;
             try
             {
                 using var frame = new Mat();
@@ -546,11 +548,11 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 while (!run.Stop)
                 {
                     // Consent revoked mid-session (or during Start): close the camera now.
-                    if (!WebcamConsent.IsCurrent(CoreSettings.Current)) { LastError = "Webcam consent was revoked."; break; }
+                    if (!WebcamConsent.IsCurrent(CoreSettings.Current)) { error = "Webcam consent was revoked."; break; }
                     if (!run.Source!.Read(frame))
                     {
                         // WPF MaxConsecutiveReadFails: a camera that stopped delivering ends tracking.
-                        if (++fails >= 30) { LastError = "The camera stopped delivering frames."; break; }
+                        if (++fails >= 30) { error = cameraReadError; break; }
                         Thread.Sleep(20);
                         continue;
                     }
@@ -560,14 +562,24 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     catch (Exception ex) { Interlocked.Increment(ref FrameErrors); Log.Warning(ex, "[Webcam] frame processing threw"); Thread.Sleep(50); }
                 }
             }
+            catch (Exception ex)
+            {
+                error = cameraReadError;
+                Log.Warning(ex, "[Webcam] capture loop terminated by exception");
+            }
             finally
             {
                 run.Release();
-                // Ended on its own (read failures, revoke): no longer running.
-                if (Interlocked.CompareExchange(ref _run, null, run) == run)
+                lock (_gate)
                 {
-                    SetTrackingState(LastError == null ? WebcamTrackingState.Stopped : WebcamTrackingState.Error);
-                    Dispatcher.UIThread.Post(() => StateChanged?.Invoke());
+                    // A Stop that already detached this run owns the terminal state.
+                    if (_run == run)
+                    {
+                        LastError = error;
+                        _run = null;
+                        SetTrackingState(error == null ? WebcamTrackingState.Stopped : WebcamTrackingState.Error);
+                        Dispatcher.UIThread.Post(() => StateChanged?.Invoke());
+                    }
                 }
             }
         }
