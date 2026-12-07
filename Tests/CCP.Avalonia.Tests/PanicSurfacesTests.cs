@@ -227,6 +227,43 @@ public sealed class PanicSurfacesTests
     });
 
     [Fact]
+    public void PanicClosesPinnedHelpAndContinuesAfterHelpFailure() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var button = new global::Avalonia.Controls.Button { Content = "?", Width = 44, Height = 44 };
+        var host = new global::Avalonia.Controls.Window { Width = 200, Height = 200, Content = button };
+        var previous = PanicSurfaces.All;
+        try
+        {
+            ConditioningControlPanel.Avalonia.Controls.HelpPopover.Attach(button,
+                ConditioningControlPanel.Services.HelpContentService.GetContent("Scheduler"));
+            host.Show();
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            var point = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), host)!.Value;
+            host.MouseDown(point, global::Avalonia.Input.MouseButton.Left, global::Avalonia.Input.RawInputModifiers.None);
+            host.MouseUp(point, global::Avalonia.Input.MouseButton.Left, global::Avalonia.Input.RawInputModifiers.None);
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.True(ConditioningControlPanel.Avalonia.Controls.HelpPopover.IsOpen(button));
+            var help = previous.Single(s => s.Id == "help-popover");
+            var later = false;
+            PanicSurfaces.All = new[] { help, new PanicSurfaces.Surface("later", _ => later = true) };
+            PanicSurfaces.StopAll("test", aftermathArmed: true);
+            Assert.False(ConditioningControlPanel.Avalonia.Controls.HelpPopover.IsOpen(button));
+            Assert.True(later);
+            later = false;
+            PanicSurfaces.All = new[] { help with { Stop = _ => throw new InvalidOperationException() },
+                new PanicSurfaces.Surface("later", _ => later = true) };
+            PanicSurfaces.StopAll("test", aftermathArmed: true);
+            Assert.True(later);
+        }
+        finally
+        {
+            PanicSurfaces.All = previous;
+            ConditioningControlPanel.Avalonia.Controls.HelpPopover.Clear(button);
+            host.Close();
+        }
+    });
+
+    [Fact]
     public void OneFailingStopNeverSkipsTheRest()
     {
         var prev = PanicSurfaces.All;
@@ -288,6 +325,7 @@ public sealed class PanicSurfacesTests
         "blink-trainer",
         "shell-hero",
         "camera",
+        "help-popover",
         "help-tooltips",
         "chaster-hold",
         "chaos",
