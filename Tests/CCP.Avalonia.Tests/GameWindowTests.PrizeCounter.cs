@@ -168,6 +168,36 @@ public sealed partial class GameWindowTests
         Assert.False(w.IsVisible);
     });
 
+    /// <summary>WPF PrizeCounterHostService.AdoptOnUi (:767-774): the counter's wallet write goes through the ledger once,
+    /// with the buy or sync source, the balance lands exactly, an unchanged or other-account reply writes nothing.</summary>
+    [Fact]
+    public void PrizeCounter_WalletAdoptionWritesLedgerOnce() => Run((_, _) =>
+    {
+        var s = CoreSettings.Current;
+        var (oldId, oldSecret, oldOff, oldSp) = (s.UnifiedId, CoreSecrets.RetrieveProvider, s.OfflineMode, s.SkillPoints);
+        var seen = new List<ConditioningControlPanel.Services.Prizes.SparkleChange>();
+        EventHandler<ConditioningControlPanel.Services.Prizes.SparkleChange> h = (o, c) => { if (ReferenceEquals(o, s)) seen.Add(c); };
+        ConditioningControlPanel.Services.Prizes.SparklesLedger.Changed += h;
+        try
+        {
+            CoreSecrets.RetrieveProvider = n => n == CoreSecrets.AuthToken ? "tok" : null;   // never the keyring
+            (s.UnifiedId, s.OfflineMode, s.SkillPoints) = ("acct-1", false, 100);
+            V2PurchaseHead.AdoptSp("acct-1", true, 40);    // a receipt settles down
+            V2PurchaseHead.AdoptSp("acct-1", true, 40);    // the same receipt again moves nothing
+            V2PurchaseHead.AdoptSp("acct-1", false, 30);   // a stale read never lowers
+            V2PurchaseHead.AdoptSp("acct-2", true, 999);   // somebody else's reply never lands
+            V2PurchaseHead.AdoptSp("acct-1", false, 55);   // a newer read raises
+            Assert.Equal(55, s.SkillPoints);
+            Assert.Equal(new[] { (-60, 100, 40, ConditioningControlPanel.Services.Prizes.SparkleSource.CounterBuy), (15, 40, 55, ConditioningControlPanel.Services.Prizes.SparkleSource.Synced) },
+                seen.Select(c => (c.Amount, c.Before, c.Balance, c.Source)));
+        }
+        finally
+        {
+            ConditioningControlPanel.Services.Prizes.SparklesLedger.Changed -= h;
+            (s.UnifiedId, CoreSecrets.RetrieveProvider, s.OfflineMode, s.SkillPoints) = (oldId, oldSecret, oldOff, oldSp);
+        }
+    });
+
     /// <summary>WPF BuildInit / OnPageMessage: init never carries the token; a state read goes out with the door and
     /// comes back with Rain hidden (RainV2Gate off); a Rain buy is refused and never relayed.</summary>
     [Fact]
