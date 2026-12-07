@@ -232,12 +232,14 @@ public sealed class PanicSurfacesTests
     /// ordering pairs below retain both lanes' safety contracts.</summary>
     private static readonly string[] SafetyCritical =
     {
+        "foreground-grab",
         "lights-down",
         "emergency-exit",
         "dares",
         "companion-audio",
         "audio-playlist",
         "emi-ring",
+        "launcher-update-press",
         "launcher-notes",
         "launcher-friends",
         "launcher-lobby-claim",

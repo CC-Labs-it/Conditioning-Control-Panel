@@ -2,16 +2,13 @@ using System;
 using System.IO;
 using System.Threading;
 using Avalonia.Threading;
-using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Dares;
 using ConditioningControlPanel.Services.Prizes;
-using ConditioningControlPanel.Services.Webcam;
-using ConditioningControlPanel.Avalonia.Views.Overlays;
 
 namespace ConditioningControlPanel.Avalonia.Platform;
 
-/// <summary>WPF DareHost and DareMeterHooks on the Avalonia dispatcher.</summary>
+/// <summary>WPF DareHost on the Avalonia dispatcher; the meter hooks are DareMeterHead.</summary>
 internal static class DareHead
 {
     internal static DaresService? Service { get; set; }
@@ -188,127 +185,6 @@ internal static class DareHead
             if (_lockdown == null) return;
             _lockdown.LockdownActivated -= Activated;
             _lockdown.LockdownDeactivated -= Deactivated;
-        }
-    }
-
-    internal sealed class MeterHooks : IDisposable
-    {
-        private readonly DareMeter _meter;
-        private readonly DareCameraCheck _camera = new(new CameraProbe());
-        private readonly object _cameraGate = new();
-        private readonly object _activityGate = new();
-        private DispatcherTimer? _sampler;
-        private DispatcherTimer? _cameraTimer;
-        private DateTimeOffset _last;
-        private volatile bool _suspended;
-        internal DareCameraState Camera => _camera.State;
-        internal MeterHooks(DareMeter meter) { _meter = meter; }
-        internal void Attach()
-        {
-            FlashOverlay.DareImagesDisplayed += OnFlash;
-            BubbleOverlay.Popped += OnPop;
-            DareTaps.SessionFinished += OnSession;
-        }
-        internal void Wake()
-        {
-            lock (_activityGate)
-            {
-                if (_suspended || _sampler != null || !_meter.AnyInWindow(ServerClock.UtcNow)) return;
-                _last = ServerClock.UtcNow;
-                _sampler = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-                _sampler.Tick += Sample;
-                _sampler.Start();
-            }
-        }
-        private static DareLive Live() => new(CoreEngine.IsRunning, App.Sessions?.IsRunning == true,
-            MandatoryVideoOverlay.Instance.CountsForDares || Views.Tabs.SettingsTabView.DareBrowserMediaActive);
-        private void Sample(object? sender, EventArgs e)
-        {
-            bool finished;
-            lock (_activityGate)
-            {
-                if (_suspended) return;
-                var now = ServerClock.UtcNow;
-                finished = !_meter.AnyInWindow(now);
-                if (!finished)
-                {
-                    var live = Live();
-                    _meter.Sample((now - _last).TotalSeconds, live, now);
-                    _last = now;
-                    if (_cameraTimer == null && _meter.CameraWanted(now, live))
-                    {
-                        _cameraTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(DareGrammar.CameraSampleMs) };
-                        _cameraTimer.Tick += CameraTick;
-                        _cameraTimer.Start();
-                    }
-                }
-            }
-            if (finished) { StopTimers(); _meter.Save(); }
-        }
-        private void CameraTick(object? sender, EventArgs e)
-        {
-            lock (_cameraGate)
-            {
-                if (_suspended) return;
-                if (_camera.Step(_meter, Live(), ServerClock.UtcNow)) return;
-            }
-            if (_cameraTimer != null) { _cameraTimer.Stop(); _cameraTimer.Tick -= CameraTick; _cameraTimer = null; }
-        }
-        private void OnFlash(int count) { lock (_activityGate) if (!_suspended) _meter.NotePics(count, ServerClock.UtcNow); }
-        private void OnPop() { lock (_activityGate) if (!_suspended) _meter.NoteBubbles(1, ServerClock.UtcNow); }
-        private void OnSession(SessionDifficulty difficulty)
-        {
-            lock (_activityGate)
-            {
-                if (_suspended) return;
-                _meter.NoteSession(difficulty, ServerClock.UtcNow);
-            }
-            _meter.Save();
-        }
-        private void StopTimers()
-        {
-            if (_sampler != null) { _sampler.Stop(); _sampler.Tick -= Sample; _sampler = null; }
-            if (_cameraTimer != null) { _cameraTimer.Stop(); _cameraTimer.Tick -= CameraTick; _cameraTimer = null; }
-            lock (_cameraGate) _camera.Step(_meter, default, ServerClock.UtcNow);
-        }
-        internal void Suspend()
-        {
-            lock (_activityGate) _suspended = true;
-            lock (_cameraGate) _camera.Step(_meter, default, ServerClock.UtcNow);
-            if (Dispatcher.UIThread.CheckAccess()) StopTimers();
-            else Dispatcher.UIThread.Post(() => { if (_suspended) StopTimers(); });
-            _meter.Save();
-        }
-        internal void Resume()
-        {
-            lock (_activityGate) _suspended = false;
-            // A stop hook may run off the UI thread; the sampler is a DispatcherTimer. Wake rechecks _suspended.
-            if (Dispatcher.UIThread.CheckAccess()) Wake();
-            else Dispatcher.UIThread.Post(Wake);
-        }
-        public void Dispose()
-        {
-            Suspend();
-            FlashOverlay.DareImagesDisplayed -= OnFlash;
-            BubbleOverlay.Popped -= OnPop;
-            DareTaps.SessionFinished -= OnSession;
-        }
-    }
-
-    private sealed class CameraProbe : IDareCameraProbe
-    {
-        public bool Running => WebcamTracker.Instance.IsRunning;
-        public bool FaceSeen => WebcamTracker.Instance.State == WebcamTrackingState.Tracking;
-        public bool HeldOff => CoreSettings.Current.CameraHeldOff;
-        public bool TryStart()
-        {
-            if (!WebcamConsent.IsCurrent(CoreSettings.Current)) return false;
-            _ = WebcamTracker.Instance.StartAsync();
-            return true;
-        }
-        public void Stop()
-        {
-            if (!CoreSettings.Current.FocusGazeEnabled) _ = WebcamTracker.Instance.StopAsync();
         }
     }
 }

@@ -17,18 +17,18 @@ test('the new-player shelf keeps original first prices and blocks late purchases
   assert.equal(store.buy('stray').ok, true);
 });
 
-test('Journey shows the 3000 theme gate, honors prerequisites, and keeps renewed-run scaling', () => {
+test('Journey shows the 2340 theme gate (owner 2026-11-30, was 3000), honors prerequisites, and keeps renewed-run scaling', () => {
   const gate = (mult = 1) => buildPlan({ f1: 'eyes' }, 90, mult).find(e => e.item.id === 'f5');
-  assert.equal(gate().cost, 3000);
-  assert.equal(gate(2).cost, 6000);
+  assert.equal(gate().cost, 2340);
+  assert.equal(gate(2).cost, 4680);
   const s = E.createRun(), shop = createJourney(s);
-  E.lump(s, 3000);
+  E.lump(s, 2340);
   assert.equal(shop.choose('f5', 'bimbo').ok, false, 'earnings alone do not bypass prerequisites');
   E.grant(s, 'ticker');
-  s.total = 2999;
+  s.total = 2339;
   assert.equal(shop.choose('f5', 'bimbo').ok, false);
-  s.total = 3000;
-  assert.equal(shop.price('f5'), 3000);
+  s.total = 2340;
+  assert.equal(shop.price('f5'), 2340);
   const before = s.fuzz;
   assert.equal(shop.choose('f5', 'bimbo').ok, true);
   assert.equal(s.fuzz, before);

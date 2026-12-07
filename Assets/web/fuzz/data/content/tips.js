@@ -11,6 +11,11 @@ export const TIP_COPY = Object.freeze({
   map: 'The map shows what comes next.',
   wake: 'Wake Up pauses everything. Esc too.',
   keep: 'Trying to move this? Keep pressed.',
+  /* Phone cockpit only. Both lines picked by the owner 2026-11-29 (question dialog): frozen, show old vs new before any change. */
+  pinch: 'Pinch with two fingers to resize it.',
+  volume: 'Press and hold a tab. Its volume opens above it.',
+  /* Phone cockpit only, when the screen fills up. Approved by the owner 2026-11-30: frozen, show old vs new before any change. */
+  clutter: 'Too much on screen? Tap a tab to hide it. Tap again to bring it back.',
 });
 
 /* The Guide header button that plays them all again. */
