@@ -1,5 +1,6 @@
 import { addWavePress, chosenWave, drawWave, waveFields } from './wave-ribbon.js';
 import { IMPULSE_LIFE, isKineticWave } from './kinetic-waves.js';
+import { frameRect } from './perf.js';
 
 /** Listen owns the original wave. Players on another route can equip a visual
  * ribbon through the button wardrobe without starting the Low Hum audio. */
@@ -18,8 +19,8 @@ export function mountGameWave(ctx, fromWardrobe = false) {
   }
   ctx.on('tap', ({auto, x}) => {
     if (auto || ctx.gentle || ctx.reduced || !canvas || canvas.hidden) return;
-    const bb = canvas.getBoundingClientRect();
-    const b = button.getBoundingClientRect();
+    const bb = frameRect(canvas);   // fix1: this frame's rects, no reflow inside the press
+    const b = frameRect(button);
     addWavePress(hits, time, ((x ?? b.left + b.width / 2) - bb.left) / Math.max(1, bb.width));
   });
   return dt => {

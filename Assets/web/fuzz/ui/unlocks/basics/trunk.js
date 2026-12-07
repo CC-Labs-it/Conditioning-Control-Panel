@@ -10,17 +10,21 @@ import { FORKS } from '../../../data/items.js';
 import { SECOND_THEME } from './copy.js';
 import { THEME_PALETTES } from '../../palette.js';
 import { burst, btnCenter, chip, docOf, fresh, pop, sfx, spiralCanvas, squish } from './fx.js';
+import { seatOff } from '../../live-budget.js';
 import { THEME_TASTES } from '../theme-skins.js';
 import { buttonImpulse, contactSparks } from './tap-feel.js';
 import { setIconSet } from '../../icons.js';
 import { capsFor, seatPool, STAND_IN_CSS } from '../../phone-caps.js';   // small on a phone: one ad strip drawn
 import { mediaSlot, themeLists, themeNiche } from '../../screens.js';
+import { mountPictureWall } from '../routes/slides.js';   // Wallpaper wears the Wall of Frames (T&C 1.0.1)
 import { createTunnelGL, cssRgb, mixRgb } from './warp-tunnel.js';
+import { HEAT, canvasDpr, fixOn } from '../../perf.js';
 import { BURST_HOLD_MS, burstTiers, createTapWindow } from '../../../sim/tap-rate.js';
 import { dueThisRun, meterMult, METER_CELLS } from '../../../sim/stickers.js';
 import { STICKER_BY_ID } from '../../../data/content/stickers.js';
 import { createStickerToasts } from './sticker-toast.js';   // the corner card for a sticker earned while playing
 import { sellAllJoke, SELL_ALL_AD } from '../../sell-all.js';
+import { pressStill } from '../../cockpit-rules.js';   // feedback round 1, item 3
 
 /* A fork lands like a stamp: the choice crosses the middle of the screen. */
 const stampFork = {
@@ -37,6 +41,25 @@ const stampFork = {
 };
 
 const stageOf = (s) => (s.clock > 18 * 60000 ? 'late' : s.clock > 8 * 60000 ? 'mid' : 'early');
+
+/** Pure (T&C 1.0.1): what the fake desktop (Wallpaper) wears. The run's own Wall of Frames when it has one (the desktop
+ * never covers it), else its own picture wall whenever there are pictures to show, else the old spiral, which still steps
+ * aside for a page-wide spiral elsewhere. */
+/** Pure (T&C 1.0.1 follow-up): where the fake desktop's icon column sits, in px from the screen's left and bottom edges,
+ * so it stays whole while Page Tilt leans the page `lean` degrees either way about its centre. A corner at (dx, dy) from
+ * the centre moves by about dy * sin + dx * (1 - cos) toward the edge, so the column steps in by that much plus a margin. */
+export function deskIconBox({ w = 1360, h = 800, lean = 2.2 } = {}) {
+  const t = Math.max(0, lean) * Math.PI / 180, sin = Math.sin(t), cos = Math.cos(t);
+  return {
+    left: Math.ceil(10 + (h / 2) * sin + (w / 2) * (1 - cos)),
+    bottom: Math.ceil(34 + (w / 2) * sin + (h / 2) * (1 - cos)),
+  };
+}
+
+export function deskWear({ runWall = false, source = 'none', spiralElsewhere = false } = {}) {
+  const ownWall = !runWall && source !== 'none';
+  return { ownWall, spiral: !ownWall && !runWall && !spiralElsewhere };
+}
 
 export default {
   f1: stampFork, f2: stampFork, f3: stampFork, f4: stampFork, f5: stampFork,
@@ -89,6 +112,10 @@ export default {
       ctx.every(9000, next);
       ctx.stage.register(ctx.layer('ticker'));   // the strip fades with the cast (ui/stage.js)
       ctx.layer('ticker').classList.add('on');   // a phone gives the owned strip its own row under the controls (styles.css)
+      /* #stage[data-ticker] says the same to the rules that move the stage (styles.css, ui/cockpit.js), so no rule on
+       * #stage has to test its children; like the class, it stays for the page's life. */
+      const strip = ctx.layer('ticker'), host = strip.parentElement;
+      if (host?.id === 'stage' && !host.hasAttribute('data-ticker')) host.setAttribute('data-ticker', '');
       return {};
     },
   },
@@ -122,6 +149,7 @@ export default {
          host's `achievement` frame. The old queue replayed every sticker the run already had when the row was bought
          ("about 15 sec of pings"): those now go on the meter and in the book quietly, with one silent summary card. */
       const toasts = createStickerToasts(ctx, {
+        onOpen: (id) => ctx.emit('sticker-book', { id }),   // a tap on the card opens the book on its sticker (owner 2026-11-29)
         onShow: () => {
           hop();
           const r = row.getBoundingClientRect();
@@ -141,6 +169,7 @@ export default {
       const earnedNow = (a, newInBook) => {
         if (newInBook) ctx.host?.('achievement', { id: a.id });
         toasts.add(a);
+        ctx.emit('sticker-earned', { id: a.id });   // the top row's book door lights its red dot (ui/sticker-book.js)
       };
       ctx.on('wall', ({ corner, hits = 1 }) => { if (corner) note('corner', hits); });   // hits: a capped phone copy's whole hits
       ctx.on('golden', () => { note('golden'); ctx.stickers.note('golden'); });
@@ -187,6 +216,7 @@ export default {
       for (const a of backlog) ctx.stickers.earn(a.id);
       const waiting = backlog.length + ctx.stickers.sync().length;
       if (waiting && fresh(ctx)) toasts.waiting(waiting);
+      ctx.emit('sticker-earned', { n: waiting });   // the purchase unlocked the book: its top row door appears
       check();
       ctx.every(1000, check);
       return {};
@@ -283,7 +313,7 @@ export default {
         frame.next(niches[Math.floor(ctx.rng() * niches.length)]);
       };
       const buildFrame = (id) => {
-        const dock = ctx.dock({ edge: 'left', title: THEMES[id].label, width: 190,
+        const dock = ctx.dock({ edge: 'left', title: THEMES[id].label, width: 190, phone: { kind: 'passive', role: 'frame', aspect: 190 / 150, minW: 90 },   // phone cockpit: a picture frame
           onMin(hidden) {
             visible = !hidden;
             frame?.sync();
@@ -356,7 +386,10 @@ export default {
        * so the backdrop turns with the page and still covers every corner of the viewport at the full lean (2.2 degrees needs
        * about 2% of the width; 10vmax is a wide margin). Layers keep their own clipping, so nothing inside them spills out. */
       ctx.css('#world{overflow:visible;background:inherit}');
-      ctx.el('div', 'position:absolute;inset:-10vmax;z-index:-1;pointer-events:none;background:inherit;', null, ctx.world);
+      /* Hectic-run round (lever layerFit): the box stays at -10vmax, so the copied gradients sit exactly where they did, but
+       * only 3vmax past the world edge is painted. At 2.2 degrees the screen's corners reach at most 1.92vmax past it
+       * (long side / 2 x sin 2.2), so nothing that can show is cut, and the world's layer shrinks by the rest. */
+      ctx.el('div', `position:absolute;inset:-10vmax;z-index:-1;pointer-events:none;background:inherit;${fixOn('layerFit') ? 'clip-path:inset(7vmax);' : ''}`, null, ctx.world);
       /* The theme backdrops (spirals, washes, galleries) live in the back and wash layers, which end at the viewport edge, so
        * the lean still showed a bare wedge at the top (owner 2026-11-10). Those two layers grow from their centre by exactly
        * what a 2.2 degree turn needs on this screen shape (cos + long/short * sin), a little over. Their children keep their
@@ -374,24 +407,58 @@ export default {
     },
   },
 
-  /* Wallpaper: a picture of a desktop behind the page, and a card that says plainly it is one. The real wallpaper is in the app. */
+  /* Wallpaper: a picture of a desktop behind the page, and a card that says plainly it is one. The real wallpaper is in the app.
+   * T&C 1.0.1 (#tnc-feedback, owner 2026-12-02): the desktop was an opaque sheet laid over the back layer, so it hid the
+   * Wall of Frames and the theme's backdrops and the upgrade took something away. Now it is the BOTTOM of the back layer and
+   * wears the player's picture wall as its wallpaper: the Wall of Frames itself when the run has it (it stays where it is),
+   * else the same wall built inside the desktop (slides.js mountPictureWall), whenever there are pictures to wear. With
+   * empty frames it is the old spiral desktop. The icons and the taskbar sit just above the wall, under anything later. */
   wallpaper: {
     mount(ctx) {
       const desk = ctx.el('div', 'position:absolute;inset:0;overflow:hidden;background:var(--page);', null, 'back');
+      const back = desk.parentNode;
+      back.insertBefore(desk, back.firstChild);
       const wall = spiralCanvas(ctx, 'position:absolute;left:50%;top:50%;width:150vmax;height:150vmax;margin:-75vmax 0 0 -75vmax;opacity:.24;', desk, { px: 512, turnMs: 30000 });
       /* One page-wide spiral at a time: a second one under the first costs as much as anything on the page and shows as stripes. */
-      const stepAside = () => { if (ctx.has('e_spiral') || ctx.has('a_spiral') || ctx.pick('f5') === 'trance') wall.el.style.display = 'none'; };
-      stepAside();
-      ctx.on('buy', stepAside);
-      const icons = ctx.el('div', 'position:absolute;left:10px;bottom:34px;display:flex;flex-direction:column;gap:12px;', null, desk);
+      const spiralElsewhere = () => ctx.has('e_spiral') || ctx.has('a_spiral') || ctx.pick('f5') === 'trance';
+      /* The desktop's own chrome undoes Page Tilt's enlargement of the back layer (--tilt-grow, about 1.07 at 1360x800), so
+       * the icon column sits on the screen and not past its left edge; deskIconBox keeps it inside the lean as well. The
+       * taskbar bleeds past the screen so the lean never shows its end. */
+      const chrome = ctx.el('div', 'position:absolute;inset:0;pointer-events:none;transform:scale(calc(1 / var(--tilt-grow, 1)));transform-origin:50% 50%;', null, 'back');
+      const icons = ctx.el('div', 'position:absolute;left:10px;bottom:34px;display:flex;flex-direction:column;gap:10px;', null, chrome);
+      icons.className = 'wp-icons';   // the phone cockpit hides them (ui/cockpit.js): the left edge there is the toy tags' column
+      /* Each label on a small plate in the taskbar's colour, so it reads over any picture. Plain, nothing moves. */
       for (const name of FAKE_DESKTOP.icons) {
-        const i = ctx.el('div', 'width:62px;text-align:center;font-size:11px;color:var(--ink);', null, icons);
-        ctx.el('div', 'width:30px;height:24px;margin:0 auto 2px;background:#fff;border:1px solid #333;border-radius:3px;', null, i);
-        i.append(name);
+        const i = ctx.el('div', 'width:76px;text-align:center;', null, icons);
+        ctx.el('div', 'width:30px;height:24px;margin:0 auto 3px;background:#fff;border:1px solid #333;border-radius:3px;box-shadow:0 1px 3px rgba(0,0,0,.45);', null, i);
+        ctx.el('span', 'display:inline-block;max-width:76px;padding:1px 6px;border-radius:8px;background:rgba(27,34,48,.86);color:#fff;font:600 11px/1.3 Arial,Helvetica,sans-serif;', name, i);
       }
-      ctx.el('div', 'position:absolute;left:0;right:0;bottom:0;height:22px;background:#1b2230;', null, desk);
+      ctx.el('div', 'position:absolute;left:-12vmax;right:-12vmax;bottom:-12vmax;height:calc(22px + 12vmax);background:#1b2230;', null, chrome);
+      const placeIcons = () => {
+        const { w, h } = ctx.bounds();
+        const box = deskIconBox({ w, h, lean: ctx.has('takeover') && !ctx.gentle ? 2.2 : 0 });
+        icons.style.left = box.left + 'px';
+        icons.style.bottom = box.bottom + 'px';
+      };
+      placeIcons();
+      ctx.every(1000, placeIcons);
+      let pics = null;
+      const wear = () => {
+        const runWall = ctx.has('v_wall');
+        const look = deskWear({ runWall, source: ctx.pictures.source, spiralElsewhere: spiralElsewhere() });
+        if (look.ownWall && !pics) pics = mountPictureWall(ctx, desk);
+        else if (!look.ownWall && pics) { pics.off(); pics = null; }
+        wall.el.style.display = look.spiral ? '' : 'none';
+        /* The desktop's icons and taskbar ride just above the Wall of Frames when the run has one, else above the desk. */
+        const wallHost = runWall ? [...back.children].filter((e) => e.dataset.fzOwner === 'v_wall').pop() : null;
+        const after = wallHost || desk;
+        if (after.nextSibling !== chrome) after.after(chrome);
+      };
+      wear();
+      ctx.on('buy', wear);
+      ctx.on('pictures', wear);
       if (fresh(ctx)) {
-        ctx.anim(desk, [{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0 0 0)' }], { duration: 900, easing: 'ease-in-out' });
+        for (const el of [desk, chrome]) ctx.anim(el, [{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0 0 0)' }], { duration: 900, easing: 'ease-in-out' });
         ctx.after(1100, () => ctx.modal({
           title: FAKE_DESKTOP.title,
           body: FAKE_DESKTOP.body,
@@ -401,7 +468,7 @@ export default {
           ],
         }));
       }
-      return { off: wall.off };
+      return { off() { wall.off?.(); pics?.off(); } };
     },
   },
 
@@ -429,11 +496,15 @@ export default {
       colours();
       ctx.on('buy', colours);
       ctx.every(3000, colours);   // a theme pick or a Second Theme repaints the page; the tunnel follows within seconds
+      /* Phone heat (ui/perf.js HEAT, 0 on a desktop): the backing goes through the phone pixel cap (canvasDpr), the
+       * tunnel draws at most tunnelFps a second, and a still tunnel draws only when its size or colours change. */
+      const px = HEAT.tunnelPx > 0 ? HEAT.tunnelPx * canvasDpr() : 0.6 * (doc.defaultView.devicePixelRatio || 1);
+      let drawn = '';
       const size = () => {
         const { w, h } = ctx.bounds();
-        const k = Math.min(0.6 * (doc.defaultView.devicePixelRatio || 1), 1280 / Math.max(1, w));   // half-ish resolution: soft walls, cheap
+        const k = Math.min(px, 1280 / Math.max(1, w));   // half-ish resolution: soft walls, cheap
         const W = Math.max(64, Math.round(w * k)), H = Math.max(64, Math.round(h * k));
-        if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+        if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; drawn = ''; }
       };
       size();
       const st = { t: 0, spin: 0, speed: 0.5, surge: 0, cx: 0.5, cy: 0.45, rings: [] };
@@ -444,11 +515,22 @@ export default {
       };
       [st.cx, st.cy] = aim();
       const draw = () => gl?.draw({ ...st, ...paint, alpha: 1, rings: st.rings.map((r) => r.z) });
+      const drawEvery = HEAT.tunnelFps > 0 ? 1 / HEAT.tunnelFps - 0.002 : 0;
+      let sinceDraw = Infinity;
+      const drawDue = (dt) => { sinceDraw += dt; if (sinceDraw < drawEvery) return false; sinceDraw = 0; return true; };
       if (gl) {
         ctx.after(30, () => { cv.style.opacity = '1'; });
         ctx.frame((dt) => {
+          if (seatOff(cv)) return;   // phone budget (ui/live-budget.js): no seat, no paint; it starts again where it is
           size();
-          if (still()) { st.rings.length = 0; draw(); return; }
+          if (still()) {
+            st.rings.length = 0;
+            if (!drawEvery) { draw(); return; }
+            const key = `${cv.width}x${cv.height} ${paint.a} ${paint.b} ${paint.d} ${st.t} ${st.cx} ${st.cy}`;
+            if (key !== drawn) { drawn = key; draw(); }
+            return;
+          }
+          drawn = '';
           const [ax, ay] = aim();
           st.cx += (ax - st.cx) * Math.min(1, dt * 2);
           st.cy += (ay - st.cy) * Math.min(1, dt * 2);
@@ -459,11 +541,11 @@ export default {
           // a ring leaves the far end (big depth) and rushes out toward the screen edge (small depth)
           for (const r of st.rings) r.z -= dt * r.z * 1.7;
           st.rings = st.rings.filter((r) => r.z > 0.25);
-          draw();
+          if (!drawEvery || drawDue(dt)) draw();
         });
       }
       ctx.on('tap', ({ auto }) => {
-        if (auto || still() || !gl) return;
+        if (auto || still() || !gl || pressStill(docOf(ctx))) return;   // phone cockpit: the tunnel keeps its own pace
         st.speed = Math.min(1.6, st.speed + 0.12);
         if (st.rings.length < 4) st.rings.push({ z: 9 });
       });

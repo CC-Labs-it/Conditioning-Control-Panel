@@ -13,6 +13,7 @@ import { MOBILE_OVERLAY_STYLE } from './mobile-overlay-style.js';
 import { createWalker } from './collision.js';
 import {createRail} from './rail.js';
 import { expoAllowed } from '../edition.js';
+import { mark } from '../state-marks.js';
 import { assetURL } from './asset-base.js';
 import { createZones, loadPlan } from './zones.js';
 import { createPost } from './post.js';
@@ -83,8 +84,11 @@ export function createExpo(ctx, parent, { onExit, arrival = false, initialInputM
   const doc = parent.ownerDocument, win = doc.defaultView, clean = [];
   const root = doc.createElement('div');
   root.className = 'expo-root'; root.tabIndex = -1; root.setAttribute('aria-label', 'Llama Expo 2037'); parent.append(root);
+  /* body[data-expo~="root"] while this root is on the page: the page's chrome steps aside by it (styles.css, ui/cockpit.js,
+   * the ending's ENTRY_CSS) without a rule testing the whole page (perf round 2026-11-30, ui/state-marks.js). */
+  const unmark = mark(doc.body, 'data-expo', 'root');
   let dead = false, ready = false, media = null, lastZone = '', elapsed = 0, captionUntil = 0;
-  const abort = new AbortController(); clean.push(() => root.remove(), () => abort.abort());
+  const abort = new AbortController(); clean.push(() => { root.remove(); unmark(); }, () => abort.abort());
   function dispose() {
     if (dead) return;
     dead = true;
