@@ -150,10 +150,31 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (Uri.TryCreate(path, UriKind.Absolute, out var uri) &&
                 (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
                 return (new(), TimeSpan.Zero);
+            int frameCount;
+            using (var probe = SKCodec.Create(path))
+            {
+                if (probe == null) return (new(), TimeSpan.Zero);
+                frameCount = probe.FrameCount;
+            }
+            if (!still && frameCount > 1)
+            {
+                // WPF AnimatedWebp.DecodeFrames (:137-245): 24 MB kept, 600 visited, 4096x4096 canvas,
+                // average kept delay times the stride; under two frames falls back to a 1280 still (:357-371).
+                var animated = SpiralOverlay.Decode(path, ChaosFlashWash.MaxDecodeDim, ChaosFlashWash.MaxFrames,
+                    maxMemoryBytes: 24L * 1024 * 1024, maxDecodedFrames: 600, maxSourcePixels: 4096L * 4096,
+                    averageFrameDelay: true);
+                if (animated.Frames.Count >= 2) return animated;
+                foreach (var frame in animated.Frames) frame.Dispose();
+                stageWidth = ChaosFlashWash.MaxDecodeDim;
+            }
+            // Every Skia decode shares the two-permit gate (WPF AnimatedWebp.cs:62-85, :89).
+            return SpiralOverlay.RunGatedDecode(() => DecodeStill(path, stageWidth));
+        }
+
+        private static (List<Bitmap> Frames, TimeSpan Delay) DecodeStill(string path, int stageWidth)
+        {
             using var codec = SKCodec.Create(path);
             if (codec == null) return (new(), TimeSpan.Zero);
-            if (!still && codec.FrameCount > 1)
-                return SpiralOverlay.Decode(path, ChaosFlashWash.MaxDecodeDim, ChaosFlashWash.MaxFrames);
             var width = Math.Min(codec.Info.Width, Math.Clamp(stageWidth, 640, 2560));
             var height = Math.Max(1, (int)Math.Round(codec.Info.Height * (double)width / codec.Info.Width));
             // WPF DecodePixelWidth: let the codec downsample (JPEG/WebP) before the final exact scale.

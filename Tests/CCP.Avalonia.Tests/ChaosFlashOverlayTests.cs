@@ -528,6 +528,26 @@ public sealed class ChaosFlashOverlayTests
     });
 
     [Fact]
+    public void OversizedAnimationWashesAsOneCappedStill() => AvaloniaTestDispatcher.Run(() =>
+    {
+        Setup();
+        var dir = Directory.CreateTempSubdirectory("ccp-chaosflash-").FullName;
+        var gif = Path.Combine(dir, "huge.gif");
+        File.WriteAllBytes(gif, ChaosGifCascadeOverlayTests.BuildGif(4097, 2));   // past WPF's 4096x4096 canvas cap
+        try
+        {
+            var (frames, _) = ChaosFlashOverlay.Decode(gif, 3000, false);
+            try
+            {
+                Assert.Single(frames);
+                Assert.Equal(ChaosFlashWash.MaxDecodeDim, frames[0].PixelSize.Width);
+            }
+            finally { foreach (var f in frames) f.Dispose(); }
+        }
+        finally { Directory.Delete(dir, true); }
+    });
+
+    [Fact]
     public async Task APlatformWithoutClickThroughShowsNothing()
     {
         var gif = WriteGif(out var dir);

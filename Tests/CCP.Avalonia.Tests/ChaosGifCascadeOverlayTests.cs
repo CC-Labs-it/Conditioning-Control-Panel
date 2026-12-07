@@ -1239,7 +1239,7 @@ public sealed class ChaosGifCascadeOverlayTests
         finally { File.Delete(path); }
     }
 
-    private static byte[] BuildGif(int size, int repeats)
+    internal static byte[] BuildGif(int size, int repeats)
     {
         var data = Convert.FromBase64String(TinyGif);
         data[6] = (byte)size; data[7] = (byte)(size >> 8);
