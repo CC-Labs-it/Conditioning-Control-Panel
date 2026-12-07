@@ -83,7 +83,7 @@ internal sealed partial class MandatoryVideoOverlay
     private const int FillCandidateProbe = 48;
     private double? CachedDuration(string path) =>
         Scheduler.DurationOf == LengthOf ? CachedLengthOf(path) : Scheduler.DurationOf?.Invoke(path);   // a cache read, never a parse
-    private static bool ClipHasEnhancement(string path) { try { return EnhancementResolver.ResolveForLocalMedia(path).Found; } catch { return true; } }
+    private static bool ClipHasEnhancement(string path) { try { return EnhancementResolver.ResolveForLocalMedia(path).Enhancement != null; } catch { return true; } }
 
     // WPF VideoService.cs:7105-7116: "Fill the minimum" keeps a short clip on the same terms as the loop.
     private bool LoopShortClipApplies(string? path)

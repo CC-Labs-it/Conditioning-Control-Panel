@@ -10,7 +10,9 @@ using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Views.Features;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Avalonia.Views.Windows;
+using ConditioningControlPanel.Models.Deeper;
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Deeper;
 using ConditioningControlPanel.Services.Fyp.Online;
 using Xunit;
 
@@ -66,7 +68,9 @@ public class MandatoryVideoMinLoopPlaybackTests
         var dir = Path.Combine(Path.GetTempPath(), "ccp-loop-" + Guid.NewGuid());
         Directory.CreateDirectory(dir);
         var path = Path.Combine(dir, "clip.mp4");
-        File.WriteAllText(Path.Combine(dir, "clip.ccpenh.json"), "{}");
+        // WPF VideoService.cs:6855 counts only an embedded enhancement.
+        File.WriteAllBytes(path, new byte[] { 0, 0, 0, 8, (byte)'f', (byte)'t', (byte)'y', (byte)'p' });
+        Assert.True(EnhancementMediaBundler.Export(new Enhancement { MediaType = MediaTypes.Video, MediaSource = path, Metadata = new EnhancementMetadata { Name = "clip" } }, path, path).Success);
         var s = CoreSettings.Current;
         var old = (s.MandatoryVideoLoopShortClips, s.VideoMinDurationSeconds, s.VideoEnhanceIfPossible, s.MandatoryVideoFloating);
         var o = new MandatoryVideoOverlay(() => new Decoder());
@@ -81,6 +85,33 @@ public class MandatoryVideoMinLoopPlaybackTests
             ScrolllerItemIndex.Remember(path, new ScrolllerCacheMeta("clip", "test"));
             o.Show(path, false);
             Assert.Equal(1, o.LoopPasses);
+        }
+        finally
+        {
+            o.CloseAll();
+            (s.MandatoryVideoLoopShortClips, s.VideoMinDurationSeconds, s.VideoEnhanceIfPossible, s.MandatoryVideoFloating) = old;
+            Directory.Delete(dir, true);
+        }
+        return Task.CompletedTask;
+    });
+
+    // WPF VideoService.cs:6853-6856: a sidecar or library match resolves with Enhancement = null, so the clip still loops.
+    [Fact]
+    public Task Sidecar_only_short_clip_still_loops() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "ccp-loop-" + Guid.NewGuid());
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "clip.mp4");
+        File.WriteAllText(Path.Combine(dir, "clip.ccpenh.json"), "{}");
+        var s = CoreSettings.Current;
+        var old = (s.MandatoryVideoLoopShortClips, s.VideoMinDurationSeconds, s.VideoEnhanceIfPossible, s.MandatoryVideoFloating);
+        var o = new MandatoryVideoOverlay(() => new Decoder());
+        o.Scheduler = new MandatoryVideoScheduler(o) { DurationOf = _ => 10 };
+        try
+        {
+            (s.MandatoryVideoLoopShortClips, s.VideoMinDurationSeconds, s.VideoEnhanceIfPossible, s.MandatoryVideoFloating) = (true, 25, true, false);
+            o.Show(path, false);
+            Assert.Equal(3, o.LoopPasses);
         }
         finally
         {
