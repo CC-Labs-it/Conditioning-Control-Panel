@@ -88,6 +88,7 @@ public sealed class ProfileBubbleTests
             var share = shell.ProfilePage!.FindControl<Button>("BtnProfileShare")!;
             Assert.False(share.IsEnabled);
             Assert.Equal(Loc.Get("profile_btn_share_tip_locked"), ToolTip.GetTip(share));
+            Assert.True(ToolTip.GetShowOnDisabled(share));   // WPF DiscordTabView.xaml:690: the why must show while disabled
 
             shell.OpenProfileBubbleMenu();
             Dispatcher.UIThread.RunJobs();
