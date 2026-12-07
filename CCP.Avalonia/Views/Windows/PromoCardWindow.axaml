@@ -2,6 +2,7 @@
      countdown cells are built in code; the IN settle is a transition, the short-screen shrink a LayoutTransformControl. -->
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
         x:Class="ConditioningControlPanel.Avalonia.Views.Windows.PromoCardWindow"
         Title="CC Labs"
         SizeToContent="WidthAndHeight"
@@ -79,7 +80,7 @@
                         <Grid Width="32" Height="32">
                             <Ellipse Fill="#33000000" Margin="2,3,-2,-3"/>
                             <Ellipse Fill="#FFFDF7" Stroke="#1B1A17" StrokeThickness="2"/>
-                            <Path Data="M 11,11 L 21,21 M 21,11 L 11,21" Stroke="#1B1A17" StrokeThickness="2.6" StrokeLineCap="Round"/>
+                            <fx:IconGlyph Kind="Dismiss" Variant="Filled" Size="16" Foreground="#1B1A17" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Grid>
                     </Button>
                 </Grid>

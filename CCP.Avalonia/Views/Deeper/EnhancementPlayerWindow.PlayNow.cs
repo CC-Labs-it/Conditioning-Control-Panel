@@ -68,7 +68,7 @@ public partial class EnhancementPlayerWindow
                 _playNowVideoPending = false;
                 if (_closing || load != _videoLoad || !_videoNavigated || DeeperPreview.Unquote(result) != "ok") return;
                 _isPlaying = true;
-                _txtPlayPauseGlyph.Kind = FluentIcons.Common.Symbol.Pause;
+                _txtPlayPauseGlyph.Kind = IconKind.Pause;
                 _txtStatus.Text = Loc.Get("deeper_player_status_playing");
                 UpdateStatusPill();
                 StopPlayNow();
