@@ -211,7 +211,15 @@ public sealed class DareCardTests
         CoreSettings.Current.LockdownDisablePanicKey = panicOff;
         var card = OpenDebt(service);
         Press(card, "dares-pay");
-        Assert.Equal("• " + Loc.GetF("dares_ld_length", 10), Tagged<TextBlock>(card, "dares-consent-lockdown").Text);
+        // WPF DareDebtCard.cs:190-203: three bullets, each a 7 px ink disc beside the words at line height 30.
+        var list = Tagged<StackPanel>(card, "dares-consent-lockdown");
+        Assert.Equal(3, list.Children.Count);
+        var first = (Grid)list.Children[0];
+        Assert.Equal(7, first.Children.OfType<global::Avalonia.Controls.Shapes.Ellipse>().Single().Width);
+        var words = first.Children.OfType<TextBlock>().Single();
+        Assert.Equal(Loc.GetF("dares_ld_length", 10), words.Text);
+        Assert.Equal(30, words.LineHeight);
+        Assert.Equal(580, card.Width);   // WPF :50
         DareOfferCard.Present(null, "o1");
         Assert.Equal(Loc.GetF("dares_offer_consent", 10), Tagged<TextBlock>(DareOfferCard.Open!, "dares-offer-consent").Text);
         return Task.CompletedTask;
