@@ -194,6 +194,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 return false;
             }
             Log.Information("Panic triggered by voice");
+            App.Achievements?.TrackPanicPressed();
             PanicSurfaces.StopAll("voice", this);
             ShowFromTray();
             return true;
