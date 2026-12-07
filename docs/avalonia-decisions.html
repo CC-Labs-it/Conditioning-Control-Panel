@@ -1369,6 +1369,12 @@ around GTK init. NVIDIA (live-safety S18, RTX 4080, WebKitGTK 2.54.2): blank vie
 <code>WEBKIT_DISABLE_DMABUF_RENDERER=1</code>. The launcher and <code>Program.Main</code> (libc <code>setenv</code>: .NET's own copy is invisible to WebKit)
 set it when <code>/proc/driver/nvidia/version</code> or <code>/sys/module/nvidia</code> exists and the user has not set it (<code>LinuxWebKitEnv</code>).
 Not unconditional: with it WebKit turns off GPU acceleration for every web view, which the WebGL pages would pay for on Mesa. Fractional/HiDPI scale between GTK and Avalonia is not measured.</li>
+<li>Web process memory guard (2026-12-07, Linux only, no WPF counterpart: WebView2 is not watched): a Breakout page drove its
+WebKitWebProcess to 12 GB RSS plus 24 GB swap in 90 s. <code>WebProcessMemoryGuard</code> (started by the first game window) polls this
+app's WebKit web processes every 2 s and kills one whose RSS plus swap passes 6 GB, with a warning in the log; WebKit then reports the
+view's process as terminated and Breakout, like FYP, Loom, Piece by Piece, the races, Glassroad and T&amp;C, closes its window.
+Pages without a failure handler stay open on a dead view. The limit is a constant (normal pages: DtRH about 1.4 GB, Breakout with eight
+1080p clips about 2.7 GB).</li>
 <li>Residuals: airspace (Avalonia popups under the X11 child), a shutdown-only SIGABRT seen once, and Avalonia 12.1 surfaces no
 web-process-terminated event, so a future web-process crash would again freeze a page silently.</li>
 <li>Follow-up: drop the WPE <code>LinuxDependencies</code> entry, <code>linux_dep_wpe_unavailable</code> and the Flatpak WPE line once WPEPlatform lands or WPE is retired.</li>
