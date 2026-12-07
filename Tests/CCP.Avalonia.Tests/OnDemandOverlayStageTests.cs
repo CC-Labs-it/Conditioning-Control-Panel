@@ -376,6 +376,137 @@ public sealed class OnDemandOverlayStageTests
         }
     });
 
+    // A stage born in a Free Desktop run on X11 stays WM-managed (SharedOverlayHost.Place) while another lease keeps it.
+    // Bubbles after the run must not take input on it (WPF ChaosBubbleHostOverlay.cs:230 never activates).
+    [Fact]
+    public void A_stage_born_in_a_Free_Desktop_run_never_takes_bubble_input_after_the_run() => AvaloniaTestDispatcher.Run(() =>
+    {
+        SubliminalSilentHintTests.EnsureAvalonia();
+        var provider = CoreSettings.ServiceProvider;
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        var s = settings.Current;
+        var saved = (SharedOverlayHost.Configure, ScreenList.QueryOverride, BubbleOverlay.SkipPlatformChecksForTests, CoreAudio.PlayOneShotProvider);
+        var stages = new List<Window>();
+        var host = new Window();
+        SharedOverlayHost.Lease? other = null;
+        try
+        {
+            var sc = MakeScreen(0, 0, 800, 600, true);
+            ScreenList.QueryOverride = _ => new[] { sc };
+            SharedOverlayHost.Configure = (w, b) => { stages.Add(w); w.Width = b.Width; w.Height = b.Height; return true; };
+            BubbleOverlay.SkipPlatformChecksForTests = true;
+            CoreAudio.PlayOneShotProvider = (_, _, _, _, _) => { };
+            (s.UnifiedOverlayHost, s.DualMonitorEnabled, s.ChaosPinOnTop) = (true, false, false);
+            host.Show();
+
+            ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3, BoonDraftEnabled = false });
+            Assert.True(ChaosRunHost.IsActive);
+            other = SharedOverlayHost.Acquire(sc.Bounds);   // e.g. a tint or bouncing text started mid-run
+            Assert.NotNull(other);
+            var stage = Assert.Single(stages);
+            ChaosRunHost.ForceShutdown();
+            Assert.False(ChaosRunHost.IsActive);
+            Assert.True(stage.IsVisible);
+
+            BubbleOverlay.Start(host);
+            var w = Assert.Single(BubbleOverlay.OpenWindows);
+            BubbleOverlay.Field.Bubbles.Add(new AmbientBubble { Screen = 0, X = 100, Y = 100, Size = 40, Clickable = true, Spec = new EffectBubbleSpec() });
+            w.Sync();
+            Assert.True(w.InputRectCount > 0);
+            var hosted = OperatingSystem.IsWindows();   // Windows stages are always override-redirect and NOACTIVATE
+            Assert.Equal(hosted, w.HostedOnDemand);
+            Assert.Equal(!hosted, w.IsVisible);
+            Assert.Equal(hosted, stage.IsHitTestVisible);
+            Assert.Single(stages);
+        }
+        finally
+        {
+            BubbleOverlay.Stop();
+            other?.Dispose();
+            ChaosRunHost.ForceShutdown();
+            host.Close();
+            (SharedOverlayHost.Configure, ScreenList.QueryOverride, BubbleOverlay.SkipPlatformChecksForTests, CoreAudio.PlayOneShotProvider) = saved;
+            CoreSettings.ServiceProvider = provider;
+        }
+    });
+
+    // A pinned Chaos run raises bubble stages over a mandatory video (BubbleOverlay.RaiseAll skips Seat). WPF lifts
+    // only the bubbles (ChaosModeService.cs:776), so the tint must not ride a raised stage during a run.
+    [Fact]
+    public void Pinned_chaos_run_never_lifts_the_tint_above_a_mandatory_video() => AvaloniaTestDispatcher.Run(() =>
+    {
+        SubliminalSilentHintTests.EnsureAvalonia();
+        var provider = CoreSettings.ServiceProvider;
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        var s = settings.Current;
+        var saved = (SharedOverlayHost.Configure, ScreenList.QueryOverride, BubbleOverlay.SkipPlatformChecksForTests, CoreAudio.PlayOneShotProvider,
+            CoreSession.IsEngineRunningProvider, PinkFilterOverlay.SkipPlatformChecksForTests, SharedOverlayHost.LiveVideos, SharedOverlayHost.StackBelow,
+            SharedOverlayHost.Raise, ChaosRunHost.RaiseOverlayWindow, ChaosRunHost.RaiseChromeWindow);
+        var spawning = typeof(ChaosRunHost).GetField("_spawning", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        var oldSpawning = spawning.GetValue(null);
+        var raised = new List<Window>();
+        var host = new Window();
+        var video = new Window();
+        try
+        {
+            var sc = MakeScreen(0, 0, 800, 600, true);
+            ScreenList.QueryOverride = _ => new[] { sc };
+            SharedOverlayHost.Configure = (w, b) => { w.Width = b.Width; w.Height = b.Height; return true; };
+            SharedOverlayHost.Raise = w => { raised.Add(w); return true; };
+            SharedOverlayHost.StackBelow = (_, _) => true;
+            ChaosRunHost.RaiseOverlayWindow = raised.Add;
+            ChaosRunHost.RaiseChromeWindow = _ => { };
+            BubbleOverlay.SkipPlatformChecksForTests = true;
+            PinkFilterOverlay.SkipPlatformChecksForTests = true;
+            CoreSession.IsEngineRunningProvider = () => true;
+            CoreAudio.PlayOneShotProvider = (_, _, _, _, _) => { };
+            (s.UnifiedOverlayHost, s.DualMonitorEnabled, s.ChaosPinOnTop, s.PinkFilterEnabled, s.PinkFilterUnderEffects, s.GentleVisuals) =
+                (true, false, true, true, false, false);
+            host.Show();
+
+            PinkFilterOverlay.Refresh(host);
+            Assert.Single(PinkFilterOverlay.HostedShown);   // outside a run the tint rides the stage
+            ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3, BoonDraftEnabled = false });
+            Assert.True(ChaosRunHost.IsActive);
+            BubbleOverlay.BeginChaos(host, _ => { });
+            var w = Assert.Single(BubbleOverlay.OpenWindows);
+            BubbleOverlay.Field.Bubbles.Add(new AmbientBubble { Screen = 0, X = 100, Y = 100, Size = 40, Clickable = true, Spec = new EffectBubbleSpec() });
+            w.Sync();
+            Assert.NotNull(w.StageWindow);
+
+            video.Show();
+            SharedOverlayHost.LiveVideos = () => new[] { video };
+            spawning.SetValue(null, true);
+            raised.Clear();
+            ChaosRunHost.RaiseGameLayerAboveVideo();
+            Assert.Contains(w.StageWindow!, raised);
+            foreach (var tint in PinkFilterOverlay.Shown) Assert.DoesNotContain(tint, raised);
+            foreach (var h in PinkFilterOverlay.HostedShown) Assert.DoesNotContain(TopLevel.GetTopLevel(h.Lease.Canvas) as Window, raised);
+            Assert.True(PinkFilterOverlay.IsShowing);
+
+            spawning.SetValue(null, oldSpawning);
+            ChaosRunHost.ForceShutdown();
+            Assert.Single(PinkFilterOverlay.HostedShown);   // the run ended: back on the stage
+            Assert.Empty(PinkFilterOverlay.Shown);
+        }
+        finally
+        {
+            spawning.SetValue(null, oldSpawning);
+            BubbleOverlay.EndChaos();
+            BubbleOverlay.Stop();
+            ChaosRunHost.ForceShutdown();
+            PinkFilterOverlay.CloseAll();
+            video.Close();
+            host.Close();
+            (SharedOverlayHost.Configure, ScreenList.QueryOverride, BubbleOverlay.SkipPlatformChecksForTests, CoreAudio.PlayOneShotProvider,
+                CoreSession.IsEngineRunningProvider, PinkFilterOverlay.SkipPlatformChecksForTests, SharedOverlayHost.LiveVideos, SharedOverlayHost.StackBelow,
+                SharedOverlayHost.Raise, ChaosRunHost.RaiseOverlayWindow, ChaosRunHost.RaiseChromeWindow) = saved;
+            CoreSettings.ServiceProvider = provider;
+        }
+    });
+
     // A frame the old run requested on the stage or host is still pending after a rebuild: it must not
     // keep a second frame chain going next to the new run's.
     [Fact]
@@ -498,11 +629,14 @@ public sealed class OnDemandOverlayStageTests
         var oldCanBlur = BrainDrainOverlay.CanUseDesktopBlur;
         var oldScreens = BrainDrainOverlay.Screens;
         var oldRunning = CoreSession.IsEngineRunningProvider;
+        var provider = CoreSettings.ServiceProvider;
+        var settings = new SettingsService();
         var owner = new Window();
         try
         {
             BrainDrainOverlay.CloseAll();
             CoreSession.IsEngineRunningProvider = () => true;
+            CoreSettings.ServiceProvider = () => settings;
             CoreSettings.Current.BrainDrainEnabled = true;
             CoreSettings.Current.BrainDrainBlurStrength = 50;
             BrainDrainOverlay.CanUseDesktopBlur = () => false;
@@ -517,6 +651,7 @@ public sealed class OnDemandOverlayStageTests
             BrainDrainOverlay.CanUseDesktopBlur = oldCanBlur;
             BrainDrainOverlay.Screens = oldScreens;
             CoreSession.IsEngineRunningProvider = oldRunning;
+            CoreSettings.ServiceProvider = provider;
         }
 
         // 3. InviteTicket wobble uses BeatLoop instead of Animation.RunAsync(RotateTransform).

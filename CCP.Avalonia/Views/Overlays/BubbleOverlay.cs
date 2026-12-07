@@ -1702,6 +1702,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (!BubbleOverlay.OnDemandStageAllowed) return false;   // Sync falls back to this override-redirect window
             var lease = SharedOverlayHost.Acquire(Bounds);
             if (lease == null) return false;
+            if (lease.WmManaged) { lease.Dispose(); return false; }   // a stage born in a Free Desktop run, kept open by another lease
             if (TopLevel.GetTopLevel(lease.Canvas) is not Window stage) { lease.Dispose(); return false; }
             if (ReferenceEquals(Content, _layer)) Content = null;
             _layer.ZIndex = CompositorLayers.Bubbles;

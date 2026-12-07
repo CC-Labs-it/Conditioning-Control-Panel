@@ -123,7 +123,8 @@ internal static class SharedOverlayHost
 
     // WPF compositor: one host per screen, so consumers' ZIndex orders them (SpiralLayer above SubliminalLayer,
     // passive flashes under the cards): subliminal cards, flashes and spirals share it.
-    internal sealed class Stage { internal Window Window = null!; internal Grid Canvas = null!; internal int Leases; }
+    // WmManaged: born in a Free Desktop run on X11 (Place), so it stays WM-managed even after Lease.Raise re-pins it.
+    internal sealed class Stage { internal Window Window = null!; internal Grid Canvas = null!; internal int Leases; internal bool WmManaged; }
     private static readonly Dictionary<PixelRect, Stage> Stages = new();
 
     // WPF ChaosBubbleHostOverlay.GetActiveHandle: only a visible, pinned stage; a Free Desktop stage is never dragged back up.
@@ -153,7 +154,8 @@ internal static class SharedOverlayHost
     {
         private Stage? _stage;
         internal Grid Canvas { get; }
-        internal Lease(Stage stage) => (_stage, Canvas) = (stage, stage.Canvas);
+        internal bool WmManaged { get; }
+        internal Lease(Stage stage) => (_stage, Canvas, WmManaged) = (stage, stage.Canvas, stage.WmManaged);
         internal void Raise(bool syncTint = true)
         {
             if (_stage == null) return;
@@ -194,7 +196,7 @@ internal static class SharedOverlayHost
             window.Show();
         }
         catch { window.Close(); return null; } // caller falls back to classic cards
-        var stage = new Stage { Window = window, Canvas = canvas, Leases = 1 };
+        var stage = new Stage { Window = window, Canvas = canvas, Leases = 1, WmManaged = !window.Topmost && !OperatingSystem.IsWindows() };
         Stages[bounds] = stage;
         // A panic sweep may close it under live leases: forget it so the next Acquire builds a new one.
         window.Closed += (_, _) =>

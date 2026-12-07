@@ -231,6 +231,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 ChaosRunState.IconResolver = ChaosBoonArt.Resolve;
                 _state = new ChaosRunState(cfg);
                 _active = true;
+                Overlays.PinkFilterOverlay.RefreshForChaosRun();
                 ChaosHubWindow.SetCompanionActive(true);
                 _lastHeatTint = -1;
                 _hud = new ChaosHudWindow(_state);
@@ -2133,6 +2134,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             UnhookRunVideo();   // WPF CleanupAfterRun :3318
             _heavyUntilUtc = DateTime.MinValue;
             _active = false;
+            Overlays.PinkFilterOverlay.RefreshForChaosRun();
             _spawning = false;
             _manualPaused = false;
             _draftPaused = false;
