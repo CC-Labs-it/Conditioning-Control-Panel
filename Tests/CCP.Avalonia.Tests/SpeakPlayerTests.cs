@@ -114,6 +114,56 @@ public class SpeakPlayerTests
         finally { player.Close(); }
     });
 
+    // Stands in for the browser dispatcher's haptic start: holds a layer until something clears it.
+    private sealed class HapticActions : IActionDispatcher, IEnhancementRunCleanup
+    {
+        public int Starts;
+        public Task DispatchAsync(EnhancementAction action, EnhancementDispatchContext context, CancellationToken token = default)
+        {
+            if (action is TriggerHapticAction or TriggerEffectAction { EffectType: EffectTypes.Haptic, Phase: not EffectPhase.Stop })
+            { Starts++; CoreHaptics.Service?.SetLayer(HapticLayer.Sync, 0.6); }
+            return Task.CompletedTask;
+        }
+        public void ResetOverlayBands() { }
+        public void StopOneShotFlashes() { }
+        public void StopOneShotSubliminals() { }
+    }
+
+    // WPF EnhancementHostService.cs:190 binds haptics; EnhancementEngine.cs:509-511 silences the toy on Stop.
+    [Fact]
+    public Task PlayerDispatchesHapticsAndStopsThemOnReplacementAndPanic() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var media = new Media();
+        var actions = new HapticActions();
+        var old = CoreHaptics.Service;
+        using var haptics = new HapticService(new HapticSettings());
+        CoreHaptics.Service = haptics;
+        var player = new EnhancementPlayerWindow(null, null) { PlayerDispatcherFactory = () => actions };
+        Enhancement Haptic() => new() { MediaType = MediaTypes.Audio, MediaSource = "*",
+            Rules = { new EnhancementRule { Trigger = new TimeReachedTrigger { Time = 1 }, Action = new TriggerHapticAction { PatternName = "Pulse" } } },
+            TimelineItems = { new TimelineItem { Kind = TimelineItemKind.Effect, Start = 1, Duration = 4, EffectType = EffectTypes.Haptic,
+                EffectPatternName = "Pulse", EffectActivation = EffectActivation.Region } } };
+        try
+        {
+            player.Show(); player.OpenLocalMediaFile(media.Path);
+            for (int i = 0; i < 500 && !media.Audio.Playing; i++) { await Task.Delay(10); Dispatcher.UIThread.RunJobs(); }
+            Assert.True(media.Audio.Playing);
+            player.LoadEnhancementFromMemory(Haptic(), "test");
+            Tick(player); media.Audio.PositionSeconds = 1.2; Tick(player);
+            Assert.Equal(2, actions.Starts);
+            Assert.True(haptics.GetLayer(HapticLayer.Sync) > 0);
+            player.LoadEnhancementFromMemory(Haptic(), "replacement");
+            Assert.Equal(0, haptics.GetLayer(HapticLayer.Sync));
+
+            media.Audio.PositionSeconds = 0.5; Tick(player); media.Audio.PositionSeconds = 1.2; Tick(player);
+            Assert.Equal(4, actions.Starts);
+            Assert.True(haptics.GetLayer(HapticLayer.Sync) > 0);
+            ConditioningControlPanel.Avalonia.Views.Windows.PanicSurfaces.All.Single(s => s.Id == "deeper-player").Stop(null);
+            Assert.Equal(0, haptics.GetLayer(HapticLayer.Sync));
+        }
+        finally { player.Close(); CoreHaptics.Service = old; }
+    });
+
     // WPF OverlayService.cs:1247,1319-1362: a ramp Update only repaints a live hold, never re-opens a stopped overlay.
     [Theory]
     [InlineData(OverlayKinds.Spiral)]
