@@ -1096,6 +1096,9 @@ namespace ConditioningControlPanel.Avalonia
                 };
                 desktop.Exit += OnDesktopExit;
                 RecoverEngineCrash(() => Views.Windows.EmiDesk.EmiDeskService.Instance.Fire("crashRecovered", null));
+                // WPF App.xaml.cs:1859,1869: replay a freeze the last session died in, then watch this one.
+                Platform.UiHangWatchdog.ConsumeAndReportPreviousHang(Serilog.Log.Logger);
+                Platform.UiHangWatchdog.Start();
                 Platform.EntitlementRefresh.Install();
 
                 // Real settings on this head: SettingsService now lives in Core and reads and
@@ -2104,6 +2107,7 @@ namespace ConditioningControlPanel.Avalonia
             _exiting = true;
             Platform.LoginStreakHead.Stop();
             ClearEngineCrashOnExit();
+            Platform.UiHangWatchdog.ClearSentinelOnCleanExit();
 
             // WPF App.OnExit:5965: haptics FIRST and synchronously (bounded ~2 s). A Lovense level has no
             // server-side watchdog, so a toy not countermanded here keeps running after the app is gone.
