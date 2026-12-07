@@ -1230,6 +1230,7 @@ namespace ConditioningControlPanel.Avalonia
                 CoreBouncingText.StopAction = Views.Overlays.BouncingTextOverlay.Stop;
                 CoreBouncingText.IsRunningProvider = () => Views.Overlays.BouncingTextOverlay.IsRunning;
                 CoreBubbles.IsRunningProvider = () => Views.Overlays.BubbleOverlay.IsRunning;
+                CoreEngine.IsChaosRunningProvider = () => Views.Chaos.ChaosRunHost.IsActive;
                 Views.Overlays.CornerGifOverlay.Seed(() => desktop.MainWindow);   // the corner-GIF surface seam
                 CoreBouncingText.RefreshAction = Views.Overlays.BouncingTextOverlay.Refresh;
                 CoreBouncingText.RestartAction = Views.Overlays.BouncingTextOverlay.Restart;
