@@ -68,6 +68,26 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// --render-all pass would leave phantom cards in it and IsAnyOpen would lie.
         /// </summary>
         private static readonly List<LockCardWindow> _allWindows = new();
+        private static readonly object _remoteSnapshotLock = new();
+        private static (string Text, int Pos, int Typos, int Done)? _remoteSnapshot;
+
+        /// <summary>Remote Control v2 preview: the card being typed right now (phrase, characters
+        /// typed, typos, repeats done), or null when no card is up. Thread-safe.</summary>
+        internal static (string Text, int Pos, int Typos, int Done)? RemoteSnapshot
+        {
+            get { lock (_remoteSnapshotLock) return _remoteSnapshot; }
+        }
+
+        private static void ClearRemoteSnapshot()
+        {
+            lock (_remoteSnapshotLock) _remoteSnapshot = null;
+        }
+
+        private void PublishRemoteSnapshot(int pos)
+        {
+            if (!_isPrimary || _isCompleted || !_allWindows.Contains(this)) return;
+            lock (_remoteSnapshotLock) _remoteSnapshot = (_phrase ?? "", Math.Max(0, pos), _totalErrors, _completedRepeats);
+        }
 
         /// <summary>Exactly one card owns the keyboard; every other monitor is a read-only mirror
         /// that echoes what the primary types.</summary>
@@ -312,6 +332,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _startTime = DateTime.Now;
             _totalErrors = 0;
             _totalCharsTyped = 0;
+            PublishRemoteSnapshot(Math.Max(0, (_txtInput.Text?.Length ?? 0) - _consumed));
 
             // A mirror must never take the foreground: it would pull focus off the one card the
             // user can actually type into.
@@ -366,6 +387,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _closeTimer?.Stop();
             _closeTimer = null;
             _allWindows.Remove(this);
+            if (_allWindows.Count == 0 || _isPrimary) ClearRemoteSnapshot();
             base.OnClosed(e);
             if (_allWindows.Count == 0) AllClosed?.Invoke();
         }
@@ -496,11 +518,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     ClearTyped(full.Length);
                     ResetKeystrokeGate();
                     SyncInputToAllWindows("");
+                    PublishRemoteSnapshot(0);
                     return;
                 }
             }
 
             SyncInputToAllWindows(full);
+            PublishRemoteSnapshot(input.Length);
 
             if (LockCardText.Matches(input, _phrase))
             {
@@ -520,6 +544,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         _keystrokes, _phrase.Length);
                     ClearTyped(full.Length);
                     ResetKeystrokeGate();
+                    PublishRemoteSnapshot(0);
                     RejectCheat("untyped match");
                 }
             }
@@ -571,6 +596,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
 
             if (_completedRepeats >= _requiredRepeats) CompleteCard();
+            else PublishRemoteSnapshot(0);
         }
 
         private void CompleteCard()
@@ -600,6 +626,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             Log.Information("Lock Card completed - {Repeats} repeats in {Time:F1}s with {Errors} errors{Test}",
                 _requiredRepeats, completionTime, _totalErrors, _isTest ? " (TEST)" : "");
 
+            PublishRemoteSnapshot(0);   // WPF RemoteSnapshot stays up through the completion hold, until the windows close
             foreach (var window in Fanout())
             {
                 window._isCompleted = true;
@@ -1042,6 +1069,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             var windows = Fanout();
             _allWindows.Clear();
+            ClearRemoteSnapshot();
             foreach (var window in windows)
             {
                 // Set FIRST on every window: OnClosing cancels an unsolved strict close, so a
@@ -1179,6 +1207,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var window = new LockCardWindow { _isPrimary = isPrimary, _isTest = isTest };
             window.Configure(phrase, repeats, strictMode, voiceMode);
             _allWindows.Add(window);
+            if (isPrimary) window.PublishRemoteSnapshot(0);
             return window;
         }
 
@@ -1362,6 +1391,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _heldForQuiz = null;
             var windows = _allWindows.ToList();
             _allWindows.Clear();
+            ClearRemoteSnapshot();
             foreach (var window in windows)
             {
                 window._isCompleted = true;
