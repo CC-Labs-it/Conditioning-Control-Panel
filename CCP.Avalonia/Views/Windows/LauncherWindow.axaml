@@ -466,6 +466,8 @@
     </Grid>
 
     <Canvas x:Name="ShockwaveCanvas" IsHitTestVisible="False" ClipToBounds="True"/>
+    <!-- WPF LauncherWindow.xaml:626: the cursor's sparkle trail (LauncherWindow.Trail.cs) -->
+    <Canvas x:Name="TrailCanvas" IsHitTestVisible="False"/>
     <fx:AmbientFxCanvas x:Name="BurstLayer" IsHitTestVisible="False"/>
 
     <Panel x:Name="EdgeHost" IsHitTestVisible="False">
