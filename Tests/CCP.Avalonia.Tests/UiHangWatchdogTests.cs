@@ -28,6 +28,24 @@ public class UiHangWatchdogTests : IDisposable
     }
 
     [Fact]
+    public async System.Threading.Tasks.Task BeatsBetweenStartupStepsKeepTheStartupBudgetUntilStartupEnds()
+    {
+        var dog = new UiHangWatchdog(_dir);
+        dog.Beat();   // a frame between two steps behind the splash
+        Assert.False(dog.Started);
+        Assert.False(UiHangWatchdog.IsHung(30_000, dog.Started));   // a slow cold step is not a hang
+
+        var prior = UiHangWatchdog.Current;
+        UiHangWatchdog.Current = dog;
+        try { await ConditioningControlPanel.Avalonia.App.StartBehindSplash(null, _ => System.Threading.Tasks.Task.CompletedTask, () => null); }
+        finally { UiHangWatchdog.Current = prior; }
+        Assert.False(dog.Started);   // WPF: the first beat after OnStartup returns
+        dog.Beat();
+        Assert.True(dog.Started);
+        Assert.True(UiHangWatchdog.IsHung(10_001, dog.Started));
+    }
+
+    [Fact]
     public void AHangWritesOneReportAndSentinelPerEpisodeAndRecoveryDisarmsIt()
     {
         var dog = new UiHangWatchdog(_dir);
@@ -62,6 +80,13 @@ public class UiHangWatchdogTests : IDisposable
         // Each write prunes to the newest four; the oldest (renamed) report went.
         Assert.Equal(UiHangWatchdog.KeepReports, Directory.GetFiles(_dir, "hang_*.txt").Length);
         Assert.False(File.Exists(Path.Combine(_dir, "hang_20260100_000000.txt")));
+    }
+
+    [Fact]
+    public void APruneThatCannotListTheFolderDoesNotThrowIntoTheReport()
+    {
+        // WPF CleanupOldReports has its own try: a pruning failure must not skip the log line and the dump.
+        new UiHangWatchdog(Path.Combine(_dir, "missing")).PruneReports();
     }
 
     [Fact]

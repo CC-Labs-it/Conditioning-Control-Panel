@@ -40,7 +40,9 @@ public partial class MainShellWindow
     internal bool IsBrowserFullscreenEffectTimerRunning => _browserFullscreenEffectTimer?.IsEnabled == true;
     internal TimeSpan? BrowserFullscreenEffectTimerInterval => _browserFullscreenEffectTimer?.Interval;
     // WPF :3090-3141 (#1639): live copies of the fullscreen host on the other content screens, never a display clone.
-    internal static Func<TopLevel, TopLevel, IDisposable?> BrowserCopyThumbnail = Win32BrowserCopyThumb.Open;
+    // Null off Windows: no platform draws a copy there, so no copy window opens at all (no shown-then-closed flash).
+    internal static Func<TopLevel, TopLevel, IDisposable?>? BrowserCopyThumbnail =
+        OperatingSystem.IsWindows() ? Win32BrowserCopyThumb.Open : null;
     private readonly List<(Window Copy, IDisposable Thumb)> _browserCopies = new();
     private Window? _browserCopiesHost;
     internal IReadOnlyList<Window> BrowserFullscreenCopies => _browserCopies.Select(c => c.Copy).ToList();
@@ -241,6 +243,7 @@ public partial class MainShellWindow
     {
         if (_browserFullscreenWindow != host || _browserFullscreenSession != session) return;
         CloseBrowserFullscreenCopies();
+        if (BrowserCopyThumbnail is not { } thumbnail) return;
         try
         {
             var (all, content) = GlobalContentScreens();
@@ -250,7 +253,7 @@ public partial class MainShellWindow
             if (extra.Count == 0) return;
             _browserCopiesHost = host;
             host.SizeChanged += BrowserCopiesRepoint;
-            foreach (var screen in content.Where(s => extra.Contains(ScreenKey(s)!))) OpenBrowserFullscreenCopy(host, screen);
+            foreach (var screen in content.Where(s => extra.Contains(ScreenKey(s)!))) OpenBrowserFullscreenCopy(host, screen, thumbnail);
             Serilog.Log.Information("Browser fullscreen copied to {Count} of {Asked} more screen(s)", _browserCopies.Count, extra.Count);
         }
         catch (Exception ex)
@@ -262,7 +265,7 @@ public partial class MainShellWindow
 
     // WPF Mirror (:144-245, 5e7bb01c54): black, borderless, never activated, owned by the host so it stays above it,
     // follows its topmost and closes with it. A click hands focus to the host; a double-click leaves fullscreen.
-    private void OpenBrowserFullscreenCopy(Window host, Screen screen)
+    private void OpenBrowserFullscreenCopy(Window host, Screen screen, Func<TopLevel, TopLevel, IDisposable?> thumbnail)
     {
         var scale = screen.Scaling > 0 ? screen.Scaling : 1.0;
         var copy = new Window
@@ -274,7 +277,7 @@ public partial class MainShellWindow
         };
         copy.Show(host);
         IDisposable? thumb = null;
-        try { thumb = BrowserCopyThumbnail(host, copy); }
+        try { thumb = thumbnail(host, copy); }
         catch (Exception ex) { Serilog.Log.Debug("Browser fullscreen copy thumbnail: {E}", ex.Message); }
         if (thumb == null) { copy.Close(); return; }
         copy.PointerPressed += (_, _) => { if (_browserFullscreenWindow == host) host.Activate(); };

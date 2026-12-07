@@ -1901,5 +1901,12 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Visible difference: none from WPF's point of view; every game window WPF's single host would have covered is reached on press 1, and the counter no longer survives two presses.</li>
 <li>Tests: <code>BackRoomWindowTests.LegacyPanicReachesBreakoutOpenNextToTheRoom</code>, <code>BackRoomWindowTests.LegacyPanicClosesTheCounterOpenNextToTheRoom</code> (both fail-proven).</li>
 </ul>
+<h2 id="2026-12-07-hang-watchdog-startup-steps">2026-12-07: The UI hang watchdog gives each startup step the 120 s startup budget (row shell-app-startup; area-a-followups)</h2>
+<ul>
+<li>Decision: until startup ends (<code>App.StartBehindSplash</code> completes), the watchdog keeps the 120 s startup threshold; a heartbeat that lands between two startup steps resets the silence but does not switch to the 10 s running threshold (<code>UiHangWatchdog.Beat</code>, <code>EndStartup</code>).</li>
+<li>Deviation from WPF: WPF runs all of OnStartup synchronously, so no beat lands and 120 s covers the whole startup (<code>Services/UI/UiHangWatchdog.cs:41-47</code>). Here the steps yield a frame each behind the splash, so the budget applies per step; a startup slower than 120 s in total but with no single step over it writes no hang report.</li>
+<li>Why: with the beat between steps counted as the first beat, a slow cold step got 10 s and wrote a false hang report and flight dump that the bug report offers to attach.</li>
+<li>Tests: <code>UiHangWatchdogTests.BeatsBetweenStartupStepsKeepTheStartupBudgetUntilStartupEnds</code> (fail-proven).</li>
+</ul>
 </body>
 </html>
