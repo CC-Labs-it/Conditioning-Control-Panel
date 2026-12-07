@@ -1823,5 +1823,13 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Alternatives: keep refusing until restart (the dead end); ask before adopting (a dismissed dialog was still a dead end); open on the fallback port without saving it (storage lost again next launch).</li>
 <li>Evidence: PR #5229; tests <code>WebAssetServerPortTests</code>, <code>GameWindowTests.RaceDoors_TakenSavedPort_OpenOnTheNewOriginWithOneNotice</code>.</li>
 </ul>
+
+<h2 id="2026-12-06-dares-hold-after-panic">2026-12-06: Dares hold after panic (CB review 2026-12-03)</h2>
+<ul>
+<li>Decision: a panic cancels any Dares call still on the wire and holds the Dares poll, its reports and the counting meter until the user next starts the engine or a session (<code>Platform/DareHead.cs</code> <code>StopForSafety</code>, the <code>dares</code> entry in <code>PanicSurfaces</code>). An ordinary stop cancels the same calls but keeps polling and counting, as WPF does.</li>
+<li>Why: a panic must leave nothing running that can lock or charge the player. Without the hold, a <code>start</code> reply already in flight could begin a real Lockdown after the panic, and a <code>pay</code> reply could adopt Sparkles. The meter must also not reopen the webcam for a camera bet after a panic. Being stricter than WPF on panic is the project rule for safety.</li>
+<li>Visible difference: WPF never suspends Dares on panic; its panic handler (<code>MainWindow/MainWindow.xaml.cs:1673</code> <code>HandlePanicKeyPress</code>) has no Dares step and its service (<code>Services/Dares/DaresService.cs</code>) has no suspend. On this head, bets do not refresh and counts do not move between a panic and the next user start.</li>
+<li>Alternatives: match WPF and let Dares run through a panic; treat a panic like an ordinary stop (cancel in-flight calls, keep polling).</li>
+</ul>
 </body>
 </html>
