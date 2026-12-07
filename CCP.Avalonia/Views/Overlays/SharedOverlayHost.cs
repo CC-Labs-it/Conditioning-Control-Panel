@@ -45,13 +45,28 @@ internal static class SharedOverlayHost
     // No compositor -> no per-pixel transparency: the stage would paint an opaque full-screen block for the
     // whole run. Refuse like PinkFilterOverlay/CornerGifOverlay; the caller falls back to classic cards.
     internal static Func<Window, PixelRect, bool> Configure = (w, bounds) =>
-        X11Overlay.IsCompositing && X11Overlay.SetClickThrough(w, true) && X11Overlay.SetOverrideRedirect(w, bounds, topmost: w.Topmost);
+        X11Overlay.IsCompositing && X11Overlay.SetClickThrough(w, true) && Place(w, bounds);
+
+    // Free Desktop on X11: no override-redirect, so the WM may stack other apps above the stage
+    // (WPF ChaosWindowZ.cs:47-50 HWND_NOTOPMOST); Windows demotes through SetOverrideRedirect's topmost.
+    internal static bool Place(Window w, PixelRect bounds)
+    {
+        if (w.Topmost || OperatingSystem.IsWindows()) return X11Overlay.SetOverrideRedirect(w, bounds, topmost: w.Topmost);
+        w.WindowStartupLocation = WindowStartupLocation.Manual;
+        // Size before Position on a WM-managed window: Position first lets KWin replay a stale default size (X11Overlay.cs:331-339).
+        var scale = X11Overlay.BoundsScaling(w, bounds);
+        w.Width = bounds.Width / scale;
+        w.Height = bounds.Height / scale;
+        w.Position = bounds.Position;
+        return true;
+    }
 
     // WPF ChaosWindowZ.cs:41-52 and ChaosBubbleHostOverlay.cs:183: a Free Desktop (pin off) chaos run
     // keeps the stage out of the topmost band, born and on every raise.
     private static bool Pinned => !ConditioningControlPanel.Avalonia.Views.Chaos.ChaosRunHost.IsActive
         || ConditioningControlPanel.CoreSettings.Current.ChaosPinOnTop;
 
+    internal static Func<Window, bool> Demote = X11Overlay.Demote;
     internal static Func<Window, bool> Raise = X11Overlay.Raise; // WPF SubliminalService.cs:829
     internal static Func<Window, IReadOnlyList<Window>, bool> StackBelow = X11Overlay.StackBelow;
     internal static Func<IReadOnlyList<Window>> LiveVideos = () => MandatoryVideoOverlay.Instance.Windows;
@@ -140,7 +155,9 @@ internal static class SharedOverlayHost
         internal void Raise(bool syncTint = true)
         {
             if (_stage == null) return;
-            if (!Pinned) { _stage.Window.Topmost = false; return; }
+            if (!Pinned) { _stage.Window.Topmost = false; Demote(_stage.Window); return; }
+            // A stage born in Free Desktop is WM-managed: re-pin it (WPF ChaosWindowZ.RaiseTopmost HWND_TOPMOST).
+            _stage.Window.Topmost = true;
             Seat(_stage.Window, raise: true, syncTint: syncTint);
         }
         public void Dispose()
