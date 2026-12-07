@@ -265,9 +265,11 @@ else
   step "Finding the newest Linux build"
   api=https://api.github.com/repos/$REPO/releases
   if [ -n "$release" ]; then json=$(fetch "$api/tags/$release") || die "release $release not found"
-  else json=$(fetch "$api?per_page=40") || die "could not reach GitHub ($api)"; fi
+  else json=$(fetch "$api?per_page=100") || die "could not reach GitHub ($api)"; fi
   # Releases come newest first; the Linux builds are pre-releases, so /releases/latest (Windows) is not used.
-  url=$(printf '%s' "$json" | grep -o '"browser_download_url": *"[^"]*-linux-x64\.tar\.gz"' | head -1 | sed 's/.*"\(https[^"]*\)"/\1/')
+  # Match the panel's own tarball by name: other apps in this repo (the T&C standalone) ship *-linux-x64.tar.gz too.
+  # "|| true": under pipefail a grep with no match would end the script silently, before the message below.
+  url=$(printf '%s' "$json" | { grep -o '"browser_download_url": *"[^"]*/ConditioningControlPanel-[^"/]*-linux-x64\.tar\.gz"' || true; } | head -1 | sed 's/.*"\(https[^"]*\)"/\1/')
   [ -n "$url" ] || die "no Linux build found${release:+ in release $release}"
   ok "$(basename "$url")"
   sha=$(fetch "$url.sha256" 2>/dev/null | awk '{print $1; exit}') || sha=
