@@ -9686,6 +9686,7 @@
   "chaos_expiry_name_braindrain": "braindrain",
   "chaos_expiry_name_gif": "gif cascade",
   "webcam_camera_unavailable_detail": "Camera unavailable. It may be in use by another app or blocked by camera privacy settings.",
+  "webcam_etw_unavailable_detail": "Webcam tracking is unavailable: Windows Event Tracing (ETW) is restricted on this machine (Group Policy, antivirus or a disabled Event Log service). Restart the app after that is resolved.",
   "webcam_capture_retry_fmt": "Camera slow to respond. Trying another method ({0}/{1}).",
   "installer_fileassoc_task": "Add 'Open with CCP' to right-click menu for media files (.mp4, .mp3, etc.)",
   "installer_fileassoc_group": "File associations:",

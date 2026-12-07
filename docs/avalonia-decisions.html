@@ -1823,5 +1823,11 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Alternatives: keep refusing until restart (the dead end); ask before adopting (a dismissed dialog was still a dead end); open on the fallback port without saving it (storage lost again next launch).</li>
 <li>Evidence: PR #5229; tests <code>WebAssetServerPortTests</code>, <code>GameWindowTests.RaceDoors_TakenSavedPort_OpenOnTheNewOriginWithOneNotice</code>.</li>
 </ul>
+<h2 id="2026-12-07-webcam-etw-latch-match">2026-12-07: The webcam ETW latch matches ETW as a word or etw_sink (row shell-webcam)</h2>
+<ul>
+<li>Decision: <code>WebcamTracker.IsEtwFailure</code> latches the session-long model-load refusal only when an exception message (or an inner one) contains ETW as a whole word or <code>etw_sink</code>, case-insensitive.</li>
+<li>Deviation from WPF: <code>WebcamTrackingService.cs:1777-1778</code> tests the substring &quot;ETW&quot; case-insensitive, which also matches &quot;network&quot; and &quot;between&quot;, so an unrelated load error could disable webcam tracking until restart.</li>
+<li>Tests: <code>WebcamTrackerTests.IsEtwFailure_MatchesEtwOnlyAsAWordOrTheSink</code>.</li>
+</ul>
 </body>
 </html>

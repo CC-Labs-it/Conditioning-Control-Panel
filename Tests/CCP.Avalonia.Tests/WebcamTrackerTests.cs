@@ -326,6 +326,49 @@ public sealed class WebcamTrackerTests
         Assert.Equal(71, eye!.Contour.Length);
     }
 
+    [Theory]
+    [InlineData("D:\\a\\_work\\onnxruntime\\core\\platform\\windows\\telemetry\\etw_sink.cc(123): error", true)]
+    [InlineData("Error in ETW registration: 0x8007046E", true)]
+    [InlineData("Network path not found", false)]
+    [InlineData("mismatch between model and runtime", false)]
+    public void IsEtwFailure_MatchesEtwOnlyAsAWordOrTheSink(string message, bool expected)
+    {
+        Assert.Equal(expected, WebcamTracker.IsEtwFailure(new Exception(message)));
+        Assert.Equal(expected, WebcamTracker.IsEtwFailure(new TypeInitializationException("OrtEnv", new Exception(message))));
+    }
+
+    /// <summary>WPF WebcamTrackingService.cs:1039-1045,1770-1789: an ETW model-load failure latches for the
+    /// session, so a later Start refuses with Error even once the models would load.</summary>
+    [Fact]
+    public void EtwModelLoadFailure_LatchesAndLaterStartsRefuse()
+    {
+        var dir = WebcamTracker.ModelDir;
+        var src = new FakeSource();
+        WithConsent(true, () =>
+        {
+            var t = WebcamTracker.Instance;
+            try
+            {
+                WebcamTracker.SourceFactory = () => src;
+                WebcamTracker.ModelDir = Path.Combine(Path.GetTempPath(), "ccp-missing-plain-models");
+                Assert.False(t.Start());
+                Assert.False(t.ModelInitPermanentlyFailed);
+
+                WebcamTracker.ModelDir = Path.Combine(Path.GetTempPath(), "ccp-missing-etw_sink-models");
+                Assert.False(t.Start());
+                Assert.True(t.ModelInitPermanentlyFailed);
+                Assert.Equal(WebcamTrackingState.Error, t.State);
+
+                WebcamTracker.ModelDir = dir;
+                Assert.False(t.Start());
+                Assert.Equal(Loc.Get("webcam_etw_unavailable_detail"), t.LastError);
+                Assert.Equal(WebcamTrackingState.Error, t.State);
+                Assert.Equal(0, src.Opens);
+            }
+            finally { WebcamTracker.ModelDir = dir; t.ModelInitPermanentlyFailed = false; }
+        });
+    }
+
     [Fact]
     public void RevokingConsent_WhileRunning_ClosesTheCamera()
     {
