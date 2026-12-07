@@ -3,6 +3,7 @@ using System.Linq;
 using ConditioningControlPanel.Services.EmiDesk;
 using ConditioningControlPanel.Avalonia.Tours;
 using Serilog;
+using ConditioningControlPanel.Avalonia.Views.Overlays;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk;
 
@@ -23,7 +24,8 @@ internal static class EmiOffers
         }
         if (e.StartsWith("tour:", StringComparison.OrdinalIgnoreCase))
             return TourFeasible(e.Substring(5));
-        return (e.Equals("rain", StringComparison.OrdinalIgnoreCase) && EmiGifRain.Images().Count > 0) ||
+        return (e.Equals("spiral", StringComparison.OrdinalIgnoreCase) && desk.Window != null && SpiralOverlay.CanShowTimed) ||
+            (e.Equals("rain", StringComparison.OrdinalIgnoreCase) && EmiGifRain.Images().Count > 0) ||
             (e.Equals("shrink", StringComparison.OrdinalIgnoreCase) && desk.Window is { } w && w.BodyWidth > EmiDeskWindow.MinBodyWidth + 1) ||
             e.Equals("none", StringComparison.OrdinalIgnoreCase) ||
             (e.Equals("bedtime", StringComparison.OrdinalIgnoreCase) && !EmiLineEngine.BedtimeSet);
@@ -68,6 +70,14 @@ internal static class EmiOffers
                 EmiTargets.Moment("effectFired", new { channel = "tour", fromAsk });
             }
             catch (Exception ex) { Log.Warning(ex, "[EmiDesk] tour offer failed"); }
+        }
+        else if (e.Equals("spiral", StringComparison.OrdinalIgnoreCase))
+        {
+            if (desk.Window is { } host && SpiralOverlay.CanShowTimed && !ConditioningControlPanel.Services.Safety.PanicAftermath.TriggersSilenced())
+            {
+                EmiDeskWindow.GlassSpiralEffect(host);
+                if (SpiralOverlay.HasTimedPayload) desk.Fire("effectFired", new { channel = "spiral", fromAsk });
+            }
         }
         else if (e.Equals("rain", StringComparison.OrdinalIgnoreCase))
         {
