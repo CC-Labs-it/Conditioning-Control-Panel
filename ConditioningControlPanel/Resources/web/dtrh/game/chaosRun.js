@@ -4219,6 +4219,8 @@ export function createChaosGame({ bridge, hostState, runSetup, requestExit, modI
       if (cfg) { shakeFx.setEnabled(cfg.screenShake); shakeFx.setIntensity(cfg.shakeIntensity); }
       try { window.__sfPayloadFx = payloadFx; } catch { /* diagnostics seam (m2test) */ }
       try { window.__sfFireJunction = () => fireJunction(); } catch { /* diagnostics seam: force a branch fork */ }
+      // diagnostics seam (VR wave 12 probes): charge the E-Stim now, as its own fire does - the next pointer pops conduct
+      try { window.__sfEstim = (n = 3, maxed = false) => { if (state !== 'running') return false; estimCharges = Math.max(1, n | 0); estimMaxed = !!maxed; return true; }; } catch { /* diagnostics seam */ }
       try {
         // diagnostics seam: jump straight to chamber N (1..4) through the full
         // production commit path (banner + grade + density choreography)
