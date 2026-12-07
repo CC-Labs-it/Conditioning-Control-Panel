@@ -736,7 +736,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             w.Closed += (_, _) =>
             {
                 if (inst != null) CloseInstance(inst, "window closed");
-                else if (!_closing) EndPrimary("window closed");
+                else if (!_closing && _surfaces.Any(x => x.Window == w)) EndPrimary("window closed");
             };
             WireChaosTimerStacking(w);
             var reveal = floating ? new FloatingVideoReveal(w, inst == null ? HoldRevealAudio : held => { inst.Held = held; ApplyInstanceVolume(inst); }, animate: inst != null) { InputRegionWriter = FloatingInputRegionWriter } : null;
