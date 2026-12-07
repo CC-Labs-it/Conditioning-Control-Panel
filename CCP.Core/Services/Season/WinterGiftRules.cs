@@ -14,6 +14,13 @@ public static class WinterGiftRules
     public static readonly TimeSpan RetryPoll = TimeSpan.FromMinutes(20);
     /// <summary>A beat after the server's UTC midnight so its clock has turned too.</summary>
     public static readonly TimeSpan DayTurnSlack = TimeSpan.FromSeconds(20);
+    /// <summary>Outside the winter look the server is asked this seldom, and only inside the Year One window.</summary>
+    public static readonly TimeSpan OffSeasonPoll = TimeSpan.FromHours(6);
+
+    /// <summary>Ask the server at all: signed in, and either the winter look is on or a Year One card may be owed
+    /// (the gift days and the weeks after them, whatever the look switch says).</summary>
+    public static bool ShouldAsk(bool seasonOn, bool signedIn, DateTime utcNow)
+        => signedIn && (seasonOn || YearOneRules.InWindow(utcNow));
 
     /// <summary>The present is on the bar: season look on, signed in, the server flag on and today a gift day
     /// (open, or already opened today).</summary>

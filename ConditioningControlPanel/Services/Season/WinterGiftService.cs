@@ -30,8 +30,7 @@ public static class WinterGiftService
     private static DispatcherTimer? _timer;
     private static bool _started, _fetching, _claiming;
 
-    /// <summary>Outside the winter look the server is asked this seldom, and only inside the Year One window.</summary>
-    public static readonly TimeSpan OffSeasonPoll = TimeSpan.FromHours(6);
+    public static readonly TimeSpan OffSeasonPoll = WinterGiftRules.OffSeasonPoll;
 
     /// <summary>The last status the server gave. Null = not asked yet or no answer.</summary>
     public static WinterGiftStatus? Status { get; private set; }
@@ -63,10 +62,7 @@ public static class WinterGiftService
     public static int? WalletAfterClaim(bool sameAccount, WinterGiftClaimOutcome o, int localSp)
         => WinterGiftRules.WalletAfterClaim(sameAccount, o, localSp);
 
-    /// <summary>Ask the server at all: signed in, and either the winter look is on or a Year One card may be owed
-    /// (the gift days and the weeks after them, whatever the look switch says).</summary>
-    public static bool ShouldAsk(bool seasonOn, bool signedIn, DateTime utcNow)
-        => signedIn && (seasonOn || YearOneRules.InWindow(utcNow));
+    public static bool ShouldAsk(bool seasonOn, bool signedIn, DateTime utcNow) => WinterGiftRules.ShouldAsk(seasonOn, signedIn, utcNow);
 
     public static bool SignedIn => BackRoomApi.AppIdentity() != null;
 

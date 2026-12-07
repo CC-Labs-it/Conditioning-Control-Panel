@@ -26,7 +26,7 @@ public sealed class WinterGiftHeadTests
     {
         public readonly Queue<string> Claims = new();
         public string Status = OpenStatus;
-        public int ClaimCalls;
+        public int ClaimCalls, StatusCalls, SeenCalls;
         public TaskCompletionSource? Gate;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
@@ -37,7 +37,8 @@ public sealed class WinterGiftHeadTests
                 if (Gate != null) await Gate.Task;
                 json = Claims.Count > 0 ? Claims.Dequeue() : Receipt;
             }
-            else json = Status;
+            else if (request.RequestUri.AbsolutePath.EndsWith("/seen")) { Interlocked.Increment(ref SeenCalls); json = "{\"ok\":true}"; }
+            else { Interlocked.Increment(ref StatusCalls); json = Status; }
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) };
         }
     }
@@ -79,6 +80,7 @@ public sealed class WinterGiftHeadTests
         {
             SparklePointRewards.Awarded -= OnAward;
             WinterGiftHead.Reset();
+            WinterGiftHead.UtcNow = () => DateTime.UtcNow;
             // Signed out wire: a later season change in another test never reaches the network.
             WinterGiftHead.UseApi(new WinterGiftApi(identity: () => null));
             WinterSeason.Clock = _clock;
@@ -147,5 +149,78 @@ public sealed class WinterGiftHeadTests
         WinterGiftHead.Reset();
         await WinterGiftHead.RefreshAsync();
         Assert.False(WinterGiftHead.Visible);
+    });
+
+    // ---------------------------------------------------------------- Year One (WPF WinterGiftService :44, :85-88, :174-226)
+
+    private const string Owed = "{\"sparkles\":1000,\"prime_until\":\"2027-01-05T10:30:00.000Z\",\"set\":true,\"set_by\":\"2027-01-14T23:59:59.999Z\",\"card\":\"owed\"}";
+
+    private static void WaitSeen(Scope scope, int n) =>
+        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref scope.Http.SeenCalls) == n, 5000), $"seen calls {scope.Http.SeenCalls}, wanted {n}");
+
+    [Fact]
+    public Task YearOneFromTheClaimIsOwedUntilShownThenStampedAndNeverOwedAgain() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var scope = new Scope();
+        var granted = PrizeOwnership.IsGranted;
+        PrizeOwnership.IsGranted = _ => true;   // the set's grants are here: no wallet read
+        try
+        {
+            await WinterGiftHead.RefreshAsync();
+            scope.Http.Claims.Enqueue("{\"ok\":true,\"receipt\":{\"sp\":1125,\"credited\":1025},\"year_one\":" + Owed + "}");
+            await WinterGiftHead.ClaimAsync();
+            Assert.True(WinterGiftHead.YearOne is { Sparkles: 1000, Set: true });
+            Assert.True(WinterGiftHead.YearOneCardOwed);
+            Assert.Equal(0, scope.Http.SeenCalls);
+
+            WinterGiftHead.YearOneShown();
+            Assert.False(WinterGiftHead.YearOneCardOwed);
+            Assert.Equal("u_me:set", CoreSettings.Current.InboxStamps[YearOneRules.StampKey]);
+            WaitSeen(scope, 1);
+
+            // A status that still says owed (the seen call was lost): not owed on this PC, the server is told again.
+            scope.Http.Status = OpenStatus.Replace("\"open\":true", "\"open\":false").Replace("}", ",\"year_one\":" + Owed + "}");
+            await WinterGiftHead.RefreshAsync();
+            Assert.False(WinterGiftHead.YearOneCardOwed);
+            WaitSeen(scope, 2);
+        }
+        finally { PrizeOwnership.IsGranted = granted; }
+    });
+
+    [Fact]
+    public Task AnOrdinaryClaimOrAnotherAccountsReplyHoldsNoYearOne() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var scope = new Scope();
+        await WinterGiftHead.RefreshAsync();
+        scope.Http.Claims.Enqueue("{\"ok\":true,\"receipt\":{\"sp\":1125,\"credited\":1025},\"year_one\":" + Owed + "}");
+        CoreSettings.Current.UnifiedId = "u_other";   // switched account while the claim was out
+        await WinterGiftHead.ClaimAsync();
+        Assert.Null(WinterGiftHead.YearOne);
+        Assert.False(WinterGiftHead.YearOneCardOwed);
+
+        // Nothing held: the shown hook stamps nothing and tells the server nothing.
+        WinterGiftHead.YearOneShown();
+        Assert.False(CoreSettings.Current.InboxStamps.ContainsKey(YearOneRules.StampKey));
+        await Task.Delay(100);
+        Assert.Equal(0, scope.Http.SeenCalls);
+    });
+
+    [Fact]
+    public Task TheServerIsAskedInTheYearOneWindowWithTheLookOff() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var scope = new Scope();
+        CoreSettings.Current.WinterLook = false;
+        WinterGiftHead.UtcNow = () => new DateTime(2026, 12, 21, 23, 0, 0, DateTimeKind.Utc);
+        await WinterGiftHead.RefreshAsync();
+        Assert.Equal(0, scope.Http.StatusCalls);
+
+        WinterGiftHead.UtcNow = () => new DateTime(2027, 1, 20, 12, 0, 0, DateTimeKind.Utc);
+        await WinterGiftHead.RefreshAsync();
+        Assert.Equal(1, scope.Http.StatusCalls);
+        Assert.False(WinterGiftHead.Visible);   // the present still needs the look
+
+        WinterGiftHead.UtcNow = () => new DateTime(2027, 2, 1, 0, 0, 0, DateTimeKind.Utc);
+        await WinterGiftHead.RefreshAsync();
+        Assert.Equal(1, scope.Http.StatusCalls);
     });
 }
