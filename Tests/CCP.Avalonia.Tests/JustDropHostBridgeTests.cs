@@ -90,6 +90,7 @@ public sealed class JustDropHostBridgeTests
     }
 
     // caps counts the assets off the UI thread (WPF JustDropHostService.cs:313), so the answer lands a few jobs later.
+    // Negative asserts pump the full window too, so a wrongly answered request has time to show up.
     private static void PumpUntilCaps(List<JObject> posted)
     {
         for (var i = 0; i < 300 && !posted.Exists(m => (string?)m["type"] == "caps"); i++) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(10); }
@@ -180,11 +181,11 @@ public sealed class JustDropHostBridgeTests
         Assert.Null(win.Web.CurrentUrl);
         win.Web.RecordAllowedNavigation(LiveShopUrl);
         win.Web.OnWebMessage("{\"source\":\"justdrop\",\"v\":2,\"type\":\"caps-request\"}");
-        Dispatcher.UIThread.RunJobs();
+        PumpUntilCaps(posted);
         Assert.DoesNotContain(posted, m => (string?)m["type"] == "caps");
 
         win.Web.OnWebMessage("{\"source\":\"justdrop\",\"v\":1,\"type\":\"caps-request\"}");
-        Dispatcher.UIThread.RunJobs();
+        PumpUntilCaps(posted);
         Assert.DoesNotContain(posted, m => (string?)m["type"] == "caps");
 
         win.Web.OnNavigationCompleted(LiveShopUrl);
@@ -198,13 +199,13 @@ public sealed class JustDropHostBridgeTests
         // Bad version/source envelope is dropped even on live origin.
         win.Web.OnWebMessage("{\"source\":\"justdrop\",\"v\":2,\"type\":\"caps-request\"}");
         win.Web.OnWebMessage("{\"source\":\"other\",\"v\":1,\"type\":\"caps-request\"}");
-        Dispatcher.UIThread.RunJobs();
+        PumpUntilCaps(posted);
         Assert.Empty(posted);
 
         // Non-default port fails IsSiteSource even though host matches.
         win.Web.OnNavigationCompleted(new Uri("https://app.cclabs.app:8443/express/play"));
         win.Web.OnWebMessage("{\"source\":\"justdrop\",\"v\":1,\"type\":\"caps-request\"}");
-        Dispatcher.UIThread.RunJobs();
+        PumpUntilCaps(posted);
         Assert.Empty(posted);
     });
 

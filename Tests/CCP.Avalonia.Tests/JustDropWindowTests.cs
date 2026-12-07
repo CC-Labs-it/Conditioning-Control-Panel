@@ -417,6 +417,7 @@ public sealed class JustDropWindowTests
         var w = Open()!;
         var installed = new List<string>();
         var pending = new TaskCompletionSource<bool>();
+        // NativeCarrierInvoker carries the document-start script as well as the carrier shim.
         w.Web.NativeCarrierInvoker = script => { installed.Add(script); return script == WebHost.CarrierShim ? Task.FromResult(true) : pending.Task; };
         w.Web.NewScrolllerEngine()(true);
         Assert.Equal(new[] { WebHost.CarrierShim, GameWindow.JustDropEscapeScript }, installed);
