@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Services.Fyp.Online;
 using ConditioningControlPanel.Services.Tc;
 using Newtonsoft.Json.Linq;
 using Xunit;
@@ -34,6 +35,90 @@ public class TcMediaRulesTests
         var mix = TcMediaRules.SubsFor(new[] { "bimbo", "drone" });
         Assert.Equal(new[] { "bimbofication", "Dronification", "Bimbos", "ShinyPorn", "bimbo", "LatexFetish" }, mix);
         Assert.Equal(TcMediaRules.ThemeSubs["goon"], TcMediaRules.SubsFor(new[] { "goon", "goon" }));
+    }
+
+    // ---- the pictures choice beside the theme (owner 2026-12-07; same rules as cclabs-web src/lib/tc-niches.ts) ----
+
+    private static TcPictures Pick(bool keep, params string[] ids) => new(keep, ids);
+
+    [Fact]
+    public void The_catalog_is_ids_and_labels_only_in_the_apps_order()
+    {
+        var cat = TcMediaRules.PictureCatalog();
+        Assert.Equal(FypOnlineCoordinator.Catalog.Select(n => n.Id), cat.Select(c => (string)c["id"]!));
+        Assert.Equal(FypOnlineCoordinator.Catalog.Select(n => n.Label), cat.Select(c => (string)c["label"]!));
+        foreach (JObject c in cat)
+        {
+            Assert.Equal(new[] { "id", "label" }, c.Properties().Select(p => p.Name));
+            // The game's own check (ui/picture-choice.js readCatalog) drops anything else.
+            Assert.Matches(@"^[a-z0-9_-]{1,32}\z", (string)c["id"]!);
+            Assert.InRange(((string)c["label"]!).Length, 1, 32);
+        }
+        var cap = TcMediaRules.ScrolllerCap(false);
+        Assert.True(JToken.DeepEquals(cat, cap["catalog"]));
+        var init = TcHostRules.InitFrame("en", MotionLevel.Full, false, null, TcRules.Caps("small", false));
+        Assert.Equal(cat.Count, ((JArray)init["caps"]!["scrolller"]!["catalog"]!).Count);
+    }
+
+    [Fact]
+    public void HypnoHentai_is_still_refused_for_tc()
+    {
+        Assert.Contains("HypnoHentai", FypOnlineCoordinator.Catalog.First(n => n.Id == "hypno").Subs);
+        Assert.DoesNotContain("HypnoHentai", TcMediaRules.CatalogSubs("hypno"));
+        var rng = new Random(7);
+        for (int i = 0; i < 50; i++)
+            Assert.DoesNotContain("HypnoHentai", TcMediaRules.SubsFor(new[] { "trance" }, Pick(false, "hypno"), rng));
+        Assert.Empty(TcMediaRules.CatalogSubs("nope"));
+    }
+
+    [Fact]
+    public void Keep_adds_three_subs_of_each_picked_niche_to_the_themes_own()
+    {
+        var subs = TcMediaRules.SubsFor(new[] { "sissy" }, Pick(true, "bondage"), new Random(1));
+        Assert.Equal(6, subs.Count);
+        Assert.Equal(TcMediaRules.ThemeSubs["sissy"], subs.Where((_, i) => i % 2 == 0));   // interleaved: theme, pick, theme...
+        var picked = subs.Where((_, i) => i % 2 == 1).ToList();
+        Assert.Equal(TcMediaRules.PictureSubsPerNiche, picked.Distinct().Count());
+        Assert.All(picked, s => Assert.Contains(s, FypOnlineCoordinator.Catalog.First(n => n.Id == "bondage").Subs));
+        // Before Pick a Theme, keep adds to the general mix.
+        var early = TcMediaRules.SubsFor(Array.Empty<string>(), Pick(true, "feet"), new Random(1));
+        Assert.True(TcMediaRules.GeneralSubs.All(early.Contains));
+        Assert.Equal(TcMediaRules.GeneralSubs.Count + 3, early.Count);
+    }
+
+    [Fact]
+    public void No_keep_shows_only_the_picked_niches()
+    {
+        var subs = TcMediaRules.SubsFor(new[] { "bimbo", "drone" }, Pick(false, "men", "lesbian"), new Random(3));
+        Assert.Equal(6, subs.Count);
+        var allowed = FypOnlineCoordinator.Catalog.Where(n => n.Id is "men" or "lesbian").SelectMany(n => n.Subs).ToHashSet();
+        Assert.All(subs, s => Assert.Contains(s, allowed));
+        Assert.Equal(TcMediaRules.SubsFor(Array.Empty<string>(), Pick(false, "men", "lesbian"), new Random(3)), subs);   // the theme plays no part
+    }
+
+    [Fact]
+    public void Every_list_shows_first_under_the_pools_sub_cap_and_a_shared_sub_is_asked_once()
+    {
+        // Two themes plus three picks is 15 subs; the shared pool keeps 8, and the interleave puts one of each list first.
+        var subs = TcMediaRules.SubsFor(new[] { "bimbo", "drone" }, Pick(true, "feet", "milf", "curvy"), new Random(5));
+        var kept = ConditioningControlPanel.Services.GoonGame.GoonOnlineMediaRules.CleanSubs(subs);
+        Assert.Equal(8, kept.Count);
+        foreach (var id in new[] { "feet", "milf", "curvy" })
+            Assert.Contains(kept, s => FypOnlineCoordinator.Catalog.First(n => n.Id == id).Subs.Contains(s));
+        Assert.Equal("bimbofication", kept[0]);
+        Assert.Equal("Dronification", kept[1]);
+        // Sissy's sissyhypno is also in Hypno: asked once.
+        var shared = TcMediaRules.SubsFor(new[] { "sissy" }, Pick(true, "hypno"), new Random(1));
+        Assert.Single(shared, s => s == "sissyhypno");
+        Assert.Equal(shared.Count, shared.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+    }
+
+    [Fact]
+    public void A_seed_draws_the_same_subs_and_no_choice_is_the_old_mapping()
+    {
+        Assert.Equal(TcMediaRules.SubsFor(new[] { "goon" }, Pick(true, "bigtits"), new Random(9)),
+            TcMediaRules.SubsFor(new[] { "goon" }, Pick(true, "bigtits"), new Random(9)));
+        Assert.Equal(TcMediaRules.SubsFor(new[] { "bimbo", "drone" }), TcMediaRules.SubsFor(new[] { "bimbo", "drone" }, null));
     }
 
     [Theory]
@@ -174,7 +259,7 @@ public class TcMediaRulesTests
         Assert.Contains("GoonOnlineMedia.ForGame(", media);
         Assert.Contains("TcMediaRules.PicturesOn(s.TcPictures, s.MediaSource, s.HasRemoteMediaConsent, s.OfflineMode", media);
         Assert.Contains("if (PicturesOnNow) StartPictures();", media);
-        Assert.Contains("TcMediaRules.SubsFor(_pictureNiches)", media);
+        Assert.Contains("TcMediaRules.SubsFor(_pictureNiches, f.Pictures)", media);
         Assert.Contains("DisposePictures();", Src("TcHostService.cs"));
     }
 

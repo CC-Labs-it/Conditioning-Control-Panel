@@ -28,6 +28,9 @@ internal static partial class TcHostService
     private static IReadOnlyList<string> _pictureStills = Array.Empty<string>();
     private static IReadOnlyList<string> _pictureClips = Array.Empty<string>();
     private static IReadOnlyList<string> _pictureNiches = Array.Empty<string>();
+    /// <summary>The subs for the last ask (theme plus the pictures choice) and that ask's key.</summary>
+    private static IReadOnlyList<string> _pictureSubs = Array.Empty<string>();
+    private static string? _pictureAsk;
     private static int _pictureOffset;
     private static bool _picturesOffInWindow;
 
@@ -94,13 +97,25 @@ internal static partial class TcHostService
         return string.IsNullOrEmpty(v) || v == key ? fallback : v;
     }
 
-    /// <summary>page -&gt; host <c>scrolller-niches</c>: theme ids, already filtered by <see cref="TcFrameGate"/>;
-    /// the subs come from <see cref="TcMediaRules.ThemeSubs"/>, never from the page.</summary>
+    /// <summary>page -&gt; host <c>scrolller-niches</c>: theme ids and the pictures choice, already checked by
+    /// <see cref="TcFrameGate"/>; the subs come from <see cref="TcMediaRules.ThemeSubs"/> and the app's niche catalog,
+    /// never from the page. A picked niche's subs are drawn once per changed ask, so a repeat of the same ask (a source
+    /// switch, a consent press) keeps the pool it has.</summary>
     private static void OnPictureNiches(TcPageFrame f)
     {
-        _pictureNiches = f.Niches ?? Array.Empty<string>();
+        var niches = f.Niches ?? Array.Empty<string>();
+        var key = AskKey(niches, f.Pictures);
+        if (key != _pictureAsk || _pictureSubs.Count == 0)
+        {
+            _pictureAsk = key;
+            _pictureNiches = niches;
+            _pictureSubs = TcMediaRules.SubsFor(_pictureNiches, f.Pictures);
+        }
         if (PicturesOnNow) StartPictures();
     }
+
+    private static string AskKey(IReadOnlyList<string> niches, TcPictures? p)
+        => string.Join(",", niches) + (p == null ? "" : (p.Keep ? "|+" : "|=") + string.Join(",", p.Niches));
 
     private static void StartPictures()
     {
@@ -108,7 +123,8 @@ internal static partial class TcHostService
         {
             if (_host == null) return;
             _pictures ??= GoonOnlineMedia.ForGame(PicturesTenant, OnPictureSnapshot);
-            _pictures.Start(TcMediaRules.SubsFor(_pictureNiches).ToList());
+            if (_pictureSubs.Count == 0) _pictureSubs = TcMediaRules.SubsFor(_pictureNiches);
+            _pictures.Start(_pictureSubs.ToList());
             if (_picturesTimer == null)
             {
                 _picturesTimer = new DispatcherTimer { Interval = PicturesTurn };
@@ -151,6 +167,8 @@ internal static partial class TcHostService
         _pictureStills = Array.Empty<string>();
         _pictureClips = Array.Empty<string>();
         _pictureNiches = Array.Empty<string>();
+        _pictureSubs = Array.Empty<string>();
+        _pictureAsk = null;
         _pictureOffset = 0;
         _picturesOffInWindow = false;
     }
