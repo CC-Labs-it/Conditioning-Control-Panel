@@ -364,9 +364,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 try
                 {
-                    Platform.ExternalOpener.Open(uri.AbsoluteUri);
-                    // WPF :323: acting on it answers it on the account; the local slot stays with the dismiss button.
-                    if (_onDismiss == null) MainShellWindow.RecordAnnouncementDismissal(_announcementId);
+                    // A successful launch answers the announcement on the account.
+                    if (Platform.ExternalOpener.Open(uri.AbsoluteUri) && _onDismiss == null)
+                        MainShellWindow.RecordAnnouncementDismissal(_announcementId);
                 }
                 catch (Exception ex)
                 {
