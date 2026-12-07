@@ -74,7 +74,8 @@
                     <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="0,4,8,4">
                         <Button x:Name="BtnHelp" Content="?" Width="24" Height="24"
                                 Background="{DynamicResource PinkBrush}" Foreground="White" FontSize="12" FontWeight="Bold"
-                                BorderThickness="0" Cursor="Hand" ToolTip.Tip="{loc:Str tooltip_how_to_use_the_session_editor}">
+                                BorderThickness="0" Cursor="Hand" ToolTip.Tip="{loc:Str tooltip_how_to_use_the_session_editor}"
+                                AutomationProperties.Name="{loc:Str tooltip_how_to_use_the_session_editor}">
                             <Button.Template>
                                 <ControlTemplate TargetType="Button">
                                     <Border Background="{TemplateBinding Background}" CornerRadius="12" Width="24" Height="24">

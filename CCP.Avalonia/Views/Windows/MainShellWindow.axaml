@@ -449,13 +449,20 @@
                     </Button>
                     <Button x:Name="BtnTitleBarBugReport" Content="🐛" Width="46" Height="36"
                             Click="BtnReportBug_Click" Theme="{StaticResource WindowControlButton}"
-                            ToolTip.Tip="{loc:Str btn_report_bug}" FontSize="14"/>
+                            ToolTip.Tip="{loc:Str btn_report_bug}"
+                            AutomationProperties.Name="{loc:Str btn_report_bug}" FontSize="14"/>
                     <Button x:Name="BtnMinimize" Content="─" Width="46" Height="36"
-                            Click="BtnMinimize_Click" Theme="{StaticResource WindowControlButton}"/>
+                            Click="BtnMinimize_Click" Theme="{StaticResource WindowControlButton}"
+                            ToolTip.Tip="{loc:Str titlebar_minimize_tip}"
+                            AutomationProperties.Name="{loc:Str titlebar_minimize_tip}"/>
                     <Button x:Name="BtnMaximize" Content="☐" Width="46" Height="36" 
-                            Click="BtnMaximize_Click" Theme="{StaticResource WindowControlButton}"/>
+                            Click="BtnMaximize_Click" Theme="{StaticResource WindowControlButton}"
+                            ToolTip.Tip="{loc:Str titlebar_maximize_tip}"
+                            AutomationProperties.Name="{loc:Str titlebar_maximize_tip}"/>
                     <Button x:Name="BtnClose" Content="✕" Width="46" Height="36" 
-                            Click="BtnClose_Click" Theme="{StaticResource WindowCloseButton}"/>
+                            Click="BtnClose_Click" Theme="{StaticResource WindowCloseButton}"
+                            ToolTip.Tip="{loc:Str titlebar_close_tip}"
+                            AutomationProperties.Name="{loc:Str titlebar_close_tip}"/>
                 </StackPanel>
             </Grid>
         </Border>
@@ -1319,7 +1326,9 @@
                          MainShellWindow.Inbox.cs. The count is the Content (WPF used Tag), which the
                          presenter draws with the badge's own foreground. -->
                     <Button x:Name="BtnInbox" Click="BtnInbox_Click" Cursor="Hand"
-                            Margin="10,0,0,0" Width="26" Height="26" IsVisible="False">
+                            Margin="10,0,0,0" Width="26" Height="26" IsVisible="False"
+                            ToolTip.Tip="{loc:Str inbox_tooltip}"
+                            AutomationProperties.Name="{loc:Str inbox_tooltip}">
                         <Button.Styles>
                             <Style Selector="Button:pointerover /template/ Border#InboxChip">
                                 <Setter Property="Background" Value="#2D2D50"/>
@@ -1349,7 +1358,8 @@
                     <!-- Re-homed from the row-2 button grid Phase 1 deleted. BtnMainHelp is a
                          tutorial spotlight target (TutorialService.cs) - the name must survive. -->
                     <Button x:Name="BtnMainHelp" Content="?" Click="BtnMainHelp_Click"
-                            Width="26" Height="26" ToolTip.Tip="{loc:Str tooltip_how_to_use}" Margin="10,0,0,0">
+                            Width="26" Height="26" ToolTip.Tip="{loc:Str tooltip_how_to_use}"
+                            AutomationProperties.Name="{loc:Str tooltip_how_to_use}" Margin="10,0,0,0">
                         <Button.Template>
                             <ControlTemplate TargetType="Button">
                                 <Border Background="{DynamicResource PinkBrush}" CornerRadius="13" Width="26" Height="26" Cursor="Hand">
@@ -2151,7 +2161,8 @@
                 <Button x:Name="BtnRemember" Grid.Column="0" Width="68" Height="50" Margin="0,0,8,0"
                         Theme="{StaticResource PinkButton}" fx:HudPlank.Kind="Plank" FontSize="20" Click="BtnRemember_Click"
                         PointerReleased="BtnRemember_RightClick"
-                        ToolTip.Tip="Remember my current setup">
+                        ToolTip.Tip="{loc:Str tooltip_remember_save}"
+                        AutomationProperties.Name="{loc:Str tooltip_remember_save}">
                     <TextBlock x:Name="TxtRememberIcon" Text="☆" FontSize="24" VerticalAlignment="Center" TextAlignment="Center"/>
                 </Button>
 
@@ -2255,7 +2266,8 @@
                         Theme="{StaticResource PinkButton}" Background="{DynamicResource AccentGradientBrush}"
                         fx:HudPlank.Kind="Plank"
                         FontSize="22" Click="BtnStartMenu_Click"
-                        ToolTip.Tip="Start options">
+                        ToolTip.Tip="{loc:Str tooltip_start_options}"
+                        AutomationProperties.Name="{loc:Str tooltip_start_options}">
                     <TextBlock Text="▼" FontSize="18" VerticalAlignment="Center" HorizontalAlignment="Center" TextAlignment="Center"/>
                     <Button.ContextMenu>
                         <ContextMenu>
@@ -2268,7 +2280,8 @@
                 <!-- Pause Button (visible only during sessions) -->
                 <Button x:Name="BtnPauseSession" Grid.Column="3" Width="50" Height="50" Margin="6,0,0,0"
                         IsVisible="False" Click="BtnPauseSession_Click"
-                        ToolTip.Tip="{loc:Str tooltip_pause_session_100_xp_penalty_per_pause}">
+                        ToolTip.Tip="{loc:Str tooltip_pause_session_100_xp_penalty_per_pause}"
+                        AutomationProperties.Name="{loc:Str tooltip_pause_session_100_xp_penalty_per_pause}">
                     <Button.Theme>
                         <ControlTheme TargetType="Button">
                             <Setter Property="Background" Value="#FFA500"/>
