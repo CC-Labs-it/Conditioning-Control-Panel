@@ -81,8 +81,10 @@ public sealed partial class GameWindowTests
     public void TcMedia_AYesOnALocalSourceIsTheGamesOwnAndAnOffHandsItBack() => RunTcMedia((_, w, sent, pools) =>
     {
         w.TcAskConsent = () => Task.FromResult(true);
+        int before = sent.Count;
         w.HandleMessage("{\"type\":\"set-setting\",\"key\":\"media.remoteConsent\",\"value\":true,\"ask\":true}");
-        Assert.True((bool)LastOf(sent, "setting")["value"]!);
+        var echo = Assert.Single(sent.Skip(before), o => (string?)o["type"] == "setting");   // the page takes its first echo as the answer
+        Assert.True((bool)echo["value"]!);
         Assert.True(CoreSettings.Current.TcPictures);
         Assert.Equal("local", CoreSettings.Current.MediaSource);   // the Library's source is never moved
         Assert.Single(pools);

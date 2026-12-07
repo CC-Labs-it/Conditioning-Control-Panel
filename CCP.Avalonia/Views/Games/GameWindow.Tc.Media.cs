@@ -87,16 +87,22 @@ internal sealed partial class GameWindow
         if (f.Value && f.Ask)
         {
             _tcPicturesOffInWindow = false;
+            bool yes = false;
             if (!s.HasRemoteMediaConsent && TcMediaRules.ConsentAskMatters(s.OfflineMode))
             {
                 var (title, message) = AssetsTabView.RemoteMediaConsentText();
-                bool yes = TcAskConsent != null ? await TcAskConsent()
+                yes = TcAskConsent != null ? await TcAskConsent()
                     : await MessageDialog.ConfirmAsync(this, title, message, okText: Loc.Get("label_yes"));
                 if (!_tcOpen || _closing) return;   // panic during the question: nothing starts
-                if (yes) s.RemoteMediaConsented = true;
             }
-            _tcWritingSetting = true;   // this press answers below, with its reason
-            try { if (s.HasRemoteMediaConsent && !s.OfflineMode) s.TcPictures = true; } finally { _tcWritingSetting = false; }
+            // The page treats its first echo as the answer, so this press answers below, after both writes.
+            _tcWritingSetting = true;
+            try
+            {
+                if (yes) s.RemoteMediaConsented = true;
+                if (s.HasRemoteMediaConsent && !s.OfflineMode) s.TcPictures = true;
+            }
+            finally { _tcWritingSetting = false; }
             try { CoreSettings.Save(); } catch (Exception ex) { Log.Debug("Tc: consent save: {E}", ex.Message); }
         }
         else if (!f.Value)
