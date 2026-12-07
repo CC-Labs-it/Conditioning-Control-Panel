@@ -20,8 +20,12 @@ pub=$root/CCP.Avalonia/bin/publish/linux-x64
 . "$root/packaging/linux/vlc/versions.env"
 vlc=$root/packaging/linux/vlc
 vlcrt=${CCP_VLC_RUNTIME:-$vlc/out/$ARTIFACT.tar.gz}
-srcsha=$SOURCES_SHA256
+# The sha pins are needed only for a published runtime (RUNTIME_URL set); a local build has none to check
+# (merge 90f7c1f65b took sync/73-linux's pins without them, and set -u then stopped every build here).
+srcsha=${SOURCES_SHA256:-}
 if [ -n "${RUNTIME_URL:-}" ]; then
+  [ -n "${RUNTIME_SHA256:-}" ] && [ -n "$srcsha" ] \
+    || { echo "build-tarball: RUNTIME_URL is set but RUNTIME_SHA256 or SOURCES_SHA256 is missing (packaging/linux/vlc pins)" >&2; exit 1; }
   if [ ! -f "$vlcrt" ]; then
     mkdir -p "$(dirname "$vlcrt")"
     curl -fL --retry 3 -o "$vlcrt.part" "$RUNTIME_URL" >&2
