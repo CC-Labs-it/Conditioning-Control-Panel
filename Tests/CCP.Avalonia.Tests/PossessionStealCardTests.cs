@@ -15,6 +15,7 @@ using ConditioningControlPanel.Avalonia.Possession;
 using ConditioningControlPanel.Services.Possession;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Models;
+using ConditioningControlPanel;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -203,6 +204,78 @@ public sealed class PossessionStealCardTests
         Assert.Equal(1, scale.ScaleX, 5);
         StealCardEffect.ApplyFrame(image, scale, 1, .06, 1, .5);
         Assert.Equal(.875, image.Opacity, 5);
+    });
+
+
+    [Fact]
+    public Task PanicDuringTubeApproachRestoresCardAndTube() => Run(async (effect, card, layer, target, ctx) =>
+    {
+        var settings = new SettingsService(); CoreSettings.ServiceProvider = () => settings;
+        CoreSettings.Current.AvatarEnabled = true; CoreSettings.Current.AvatarTubeDetached = true;
+        CoreSettings.Current.LockdownWardenEnabled = true;
+        using var lockdown = new LockdownService();
+        using var warden = new Warden(lockdown);
+        var previous = PossessionAvaloniaHead.Warden;
+        var tube = new ConditioningControlPanel.Avalonia.Views.AvatarTube.AvatarTubeWindow(null) { PossessionMoveSupportedOverride = true };
+        try
+        {
+            tube.Show(); ConditioningControlPanel.Avalonia.Views.AvatarTube.AvatarTubeWindow.TestLive = tube;
+            PossessionAvaloniaHead.Warden = warden;
+            var home = new PixelPoint(50, 50); tube.Position = home;
+            var apply = effect.ApplyAsync(ctx, target, CancellationToken.None);
+            await Task.Delay(150);
+            Assert.NotEqual(home, tube.Position);
+            Assert.False(warden.IsAvailable);
+            ConditioningControlPanel.Avalonia.Views.Windows.PanicSurfaces.All.Single(s => s.Id == "possession").Stop(null);
+            await apply;
+            Assert.Equal(home, tube.Position);
+            Assert.Equal(.7, card.Opacity); Assert.True(card.IsHitTestVisible); Assert.Empty(layer.Children);
+        }
+        finally
+        {
+            warden.Stop(); PossessionAvaloniaHead.Warden = previous;
+            ConditioningControlPanel.Avalonia.Views.AvatarTube.AvatarTubeWindow.TestLive = null;
+            tube.Close(); CoreSettings.ServiceProvider = null;
+        }
+    });
+
+    [Fact]
+    public Task CardFliesToTubeAndReturnsFromThere() => Run(async (effect, card, layer, target, ctx) =>
+    {
+        var settings = new SettingsService(); CoreSettings.ServiceProvider = () => settings;
+        CoreSettings.Current.AvatarEnabled = true; CoreSettings.Current.AvatarTubeDetached = true;
+        CoreSettings.Current.LockdownWardenEnabled = true;
+        using var lockdown = new LockdownService();
+        using var warden = new Warden(lockdown);
+        var previous = PossessionAvaloniaHead.Warden;
+        var tube = new ConditioningControlPanel.Avalonia.Views.AvatarTube.AvatarTubeWindow(null) { PossessionMoveSupportedOverride = true };
+        try
+        {
+            tube.Show(); ConditioningControlPanel.Avalonia.Views.AvatarTube.AvatarTubeWindow.TestLive = tube;
+            PossessionAvaloniaHead.Warden = warden;
+            var home = new PixelPoint(50, 50); tube.Position = home;
+            var apply = effect.ApplyAsync(ctx, target, CancellationToken.None);
+            for (int i = 0; i < 100 && ((Image)layer.Children[0]).RenderTransform is not TransformGroup; i++) await Task.Delay(25);
+            var image = Assert.IsType<Image>(Assert.Single(layer.Children));
+            var group = Assert.IsType<TransformGroup>(image.RenderTransform);
+            var translate = Assert.IsType<TranslateTransform>(group.Children[1]);
+            Assert.False(warden.IsAvailable);
+            await apply;
+            for (int i = 0; i < 100 && !warden.IsAvailable; i++) await Task.Delay(25);
+            Assert.Equal(home, tube.Position);
+            Assert.True(warden.IsAvailable);
+            Assert.True(Math.Abs(translate.X) + Math.Abs(translate.Y) > 1);
+            Assert.Equal(0, image.Opacity, 2);
+            await effect.UndoAsync(TimeSpan.FromMilliseconds(260));
+            Assert.Equal(0, translate.X, 2); Assert.Equal(0, translate.Y, 2);
+            Assert.Equal(.7, card.Opacity); Assert.True(card.IsHitTestVisible);
+        }
+        finally
+        {
+            warden.Stop(); PossessionAvaloniaHead.Warden = previous;
+            ConditioningControlPanel.Avalonia.Views.AvatarTube.AvatarTubeWindow.TestLive = null;
+            tube.Close(); CoreSettings.ServiceProvider = null;
+        }
     });
 
 }
