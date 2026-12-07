@@ -1121,9 +1121,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }
             if (_videoReveal != null || _surfaces.Count == 0) return;
             var window = _surfaces[0].Window;
-            _videoReveal = new Services.Video.VideoReveal(_videoFadeSeconds,
+            // WPF VideoService.Browser.cs:630: delay controls until the page's own gentle fade completes.
+            var fadeSeconds = _browser != null ? Services.Safety.GentleVisuals.FadeSeconds : _videoFadeSeconds;
+            _videoReveal = new Services.Video.VideoReveal(fadeSeconds,
                 tick => window.RequestAnimationFrame(_ => tick()),
-                opacity => { foreach (var x in _surfaces) x.Picture.Opacity = opacity; },
+                opacity => { if (_browser == null) foreach (var x in _surfaces) x.Picture.Opacity = opacity; },
                 ShowVideoControls);
             _videoReveal.Start();
         }

@@ -28,10 +28,10 @@ internal sealed partial class MandatoryVideoOverlay
     internal IReadOnlyList<Window> ControlHosts => _controlHosts;
 
     /// <summary>The native web view paints over everything drawn in its window, so a clip that needs
-    /// floating chrome or the gentle curtain stays on LibVLC (WPF draws those inside the page,
-    /// VideoService.Browser.cs:150-171). Attention targets are drawn in the page, as WPF
-    /// VideoService.Browser.cs:238 arms them for a browser session.</summary>
-    private bool BrowserFits() => !_forceLibVlc && !Floating && !Services.Safety.GentleVisuals.On;
+    /// floating chrome stays on LibVLC (WPF draws it inside the page, VideoService.Browser.cs:150-176).
+    /// Attention targets (#6209) and Gentle Visuals (#6278: rate, stage fade, delayed controls) are drawn
+    /// in the page, as WPF VideoService.Browser.cs:172-175,238 does for a browser session.</summary>
+    private bool BrowserFits() => !_forceLibVlc && !Floating;
 
     /// <summary>WPF StartBrowserVideoPlayback (VideoService.Browser.cs:110): false leaves nothing to undo.</summary>
     private bool TryStartBrowser(string path)
@@ -50,7 +50,11 @@ internal sealed partial class MandatoryVideoOverlay
         }
         _browser = new BrowserPlayback(this, views);
         System.Threading.Volatile.Write(ref _playback, _browser);
+        DropEntrance();   // the page's #stage fades in from black and owns its 3 s backstop
         PlayerVolume = EffectivePlayerVolume;
+        var gentle = Services.Safety.GentleVisuals.On;
+        var rate = MandatoryVideoPlaybackRules.PlaybackRate(gentle, Services.Safety.GentleVisuals.Speed);
+        var fadeMs = gentle ? (int)Math.Round(Services.Safety.GentleVisuals.FadeSeconds * 1000) : 0;
         for (var i = 0; i < views.Count; i++)
         {
             var (x, view) = (_surfaces[i], views[i]);
@@ -58,7 +62,7 @@ internal sealed partial class MandatoryVideoOverlay
             x.Picture.Children.Add(view.View);
             view.Message += m => OnBrowserMessage(view, m);
             view.Failed += media => OnBrowserFailed(view, media);
-            view.Start(url!, i == 0, PlayerVolume);
+            view.Start(url!, i == 0, PlayerVolume, rate, fadeMs);
         }
         Log.Information("VideoService: {File} plays in the browser engine", System.IO.Path.GetFileName(path));
         return true;
