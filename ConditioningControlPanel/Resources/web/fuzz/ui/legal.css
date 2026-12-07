@@ -105,6 +105,18 @@
 .tc .src .keep-acts button { display: inline-block; width: auto; min-height: 44px; padding: 0 10px 0 0; background: none; border: 0; color: var(--tc-ink); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
 .tc .src .keep-acts button[hidden] { display: none; }
 
+/* The pictures choice beside the theme (ui/niche-card.js, owner 2026-12-07): the Keep tick, then the host's niches as paper
+   chips that wrap, three at most pressed in. Chips are 36 px tall for a thumb. */
+.tc .niche-keep { margin: 0; }
+.tc .niche-keep b, .tc .niche-keep small { display: block; }
+.tc .niche-keep small { margin-top: 2px; font-size: 12.5px; line-height: 1.3; color: var(--tc-mute); }
+.tc .niche-note { margin: 0; font-size: 12.5px; color: var(--tc-mute); }
+.tc .niche-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.tc .niche-chips button { min-height: 36px; padding: 4px 11px; background: var(--tc-paper); border: 1px solid var(--tc-edge); border-radius: 18px; font-size: 13px; color: var(--tc-ink); cursor: pointer; }
+.tc .niche-chips button:hover:not(:disabled) { border-color: var(--tc-ink); }
+.tc .niche-chips button[aria-pressed=true] { background: var(--tc-ink); border-color: var(--tc-ink); color: var(--tc-paper); font-weight: 600; }
+.tc .niche-chips button:disabled { color: var(--tc-mute); opacity: .55; cursor: default; }
+
 @media (max-width: 480px) {
   .tc h1 { font-size: 22px; }
   .tc .intro { font-size: 13px; }

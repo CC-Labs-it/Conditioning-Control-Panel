@@ -94,7 +94,10 @@ export function createEngine({ run, life, ui, audio, registry, prestigeRegistry 
   const pictures = createPictures({ source: env.pictureSource, scrolller: env.hosted ? env.caps?.scrolller : null,
     send: host.send, niches: () => paletteOf(run).themes, onAdded: source => emit('pictures-added', { source }),
     onProgress: () => emit('pictures-progress'), onMeter: () => emit('picture-meter'),
-    onChange: (source) => { emit('pictures', { source }); save(); } });
+    onChange: (source) => { emit('pictures', { source }); save(); },
+    /* The pictures choice lives in the lifetime save: it outlives the run, like the player's other picks. */
+    choice: life?.pictures ?? null,
+    onChoice: (picked) => { if (life && typeof life === 'object') life.pictures = picked; emit('pictures', { source: pictures.source }); save(); } });
   /* The Living Ad card counts what was dealt to the screens: a picture, gif or clip from the player's feed (not the
    * sample drawings shown with no feed). */
   const dealt = (row) => !!row && typeof row.url === 'string' && !row.url.startsWith('data:');

@@ -24,6 +24,7 @@ import { bindPalette } from './ui/palette.js';
 import { REGISTRY } from './ui/unlocks/index.js';
 import { openIntro } from './ui/intro.js';
 import { openPictureCard } from './ui/picture-card.js';
+import { openNicheCard, themeNames } from './ui/niche-card.js';
 import { createKeep } from './ui/keep-files.js';   // T&C 1.0.1: Keep them on this device, the plain web and phone page only
 import { readPreviewPreferences, writePreviewPreferences, PREVIEW_PREFS_KEY } from './ui/preferences.js';
 import { createTips, TIPS_KEY, PREVIEW_TIPS_KEY } from './ui/tips.js';
@@ -238,7 +239,7 @@ function start(init) {
   audio.mixer?.subscribe(() => { extras.audioMix = audio.mixer.snapshot(); persist(); });
 
   /* ---- the pictures card ---- */
-  let pictureCard = null, keepStore;
+  let pictureCard = null, nicheCard = null, keepStore;
   /* Keep them on this device (ui/keep-files.js): only where the host keeps no folder and hands over no library, so the
      standalone and the CCP app are exactly as they were. Made on first use. */
   const keepFiles = () => {
@@ -338,7 +339,13 @@ function start(init) {
       if (pictureCard?.open) { ui.resume(); return; }   // the route's own card is already waiting under the pause card
       askPictures({ above: true, onClose: redraw });
     },
+    /* The pictures choice beside the theme (ui/niche-card.js), from the Niches row in Options. */
+    changeNiches(redraw) {
+      if (nicheCard?.open || pictureCard?.open) return;
+      nicheCard = openNicheCard({ pictures: engine.pictures, theme: themeNames(run), gentle: ui.gentle, onClose: redraw });
+    },
     escapeTaken() {
+      if (nicheCard?.open) { nicheCard.close(); return true; }
       if (!pictureCard?.open || !pictureCard.above) return false;
       pictureCard.close();
       return true;
