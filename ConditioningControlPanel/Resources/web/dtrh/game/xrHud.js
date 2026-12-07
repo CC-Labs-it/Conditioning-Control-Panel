@@ -30,6 +30,7 @@
  * ==========================================================================*/
 
 import { EMOTE_STACK, onChaosHud } from './chaosHud.js';
+import { headsetWords as hw } from '../engine/xr/ui/words.js';
 
 const ART = 'https://ccp.art/';
 
@@ -423,11 +424,13 @@ export function createXrHud({ THREE, kit, xr = null, source = null, win = (typeo
         break;
       case 'announce':
         if (!data) break;
-        state.ann = { ...data, holdMs: Math.max(300, Number(data.holdMs) || 2000), born: t };
+        // wave 12: the headset's gesture words (engine/xr/ui/words.js), on the copy the headset draws only
+        state.ann = { ...data, text: hw(data.text), subText: hw(data.subText), hint: hw(data.hint),
+          holdMs: Math.max(300, Number(data.holdMs) || 2000), born: t };
         applyAnnounce();
         break;
       case 'toast':
-        state.toasts.push({ id: ++toastSeq, text: String(data == null ? '' : data), born: t });
+        state.toasts.push({ id: ++toastSeq, text: hw(String(data == null ? '' : data)), born: t });
         while (state.toasts.length > 4) state.toasts.shift();
         applyToasts();
         break;

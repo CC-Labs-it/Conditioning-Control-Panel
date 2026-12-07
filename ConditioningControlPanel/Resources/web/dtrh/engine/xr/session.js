@@ -80,7 +80,9 @@ import * as switches from './switches.js';
 // a slider value only when the player moved it (switches.setRange saves on the picker's and the thumbstick's steps; a
 // session start and the ?speed= knob never write it), so nobody holds the old default without having chosen it: a
 // player who never touched the slider gets 1.5, and a value the player chose stays.
-const SPEED_MIN = 0.5, SPEED_MAX = 4, SPEED_STEP = 1.15, SPEED_DEFAULT = 1.5;
+// Wave 12 (lane A): the top reaches six times (96 a second at the hottest; a Quest 2 admin played at 4 and "could have
+// gone faster"), so the slider runs twenty-three stops from half to six; the default and the saving rule are unchanged.
+const SPEED_MIN = 0.5, SPEED_MAX = 6, SPEED_STEP = 1.15, SPEED_DEFAULT = 1.5;
 const SPEED_STOP = 0.25;
 const SPEED_RANGE = 'speed';
 // Every change of the fall speed, from the slider or the thumbstick, eases in on a critically damped spring
@@ -294,8 +296,8 @@ export function clampSpeed(v) {
 }
 
 /**
- * URL knobs: speed=0.5..4 (the debug knob: wins over everything; without it the fall speed slider's value, saved on
- * the device, else 2), vig=0|1 (default 1), hud=0|1 (debug readout, default 0). speedFromUrl says the knob was there.
+ * URL knobs: speed=0.5..6 (the debug knob: wins over everything; without it the fall speed slider's value, saved on
+ * the device, else 1.5), vig=0|1 (default 1), hud=0|1 (debug readout, default 0). speedFromUrl says the knob was there.
  */
 export function readKnobs(search) {
   const p = new URLSearchParams(search || '');
