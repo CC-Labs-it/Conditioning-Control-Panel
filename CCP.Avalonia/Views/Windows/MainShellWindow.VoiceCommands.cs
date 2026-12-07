@@ -4,8 +4,7 @@
 //
 // The mic opens only under WPF's conditions: VoiceInputRules.ModesToRun (consent + an armed mode +
 // premium or the "voice" free day + an available engine), re-read at every reconcile.
-// ponytail: no sherpa KWS spotter (the Vosk wake grammar is WPF's fallback path). Intents with no
-// seam here are left out of the grammar.
+// Intents with no seam here are left out of the grammar.
 
 using System;
 using System.Linq;
@@ -208,7 +207,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal void CancelVoicePrompt()
         {
             Interlocked.Increment(ref _voicePromptGeneration);
-            try { _voicePromptCts?.Cancel(); } catch { }
+            try { _voicePromptCts?.Cancel(); _wakeWaitCts?.Cancel(); } catch { }
             try { VoiceSpeech?.StopListening(); } catch { }
         }
 
@@ -218,8 +217,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             try
             {
+                _refreshAfterWakeCal = CalibratingWake; // a borrower returning mid-unwind re-arms once calibration ends
                 var entitled = CoreEntitlement.HasPremium || CoreEntitlement.IsFreeToday("voice");
-                var (wake, ptt) = _windowClosed ? (false, false)
+                var (wake, ptt) = _windowClosed || CalibratingWake ? (false, false)
                     : VoiceInputRules.ModesToRun(CoreSettings.Current, entitled, CoreSpeech.IsAvailable);
                 // A lapse / disarm mid-command ends a wake/PTT turn; Takeover's own mantra is not that
                 // session and keeps running unless consent itself is gone.
@@ -234,9 +234,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             catch (Exception ex) { Log.Warning(ex, "RefreshVoiceInputModes failed"); }
         }
 
-        /// <summary>True while the user has the wake word or push-to-talk armed: the mic Graded Intake
-        /// borrows (IntakeMicBorrow, WPF AutonomyService.UserDrivenVoiceArmed).</summary>
-        internal bool UserDrivenVoiceArmed => _wakeLoopCts != null || _pttArmed;
+        /// <summary>True while the user has the wake word or push-to-talk armed, or wake calibration holds the
+        /// mic: what Graded Intake, a voice lock card and Deeper speak borrow (IntakeMicBorrow, WPF
+        /// AutonomyService.UserDrivenVoiceArmed). StopVoiceInput frees it; the borrower re-arms on release.</summary>
+        internal bool UserDrivenVoiceArmed => _wakeLoopCts != null || _pttArmed || CalibratingWake;
 
         /// <summary>WPF StopVoiceInput (privacy pill, "stop listening", a voice lock card taking the mic):
         /// cut any capture and stand both modes down until the next reconcile.</summary>
@@ -245,6 +246,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _pttArmed = false;
             // A command prompt in flight must end too, or its "you called?" retry would reopen the mic.
             CancelVoicePrompt();
+            CancelWakeCalibration();
             StopWakeLoop();
         }
 
@@ -282,7 +284,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             try
             {
                 _wakeWaitCts?.Cancel();
-                for (int i = 0; i < 24 && sp.IsListening; i++) await Task.Delay(25).ConfigureAwait(false);
+                for (int i = 0; i < 24 && (sp.IsListening || Platform.PulseMicSource.Wake?.IsListening == true); i++) await Task.Delay(25).ConfigureAwait(false);
                 if (allowCommands)
                 {
                     if (await VoiceCmds.TryHandleVoiceCommandAsync(cts.Token).ConfigureAwait(false)) return;
@@ -404,7 +406,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal void PostWakeWordHeard(string? heard, CancellationToken loopCt) =>
             Dispatcher.UIThread.Post(() =>
             {
-                if (!loopCt.IsCancellationRequested && !_windowClosed) OnWakeWordHeard(heard);
+                if (!loopCt.IsCancellationRequested && !_windowClosed)
+                {
+                    if (WakeHeardOverride is { } hook) hook(heard); else OnWakeWordHeard(heard);
+                }
             });
 
         private void StopWakeLoop()
@@ -415,14 +420,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         /// <summary>WPF WakeLoopAsync, Vosk branch: wake variants plus the command grammar, so a
         /// one-breath "hey bambi &lt;command&gt;" is transcribed by this listen.</summary>
-        private async Task WakeLoopAsync(CancellationToken loopCt)
+        internal SpeechEngine? WakeSpeechOverride;
+        internal Func<bool>? WakeSpeechReadyOverride;
+        internal Platform.SherpaWakeSpotter? WakeSpotterOverride;
+        internal IMicSource? WakeMicOverride;
+        internal Func<System.Collections.Generic.IEnumerable<string>, CancellationToken, Task<string?>>? WakeVoskOverride;
+        internal Action<string?>? WakeHeardOverride;
+
+        internal async Task WakeLoopAsync(CancellationToken loopCt)
         {
             try
             {
                 while (!loopCt.IsCancellationRequested)
                 {
-                    var sp = VoiceSpeech;
-                    if (Volatile.Read(ref _voiceBusyFlag) != 0 || sp == null || sp.IsListening || !sp.IsAvailable)
+                    var sp = WakeSpeechOverride ?? VoiceSpeech;
+                    if (Volatile.Read(ref _voiceBusyFlag) != 0 || sp == null || sp.IsListening || !(WakeSpeechReadyOverride?.Invoke() ?? sp.IsAvailable))
                     {
                         await Task.Delay(350, loopCt).ConfigureAwait(false);
                         continue;
@@ -433,15 +445,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         await Task.Delay(500, loopCt).ConfigureAwait(false);
                         continue;
                     }
+                    var kws = WakeSpotterOverride ?? Platform.PulseMicSource.Wake;
+                    var mic = WakeMicOverride ?? Platform.PulseMicSource.Mic;
+                    var settings = CoreSettings.Current;
+                    bool useKws = mic != null && kws?.IsAvailable(mic.HasDevice, settings.SpeechWakeThreshold, settings.SpeechWakeBoost) == true;
                     var grammar = VoiceInputRules.ExpandWakeVariants(words);
-                    foreach (var alias in VoiceCmds.Grammar())
-                        if (!grammar.Contains(alias, StringComparer.OrdinalIgnoreCase)) grammar.Add(alias);
+                    if (!useKws)
+                        foreach (var alias in VoiceCmds.Grammar())
+                            if (!grammar.Contains(alias, StringComparer.OrdinalIgnoreCase)) grammar.Add(alias);
 
                     string? heard = null;
+                    bool kwsHit = false;
                     using (var waitCts = CancellationTokenSource.CreateLinkedTokenSource(loopCt))
                     {
                         _wakeWaitCts = waitCts;
-                        try { heard = await sp.WaitForWakeWordAsync(grammar, waitCts.Token).ConfigureAwait(false); }
+                        try
+                        {
+                            if (useKws) kwsHit = await kws!.WaitForWakeAsync(mic!, settings.SpeechWakeThreshold, settings.SpeechWakeBoost, waitCts.Token, settings.SpeechNoiseSuppression, settings.SpeechNoiseGateFactor).ConfigureAwait(false);
+                            else heard = await (WakeVoskOverride?.Invoke(grammar, waitCts.Token) ?? sp.WaitForWakeWordAsync(grammar, waitCts.Token)).ConfigureAwait(false);
+                        }
                         catch (OperationCanceledException) { }
                         catch (Exception ex)
                         {
@@ -451,8 +473,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         finally { _wakeWaitCts = null; }
                     }
                     if (loopCt.IsCancellationRequested) break;
-                    if (string.IsNullOrWhiteSpace(heard)) continue;
-                    Log.Information("Wake word heard ({Chars} chars of transcript)", heard.Length);
+                    if (!kwsHit && string.IsNullOrWhiteSpace(heard)) continue;
+                    Log.Information("Wake word heard ({Chars} chars of transcript)", heard?.Length ?? 0);
                     PostWakeWordHeard(heard, loopCt);
                     await Task.Delay(400, loopCt).ConfigureAwait(false);   // let the prompt claim the mic
                 }

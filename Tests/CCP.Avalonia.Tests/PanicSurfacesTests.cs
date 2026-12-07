@@ -292,6 +292,7 @@ public sealed class PanicSurfacesTests
         "foreground-grab",
         "lights-down",
         "emergency-exit",
+        "wake-calibration",
         "companion-audio",
         "audio-playlist",
         "radio",
