@@ -155,6 +155,16 @@ public sealed class WinterGiftHeadTests
         Assert.False(WinterGiftHead.Visible);
     });
 
+    [Fact]
+    public Task ARefreshLandingAfterStopMakesNoPollTimer() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var scope = new Scope();
+        var timer = typeof(WinterGiftHead).GetField("_timer", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        WinterGiftHead.Stop();   // app exit while a refresh is still out
+        await WinterGiftHead.RefreshAsync();
+        Assert.Null(timer.GetValue(null));
+    });
+
     // ---------------------------------------------------------------- Year One (WPF WinterGiftService :44, :85-88, :174-226)
 
     private const string Owed = "{\"sparkles\":1000,\"prime_until\":\"2027-01-05T10:30:00.000Z\",\"set\":true,\"set_by\":\"2027-01-14T23:59:59.999Z\",\"card\":\"owed\"}";

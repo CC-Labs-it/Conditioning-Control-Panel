@@ -27,8 +27,9 @@ internal sealed class HolidayCardModel
 /// <summary>
 /// WPF Services/Season/HolidayCard.cs HolidayCard: offers the holiday card once per winter, the first time the panel
 /// is really on screen while the winter look is on. It goes through the startup ladder, so it waits as an Inbox row
-/// while a session or the engine runs and never stacks on another card. Panic drops a pending offer and holds any new
-/// one off for <see cref="PanicHold"/> (the engine-stop season change a panic itself raises would re-arm it at once).
+/// while a session or the engine runs and never stacks on another card. Panic files a pending offer as an Inbox row
+/// (as <see cref="StartupLadder.CancelDeferred"/>), so no card shows by itself later this session, and holds new arms
+/// off for <see cref="PanicHold"/> (the engine-stop season change a panic itself raises would arm it at once).
 /// DEBUG: env <c>CCP_HOLIDAY_CARD=1</c> shows it on every launch.
 /// </summary>
 internal static class HolidayCardHead
@@ -61,9 +62,13 @@ internal static class HolidayCardHead
         var timer = new DispatcherTimer(DispatcherPriority.Normal);
         var hold = new DispatcherTimer(DispatcherPriority.Normal);
         timer.Tick += (_, _) => { timer.Stop(); if (!hold.IsEnabled) Offer(panel); };
-        hold.Tick += (_, _) => { hold.Stop(); Arm(); };   // the one re-arm once the hold ends
+        hold.Tick += (_, _) => hold.Stop();   // only swallows the panic's own season change, never re-arms
         void Arm() { if (!_offered && !Disabled && !hold.IsEnabled && panel.IsVisible) { timer.Stop(); timer.Interval = Delay; timer.Start(); } }
-        void Hold() { timer.Stop(); hold.Stop(); hold.Interval = PanicHold; hold.Start(); }
+        void Hold()
+        {
+            if (timer.IsEnabled) { timer.Stop(); FileForPanic(); }
+            hold.Stop(); hold.Interval = PanicHold; hold.Start();
+        }
         void OnSeason() => Dispatcher.UIThread.Post(Arm);
         void OnPanic() { if (Dispatcher.UIThread.CheckAccess()) Hold(); else Dispatcher.UIThread.Post(Hold, DispatcherPriority.Send); }
         panel.PropertyChanged += (_, e) => { if (e.Property == global::Avalonia.Visual.IsVisibleProperty) Arm(); };
@@ -82,18 +87,33 @@ internal static class HolidayCardHead
             if (!panel.IsVisible || panel is MainShellWindow { BuildingHiddenForBoot: true } || panel.WindowState == WindowState.Minimized) return;
             if (!HolidayCardRules.Owed(WinterSeason.IsOn, CoreSettings.Current.InboxStamps, DateTime.Now, Forced)) return;
             _offered = true;
-            StartupLadder.PresentOrInbox(new InboxItem
-            {
-                Key = HolidayCardRules.StampKey,
-                IconKey = "Gift", // WPF used a tree emoji glyph; Inbox rows here draw IconGlyph kinds
-                Title = Loc.Get("holiday_card_title"),
-                Summary = Loc.Get("holiday_card_summary"),
-                Open = () => { MarkSeen(); Show(); },
-                Dismiss = MarkSeen,
-            });
+            StartupLadder.PresentOrInbox(Item());
         }
         catch (Exception ex) { Serilog.Log.Debug("Holiday card offer: {E}", ex.Message); }
     }
+
+    /// <summary>Panic with the offer timer running: the row the offer would present goes to the Inbox, never on screen.</summary>
+    private static void FileForPanic()
+    {
+        try
+        {
+            if (_offered || Disabled) return;
+            if (!HolidayCardRules.Owed(WinterSeason.IsOn, CoreSettings.Current.InboxStamps, DateTime.Now, Forced)) return;
+            _offered = true;
+            StartupLadder.Inbox.File(Item());
+        }
+        catch (Exception ex) { Serilog.Log.Debug("Holiday card panic file: {E}", ex.Message); }
+    }
+
+    private static InboxItem Item() => new()
+    {
+        Key = HolidayCardRules.StampKey,
+        IconKey = "Gift", // WPF used a tree emoji glyph; Inbox rows here draw IconGlyph kinds
+        Title = Loc.Get("holiday_card_title"),
+        Summary = Loc.Get("holiday_card_summary"),
+        Open = () => { MarkSeen(); Show(); },
+        Dismiss = MarkSeen,
+    };
 
     /// <summary>Seen is written when the card is shown (or its Inbox row waved away), never when it is only parked.</summary>
     private static void MarkSeen()

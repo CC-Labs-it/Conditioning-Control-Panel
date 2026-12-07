@@ -9,7 +9,7 @@ namespace ConditioningControlPanel.Avalonia.Platform;
 internal static class RemoteStopPass
 {
     internal static readonly HashSet<string> RemoteStopIds = new()
-        { "winter", "quiz", "mantra-chant", "audio-playlist", "radio", "companion-audio", "mantra", "tube-speech" };
+        { "winter", "quiz", "mantra-chant", "audio-playlist", "radio", "companion-audio", "mantra", "tube-speech", "promo-card" };   // promo-card: stricter than WPF StopAllRemoteEffects (RemoteControlService.cs:953)
 
     internal static void Post() => Dispatcher.UIThread.Post(() =>
     {

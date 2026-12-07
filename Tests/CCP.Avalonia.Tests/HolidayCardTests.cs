@@ -119,13 +119,31 @@ public sealed class HolidayCardTests
     });
 
     [Fact]
-    public Task PanicHoldsAPendingOfferThroughTheSeasonChangeItRaisesAndOffersItOnceTheHoldEnds() => AvaloniaTestDispatcher.RunAsync(async () =>
+    public Task ControllerPanicClosesAnOpenPromoCard() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var scope = new Scope();
+        var prev = PanicSurfaces.All;
+        PanicSurfaces.All = prev.Where(s => s.Id == "promo-card").ToArray();
+        try
+        {
+            PromoCardWindow.ShowHoliday(new HolidayCardModel { Today = () => Dec20, Status = () => null, Body = () => null, Snow = false });
+            Dispatcher.UIThread.RunJobs();
+            Assert.Single(PromoCardWindow.OpenForTests);
+            RemoteStopPass.Post();      // the controller's trigger_panic
+            await Until(() => PromoCardWindow.OpenForTests.Count == 0);
+            Assert.Empty(PromoCardWindow.OpenForTests);
+        }
+        finally { PanicSurfaces.All = prev; }
+    });
+
+    [Fact]
+    public Task PanicDropsAPendingOfferIntoTheInboxAndNoCardShowsThisSession() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         using var scope = new Scope();
         StartupLadder.ResetForTests();
         HolidayCardHead.ResetForTests();
         HolidayCardHead.Delay = TimeSpan.FromMilliseconds(60);
-        HolidayCardHead.PanicHold = TimeSpan.FromMilliseconds(600);
+        HolidayCardHead.PanicHold = TimeSpan.FromMilliseconds(300);
         HolidayCardHead.Disabled = false;
         var panel = new Window();
         HolidayCardHead.Watch(panel);
@@ -135,12 +153,16 @@ public sealed class HolidayCardTests
             // the order a real panic produces: the winter surface, then the engine stop's season change
             WinterSeason.RaisePanic();
             WinterSeason.RaiseChanged();
-            await Until(() => HolidayCardHead.Offered, tries: 25);
-            Assert.False(HolidayCardHead.Offered);   // held, though the season change re-armed past the 60 ms delay
+            Assert.Single(StartupLadder.Inbox.Items, i => i.Key == HolidayCardRules.StampKey);   // dropped into the Inbox at once
 
-            await Until(() => HolidayCardHead.Offered);   // the hold ends: one re-arm, then the offer
-            Assert.True(HolidayCardHead.Offered);
+            await Task.Delay(500);      // past the hold
+            Dispatcher.UIThread.RunJobs();
+            panel.Hide(); panel.Show(); // a later panel show
+            WinterSeason.RaiseChanged();
+            await Until(() => PromoCardWindow.OpenForTests.Count > 0, tries: 40);
+            Assert.Empty(PromoCardWindow.OpenForTests);
+            Assert.Single(StartupLadder.Inbox.Items, i => i.Key == HolidayCardRules.StampKey);
         }
-        finally { panel.Close(); HolidayCardHead.PanicHold = WinterGiftButton.PanicHold; }
+        finally { panel.Close(); HolidayCardHead.PanicHold = WinterGiftButton.PanicHold; StartupLadder.ResetForTests(); }
     });
 }
