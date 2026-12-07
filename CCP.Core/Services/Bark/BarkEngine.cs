@@ -116,6 +116,7 @@ namespace ConditioningControlPanel.Services.Bark
         private readonly System.Threading.AsyncLocal<bool> _inAwarenessBark = new();
         /// <summary>A flash voice is starting but has not reported its length yet (WPF holds the floor from Play).</summary>
         public Func<bool>? IsWhisperStarting;
+        public Func<bool>? IsNarratorPlaying;           // ChaosNarrator.IsPlaying (WPF BarkService.cs:1704)
         public Func<bool>? IsSpeaking;                 // App.AvatarWindow.IsSpeaking
         public Func<int, bool>? IsCompanionBusy;       // App.AvatarWindow.IsCompanionBusy(windowMs)
         public Func<bool>? EmiDeskAvatarMuted;         // App.EmiDesk.AvatarMuted
@@ -422,6 +423,8 @@ namespace ConditioningControlPanel.Services.Bark
                 // barks bypass it above, and the text-only attributions may name the haunt or the exit.
                 if ((IsWhisperAudioPlaying || Safe(IsWhisperStarting)) && !WhisperExemptTriggers.Contains(rule.Trigger))
                     return (false, -1, "whisper-active");
+                // WPF BarkService.cs:1704: Chaos narrator holds the floor while speaking.
+                if (Safe(IsNarratorPlaying)) return (false, -1, "narrator-active");
                 int window = s.BarkChatSuppressionMs;
                 if (Safe(() => IsCompanionBusy?.Invoke(window) == true)
                     || (window > 0 && (now - _lastUserMessageUtc).TotalMilliseconds < window))

@@ -106,4 +106,13 @@ public sealed class BrowserVideoGateTests : IDisposable
         BrowserVideoGate.EngineAccepts = (_, _) => throw new InvalidOperationException("webview2 gone");
         Assert.False(BrowserVideoGate.ShouldUseBrowser("clip.mp4"));
     }
+
+    [Fact]
+    public void GentleVisualsOn_StillUsesTheBrowser()
+    {
+        _service.Current.GentleVisuals = true;
+        _service.Current.GentleFadeSeconds = 0.75;
+        _service.Current.GentleSpeed = 0.5;
+        Assert.True(BrowserVideoGate.ShouldUseBrowser("clip.mp4"));
+    }
 }

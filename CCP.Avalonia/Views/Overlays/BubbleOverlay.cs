@@ -470,16 +470,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             RequestFrame();
         }
 
+        private static readonly List<AmbientBubble> BubbleScratch = new();
+        private static int SnapshotBubbles() { BubbleScratch.Clear(); BubbleScratch.AddRange(Field.Bubbles); return BubbleScratch.Count; }
+
         internal static void TickChaosRipples()
         {
-            if (Field.HoldChaos || _chaosPopped == null) return;
+            if (Field.HoldChaos || _chaosPopped == null || ChaosRipples.Count == 0) return;
             for (int i = ChaosRipples.Count - 1; i >= 0; i--)
             {
                 var (center, age) = ChaosRipples[i];
                 age += 32;
                 double radius = 430 * Math.Min(1, age / 550);
-                foreach (var b in Field.Bubbles.ToArray())
+                for (int j = 0, n = SnapshotBubbles(); j < n; j++)
                 {
+                    var b = BubbleScratch[j];
                     if (b.Popping || b.Spec == null || b.Spec.IsLive || b.Spec.IsDarter || b.Spec.IsFreeze) continue;
                     if (b.Spec.IsTease || b.Spec.IsBrittle) continue; // WPF BubbleService.cs:4653-4659
                     var point = CenterPx(b);
@@ -489,6 +493,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (age >= 550) ChaosRipples.RemoveAt(i);
                 else ChaosRipples[i] = (center, age);
             }
+            BubbleScratch.Clear();
         }
 
         // WPF BubbleService.cs:1680-1685, 1729-1737, 1786-1802 (hand-ported from #3502): Aftermath
@@ -509,15 +514,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         internal static void TickChaosResidues()
         {
-            if (Field.HoldChaos || _chaosPopped == null) return;
+            if (Field.HoldChaos || _chaosPopped == null || ChaosResidues.Count == 0) return;
             var now = Field.Clock();
             for (int i = ChaosResidues.Count - 1; i >= 0; i--)
             {
                 if (i >= ChaosResidues.Count) continue;   // a pop callback cleared the field
                 var (center, until) = ChaosResidues[i];
                 if (now >= until) { ChaosResidues.RemoveAt(i); continue; }
-                foreach (var b in Field.Bubbles.ToArray())
+                for (int j = 0, n = SnapshotBubbles(); j < n; j++)
                 {
+                    var b = BubbleScratch[j];
                     // WPF :1794 skips darters and freeze pickups; Pop() itself keeps Tease/Brittle immune.
                     if (b.Popping || b.AmbientTrigger || b.Spec is not { } spec || spec.IsDarter || spec.IsFreeze
                         || spec.IsTease || spec.IsBrittle || !Field.Bubbles.Contains(b)) continue;
@@ -525,14 +531,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     double dx = point.X - center.X, dy = point.Y - center.Y;
                     if (dx * dx + dy * dy > ResidueRadiusPx * ResidueRadiusPx) continue;
                     if (IsShielded(b)) { BounceShield(b); continue; }
-                    if (ChaosSkiaFxOverlay.Enabled) ChaosSkiaFxOverlay.Strike(new[] { (center, point) });
-                    else ChaosEStimOverlay.Strike(new[] { (new PixelPoint((int)center.X, (int)center.Y),
-                        new PixelPoint((int)point.X, (int)point.Y)) });
+                    StrikeEStimBolts(new[] { (center, point) });
                     if (b.IsLiveThreat) { if (b.Snap()) Field.ChaosDefused?.Invoke(b); }
                     else PopChaos(b);
-                    if (_chaosPopped == null) return;   // the callback ended the run
+                    if (_chaosPopped == null) { BubbleScratch.Clear(); return; }   // the callback ended the run
                 }
             }
+            BubbleScratch.Clear();
         }
 
         private static Action<AmbientBubble>? _chaosPopped;
@@ -592,14 +597,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         internal static void StepPlayerRipples()
         {
-            if (Field.HoldChaos) return;
+            if (Field.HoldChaos || PlayerRipples.Count == 0) return;
             for (int i = PlayerRipples.Count - 1; i >= 0; i--)
             {
                 var wave = PlayerRipples[i];
                 wave.Age += 32;
                 double reach = wave.Radius * Math.Min(1, wave.Age / wave.Life);
-                foreach (var b in Field.Bubbles.ToArray())
+                for (int j = 0, n = SnapshotBubbles(); j < n; j++)
                 {
+                    var b = BubbleScratch[j];
                     if (b.Popping || b.AmbientTrigger || b.Spec is not { } spec || wave.Hit.Contains(b)) continue;
                     if (spec.IsFreeze || spec.IsTease || spec.IsBrittle) continue;
                     var point = CenterPx(b);
@@ -619,10 +625,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     }
                     else PopChaos(b);
                     // A pop callback may end the run and clear the field reentrantly.
-                    if (i >= PlayerRipples.Count || !ReferenceEquals(PlayerRipples[i], wave)) return;
+                    if (i >= PlayerRipples.Count || !ReferenceEquals(PlayerRipples[i], wave)) { BubbleScratch.Clear(); return; }
                 }
                 if (wave.Age >= wave.Life) PlayerRipples.RemoveAt(i);
             }
+            BubbleScratch.Clear();
         }
 
         /// <summary>WPF Detonate/CompleteDefuse anchor the pop point at the bubble's centre.</summary>
@@ -752,11 +759,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (!defused || (pair.A.Popping && pair.B.Popping)) BoundHalves.Remove(spec.PairId);
         }
 
+        private static readonly List<(int Id, (AmbientBubble A, AmbientBubble B) Pair)> BoundScratch = new();
+
         internal static void TickBoundPairs()
         {
+            if (BoundHalves.Count == 0) return;
             var expired = BoundPairs.Step(Field.Clock(), Field.FreezeChaos || Field.HoldChaos);
-            foreach (var (id, pair) in BoundHalves.ToArray())
+            BoundScratch.Clear();
+            foreach (var entry in BoundHalves) BoundScratch.Add((entry.Key, entry.Value));
+            for (int i = 0; i < BoundScratch.Count; i++)
             {
+                var (id, pair) = BoundScratch[i];
                 if (expired.Contains(pair.A) || expired.Contains(pair.B))
                 {
                     BoundHalves.Remove(id); ChaosFieldFxOverlay.ClearTether(id);
@@ -766,6 +779,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     ChaosFieldFxOverlay.SetTether(id, CenterPx(pair.A), CenterPx(pair.B));
                 else ChaosFieldFxOverlay.ClearTether(id);
             }
+            BoundScratch.Clear();
         }
 
         private static void ClearBoundPairs()
@@ -822,6 +836,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             Egg.Cancel();
             ClearBoundPairs();
+            ClearEStimHops();
+            ChaosRunHost.ClearBodyBuzzHops();
             Field.Held = false;
             Field.Bubbles.Clear();
             ChaosRipples.Clear();   // hand-ported from #4776: no ripple or hover outlives the field
@@ -834,6 +850,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             foreach (var w in Windows) w.Sync();
             RequestFrame();
         }
+
+        internal static bool IsChaosActive => _chaosPopped != null;
 
         /// <summary>WPF EndChaosMode: every chaos bubble goes at once (panic/stop clear the field).</summary>
         internal static void EndChaos()
@@ -871,11 +889,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         // ---- E-Stim charged pops (hand-ported from #4356; WPF BubbleService.cs:352-440) ----
         // A charge is spent only when a player pop finds a conductor. Each hop is a one-shot
-        // timer kept in EStimHops, so run end, panic and EndChaos cancel every pending hit.
+        // timer kept in EStimHops, so wave clear, run end, panic and EndChaos cancel every pending hit.
         private static int _estimCharges;
         private static bool _estimFork;
         private static readonly List<IDisposable> EStimHops = new();
         internal static int EStimCharges => _estimCharges;
+        internal static int EStimHopCount => EStimHops.Count;
         /// <summary>Called after each conduction with the charges left (the run's event line and banner).</summary>
         internal static Action<int>? EStimArc;
 
@@ -887,10 +906,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             ChaosEStimOverlay.Arm();
         }
 
-        private static void ClearEStim()
+        private static void ClearEStimHops()
         {
             foreach (var hop in EStimHops) hop.Dispose();
             EStimHops.Clear();
+        }
+
+        private static void ClearEStim()
+        {
+            ClearEStimHops();
             _estimCharges = 0;
             _estimFork = false;
             EStimArc = null;
@@ -899,10 +923,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         private static bool EscortShielded(AmbientBubble b) => IsShielded(b);
 
+        internal static void StrikeEStimBolts(IReadOnlyList<(Point From, Point To)> bolts)
+        {
+            if (bolts.Count == 0) return;
+            // Gentle Visuals: the Skia bolt re-jitters every frame (flicker), the overlay path fades.
+            if (ChaosSkiaFxOverlay.Enabled && ConditioningControlPanel.Services.Safety.GentleVisuals.AllowFlicker)
+                ChaosSkiaFxOverlay.Strike(bolts);
+            else
+                ChaosEStimOverlay.Strike(bolts.Select(b => (new PixelPoint((int)b.From.X, (int)b.From.Y),
+                    new PixelPoint((int)b.To.X, (int)b.To.Y))).ToList());
+        }
+
         private static DateTime _lastFreeZap;
         private static void EStimClick(AmbientBubble source, bool free = false, Point? origin = null)
         {
-            if (!free && (_estimCharges <= 0 || source.Spec is not { IsLive: false, IsDarter: false, IsFreeze: false })) return;
+            // #6078 (WPF BubbleService.cs:1686-1689,1719): an ambient trigger pop never conducts or spends a charge.
+            if (!free && (_estimCharges <= 0 || source.AmbientTrigger || source.Spec is not { IsLive: false, IsDarter: false, IsFreeze: false })) return;
             double Dist2(AmbientBubble a, AmbientBubble b)
             {
                 var x = free ? origin ?? CenterPx(a) : new Point(a.CenterX, a.CenterY);
@@ -1274,20 +1310,35 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (skia) ChaosSkiaFxOverlay.TrailDot(p, life, spec.IsSweeper, d.X, d.Y);
                 else ChaosFieldFxOverlay.TrailDot(p, life, warm: spec.IsSweeper);
             }
-            foreach (var gone in RabbitTrails.Keys.Where(k => !Field.Bubbles.Contains(k)).ToList()) { RabbitTrails.Remove(gone); RabbitTrailSteps.Remove(gone); }
-            if (trailSec <= 0) return;
+            if (RabbitTrails.Count > 0)
+            {
+                BubbleScratch.Clear();
+                foreach (var k in RabbitTrails.Keys) if (!Field.Bubbles.Contains(k)) BubbleScratch.Add(k);
+                for (int i = 0; i < BubbleScratch.Count; i++) { RabbitTrails.Remove(BubbleScratch[i]); RabbitTrailSteps.Remove(BubbleScratch[i]); }
+                BubbleScratch.Clear();
+            }
+            if (trailSec <= 0 || RabbitTrails.Count == 0) return;
             const double r2 = 46 * 46;
-            var hits = new List<AmbientBubble>();
+            BubbleScratch.Clear();
             foreach (var (darter, trail) in RabbitTrails)
             {
-                if (trail.Points.Count == 0) continue;
+                var pts = trail.Points;
+                if (pts.Count == 0) continue;
                 foreach (var b in Field.Bubbles)
                 {
-                    if (b.Popping || b.Spec is not { IsDarter: false, IsFreeze: false } || ReferenceEquals(b, darter) || hits.Contains(b)) continue;
+                    if (b.Popping || b.Spec is not { IsDarter: false, IsFreeze: false } || ReferenceEquals(b, darter) || BubbleScratch.Contains(b)) continue;
                     var c = CenterPx(b);
-                    if (trail.Points.Any(t => (t.X - c.X) * (t.X - c.X) + (t.Y - c.Y) * (t.Y - c.Y) <= r2)) hits.Add(b);
+                    for (int p = 0; p < pts.Count; p++)
+                    {
+                        double dx = pts[p].X - c.X, dy = pts[p].Y - c.Y;
+                        if (dx * dx + dy * dy <= r2) { BubbleScratch.Add(b); break; }
+                    }
                 }
             }
+            if (BubbleScratch.Count == 0) return;
+            // Copy out: a pop can re-enter code that reuses the scratch list (E-Stim chains, ambient triggers).
+            var hits = BubbleScratch.ToArray();
+            BubbleScratch.Clear();
             foreach (var b in hits)
             {
                 if (!Field.Bubbles.Contains(b)) continue;
@@ -1633,6 +1684,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             private static readonly Dictionary<(string, int), (FormattedText Text, FormattedText Shadow)> LabelCache = new();
             private static readonly Typeface LabelFace = new(FontFamily.Default, FontStyle.Normal, FontWeight.Bold);
             private static readonly IBrush LabelShadow = new ImmutableSolidColorBrush(Colors.Black, 0.8);
+            private static readonly EllipseGeometry TeaseClip = new(new Rect(0, 0, 1, 1));
+            private static readonly Typeface HintFace = new(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold);
+            private static readonly Dictionary<(string, double), FormattedText> HintCache = new();
 
             /// <summary>WPF variant label (BubbleService.cs:4967): white bold glyph at 30% of the bubble with a
             /// soft black shadow, centred. Cached per glyph and size so the render pass stays allocation-free
@@ -1715,23 +1769,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                             }
                             if (HasChaosShine(b, variantImage != null))
                                 dc.DrawEllipse(ChaosShine, null, new Point(cx, cy), size / 2, size / 2);
-                            if (b.Spec?.IsTease == true && BubbleOverlay.TeaseFaces.TryGetValue(b, out var face)) using (dc.PushTransform(m.TryInvert(out var inverse) ? inverse : Matrix.Identity))
+                            if (b.Spec?.IsTease == true && BubbleOverlay.TeaseFaces.TryGetValue(b, out var face) && size > 0)
                             {
                                 var frame = face.Frames[face.Animated
                                     ? (int)((Environment.TickCount64 - face.Start) / face.Delay % face.Frames.Count) : 0];
                                 double edge = size * .86, x = cx - edge / 2, y = cy - edge / 2;
-                                var rect = new Rect(x, y, edge, edge);
+                                var unit = new Rect(0, 0, 1, 1); var center = new Point(0.5, 0.5);
                                 double side = Math.Min(frame.Size.Width, frame.Size.Height);
                                 var src = new Rect((frame.Size.Width - side) / 2, (frame.Size.Height - side) / 2, side, side);
-                                using (dc.PushGeometryClip(new EllipseGeometry(rect)))
+                                using (dc.PushTransform(Matrix.CreateScale(edge, edge) * Matrix.CreateTranslation(x, y) * (m.TryInvert(out var inverse) ? inverse : Matrix.Identity)))
+                                using (dc.PushGeometryClip(TeaseClip))
+                                using (dc.PushOpacityMask(TeaseEdge, unit))
                                 {
-                                    using (dc.PushOpacityMask(TeaseEdge, rect))
-                                    {
-                                        dc.DrawEllipse(TeaseBack, null, new Point(cx, cy), edge / 2, edge / 2);
-                                        using (dc.PushOpacity(.92)) dc.DrawImage(frame, src, rect);
-                                        using (dc.PushOpacity(.16 + .14 * (.5 + .5 * Math.Sin(Environment.TickCount64 / 1000.0 * 5.2))))
-                                            dc.DrawEllipse(TeaseShine, null, new Point(cx, cy), edge / 2, edge / 2);
-                                    }
+                                    dc.DrawEllipse(TeaseBack, null, center, 0.5, 0.5);
+                                    using (dc.PushOpacity(.92)) dc.DrawImage(frame, src, unit);
+                                    using (dc.PushOpacity(.16 + .14 * (.5 + .5 * Math.Sin(Environment.TickCount64 / 1000.0 * 5.2))))
+                                        dc.DrawEllipse(TeaseShine, null, center, 0.5, 0.5);
                                 }
                             }
                             // WPF BubbleService.cs:4967-4975: the tease face sits under the label.
@@ -1754,8 +1807,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                         }
                         if (BubbleOverlay.ShowsTeaseHint(b))   // WPF BubbleService.cs:5137-5160: pulsing 0.55-1 pill under the bubble
                         {
-                            var hint = new FormattedText(global::ConditioningControlPanel.Localization.Loc.Get("chaos_hint_tease"), System.Globalization.CultureInfo.CurrentUICulture,
-                                FlowDirection.LeftToRight, new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold), 12.5 * k, HintFore);
+                            var hKey = (global::ConditioningControlPanel.Localization.Loc.Get("chaos_hint_tease"), Math.Round(12.5 * k, 2));
+                            if (!HintCache.TryGetValue(hKey, out var hint))
+                                HintCache[hKey] = hint = new FormattedText(hKey.Item1, System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, HintFace, hKey.Item2, HintFore);
                             var box = new Rect(cx - hint.Width / 2 - 8 * k, cy + size / 2 + 8 * k, hint.Width + 16 * k, hint.Height + 5 * k);
                             using (dc.PushOpacity(Math.Clamp(b.Fade * b.MotionFade, 0, 1) * (.775 + .225 * Math.Cos(Environment.TickCount64 * Math.PI / 800))))
                             {

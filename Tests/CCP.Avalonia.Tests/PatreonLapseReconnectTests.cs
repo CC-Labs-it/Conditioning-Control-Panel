@@ -1,3 +1,4 @@
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls;
@@ -8,6 +9,7 @@ using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Views.Controls.Companion;
 using ConditioningControlPanel.Avalonia.Views.Windows;
+using ConditioningControlPanel.Avalonia.Views.Games;
 using ConditioningControlPanel.Services;
 using Xunit;
 
@@ -15,6 +17,37 @@ namespace CCP.Avalonia.Tests;
 
 public class PatreonLapseReconnectTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void LapseClosesArcademyOnlyWithoutLabAccess(bool lab) => AvaloniaTestDispatcher.Run(() =>
+    {
+        var oldSettings = CoreSettings.ServiceProvider;
+        var oldPremium = CoreEntitlement.HasPremiumProvider;
+        var oldLab = CoreAccount.HasLabAccessProvider;
+        var dir = Directory.CreateTempSubdirectory("ccp-lapse-arcademy-");
+        var settings = new SettingsService(Path.Combine(dir.FullName, "settings.json"));
+        CoreSettings.ServiceProvider = () => settings;
+        CoreEntitlement.HasPremiumProvider = () => true;
+        CoreAccount.HasLabAccessProvider = () => lab;
+        var shell = new MainShellWindow();
+        var game = new GameWindow(new GameWindow.Game("arcademy", "title", "arcademy/index.html"));
+        try
+        {
+            game.Show();
+            Assert.Contains(game, GameWindow.OpenWindowsForTests());
+            shell.RefreshEntitlementVeils();
+            Assert.Equal(lab, GameWindow.OpenWindowsForTests().Contains(game));
+        }
+        finally
+        {
+            game.Close();
+            shell.Close();
+            (CoreSettings.ServiceProvider, CoreEntitlement.HasPremiumProvider, CoreAccount.HasLabAccessProvider) = (oldSettings, oldPremium, oldLab);
+            dir.Delete(true);
+        }
+    });
+
     [Fact]
     public void LapseStopsTakeoverAndResyncsCompanion() => AvaloniaTestDispatcher.Run(() =>
     {

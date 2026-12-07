@@ -92,7 +92,8 @@ public sealed class ShellNotificationCallerTests
                 Assert.Empty(host.Children);
                 settings.Current.FlashEnabled = true;
                 settings.Current.MediaSource = "mixed";
-                settings.Current.RemoteMediaConsented = true; // WPF StartStop.cs:212: unconsented mixed draws local only and still nags
+                // Online only counts with consent (AppSettings.UsesRemoteMedia, #5909); a fresh "mixed" is local.
+                settings.Current.RemoteMediaConsented = true;
                 shell.WarnIfFlashLibraryEmpty();
                 shell.WarnIfWallpaperLibraryEmpty();
                 Assert.Empty(host.Children);
@@ -276,7 +277,7 @@ public sealed class ShellNotificationCallerTests
         // WPF Presets.cs:1616-1622 checks the user's settings before session overrides.
         var s = settings.Current;
         (s.FlashEnabled, s.AudioOnlySession, s.MediaSource) = (flash, audioOnly, source);
-        s.RemoteMediaConsented = true; // WPF StartStop.cs:212: only consented mixed is remote
+        s.RemoteMediaConsented = source != "local"; // "mixed" rows mean online, which needs consent (#5909).
         var runner = App.Sessions = new SessionRunner(new SessionLogService());
         var session = new Session { Id = "library-start", Name = "Library start", DurationMinutes = 10 };
         session.Settings.FlashEnabled = !flash; // Catch a warning moved after runner.Start.
@@ -312,7 +313,7 @@ public sealed class ShellNotificationCallerTests
             Assert.Equal(engineRunning, CoreEngine.IsRunning);
             var s = settings.Current;
             (s.FlashEnabled, s.AudioOnlySession, s.MediaSource) = (flash, audioOnly, source);
-            s.RemoteMediaConsented = true; // WPF StartStop.cs:212: only consented mixed is remote
+            s.RemoteMediaConsented = source != "local"; // "mixed" rows mean online, which needs consent (#5909).
             var before = host.Children.Count;
             Click(shell.Named<Button>("BtnPauseSession")!);
             Assert.False(runner.IsPaused);

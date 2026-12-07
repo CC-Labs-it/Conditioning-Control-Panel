@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.Versioning;
-using System.Threading.Tasks;
 using NAudio.CoreAudioApi;
 using Serilog;
 using ConditioningControlPanel.Localization;
@@ -42,11 +41,12 @@ internal static class WindowsAudioDevices
     }
 
     /// <summary>WPF AudioService.Playback.cs:466-546 EndpointWatcher: render endpoint churn calls
-    /// <paramref name="changed"/>. Registered off the UI thread (MTA), as WPF does; null when it cannot register.</summary>
+    /// <paramref name="changed"/>. Called on a pool (MTA) thread by LibVlcAudio.StartWindowsWatch, as WPF registers
+    /// on its worker; null when it cannot register.</summary>
     [SupportedOSPlatform("windows")]
     internal static IDisposable? WatchEndpoints(Action<string> changed)
     {
-        try { return Task.Run(() => new EndpointWatch(changed)).GetAwaiter().GetResult(); }
+        try { return new EndpointWatch(changed); }
         catch (Exception ex) { Log.Debug("Audio: endpoint watcher not registered ({Error})", ex.Message); return null; }
     }
 

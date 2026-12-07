@@ -84,6 +84,9 @@ public class ChaosOverlayArtTests
                 window.ShowConversation(new ChaosConversation { PortraitId = id, Lines = new() { new ChaosConversationLine() } }, null, null);
                 Assert.NotNull(window.FindControl<Image>("StoryPortrait")!.Source);
                 Assert.True(window.FindControl<Image>("StoryPortrait")!.IsVisible);
+                Assert.True(ChaosNarrator.IsPlaying);
+                window.Close();
+                Assert.False(ChaosNarrator.IsPlaying);   // closing with the card open releases the bark hold
             }
             finally
             {

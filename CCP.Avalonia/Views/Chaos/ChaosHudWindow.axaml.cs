@@ -22,6 +22,7 @@ using Serilog;
 
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services.Chaos;
 
 namespace ConditioningControlPanel.Avalonia.Views.Chaos
@@ -346,7 +347,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 AttachTip(_txtStripClock, "the fall", TIP_CLOCK);
                 AttachTip(_txtStripScore, "score", TIP_SCORE);
                 AttachTip(_txtStripMult, "the multiplier", TIP_MULT);
-                AttachTip(_streakBlock, "streak", TIP_STREAK);
+                AttachTip(_streakBlock, Loc.Get("leash_fig_streak_label"), TIP_STREAK);
                 AttachTip(_focusStripBlock, "focus", TIP_FOCUS);
                 AttachTip(_rippleStripBlock, "the ripple", TIP_RIPPLE);
 
@@ -354,7 +355,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 AttachTip(_txtPanelMult, "the multiplier", TIP_MULT);
                 AttachTip(_txtActWave, "where you are", "the current act and loop of this descent. loops end with a draft; the last one ends the fall.");
                 AttachTip(_hdrStack, "the multiplier stack", TIP_MULT);
-                AttachTip(_rowStreak, "streak", TIP_STREAK);
+                AttachTip(_rowStreak, Loc.Get("leash_fig_streak_label"), TIP_STREAK);
                 AttachTip(_rowDifficulty, "difficulty", "set by the pill you picked: Gentle x1.0, Teasing x1.3, Relentless x1.7, Inescapable x2.2.");
                 AttachTip(_rowLust, "lust", TIP_LUST);
                 AttachTip(_barLust, "lust", TIP_LUST);

@@ -270,7 +270,7 @@ public sealed class MandatoryVideoBrowserTests
         var o = MandatoryVideoOverlay.Instance;
         await rig.Open(strict: true, windows: 2);
         var browser = o.Browser!;
-        foreach (var page in browser.Views) page.View.OnNavigationCompleted(new Uri("about:blank"));
+        foreach (var page in browser.Views) page.View.OnNavigationCompleted(BrowserVideoSurface.Page);
         await Task.Delay(10);
         Assert.Equal(2, perSurface.Count);
         Assert.All(perSurface, scripts => Assert.Contains("\"strict\":true", scripts.Single(s => s.StartsWith("(function(c)"))));
@@ -283,7 +283,7 @@ public sealed class MandatoryVideoBrowserTests
 
         perSurface.Clear();
         await rig.Open(strict: false, windows: 2);
-        foreach (var page in o.Browser!.Views) page.View.OnNavigationCompleted(new Uri("about:blank"));
+        foreach (var page in o.Browser!.Views) page.View.OnNavigationCompleted(BrowserVideoSurface.Page);
         await Task.Delay(10);
         Assert.All(perSurface, scripts => Assert.Contains("\"strict\":false", scripts.Single(s => s.StartsWith("(function(c)"))));
     });
@@ -301,7 +301,7 @@ public sealed class MandatoryVideoBrowserTests
         var scripts = new List<string>();
         BrowserVideoSurface.Create = () => new BrowserVideoSurface(s => { scripts.Add(s); return Task.FromResult<string?>("true"); });
         await rig.Open(strict: false, windows: 2);
-        foreach (var v in MandatoryVideoOverlay.Instance.Browser!.Views) v.View.OnNavigationCompleted(new Uri("about:blank"));
+        foreach (var v in MandatoryVideoOverlay.Instance.Browser!.Views) v.View.OnNavigationCompleted(BrowserVideoSurface.Page);
         await Task.Delay(10);
         var loads = scripts.Where(s => s.StartsWith("(function(c)")).ToList();
         Assert.Equal(2, loads.Count);
@@ -317,24 +317,179 @@ public sealed class MandatoryVideoBrowserTests
     }
 
     [Fact]
-    public Task AttentionChecksKeepTheClipOnLibVlc() => AvaloniaTestDispatcher.RunAsync(async () =>
+    // Parity correction: WPF routes attention clips to the browser (ShouldUseBrowser has no attention gate,
+    // VideoService.Browser.cs:238 arms SetupAttention for the browser session) and draws the targets in the page.
+    public Task AttentionChecksPlayInThePageAndScoreFromIt() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         using var rig = new Rig();
         var o = MandatoryVideoOverlay.Instance;
-        var browserCreates = 0;
+        var scripts = new List<string>();
         var nativeCreates = 0;
-        var createBrowser = BrowserVideoSurface.Create;
-        BrowserVideoSurface.Create = () => { browserCreates++; return createBrowser(); };
+        BrowserVideoSurface.Create = () => new BrowserVideoSurface(s => { scripts.Add(s); return Task.FromResult<string?>("true"); });
         o.RoutedPlaybackForTests = () => { nativeCreates++; return new FakePlayback(); };
         try
         {
-            rig.Settings.Current.AttentionChecksEnabled = true;        // in-window targets: the web view would cover them
+            (rig.Settings.Current.AttentionChecksEnabled, rig.Settings.Current.VideoGazeClickEnabled) = (true, true);
             await rig.Open(strict: false);
             Assert.True(o.AttentionArmed);
-            Assert.Equal(1, nativeCreates);
-            Assert.Equal(0, browserCreates);
-            Assert.Null(o.Browser);
+            Assert.Equal(0, nativeCreates);
+            var page = Assert.IsType<MandatoryVideoOverlay.BrowserPlayback>(o.Browser).Views[0];
+
+            o.Spawn(0);                                                     // before the page script ran: queued
+            Assert.DoesNotContain(scripts, s => s.Contains("attentionShow"));
+            page.View.OnNavigationCompleted(BrowserVideoSurface.Page);
+            await Task.Delay(10);
+            Dispatcher.UIThread.RunJobs();
+            var show = Assert.Single(scripts, s => s.StartsWith("window.ccpVideo?.attentionShow?.("));
+            Assert.Contains("\"reportMotion\":true", show);
+            var target = Assert.Single(o.GazeTargets);
+            Assert.Null(target.Root);                                       // nothing drawn under the web view
+
+            Send(page, new { type = "playing" });
+            Send(page, new { type = "attentionMove", id = target.Id, xPct = 0.25, yPct = 0.5, wPct = 0.1, hPct = 0.1 });
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(target.GazeBounds is { Width: > 0, Height: > 0 });  // Focus Gaze sees the page target
+
+            Assert.True(o.TryGracePause(false));                            // a click racing the pause takes no hit
+            Send(page, new { type = "attentionClick", id = target.Id });
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(1, o.LiveTargets);
+            o.ResumeFromGrace("test card resume");
+
+            Send(page, new { type = "attentionClick", id = target.Id });
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0, o.LiveTargets);
+            Assert.Equal(1, o.Scheduler.AttentionHits);
+            Assert.Contains(scripts, s => s.StartsWith("window.ccpVideo?.attentionHide?.(") && s.Contains("\"fade\":true"));
+
+            PanicSurfaces.All.Single(s => s.Id == "engine").Stop(null);    // panic still ends an attention clip
+            Assert.Empty(o.Windows);
             Assert.False(BrowserVideoSurface.SessionActive);
+        }
+        finally { o.RoutedPlaybackForTests = null; }
+    });
+
+    [Fact]
+    public Task BrowserCreditUsesPlayedRanges() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var rig = new Rig();
+        var o = MandatoryVideoOverlay.Instance;
+        await rig.Open(strict: false);
+        var page = o.Browser!.Views[0];
+        page.View.OnNavigationCompleted(BrowserVideoSurface.Page);
+        await Task.Delay(10);
+        Send(page, new { type = "playing" });
+        Send(page, new { type = "time", ms = 50000, playedMs = 2500, paused = false });
+        Assert.Equal(2.5, o.CloseAll());
+    });
+
+    [Fact]
+    public Task BrowserCapUsesPlayedTimeAndSeeksOnceOnMetadata() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var rig = new Rig();
+        var o = MandatoryVideoOverlay.Instance;
+        var scripts = new List<string>();
+        BrowserVideoSurface.Create = () => new BrowserVideoSurface(s => { scripts.Add(s); return Task.FromResult<string?>("true"); });
+        rig.Settings.Current.VideoMaxDurationSeconds = 10;
+        rig.Settings.Current.VideoCutRandomStart = true;
+        o.CutRandom = new Random(1);   // Random.Shared can pick offset 0 and skip the seek
+        try
+        {
+        await rig.Open(strict: false);
+        var page = o.Browser!.Views[0];
+        page.View.OnNavigationCompleted(BrowserVideoSurface.Page);
+        await Task.Delay(10);
+        Send(page, new { type = "meta", durationMs = 60000 });
+        Send(page, new { type = "meta", durationMs = 60000 });
+        Assert.Single(scripts.Where(s => s.Contains("?.seek(")));
+        Send(page, new { type = "playing" });
+        Send(page, new { type = "time", ms = 50000, playedMs = 2000, paused = false });
+        o.GuardTick();
+        Assert.True(rig.Video.IsPlaying);
+        Send(page, new { type = "time", ms = 58000, playedMs = 10000, paused = false });
+        o.GuardTick();
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(rig.Video.IsPlaying);
+        }
+        finally { o.CutRandom = Random.Shared; }
+    });
+
+    [Fact]
+    public Task BrowserFallbackStartsAFreshCap() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var rig = new Rig();
+        var o = MandatoryVideoOverlay.Instance;
+        o.RoutedPlaybackForTests = () => new FakePlayback();
+        rig.Settings.Current.VideoMaxDurationSeconds = 10;
+        try
+        {
+            await rig.Open(strict: true);
+            var page = o.Browser!.Views[0];
+            page.View.OnNavigationCompleted(BrowserVideoSurface.Page);
+            await Task.Delay(10);
+            Send(page, new { type = "playing" });
+            Send(page, new { type = "time", ms = 50000, playedMs = 8000, paused = false });
+            Send(page, new { type = "error", code = 0 });
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(o.Browser);
+            Assert.True(rig.Video.IsPlaying);
+            o.FirstFrameMs = 0;
+            o.FrameTs = System.Diagnostics.Stopwatch.GetTimestamp();
+            o.PlayedSkew = 2;
+            o.GuardTick();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(rig.Video.IsPlaying);
+            o.PlayedSkew = 11;
+            o.GuardTick();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(rig.Video.IsPlaying);
+        }
+        finally { o.RoutedPlaybackForTests = null; }
+    });
+
+    [Fact]
+    public Task StopWinsOverQueuedBrowserFallback() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var rig = new Rig();
+        var o = MandatoryVideoOverlay.Instance;
+        var nativeStarts = 0;
+        o.RoutedPlaybackForTests = () => { nativeStarts++; return new FakePlayback(); };
+        try
+        {
+            await rig.Open(strict: false);
+            var page = o.Browser!.Views[0];
+            page.View.OnNavigationCompleted(BrowserVideoSurface.Page);
+            await Task.Delay(10);
+            Send(page, new { type = "error", code = 4 });
+            rig.Video.Stop();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0, nativeStarts);
+            Assert.Equal(rig.Ducks, rig.Unducks);
+            Assert.Empty(o.Windows);
+        }
+        finally { o.RoutedPlaybackForTests = null; }
+    });
+
+    [Fact]
+    public Task BrowserFallbackKeepsDuckUntilStop() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var rig = new Rig();
+        var o = MandatoryVideoOverlay.Instance;
+        o.RoutedPlaybackForTests = () => new FakePlayback();
+        try
+        {
+            await rig.Open(strict: false);
+            var page = o.Browser!.Views[0];
+            page.View.OnNavigationCompleted(BrowserVideoSurface.Page);
+            await Task.Delay(10);
+            Send(page, new { type = "error", code = 4 });
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(o.Browser);
+            Assert.True(rig.Video.IsPlaying);
+            Assert.Equal(1, rig.Ducks);
+            Assert.Equal(0, rig.Unducks);
+            rig.Video.Stop();
+            Assert.Equal(1, rig.Unducks);
         }
         finally { o.RoutedPlaybackForTests = null; }
     });
@@ -435,6 +590,94 @@ public sealed class MandatoryVideoBrowserTests
         Assert.False(BrowserUnsafeVideoCache.Contains(rig.Clip));
     });
 
+    /// <summary>WPF VideoService.Browser.cs:172,175,630 and BrowserVideoEngine.cs:552-553: Gentle Visuals
+    /// clips stay on the browser engine, send rate and fadeMs to primary and mirrors, delay controls until
+    /// the page fade completes, and keep the natural soft exit curtain.</summary>
+    [Fact]
+    public Task GentleVisualsClipsStayOnTheBrowserEngineAndDelayControlsUntilFadeCompletes() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var rig = new Rig();
+        rig.TwoScreens();
+        var scripts = new List<string>();
+        BrowserVideoSurface.Create = () => new BrowserVideoSurface(s => { scripts.Add(s); return Task.FromResult<string?>("true"); });
+        rig.Settings.Current.GentleVisuals = true;
+        rig.Settings.Current.GentleFadeSeconds = 0.25;
+        rig.Settings.Current.GentleSpeed = 0.5;
+        var o = MandatoryVideoOverlay.Instance;
+        var oldClickThrough = o.MakeGentleClickThrough;
+        o.MakeGentleClickThrough = _ => true;
+        try
+        {
+            await rig.Open(strict: false, windows: 2);
+            var browser = Assert.IsType<MandatoryVideoOverlay.BrowserPlayback>(o.Browser);
+            Assert.Null(o.Sink);
+            Assert.Equal(2, browser.Views.Count);
+            foreach (var x in o.Surfaces)
+                Assert.DoesNotContain(((Panel)x.Window.Content!).Children.OfType<Border>(), b => ReferenceEquals(b.Background, global::Avalonia.Media.Brushes.Black));
+
+            foreach (var v in browser.Views) v.View.OnNavigationCompleted(BrowserVideoSurface.Page);
+            await Task.Delay(10);
+            Assert.Equal(2, scripts.Count);
+            Assert.All(scripts, s => { Assert.Contains("\"rate\":1", s); Assert.Contains("\"fadeMs\":250", s); });
+
+            Send(browser.Views[0], new { type = "playing" });
+            Assert.Empty(o.ControlHosts);                                   // controls wait for the page fade
+            Assert.Equal(1.0, o.Surfaces[0].Picture.Opacity);
+
+            for (var i = 0; i < 40 && o.ControlHosts.Count < 2; i++)
+            {
+                await Task.Delay(25);
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                Dispatcher.UIThread.RunJobs();
+            }
+            Assert.Equal(2, o.ControlHosts.Count);
+            Assert.All(o.ControlHosts, host => Assert.True(host.IsVisible));
+
+            Send(browser.Views[0], new { type = "ended" });
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(o.Windows);
+            Assert.Null(o.Browser);
+            Assert.Equal(2, o.ExitCurtains.Count);
+            o.CloseAll();
+            Assert.Empty(o.ExitCurtains);
+        }
+        finally { o.CloseAll(); o.MakeGentleClickThrough = oldClickThrough; }
+    });
+
+    /// <summary>Safety: panic during the browser gentle fade cancels the queued controls reveal and closes
+    /// immediately with no soft exit curtain.</summary>
+    [Fact]
+    public Task PanicDuringGentleBrowserFadeCancelsQueuedControlsAndDropsCurtains() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var rig = new Rig();
+        rig.Settings.Current.GentleVisuals = true;
+        rig.Settings.Current.GentleFadeSeconds = 0.25;
+        var o = MandatoryVideoOverlay.Instance;
+        var oldClickThrough = o.MakeGentleClickThrough;
+        o.MakeGentleClickThrough = _ => true;
+        try
+        {
+            await rig.Open(strict: false);
+            var browser = Assert.IsType<MandatoryVideoOverlay.BrowserPlayback>(o.Browser);
+            var page = browser.Views[0];
+            page.View.OnNavigationCompleted(BrowserVideoSurface.Page);
+            await Task.Delay(10);
+            Send(page, new { type = "playing" });
+            Assert.Empty(o.ControlHosts);
+
+            PanicSurfaces.All.Single(s => s.Id == "engine").Stop(null);
+            await Task.Delay(300);
+            for (var i = 0; i < 5; i++) { AvaloniaHeadlessPlatform.ForceRenderTimerTick(); Dispatcher.UIThread.RunJobs(); }
+
+            Assert.Empty(o.Windows);
+            Assert.Null(o.Browser);
+            Assert.Empty(o.ControlHosts);
+            Assert.Empty(o.ExitCurtains);
+            Assert.False(BrowserVideoSurface.SessionActive);
+        }
+        finally { o.CloseAll(); o.MakeGentleClickThrough = oldClickThrough; }
+    });
+
     [Theory]
     [InlineData(false, false, 4, true)]    // media error before playing: LibVLC replay, the file is marked
     [InlineData(false, false, 0, true)]    // engine failure before playing: LibVLC replay, the engine stands down
@@ -460,7 +703,13 @@ public sealed class MandatoryVideoBrowserTests
         Assert.Equal(code == 0, BrowserVideoSurface.StoodDown);
         Assert.Equal(replays, o.Sink != null);                          // the same clip on LibVLC
         Assert.Equal(replays, o.Windows.Count == 1 && rig.Video.IsPlaying);
+        if (replays)
+        {
+            Assert.Equal(1, rig.Ducks);
+            Assert.Equal(0, rig.Unducks);
+        }
         rig.Video.Stop();
+        Assert.Equal(rig.Ducks, rig.Unducks);
         Assert.Empty(o.Windows);
     });
 
@@ -576,7 +825,7 @@ public sealed class MandatoryVideoBrowserTests
         finally { audio.Shutdown(); BrowserVideoSurface.Release(owner); }
     });
 
-    private static void Send(BrowserVideoSurface page, object message)
+    internal static void Send(BrowserVideoSurface page, object message)
     {
         var json = JsonSerializer.SerializeToElement(message);
         var body = new Dictionary<string, JsonElement> { ["session"] = JsonSerializer.SerializeToElement(page.SessionId) };
@@ -598,7 +847,7 @@ public sealed class MandatoryVideoBrowserTests
 
     private sealed class Unsub(Action? off) : IDisposable { public void Dispose() => off?.Invoke(); }
 
-    private sealed class Rig : IDisposable
+    internal sealed class Rig : IDisposable
     {
         private readonly Func<string>? _assets = CorePaths.EffectiveAssetsProvider;
         private readonly Func<SettingsService?>? _settings = CoreSettings.ServiceProvider;

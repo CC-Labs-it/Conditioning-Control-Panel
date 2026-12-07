@@ -8,6 +8,7 @@ using Avalonia.Media.Immutable;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services.Deeper;
 using Serilog;
 
@@ -146,7 +147,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             var eyebrow = new OutlinedTextBlock
             {
-                Text = SpeakCueState.EyebrowText, FontSize = SpeakCueState.EyebrowFontSize, Fill = AccentFill,
+                Text = Loc.Get("speak_cue_eyebrow"), FontSize = SpeakCueState.EyebrowFontSize, Fill = AccentFill,
                 Stroke = StrokeBrush, StrokeThickness = SpeakCueState.EyebrowStroke,
                 HorizontalAlignment = HorizontalAlignment.Center, Opacity = SpeakCueState.EyebrowOpacity,
             };

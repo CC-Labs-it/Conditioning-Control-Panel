@@ -17,6 +17,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Localization;
 // ContentLocator: Core's two-root probe (install dir, then the downloaded content pack). The
 // chaos cue resolver ends on exactly this call in the head.
 using ConditioningControlPanel.Services;
@@ -635,7 +636,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             var pickScale = new ScaleTransform(1, 1);
             // The caption is a TextBlock child rather than Content: Avalonia parses "_" in a
             // button's Content as an access key, and SelectBoon rewrites this one to "✓ CHOSEN".
-            var pickText = new IconLabel { Text = boon.IsCurse ? "GIVE IN" : "ACCEPT", HorizontalAlignment = HorizontalAlignment.Center };
+            var pickText = new IconLabel { Text = boon.IsCurse ? Loc.Get("chaos_thought_fallback") : "ACCEPT", HorizontalAlignment = HorizontalAlignment.Center };
             var pick = new Button
             {
                 Content = pickText,
@@ -854,7 +855,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             // the run award banks as DROPS (gold only ever lands instantly, mid-run).
             // The chips pop in as their own beat once the score tally has landed.
             var takeHome = ChipRow(
-                StatChip("XP", $"{ChaosGlyphs.Xp} {finalXp:N0}", pink, $"base {baseXp:N0} x{skillMult:0.0}"),
+                StatChip(Loc.Get("label_xp"), $"{ChaosGlyphs.Xp} {finalXp:N0}", pink, $"base {baseXp:N0} x{skillMult:0.0}"),
                 StatChip("EMOTES", $"{ChaosGlyphs.Drops} {sparksEarned:N0}", gold, "banked in the dollhouse"));
             _resultsBody.Children.Add(takeHome);
             PopRewardChips(takeHome, firstDelayMs: 900);
@@ -1138,6 +1139,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             try { RemoveCountdownSkipHooks(); } catch { }
             _rankBeatTimer?.Stop(); _rankBeatTimer = null;
             _rankCardTimer?.Stop(); _rankCardTimer = null;
+            // A card closed with its window never reaches CloseConversation; do not leave the duck or bark hold behind.
+            if (_storyLines != null || _storyCardPanel.IsVisible) ChaosNarrator.EndCard();
             OnDismissed?.Invoke();
         }
 
@@ -1650,12 +1653,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         // ChaosBoonColors is no longer stubbed here: the head's class is a pure id -> family
         // colour table, so it is copied whole into ChaosBoonColors.cs beside this file and the
         // two call sites above now bind to that. Draft cards get their real family colour.
-
-        private static class ChaosNarrator
-        {
-            public static void PlayCardLine(string? audioKey, string text) { }
-            public static void EndCard() { }
-        }
 
         /// <summary>Real now, not a stand-in. The head's <c>ChaosWindowZ.BornTopmost</c> is its
         /// <c>PinTopmost</c> field, and the ONE place that writes it is

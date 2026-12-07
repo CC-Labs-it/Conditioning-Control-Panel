@@ -3,10 +3,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 const source = readFileSync(process.env.CCP_BROWSER_SCRIPT_SOURCE || new URL('../../CCP.Avalonia/Platform/BrowserVideoSurface.cs', import.meta.url), 'utf8');
 const script = source.slice(source.indexOf('"""') + 3, source.lastIndexOf('"""'));
-function page(play = () => Promise.resolve(), primary = true, paused = false, strict = false, mediaSession = undefined, blurBackground = false, onDraw = null) {
-  let now = 0, nextId = 0;
+function page(play = () => Promise.resolve(), primary = true, paused = false, strict = false, mediaSession = undefined, blurBackground = false, onDraw = null, rate = 1, fadeMs = 0) {
+  let now = 0, nextId = 0, rateAtSrc;
   const timers = new Map(), messages = [], listeners = new Map(), mediaHandlers = new Map(), draws = [], fills = [];
-  const video = { paused: false, ended: false, currentTime: 0, readyState: 0, videoWidth: 0, videoHeight: 0, src: '', loads: 0, play, pause() { this.paused = true; }, removeAttribute(name) { this[name] = ''; }, load() { this.loads++; } };
+  const video = { paused: false, ended: false, currentTime: 0, readyState: 0, videoWidth: 0, videoHeight: 0, _src: '', loads: 0, play, pause() { this.paused = true; }, removeAttribute(name) { this[name] = ''; }, load() { this.loads++; },
+    set src(u) { this._src = u; rateAtSrc = { defaultPlaybackRate: this.defaultPlaybackRate, playbackRate: this.playbackRate }; },
+    get src() { return this._src; } };
   const frames = new Map();
   let nextFrame = 0;
   const session = mediaSession === undefined ? { setActionHandler(action, fn) { mediaHandlers.set(action, fn); } } : mediaSession;
@@ -33,11 +35,12 @@ function page(play = () => Promise.resolve(), primary = true, paused = false, st
     return id;
   };
   new Function('c', 'document', 'window', 'performance', 'setTimeout', 'setInterval', 'clearInterval', script)(
-    { url: 'http://localhost/video.mp4', volume: primary ? 0.5 : 0, id: 'test', primary, paused, strict, blurBackground },
+    { url: 'http://localhost/video.mp4', volume: primary ? 0.5 : 0, id: 'test', primary, paused, strict, blurBackground, rate, fadeMs },
     { body, createElement: tag => tag === 'video' ? video : tag === 'canvas' ? (canvas = Object.assign(element(), { getContext: () => ctx })) : element() },
     window,
     { now: () => now }, (f, ms) => schedule(f, ms, false), (f, ms) => schedule(f, ms, true), id => timers.delete(id));
   return { video, canvas, draws, fills, messages, listeners, body, controls: window.ccpVideo, mediaHandlers,
+    stage: body.children.find(n => n.id === 'stage'), rateAtSrc,
     pressMediaKey(action) {
       const h = mediaHandlers.get(action);
       if (typeof h === 'function') { h(); return; }
@@ -248,6 +251,41 @@ test('a page loaded under a host pause starts with attention frozen', () => {
   assert.equal(p.frame(1000), 0);
 });
 
+test('gentle visuals sets playback rate before src and clamps out-of-range rates to 1', () => {
+  const slowed = page(() => Promise.resolve(), true, false, false, undefined, false, null, 0.5, 0);
+  assert.deepEqual(slowed.rateAtSrc, { defaultPlaybackRate: 0.5, playbackRate: 0.5 });
+  assert.equal(slowed.stage.style.opacity, '');
+  assert.equal(slowed.stage.style.transition, '');
+  for (const bad of [0, -0.5, 1, 1.5, NaN, undefined]) {
+    const normal = page(() => Promise.resolve(), true, false, false, undefined, false, null, bad, 0);
+    assert.deepEqual(normal.rateAtSrc, { defaultPlaybackRate: 1, playbackRate: 1 });
+  }
+});
+
+test('gentle visuals fades the stage in from black on first playing and leaves attention outside the fade', () => {
+  const p = page(() => Promise.resolve(), true, false, false, undefined, false, null, 1, 750);
+  assert.equal(p.stage.style.opacity, '0');
+  assert.equal(p.stage.style.transition, '');
+  assert.notEqual(p.body.children.find(n => n.id === 'attn').parentNode, p.stage);
+  p.video.onplaying();
+  assert.equal(p.stage.style.transition, 'opacity 750ms linear');
+  assert.equal(p.stage.style.opacity, '1');
+  p.stage.style.transition = 'kept';
+  p.video.onplaying();
+  p.advance(5000);
+  assert.equal(p.stage.style.transition, 'kept');
+});
+
+test('gentle visuals reveals the stage at the three-second backstop when playing never arrives', () => {
+  const p = page(() => Promise.resolve(), true, false, false, undefined, false, null, 0.75, 500);
+  assert.equal(p.stage.style.opacity, '0');
+  p.advance(2999);
+  assert.equal(p.stage.style.opacity, '0');
+  p.advance(1);
+  assert.equal(p.stage.style.transition, 'opacity 500ms linear');
+  assert.equal(p.stage.style.opacity, '1');
+});
+
 test('strict mode blocks media-key pauses while host pause and stop still control playback', () => {
   const actions = ['play', 'pause', 'stop', 'seekbackward', 'seekforward', 'seekto', 'previoustrack', 'nexttrack'];
   let plays = 0;
@@ -309,8 +347,8 @@ test('blurred background cover-fits the video into the tiny canvas, holds when p
   assert.equal(p.body.classes.has('has-bg'), true);
   assert.equal(p.canvas?.id, 'bg');
   assert.deepEqual([p.canvas.width, p.canvas.height], [96, 54]);
-  assert.equal(p.body.children[0], p.canvas);
-  assert.equal(p.body.children[1], p.video);
+  assert.equal(p.stage.children[0], p.canvas);   // both sit inside the gentle-visuals fade stage
+  assert.equal(p.stage.children[1], p.video);
   p.advance(320);
   assert.equal(p.draws.length, 0);
   p.video.readyState = 2; p.video.videoWidth = 100; p.video.videoHeight = 200; p.video.currentTime = 1;

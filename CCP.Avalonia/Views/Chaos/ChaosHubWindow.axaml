@@ -47,6 +47,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+        xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
         xmlns:chaos="clr-namespace:ConditioningControlPanel.Avalonia.Views.Chaos"
         x:Class="ConditioningControlPanel.Avalonia.Views.Chaos.ChaosHubWindow"
         Title="the Dollhouse"
@@ -290,7 +291,7 @@
                     </Button>
                     <StackPanel Orientation="Horizontal">
                         <fx:IconGlyph Kind="AnimalRabbit" Variant="Filled" Foreground="White" Size="24" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                        <TextBlock Text="DOWN THE RABBIT HOLE" Foreground="White" FontSize="22" FontWeight="Bold">
+                        <TextBlock Text="{loc:Str chaos_intro_title}" Foreground="White" FontSize="22" FontWeight="Bold">
                             <TextBlock.Effect><DropShadowEffect Color="#FFE84393" BlurRadius="20" OffsetX="0" OffsetY="0" Opacity="0.7"/></TextBlock.Effect>
                         </TextBlock>
                         <TextBlock Text="the dollhouse" Foreground="{StaticResource Pink}" FontFamily="Consolas, Courier New" FontWeight="Bold" FontSize="12" VerticalAlignment="Bottom" Margin="10,0,0,4"/>
@@ -299,7 +300,7 @@
                     <StackPanel Orientation="Horizontal" Margin="2,10,0,0">
                         <Border Background="{StaticResource Card2}" CornerRadius="9" Padding="12,5" Margin="0,0,8,0">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="RANK" Foreground="{StaticResource TextMut}" FontFamily="Consolas, Courier New" FontSize="10" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <TextBlock Text="{loc:Str label_rank}" Foreground="{StaticResource TextMut}" FontFamily="Consolas, Courier New" FontSize="10" VerticalAlignment="Center" Margin="0,0,6,0"/>
                                 <TextBlock x:Name="TxtRank" Text="Curious" Foreground="White" FontWeight="Bold" FontSize="13" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Border>
@@ -335,7 +336,7 @@
             <WrapPanel Grid.Row="1" Margin="0,0,0,14">
                 <ToggleButton x:Name="TabLoadout" Theme="{StaticResource Tab}" Content="BAG" Tag="loadout" Click="Tab_Click"/>
                 <ToggleButton x:Name="TabEnhance" Theme="{StaticResource Tab}" Content="the Toybox" Tag="enhance" Click="Tab_Click"/>
-                <ToggleButton x:Name="TabRun" Theme="{StaticResource Tab}" Content="Settings" Tag="run" Click="Tab_Click"/>
+                <ToggleButton x:Name="TabRun" Theme="{StaticResource Tab}" Content="{loc:Str tab_settings}" Tag="run" Click="Tab_Click"/>
                 <ToggleButton x:Name="TabImprove" Theme="{StaticResource Tab}" Content="the Looking Glass" Tag="improve" Click="Tab_Click"/>
                 <ToggleButton x:Name="TabDiary" Theme="{StaticResource Tab}" Content="the Diary" Tag="diary" Click="Tab_Click" IsVisible="False"/>
             </WrapPanel>
@@ -414,7 +415,7 @@
                             <Border.BorderBrush><SolidColorBrush Color="#1EE84393"/></Border.BorderBrush>
                             <TextBlock Text="???" Foreground="{StaticResource TextMut}" FontSize="12" FontWeight="SemiBold"/>
                         </Border>
-                        <TextBlock x:Name="HdrAccessories" Text="Accessories" Theme="{StaticResource SectionHdr}" FontSize="20" Margin="2,14,0,10"/>
+                        <TextBlock x:Name="HdrAccessories" Text="{loc:Str shop_sheet_tab_accessories}" Theme="{StaticResource SectionHdr}" FontSize="20" Margin="2,14,0,10"/>
                         <StackPanel x:Name="BoonHostAccessories"/>
                         <Border x:Name="StubAccessories" IsVisible="False"
                                 Background="{StaticResource Card2}" BorderThickness="1" CornerRadius="8"
@@ -438,9 +439,9 @@
                                 <TextBlock Text="THE DESCENT" Theme="{StaticResource SectionHdr}" Margin="0,0,0,2"/>
                                 <TextBlock Text="dress it up however you like. it ends the same way." Foreground="{StaticResource TextMut}" FontSize="11" Margin="0,0,0,10"/>
                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                    <TextBlock Text="Difficulty" Theme="{StaticResource Lbl}"/>
+                                    <TextBlock Text="{loc:Str setting_difficulty}" Theme="{StaticResource Lbl}"/>
                                     <StackPanel x:Name="GrpDifficulty" Orientation="Horizontal">
-                                        <ToggleButton Theme="{StaticResource Seg}" Tag="Easy" Content="Gentle" Click="Segment_Click"/>
+                                        <ToggleButton Theme="{StaticResource Seg}" Tag="Easy" Content="{loc:Str chaster_preset_gentle}" Click="Segment_Click"/>
                                         <ToggleButton x:Name="SegMedium" Theme="{StaticResource Seg}" Tag="Medium" Content="Teasing" Click="Segment_Click"/>
                                         <ToggleButton x:Name="SegHard" Theme="{StaticResource Seg}" Tag="Hard" Content="Relentless" Click="Segment_Click"/>
                                         <ToggleButton x:Name="SegExtreme" Theme="{StaticResource Seg}" Tag="Extreme" Content="Inescapable" Click="Segment_Click"/>
@@ -455,11 +456,11 @@
                                     </StackPanel>
                                 </StackPanel>
                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                    <TextBlock Text="Motion" Theme="{StaticResource Lbl}"/>
+                                    <TextBlock Text="{loc:Str setting_bubble_motion}" Theme="{StaticResource Lbl}"/>
                                     <StackPanel x:Name="GrpMotion" Orientation="Horizontal">
-                                        <ToggleButton Theme="{StaticResource Seg}" Tag="Mixed" Content="Mixed" Click="Segment_Click"/>
+                                        <ToggleButton Theme="{StaticResource Seg}" Tag="Mixed" Content="{loc:Str launcher_media_src_mixed}" Click="Segment_Click"/>
                                         <ToggleButton Theme="{StaticResource Seg}" Tag="FloatUp" Content="Float" Click="Segment_Click"/>
-                                        <ToggleButton Theme="{StaticResource Seg}" Tag="RainDown" Content="Rain" Click="Segment_Click"/>
+                                        <ToggleButton Theme="{StaticResource Seg}" Tag="RainDown" Content="{loc:Str bubble_motion_rain}" Click="Segment_Click"/>
                                         <ToggleButton Theme="{StaticResource Seg}" Tag="RoamBounce" Content="Roam" Click="Segment_Click"/>
                                     </StackPanel>
                                 </StackPanel>
@@ -522,19 +523,19 @@
                                 <StackPanel>
                                     <TextBlock Text="BUBBLE POOL — what can drop" Theme="{StaticResource SectionHdr}"/>
                                     <WrapPanel x:Name="GrpPool">
-                                        <ToggleButton Theme="{StaticResource Seg}" Tag="flash" Content="Flash" Margin="0,0,6,6"/>
-                                        <ToggleButton Theme="{StaticResource Seg}" Tag="subliminal" Content="Subliminal" Margin="0,0,6,6"/>
-                                        <ToggleButton Theme="{StaticResource Seg}" Tag="pink" Content="Pink Filter" Margin="0,0,6,6"/>
-                                        <ToggleButton Theme="{StaticResource Seg}" Tag="spiral" Content="Spiral" Margin="0,0,6,6"/>
+                                        <ToggleButton Theme="{StaticResource Seg}" Tag="flash" Content="{loc:Str label_allow_flash}" Margin="0,0,6,6"/>
+                                        <ToggleButton Theme="{StaticResource Seg}" Tag="subliminal" Content="{loc:Str label_allow_subliminal}" Margin="0,0,6,6"/>
+                                        <ToggleButton Theme="{StaticResource Seg}" Tag="pink" Content="{loc:Str label_pink_filter_2}" Margin="0,0,6,6"/>
+                                        <ToggleButton Theme="{StaticResource Seg}" Tag="spiral" Content="{loc:Str label_spiral}" Margin="0,0,6,6"/>
                                         <ToggleButton Theme="{StaticResource Seg}" Tag="braindrain" Content="BrainDrain" Margin="0,0,6,6"/>
                                         <ToggleButton Theme="{StaticResource Seg}" Tag="bambifreeze" Content="Bambi Freeze" Margin="0,0,6,6"/>
-                                        <ToggleButton Theme="{StaticResource Seg}" Tag="video" Content="Video" Margin="0,0,6,6"/>
+                                        <ToggleButton Theme="{StaticResource Seg}" Tag="video" Content="{loc:Str label_allow_video}" Margin="0,0,6,6"/>
                                         <ToggleButton Theme="{StaticResource Seg}" Tag="htlink" Content="Gif Rain" Margin="0,0,6,6"/>
                                     </WrapPanel>
                                     <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                                         <TextBlock Text="presets:" Foreground="{StaticResource TextMut}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                        <Button Content="Balanced" Tag="Balanced" Click="Preset_Click" Theme="{StaticResource Stepper}" Width="NaN" Padding="10,4" Margin="0,0,6,0"/>
-                                        <Button Content="Tease" Tag="Tease" Click="Preset_Click" Theme="{StaticResource Stepper}" Width="NaN" Padding="10,4" Margin="0,0,6,0"/>
+                                        <Button Content="{loc:Str btn_density_balanced}" Tag="Balanced" Click="Preset_Click" Theme="{StaticResource Stepper}" Width="NaN" Padding="10,4" Margin="0,0,6,0"/>
+                                        <Button Content="{loc:Str haptics_temperament_tease}" Tag="Tease" Click="Preset_Click" Theme="{StaticResource Stepper}" Width="NaN" Padding="10,4" Margin="0,0,6,0"/>
                                         <Button Content="Flash-only" Tag="Flash-only" Click="Preset_Click" Theme="{StaticResource Stepper}" Width="NaN" Padding="10,4"/>
                                     </StackPanel>
                                     <CheckBox x:Name="ChkDarters" Theme="{StaticResource Chk}" Content="White rabbits (fast bonus catch targets)" Margin="0,12,0,0"/>
@@ -561,7 +562,7 @@
 
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                                 <Button Click="BtnRandomize_Click" Theme="{StaticResource Stepper}" Width="NaN" Height="NaN" Padding="12,8" Margin="0,0,8,0">
-                                    <fx:IconLabel Text="Randomize" Kind="ArrowClockwise"/>
+                                    <fx:IconLabel Text="{loc:Str tooltip_randomize}" Kind="ArrowClockwise"/>
                                 </Button>
                                 <Button Content="Defaults" Click="BtnDefaults_Click" Theme="{StaticResource Stepper}" Width="NaN" Height="NaN" Padding="12,8"/>
                             </StackPanel>
@@ -599,11 +600,11 @@
                                 <Grid Grid.Row="1" x:Name="StatsGrid" VerticalAlignment="Top" Margin="0,0,0,8"
                                       ColumnDefinitions="Auto,*"
                                       RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto">
-                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Emotes" Foreground="{StaticResource TextDim}" FontSize="15" Margin="0,4" Width="175"/>
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="{loc:Str label_remote_emotes}" Foreground="{StaticResource TextDim}" FontSize="15" Margin="0,4" Width="175"/>
                                     <TextBlock Grid.Row="0" Grid.Column="1" x:Name="StSparks" Foreground="White" FontWeight="Bold" FontSize="15" Margin="0,4"/>
                                     <TextBlock Grid.Row="1" Grid.Column="0" Text="Descents completed" Foreground="{StaticResource TextDim}" FontSize="15" Margin="0,4"/>
                                     <TextBlock Grid.Row="1" Grid.Column="1" x:Name="StRuns" Foreground="White" FontWeight="Bold" FontSize="15" Margin="0,4"/>
-                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Time under" Foreground="{StaticResource TextDim}" FontSize="15" Margin="0,4"/>
+                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="{loc:Str launcher_stat_time}" Foreground="{StaticResource TextDim}" FontSize="15" Margin="0,4"/>
                                     <TextBlock Grid.Row="2" Grid.Column="1" x:Name="StTimeUnder" Foreground="White" FontWeight="Bold" FontSize="15" Margin="0,4"/>
                                     <TextBlock Grid.Row="3" Grid.Column="0" Text="Best score" Foreground="{StaticResource TextDim}" FontSize="15" Margin="0,4"/>
                                     <TextBlock Grid.Row="3" Grid.Column="1" x:Name="StBestScore" Foreground="White" FontWeight="Bold" FontSize="15" Margin="0,4"/>
@@ -767,7 +768,7 @@
                 <StackPanel Grid.Row="2" Orientation="Horizontal">
                     <Border Background="{StaticResource Card2}" CornerRadius="9" Padding="10,5" Margin="0,0,8,0">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="RANK" Foreground="{StaticResource TextMut}" FontFamily="Consolas, Courier New" FontSize="10" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <TextBlock Text="{loc:Str label_rank}" Foreground="{StaticResource TextMut}" FontFamily="Consolas, Courier New" FontSize="10" VerticalAlignment="Center" Margin="0,0,6,0"/>
                             <TextBlock x:Name="MenuRank" Text="Curious" Foreground="White" FontWeight="Bold" FontSize="13" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Border>
@@ -815,7 +816,7 @@
                                 <ScaleTransform ScaleX="1.35" ScaleY="1.35"/>
                             </LayoutTransformControl.LayoutTransform>
                             <StackPanel>
-                                <CheckBox x:Name="OptFullscreen" Theme="{StaticResource OptChk}" Content="Fullscreen" Click="OptFullscreen_Click"/>
+                                <CheckBox x:Name="OptFullscreen" Theme="{StaticResource OptChk}" Content="{loc:Str btn_fullscreen}" Click="OptFullscreen_Click"/>
                                 <CheckBox x:Name="OptKeepTop" Theme="{StaticResource OptChk}" Content="Keep on top"
                                           IsChecked="{Binding #ChkPinTop.IsChecked, Mode=TwoWay}"/>
                                 <CheckBox x:Name="OptSkiaFx" Theme="{StaticResource OptChk}" Content="Enhanced FX (bloom &amp; bursts)"
@@ -893,11 +894,11 @@
                         </Grid>
 
                         <!-- close X -->
-                        <Button x:Name="HowToClose" Grid.Row="0" Click="HowTo_Close_Click" AutomationProperties.Name="Close"
+                        <Button x:Name="HowToClose" Grid.Row="0" Click="HowTo_Close_Click" AutomationProperties.Name="{loc:Str btn_close}"
                                 HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,10,12,0" ZIndex="5"
                                 Width="34" Height="34" Padding="0" FontSize="14" Foreground="White" Cursor="Hand"
                                 HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                                Background="#66000000" BorderThickness="0" CornerRadius="17" ToolTip.Tip="Close">
+                                Background="#66000000" BorderThickness="0" CornerRadius="17" ToolTip.Tip="{loc:Str titlebar_close_tip}">
                             <fx:IconGlyph Kind="Dismiss" Size="14"/>
                         </Button>
                     </Grid>
@@ -911,11 +912,11 @@
         <!-- shared window controls (top-right, above both views) -->
         <StackPanel x:Name="WinChrome" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top"
                     Margin="0,10,12,0" ZIndex="50">
-            <Button x:Name="BtnMin" Theme="{StaticResource WinBtn}" Content="—" Click="BtnMin_Click" ToolTip.Tip="Minimize" AutomationProperties.Name="Minimize"/>
+            <Button x:Name="BtnMin" Theme="{StaticResource WinBtn}" Content="—" Click="BtnMin_Click" ToolTip.Tip="{loc:Str titlebar_minimize_tip}" AutomationProperties.Name="Minimize"/>
             <Button AutomationProperties.Name="Fullscreen (maximize)" x:Name="BtnFull" Theme="{StaticResource WinBtn}" Click="BtnFull_Click" ToolTip.Tip="Fullscreen (maximize)">
                 <fx:IconGlyph Kind="FullScreenMaximize" Size="14"/>
             </Button>
-            <Button x:Name="BtnCloseWin" Theme="{StaticResource WinBtn}" Click="BtnClose_Click" ToolTip.Tip="Close" AutomationProperties.Name="Close">
+            <Button x:Name="BtnCloseWin" Theme="{StaticResource WinBtn}" Click="BtnClose_Click" ToolTip.Tip="{loc:Str titlebar_close_tip}" AutomationProperties.Name="{loc:Str titlebar_close_tip}">
                 <fx:IconGlyph Kind="Dismiss" Size="14"/>
             </Button>
         </StackPanel>

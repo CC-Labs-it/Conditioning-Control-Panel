@@ -28,9 +28,10 @@ internal sealed partial class MandatoryVideoOverlay
     internal IReadOnlyList<Window> ControlHosts => _controlHosts;
 
     /// <summary>The native web view paints over everything drawn in its window, so a clip that needs
-    /// in-window attention targets, floating chrome or the gentle curtain stays on LibVLC (WPF draws
-    /// those inside the page, VideoService.Browser.cs:150-171).</summary>
-    private bool BrowserFits() => !_forceLibVlc && !Floating && !_attention && !Services.Safety.GentleVisuals.On;
+    /// floating chrome stays on LibVLC (WPF draws it inside the page, VideoService.Browser.cs:150-176).
+    /// Attention targets (#6209) and Gentle Visuals (#6278: rate, stage fade, delayed controls) are drawn
+    /// in the page, as WPF VideoService.Browser.cs:172-175,238 does for a browser session.</summary>
+    private bool BrowserFits() => !_forceLibVlc && !Floating;
 
     /// <summary>WPF StartBrowserVideoPlayback (VideoService.Browser.cs:110): false leaves nothing to undo.</summary>
     private bool TryStartBrowser(string path)
@@ -49,7 +50,11 @@ internal sealed partial class MandatoryVideoOverlay
         }
         _browser = new BrowserPlayback(this, views);
         System.Threading.Volatile.Write(ref _playback, _browser);
+        DropEntrance();   // the page's #stage fades in from black and owns its 3 s backstop
         PlayerVolume = EffectivePlayerVolume;
+        var gentle = Services.Safety.GentleVisuals.On;
+        var rate = MandatoryVideoPlaybackRules.PlaybackRate(gentle, Services.Safety.GentleVisuals.Speed);
+        var fadeMs = gentle ? (int)Math.Round(Services.Safety.GentleVisuals.FadeSeconds * 1000) : 0;
         var blur = CoreSettings.Current.VideoBlurredBackgroundEnabled;
         for (var i = 0; i < views.Count; i++)
         {
@@ -59,7 +64,7 @@ internal sealed partial class MandatoryVideoOverlay
             view.Message += m => OnBrowserMessage(view, m);
             view.Failed += media => OnBrowserFailed(view, media);
             // WPF BrowserVideoEngine.cs:554-557 and VideoService.Browser.cs:179: every surface carries strict.
-            view.Start(url!, i == 0, PlayerVolume, _strict, blur);
+            view.Start(url!, i == 0, PlayerVolume, rate, fadeMs, _strict, blur);
         }
         Log.Information("VideoService: {File} plays in the browser engine", System.IO.Path.GetFileName(path));
         return true;
@@ -99,20 +104,45 @@ internal sealed partial class MandatoryVideoOverlay
             }
             return;
         }
+        if (type is "attentionClick" or "attentionMove")
+        {
+            // WPF OnBrowserAttentionClicked / OnBrowserAttentionMoved (VideoService.Browser.cs:756-800): any page,
+            // mirrors included, since each monitor carries its own copy of the batch.
+            if (!message.TryGetProperty("id", out var idProp) || idProp.GetString() is not { Length: > 0 } id) return;
+            double P(string n) => message.TryGetProperty(n, out var v) && v.TryGetDouble(out var d) ? d : 0;
+            var bounds = (P("xPct"), P("yPct"), P("wPct"), P("hPct"));
+            // Hit plays the pop and scores, so it runs after the page callback, on the thread that owns _targets.
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_browser == null || _closing || !_browser.Views.Contains(view)) return;
+                var target = _targets.FirstOrDefault(t => t.Page == view && t.Id == id);
+                if (type == "attentionMove") target?.PageMoved(bounds.Item1, bounds.Item2, bounds.Item3, bounds.Item4);
+                else if (!_gracePaused && !PrimaryPaused) target?.Hit();   // a paused clip takes no hits (WPF SetPaused)
+            });
+            return;
+        }
         if (!BrowserCurrent(view)) return;
         switch (type)
         {
             case "time":
                 // WPF OnBrowserTime (VideoService.Browser.cs:585): the pause state comes from the message (#874).
                 if (message.TryGetProperty("paused", out var p) && p.ValueKind is JsonValueKind.True or JsonValueKind.False) _browser!.Paused = p.GetBoolean();
+                if (message.TryGetProperty("playedMs", out var played) && played.TryGetInt64(out var playedMs)) _browser!.PlayedMs = Math.Max(0, playedMs);
                 if (message.TryGetProperty("ms", out var t) && t.TryGetDouble(out var ms)) ReportPlaybackTime(_browser!.TimeMs = (long)ms);
                 break;
             case "meta":
-                if (message.TryGetProperty("durationMs", out var d) && d.TryGetDouble(out var len))
+                if (message.TryGetProperty("width", out var width) && width.TryGetInt32(out var w) && w > 0 &&
+                    message.TryGetProperty("height", out var height) && height.TryGetInt32(out var h) && h > 0)
+                    _browser!.VideoAspect = (double)w / h;
+                // WPF OnBrowserMeta (VideoService.Browser.cs:495-530): ignore non-positive durations
+                // and backfill VideoMetadataCache for non-temp clips without a LibVLC parse (#6283).
+                if (message.TryGetProperty("durationMs", out var d) && d.TryGetDouble(out var len) && double.IsFinite(len) && (long)len > 0)
                 {
                     _browser!.LengthMs = (long)len;
-                    if (!_closing && len > 0 && double.IsFinite(len)) System.Threading.Volatile.Write(ref _primaryDurationSeconds, len / 1000.0);
+                    if (!_closing) System.Threading.Volatile.Write(ref _primaryDurationSeconds, len / 1000.0);
+                    BackfillBrowserDuration(_path, len / 1000.0);
                 }
+                SampleCutPlayback();
                 break;
             case "playing":
                 if (_browser!.Started) break;
@@ -134,6 +164,34 @@ internal sealed partial class MandatoryVideoOverlay
                 });
                 break;
         }
+    }
+
+    /// <summary>WPF VideoService.Browser.cs:520-530: warm VideoMetadataCache from page meta,
+    /// skipping per-play media temp paths whose GUID keys would never be hit again.</summary>
+    private static void BackfillBrowserDuration(string? path, double seconds)
+    {
+        try
+        {
+            if (!string.IsNullOrEmpty(path) && !IsMediaTempPath(path))
+                MetadataCache().StoreDuration(path, seconds);
+        }
+        catch (Exception ex) { Log.Debug("VideoService: browser duration backfill failed - {Error}", ex.Message); }
+    }
+
+    /// <summary>WPF VideoService.Browser.cs:595-608: true for a clip under CorePaths.MediaTemp().</summary>
+    internal static bool IsMediaTempPath(string? path)
+    {
+        if (string.IsNullOrEmpty(path)) return false;
+        try
+        {
+            var root = CorePaths.MediaTemp();
+            if (string.IsNullOrEmpty(root)) return false;
+            var rootFull = System.IO.Path.GetFullPath(root)
+                .TrimEnd(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar);
+            return System.IO.Path.GetFullPath(path).StartsWith(rootFull + System.IO.Path.DirectorySeparatorChar,
+                StringComparison.OrdinalIgnoreCase);
+        }
+        catch { return false; }
     }
 
     /// <summary>WPF TranslateDomKey (VideoService.Browser.cs:851-881): DOM key values to key names.</summary>
@@ -200,10 +258,10 @@ internal sealed partial class MandatoryVideoOverlay
             }
             Log.Warning("VideoService: browser playback failed - replaying {File} via LibVLC", System.IO.Path.GetFileName(_path));
             var muted = _userMuted;
-            var watched = CloseAll();
+            var watched = ClosePrimary(retire: true);
             if (watched >= 1) CoreProgression.TrackVideoWatched(watched);
             _userMuted = muted;
-            Play(_path, _strict);
+            Play(_path, _strict);   // a fresh max-length cap, as WPF FallbackToLibVlc (VideoService.Browser.cs:383-463)
         });
     }
 
@@ -245,7 +303,8 @@ internal sealed partial class MandatoryVideoOverlay
     internal sealed class BrowserPlayback(MandatoryVideoOverlay owner, List<BrowserVideoSurface> views) : IMandatoryPlayback
     {
         internal IReadOnlyList<BrowserVideoSurface> Views => views;
-        internal long TimeMs, LengthMs;
+        internal long TimeMs, LengthMs, PlayedMs;
+        internal double VideoAspect;
         internal bool Started, Paused;
         public long Time { get => TimeMs; set { foreach (var v in views) v.Seek(value); } }
         public long Length => LengthMs;

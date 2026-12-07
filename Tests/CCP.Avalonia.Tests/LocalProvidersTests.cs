@@ -78,6 +78,7 @@ public sealed class LocalProvidersTests
         CoreSettings.Current.UseCompanionBrain = true;
         // Explicit, not whatever an earlier test saved to the shared settings.json (off = no session.json).
         CoreSettings.Current.CompanionPrompt.ChatMemoryEnabled = true;
+        CoreSettings.Current.FirstRunAssetsPromptShown = true;   // these tests isolate the AI paths, not the legacy folder prompt
         return service;
     }
 

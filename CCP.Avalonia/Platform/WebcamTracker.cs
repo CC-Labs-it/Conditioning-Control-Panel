@@ -382,14 +382,17 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 StartWasStopped = false;
                 // WPF WebcamTrackingService.cs:838-843 refuses before any state change: no consent stays Stopped.
                 if (!WebcamConsent.IsCurrent(CoreSettings.Current)) { LastError = "Webcam consent is not current."; return false; }
-                SetTrackingState(WebcamTrackingState.Starting);
-                began = true;
-                // WPF WebcamTrackingService.cs:1039-1045: ONNX Runtime cannot start on this machine this session.
+                // WPF WebcamTrackingService.cs:1039-1045: ONNX Runtime cannot start on this machine this session;
+                // straight to Error, never through Starting.
                 if (ModelInitPermanentlyFailed)
                 {
+                    Log.Information("[Webcam] Start() refused: the ONNX model load failed earlier in a way that will not recover this session");
                     LastError = Loc.Get("webcam_etw_unavailable_detail");
+                    SetTrackingState(WebcamTrackingState.Error);
                     return false;
                 }
+                SetTrackingState(WebcamTrackingState.Starting);
+                began = true;
                 // WPF #743: a loop a timed-out Stop gave up on may still hold the camera.
                 if (IsClosing)
                 {

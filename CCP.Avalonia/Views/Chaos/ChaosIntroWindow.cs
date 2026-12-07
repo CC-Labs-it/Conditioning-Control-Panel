@@ -15,6 +15,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Views.Windows;
+using ConditioningControlPanel.Localization;
 using Serilog;
 
 namespace ConditioningControlPanel.Avalonia.Views.Chaos
@@ -76,7 +77,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             SizeToContent = SizeToContent.Height;
             Width = 560;
             ShowInTaskbar = false;
-            Title = "DOWN THE RABBIT HOLE";
+            Title = Loc.Get("chaos_intro_title");
 
             var pink = Color.FromRgb(0xE8, 0x43, 0x93);
             var stack = new StackPanel();
@@ -107,12 +108,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             title.Children.Add(new IconGlyph { Kind = IconKind.AnimalRabbit, Size = 24, VerticalAlignment = VerticalAlignment.Center });
             title.Children.Add(new TextBlock
             {
-                Text = "DOWN THE RABBIT HOLE", Foreground = Brushes.White, FontSize = 24, FontWeight = FontWeight.Bold,
+                Text = Loc.Get("chaos_intro_title"), Foreground = Brushes.White, FontSize = 24, FontWeight = FontWeight.Bold,
             });
             stack.Children.Add(title);
             stack.Children.Add(new TextBlock
             {
-                Text = "you don't have to understand it. you just have to fall.",
+                Text = Loc.Get("chaos_intro_subtitle"),
                 Foreground = new SolidColorBrush(Color.FromArgb(0xCC, 0xB0, 0xB0, 0xC8)),
                 FontStyle = FontStyle.Italic,
                 FontSize = 12,
@@ -157,10 +158,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 row.Children.Add(col);
                 rules.Children.Add(row);
             }
-            Rule(IconKind.BubbleMultiple, Color.FromRgb(0xFF, 0xD0, 0xE8), "LEFT-CLICK", "pop the treats. ", "a click is enough. they feed your streak.");
-            Rule(IconKind.RadioButton, Color.FromRgb(0xFF, 0xD2, 0x28), "PRESS & HOLD", "hold the burning ones. ", "press and keep pressing until they snap. let one finish its trance and it goes off.");
-            Rule(IconKind.Water, Color.FromRgb(0x7A, 0xE0, 0xFF), "RIGHT-CLICK", "ripple the water. ", "a right-click near the bubbles sends out a wave — treats pop, trances snap, rabbits go flying. it takes a while to gather another.");
-            Rule(IconKind.AnimalRabbit, Color.FromRgb(0xFF, 0x69, 0xB4), null, "follow the white rabbit. ", "everything else down there is yours to find out.");
+            Rule(IconKind.BubbleMultiple, Color.FromRgb(0xFF, 0xD0, 0xE8), Loc.Get("chaos_intro_verb_left_click"), Loc.Get("chaos_intro_rule1_head"), Loc.Get("chaos_intro_rule1_body"));
+            Rule(IconKind.RadioButton, Color.FromRgb(0xFF, 0xD2, 0x28), Loc.Get("chaos_intro_verb_hold"), Loc.Get("chaos_intro_rule2_head"), Loc.Get("chaos_intro_rule2_body"));
+            Rule(IconKind.Water, Color.FromRgb(0x7A, 0xE0, 0xFF), Loc.Get("chaos_intro_verb_right_click"), Loc.Get("chaos_intro_rule3_head"), Loc.Get("chaos_intro_rule3_body"));
+            Rule(IconKind.AnimalRabbit, Color.FromRgb(0xFF, 0x69, 0xB4), null, Loc.Get("chaos_intro_rule4_head"), Loc.Get("chaos_intro_rule4_body"));
             stack.Children.Add(rules);
 
             // ---- the one button (WPF :141-158). Own template: the theme's hover would grey the gradient. ----
@@ -183,7 +184,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                     Padding = new Thickness(0, 13, 0, 13),
                     Child = new TextBlock
                     {
-                        Text = "i understand. take me down", FontSize = 15, FontWeight = FontWeight.Bold,
+                        Text = Loc.Get("chaos_intro_btn_enter"), FontSize = 15, FontWeight = FontWeight.Bold,
                         Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center,
                     },
                 }),

@@ -20,9 +20,18 @@ internal sealed class Win32GhostMirror : IDisposable
     private IntPtr _hwnd, _thumb;
     private double _opacity;
 
+    internal readonly record struct SourceDiag(bool Visible, bool Iconic, int Cloaked, PixelRect Rect);
+
+    internal static Func<IntPtr, bool> ColorKeyCheck = NativeColorKeyStillApplied;
+    internal static Func<IntPtr, SourceDiag> SourceDiagProbe = NativeQuerySourceDiag;
+    internal static Action<IntPtr> TopmostReassert = NativeReassertTopmost;
+    internal static Action<SourceDiag> SourceDiagLog = NativeLogSourceDiag;
+
     internal string Diag { get; private set; } = "(not measured)";
 
     private Win32GhostMirror(IntPtr source, double opacity) { _source = source; _opacity = Clamp(opacity); }
+
+    internal static Win32GhostMirror CreateForTests(IntPtr hwnd, IntPtr source) => new(source, 1.0) { _hwnd = hwnd };
 
     /// <summary>Opens the mirror over <paramref name="bounds"/> (physical px) or says why not (WPF Show, :94).
     /// Leaves nothing on screen on refusal.</summary>
@@ -99,16 +108,40 @@ internal sealed class Win32GhostMirror : IDisposable
         DwmUpdateThumbnailProperties(_thumb, ref p);
     }
 
-    /// <summary>WPF watchdog tick (FypHostService.cs:797-803, FypGhostOverlay.cs:254): false only on a definite
-    /// verdict that the colour key is gone (the mirror would compose as a black sheet); else re-assert topmost (:828).</summary>
+    /// <summary>WPF watchdog tick (FypHostService.cs:1096-1113, FypGhostOverlay.cs:254): false only on a definite
+    /// verdict that the colour key is gone (the mirror would compose as a black sheet); else log native source state
+    /// and re-assert topmost.</summary>
     internal bool Tick()
     {
         if (_hwnd == IntPtr.Zero) return true;
-        if (GetLayeredWindowAttributes(_hwnd, out uint key, out _, out uint flags) && ((flags & LwaColorKey) == 0 || key != ColorKey))
-            return false;
-        SetWindowPos(_hwnd, new IntPtr(-1) /* HWND_TOPMOST */, 0, 0, 0, 0, 0x13 /* NOSIZE|NOMOVE|NOACTIVATE */);
+        if (!ColorKeyCheck(_hwnd)) return false;
+        if (_source != IntPtr.Zero)
+        {
+            try { SourceDiagLog(SourceDiagProbe(_source)); }
+            catch (Exception ex) { Log.Debug("FypGhost diag failed: {E}", ex.Message); }
+        }
+        TopmostReassert(_hwnd);
         return true;
     }
+
+    private static bool NativeColorKeyStillApplied(IntPtr hwnd) =>
+        !GetLayeredWindowAttributes(hwnd, out uint key, out _, out uint flags)
+        || ((flags & LwaColorKey) != 0 && key == ColorKey);
+
+    private static SourceDiag NativeQuerySourceDiag(IntPtr source)
+    {
+        DwmGetWindowAttribute(source, DwmwaCloaked, out int cloaked, sizeof(int));
+        GetWindowRect(source, out var r);
+        return new SourceDiag(IsWindowVisible(source), IsIconic(source), cloaked,
+            new PixelRect(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top));
+    }
+
+    private static void NativeLogSourceDiag(SourceDiag d) => Log.Information(
+        "FypGhost diag: visible={Vis} iconic={Icon} cloaked={Cloak} rect=({X},{Y} {W}x{H})",
+        d.Visible, d.Iconic, d.Cloaked, d.Rect.X, d.Rect.Y, d.Rect.Width, d.Rect.Height);
+
+    private static void NativeReassertTopmost(IntPtr hwnd) =>
+        SetWindowPos(hwnd, new IntPtr(-1) /* HWND_TOPMOST */, 0, 0, 0, 0, 0x13 /* NOSIZE|NOMOVE|NOACTIVATE */);
 
     /// <summary>WPF RefreshThumbnail (FypGhostOverlay.cs:192): a fresh registration, DWM does not reliably resume the old one.</summary>
     internal void Refresh()
@@ -119,11 +152,37 @@ internal sealed class Win32GhostMirror : IDisposable
         Update();
     }
 
+    private static IntPtr HwndOf(TopLevel source) =>
+        OperatingSystem.IsWindows() && source.TryGetPlatformHandle() is { HandleDescriptor: "HWND" } h ? h.Handle : IntPtr.Zero;
+
+    /// <summary>WPF FypHostService.cs:815-822: outer park rect past every monitor's right edge,
+    /// grown by window chrome so the client area matches the home monitor 1:1.</summary>
+    internal static PixelRect ComputeParkRect(PixelRect home, int virtualRight, PixelRect windowRect, PixelSize clientSize) =>
+        new(virtualRight + 200, home.Y, home.Width + Math.Max(0, windowRect.Width - clientSize.Width),
+            home.Height + Math.Max(0, windowRect.Height - clientSize.Height));
+
+    /// <summary>WPF FypHostService.cs:811-824: one atomic physical-px SetWindowPos off-screen so the feed
+    /// never flashes monitor-sized on its home screen and ExitGhost can round-trip exact bounds.</summary>
+    internal static (PixelRect Restore, PixelRect Park)? ParkWindow(TopLevel source, PixelRect home, int virtualRight)
+    {
+        var hwnd = HwndOf(source);
+        if (hwnd == IntPtr.Zero || !GetWindowRect(hwnd, out var wr) || !GetClientRect(hwnd, out var cr)) return null;
+        var restore = new PixelRect(wr.Left, wr.Top, wr.Right - wr.Left, wr.Bottom - wr.Top);
+        if (restore.Width <= 0 || restore.Height <= 0) return null;
+        var park = ComputeParkRect(home, virtualRight, restore, new PixelSize(cr.Right, cr.Bottom));
+        return SetWindowPos(hwnd, IntPtr.Zero, park.X, park.Y, park.Width, park.Height, SwpNoZOrder | SwpNoActivate) ? (restore, park) : null;
+    }
+
+    internal static bool MoveWindow(TopLevel source, PixelRect rect) =>
+        HwndOf(source) is var hwnd && hwnd != IntPtr.Zero && rect.Width > 0 && rect.Height > 0
+        && SetWindowPos(hwnd, IntPtr.Zero, rect.X, rect.Y, rect.Width, rect.Height, SwpNoZOrder | SwpNoActivate);
+
     /// <summary>WPF Close (:200): thumbnail dropped, window destroyed. Idempotent.</summary>
     public void Dispose()
     {
         var (thumb, hwnd) = (_thumb, _hwnd);
         (_thumb, _hwnd) = (IntPtr.Zero, IntPtr.Zero);
+        if (!OperatingSystem.IsWindows()) return;
         try { if (thumb != IntPtr.Zero) DwmUnregisterThumbnail(thumb); }
         catch (Exception ex) { Log.Debug("[Game] fyp: ghost mirror unregister: {E}", ex.Message); }
         try { if (hwnd != IntPtr.Zero) DestroyWindow(hwnd); }
@@ -148,8 +207,10 @@ internal sealed class Win32GhostMirror : IDisposable
     }
 
     private const uint WsPopup = 0x80000000, WsExTopmost = 0x8, WsExTransparent = 0x20, WsExToolWindow = 0x80,
-        WsExLayered = 0x80000, WsExNoActivate = 0x08000000, LwaColorKey = 1, ColorKey = 0x00010101;
-    private const int TnpRectDestination = 1, TnpRectSource = 2, TnpOpacity = 4, TnpVisible = 8, TnpSourceClientAreaOnly = 0x10;
+        WsExLayered = 0x80000, WsExNoActivate = 0x08000000, LwaColorKey = 1, ColorKey = 0x00010101,
+        SwpNoZOrder = 0x0004, SwpNoActivate = 0x0010;
+    private const int TnpRectDestination = 1, TnpRectSource = 2, TnpOpacity = 4, TnpVisible = 8, TnpSourceClientAreaOnly = 0x10,
+        DwmwaCloaked = 14;
 
     [StructLayout(LayoutKind.Sequential)] private struct Rect32 { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)] private struct Size { public int Cx, Cy; }
@@ -179,8 +240,10 @@ internal sealed class Win32GhostMirror : IDisposable
     [DllImport("dwmapi.dll")] private static extern int DwmUpdateThumbnailProperties(IntPtr thumb, ref ThumbProps props);
     [DllImport("dwmapi.dll")] private static extern int DwmQueryThumbnailSourceSize(IntPtr thumb, out Size size);
     [DllImport("dwmapi.dll")] private static extern int DwmIsCompositionEnabled([MarshalAs(UnmanagedType.Bool)] out bool enabled);
+    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out int value, int size);
     [DllImport("user32.dll", SetLastError = true)] private static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint key, byte alpha, uint flags);
     [DllImport("user32.dll", SetLastError = true)] private static extern bool GetLayeredWindowAttributes(IntPtr hwnd, out uint key, out byte alpha, out uint flags);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out Rect32 rect);
     [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr hwnd, out Rect32 rect);
     [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "CreateWindowExW")]
     private static extern IntPtr CreateWindowEx(uint exStyle, string cls, string title, uint style, int x, int y, int w, int h,
@@ -191,6 +254,7 @@ internal sealed class Win32GhostMirror : IDisposable
     [DllImport("user32.dll")] private static extern bool UpdateWindow(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
     [DllImport("user32.dll")] internal static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hwnd);
     [DllImport("user32.dll", EntryPoint = "ShowWindow")] internal static extern bool ShowNative(IntPtr hwnd, int cmd);
     [DllImport("user32.dll")] private static extern bool DestroyWindow(IntPtr hwnd);
     [DllImport("gdi32.dll")] private static extern IntPtr CreateSolidBrush(uint color);

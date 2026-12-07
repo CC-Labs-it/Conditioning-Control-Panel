@@ -25,8 +25,9 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+        xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
         x:Class="ConditioningControlPanel.Avalonia.Views.Chaos.ChaosSlotPickerWindow"
-        Title="Down the Rabbit Hole"
+        Title="{loc:Str launcher_game_dtrh_title}"
         SystemDecorations="None"
         TransparencyLevelHint="Transparent"
         Background="Transparent"
@@ -116,7 +117,7 @@
             <!-- Header (also the drag handle) -->
             <Grid Grid.Row="0" x:Name="HeaderBar" Background="Transparent">
                 <StackPanel HorizontalAlignment="Left">
-                    <fx:IconLabel Text="Down the Rabbit Hole" Kind="AnimalRabbit" Spacing="5" TextElement.FontSize="13"
+                    <fx:IconLabel Text="{loc:Str launcher_game_dtrh_title}" Kind="AnimalRabbit" Spacing="5" TextElement.FontSize="13"
                                   TextElement.Foreground="{StaticResource Pink}" TextElement.FontWeight="SemiBold" Opacity="0.85"/>
                     <TextBlock Text="Choose your save" FontSize="26" FontWeight="Bold" Foreground="White" Margin="0,2,0,0"/>
                     <TextBlock Text="Pick a slot to descend into. Each keeps its own progress." FontSize="13"
@@ -124,7 +125,7 @@
                 </StackPanel>
                 <Button x:Name="BtnClose" Width="34" Height="34" VerticalAlignment="Top"
                         HorizontalAlignment="Right" Theme="{StaticResource GhostBtn}" Padding="0"
-                        FontSize="15" ToolTip.Tip="Cancel" AutomationProperties.Name="Cancel">
+                        FontSize="15" ToolTip.Tip="{loc:Str btn_cancel}" AutomationProperties.Name="{loc:Str btn_cancel}">
                     <fx:IconGlyph Kind="Dismiss" Size="15"/>
                 </Button>
             </Grid>
@@ -148,7 +149,7 @@
                     </StackPanel>
                     <Button Grid.Column="2" x:Name="BtnOpenFolder" Theme="{StaticResource GhostBtn}"
                             Padding="12,6" FontSize="12" Margin="14,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="Open folder"/>
+                        <TextBlock Text="{loc:Str btn_spiral_open_folder}"/>
                     </Button>
                 </Grid>
             </Border>
@@ -156,7 +157,7 @@
             <!-- Actions -->
             <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right">
                 <Button x:Name="BtnCancel" Theme="{StaticResource GhostBtn}" Margin="0,0,10,0">
-                    <TextBlock Text="Cancel"/>
+                    <TextBlock Text="{loc:Str btn_cancel}"/>
                 </Button>
                 <Button x:Name="BtnDescend" Theme="{StaticResource PrimaryBtn}">
                     <TextBlock Text="Descend  ↓"/>

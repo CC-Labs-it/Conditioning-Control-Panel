@@ -203,6 +203,7 @@ internal static class BarkHead
         SeedAwarenessMouth(e);
         e.Speak = Speak;
         e.IsWhisperStarting = () => Views.Overlays.FlashOverlay.VoiceStarting;
+        e.IsNarratorPlaying = () => Views.Chaos.ChaosNarrator.IsPlaying;
         // WPF App.xaml.cs:3006: a held idle line is not recorded as spoken (#1468), same policy as the tube.
         ConditioningControlPanel.Services.Companion.Brain.CompanionBrain.IdleLineVoiced = trigger =>
             Views.AvatarTube.AvatarTubeWindow.MayVoice(ConditioningControlPanel.Services.Companion.CompanionVoicePolicy.IsUnprompted(trigger));

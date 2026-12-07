@@ -167,6 +167,13 @@ internal static class SharedOverlayHost
         }
     }
 
+    internal static void RaiseLive()
+    {
+        if (!Pinned) return;
+        // Only the stages: this runs over a playing video, and WPF keeps the tint below it (OverlayService.cs:3250-3297).
+        foreach (var stage in Stages.Values) Raise(stage.Window);
+    }
+
     internal static Lease? Acquire(PixelRect bounds, bool syncTint = true)
     {
         if (Stages.TryGetValue(bounds, out var live)) { live.Leases++; return new Lease(live); }

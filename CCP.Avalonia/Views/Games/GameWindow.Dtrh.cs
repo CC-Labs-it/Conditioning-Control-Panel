@@ -8,9 +8,10 @@
 // Slice B: the manifest's online half (Core DtrhRemoteMedia: online media copied to this machine, re-posted as
 // copies land, loops lane, loops-dry back-off) and root-relative asset urls the page's WebGL layer may draw.
 // Slice C: heartbeat recovery (one relaunch per app session).
-// ponytail: slice game-dtrh-host-d, each its own unit (parity row game-dtrh): the ccp.art / ccp.spirals / ccp.content / ccp.mod origins,
-// fire-payload, mute (native video), payload-state, session stats,
-// achievements bubble credit, tucking the panel to the tray. Browser failures and silent ready pages share recovery.
+// ponytail: slice game-dtrh-host-d, each its own unit (parity row game-dtrh): the meta bridge (DtrhMetaBridge:
+// meta snapshot, meta-command, the Warren shelves), the ccp.art / ccp.spirals / ccp.content origins, bark routing, sfx,
+// fire-payload, mute (native video), payload-state, vn-speaking, session stats,
+// achievements bubble credit, RevealService.Sync, the ccp.mod origin, tucking the panel to the tray. Browser failures and silent ready pages share recovery.
 // Slice D: favorites + asset-stats (engagement history, #3727), the saved Loom spirals (loom-list and loom-*, #3949).
 using System;
 using System.IO;
@@ -75,6 +76,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         private global::Avalonia.Controls.WindowState _dtrhWindowState;
         private bool _dtrhFullscreen, _dtrhHasWindowedFrame, _dtrhChangingMode;
         private DateTime _dtrhRunStartedUtc = DateTime.MinValue;
+        private (double VideoWatchSec, int VideosShown, int VoicelinesHeard, double VoiceoverSec) _dtrhRunMetrics;
 
         private DispatcherTimer? _dtrhHeartbeatWatch;
         private DateTime _dtrhLastHeartbeatUtc;
@@ -97,6 +99,29 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         internal static GameWindow? DtrhInFront()
         {
             lock (Open) return Open.FirstOrDefault(w => w.IsDtrh && w.IsActive);
+        }
+
+        // #3984 (WPF DtrhHostService.cs:923-954): ChaosRunHost.ForceShutdown runs on panic and app exit, even with
+        // no run, and cancels a boot-error fallback still queued on the dispatcher.
+        internal static void CancelPendingDtrhFallbacks() => _dtrhPanicEpoch++;
+
+        /// <summary>WPF App.xaml.cs:3239-3249: --dtrh opens DtRH at startup for a tier that may play it.
+        /// A refusal only logs: a dialog would fire before the user has done anything.</summary>
+        internal static GameWindow? LaunchDtrhFromArgs(string[]? args)
+        {
+            if (args == null || !args.Contains("--dtrh", StringComparer.Ordinal)) return null;
+            if (DtrhLocked()) { Log.Information("--dtrh ignored: the tier gate refused"); return null; }
+            return Launch(DtrhId);
+        }
+
+        /// <summary>WPF App.OnExit:5948 CloseActive. Stricter than WPF: the window closes now, because the
+        /// 1,200 ms end-run watchdog cannot tick during exit; the close still banks a mid-run snapshot.</summary>
+        internal static void CloseDtrhForExit()
+        {
+            _dtrhPanicEpoch++; // a queued heartbeat recovery must not relaunch during exit
+            GameWindow[] windows;
+            lock (Open) windows = Open.Where(w => w.IsDtrh).ToArray();
+            foreach (var window in windows) { window._dtrhExiting = true; window.Close(); }
         }
 
         internal static void CloseDtrhForModSwitch()
@@ -129,10 +154,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     // WPF DtrhHostService.cs:1014-1025: close the failed web host, then fall back on the
                     // dispatcher (BeginInvoke), so a run started in between keeps the screen (#3540).
                     if (_closing) return true;
+                    int fallbackEpoch = _dtrhPanicEpoch;   // #3984: a panic before the post runs cancels it
                     Log.Warning("DtrhHost: page boot-error: {Msg}; opening classic game", (string?)o["msg"]);
                     Close();
                     Dispatcher.UIThread.Post(() =>
                     {
+                        if (fallbackEpoch != _dtrhPanicEpoch) return;
                         try { LaunchDtrhLegacy(); }
                         catch (Exception ex) { Log.Error(ex, "DtrhHost: legacy fallback failed"); }
                     });
@@ -175,7 +202,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     return true;
                 case "run-started":
                     SeasonFeatureTracking.Track(CoreSettings.Current, ConditioningControlPanel.Models.SeasonFeatureKeys.Dtrh, ev => App.FeatureDayLog?.Note(ev), DateTime.UtcNow);
-                    _dtrhRunActive = true;
+                    lock (Open)
+                    {
+                        _dtrhRunMetrics = default;
+                        _dtrhRunActive = true;
+                    }
                     _dtrhLastProgress = null;
                     _dtrhRunStartedUtc = DtrhUtcNow();
                     var difficulty = (string?)o["difficulty"] ?? "Gentle";
@@ -385,6 +416,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 DtrhRemoteMedia.AppendTo(m, CoreSettings.Current, copy => WebAssetServer.AssetPath(Path.GetRelativePath(root, copy)),
                     DtrhCopier);
             }
+            GameModDtrhContent.MergeMedia(m, CoreMods.ActiveModPackage?.InstalledPath, "/" + WebAssetServer.ModPrefix);
             Post(GameMediaManifest.Frame(m));
         }
 
@@ -406,11 +438,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             // The player's Motion setting (full / reduced / off) for shared/motion.js.
             motionLevel = RaceSafe(DtrhMotionWire.Current, DtrhMotionWire.Full),
             modId = RaceSafe(() => CoreMods.ActiveModId, "builtin-sissyhypno"),
-            modContent = (object?)null,   // WPF DtrhModContent.BuildInitPayload: null = shipped assets
+            modContent = DtrhModContent(),   // null = shipped assets
             runSetup = DtrhRunWire.RunSetup(CoreSettings.Current),
             m2Test = false,
             plans = ConditioningControlPanel.Services.Vault.PlanCatalog.ToWire(ConditioningControlPanel.Services.Vault.PlanCatalog.Current),
         };
+
+        /// <summary>WPF DtrhModContent.BuildInitPayload (DtrhHostService.cs:292) with urls under the loopback mod prefix.</summary>
+        private static object? DtrhModContent()
+        {
+            var mod = CoreMods.ActiveModPackage;
+            return mod == null ? null : GameModDtrhContent.BuildInitPayload(mod.InstalledPath, mod.Id,
+                mod.Manifest.Identity?.CompanionName, mod.Name, "/" + WebAssetServer.ModPrefix);
+        }
 
         /// <summary>WPF OnRequestRun (:523): persist the hub's choices, deal the run, answer run-config.</summary>
         private void OnDtrhRequestRun(JObject o)
@@ -449,9 +489,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// the page's run-ended and the teardown's synthetic one share the latch.</summary>
         private void OnDtrhRunEnded(JObject o, bool fromTeardown)
         {
-            bool wasActive = _dtrhRunActive;
             double? hostElapsed = _dtrhRunStartedUtc == DateTime.MinValue ? null : (DtrhUtcNow() - _dtrhRunStartedUtc).TotalSeconds;
-            _dtrhRunActive = false;
+            bool wasActive;
+            (double VideoWatchSec, int VideosShown, int VoicelinesHeard, double VoiceoverSec) metrics;
+            lock (Open)
+            {
+                wasActive = _dtrhRunActive;
+                _dtrhRunActive = false;
+                metrics = _dtrhRunMetrics;
+            }
             _dtrhLastProgress = null;
             _dtrhRunStartedUtc = DateTime.MinValue;
             // WPF :606. No farewell wave while the window is going (panic, exit, teardown): OnClosed follows.
@@ -492,6 +538,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     if (bubbles > 0) DtrhCreditBubbles(this, bubbles);
                 }
                 catch (Exception ex) { Log.Debug("DtrhHost bubble credit: {E}", ex.Message); }
+                // WPF DtrhHostService.cs:776-792: session telemetry is local and best effort.
+                try
+                {
+                    var stats = o["sessionStats"] is JObject snapshot ? (JObject)snapshot.DeepClone() : new JObject();
+                    stats["videoWatchSec"] = metrics.VideoWatchSec;
+                    stats["videosShown"] = metrics.VideosShown;
+                    stats["videosSkipped"] = 0; // Avalonia watch credit carries seconds only.
+                    stats["voicelinesHeard"] = metrics.VoicelinesHeard;
+                    stats["voiceoverSec"] = metrics.VoiceoverSec;
+                    stats["subliminalsHeard"] = 0; // WPF counts fire-payload whispers (:639); fire-payload is not ported.
+                    stats["sparksEarned"] = sparksEarned;
+                    stats["xpEarned"] = finalXp;
+                    DtrhSessionStatsStore.Record(stats, booking.Difficulty);
+                }
+                catch (Exception ex) { Log.Debug("DtrhHost session metrics: {E}", ex.Message); }
                 try { RevealService.Sync("run_end"); } catch (Exception ex) { Log.Debug("DtrhHost: reveal sync: {E}", ex.Message); }
                 _dtrhMeta?.Rebroadcast();
                 ChaosRank? rankUp = null;
@@ -510,6 +571,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             catch (Exception ex) { Log.Warning("DtrhHost.OnRunEnded: {E}", ex.Message); }
         }
 
+        private Windows.MainShellWindow? _dtrhTuckedPanel;
+
         /// <summary>WPF DtrhHostService.cs:959-981 StartHeartbeatWatch: the page beats only after ready, every ~2 s.</summary>
         private void StartDtrh()
         {
@@ -521,16 +584,53 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             // WPF :224-226: a covering mandatory video owns the toy; the director wakes for this open.
             _dtrhVideo = CoreEngine.Video;
             if (_dtrhVideo != null) { _dtrhVideo.VideoStarted += OnDtrhVideoStarted; _dtrhVideo.VideoEnded += OnDtrhVideoEnded; }
+            CoreProgression.VideoWatchCredited += OnDtrhVideoWatchCredited;
             try { ConditioningControlPanel.Services.Haptics.DtrhHapticDirector.OnLaunch(false); }
             catch (Exception ex) { Log.Debug("DtrhHost haptics: {E}", ex.Message); }
             _dtrhLastHeartbeatUtc = DtrhUtcNow();
             _dtrhHeartbeatWatch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(DtrhHeartbeatRule.PollSeconds) };
             _dtrhHeartbeatWatch.Tick += (_, _) => CheckDtrhHeartbeat(DtrhUtcNow());
             _dtrhHeartbeatWatch.Start();
+            try
+            {
+                if (Windows.MainShellWindow.Current is { } panel)
+                {
+                    panel.MinimizeToTrayForChaos();
+                    _dtrhTuckedPanel = panel;
+                    Activate();
+                    Web.FocusPage();
+                }
+            }
+            catch (Exception ex) { Log.Debug("DtrhHost: minimize main window failed: {E}", ex.Message); }
         }
 
-        // WPF OnVideoStarted / OnVideoEnded (:868-870, :907-909): the haptics half; payload-state stays slice D.
-        private static void OnDtrhVideoStarted() => DtrhVideoCovering(true);
+        // WPF OnVideoWatchCredited (:971-976): watched seconds count only while a run is live.
+        private void OnDtrhVideoWatchCredited(double seconds)
+        {
+            if (!double.IsFinite(seconds) || seconds <= 0) return;
+            lock (Open)
+                if (_dtrhRunActive) _dtrhRunMetrics.VideoWatchSec += seconds;
+        }
+
+        // WPF NoteVoicelineHeard (:991-997), called when a bark voiceline starts playing.
+        internal static void NoteDtrhVoicelineHeard(TimeSpan duration)
+        {
+            lock (Open)
+            {
+                if (Open.FirstOrDefault(w => w.IsDtrh && w._dtrhRunActive) is not { } window) return;
+                window._dtrhRunMetrics.VoicelinesHeard++;
+                window._dtrhRunMetrics.VoiceoverSec += Math.Max(0, duration.TotalSeconds);
+            }
+        }
+
+        // WPF OnVideoStarted (:959-961): count the video, then the haptics half; payload-state stays slice D.
+        private void OnDtrhVideoStarted()
+        {
+            lock (Open)
+                if (_dtrhRunActive) _dtrhRunMetrics.VideosShown++;
+            DtrhVideoCovering(true);
+        }
+
         private static void OnDtrhVideoEnded() => DtrhVideoCovering(false);
         private static void DtrhVideoCovering(bool on)
         {
@@ -582,6 +682,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             _dtrhHeartbeatWatch?.Stop();
             _dtrhHeartbeatWatch = null;
             DtrhRemoteMedia.CopiesReady -= OnDtrhCopiesReady;
+            CoreProgression.VideoWatchCredited -= OnDtrhVideoWatchCredited;
             if (_dtrhVideo != null) { _dtrhVideo.VideoStarted -= OnDtrhVideoStarted; _dtrhVideo.VideoEnded -= OnDtrhVideoEnded; _dtrhVideo = null; }
             if (DtrhRunCloseRule.ShouldBookOnClose(_dtrhRunActive, _dtrhLastProgress != null))
             {
@@ -592,7 +693,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             }
             _dtrhMeta?.FlushSave();
             _dtrhMeta = null;
-            _dtrhRunActive = false;
+            lock (Open) _dtrhRunActive = false;
             _dtrhExiting = false;
             // WPF :1071: never leave the toy running after the window dies (panic, watchdog, recovery alike).
             try { ConditioningControlPanel.Services.Haptics.DtrhHapticDirector.OnClosed(); }
@@ -610,6 +711,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 int minutes = Math.Max(0, (int)(DtrhUtcNow() - opened).TotalMinutes);
                 try { Windows.EmiDesk.EmiTargets.Moment("dtrhClosed", new { minutes }); } catch (Exception ex) { Log.Debug("DtrhHost: emi: {E}", ex.Message); }
             }
+            var panel = _dtrhTuckedPanel;
+            _dtrhTuckedPanel = null;
+            try { panel?.ShowFromTray(); } catch (Exception ex) { Log.Debug("DtrhHost: restore main window failed: {E}", ex.Message); }
             Log.Information("DtrhHostService: closed");
         }
     }
