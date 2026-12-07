@@ -214,7 +214,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
 
         internal static void HookShell(Window? main, EmiDeskWindow win)
         {
-            if (main != null) main.Closed += (_, _) => win.ShutDown();
+            if (main == null) return;
+            void OnMainClosed(object? _, EventArgs __) => win.ShutDown();
+            main.Closed += OnMainClosed;
+            win.Closed += (_, _) => main.Closed -= OnMainClosed;
         }
 
         /// <summary>

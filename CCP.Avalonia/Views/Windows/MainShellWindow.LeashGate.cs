@@ -88,7 +88,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     InitializeLeashAsks();
                     timer.Start();
                 };
-                Closed += (_, _) => timer.Stop();
+                Closed += (_, _) => { timer.Stop(); UnbindLeashRunner(); };
             }
             catch (Exception ex) { Serilog.Log.Debug("Leash gate init failed: {E}", ex.Message); }
         }
@@ -149,16 +149,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         internal void OnLeashTaskEnded() { _leashUnplayablePid = null; HideLeashGate(); }
 
+        private void UnbindLeashRunner()
+        {
+            if (_leashRunner == null) return;
+            _leashRunner.Progress -= OnLeashProgress;
+            _leashRunner.Completed -= OnLeashCompleted;
+            _leashRunner.Stopped -= OnLeashStopped;
+            _leashRunner = null;
+        }
+
         private void BindLeashRunner()
         {
+            if (_windowClosed) return;
             var next = LeashTaskHost.Runner;
             if (ReferenceEquals(next, _leashRunner)) return;
-            if (_leashRunner != null)
-            {
-                _leashRunner.Progress -= OnLeashProgress;
-                _leashRunner.Completed -= OnLeashCompleted;
-                _leashRunner.Stopped -= OnLeashStopped;
-            }
+            UnbindLeashRunner();
             _leashRunner = next;
             if (_leashRunner != null)
             {

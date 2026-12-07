@@ -61,6 +61,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         // fullscreen/topmost result window (strict mode has no Esc), auto-complete after
         // this timeout. Reset on every keystroke/text change so an active typist is never cut off.
         private DispatcherTimer? _watchdogTimer;
+        private DispatcherTimer? _completeDelayTimer;
+        private DispatcherTimer? _lockCardPollTimer;
         private static readonly TimeSpan WatchdogTimeout = TimeSpan.FromSeconds(120);
 
         // Multi-monitor support
@@ -325,6 +327,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     timer.Stop();
                     CompleteAll(true);
                 };
+                _completeDelayTimer = timer;
                 timer.Start();
             }
             else
@@ -461,6 +464,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     CompleteAll(false);
                 }
             };
+            _lockCardPollTimer = timer;
             timer.Start();
         }
 
@@ -495,6 +499,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         protected override void OnClosed(EventArgs e)
         {
             StopWatchdog();
+            StopPendingTimers();
             _allWindows.Remove(this);
 
             if (!_isCompleted && _isPrimary)
@@ -502,6 +507,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 _onComplete?.Invoke(false);
             }
             base.OnClosed(e);
+        }
+
+        private void StopPendingTimers()
+        {
+            _completeDelayTimer?.Stop();
+            _completeDelayTimer = null;
+            _lockCardPollTimer?.Stop();
+            _lockCardPollTimer = null;
         }
 
         #region Inactivity watchdog (#633)
