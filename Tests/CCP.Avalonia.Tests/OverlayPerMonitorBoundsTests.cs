@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Reflection;
 using System.Threading.Tasks;
 using Avalonia;
@@ -76,6 +77,49 @@ public class OverlayPerMonitorBoundsTests
         {
             PinkFilterOverlay.Stop(); host.Close();
             (PinkFilterOverlay.SkipPlatformChecksForTests, ScreenList.QueryOverride, PinkFilterOverlay.PulseHold) = (skip, query, hold);
+            CoreSettings.ServiceProvider = provider;
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task BouncingTextRebuildsOnScreenChange() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        var provider = CoreSettings.ServiceProvider;
+        var dir = Directory.CreateTempSubdirectory("ccp-bt-screens-");
+        var settings = new ConditioningControlPanel.Services.SettingsService(Path.Combine(dir.FullName, "settings.json"));
+        CoreSettings.ServiceProvider = () => settings;
+        var (skip, manual, query) = (BouncingTextOverlay.SkipPlatformChecksForTests, BouncingTextOverlay.ManualFramesForTests, ScreenList.QueryOverride);
+        var host = new Window();
+        var bounds = new PixelRect(0, 0, 800, 600);
+        try
+        {
+            BouncingTextOverlay.SkipPlatformChecksForTests = true;
+            BouncingTextOverlay.ManualFramesForTests = true;
+            ScreenList.QueryOverride = _ => new[] { MultiMonitorResultTests.MakeScreen(1, bounds, bounds, true) };
+            host.Show();
+            BouncingTextOverlay.Start(host);
+            Assert.True(BouncingTextOverlay.IsRunning);
+            var windows = (System.Collections.IList)typeof(BouncingTextOverlay).GetField("Windows", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+            var first = Assert.IsAssignableFrom<Window>(Assert.Single(windows));
+            BouncingTextOverlay.PauseForVideo(true);
+            Assert.True(BouncingTextOverlay.IsPaused);
+            bounds = new PixelRect(20, 30, 900, 750);
+            var handler = typeof(BouncingTextOverlay).GetMethod("OnScreensChanged", BindingFlags.NonPublic | BindingFlags.Static);
+            Assert.NotNull(handler);
+            handler.Invoke(null, new object?[] { host.Screens, EventArgs.Empty });
+            var second = Assert.IsAssignableFrom<Window>(Assert.Single(windows));
+            Assert.NotSame(first, second);
+            Assert.False(first.IsVisible);
+            Assert.True(BouncingTextOverlay.IsRunning);
+            Assert.True(BouncingTextOverlay.IsPaused);
+            BouncingTextOverlay.Stop();
+            Assert.Null(typeof(BouncingTextOverlay).GetField("_screenOwner", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null));
+        }
+        finally
+        {
+            BouncingTextOverlay.Stop(); host.Close(); dir.Delete(true);
+            (BouncingTextOverlay.SkipPlatformChecksForTests, BouncingTextOverlay.ManualFramesForTests, ScreenList.QueryOverride) = (skip, manual, query);
             CoreSettings.ServiceProvider = provider;
         }
         return Task.CompletedTask;
