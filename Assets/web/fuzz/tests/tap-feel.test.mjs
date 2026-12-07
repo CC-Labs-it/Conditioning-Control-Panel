@@ -5,7 +5,8 @@ import { buttonImpulse, contactSparks, createTapPhrase } from '../ui/unlocks/bas
 function fixture() {
   const nodes = [], animations = [], frames = [], events = {};
   const doc = {
-    defaultView: { getComputedStyle: () => ({ scale: '1.02 .97' }) },
+    // Hectic-run round: the press path reads no computed style (the spring knows where it stands).
+    defaultView: { getComputedStyle: () => { throw new Error('getComputedStyle on the press path'); } },
     createElement() {
       const el = { style: {}, dataset: {}, remove() { const i = nodes.indexOf(this); if (i >= 0) nodes.splice(i, 1); } };
       return el;
@@ -19,7 +20,7 @@ function fixture() {
     layer: () => ({ appendChild(el) { nodes.push(el); } }),
     rng() { throw new Error('cosmetic feedback must not consume game RNG'); },
     anim(el, frames, opts) {
-      const a = { el, frames, opts, cancelled: false, cancel() { this.cancelled = true; this.oncancel?.(); } };
+      const a = { el, frames, opts, cancelled: false, progress: 0.3, effect: { getComputedTiming: () => ({ progress: a.cancelled ? null : a.progress }) }, cancel() { this.cancelled = true; this.oncancel?.(); } };
       animations.push(a);
       return a;
     },
@@ -33,7 +34,11 @@ test('rapid button presses replace the old spring and keep the current scale', (
   ctx.state.clock = 80;
   buttonImpulse(ctx);
   assert.equal(animations[0].cancelled, true);
-  assert.equal(animations[1].frames[0].scale, '1.02 .97');
+  // the old spring stood at eased progress .3, between its .13 and .52 keyframes
+  const f = (0.3 - 0.13) / (0.52 - 0.13), [x, y] = animations[1].frames[0].scale.split(' ').map(Number);
+  assert.ok(Math.abs(x - (1.09 + (0.975 - 1.09) * f)) < 1e-9 && Math.abs(y - (0.87 + (1.045 - 0.87) * f)) < 1e-9, animations[1].frames[0].scale);
+  assert.deepEqual(animations[1].frames.slice(1).map((k) => k.scale), ['1.09 0.87', '0.975 1.045', '1 1']);
+  assert.deepEqual(animations[1].frames.map((k) => k.offset), [undefined, 0.13, 0.52, undefined]);
   assert.equal(animations.filter((a) => !a.cancelled).length, 1);
 });
 
