@@ -303,6 +303,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             _lastComboBigFired = 0;
             _runDetonations = 0; _focusLowAccumSec = 0; _focusLowBarkFired = false;   // WPF :391, :464
             _lastNoFocusAnnounceUtc = DateTime.MinValue;
+            _lastRevealToastUtc = DateTime.MinValue;   // the reveal debounce is per run feed: a stamp from the last run must not swallow this run's first line
             _invulnUntilUtc = DateTime.MinValue;
             _regenPopCount = 0;
             _lessonBusyUntilUtc = DateTime.MinValue;
