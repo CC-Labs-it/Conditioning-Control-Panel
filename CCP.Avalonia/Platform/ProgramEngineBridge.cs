@@ -40,9 +40,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
             runner.Stopped += _stopped;
             _attached = runner;
 
-            // SessionRunner has no abandon tracker, so suppressAbandonTracking has nothing to suppress.
             service.AttachEngine(() => runner.IsRunning, () => runner.CurrentSession?.Id,
-                _ => runner.Stop(completed: false));
+                suppress => runner.Stop(completed: false, suppressAbandonTracking: suppress));
         }
     }
 }

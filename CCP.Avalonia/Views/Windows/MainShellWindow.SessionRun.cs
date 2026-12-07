@@ -76,7 +76,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     // WPF Presets.cs:1616-1622 -> StartStop.cs:345-350: before session overrides.
                     if (!CoreEngine.IsRunning && !RemoteControllerConnected && !CoreSettings.Current.AudioOnlySession)
                         WarnIfFlashLibraryEmpty();
-                    App.Achievements?.CheckRelapse();
                     StartEngineRamp(); // WPF Presets.cs:1618: capture user values before session overrides.
                     _suppressSessionSummaryUntil = DateTime.MinValue;
                     bool engineWasRunning = CoreEngine.IsRunning;
