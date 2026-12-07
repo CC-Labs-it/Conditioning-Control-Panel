@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using NAudio.Wave;
 
 namespace ConditioningControlPanel.Services.Season
 {
@@ -52,7 +51,7 @@ namespace ConditioningControlPanel.Services.Season
     /// mute silences what is already playing on the next buffer, with no fade. Read runs on NAudio's
     /// playback thread; every setter is safe from the UI thread. No WPF in here, so tests drive it directly.
     /// </summary>
-    public sealed class WinterSoundsMixer : ISampleProvider
+    public sealed class WinterSoundsMixer
     {
         public const int Rate = 44100;
 
@@ -73,8 +72,6 @@ namespace ConditioningControlPanel.Services.Season
         private double _master;
         private volatile float _masterTarget;
         private volatile bool _muted;
-
-        public WaveFormat WaveFormat { get; } = WaveFormat.CreateIeeeFloatWaveFormat(Rate, 2);
 
         /// <summary>Overall level (Gentle, the season gate), glides over about 30 ms.</summary>
         public float MasterTarget { get => _masterTarget; set => _masterTarget = Math.Max(0, value); }

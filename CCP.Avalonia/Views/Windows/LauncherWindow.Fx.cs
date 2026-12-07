@@ -152,7 +152,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             AddHandler(Button.ClickEvent, (_, e) =>
             {
                 // A door has its own cue (Edge on open); Continue's is Play's (LauncherWindow.Doors.cs).
-                if (e.Source is Visual v && !GamesGrid.IsVisualAncestorOf(v) && !DoorsHost.IsVisualAncestorOf(v)) LauncherSfx.Click();
+                if (e.Source is Visual v && !GamesGrid.IsVisualAncestorOf(v) && !DoorsHost.IsVisualAncestorOf(v)
+                    && !(ReferenceEquals(v, BtnSound) && Services.Season.WinterSeason.IsOn)) LauncherSfx.Click();
             }, RoutingStrategies.Bubble, handledEventsToo: true);
             PropertyChanged += (_, e) =>
             {
