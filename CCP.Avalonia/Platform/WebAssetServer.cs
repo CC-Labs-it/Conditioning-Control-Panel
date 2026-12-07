@@ -434,6 +434,9 @@ public sealed class WebAssetServer : IDisposable
     /// (IntakeHostService maps it over App.EffectiveAssetsPath): same server, same token rule.</summary>
     public const string AssetsPrefix = "ccp.assets/";
 
+    /// <summary>URL prefix for the active creator mod's DtRH folder, WPF's <c>https://ccp.mod/</c>.</summary>
+    public const string ModPrefix = "__mod__/";
+
     /// <summary>Root behind <see cref="AssetsPrefix"/>, read per request (the user can move the library);
     /// null = the prefix is not served.</summary>
     public Func<string?>? AssetsRoot { get; init; }
@@ -487,6 +490,14 @@ public sealed class WebAssetServer : IDisposable
         {
             root = Path.Combine(AppContext.BaseDirectory, "assets", "Chaos") + Path.DirectorySeparatorChar;
             rel = rel["__art__/".Length..];
+        }
+        // WPF ccp.mod mapping (DtrhHostService.cs:191-193): only the active mod's resources/dtrh folder.
+        if (rel.StartsWith(ModPrefix, StringComparison.Ordinal))
+        {
+            if (GameModDtrhContent.ModDtrhRoot(CoreMods.ActiveModPackage?.InstalledPath) is not { } modRoot) return null;
+            root = Path.GetFullPath(modRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            rel = rel[ModPrefix.Length..];
+            art = true;   // same confinement as bundled art: no index.html default, no content-pack fallback
         }
         bool asset = rel.StartsWith(AssetsPrefix, StringComparison.Ordinal) && !art;
         bool whisper = rel.StartsWith(PbpWhisperClips.SubAudioHost + "/", StringComparison.Ordinal)

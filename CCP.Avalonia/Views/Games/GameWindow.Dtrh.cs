@@ -8,9 +8,10 @@
 // Slice B: the manifest's online half (Core DtrhRemoteMedia: online media copied to this machine, re-posted as
 // copies land, loops lane, loops-dry back-off) and root-relative asset urls the page's WebGL layer may draw.
 // Slice C: heartbeat recovery (one relaunch per app session).
-// ponytail: slice game-dtrh-host-d, each its own unit (parity row game-dtrh): the ccp.art / ccp.spirals / ccp.content / ccp.mod origins,
-// fire-payload, mute (native video), payload-state, session stats,
-// achievements bubble credit, tucking the panel to the tray. Browser failures and silent ready pages share recovery.
+// ponytail: slice game-dtrh-host-d, each its own unit (parity row game-dtrh): the meta bridge (DtrhMetaBridge:
+// meta snapshot, meta-command, the Warren shelves), the ccp.art / ccp.spirals / ccp.content origins, bark routing, sfx,
+// fire-payload, mute (native video), payload-state, vn-speaking, session stats,
+// achievements bubble credit, RevealService.Sync, the ccp.mod origin, tucking the panel to the tray. Browser failures and silent ready pages share recovery.
 // Slice D: favorites + asset-stats (engagement history, #3727), the saved Loom spirals (loom-list and loom-*, #3949).
 using System;
 using System.IO;
@@ -391,6 +392,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 DtrhRemoteMedia.AppendTo(m, CoreSettings.Current, copy => WebAssetServer.AssetPath(Path.GetRelativePath(root, copy)),
                     DtrhCopier);
             }
+            GameModDtrhContent.MergeMedia(m, CoreMods.ActiveModPackage?.InstalledPath, "/" + WebAssetServer.ModPrefix);
             Post(GameMediaManifest.Frame(m));
         }
 
@@ -412,11 +414,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             // The player's Motion setting (full / reduced / off) for shared/motion.js.
             motionLevel = RaceSafe(DtrhMotionWire.Current, DtrhMotionWire.Full),
             modId = RaceSafe(() => CoreMods.ActiveModId, "builtin-sissyhypno"),
-            modContent = (object?)null,   // WPF DtrhModContent.BuildInitPayload: null = shipped assets
+            modContent = DtrhModContent(),   // null = shipped assets
             runSetup = DtrhRunWire.RunSetup(CoreSettings.Current),
             m2Test = false,
             plans = ConditioningControlPanel.Services.Vault.PlanCatalog.ToWire(ConditioningControlPanel.Services.Vault.PlanCatalog.Current),
         };
+
+        /// <summary>WPF DtrhModContent.BuildInitPayload (DtrhHostService.cs:292) with urls under the loopback mod prefix.</summary>
+        private static object? DtrhModContent()
+        {
+            var mod = CoreMods.ActiveModPackage;
+            return mod == null ? null : GameModDtrhContent.BuildInitPayload(mod.InstalledPath, mod.Id,
+                mod.Manifest.Identity?.CompanionName, mod.Name, "/" + WebAssetServer.ModPrefix);
+        }
 
         /// <summary>WPF OnRequestRun (:523): persist the hub's choices, deal the run, answer run-config.</summary>
         private void OnDtrhRequestRun(JObject o)
@@ -516,6 +526,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             catch (Exception ex) { Log.Warning("DtrhHost.OnRunEnded: {E}", ex.Message); }
         }
 
+        private Windows.MainShellWindow? _dtrhTuckedPanel;
+
         /// <summary>WPF DtrhHostService.cs:959-981 StartHeartbeatWatch: the page beats only after ready, every ~2 s.</summary>
         private void StartDtrh()
         {
@@ -533,6 +545,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             _dtrhHeartbeatWatch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(DtrhHeartbeatRule.PollSeconds) };
             _dtrhHeartbeatWatch.Tick += (_, _) => CheckDtrhHeartbeat(DtrhUtcNow());
             _dtrhHeartbeatWatch.Start();
+            try
+            {
+                if (Windows.MainShellWindow.Current is { } panel)
+                {
+                    panel.MinimizeToTrayForChaos();
+                    _dtrhTuckedPanel = panel;
+                    Activate();
+                    Web.FocusPage();
+                }
+            }
+            catch (Exception ex) { Log.Debug("DtrhHost: minimize main window failed: {E}", ex.Message); }
         }
 
         // WPF OnVideoStarted / OnVideoEnded (:868-870, :907-909): the haptics half; payload-state stays slice D.
@@ -616,6 +639,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 int minutes = Math.Max(0, (int)(DtrhUtcNow() - opened).TotalMinutes);
                 try { Windows.EmiDesk.EmiTargets.Moment("dtrhClosed", new { minutes }); } catch (Exception ex) { Log.Debug("DtrhHost: emi: {E}", ex.Message); }
             }
+            var panel = _dtrhTuckedPanel;
+            _dtrhTuckedPanel = null;
+            try { panel?.ShowFromTray(); } catch (Exception ex) { Log.Debug("DtrhHost: restore main window failed: {E}", ex.Message); }
             Log.Information("DtrhHostService: closed");
         }
     }
