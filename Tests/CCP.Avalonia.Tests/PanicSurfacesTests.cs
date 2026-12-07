@@ -295,6 +295,7 @@ public sealed class PanicSurfacesTests
         "emergency-exit",
         "dares-cards",
         "dares",
+        "promo-card",
         "companion-audio",
         "audio-playlist",
         "radio",

@@ -5,18 +5,21 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Views.Controls;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Season;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
 
-/// <summary>WPF WinterGiftService on this head. The wire is a fake handler: no network.</summary>
+/// <summary>WPF WinterGiftService / WinterGiftButton on this head. The wire is a fake handler: no network.</summary>
 public sealed class WinterGiftHeadTests
 {
     private const string OpenStatus = "{\"ok\":true,\"on\":true,\"open\":true,\"claimed\":false,\"amount\":25,\"day\":\"2026-12-20\",\"to\":\"2026-12-31\",\"nextInMs\":3600000}";
@@ -222,5 +225,50 @@ public sealed class WinterGiftHeadTests
         WinterGiftHead.UtcNow = () => new DateTime(2027, 2, 1, 0, 0, 0, DateTimeKind.Utc);
         await WinterGiftHead.RefreshAsync();
         Assert.Equal(1, scope.Http.StatusCalls);
+    });
+
+    [Fact]
+    public Task PresentMountsInSlotShowsStateAndPanicStopsWiggle() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var scope = new Scope();
+        Assert.False(WinterGiftButton.Mount(new Window { Content = new StackPanel() }));
+        var slot = new StackPanel { Name = WinterGiftButton.SlotName };
+        var host = new Window { Content = new Border { Child = slot } };
+        host.Show();
+        try
+        {
+            Assert.True(WinterGiftButton.Mount(host));
+            Assert.True(WinterGiftButton.Mount(host));
+            var button = Assert.IsType<WinterGiftButton>(Assert.Single(slot.Children));
+            // Mount started the head (a shell from another test may have started it first, so ask once more).
+            await WinterGiftHead.RefreshAsync();
+            for (var i = 0; i < 200 && WinterGiftHead.Status == null; i++) await Task.Delay(10);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(button.IsVisible && button.IsEnabled);
+            Assert.Contains("25", ToolTip.GetTip(button) as string);
+            Assert.True(button.WiggleArmed);
+
+            // Stand-down (engine or session running): the gate change stops the wiggle, and it comes back after.
+            WinterSeason.AllowAmbientLoopsProvider = () => false;
+            WinterSeason.RaiseChanged();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(button.WiggleArmed);
+            WinterSeason.AllowAmbientLoopsProvider = () => true;
+            WinterSeason.RaiseChanged();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(button.WiggleArmed);
+
+            // Panic stops it, and the engine-stop change that follows a panic does not restart it.
+            WinterSeason.RaisePanic();
+            Assert.False(button.WiggleArmed);
+            WinterSeason.RaiseChanged();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(button.WiggleArmed);
+
+            await WinterGiftHead.ClaimAsync();
+            Assert.False(button.IsEnabled);   // opened today
+            Assert.False(button.WiggleArmed);
+        }
+        finally { host.Close(); }
     });
 }

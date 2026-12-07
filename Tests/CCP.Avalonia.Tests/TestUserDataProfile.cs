@@ -20,6 +20,8 @@ internal static class TestUserDataProfile
         // A chaos run must never grab the desk's right button (X11 grab / Windows low-level hook).
         ConditioningControlPanel.Avalonia.Platform.RipplePointer.Disabled = true;
         ConditioningControlPanel.Avalonia.Platform.Win32Windows.AwarenessDisabled = true;
+        // In the winter window a shown shell would offer the holiday card; HolidayCardTests drive it themselves.
+        ConditioningControlPanel.Avalonia.Platform.HolidayCardHead.Disabled = true;
         // The runner's Windows "Animation effects" flag (off on CI) must not cap every motion test to Reduced.
         ConditioningControlPanel.Avalonia.Platform.UiMotionPreference.OsProbe = () => true;
         // The first-run wizard opens in the OS display language; on a non-English runner that would

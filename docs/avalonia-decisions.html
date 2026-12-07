@@ -1896,5 +1896,17 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Also: the pictures circle on the shared clock, not on the bubble's own Froth time (WPF <code>BubbleItem.FrothTime</code>); the speed and slots are WPF's (<code>FrothRules.PictureSlot</code>).</li>
 <li>Tests: <code>FlashBubbleChaosFrothTests</code>.</li>
 </ul>
+<h2 id="2026-12-07-winter-gift-panic-hold">2026-12-07: A panic holds the winter present's wiggle off for 20 s (row s22-winter-gift)</h2>
+<ul>
+<li>Decision: <code>WinterGiftButton</code> stops its wiggle on <code>WinterSeason.Panic</code> and keeps it off for 20 s (<code>WinterGiftButton.PanicHold</code>, the same cool-down <code>WinterLayer</code> uses after a panic); the wiggle comes back on the next sync after that.</li>
+<li>Deviation from WPF: <code>Services/Season/WinterGiftButton.cs:141-144</code> only stops the wiggle, so the engine-stop season change that a panic itself causes re-arms it at once.</li>
+<li>Tests: <code>WinterGiftHeadTests.PresentMountsInSlotShowsStateAndPanicStopsWiggle</code>.</li>
+</ul>
+<h2 id="2026-12-07-holiday-card-panic-drops-offer">2026-12-07: A panic drops a pending holiday card offer (row s22-holiday-card)</h2>
+<ul>
+<li>Decision: <code>HolidayCardHead</code> stops its 2.5 s offer timer on <code>WinterSeason.Panic</code>; the next panel show or season change arms it again.</li>
+<li>Deviation from WPF: <code>Services/Season/HolidayCard.cs</code> Watch keeps the timer, so a card can be offered right after a panic.</li>
+<li>Tests: <code>HolidayCardTests.PanicDropsAPendingOfferAndTheNextSeasonChangeArmsItAgain</code>.</li>
+</ul>
 </body>
 </html>

@@ -57,6 +57,7 @@ public sealed class RadioPillTests : IDisposable
             Assert.NotNull(pill); Assert.NotNull(slot); Assert.NotNull(online);
             var bar = Assert.IsType<StackPanel>(online!.Parent);
             Assert.True(bar.Children.IndexOf(pill!) < bar.Children.IndexOf(slot!) && bar.Children.IndexOf(slot!) < bar.Children.IndexOf(online));
+            Assert.IsType<WinterGiftButton>(Assert.Single(slot!.Children));   // the gift present mounts in the slot (WPF WinterGiftButton.Mount)
             Assert.Equal("Bambi One", pill!._title.Text);
         }
         finally { shell.Close(); svc.Shutdown(); }
