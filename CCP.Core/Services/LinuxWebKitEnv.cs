@@ -15,6 +15,12 @@ namespace ConditioningControlPanel.Services
     {
         public const string DisableDmabuf = "WEBKIT_DISABLE_DMABUF_RENDERER";
 
+        /// <summary>at-spi2-core's ATK bridge, loaded by GTK on Avalonia's GLib thread for the web views. When the a11y bus
+        /// refuses the connection, atk_bridge_adaptor_init installs its socket hook, then frees its state and returns; the
+        /// next web process that embeds its accessibility plug segfaults the app in spi_register_object_to_path. Set to
+        /// "1" at startup unless the user set it; Avalonia's own AT-SPI does not read it.</summary>
+        public const string NoAtBridge = "NO_AT_BRIDGE";
+
         /// <summary>Present while NVIDIA's kernel module (proprietary or open) is loaded; nouveau creates neither.</summary>
         public static readonly string[] NvidiaProbes = { "/proc/driver/nvidia/version", "/sys/module/nvidia" };
 

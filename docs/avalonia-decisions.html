@@ -1944,5 +1944,22 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Deviation from WPF: <code>Services/Chaos/ChaosModeService.cs:228-242</code> keeps the timestamp across runs.</li>
 <li>Tests: <code>ChaosRunHostTests.Reveal_batch_posts_one_line_only_during_the_run</code> (restart step).</li>
 </ul>
+<h2 id="2026-12-07-linux-webkit-exit-abort-and-atk-bridge">2026-12-07: Linux: WebKitGTK no longer aborts exit, GTK's ATK bridge is off (WebKitContextPin, NO_AT_BRIDGE)</h2>
+<ul>
+<li>Exit SIGABRT (cores 2336463, 2609421, 2625298; the "shutdown-only SIGABRT" residual above): WebKitGTK drops its default
+<code>WebKitWebContext</code> from a static destructor in <code>exit()</code>, on the process main thread, while Avalonia runs WebKit on its GLib thread.
+When every view was already disposed, that unref freed the process pool on the wrong thread and WTF aborted. The saves had all run
+(the abort is after <code>Main</code> returned), but every exit left a core dump and a failed unit. <code>WebHost</code> now takes one
+reference on each web view's context (<code>Platform/WebKitContextPin</code>); Avalonia never releases the contexts it creates, so only the
+default one lives longer, until the process ends.</li>
+<li>Mid-run SIGSEGV shown as "stack smashing detected" (cores 2664541, 2684701, a web game open): at-spi2-core's
+<code>atk_bridge_adaptor_init</code> installs its socket hook before connecting to the a11y bus and, when the bus refuses, frees its state
+but leaves the hook. The next web process that embeds its accessibility plug derefs that state (<code>spi_register_object_to_path</code>),
+and coreclr's signal handler then fails its stack check. <code>Program.Main</code> sets <code>NO_AT_BRIDGE=1</code> (libc <code>setenv</code>, never over a
+user value) before GTK starts.</li>
+<li>Deviation: screen readers no longer see the contents of web views through ATK on Linux; Avalonia's own AT-SPI tree is unchanged.
+WPF (WebView2 on Windows) has no counterpart. A user who needs it sets <code>NO_AT_BRIDGE=0</code>.</li>
+<li>Tests: <code>WebKitContextPinTests</code>, <code>WebKitEnvStartupTests.StartupDisablesTheAtkBridgeUnlessTheUserSetIt</code>.</li>
+</ul>
 </body>
 </html>

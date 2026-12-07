@@ -30,6 +30,9 @@ namespace ConditioningControlPanel.Avalonia
             setenv(name, value, 0);
         }
 
+        // A broken a11y bus made GTK's ATK bridge crash the app when a web game opened (LinuxWebKitEnv.NoAtBridge).
+        private static void DisableAtkBridge() => setenv(ConditioningControlPanel.Services.LinuxWebKitEnv.NoAtBridge, "1", 0);
+
         // Avalonia 12.2.0 throws on any Type 1 face fontconfig matches (SkiaTypeface.ReadTableDirectory -> GetTableTags):
         // on Fedora the fallback for U+2715 is urw-base35's D050000L.t1, which aborted startup (distro-check fedora).
         // shortcut: hides Type 1 fonts from the whole process, drop once Avalonia ships AvaloniaUI/Avalonia#22973 (after 12.2.0).
@@ -60,11 +63,14 @@ namespace ConditioningControlPanel.Avalonia
             if (OperatingSystem.IsLinux())
             {
                 ApplyWebKitEnv();   // before any thread or WebKitGTK init (LinuxWebKitEnv)
+                DisableAtkBridge();   // before GTK init on the GLib thread
                 HideType1Fonts();   // before Skia or GTK first reads fontconfig
                 // --webkit-env-check prints the value WebKitGTK's own getenv sees, then exits (WebKitEnvStartupTests).
-                if (Array.IndexOf(args, "--webkit-env-check") >= 0)
+                // --webkit-env-check NO_AT_BRIDGE prints that variable instead.
+                var wec = Array.IndexOf(args, "--webkit-env-check");
+                if (wec >= 0)
                 {
-                    var native = getenv(ConditioningControlPanel.Services.LinuxWebKitEnv.DisableDmabuf);
+                    var native = getenv(wec + 1 < args.Length ? args[wec + 1] : ConditioningControlPanel.Services.LinuxWebKitEnv.DisableDmabuf);
                     Console.WriteLine(native == IntPtr.Zero ? "unset" : "=" + System.Runtime.InteropServices.Marshal.PtrToStringUTF8(native));
                     return 0;
                 }

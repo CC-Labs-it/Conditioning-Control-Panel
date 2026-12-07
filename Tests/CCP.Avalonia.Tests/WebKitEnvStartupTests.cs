@@ -10,7 +10,7 @@ namespace CCP.Avalonia.Tests;
 // Runs the real Program.Main in a child process so the native setenv never touches this test host.
 public class WebKitEnvStartupTests
 {
-    private static string Run(string nvidiaProbe, string? userValue)
+    private static string Run(string nvidiaProbe, string? userValue, string variable = "WEBKIT_DISABLE_DMABUF_RENDERER")
     {
         var dir = AppContext.BaseDirectory;
         var info = new ProcessStartInfo(Path.GetFullPath(Path.Combine(
@@ -22,10 +22,11 @@ public class WebKitEnvStartupTests
             info.ArgumentList.Add(a);
         info.ArgumentList.Add(Path.Combine(dir, "CCP.Avalonia.dll"));
         info.ArgumentList.Add("--webkit-env-check");
+        info.ArgumentList.Add(variable);
         info.Environment["CCP_USERDATA_DIR"] = Path.Combine(Path.GetTempPath(), "ccp-webkit-env-" + Guid.NewGuid().ToString("N"));
         info.Environment["CCP_NVIDIA_PROBE"] = "/nonexistent " + nvidiaProbe;
-        info.Environment.Remove("WEBKIT_DISABLE_DMABUF_RENDERER");
-        if (userValue != null) info.Environment["WEBKIT_DISABLE_DMABUF_RENDERER"] = userValue;
+        info.Environment.Remove(variable);
+        if (userValue != null) info.Environment[variable] = userValue;
         using var proc = Process.Start(info)!;
         var stderr = proc.StandardError.ReadToEndAsync();
         var stdout = proc.StandardOutput.ReadToEnd();
@@ -49,5 +50,16 @@ public class WebKitEnvStartupTests
             Assert.Equal(expected, Run(probe, user));
         }
         finally { File.Delete(probe); }
+    }
+
+    // GTK's ATK bridge segfaulted the app in spi_register_object_to_path when the a11y bus refused it and a web game opened
+    // (cores 2664541, 2684701): NO_AT_BRIDGE=1 in the native environment, unless the user set a value.
+    [Theory]
+    [InlineData(null, "=1")]
+    [InlineData("0", "=0")]
+    public void StartupDisablesTheAtkBridgeUnlessTheUserSetIt(string? user, string expected)
+    {
+        if (!OperatingSystem.IsLinux()) Assert.Skip("GTK's ATK bridge and the libc environment are Linux only.");
+        Assert.Equal(expected, Run("/nonexistent", user, "NO_AT_BRIDGE"));
     }
 }
