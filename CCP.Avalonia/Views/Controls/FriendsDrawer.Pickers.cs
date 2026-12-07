@@ -306,7 +306,7 @@ public sealed partial class FriendsDrawer
 /// <summary>WPF InviteCodes + CatalogueWatches. Chess uses the game host; Goon waits for its host.</summary>
 internal static class FriendsInviteCodes
 {
-    public static Func<string?> GoonCode { get; set; } = () => null;
+    public static Func<string?> GoonCode { get; set; } = () => ConditioningControlPanel.Avalonia.Views.Games.GameWindow.GoonRoomCode;
     public static Func<string, TimeSpan, Task<string?>> ChallengeFriend { get; set; } = ConditioningControlPanel.Avalonia.Views.Games.GameWindow.ChallengePbpFriend;
     public static Func<bool> HostsChess { get; set; } = () => true;
     public static Func<IReadOnlyList<(string Id, string Title)>> CatalogueWatches { get; set; } = () => Array.Empty<(string, string)>();

@@ -1,5 +1,10 @@
 using System;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Avalonia.Threading;
+using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Services.Friends;
 using ConditioningControlPanel.Services.GoonGame;
 using ConditioningControlPanel.Services.Transfer;
 using Newtonsoft.Json.Linq;
@@ -15,11 +20,81 @@ internal sealed partial class GameWindow
     private long? _goonPaint;
     private bool _goonRetried;
     private static int _goonPanicEpoch;
+    // WPF GoonHostService.cs:111-112,148-155: waiting room code and host-busy signals for friends invites.
+    private static string? _goonRoomCode;
+    private static bool _goonPendingAutoHost;
+    private static event Action? GoonWindowClosed;
+    internal static string? GoonRoomCode => _goonRoomCode;
+    internal static event Action? GoonRoomCodeChanged;
+    internal static event Action? GoonHostBusy;
+
+    private static GameWindow? LiveGoonWindow() { lock (Open) return Open.FirstOrDefault(w => string.Equals(w.Spec.Id, "goon", StringComparison.OrdinalIgnoreCase) && !w._closing); }
+
+    private static void RaiseSafe(Action? handlers)
+    {
+        if (handlers == null) return;
+        foreach (Action h in handlers.GetInvocationList()) try { h(); } catch (Exception ex) { Diag.Swallowed(ex); }
+    }
+
+    // WPF GoonHostService.cs:163-175: ask a live window for a room, else launch with autoHost pending.
+    internal static bool LaunchGoonToHost()
+    {
+        if (LiveGoonWindow() is { } live)
+        {
+            try { live.Post(new { type = "host-now" }); } catch (Exception ex) { Diag.Swallowed(ex); }
+            live.Activate();
+            return true;
+        }
+        _goonPendingAutoHost = true;
+        var opened = Launch("goon");
+        if (opened == null) _goonPendingAutoHost = false;
+        return opened != null;
+    }
+
+    // WPF GoonHostService.cs:1169-1174: consume the one-shot autoHost flag on the first init.
+    internal static bool TakeGoonPendingAutoHost() { var a = _goonPendingAutoHost; _goonPendingAutoHost = false; return a; }
+
+    // WPF GoonHostService.cs:179-200: reuse a waiting room code, else ask the page and wait for room-code or host-busy.
+    internal static async Task<(string? Code, bool Busy)> OpenGoonRoomForInviteAsync(TimeSpan timeout)
+    {
+        if (!string.IsNullOrEmpty(_goonRoomCode)) return (_goonRoomCode, false);
+        var tcs = new TaskCompletionSource<(string?, bool)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnCode() { var c = _goonRoomCode; if (!string.IsNullOrEmpty(c)) tcs.TrySetResult((c, false)); }
+        void OnBusy() => tcs.TrySetResult((null, true));
+        void OnClosed() => tcs.TrySetResult((null, false));
+        GoonRoomCodeChanged += OnCode; GoonHostBusy += OnBusy; GoonWindowClosed += OnClosed;
+        try
+        {
+            if (!LaunchGoonToHost()) return (null, false);
+            if (tcs.Task.IsCompleted) return tcs.Task.Result;
+            using var delayCts = new CancellationTokenSource();
+            var done = await Task.WhenAny(tcs.Task, Task.Delay(timeout < TimeSpan.Zero ? TimeSpan.Zero : timeout, delayCts.Token)).ConfigureAwait(false);
+            delayCts.Cancel();
+            return done == tcs.Task ? tcs.Task.Result : (null, false);
+        }
+        finally { GoonRoomCodeChanged -= OnCode; GoonHostBusy -= OnBusy; GoonWindowClosed -= OnClosed; }
+    }
+
+    // WPF GoonHostService.cs:202-216: update room code, friends hosting activity, and listeners.
+    private static void SetGoonRoomCode(string? code, bool again)
+    {
+        if (code == _goonRoomCode && !again) return;
+        _goonRoomCode = code;
+        try
+        {
+            if (code != null && LiveGoonWindow() != null) FriendsHead.Service?.EnterActivity(PresenceActivity.GoonHosting);
+            else FriendsHead.Service?.LeaveActivity(PresenceActivity.GoonHosting);
+        }
+        catch (Exception ex) { Diag.Swallowed(ex); }
+        RaiseSafe(GoonRoomCodeChanged);
+    }
 
     private void StartGoonWatch()
     {
         _goonBeat = _goonPaintMove = _goonTick = GoonUtcNow();
         GoonCacheBridge.Attach(PostGoonCache);
+        // WPF GoonHostService.cs:340: publish Goon activity while the window is open.
+        try { FriendsHead.Service?.EnterActivity(PresenceActivity.Goon); } catch (Exception ex) { Diag.Swallowed(ex); }
         _goonWatch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(GoonHostRules.WatchIntervalSeconds) };
         _goonWatch.Tick += (_, _) => CheckGoonWatch(GoonUtcNow());
         _goonWatch.Start();
@@ -39,6 +114,8 @@ internal sealed partial class GameWindow
                 break;
             case "ready":
                 BootGoonInbox();
+                // WPF GoonHostService.cs:448: a fresh document hosts nothing until it says so.
+                SetGoonRoomCode(null, again: false);
                 _goonBeat = _goonPaintMove = _goonTick = GoonUtcNow();
                 _goonPaint = null;
                 break; // the shared ready handler owns init until the Goon init slice lands
@@ -53,6 +130,19 @@ internal sealed partial class GameWindow
                     _goonPaint = paint;
                     _goonPaintMove = now;
                 }
+                handled = true;
+                break;
+            case "room-code": // WPF GoonHostService.cs:834-840: waiting room code for friends invite
+                if (!_closing)
+                {
+                    var raw = message["code"]?.Type == JTokenType.String ? (string?)message["code"] : null;
+                    var code = string.IsNullOrEmpty(raw) ? null : GoonJoinCode.Normalize(raw);
+                    SetGoonRoomCode(code, again: code != null);
+                }
+                handled = true;
+                break;
+            case "host-busy": // WPF GoonHostService.cs:841-843: host-now ask landed mid-match
+                if (!_closing) RaiseSafe(GoonHostBusy);
                 handled = true;
                 break;
         }
@@ -91,7 +181,16 @@ internal sealed partial class GameWindow
 
     private void StopGoonWatch()
     {
-        // WPF GoonHostService.cs:2113-2118: a closed match must not strand the queue.
+        // WPF GoonHostService.cs:2113-2118,2228-2235: clear room code, friends presence and match pause on close.
+        _goonPendingAutoHost = false;
+        SetGoonRoomCode(null, again: false);
+        try
+        {
+            FriendsHead.Service?.LeaveActivity(PresenceActivity.GoonHosting);
+            FriendsHead.Service?.LeaveActivity(PresenceActivity.Goon);
+        }
+        catch (Exception ex) { Diag.Swallowed(ex); }
+        RaiseSafe(GoonWindowClosed);
         try { GoonCacheBridge.Detach(); } catch (Exception ex) { Diag.Swallowed(ex); }
         try { TransferCompressionService.Instance.ResumeAfterMatch(); } catch (Exception ex) { Diag.Swallowed(ex); }
         _goonWatch?.Stop();
