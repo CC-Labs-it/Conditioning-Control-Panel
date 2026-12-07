@@ -52,6 +52,17 @@ public sealed class WinterLayerTests
     });
 
     [Fact]
+    public void StandDown_ClearsTheSnowAtOnce_WithoutAFastClockFade() => AvaloniaTestDispatcher.Run(() =>
+    {
+        using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20));
+        double now = 10; var (_, layer) = ShowLayer(scope); layer.Clock = () => now;
+        for (int i = 0; i < 10; i++) { now += 0.033; layer.Tick(0.033f); }
+        Assert.True(layer.TimerRunning && layer.FlakeCount > 0);
+        WinterSeason.AllowAmbientLoopsProvider = () => false; now += 0.033; WinterSeason.RaiseChanged();
+        Assert.False(layer.TimerRunning); Assert.Equal(0, layer.FlakeCount); // WPF WinterLayer.cs:329-331: Still, then not animating
+    });
+
+    [Fact]
     public void Panic_HidesClearsStopsTimer_AndStopWinsOverQueuedWake() => AvaloniaTestDispatcher.Run(() =>
     {
         using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20));
