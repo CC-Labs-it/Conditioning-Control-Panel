@@ -20,8 +20,8 @@ pub=$root/CCP.Avalonia/bin/publish/linux-x64
 . "$root/packaging/linux/vlc/versions.env"
 vlc=$root/packaging/linux/vlc
 vlcrt=${CCP_VLC_RUNTIME:-$vlc/out/$ARTIFACT.tar.gz}
-srcsha=$SOURCES_SHA256
 if [ -n "${RUNTIME_URL:-}" ]; then
+  srcsha=$SOURCES_SHA256   # a published runtime pins its sources too; versions.env has neither until then
   if [ ! -f "$vlcrt" ]; then
     mkdir -p "$(dirname "$vlcrt")"
     curl -fL --retry 3 -o "$vlcrt.part" "$RUNTIME_URL" >&2
@@ -43,6 +43,9 @@ fi
 rm -rf "$pub"
 dotnet publish "$root/CCP.Avalonia/CCP.Avalonia.csproj" -c Release -p:PublishProfile=linux-x64 >&2
 test -f "$pub/libvosk.so"
+# sherpa-onnx with its own ONNX Runtime 1.24.4, apart from OCR's 1.32.0 in the root (CCP.Avalonia.csproj).
+test -f "$pub/runtimes/linux-x64/native/sherpa/libsherpa-onnx-c-api.so"
+test -f "$pub/runtimes/linux-x64/native/sherpa/libonnxruntime.so"
 # The small model (~40 MB, sha256-pinned), where SpeechEngine.DefaultModelRoots looks first.
 model=$(bash "$root/.github/scripts/fetch-vosk-model.sh")
 mkdir -p "$pub/Resources/Models/vosk"

@@ -72,7 +72,16 @@ public sealed class ReleaseEvidenceTests : IDisposable
         Write(".github/scripts/fetch-vosk-model.sh", "echo \"$(dirname \"$0\")/../../model/vosk-model-small-en-us-0.15\"\n");
         Write("model/vosk-model-small-en-us-0.15/am/final.mdl", "acoustic fixture");
         Write("model/vosk-model-small-en-us-0.15/conf/mfcc.conf", "config fixture");
-        Write("bin/dotnet", "#!/bin/bash\nmkdir -p CCP.Avalonia/bin/publish/linux-x64\ntouch CCP.Avalonia/bin/publish/linux-x64/libvosk.so\n");
+        Write("bin/dotnet", "#!/bin/bash\nd=CCP.Avalonia/bin/publish/linux-x64\nmkdir -p $d/runtimes/linux-x64/native/sherpa\n" +
+            "touch $d/libvosk.so $d/runtimes/linux-x64/native/sherpa/libsherpa-onnx-c-api.so $d/runtimes/linux-x64/native/sherpa/libonnxruntime.so\n");
+        // The libVLC runtime: a local build vlc/check.sh already passed (its .checked stamp), so no container build runs.
+        Write("packaging/linux/vlc/versions.env", "ARTIFACT=ccp-vlc-runtime-fixture\n");
+        Write("packaging/linux/VLC-NOTICES.txt", "vlc notices fixture");
+        Write("vlc-runtime/lib/libvlc.so.5", "libvlc fixture");
+        var runtime = Path.Combine(root, "packaging/linux/vlc/out/ccp-vlc-runtime-fixture.tar.gz");
+        Directory.CreateDirectory(Path.GetDirectoryName(runtime)!);
+        Run("tar", root, "czf", runtime, "-C", "vlc-runtime", "lib");
+        File.WriteAllText(runtime + ".checked", Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(runtime))));
         Run("chmod", root, "+x", Path.Combine(root, "bin/dotnet"));
         var archive = Run("bash", root, "-c", "PATH=\"$PWD/bin:$PATH\" bash packaging/linux/build-tarball.sh").Trim();
         var extracted = Directory.CreateDirectory(Path.Combine(root, "extracted")).FullName;
@@ -89,6 +98,8 @@ public sealed class ReleaseEvidenceTests : IDisposable
         Assert.True(File.Exists(Path.Combine(install, "LICENSE")));
         Assert.True(File.Exists(Path.Combine(install, "libvosk.so")));
         Assert.True(File.Exists(Path.Combine(install, "conditioning-control-panel.sh")));
+        Assert.True(File.Exists(Path.Combine(install, "lib/libvlc.so.5")));
+        Assert.True(File.Exists(Path.Combine(install, "runtimes/linux-x64/native/sherpa/libonnxruntime.so")));
         var notices = File.ReadAllText(Path.Combine(install, "THIRD-PARTY-NOTICES.txt"));
         Assert.Contains("skiasharp.nativeassets.linux 1.0.0", notices);
         Assert.Contains("microsoft.ml.onnxruntime ThirdPartyNotices.txt fixture", notices);

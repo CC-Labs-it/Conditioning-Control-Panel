@@ -97,6 +97,23 @@ namespace ConditioningControlPanel.Avalonia
                 Check("bundled Vosk model loads from the install folder",
                     status == ConditioningControlPanel.Services.Speech.SpeechModelStatus.Ok, status.ToString());
             }
+            // Linux ships sherpa-onnx with its own ONNX Runtime beside OCR's (CCP.Avalonia.csproj); sherpa loads first here,
+            // OnnxRuntimeSplitTests covers OCR first. A load failure reads as no words and leaves the engine unavailable.
+            if (OperatingSystem.IsLinux())
+            {
+                const string name = "sherpa-onnx and Screen OCR each load their ONNX Runtime";
+                try
+                {
+                    var sherpa = Platform.SherpaWakeSpotter.NativeVersion();
+                    using var ocr = new Platform.RapidScreenOcrEngine(languages: () => ["en"]);
+                    var pixels = new byte[64 * 64 * 4];
+                    Array.Fill(pixels, (byte)255);
+                    ocr.Recognize(new ConditioningControlPanel.Services.ScreenCapture.ScreenFrame("smoke", new System.Drawing.Rectangle(0, 0, 64, 64),
+                        1, 64, 64, 64 * 4, ConditioningControlPanel.Services.ScreenCapture.ScreenPixelFormat.Bgra32, pixels));
+                    Check(name, ocr.IsAvailable, $"sherpa-onnx {sherpa}");
+                }
+                catch (Exception ex) { Check(name, false, ex.Message); }
+            }
             Console.WriteLine();
             Console.WriteLine(failures == 0
                 ? "Linux head can produce every value it renders."

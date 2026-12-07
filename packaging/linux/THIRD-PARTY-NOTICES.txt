@@ -85,7 +85,9 @@ The Racing Thoughts engine is not bundled; see RT-ENGINE-NOTICES.txt.
 10. sherpa-onnx (NuGet org.k2fsa.sherpa.onnx and org.k2fsa.sherpa.onnx.runtime.linux-x64)
     Apache-2.0 (package licence expression), Copyright 2019-2023 Xiaomi Corporation.
     https://github.com/k2-fsa/sherpa-onnx
-    Files: libsherpa-onnx-c-api.so, sherpa-onnx.dll, libonnxruntime.so.
+    Files: sherpa-onnx.dll, runtimes/linux-x64/native/sherpa/libsherpa-onnx-c-api.so and
+    runtimes/linux-x64/native/sherpa/libonnxruntime.so (ONNX Runtime 1.24.4 as the package
+    ships it, apart from the 1.32.0 copy of item 4; licence and notices as in item 4).
     Licence text: Apache-2.0 below. The packages ship no licence file of their own.
 
 11. RapidOcrNet (NuGet RapidOcrNet) and its PP-OCRv5 models
