@@ -71,6 +71,39 @@ public sealed class PopQuizHostTests
         return Task.CompletedTask;
     });
 
+    [Fact]
+    public Task OpenDoesNotStackASecondQuiz() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+
+        var host = PopQuizHost.Instance;
+        var first = new PopQuizWindow();
+        try
+        {
+            first.Show();
+            Assert.True(host.IsQuizOpen);
+
+            // Simulate a request that already passed the scheduler's open check.
+            host.Open(isTest: true);
+
+            first.Close();
+            Assert.False(host.IsQuizOpen);
+
+            host.Open(isTest: true);
+            Assert.True(host.IsQuizOpen);
+        }
+        finally
+        {
+            if (first.IsVisible) first.Close();
+            host.CloseAll();
+        }
+
+        return Task.CompletedTask;
+    });
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
