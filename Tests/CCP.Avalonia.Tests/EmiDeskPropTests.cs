@@ -31,7 +31,8 @@ public class EmiDeskPropTests
     public Task PlateTracksBodyAndChainAndHideClearIt() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         Setup();
-        var desk = new EmiDeskWindow();
+        // Never the real cursor: on a CI desktop it can rest over her, and the hover chain takes the prop down mid-test.
+        var desk = new EmiDeskWindow { AlivePointer = () => null };
         try
         {
             desk.Show(); Dispatcher.UIThread.RunJobs();
@@ -78,7 +79,8 @@ public class EmiDeskPropTests
         CoreSettings.Current.GentleVisuals = false;
         UiMotionPreference.OsProbe = () => true;
         UiMotionPreference.CacheStamp = long.MinValue;
-        var desk = new EmiDeskWindow();
+        // Never the real cursor: on a CI desktop it can rest over her, and the hover chain takes the prop down mid-test.
+        var desk = new EmiDeskWindow { AlivePointer = () => null };
         try
         {
             desk.Show(); Dispatcher.UIThread.RunJobs();
@@ -113,7 +115,8 @@ public class EmiDeskPropTests
     public Task HoldEndsAndMissingArtDeclines() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         Setup();
-        var desk = new EmiDeskWindow();
+        // Never the real cursor: on a CI desktop it can rest over her, and the hover chain takes the prop down mid-test.
+        var desk = new EmiDeskWindow { AlivePointer = () => null };
         string path = EmiProps.Path("phone")!;
         string backup = path + "." + Guid.NewGuid().ToString("N");
         try
