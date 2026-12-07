@@ -9445,6 +9445,7 @@
   "chaos_expiry_name_braindrain": "脑力消耗",
   "chaos_expiry_name_gif": "GIF 瀑布",
   "webcam_camera_unavailable_detail": "摄像头不可用。它可能正被其他应用使用，或被摄像头隐私设置阻止。",
+  "webcam_etw_unavailable_detail": "摄像头追踪不可用：此电脑上的 Windows 事件跟踪 (ETW) 受到限制（组策略、杀毒软件或已禁用的事件日志服务）。解决后请重启应用。",
   "webcam_capture_retry_fmt": "摄像头响应缓慢。正在尝试其他方法（{0}/{1}）。",
   "installer_fileassoc_task": "在媒体文件 (.mp4、.mp3 等) 的右键菜单中添加“用 CCP 打开”",
   "installer_fileassoc_group": "文件关联:",

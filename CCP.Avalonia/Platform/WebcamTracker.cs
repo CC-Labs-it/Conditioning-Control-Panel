@@ -353,6 +353,19 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
         public bool Start() => Start(Volatile.Read(ref _gen));
 
+        /// <summary>Set for the session once ONNX Runtime failed on ETW (WPF _modelInitPermanentlyFailed); internal: tests.</summary>
+        internal volatile bool ModelInitPermanentlyFailed;
+
+        /// <summary>WPF matches "ETW" anywhere, which also hits "network" and "between"; whole word or etw_sink here
+        /// (decisions 2026-12-07). Inner exceptions count: OrtEnv can fail inside a type initializer.</summary>
+        internal static bool IsEtwFailure(Exception? ex)
+        {
+            for (; ex != null; ex = ex.InnerException)
+                if (System.Text.RegularExpressions.Regex.IsMatch(ex.Message ?? "", @"\bETW\b|etw_sink", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                    return true;
+            return false;
+        }
+
         private bool Start(int gen)
         {
             lock (_gate) { if (_disposed) return false; }
@@ -369,6 +382,12 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 if (!WebcamConsent.IsCurrent(CoreSettings.Current)) { LastError = "Webcam consent is not current."; return false; }
                 SetTrackingState(WebcamTrackingState.Starting);
                 began = true;
+                // WPF WebcamTrackingService.cs:1039-1045: ONNX Runtime cannot start on this machine this session.
+                if (ModelInitPermanentlyFailed)
+                {
+                    LastError = Loc.Get("webcam_etw_unavailable_detail");
+                    return false;
+                }
                 // WPF #743: a loop a timed-out Stop gave up on may still hold the camera.
                 if (IsClosing)
                 {
@@ -393,8 +412,19 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 }
                 catch (Exception ex)
                 {
-                    Log.Warning(ex, "[Webcam] eye-tracking models failed to load");
-                    LastError = "Webcam tracking is unavailable: the eye-tracking models could not be loaded.";
+                    // WPF :1770-1789: an ETW registration failure will not recover this session, so later
+                    // starts refuse at once instead of loading the models again.
+                    if (IsEtwFailure(ex))
+                    {
+                        ModelInitPermanentlyFailed = true;
+                        Log.Warning("[Webcam] ONNX Runtime cannot initialize because Windows Event Tracing (ETW) is restricted on this machine");
+                        LastError = Loc.Get("webcam_etw_unavailable_detail");
+                    }
+                    else
+                    {
+                        Log.Warning(ex, "[Webcam] eye-tracking models failed to load");
+                        LastError = "Webcam tracking is unavailable: the eye-tracking models could not be loaded.";
+                    }
                     run.Release();
                     return false;
                 }

@@ -1858,6 +1858,11 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Why: WPF only rebuilds on a monitor target change (<code>Features/MonitorTargetPicker.xaml.cs:144-159</code>); a hotplug leaves its windows on the old geometry (<code>App.xaml.cs:945-949</code> only clears the screen cache). Here the windows are override-redirect X windows sized to the old screens, so a plug or unplug would leave text off screen.</li>
 <li>Side effect: if a hotplug briefly reports no screens, the restart ends the text instead of bringing it back. Panic still wins: Stop unsubscribes before closing and Restart returns when not running.</li>
 <li>Alternatives: WPF behaviour (no refresh until the next start).</li>
+<h2 id="2026-12-07-webcam-etw-latch-match">2026-12-07: The webcam ETW latch matches ETW as a word or etw_sink (row shell-webcam)</h2>
+<ul>
+<li>Decision: <code>WebcamTracker.IsEtwFailure</code> latches the session-long model-load refusal only when an exception message (or an inner one) contains ETW as a whole word or <code>etw_sink</code>, case-insensitive.</li>
+<li>Deviation from WPF: <code>WebcamTrackingService.cs:1777-1778</code> tests the substring &quot;ETW&quot; case-insensitive, which also matches &quot;network&quot; and &quot;between&quot;, so an unrelated load error could disable webcam tracking until restart.</li>
+<li>Tests: <code>WebcamTrackerTests.IsEtwFailure_MatchesEtwOnlyAsAWordOrTheSink</code>.</li>
 </ul>
 </body>
 </html>

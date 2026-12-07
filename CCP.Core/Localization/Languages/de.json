@@ -8944,6 +8944,7 @@
   "chaos_expiry_name_braindrain": "Brain Drain",
   "chaos_expiry_name_gif": "GIF-Kaskade",
   "webcam_camera_unavailable_detail": "Kamera nicht verfügbar. Sie wird möglicherweise von einer anderen App verwendet oder durch die Kamera-Datenschutzeinstellungen blockiert.",
+  "webcam_etw_unavailable_detail": "Webcam-Tracking ist nicht verfügbar: Die Windows-Ereignisablaufverfolgung (ETW) ist auf diesem Rechner eingeschränkt (Gruppenrichtlinie, Antivirus oder ein deaktivierter Ereignisprotokolldienst). Starte die App neu, sobald das behoben ist.",
   "webcam_capture_retry_fmt": "Die Kamera reagiert langsam. Eine andere Methode wird versucht ({0}/{1}).",
   "installer_fileassoc_task": "'Mit CCP öffnen' zum Rechtsklickmenü für Mediendateien hinzufügen (.mp4, .mp3 usw.)",
   "installer_fileassoc_group": "Dateizuordnungen:",

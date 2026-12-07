@@ -8944,6 +8944,7 @@
   "chaos_expiry_name_braindrain": "브레인 드레인",
   "chaos_expiry_name_gif": "GIF 연속 표시",
   "webcam_camera_unavailable_detail": "카메라를 사용할 수 없습니다. 다른 앱에서 사용 중이거나 카메라 개인정보 설정에 의해 차단되었을 수 있습니다.",
+  "webcam_etw_unavailable_detail": "웹캠 추적을 사용할 수 없습니다. 이 PC에서 Windows 이벤트 추적(ETW)이 제한되어 있습니다(그룹 정책, 백신 프로그램 또는 비활성화된 이벤트 로그 서비스). 해결한 후 앱을 다시 시작하세요.",
   "webcam_capture_retry_fmt": "카메라 응답이 느립니다. 다른 방법을 시도하는 중입니다 ({0}/{1}).",
   "installer_fileassoc_task": "미디어 파일(.mp4, .mp3 등)의 오른쪽 클릭 메뉴에 'CCP로 열기' 추가",
   "installer_fileassoc_group": "파일 연결:",

@@ -8944,6 +8944,7 @@
   "chaos_expiry_name_braindrain": "brain drain",
   "chaos_expiry_name_gif": "cascata de GIFs",
   "webcam_camera_unavailable_detail": "Câmera indisponível. Outro aplicativo pode estar usando a câmera ou as configurações de privacidade podem estar bloqueando o acesso.",
+  "webcam_etw_unavailable_detail": "O rastreamento pela webcam não está disponível: o Rastreamento de Eventos do Windows (ETW) está restrito neste computador (Política de Grupo, antivírus ou serviço Log de Eventos desativado). Reinicie o app depois de resolver isso.",
   "webcam_capture_retry_fmt": "A câmera está demorando para responder. Tentando outro método ({0}/{1}).",
   "installer_fileassoc_task": "Adicionar 'Abrir com CCP' ao menu de clique direito de arquivos de mídia (.mp4, .mp3 etc.)",
   "installer_fileassoc_group": "Associações de arquivos:",

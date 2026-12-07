@@ -9679,6 +9679,7 @@
   "chaos_expiry_name_braindrain": "brain drain",
   "chaos_expiry_name_gif": "cascata di GIF",
   "webcam_camera_unavailable_detail": "Fotocamera non disponibile. Potrebbe essere usata da un’altra app o bloccata dalle impostazioni di privacy.",
+  "webcam_etw_unavailable_detail": "Il tracciamento con la webcam non è disponibile: il Tracciamento eventi di Windows (ETW) è limitato su questo computer (Criteri di gruppo, antivirus o servizio Registro eventi disattivato). Riavvia l’app dopo averlo risolto.",
   "webcam_capture_retry_fmt": "La fotocamera risponde lentamente. Provo un altro metodo ({0}/{1}).",
   "installer_fileassoc_task": "Aggiungi 'Apri con CCP' al menu contestuale dei file multimediali (.mp4, .mp3, ecc.)",
   "installer_fileassoc_group": "Associazioni file:",
