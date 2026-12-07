@@ -712,6 +712,7 @@ namespace ConditioningControlPanel.Services
             Step("pop-quiz", () => CoreEngine.PopQuiz?.Stop());   // SessionEngine.cs:372
             Step("corner-gif", () => CloseCornerGif(handBack: true, stepName: "stop:corner-gif"));   // SessionEngine.cs:356
 
+            Step("unduck", CoreAudio.ForceUnduck);   // SessionEngine.cs:407-408, subliminals and flashes may have left audio ducked
             var s = CoreSettings.Current;
             Step("flash-ramp", s.ClearSessionFlashRamp);   // SessionEngine.cs:390, ahead of the restore
             PinkOpacity = SpiralOpacity = null;   // WPF ReleaseOpacityRampHolds
