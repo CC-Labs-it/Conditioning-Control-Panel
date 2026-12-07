@@ -236,13 +236,27 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             catch (Exception ex) { Log.Warning(ex, "OnStillOnActivity handler failed"); }
         }
 
+        private static int _awarenessSpeechStopGeneration;
+
+        /// <summary>Invalidates queued awareness v2 speech posted to the UI dispatcher when the
+        /// observer stops, panics, or tears down on exit.</summary>
+        internal static void InvalidateQueuedAwarenessSpeech() =>
+            System.Threading.Interlocked.Increment(ref _awarenessSpeechStopGeneration);
+
         /// <summary>WPF Reactions.cs:287 SpeakAwarenessLine: Awareness v2's delivery, called by the arbiter through
         /// <c>AvatarAwarenessSpeaker</c> after every gate said yes, so it holds none. Rare and up double bounce.</summary>
         public void SpeakAwarenessLine(string text, bool doubleBounce)
         {
-            if (string.IsNullOrWhiteSpace(text)) return;
+            if (_avatarSetsClosed || App.AwarenessObserverHost is { IsRunning: false } || string.IsNullOrWhiteSpace(text)) return;
+            var stopGen = System.Threading.Volatile.Read(ref _speechStopGeneration);
+            var awarenessGen = System.Threading.Volatile.Read(ref _awarenessSpeechStopGeneration);
             RunOnAvatar(() =>
             {
+                if (_avatarSetsClosed
+                    || App.AwarenessObserverHost is { IsRunning: false }
+                    || stopGen != System.Threading.Volatile.Read(ref _speechStopGeneration)
+                    || awarenessGen != System.Threading.Volatile.Read(ref _awarenessSpeechStopGeneration))
+                    return;
                 try
                 {
                     if (doubleBounce) PlayDoubleBounce();

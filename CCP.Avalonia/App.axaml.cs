@@ -134,7 +134,8 @@ namespace ConditioningControlPanel.Avalonia
         {
             var memory = new ConditioningControlPanel.Services.Awareness.StubCompanionMemory();
             var scorer = new ConditioningControlPanel.Services.Awareness.WorthinessScorer();
-            var arbiter = new ConditioningControlPanel.Services.Awareness.ReactionArbiter(scorer: scorer, memory: memory);
+            var arbiter = new ConditioningControlPanel.Services.Awareness.ReactionArbiter(scorer: scorer, memory: memory)
+                { SilentOnCancel = true };   // docs/avalonia-decisions.html: a stop or panic never falls back to a bark
             ConditioningControlPanel.Services.Awareness.AwarenessLive.Memory = memory;   // WPF :3103, the wipe forgets it
             return new ConditioningControlPanel.Services.Awareness.AwarenessObserver(ledger, scorer, arbiter, memory, null,
                 foreground, input, microphone, null, new AwarenessAppStateProbe(), null);
@@ -154,10 +155,11 @@ namespace ConditioningControlPanel.Avalonia
             }
         }
 
-        /// <summary>Stricter than WPF: a panic stops the v2 poll and flushes the ledger. The dial or a relaunch
+        /// <summary>Stricter than WPF: a panic stops the v2 poll, drops queued awareness speech and flushes the ledger. The dial or a relaunch
         /// starts it again; the legacy poll is untouched.</summary>
         internal static void StopAwarenessObserverForPanic()
         {
+            Views.AvatarTube.AvatarTubeWindow.InvalidateQueuedAwarenessSpeech();
             if (AwarenessObserverHost is not { } observer) return;
             observer.Stop();
             ConditioningControlPanel.Services.Awareness.AwarenessV2Routing.Detach();
@@ -204,6 +206,7 @@ namespace ConditioningControlPanel.Avalonia
                     observer?.Stop();
                     if (observer != null) ConditioningControlPanel.Services.Awareness.AwarenessLive.ObserverEnabled = false;
                     ledger.Stop();
+                    Views.AvatarTube.AvatarTubeWindow.InvalidateQueuedAwarenessSpeech();
                 }
             };
         }
@@ -212,6 +215,7 @@ namespace ConditioningControlPanel.Avalonia
         internal static void ReleasePrivacyLedger()
         {
             try { AwarenessObserverHost?.Dispose(); } catch { }
+            Views.AvatarTube.AvatarTubeWindow.InvalidateQueuedAwarenessSpeech();
             if (AwarenessObserverHost != null)
             {
                 AwarenessObserverHost = null;

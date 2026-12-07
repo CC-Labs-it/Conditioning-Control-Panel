@@ -1842,6 +1842,11 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>The shared <code>Assets/web</code> tree is also packed into the WPF head (<code>ConditioningControlPanel.csproj</code> includes <code>..\Assets\web\**\*</code> as <code>Resources\web</code>), so the WPF build gets the same fix.</li>
 <li>The old <code>glassroad.owned.v1</code> key is still read as a fallback, and a snapshot is only used when its <code>uid</code> matches the account.</li>
 <li>Why: after an account switch the garage no longer opens empty or with another account's karts.</li>
+<h2 id="2026-11-29-awareness-v2-cancelled-request-stays-silent-on-avalonia">2026-11-29: Awareness v2 cancelled request stays silent on Avalonia</h2>
+<ul>
+<li>WPF falls back to a bark when the line request is cancelled (<code>ConditioningControlPanel/Services/Companion/Brain/ReactionArbiter.cs:161-163</code>, origin/main), so an observer stop can still bark.</li>
+<li>Choice: the shared Core arbiter keeps that default; the Avalonia head sets <code>ReactionArbiter.SilentOnCancel</code> (<code>CCP.Avalonia/App.axaml.cs</code> CreateAwarenessObserver), so a stop or panic never speaks. Panic, observer stop and window close also drop avatar speech queued to the UI thread before them (<code>AvatarTubeWindow.InvalidateQueuedAwarenessSpeech</code>, <code>_speechStopGeneration</code>).</li>
+<li>Tests: <code>ReactionArbiterCoreTests.WpfDefaultStillBarksWhenTheLineRequestIsCancelled</code>, <code>CancelledRequestNeverFallsBackToABarkOrEmitsSpeech</code>, <code>ObserverStopMidLlmRequestNeverFallsBackToABark</code>; <code>AwarenessQueuedSpeechTests</code>.</li>
 </ul>
 </body>
 </html>
