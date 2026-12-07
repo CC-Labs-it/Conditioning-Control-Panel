@@ -113,6 +113,14 @@ internal static class PerfBench
         finally { CompositionTarget.Rendering -= handler; }
     }
 
+    /// <summary>The ShowTab key for a bench panel. Declutter wave 2: "play" opens the launcher's
+    /// Games door now and leaves PlayTab hidden; the Play page itself is "playeyes" (as in CCP.Avalonia).</summary>
+    internal static string TabKey(string panel)
+    {
+        var key = panel[..^3].ToLowerInvariant();
+        return key == "play" ? "playeyes" : key;
+    }
+
     internal static double Percentile(List<double> values, int percentile)
     {
         var sorted = values.OrderBy(x => x).ToArray();
@@ -128,8 +136,7 @@ public partial class MainWindow
     internal bool ShowPerfBenchTab(string panel)
     {
         if (!PerfBench.TabPanels.Contains(panel)) return false;
-        var key = panel[..^3].ToLowerInvariant();
-        ShowTab(key); // same path as rail buttons, including legacy redirects
+        ShowTab(PerfBench.TabKey(panel)); // same path as rail buttons, including legacy redirects
         // Exclusives is now a lazy lane page named Premium in WPF. Keep the shared JSON key.
         return panel == "ExclusivesTab"
             ? _navTabViews.TryGetValue("premium", out var premium) && premium.IsVisible
