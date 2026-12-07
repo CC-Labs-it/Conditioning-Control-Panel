@@ -137,6 +137,46 @@ public sealed class FeatureParityRowsTests
     });
 
     [Fact]
+    public Task Pink_filter_configures_input_before_show() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Boot();
+        var settings = CoreSettings.Current;
+        var enabled = settings.PinkFilterEnabled;
+        var skip = PinkFilterOverlay.SkipPlatformChecksForTests;
+        var query = ScreenList.QueryOverride;
+        var host = new Window();
+        try
+        {
+            host.Show();
+            ScreenList.QueryOverride = _ => new[] { MakeScreen(new PixelRect(0, 0, 1920, 1080)) };
+            PinkFilterOverlay.SkipPlatformChecksForTests = true;
+            var calls = 0;
+            PinkFilterOverlay.ConfigureWindowForTests = (window, bounds) =>
+            {
+                calls++;
+                Assert.False(window.IsVisible);
+                Assert.Equal(640, window.Width);   // still the ctor default: no geometry before override-redirect
+                Assert.Equal(new PixelRect(0, 0, 1920, 1080), bounds);
+                return true;
+            };
+            settings.PinkFilterEnabled = true;
+            PinkFilterOverlay.Refresh(host);
+            Assert.Equal(1, calls);
+            Assert.Equal(1920, Assert.Single(PinkFilterOverlay.Shown).Width);
+        }
+        finally
+        {
+            PinkFilterOverlay.CloseAll();
+            PinkFilterOverlay.ConfigureWindowForTests = null;
+            PinkFilterOverlay.SkipPlatformChecksForTests = skip;
+            ScreenList.QueryOverride = query;
+            settings.PinkFilterEnabled = enabled;
+            host.Close();
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public Task Bubble_pop_stare_to_pop_round_trips_and_hints_without_a_camera() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         Boot();
