@@ -17,7 +17,8 @@ public partial class App
                 RemoteStopPass.Post();
                 // Stricter than WPF (RemoteControlService.cs StopAllRemoteEffects): only a controller panic closes the promo
                 // card, not a session end or disconnect, since the holiday card is stamped seen when it opens.
-                global::Avalonia.Threading.Dispatcher.UIThread.Post(() => Views.Windows.PromoCardWindow.CloseForPanic());
+                // CancelDeferred first: a card held behind the promo card goes to the Inbox, not on screen after the panic.
+                global::Avalonia.Threading.Dispatcher.UIThread.Post(() => { Platform.StartupLadder.CancelDeferred(); Views.Windows.PromoCardWindow.CloseForPanic(); });
             }
             global::Avalonia.Threading.Dispatcher.UIThread.Post(() => Achievements?.TrackRemoteCommand());
             try { Quests?.TrackRemoteCommand(); }

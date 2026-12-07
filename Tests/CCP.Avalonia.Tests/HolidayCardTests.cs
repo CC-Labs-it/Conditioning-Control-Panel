@@ -16,6 +16,7 @@ using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Season;
+using ConditioningControlPanel.Services.Startup;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -143,11 +144,14 @@ public sealed class HolidayCardTests
         CoreSettings.Current.StopEffectsOnRemoteDisconnect = cause == "disconnect";
         using var relay = global::ConditioningControlPanel.Avalonia.App.WireRemoteQuestProgress(
             new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", (_, _) => null, _ => { }, fake) { AutoPoll = false });
+        StartupLadder.ResetForTests();   // before the card opens: the reset forgets the passive windows up
+        var held = 0;
         try
         {
             PromoCardWindow.ShowHoliday(new HolidayCardModel { Today = () => Dec20, Status = () => null, Body = () => null, Snow = false });
             Dispatcher.UIThread.RunJobs();
             Assert.Single(PromoCardWindow.OpenForTests);
+            StartupLadder.PresentOrInbox(new InboxItem { Key = "held-behind-promo", Open = () => held++ });   // waits for the card
             Assert.Equal("ABC123", await relay.StartAsync("light"));
             if (cause == "panic")
             {
@@ -164,12 +168,18 @@ public sealed class HolidayCardTests
             else await relay.StopAsync();
             await Until(() => PromoCardWindow.OpenForTests.Count == 0, closes ? 300 : 20);
             Assert.Equal(closes ? 0 : 1, PromoCardWindow.OpenForTests.Count);
+            // past the passive re-check and spacing: the held card never opens after a panic, it waits in the Inbox
+            ((StartupLadder.TestClock)StartupLadder.Time).Advance(StartupQueueCore.PassiveSettle + TimeSpan.FromSeconds(2));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0, held);
+            Assert.Equal(closes, StartupLadder.Inbox.Contains("held-behind-promo"));
         }
         finally
         {
             if (relay.IsActive) await relay.StopAsync();
             Dispatcher.UIThread.RunJobs();
             PanicSurfaces.All = prev;
+            StartupLadder.ResetForTests();
         }
     });
 
