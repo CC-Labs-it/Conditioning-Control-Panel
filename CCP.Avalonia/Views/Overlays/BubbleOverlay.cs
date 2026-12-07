@@ -921,7 +921,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private static DateTime _lastFreeZap;
         private static void EStimClick(AmbientBubble source, bool free = false, Point? origin = null)
         {
-            if (!free && (_estimCharges <= 0 || source.Spec is not { IsLive: false, IsDarter: false, IsFreeze: false })) return;
+            // #6078 (WPF BubbleService.cs:1686-1689,1719): an ambient trigger pop never conducts or spends a charge.
+            if (!free && (_estimCharges <= 0 || source.AmbientTrigger || source.Spec is not { IsLive: false, IsDarter: false, IsFreeze: false })) return;
             double Dist2(AmbientBubble a, AmbientBubble b)
             {
                 var x = free ? origin ?? CenterPx(a) : new Point(a.CenterX, a.CenterY);
