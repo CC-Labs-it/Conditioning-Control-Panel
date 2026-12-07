@@ -17,7 +17,7 @@ namespace ConditioningControlPanel.Services.Tc;
 /// is never locked. Every page frame passes <see cref="TcFrameGate"/> first. Hard exits (panic, the
 /// title-bar X, a dead page, the watchdog) go through <see cref="Close"/>; the page's own exit ends on
 /// its <c>exit-done</c> or at 800 ms. Scrolller pictures and the Sparkles medal live in
-/// <c>TcHostService.Media.cs</c>; toy pulses and live settings in <c>TcHostService.Feel.cs</c>; save carry in <c>TcHostService.Save.cs</c>; the Llama Expo download in
+/// <c>TcHostService.Media.cs</c>; toy pulses and live settings in <c>TcHostService.Feel.cs</c>; save carry in <c>TcHostService.Save.cs</c>; sticker Sparkles in <c>TcHostService.Stickers.cs</c>; the Llama Expo download in
 /// <c>TcHostService.Expo.cs</c>.
 /// </summary>
 internal static partial class TcHostService
@@ -101,6 +101,7 @@ internal static partial class TcHostService
         try
         {
             _edition = ReadEdition();
+            ResetStickers();
             var expoFolder = ExpoOnLaunch();
             _closeAskedUtc = null;
             _focusHeld = false;
@@ -225,7 +226,7 @@ internal static partial class TcHostService
             var init = TcHostRules.InitFrame(Localization.LocalizationManager.Instance.CurrentLanguage,
                 s?.MotionLevel ?? Models.MotionLevel.Full, Safety.GentleVisuals.On, App.Mods?.ActiveModId, caps,
                 picturesOn: PicturesOnNow, sparkles: App.Sparkles != null && !string.IsNullOrEmpty(App.UnifiedUserId),
-                toys: true, toysConnected: ToysReady);
+                toys: true, toysConnected: ToysReady, offlineMode: SafeOfflineMode());
             _host?.Post(init);
         }
         catch (Exception ex) { App.Logger?.Warning("Tc: init post failed: {E}", ex.Message); }
@@ -288,6 +289,9 @@ internal static partial class TcHostService
                 case "fuzz-ended":
                     OnRunEnded(f);
                     break;
+                case "achievement":
+                    OnAchievement(f);   // sticker Sparkles (TcHostService.Stickers.cs)
+                    break;
                 case "own-media-list":
                     RunOnUi(OnOwnMediaList);   // the app's own pictures for "Use local files" (caps.ownMedia.library)
                     break;
@@ -296,6 +300,11 @@ internal static partial class TcHostService
                     break;
                 case "expo-cancel":
                     StopExpo();
+                    break;
+                case "tab":
+                    // The Disguised Tab and the away titles ask a browser host to rename its tab, about once a
+                    // minute. CONTRACT.md lets the desktop host ignore it (the window title is its own), so it
+                    // is dropped here on purpose instead of logging "not handled" every minute (ccp-bugs #1770).
                     break;
                 default:
                     App.Logger?.Debug("Tc: {Type} not handled by this build yet", f.Type);

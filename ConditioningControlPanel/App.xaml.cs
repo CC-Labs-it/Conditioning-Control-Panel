@@ -337,6 +337,8 @@ namespace ConditioningControlPanel
             // The settings model now lives in Core; Core code reads the live instance through
             // this. Settings is created later in OnStartup; the delegate reads it lazily.
             CoreSettings.ServiceProvider = () => Settings;
+            // Core stop paths (Lockdown end) time their steps with the head's StopTrace (7.4.2 freeze hunt).
+            Services.Diagnostics.CoreStopTrace.BeginProvider = Services.Diagnostics.StopTrace.Begin;
             // Web page audio into the recent-sounds ring (#1540 / #1549): the gate is in Core, the ring writer here.
             Services.Fyp.Online.ScrolllerWebGate.AttachHook = Services.Audio.WebAudioWatch.Attach;
             // The browser video gate's rules live in Core; the WebView2 engine half stays here.
@@ -453,6 +455,10 @@ namespace ConditioningControlPanel
             // BugReportService stays head-side in this layer, but its report assembly is portable.
             // The diagnostic writer/heartbeat remains WPF; only its bounded tail crosses the seam.
             BugReportService.DiagnosticTailProvider = VideoDiag.Tail;
+            // The report's "Active mod:" field also names the render path and Auto performance (ccp-bugs #1808).
+            BugReportService.ActiveModHeaderProvider = mod => Services.RenderLabels.ModHeader(mod,
+                RenderFlag(() => CompositorEnabled, false),
+                RenderFlag(() => Settings?.Current?.AutoPerformanceMode ?? true, true));
             // VideoSurfaceHealth moved to Core; its per-surface line still lands in video-diag.log.
             VideoSurfaceHealth.DiagSink = VideoDiag.Log;
             // The freeze-report trio main added: the ring dump, the newest dump on disk and this
@@ -933,7 +939,9 @@ namespace ConditioningControlPanel
 
                 // Already pointed at the remote pool - the dead end is a different problem
                 // (no niches selected, no network) and a "try online media" card would be noise.
-                if (!string.Equals(settings.MediaSource, "local", StringComparison.OrdinalIgnoreCase))
+                // UsesRemoteMedia, not the source: a fresh install sits on "mixed" before anyone
+                // said yes, which is still a local-only library and still needs the offer.
+                if (settings.UsesRemoteMedia)
                     return;
 
                 var dispatcher = Current?.Dispatcher;
@@ -1122,6 +1130,12 @@ namespace ConditioningControlPanel
         /// copy that drifts leaves that feature split-brained on the wrong render path.</summary>
         public static bool CompositorEnabled =>
             (CompositorForced || Settings?.Current?.UnifiedOverlayHost == true) && Compositor != null;
+        /// <summary>A diagnostics flag read that never throws (bug report header, ccp-bugs #1808).</summary>
+        private static bool RenderFlag(Func<bool> read, bool fallback)
+        {
+            try { return read(); }
+            catch { return fallback; }
+        }
         public static OverlayService Overlay { get; private set; } = null!;
         public static ScreenShakeService ScreenShake { get; private set; } = null!;
         public static BubbleService Bubbles { get; private set; } = null!;
@@ -1494,6 +1508,8 @@ namespace ConditioningControlPanel
         private static DateTime _screenCacheTime = DateTime.MinValue;
         private static readonly TimeSpan ScreenCacheDuration = TimeSpan.FromSeconds(5);
         private static readonly object _screenCacheLock = new();
+        // The 5 s re-enumeration logs only when the monitor list changes (it filled the flight recorder, 7.4.2).
+        private static readonly Services.Diagnostics.LogOnChange _screenListLog = new();
 
         /// <summary>
         /// Gets all screens with caching to reduce expensive Win32 calls.
@@ -1510,9 +1526,10 @@ namespace ConditioningControlPanel
                     {
                         _cachedScreens = System.Windows.Forms.Screen.AllScreens;
                         _screenCacheTime = DateTime.Now;
-                        Logger?.Debug("Screen enumeration: {Count} monitors detected: {Names}",
-                            _cachedScreens.Length,
-                            string.Join(", ", _cachedScreens.Select(s => $"{s.DeviceName} ({s.Bounds.Width}x{s.Bounds.Height})")));
+                        var screenNames = string.Join(", ", _cachedScreens.Select(s => $"{s.DeviceName} ({s.Bounds.Width}x{s.Bounds.Height})"));
+                        if (_screenListLog.Changed(screenNames))
+                            Logger?.Debug("Screen enumeration: {Count} monitors detected: {Names}",
+                                _cachedScreens.Length, screenNames);
                     }
                     catch (Exception ex)
                     {
@@ -1920,9 +1937,11 @@ namespace ConditioningControlPanel
         /// </summary>
         public static void KillAllAudio()
         {
+            var trace = Services.Diagnostics.StopTrace.Begin("kill all audio");   // freeze hunt (StopTrace)
             // The audio player first and on its own: the pass below is one try/catch, and the
             // player's own files are the loudest thing a panic can leave running.
             StopAudioPlaylist();
+            trace.Mark("audio playlist");
             // A Goon toy cue is a sound-alike: a panic or stop-all never leaves it running (ccp-bugs #1429).
             try { Services.GoonGame.GoonToyDirector.Stop(); } catch { }
             // The one-shot clip (the companion's Audio effect, a Deeper play-audio action). Only a
@@ -1930,40 +1949,53 @@ namespace ConditioningControlPanel
             try { Audio?.StopSound(); } catch { }
             // Super Lights Down: no fade after a panic exit, in any mode.
             try { Services.Super.LightsDownService.Panic(); } catch { }
+            // Winter dressing + radio: snow layers clear, radio and winter sounds stop (handoff-1201/WINTER-BRIEF.md).
+            try { Services.Season.WinterSeason.RaisePanic(); } catch { }
+            trace.Mark("toys + clip + lights down");
 
             try
             {
                 // Stop subliminal whispers
                 Subliminal?.Stop();
+                trace.Mark("subliminals");
 
                 // Stop flash sounds and images
                 Flash?.Stop();
+                trace.Mark("flash");
 
                 // Stop mind wipe audio
                 MindWipe?.Stop();
+                trace.Mark("mind wipe");
 
                 // Stop brain drain audio
                 BrainDrain?.Stop();
+                trace.Mark("brain drain");
 
                 // Stop video audio (closes video windows)
                 Video?.Stop();
+                trace.Mark("video");
 
                 // Stop bubble pop sounds and visuals
                 Bubbles?.Stop();
+                trace.Mark("bubbles");
 
                 // Stop bubble count game
                 BubbleCount?.Stop();
+                trace.Mark("bubble count");
 
                 // Stop bouncing text overlay
                 BouncingText?.Stop();
+                trace.Mark("bouncing text");
 
                 // Stop all visual overlays (spiral, pink filter, etc.)
                 Overlay?.Stop();
+                trace.Mark("overlays");
 
                 // Stop lock card and pop quiz if active. Kill-everything path (panic + exit), so the
                 // card on screen goes too — see LockCardService.Stop(dismissOpenCards).
                 LockCard?.Stop(dismissOpenCards: true);
                 PopQuiz?.Stop();
+                trace.Mark("lock card + pop quiz");
 
                 // Stop mantra lab audio
                 Mantra?.Dispose();
@@ -1971,20 +2003,25 @@ namespace ConditioningControlPanel
                 // Stop the ambient mantra chant loop — and clear its persisted flag, so panic ENDS
                 // the chant instead of pausing it until the next launch (#685).
                 MantraChant?.StopAndDisarm();
+                trace.Mark("mantra");
 
                 // Stop autonomy mode
                 Autonomy?.Stop();
+                trace.Mark("autonomy");
 
                 // Restore wallpaper. The collage first: Deactivate refuses while it runs, and every
                 // stop-everything gesture funnels through here (panic included), "Run with CCP" or not.
                 Wallpaper?.StopCollage();
                 Wallpaper?.Deactivate();
+                trace.Mark("wallpaper");
 
                 // Stop avatar voice lines
                 AvatarWindow?.StopVoiceLineAudio();
+                trace.Mark("avatar voice");
 
                 // Reset audio ducking - CRITICAL for clean exit
                 Audio?.ForceUnduck();
+                trace.Mark("unduck");
 
                 Logger?.Debug("KillAllAudio: All audio and effects stopped");
             }
@@ -1992,6 +2029,7 @@ namespace ConditioningControlPanel
             {
                 Logger?.Error(ex, "Error in KillAllAudio");
             }
+            trace.Finish();
         }
 
         // HANG HUNT stress driver — see the `--stress` call site in OnStartup. Runs entirely on the UI
@@ -2942,6 +2980,11 @@ namespace ConditioningControlPanel
             Services.PrizeCounter.PrizeCounterHostService.WireRainWardrobe();
             // Worn looks: new bubbles (and later fog, words, the Deck card) ask it what is on.
             Services.Prizes.WornLooks.Wire();
+            // Winter (lane DRESS): Santa hats over EMI and the two logos while the season is on.
+            Services.Season.WinterHats.Wire();
+            // Winter (lane SOUNDS, second design handoff-1201/WINTER-SFX-DESIGN.md): clicks on snow, bauble pops,
+            // the gift and the unmute tink, played from SeasonCues under the one mute. No beds, nothing on hover.
+            Services.Season.WinterSounds.Start();
             // Outside the preview the looks come from the account (owned = grants, worn = /v2/equip family looks).
             Services.Prizes.AccountLookStore.Wire();
             // Core relay (port): the counter relay reaches the look store through this seam.
@@ -3596,6 +3639,8 @@ namespace ConditioningControlPanel
             // Initialize lockdown service (ephemeral — not persisted). Recover from a
             // prior run that was killed mid-lockdown so the panic key isn't stuck off.
             LockdownService.PanicKeyUiSync = () => MainWindowRef?.SyncNoPanicState();
+            // Panel chrome stands down while a lockdown runs (7.4.4, ccp-bugs #1808).
+            LockdownService.RunningChanged = MotionFx.SetLockdownRunning;
             LockdownService.RecoverIfNeeded();
             // A Remote Control session the app died in: the controller's spiral / pink / strict lock
             // values go back to the wearer's own. After Lockdown's recovery, which can put a
