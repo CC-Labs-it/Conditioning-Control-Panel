@@ -249,31 +249,36 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             Dispatcher.UIThread.Post(() => { if (IsVisible) RefreshQuestUI(); });
 
         /// <summary>WPF MainWindow.Quests.cs:40-62: announcements, banner and sync.</summary>
-        private void OnQuestCompleted(object? sender, QuestCompletedEventArgs e) => Dispatcher.UIThread.Post(() =>
+        private void OnQuestCompleted(object? sender, QuestCompletedEventArgs e)
         {
-            // Perk-announcement opt-out: the popup goes, the in-tab banner stays (WPF :47).
-            bool announce = !CoreSettings.Current.SuppressPerkNotifications;
-            if (announce) Services.Flash.FlashCelebrationVoice.Play(CoreSettings.Current);
-            try { _questCompletePopup?.Close(); } catch { }
-            _questCompletePopup = null;
-            if (announce)
+            // A stop between this event and dispatch cancels the voice.
+            var stopGeneration = Services.Flash.FlashCelebrationVoice.StopGeneration;
+            Dispatcher.UIThread.Post(() =>
             {
-                _questCompletePopup = new Windows.QuestCompletePopup(e.QuestDefinition.Name, e.XPAwarded);
-                _questCompletePopup.Show();
-            }
+                // Perk-announcement opt-out: the popup goes, the in-tab banner stays (WPF :47).
+                bool announce = !CoreSettings.Current.SuppressPerkNotifications;
+                if (announce) Services.Flash.FlashCelebrationVoice.Play(CoreSettings.Current, stopGeneration);
+                try { _questCompletePopup?.Close(); } catch { }
+                _questCompletePopup = null;
+                if (announce)
+                {
+                    _questCompletePopup = new Windows.QuestCompletePopup(e.QuestDefinition.Name, e.XPAwarded);
+                    _questCompletePopup.Show();
+                }
 
-            QuestCompleteBanner.IsVisible = true;
-            TxtQuestComplete.Text = $"{e.QuestDefinition.Name} COMPLETE! +{e.XPAwarded} XP";
-            RefreshQuestUI();
-            CelebrateQuestComplete(e.QuestType, e.QuestDefinition.Id);
+                QuestCompleteBanner.IsVisible = true;
+                TxtQuestComplete.Text = $"{e.QuestDefinition.Name} COMPLETE! +{e.XPAwarded} XP";
+                RefreshQuestUI();
+                CelebrateQuestComplete(e.QuestType, e.QuestDefinition.Id);
 
-            _bannerTimer?.Dispose();
-            _bannerTimer = DispatcherTimer.RunOnce(() => QuestCompleteBanner.IsVisible = false, TimeSpan.FromSeconds(5));
-            Serilog.Log.Information("Quest completed: {Name} (+{XP} XP)", e.QuestDefinition.Name, e.XPAwarded);
+                _bannerTimer?.Dispose();
+                _bannerTimer = DispatcherTimer.RunOnce(() => QuestCompleteBanner.IsVisible = false, TimeSpan.FromSeconds(5));
+                Serilog.Log.Information("Quest completed: {Name} (+{XP} XP)", e.QuestDefinition.Name, e.XPAwarded);
 
-            // Sync quest streak data to the server (WPF: ProfileSync.SyncProfileAsync when enabled).
-            if (Platform.AccountSeed.Sync is { Loaded: true } sync) _ = sync.PushAsync("quest-complete");
-        });
+                // Sync quest streak data to the server (WPF: ProfileSync.SyncProfileAsync when enabled).
+                if (Platform.AccountSeed.Sync is { Loaded: true } sync) _ = sync.PushAsync("quest-complete");
+            });
+        }
 
         /// <summary>MainWindow.QuestsTab.cs:115; the XP is QuestService.ScaledQuestXp, what CompleteQuest pays.</summary>
         internal static (int Xp, int StreakPct, int RerollPct) ComputeQuestXpDisplay(QuestDefinition def, AppSettings s)
