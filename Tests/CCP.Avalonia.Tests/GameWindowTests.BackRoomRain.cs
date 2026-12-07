@@ -134,7 +134,9 @@ public sealed partial class GameWindowTests
     [InlineData("escape", false)]
     public void DealtGifFullReachesOnlyLocalHero(string kind, bool expected) => Run((_, _) =>
     {
-        var file = Path.GetTempFileName();
+        // A drawable extension: the bridge only opens pictures (WPF BackRoomFxServices.cs:183).
+        var file = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".gif");
+        File.WriteAllBytes(file, []);
         try
         {
             var w = GameWindow.Launch("breakoutdemo")!;
