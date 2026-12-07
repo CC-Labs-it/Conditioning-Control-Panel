@@ -23,6 +23,7 @@ using Avalonia.Styling;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Views.Games;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
@@ -1759,8 +1760,13 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                     if (gain <= 0f) return;
                     handedOff = true;
                     _stopSpoken();   // WPF PlaySpokenAudio (Speech.cs:1896): cut the previous line, no overlap
+                    int counted = 0;
                     _stopSpoken = CoreAudio.PlayStoppable(phraseAudioPath!, gain,
-                                          barkVoice ? "bark-voice" : "phrase-audio", onFinished: onSpoken);
+                        barkVoice ? "bark-voice" : "phrase-audio", onStarted: barkVoice ? CountBark : null, onFinished: onSpoken);
+                    void CountBark(TimeSpan duration)
+                    {
+                        if (Interlocked.Exchange(ref counted, 1) == 0) GameWindow.NoteDtrhVoicelineHeard(duration);
+                    }
                     return;
                 }
 
