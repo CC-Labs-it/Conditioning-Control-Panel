@@ -1,4 +1,5 @@
 {
+  "video_attention_default_target": "ここをクリック", "video_attention_mercy": "バンビに慈悲", "video_attention_troll": "おしい\nもう一度見て", "video_attention_fail": "見逃した\nもう一度", "takeover_announcer_eyebrow": "テイクオーバー", "speak_cue_eyebrow": "声に出して",
   "race_load_track_title": "トラックを読み込む", "race_filter_audio": "音声", "race_err_no_audio": "この端末では音声再生を利用できません", "race_err_not_found": "トラックファイルが見つかりません", "race_err_open": "トラックを開けませんでした", "race_err_decode_timeout": "トラックのデコードに時間がかかりすぎました", "race_err_decode": "トラックをデコードできませんでした",
   "chaos_last_breath_announce": "最後のひと息 x{0:0}",
   "chaos_no_focus_announce": "解除する集中力が足りない",

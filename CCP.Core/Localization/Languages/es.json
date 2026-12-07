@@ -1,4 +1,5 @@
 {
+  "video_attention_default_target": "HAZ CLIC", "video_attention_mercy": "BAMBI TIENE PIEDAD", "video_attention_troll": "BUEN INTENTO\nMIRA DE NUEVO", "video_attention_fail": "FALLASTE\nINTENTA DE NUEVO", "takeover_announcer_eyebrow": "TOMA DE CONTROL", "speak_cue_eyebrow": "DILO",
   "race_load_track_title": "Cargar una pista", "race_filter_audio": "Audio", "race_err_no_audio": "La reproducción de audio no está disponible en este equipo", "race_err_not_found": "Archivo de pista no encontrado", "race_err_open": "No se pudo abrir la pista", "race_err_decode_timeout": "La pista tardó demasiado en decodificarse", "race_err_decode": "No se pudo decodificar la pista",
   "chaos_last_breath_announce": "último aliento x{0:0}",
   "chaos_no_focus_announce": "SIN FOCO PARA DESACTIVAR",
