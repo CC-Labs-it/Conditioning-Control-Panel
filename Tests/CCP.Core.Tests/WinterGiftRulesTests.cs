@@ -12,10 +12,17 @@ namespace CCP.Core.Tests;
 public sealed class WinterGiftRulesTests
 {
     [Fact]
-    public void StatusAndClaimRejectMalformedServerData()
+    public void ReadsStringTypedRepliesLooselyLikeWpf()
     {
-        Assert.Null(WinterGiftApi.ParseStatus(JObject.Parse("{\"ok\":true,\"nextInMs\":{}}")));
-        Assert.False(WinterGiftApi.ParseClaim(JObject.Parse("{\"ok\":true,\"receipt\":{\"sp\":20,\"credited\":\"20\"}}" )).Ok);
+        // WPF WinterGiftApi reads with Value<T>, which converts: "true" and "20" still count (shared with WPF, keep it).
+        var claim = WinterGiftApi.ParseClaim(JObject.Parse("{\"ok\":\"true\",\"receipt\":{\"sp\":\"60\",\"credited\":\"20\"}}"));
+        Assert.True(claim.Ok);
+        Assert.Equal(60, claim.Sp);
+        Assert.Equal(20, claim.Credited);
+        var status = WinterGiftApi.ParseStatus(JObject.Parse("{\"ok\":true,\"open\":\"true\",\"amount\":\"40\"}"));
+        Assert.NotNull(status);
+        Assert.True(status!.Open);
+        Assert.Equal(40, status.Amount);
     }
 
     [Fact]

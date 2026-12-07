@@ -17,7 +17,7 @@ public sealed record WinterGiftStatus(bool On, bool Open, bool Claimed, int Amou
 {
     public static readonly WinterGiftStatus Off = new(false, false, false, 0, null, null, 0);
 
-    /// <summary>Today is the last gift day (the 24th).</summary>
+    /// <summary>Today is the last gift day (the server's <c>to</c>, the 31st since 2026-12-01).</summary>
     public bool IsLastDay => Day != null && Day == LastDay;
 }
 
@@ -61,16 +61,12 @@ public sealed class WinterGiftApi
     public static WinterGiftStatus? ParseStatus(JObject? reply)
     {
         if (reply == null) return null;
-        if (!IsOk(reply))
+        if (reply.Value<bool?>("ok") != true)
         {
-            var reason = reply["reason"]?.Type == JTokenType.String ? reply.Value<string>("reason") : null;
+            var reason = reply.Value<string?>("reason");
             return reason is "disabled" or "signin" ? WinterGiftStatus.Off : null;
         }
-        if (!Valid(reply, "on", JTokenType.Boolean) || !Valid(reply, "open", JTokenType.Boolean)
-            || !Valid(reply, "claimed", JTokenType.Boolean) || !Valid(reply, "amount", JTokenType.Integer)
-            || !Valid(reply, "day", JTokenType.String) || !Valid(reply, "to", JTokenType.String)
-            || !Valid(reply, "nextInMs", JTokenType.Integer)) return null;
-        try { return new WinterGiftStatus(
+        return new WinterGiftStatus(
             On: reply.Value<bool?>("on") ?? true,
             Open: reply.Value<bool?>("open") ?? false,
             Claimed: reply.Value<bool?>("claimed") ?? false,
@@ -78,31 +74,18 @@ public sealed class WinterGiftApi
             Day: reply.Value<string?>("day"),
             LastDay: reply.Value<string?>("to"),
             NextInMs: Math.Max(reply.Value<long?>("nextInMs") ?? 0, 0),
-            YearOne: ParseYearOne(reply["year_one"])); }
-        catch (Exception ex) when (ex is OverflowException or FormatException or InvalidCastException) { return null; }
+            YearOne: ParseYearOne(reply["year_one"]));
     }
 
     /// <summary>A claim reply: the receipt's balance and credit, or the server's reason.</summary>
     public static WinterGiftClaimOutcome ParseClaim(JObject? reply)
     {
         if (reply == null) return WinterGiftClaimOutcome.Refused("unreachable");
-        if (IsOk(reply) && reply["receipt"] is JObject r)
-        {
-            // WPF: a missing sp books nothing to the wallet, a missing or negative credit reads as 0.
-            if (!Valid(r, "sp", JTokenType.Integer) || !Valid(r, "credited", JTokenType.Integer))
-                return WinterGiftClaimOutcome.Refused("bad");
-            try { return new(r.Value<int?>("sp"), Math.Max(r.Value<int?>("credited") ?? 0, 0), null, ParseYearOne(reply["year_one"])); }
-            catch (Exception ex) when (ex is OverflowException or FormatException or InvalidCastException)
-            { return WinterGiftClaimOutcome.Refused("bad"); }
-        }
-        var reason = reply["reason"]?.Type == JTokenType.String ? reply.Value<string>("reason") : null;
+        if (reply.Value<bool?>("ok") == true && reply["receipt"] is JObject r)
+            return new WinterGiftClaimOutcome(r.Value<int?>("sp"), Math.Max(r.Value<int?>("credited") ?? 0, 0), null, ParseYearOne(reply["year_one"]));
+        var reason = reply.Value<string?>("reason");
         return WinterGiftClaimOutcome.Refused(string.IsNullOrEmpty(reason) ? "bad" : reason!);
     }
-
-    private static bool IsOk(JObject reply) => reply["ok"] is JValue { Type: JTokenType.Boolean } ok && (bool)ok;
-
-    private static bool Valid(JObject obj, string name, JTokenType type) =>
-        obj[name] == null || obj[name]!.Type == JTokenType.Null || obj[name]!.Type == type;
 
     /// <summary>The anniversary gift on a reply (<c>year_one: { sparkles, prime_until, set, set_by, card }</c>, CCP-Server
     /// year-one.js <c>view</c>), read only while its card is still OWED: a card the account has seen is never shown
