@@ -575,8 +575,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             {
                 App.Achievements?.TrackFlashImage();   // WPF AchievementService.cs:388
                 App.Quests?.TrackFlashImage();         // ...which credits the quest (:399)
+                // WPF FlashService.cs:2218-2223: read after TrackFlashImage so == 1 is the first flash ever.
+                try
+                {
+                    if (App.Achievements?.Progress?.TotalFlashImages == 1)
+                        EmiMoment("firstFlashEver", null);
+                }
+                catch (Exception ex) { Log.Debug(ex, "Flash: firstFlashEver EMI moment failed"); }
             }
         }
+
+        /// <summary>EMI Desk moments; tests swap it.</summary>
+        internal static Action<string, object?> EmiMoment = (moment, context) => Views.Windows.EmiDesk.EmiDeskService.Instance.Fire(moment, context);
 
         internal static Action<string, int> LuckyProc = LuckyFlashToast.ShowLucky;
 
@@ -897,6 +907,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             CoreFlash.IsBusyProvider = () => IsBusy || StayScreenFull(CoreSettings.Current);
             CoreFlash.ShowProvider = () => Show(ambient: false);
             CoreFlash.AmbientShowProvider = () => Show(ambient: true);
+            CoreFlash.EmiMomentProvider = (moment, context) => EmiMoment(moment, context);
         }
 
         // ---- Click to pop, stay until popped (WPF FlashService.OnFlashClicked / BuildExit / FlashStayRule) ----
