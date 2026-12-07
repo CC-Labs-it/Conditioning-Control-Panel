@@ -291,6 +291,51 @@ public sealed class ProgramsBrowseTests
         });
     }
 
+    /// <summary>WPF ProgramsTabView.xaml:88 is an ItemsControl: a selected card shows no row padding or selection fill.</summary>
+    [Fact]
+    public async Task SelectedCardHasNoListBoxRowHalo()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            EnsureAvalonia();
+            Window? host = null;
+            try
+            {
+                var view = new ProgramsTabView { Width = 1200, Height = 900 };
+                host = new Window { Width = 1200, Height = 900, Content = view };
+                host.Show();
+                Dispatcher.UIThread.RunJobs();
+                Dispatcher.UIThread.RunJobs();
+
+                var list = view.FindControl<ListBox>("ProgramLibraryList")!;
+                var row = list.GetVisualDescendants().OfType<ListBoxItem>().First();
+                row.IsSelected = true;
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.True(row.IsSelected);
+                Assert.Equal(new Thickness(0), row.Padding);
+                var presenter = row.GetVisualDescendants().OfType<global::Avalonia.Controls.Presenters.ContentPresenter>().First();
+                Assert.Equal(new Thickness(0), presenter.Padding);
+                var fill = presenter.Background as global::Avalonia.Media.ISolidColorBrush;
+                Assert.True(fill is null || fill.Color.A == 0, $"selected card fill {fill?.Color}");
+
+                // WPF ItemsControl rows cannot take focus, so the card never shows a focus ring.
+                var layer = global::Avalonia.Controls.Primitives.AdornerLayer.GetAdornerLayer(row)!;
+                Assert.NotNull(layer.DefaultFocusAdorner);
+                Assert.True(row.Focus(global::Avalonia.Input.NavigationMethod.Tab));
+                Dispatcher.UIThread.RunJobs();
+                Assert.Null(row.FocusAdorner);
+                Assert.DoesNotContain(layer.Children, child => global::Avalonia.Controls.Primitives.AdornerLayer.GetAdornedElement(child) == row);
+            }
+            finally
+            {
+                host?.Close();
+                Dispatcher.UIThread.RunJobs();
+            }
+            return Task.CompletedTask;
+        });
+    }
+
     private static void EnsureAvalonia()
     {
         if (Application.Current is not null) return;
