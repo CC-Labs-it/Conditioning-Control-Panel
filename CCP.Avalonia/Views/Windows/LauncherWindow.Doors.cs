@@ -144,10 +144,7 @@ public partial class LauncherWindow
             shown.OpenDoorPage(door);
             return true;
         }
-        _pendingDoor = door;
-        if (BackToLauncher(panel)) return true;
-        _pendingDoor = null;
-        return false;
+        return ReturnToLauncher(panel, door);
     }
 
     private static LauncherDoor? PeekPendingDoor() => _pendingDoor;
