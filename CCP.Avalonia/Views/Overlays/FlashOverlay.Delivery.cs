@@ -45,6 +45,11 @@ internal static partial class FlashOverlay
         w.Width = width / k + 2 * pad / k;
         w.Height = height / k + 2 * pad / k;
         w.Position = new PixelPoint((int)Math.Round(x) - pad, (int)Math.Round(y) - pad);
-        if (progress >= 1) w.Delivery = null;
+        if (progress < 1) return;
+        w.Delivery = null;
+        // WPF FlashLayer.cs:479, :1045: a landed still picture leaves the drift tick so the Whirlpool can pull it.
+        if (m.Style != FlashMotionStyle.Still) return;
+        Drifting.RemoveAll(e => e.Window == w);
+        if (Drifting.Count == 0) { _driftTimer?.Stop(); _driftTimer = null; }
     }
 }

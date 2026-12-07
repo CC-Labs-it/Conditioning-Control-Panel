@@ -4,9 +4,11 @@ using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
+using ConditioningControlPanel.Avalonia.Views.Chaos;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
@@ -58,9 +60,10 @@ public sealed class FlashBubbleDeliveryTests
     });
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public Task The_lead_flies_out_of_the_bubble_then_drifts_and_panic_clears_it(bool panicInFlight) => AvaloniaTestDispatcher.RunAsync(async () =>
+    [InlineData(false, FlashMotionStyle.Pendulum)]
+    [InlineData(true, FlashMotionStyle.Pendulum)]
+    [InlineData(false, FlashMotionStyle.Still)]
+    public Task The_lead_flies_out_of_the_bubble_then_drifts_and_panic_clears_it(bool panicInFlight, FlashMotionStyle style) => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         var s = CoreSettings.Current;
         var saved = (s.FlashMotionStyle, s.MotionLevel, s.GentleVisuals, s.FlashGlowEnabled, s.FlashClickable);
@@ -74,7 +77,7 @@ public sealed class FlashBubbleDeliveryTests
             using (var src = AssetLoader.Open(new System.Uri(FaceUri))) using (var dst = File.Create(path)) src.CopyTo(dst);
             FlashOverlay.CloseAll(final: false);
             (s.FlashMotionStyle, s.MotionLevel, s.GentleVisuals, s.FlashGlowEnabled, s.FlashClickable) =
-                (FlashMotionStyle.Pendulum, MotionLevel.Full, false, false, false);
+                (style, MotionLevel.Full, false, false, false);
             PrizeOwnership.IsGranted = _ => true;
             UiMotionPreference.OsProbe = () => true;
             UiMotionPreference.CacheStamp = long.MinValue;
@@ -99,7 +102,8 @@ public sealed class FlashBubbleDeliveryTests
             var (w, target) = Assert.Single(FlashOverlay.Active);
             var k = w.DesktopScaling > 0 ? w.DesktopScaling : 1;
             Assert.NotNull(w.Delivery);
-            Assert.Equal(FlashMotionStyle.DriftBounce, w.MotionStyle);   // a24b6bd0c0: never a tilted rope
+            // a24b6bd0c0: never a tilted rope.
+            Assert.Equal(style == FlashMotionStyle.Still ? FlashMotionStyle.Still : FlashMotionStyle.DriftBounce, w.MotionStyle);
             Assert.InRange(Math.Abs(cx - (target.X + target.Width / 2.0)), 0, 1);
             // First frame: the bubble's face circle.
             Assert.Equal(80, w.Width * k, 1);
@@ -128,6 +132,13 @@ public sealed class FlashBubbleDeliveryTests
             Assert.Null(w.Delivery);
             Assert.Equal(target.Position, w.Position);
             Assert.Equal(target.Width, w.Width * k, 1);
+            if (style == FlashMotionStyle.Still)
+            {
+                // WPF FlashLayer.cs:1045: landed and still, it leaves the drift tick so the Whirlpool pulls it.
+                Assert.DoesNotContain(FlashOverlay.Drifting, e => e.Window == w);
+                Assert.False(FlashOverlay.DriftRunning);
+                return;
+            }
             clock.Now += TimeSpan.TicksPerSecond / 2;
             FlashOverlay.DriftTick();
             Assert.NotEqual(held, (m.X, m.Y));   // landed: it moves like the rest
@@ -141,6 +152,84 @@ public sealed class FlashBubbleDeliveryTests
                 PrizeOwnership.IsGranted, UiMotionPreference.OsProbe, UiMotionPreference.CacheStamp) = seams;
             File.Delete(path);
         }
+    });
+
+    [Fact]
+    public Task A_remote_pick_shows_its_cached_poster_and_delivers_it() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var pick = ChaosGifCascadeOverlay.PickForTests;
+        var poster = Path.Combine(Path.GetTempPath(), $"ccp-bubble-poster-{Guid.NewGuid():N}.png");
+        var flash = new FlashPayload();
+        var b = new AmbientBubble { Screen = -1, X = 100, Y = 200, Size = 100, Spec = new EffectBubbleSpec { VariantId = "flash", Payload = flash } };
+        try
+        {
+            using (var src = AssetLoader.Open(new System.Uri(FaceUri))) using (var dst = File.Create(poster)) src.CopyTo(dst);
+            // The marked form ChaosGifCascadeOverlay.PickFiles returns for a remote item: "\0poster\0clip".
+            ChaosGifCascadeOverlay.PickForTests = (_, _) => new() { "\0" + poster + "\0" + poster + ".mp4" };
+            BubbleOverlay.Field.Bubbles.Add(b);
+            BubbleOverlay.LoadFlashFace(b);
+            for (int i = 0; i < 300 && !BubbleOverlay.TeaseFaces.ContainsKey(b); i++) { await Task.Delay(10); Dispatcher.UIThread.RunJobs(); }
+            Assert.True(BubbleOverlay.TeaseFaces.ContainsKey(b), "the remote poster never showed on the bubble");
+            Assert.Equal(poster, flash.ImagePath);
+        }
+        finally
+        {
+            ChaosGifCascadeOverlay.PickForTests = pick;
+            BubbleOverlay.Field.Bubbles.Remove(b);
+            if (BubbleOverlay.TeaseFaces.Remove(b, out var face)) foreach (var f in face.Frames) f.Dispose();
+            File.Delete(poster);
+        }
+    });
+
+    [Fact]
+    public Task A_transparent_flash_face_shows_the_sprite_not_the_tease_disc() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>().UseSkia().WithInterFont().With(AppFonts.Options()).ConfigureFonts(AppFonts.Register)
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        var oldImage = BubbleOverlay.Image;
+        var w = new BubbleOverlayWindow(0, new PixelRect(0, 0, 300, 300), 1);
+        using var clear = new WriteableBitmap(new PixelSize(16, 16), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+        try
+        {
+            BubbleOverlay.Image = null;   // the fallback circle: a known pale sprite
+            BubbleOverlay.Field.Bubbles.Clear();
+            (byte R, byte G, byte B) Centre(bool tease)
+            {
+                var b = new AmbientBubble { X = 100, Y = 100, Size = 100, Screen = 0,
+                    Spec = new EffectBubbleSpec { VariantId = tease ? "tease" : "flash", IsTease = tease, Payload = new FlashPayload() } };
+                BubbleOverlay.Field.Bubbles.Clear();
+                BubbleOverlay.Field.Bubbles.Add(b);
+                BubbleOverlay.TeaseFaces[b] = (new() { clear }, 0, Environment.TickCount64, false);
+                try
+                {
+                    var layer = (Control)w.Content!;
+                    layer.Measure(new Size(300, 300)); layer.Arrange(new Rect(0, 0, 300, 300));
+                    using var image = new RenderTargetBitmap(new PixelSize(300, 300));
+                    image.Render(layer);
+                    var buf = System.Runtime.InteropServices.Marshal.AllocHGlobal(4);
+                    try
+                    {
+                        image.CopyPixels(new PixelRect(150, 150, 1, 1), buf, 4, 4);
+                        var px = unchecked((uint)System.Runtime.InteropServices.Marshal.ReadInt32(buf));
+                        return ((byte)(px >> 16), (byte)(px >> 8), (byte)px);
+                    }
+                    finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(buf); }
+                }
+                finally { BubbleOverlay.TeaseFaces.Remove(b); }
+            }
+            var tease = Centre(true);
+            var flash = Centre(false);
+            Assert.True(tease.R < 0x40, $"the Tease lost its dark disc: {tease}");   // WPF BubbleService.cs:5457
+            Assert.True(flash.R > 0x80 && flash.G > 0x80 && flash.B > 0x80, $"a flash face drew the Tease's dark disc: {flash}");
+        }
+        finally
+        {
+            BubbleOverlay.Field.Bubbles.Clear();
+            w.Close();
+            BubbleOverlay.Image = oldImage;
+        }
+        return Task.CompletedTask;
     });
 
     private sealed class SteppedClock : TimeProvider

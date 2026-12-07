@@ -736,8 +736,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var now = Clock.GetTimestamp();
             var dt = Clock.GetElapsedTime(_lastDriftTick, now).TotalSeconds;
             _lastDriftTick = now;
-            foreach (var (w, m) in Drifting)
+            for (var d = Drifting.Count - 1; d >= 0; d--)   // backwards: a landed still delivery leaves the list (StepDelivery)
             {
+                var (w, m) = Drifting[d];
                 if (w is FlashOverlayWindow { Delivery: not null, Exit: null, Shatter: null, DeckShatter: null } entering) { StepDelivery(entering, m); continue; }
                 if (w is not FlashOverlayWindow { Exit: not null } && w is not FlashOverlayWindow { Shatter: not null }
                     && w is not FlashOverlayWindow { DeckShatter: not null }

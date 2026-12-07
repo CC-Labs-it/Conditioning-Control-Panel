@@ -210,10 +210,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         // WPF BubbleService.cs:5183, :5411-5421: a Flash Images bubble wears a picture from the flash pool
         // (picked off the UI thread: a pack pick decrypts).
-        private static async void LoadFlashFace(AmbientBubble bubble)
+        internal static async void LoadFlashFace(AmbientBubble bubble)
         {
             var s = CoreSettings.Current;
-            var path = await Task.Run(() => ChaosGifCascadeOverlay.PickFiles(1, s).FirstOrDefault());
+            var path = await Task.Run(() => ChaosGifCascadeOverlay.PickForTests(1, s).FirstOrDefault());
+            // A remote pick is "\0poster[\0clip]" (ChaosGifCascadeOverlay.PickFiles); the face is the cached poster.
+            if (path?.StartsWith('\0') == true) path = path.Split('\0')[1];
             if (path != null && Field.Bubbles.Contains(bubble) && !bubble.Popping) LoadTeaseFace(bubble, path);
         }
 
@@ -1593,7 +1595,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                                 {
                                     using (dc.PushOpacityMask(TeaseEdge, rect))
                                     {
-                                        dc.DrawEllipse(TeaseBack, null, new Point(cx, cy), edge / 2, edge / 2);
+                                        // WPF BubbleService.cs:5457: only the Tease gets the dark backing disc.
+                                        if (b.Spec?.IsTease == true) dc.DrawEllipse(TeaseBack, null, new Point(cx, cy), edge / 2, edge / 2);
                                         using (dc.PushOpacity(.92)) dc.DrawImage(frame, src, rect);
                                         using (dc.PushOpacity(.16 + .14 * (.5 + .5 * Math.Sin(Environment.TickCount64 / 1000.0 * 5.2))))
                                             dc.DrawEllipse(TeaseShine, null, new Point(cx, cy), edge / 2, edge / 2);
