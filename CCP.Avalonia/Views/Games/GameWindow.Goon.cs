@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Services.Friends;
+using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services.GoonGame;
 using ConditioningControlPanel.Services.Transfer;
 using Newtonsoft.Json.Linq;
@@ -17,6 +18,10 @@ internal sealed partial class GameWindow
 {
     // WPF GoonHostService.cs:1667-1782: a live page must keep beating and painting.
     internal static Func<DateTime> GoonUtcNow = () => DateTime.UtcNow;
+    // WPF GoonHostService.cs:220,1881-1898: record boot failure and show a warning after closing.
+    internal static bool GoonBootFailedThisSession { get; set; }
+    internal static Action<Window?, string, string> ShowGoonBootError { get; set; } = DefaultShowGoonBootError;
+    private static Views.Dialogs.MessageDialog? _goonBootErrorDialog;
     private DispatcherTimer? _goonWatch;
     private DateTime _goonBeat, _goonPaintMove, _goonTick;
     private long? _goonPaint;
@@ -157,7 +162,48 @@ internal sealed partial class GameWindow
                 FunnelPageMessage.Handle(message, !_closing && !_shellExiting);
                 handled = true;
                 break;
+            case "boot-error":
+                OnGoonBootError((string?)message["msg"]);
+                handled = true;
+                break;
         }
+    }
+
+    // WPF GoonHostService.cs:60,220,748-750,1881-1898: close the failed window, then warn the user.
+    private void OnGoonBootError(string? msg)
+    {
+        if (_closing) return;
+        Log.Warning("GoonHostService: page boot-error: {Msg}", msg);
+        GoonBootFailedThisSession = true;
+        var epoch = _goonPanicEpoch;
+        Close();
+        if (epoch != _goonPanicEpoch) return;
+        var title = Loc.Get("launcher_game_goon_title");
+        var body = Loc.GetF("arcademy_boot_error_body", title, msg ?? string.Empty);
+        Window? owner = Windows.LauncherWindow.Instance is { IsVisible: true } launcher ? launcher
+            : Windows.MainShellWindow.Current is { IsVisible: true } main ? main
+            : null;
+        ShowGoonBootError(owner, title, body);
+    }
+
+    private static void DefaultShowGoonBootError(Window? owner, string title, string message)
+    {
+        try
+        {
+            CloseGoonBootErrorForPanic();
+            var dialog = new Views.Dialogs.MessageDialog(title, message, showCancel: false);
+            _goonBootErrorDialog = dialog;
+            dialog.Closed += (_, _) => { if (ReferenceEquals(_goonBootErrorDialog, dialog)) _goonBootErrorDialog = null; };
+            _ = dialog.ShowDialogSafe<bool?>(owner);
+        }
+        catch (Exception ex) { Diag.Swallowed(ex); }
+    }
+
+    private static void CloseGoonBootErrorForPanic()
+    {
+        var dialog = _goonBootErrorDialog;
+        _goonBootErrorDialog = null;
+        try { dialog?.Close(); } catch (Exception ex) { Diag.Swallowed(ex); }
     }
 
     internal void CheckGoonWatch(DateTime now)
