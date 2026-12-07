@@ -118,22 +118,59 @@ public sealed class HolidayCardTests
         return Task.CompletedTask;
     });
 
-    [Fact]
-    public Task ControllerPanicClosesAnOpenPromoCard() => AvaloniaTestDispatcher.RunAsync(async () =>
+    private sealed class Relay : System.Net.Http.HttpMessageHandler
+    {
+        public string Poll = "{}";
+        protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(System.Net.Http.HttpRequestMessage request, System.Threading.CancellationToken ct)
+        {
+            var body = request.RequestUri!.AbsolutePath.EndsWith("/start") ? "{\"code\":\"ABC123\"}" : "{}";
+            if (request.RequestUri.AbsolutePath.EndsWith("/poll")) { body = Poll; Poll = "{}"; }
+            return Task.FromResult(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new System.Net.Http.StringContent(body) });
+        }
+    }
+
+    // The card is stamped seen when it opens: only the controller's trigger_panic may take it away, not a session end or disconnect.
+    [Theory]
+    [InlineData("panic", true)]
+    [InlineData("end", false)]
+    [InlineData("disconnect", false)]
+    public Task ControllerPanicClosesAnOpenPromoCard(string cause, bool closes) => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         using var scope = new Scope();
         var prev = PanicSurfaces.All;
         PanicSurfaces.All = prev.Where(s => s.Id == "promo-card").ToArray();
+        var fake = new Relay();
+        CoreSettings.Current.StopEffectsOnRemoteDisconnect = cause == "disconnect";
+        using var relay = global::ConditioningControlPanel.Avalonia.App.WireRemoteQuestProgress(
+            new RemoteRelay(() => "tok", () => "uid-1", "9.9.9", (_, _) => null, _ => { }, fake) { AutoPoll = false });
         try
         {
             PromoCardWindow.ShowHoliday(new HolidayCardModel { Today = () => Dec20, Status = () => null, Body = () => null, Snow = false });
             Dispatcher.UIThread.RunJobs();
             Assert.Single(PromoCardWindow.OpenForTests);
-            RemoteStopPass.Post();      // the controller's trigger_panic
-            await Until(() => PromoCardWindow.OpenForTests.Count == 0);
-            Assert.Empty(PromoCardWindow.OpenForTests);
+            Assert.Equal("ABC123", await relay.StartAsync("light"));
+            if (cause == "panic")
+            {
+                fake.Poll = "{\"controller_connected\":true,\"commands\":[{\"id\":\"1\",\"action\":\"trigger_panic\"}]}";
+                await relay.PollOnceAsync();
+            }
+            else if (cause == "disconnect")
+            {
+                fake.Poll = "{\"controller_connected\":true}";
+                await relay.PollOnceAsync();
+                fake.Poll = "{\"controller_connected\":false}";
+                await relay.PollOnceAsync();
+            }
+            else await relay.StopAsync();
+            await Until(() => PromoCardWindow.OpenForTests.Count == 0, closes ? 300 : 20);
+            Assert.Equal(closes ? 0 : 1, PromoCardWindow.OpenForTests.Count);
         }
-        finally { PanicSurfaces.All = prev; }
+        finally
+        {
+            if (relay.IsActive) await relay.StopAsync();
+            Dispatcher.UIThread.RunJobs();
+            PanicSurfaces.All = prev;
+        }
     });
 
     [Fact]

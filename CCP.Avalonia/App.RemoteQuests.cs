@@ -11,7 +11,13 @@ public partial class App
     {
         relay.CommandReceived += (_, action) =>
         {
-            if (action == "trigger_panic") RemoteStopPass.Post();
+            if (action == "trigger_panic")
+            {
+                RemoteStopPass.Post();
+                // Stricter than WPF (RemoteControlService.cs StopAllRemoteEffects): only a controller panic closes the promo
+                // card, not a session end or disconnect, since the holiday card is stamped seen when it opens.
+                global::Avalonia.Threading.Dispatcher.UIThread.Post(() => Views.Windows.PromoCardWindow.CloseForPanic());
+            }
             try { Quests?.TrackRemoteCommand(); }
             catch (System.Exception ex) { Serilog.Log.Warning(ex, "Remote quest credit failed"); }
         };

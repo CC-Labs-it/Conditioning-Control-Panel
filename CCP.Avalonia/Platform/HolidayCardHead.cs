@@ -28,7 +28,7 @@ internal sealed class HolidayCardModel
 /// WPF Services/Season/HolidayCard.cs HolidayCard: offers the holiday card once per winter, the first time the panel
 /// is really on screen while the winter look is on. It goes through the startup ladder, so it waits as an Inbox row
 /// while a session or the engine runs and never stacks on another card. Panic files a pending offer as an Inbox row
-/// (as <see cref="StartupLadder.CancelDeferred"/>), so no card shows by itself later this session, and holds new arms
+/// (as <see cref="StartupLadder.CancelDeferred"/>), so that offer shows no card by itself later this session, and holds new arms
 /// off for <see cref="PanicHold"/> (the engine-stop season change a panic itself raises would arm it at once).
 /// DEBUG: env <c>CCP_HOLIDAY_CARD=1</c> shows it on every launch.
 /// </summary>
