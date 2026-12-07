@@ -86,13 +86,24 @@ public sealed class PossessionGlideTests
         CoreSettings.ServiceProvider = () => service;
         CoreSettings.Current.AvatarEnabled = true;
         CoreSettings.Current.AvatarTubeDetached = true;
-        var tube = new AvatarTubeWindow(null) { PossessionMoveSupportedOverride = true };
+        using var cts = new CancellationTokenSource();
+        var steps = 0;
+        var tube = new AvatarTubeWindow(null)
+        {
+            PossessionMoveSupportedOverride = true,
+            PossessionStepDelay = (delay, ct) =>
+            {
+                Assert.Equal(TimeSpan.FromMilliseconds(28), delay);
+                if (++steps == 3) cts.Cancel();
+                return ct.IsCancellationRequested ? Task.FromCanceled(ct) : Task.CompletedTask;
+            },
+        };
         try
         {
             tube.Show();
             tube.Position = new PixelPoint(200, 250);
-            using var cts = new CancellationTokenSource(70);
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => tube.GlideToScreenPointAsync(new PixelPoint(600, 500), cts.Token, false));
+            Assert.NotEqual(new PixelPoint(200, 250), tube.Position);
             await tube.ReturnHomeAsync(CancellationToken.None);
             Assert.Equal(new PixelPoint(200, 250), tube.Position);
         }
