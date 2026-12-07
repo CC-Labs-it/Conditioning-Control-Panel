@@ -20,7 +20,7 @@ async function get(name,signal){
   if(prefix[0]!==31||prefix[1]!==139)throw Error('Invalid compressed Expo geometry');
   return new Response(response.body.pipeThrough(new DecompressionStream('gzip')),{headers:{'Content-Type':'model/gltf-binary'}});
 }
-const textureFile=/^textures\/[a-f0-9]+\.webp$/;
+const textureFile=/^textures\/[a-f0-9]+\.(webp|ktx2)$/;   // the web pack (dev/expo-light) names KTX2 maps
 
 export function viewFile(def){
   if(def.arrivalGzip&&typeof DecompressionStream==='function')return def.arrivalGzip;
