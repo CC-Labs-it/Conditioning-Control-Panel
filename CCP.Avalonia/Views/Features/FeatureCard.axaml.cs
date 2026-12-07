@@ -9,9 +9,11 @@ using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Helpers;
+using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
 using Env = ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env;
 
@@ -152,6 +154,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             Unloaded += (_, _) =>
             {
                 Env.MotionGateChanged -= RefreshFx;
+                LocalizationManager.Instance.LanguageChanged -= OnLanguageChanged;
                 HookWindow(null);
                 _visibilityWatch?.Dispose();
                 _visibilityWatch = null;
@@ -164,9 +167,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
                 HookWindow(TopLevel.GetTopLevel(this) as Window);
                 Env.MotionGateChanged -= RefreshFx;
                 Env.MotionGateChanged += RefreshFx;
+                LocalizationManager.Instance.LanguageChanged -= OnLanguageChanged;
+                LocalizationManager.Instance.LanguageChanged += OnLanguageChanged;
                 // Improvement over WPF: the breath parks while a hidden tab holds the tile.
                 _visibilityWatch = global::ConditioningControlPanel.Avalonia.Controls.EffectiveVisibility.Watch(this, RefreshFx);
                 RefreshFx(); // re-arm after a detach/re-attach (tab switch)
+                ApplyLockState();
                 RefreshHelpTooltip();
             };
 
@@ -272,12 +278,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             _btnHelp.IsVisible = true;
         }
 
+        private void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() => { if (IsLoaded) ApplyLockState(); });
+
         private void ApplyLockState()
         {
             if (IsLocked)
             {
                 _lockedOverlay.IsVisible = true;
-                _txtLockLabel.Text = LockLevel > 0 ? $"Lvl {LockLevel}" : "Locked";
+                _txtLockLabel.Text = LockLevel > 0 ? Loc.GetF("label_lvl_0", LockLevel) : Loc.Get("dialog_locked");
             }
             else
             {

@@ -49,9 +49,16 @@ internal sealed class FirstShowEffects : Control, IDisposable
     private Media? _spiral;
     private Bitmap? _drainFrame;
     private readonly Bitmap? _bubbleSprite;
-    private static readonly IBrush FaceEdge = new RadialGradientBrush { GradientStops = { new GradientStop(Colors.White, .80), new GradientStop(Colors.Transparent, 1) } };
-    private static readonly IBrush FaceShine = new LinearGradientBrush { StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative), GradientStops = { new GradientStop(Color.FromArgb(150, 255, 255, 255), 0), new GradientStop(Colors.Transparent, 1) } };
-    private static readonly IBrush GlassShine = new RadialGradientBrush { Center = new RelativePoint(.34, .27, RelativeUnit.Relative), GradientOrigin = new RelativePoint(.34, .27, RelativeUnit.Relative), RadiusX = new RelativeScalar(.32, RelativeUnit.Relative), RadiusY = new RelativeScalar(.32, RelativeUnit.Relative), GradientStops = { new GradientStop(Color.FromArgb(190, 255, 255, 255), 0), new GradientStop(Color.FromArgb(70, 255, 255, 255), .5), new GradientStop(Colors.Transparent, 1) } };
+    private static readonly IBrush FaceEdge = new ImmutableRadialGradientBrush(
+        new[] { new ImmutableGradientStop(.80, Colors.White), new ImmutableGradientStop(1, Colors.Transparent) },
+        radiusX: new RelativeScalar(0.5, RelativeUnit.Relative), radiusY: new RelativeScalar(0.5, RelativeUnit.Relative));
+    private static readonly IBrush FaceShine = new ImmutableLinearGradientBrush(
+        new[] { new ImmutableGradientStop(0, Color.FromArgb(150, 255, 255, 255)), new ImmutableGradientStop(1, Colors.Transparent) },
+        startPoint: new RelativePoint(0, 0, RelativeUnit.Relative), endPoint: new RelativePoint(1, 1, RelativeUnit.Relative));
+    private static readonly IBrush GlassShine = new ImmutableRadialGradientBrush(
+        new[] { new ImmutableGradientStop(0, Color.FromArgb(190, 255, 255, 255)), new ImmutableGradientStop(.5, Color.FromArgb(70, 255, 255, 255)), new ImmutableGradientStop(1, Colors.Transparent) },
+        center: new RelativePoint(.34, .27, RelativeUnit.Relative), gradientOrigin: new RelativePoint(.34, .27, RelativeUnit.Relative),
+        radiusX: new RelativeScalar(.32, RelativeUnit.Relative), radiusY: new RelativeScalar(.32, RelativeUnit.Relative));
     private (Func<byte[]?> Take, Action Stop)? _capture;
     private int _drainPhase;
     internal Func<bool, (Func<byte[]?> Take, Action Stop)?>? StartCapture;
@@ -61,8 +68,8 @@ internal sealed class FirstShowEffects : Control, IDisposable
     private bool _disposed, _revealed, _wordsSpawned;
     /// <summary>WPF's ChaosFxLayer: the show's spark field (tests read its counts and seed it).</summary>
     internal readonly ChaosFxLayer Fx;
-    /// <summary>Test seam: MotionFx.AllowParticles (spawn sparks, trails, gather and reveal bursts).</summary>
-    internal Func<bool> Particles = () => global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.AllowParticles;
+    /// <summary>Test seam: MotionFx.ParticlesAllowedByLevel (spawn sparks, trails, gather and reveal bursts).</summary>
+    internal Func<bool> Particles = () => global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.ParticlesAllowedByLevel;
     /// <summary>Test seam: the gate of the pop burst, a user's own click (WPF Pop :313 asks MotionFx.AllowParticles).
     /// <see cref="global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.AllowFeedbackParticles"/>:
     /// WPF's gate at the user's own settings; the CPU path's lighter tier does not remove it.</summary>

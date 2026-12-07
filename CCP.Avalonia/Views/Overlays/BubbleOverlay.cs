@@ -1322,39 +1322,51 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
     /// presses only inside their hit discs.</summary>
     internal sealed class BubbleOverlayWindow : Window
     {
-        private static readonly IBrush FallbackFill = new RadialGradientBrush
-        {
-            GradientStops = { new GradientStop(Color.FromArgb(180, 200, 220, 255), 0), new GradientStop(Color.FromArgb(80, 255, 255, 255), 1) },
-        };
-        private static readonly IPen FallbackPen = new Pen(Brushes.White, 2);
-        private static readonly IBrush TeaseBack = new SolidColorBrush(Color.FromRgb(0x14, 0x07, 0x0C));
-        private static readonly IBrush TeaseEdge = new RadialGradientBrush
-        {
-            GradientStops = { new GradientStop(Colors.White, .8), new GradientStop(Colors.Transparent, 1) }
-        };
-        private static readonly IBrush TeaseShine = new LinearGradientBrush
-        {
-            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
-            GradientStops = { new GradientStop(Color.FromArgb(150, 255, 255, 255), 0), new GradientStop(Colors.Transparent, .7) }
-        };
+        private static readonly IBrush FallbackFill = new ImmutableRadialGradientBrush(
+            new[]
+            {
+                new ImmutableGradientStop(0, Color.FromArgb(180, 200, 220, 255)),
+                new ImmutableGradientStop(1, Color.FromArgb(80, 255, 255, 255)),
+            },
+            radiusX: new RelativeScalar(0.5, RelativeUnit.Relative),
+            radiusY: new RelativeScalar(0.5, RelativeUnit.Relative));
+        private static readonly IPen FallbackPen = new ImmutablePen(Brushes.White, 2);
+        private static readonly IBrush TeaseBack = new ImmutableSolidColorBrush(Color.FromRgb(0x14, 0x07, 0x0C));
+        private static readonly IBrush TeaseEdge = new ImmutableRadialGradientBrush(
+            new[]
+            {
+                new ImmutableGradientStop(.8, Colors.White),
+                new ImmutableGradientStop(1, Colors.Transparent),
+            },
+            radiusX: new RelativeScalar(0.5, RelativeUnit.Relative),
+            radiusY: new RelativeScalar(0.5, RelativeUnit.Relative));
+        private static readonly IBrush TeaseShine = new ImmutableLinearGradientBrush(
+            new[]
+            {
+                new ImmutableGradientStop(0, Color.FromArgb(150, 255, 255, 255)),
+                new ImmutableGradientStop(.7, Colors.Transparent),
+            },
+            startPoint: new RelativePoint(0, 0, RelativeUnit.Relative),
+            endPoint: new RelativePoint(1, 1, RelativeUnit.Relative));
         /// <summary>WPF BubbleService.cs:2533-2550, :3551-3565 (hand-ported from #4599): the glassy
         /// specular highlight on a plain chaos bubble while the Skia FX layer is on. Variant sprites
         /// bring their own art; ambient bubbles keep their bubble.png highlights.</summary>
-        private static readonly IBrush ChaosShine = new RadialGradientBrush
-        {
-            Center = new RelativePoint(0.34, 0.27, RelativeUnit.Relative),
-            GradientOrigin = new RelativePoint(0.34, 0.27, RelativeUnit.Relative),
-            RadiusX = new RelativeScalar(0.32, RelativeUnit.Relative),
-            RadiusY = new RelativeScalar(0.32, RelativeUnit.Relative),
-            GradientStops = { new GradientStop(Color.FromArgb(190, 255, 255, 255), 0),
-                new GradientStop(Color.FromArgb(70, 255, 255, 255), 0.5),
-                new GradientStop(Color.FromArgb(0, 255, 255, 255), 1) },
-        }.ToImmutable();
+        private static readonly IBrush ChaosShine = new ImmutableRadialGradientBrush(
+            new[]
+            {
+                new ImmutableGradientStop(0, Color.FromArgb(190, 255, 255, 255)),
+                new ImmutableGradientStop(0.5, Color.FromArgb(70, 255, 255, 255)),
+                new ImmutableGradientStop(1, Color.FromArgb(0, 255, 255, 255)),
+            },
+            center: new RelativePoint(0.34, 0.27, RelativeUnit.Relative),
+            gradientOrigin: new RelativePoint(0.34, 0.27, RelativeUnit.Relative),
+            radiusX: new RelativeScalar(0.32, RelativeUnit.Relative),
+            radiusY: new RelativeScalar(0.32, RelativeUnit.Relative));
         internal static bool HasChaosShine(AmbientBubble b, bool variantSprite) =>
             b.Spec != null && !variantSprite && ChaosSkiaFxOverlay.Enabled;
-        private static readonly IBrush HintBack = new SolidColorBrush(Color.FromArgb(0xA0, 0x12, 0x0A, 0x18)), HintFore = new SolidColorBrush(Color.FromRgb(0xFF, 0xE2, 0xF2));
-        internal static readonly IPen ShieldPen = new Pen(new SolidColorBrush(Color.FromRgb(0x9C, 0xE8, 0xFF)), 3.5,
-            dashStyle: new DashStyle(new[] { 3.0, 2.0 }, 0));
+        private static readonly IBrush HintBack = new ImmutableSolidColorBrush(Color.FromArgb(0xA0, 0x12, 0x0A, 0x18)), HintFore = new ImmutableSolidColorBrush(Color.FromRgb(0xFF, 0xE2, 0xF2));
+        internal static readonly IPen ShieldPen = new ImmutablePen(new ImmutableSolidColorBrush(Color.FromRgb(0x9C, 0xE8, 0xFF)), 3.5,
+            dashStyle: new ImmutableDashStyle(new[] { 3.0, 2.0 }, 0));
         private static readonly Dictionary<uint, IPen> FuseCache = new();
         private static readonly Dictionary<uint, (IBrush, IPen)> TintCache = new();
 
@@ -1370,7 +1382,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             if (TintCache.TryGetValue(argb, out var p)) return p;
             var c = Color.FromUInt32(argb);
-            return TintCache[argb] = (new SolidColorBrush(c, 0.45), new Pen(new SolidColorBrush(c), 3));
+            return TintCache[argb] = (new ImmutableSolidColorBrush(c, 0.45), new ImmutablePen(new ImmutableSolidColorBrush(c), 3));
         }
 
         internal readonly int Index;
@@ -1612,13 +1624,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             private readonly BubbleOverlayWindow _w;
             public Layer(BubbleOverlayWindow w) { _w = w; IsHitTestVisible = false; }
 
-            private static readonly IBrush FreezeAura = new RadialGradientBrush
-            {
-                Center = RelativePoint.Center, GradientOrigin = RelativePoint.Center,
-                GradientStops = { new GradientStop(Color.FromArgb(0, 150, 210, 255), 0.30),
-                    new GradientStop(Color.FromArgb(190, 150, 210, 255), 0.66),
-                    new GradientStop(Color.FromArgb(0, 150, 210, 255), 1.0) }
-            };
+            private static readonly IBrush FreezeAura = new ImmutableRadialGradientBrush(
+                new[]
+                {
+                    new ImmutableGradientStop(0.30, Color.FromArgb(0, 150, 210, 255)),
+                    new ImmutableGradientStop(0.66, Color.FromArgb(190, 150, 210, 255)),
+                    new ImmutableGradientStop(1.0, Color.FromArgb(0, 150, 210, 255)),
+                },
+                center: RelativePoint.Center,
+                gradientOrigin: RelativePoint.Center,
+                radiusX: new RelativeScalar(0.5, RelativeUnit.Relative),
+                radiusY: new RelativeScalar(0.5, RelativeUnit.Relative));
             private static readonly Dictionary<(string, int), (FormattedText Text, FormattedText Shadow)> LabelCache = new();
             private static readonly Typeface LabelFace = new(FontFamily.Default, FontStyle.Normal, FontWeight.Bold);
             private static readonly IBrush LabelShadow = new ImmutableSolidColorBrush(Colors.Black, 0.8);

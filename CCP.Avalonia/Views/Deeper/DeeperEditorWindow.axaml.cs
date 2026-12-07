@@ -294,6 +294,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             InitializeComponent(); // generated: loads the XAML and fills the x:Name fields
             ToolTip.SetTip(TxtSpeakCorrect, $"Flashed after each correct rep, e.g. 'that's it, {(global::ConditioningControlPanel.Localization.VocabTokens.PetName)}'.");
             BrowserPreview.EnvironmentRequested += ConfigurePreviewEnvironment;
+            BrowserPreview.TrustTopFrameOnly = true;
+            BrowserPreview.SuppressNewWindows = true; // WPF DeeperEditorWindow.xaml.cs OnBrowserNewWindowRequested: every preview popup swallowed
 
             Opened += (_, _) => ApplyDarkTitleBar(TitleBarWindowsOverride ?? OperatingSystem.IsWindows(),
                 TitleBarHandleOverride?.Invoke(this) ?? TryGetPlatformHandle()?.Handle ?? IntPtr.Zero,

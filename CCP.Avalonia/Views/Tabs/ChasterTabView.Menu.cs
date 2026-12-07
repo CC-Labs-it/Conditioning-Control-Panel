@@ -1,7 +1,7 @@
 // PORTED from ConditioningControlPanel/Views/Tabs/ChasterTabView.xaml.cs: 5. the menu (BuildMenu, Row,
 // PaintRowLit, PriceToggle_Changed :1176-1290), ApplyPriceToggles (:1149) and the red flash switch
 // (ChkFlashDodge_Changed :1168), on Core TabPrices / TabPageText / TabMenuCopy.
-// ponytail: row burst and FxKeyTurned (Fx.cs) are not ported (views-tab-chaster).
+// Row burst and FxKeyTurned are ChasterTabView.Bursts.cs.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -226,6 +226,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             CoreSettings.Save();
             PaintRowLit(id, on);
             PopRow(row);
+            FxRow(row, on);
             // One hand-flipped row can land exactly on a preset, or step off one.
             RefreshPresets();
             RefreshSetupHint(); // WPF RefreshPresets also refreshes the empty-menu hint.

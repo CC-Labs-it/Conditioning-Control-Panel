@@ -351,6 +351,7 @@ namespace ConditioningControlPanel.Avalonia
 
         /// <summary>The one session runner (WPF MainWindow._sessionEngine), or null on the headless render path.</summary>
         internal static SessionRunner? Sessions { get; set; }
+        internal static Services.Dares.IDaresService? Dares => (Services.Dares.IDaresService?)Platform.DareHead.Preview ?? Platform.DareHead.Service;
         /// <summary>The app-lifetime media recap (WPF App.MediaHistory), or null on the headless render path.</summary>
         internal static MediaHistoryService? MediaHistory { get; set; }
         /// <summary>The tube the countdown speaks through. Test seam: a headless app cannot swap its lifetime after init.</summary>
@@ -878,6 +879,7 @@ namespace ConditioningControlPanel.Avalonia
         /// thread, blocking, and skipped once the dispatcher is shutting down (WPF HasShutdownStarted).
         /// </summary>
         private static volatile bool _exiting;
+        internal static bool IsExiting => _exiting;
 
         /// <summary>
         /// Hard guard on top of WPF's rules: a sandboxed profile (CCP_USERDATA_DIR, i.e. tests and
@@ -1139,6 +1141,8 @@ namespace ConditioningControlPanel.Avalonia
             Services.Chaos.ChaosMeta.Init();
         }
 
+        private Platform.WinterSounds? _winterSounds;
+
         /// <summary>Seeds Core <see cref="Services.Season.WinterSeason"/> with this head's ambient-motion gate
         /// (including the WPF MotionFx.PanelQuiet stand-down while the engine or a session runs).</summary>
         internal static void SeedWinter()
@@ -1148,6 +1152,7 @@ namespace ConditioningControlPanel.Avalonia
                 && !((CoreSession.IsEngineRunning || CoreSession.IsSessionRunning) && CoreSettings.Current.AutoPerformanceMode);
             Controls.AmbientFxCanvas.Env.MotionGateChanged -= Services.Season.WinterSeason.RaiseChanged;
             Controls.AmbientFxCanvas.Env.MotionGateChanged += Services.Season.WinterSeason.RaiseChanged;
+            Views.Overlays.WinterHats.Wire();
         }
 
         private async Task StartDesktop(Func<double, string, Task> step)
@@ -1178,6 +1183,9 @@ namespace ConditioningControlPanel.Avalonia
                 };
                 desktop.Exit += OnDesktopExit;
                 RecoverEngineCrash(() => Views.Windows.EmiDesk.EmiDeskService.Instance.Fire("crashRecovered", null));
+                // WPF App.xaml.cs:1859,1869: replay a freeze the last session died in, then watch this one.
+                Platform.UiHangWatchdog.ConsumeAndReportPreviousHang(Serilog.Log.Logger);
+                Platform.UiHangWatchdog.Start();
                 Platform.EntitlementRefresh.Install();
 
                 // Real settings on this head: SettingsService now lives in Core and reads and
@@ -1201,7 +1209,6 @@ namespace ConditioningControlPanel.Avalonia
                 Settings = new SettingsService();
                 CoreSettings.ServiceProvider = () => Settings;
                 // Winter core gate (s22-winter-core): seed ambient gate + motion-gate signal.
-                // Winter sounds remain off here (5c5b420dbc); the sound player lands in s22-winter-sounds.
                 SeedWinter();
                 InitializeChaos();
                 Platform.WallpaperHead.Initialize();
@@ -1263,6 +1270,7 @@ namespace ConditioningControlPanel.Avalonia
                 // WPF App.xaml.cs:3295: quest credit for each completed lockdown of 20+ minutes.
                 // LastActiveDuration is set in Deactivate before the event fires.
                 var lockdown = LockdownService.Current;
+                Controls.AmbientFxCanvas.Env.WatchLockdown(lockdown);   // WPF LockdownService: panel chrome stands down (#1808)
                 // WPF App.xaml.cs:3506-3515: the haunt that rides the lockdown timer, its ember tick / dip
                 // cues and the one remembered charge a Full Doki lockdown leaves. Constructing it costs
                 // nothing: it arms only when a lockdown starts with LockdownPossessionEnabled on.
@@ -1273,6 +1281,8 @@ namespace ConditioningControlPanel.Avalonia
                     try { Quests?.TrackLockdownCompleted(lockdown.LastActiveDuration); }
                     catch (Exception ex) { Serilog.Log.Debug(ex, "Lockdown quest credit failed"); }
                 };
+                try { Platform.DareMeterHead.Start(); }
+                catch (Exception ex) { Serilog.Log.Warning(ex, "Dares meter hooks failed to start (non-fatal)"); }
 
                 // Mod art: the same Core chain WPF's ModResourceResolver walks. Answers from the
                 // active mod once StartMods (below) seeds CoreMods; before that every answer is "no override".
@@ -1292,7 +1302,7 @@ namespace ConditioningControlPanel.Avalonia
                 // including the phrase draw - therefore runs on the UI thread, which is what keeps
                 // the scheduler's rotation state single-threaded.
                 CoreLockCard.ShowHandler = Views.Windows.LockCardWindow.PostNext;
-                CoreLockCard.CloseAllHandler = Views.Windows.LockCardWindow.ForceCloseAll;   // callers are on the UI thread (RemoteRelay marshals)
+                CoreLockCard.CloseAllHandler = Views.Windows.LockCardWindow.ForceCloseAll;
 
                 // Pop quiz: Core schedules, PopQuizHost opens the window (WPF App.PopQuiz).
                 CoreEngine.PopQuiz = Views.Windows.PopQuizHost.Instance.Scheduler;
@@ -1473,6 +1483,10 @@ namespace ConditioningControlPanel.Avalonia
                     if (friends != null)
                     {
                         Platform.FriendsHead.Service = friends;
+#if DEBUG
+                        // WPF App.xaml.cs:3287: CCP_DARES_PREVIEW=1 shows three fake friends while the real list is empty or signed out.
+                        if (Services.Dares.PreviewDaresService.Enabled) Platform.FriendsHead.Service = new Services.Dares.PreviewFriendsService(friends);
+#endif
                         // WPF App.xaml.cs:2979: the feed listens to the service from startup on.
                         try { Platform.FriendsHead.Feed = global::ConditioningControlPanel.Services.Friends.FriendsFeed.CreateForApp(friends, () => Platform.FriendsHead.Identity()?.UnifiedId); }
                         catch (Exception exFeed) { Serilog.Log.Debug("[Friends] feed failed to start: {E}", exFeed.Message); }
@@ -1561,6 +1575,7 @@ namespace ConditioningControlPanel.Avalonia
                     Console.WriteLine($"[Audio] LibVLC unavailable, audio disabled: {ex.Message}");
                     Serilog.Log.Warning(ex, "[Audio] LibVLC unavailable; audio disabled on this head");
                 }
+                _winterSounds ??= new Platform.WinterSounds();
                 // WPF App.xaml.cs:3469: the audio player with a playlist, its own player, list and level from the
                 // settings. Cheap; nothing opens until the first Play (no libvlc = no track opens).
                 try { AudioPlaylist = new Platform.AudioPlaylistService(); }
@@ -1585,6 +1600,9 @@ namespace ConditioningControlPanel.Avalonia
                     SettleBeforeSnapshot = () => Views.Windows.MainShellWindow.Current?.SettleAutonomyPulses(),
                     NoteFeatureDayEvent = ev => FeatureDayLog?.Note(ev),
                 };
+                // WPF App.IsSessionRunning setter: the panel stands down while a session runs.
+                Sessions.Started += Controls.AmbientFxCanvas.Env.SyncShowRunning;
+                Sessions.Stopped += (_, _) => Controls.AmbientFxCanvas.Env.SyncShowRunning();
                 Sessions.Started += Services.Season.WinterSeason.RaiseChanged;
                 Sessions.Stopped += (_, _) => Services.Season.WinterSeason.RaiseChanged();
                 IntakePunchCard = new IntakePunchCardService();
@@ -1668,6 +1686,13 @@ namespace ConditioningControlPanel.Avalonia
                     Environment.GetEnvironmentVariable("CCP_USERDATA_DIR"), Environment.GetEnvironmentVariable(Platform.FriendsHead.EnvVar));
                 // WPF App.xaml.cs:462 StakeAppHooks.Seed: the stakes' Chaster gate, loss row and wallet (the wire rides the invites door above).
                 Platform.StakeHead.Seed();
+                // WPF App.xaml.cs:3642: the local preview only in a DEBUG build started with CCP_DARES_PREVIEW=1.
+                var daresPreview = false;
+#if DEBUG
+                daresPreview = Services.Dares.PreviewDaresService.Enabled;
+#endif
+                try { if (Sessions != null) Platform.DareHead.Start(daresPreview); }
+                catch (Exception ex) { Serilog.Log.Warning(ex, "Dares startup failed"); Platform.DareHead.Shutdown(); }
                 CoreProgression.TrackBubbleCountResultProvider = correct => Achievements?.TrackBubbleCountResult(correct);
                 CoreProgression.TrackBubbleCountGameStartedProvider = () => Achievements?.TrackBubbleCountGameStarted();
                 CoreProgression.TrackBubbleCountCompletedProvider = () => Quests?.TrackBubbleCountCompleted();
@@ -1803,6 +1828,7 @@ namespace ConditioningControlPanel.Avalonia
                     Serilog.Log.Information("Shell closed: stopping the session and the engine");
                     CoreEngine.StartedHook = null;
                     CoreEngine.StoppedHook = null;   // the shell is gone; do not repaint it
+                    Platform.DareHead.StopForSafety();
                     Sessions.Ticked -= shell.OnSessionTick;
                     Sessions.SessionLog.LogReady -= shell.OnSessionLogReady;
                     Sessions.Stop();   // restores the pre-session settings before exit
@@ -2189,7 +2215,7 @@ namespace ConditioningControlPanel.Avalonia
         internal static void FlushEmiDeskOnExit()
         {
             try { Views.Windows.EmiDesk.EmiDeskService.Instance.Fire("appClosing", null); } catch { }
-            try { Views.Windows.EmiDesk.EmiDeskService.Instance.UnwireAppEvents(); } catch { }
+            try { Views.Windows.EmiDesk.EmiDeskService.Instance.Shutdown(); } catch { }
             try { ConditioningControlPanel.Services.EmiDesk.EmiState.SaveNow(); } catch { }
         }
 
@@ -2225,6 +2251,7 @@ namespace ConditioningControlPanel.Avalonia
             _exiting = true;
             Platform.LoginStreakHead.Stop();
             ClearCrashSentinelsOnExit();
+            Platform.UiHangWatchdog.ClearSentinelOnCleanExit();
 
             // WPF App.OnExit:5965: haptics FIRST and synchronously (bounded ~2 s). A Lovense level has no
             // server-side watchdog, so a toy not countermanded here keeps running after the app is gone.
@@ -2255,6 +2282,8 @@ namespace ConditioningControlPanel.Avalonia
             // WPF App.xaml.cs:6609: the audio player's own libvlc player goes before libvlc does.
             try { (AudioPlaylist as IDisposable)?.Dispose(); } catch (Exception ex) { Serilog.Log.Debug("AudioPlaylist dispose error: {Error}", ex.Message); }
             StopRadioOnExit();
+            // After the first save and ArmExitBackstop: a libvlc Stop that hangs here cannot lose settings.
+            try { _winterSounds?.Dispose(); } catch { }
 
             // Restore any app we ducked; a pending Unduck would otherwise die with the process.
             try { Platform.KeywordTriggerHead.Stop(); } catch { }
@@ -2292,6 +2321,8 @@ namespace ConditioningControlPanel.Avalonia
             Platform.RainWardrobeHost.Active?.Dispose();
             Platform.ScrolllerHead.Stop();   // WPF App.OnExit:6284-6285: the share's ledger and the cache index
             try { Platform.ScrolllerAwayHost.Stop(); } catch { /* WPF App.OnExit:6308 */ }
+            try { Platform.DareHead.Shutdown(); } catch { }
+            try { Platform.DareMeterHead.Stop(); } catch { /* WPF App.OnExit:6726 _dareHooks.Dispose */ }
             try { Platform.LeashTaskHost.Stop(); } catch { /* WPF App.OnExit: the task and its window go first */ }
             try { Platform.LeashHead.Stop(); } catch { /* WPF App.OnExit:6289-6292, before the friends poll it rides */ }
             try { Platform.ScreenMirrorHead.Shutdown(); } catch { /* WPF App.OnExit:6505 */ }

@@ -56,6 +56,12 @@ internal sealed class LeashHoldRing : Window
     internal static int Number => _open?._shown ?? -1;
     internal static LeashHoldRing? Current => _open;
 
+    protected override void OnClosed(EventArgs e)
+    {
+        if (ReferenceEquals(_open, this)) _open = null;
+        base.OnClosed(e);
+    }
+
     /// <summary>Also the render-all sample (two seconds into a hold: 3).</summary>
     private LeashHoldRing()
     {

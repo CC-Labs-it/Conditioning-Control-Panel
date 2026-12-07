@@ -61,6 +61,8 @@
   "possession_target_room": "la pièce",
   "possession_target_ghost_cursor": "le curseur fantôme",
   "possession_target_page": "la page",
+  "first_run_assets_title": "Choisir le dossier de contenu",
+  "first_run_assets_body": "Choisir un dossier pour les images, vidéos et packs téléchargés ? Vous pourrez le modifier dans Paramètres > Ressources.",
   "scheduler_started_title": "Planification active",
   "scheduler_started_body": "Séance démarrée automatiquement selon le planning.",
   "scheduler_ended_title": "Planification",
@@ -9536,5 +9538,13 @@
   "avatar_companion_switch_greeting": "Salut. {0} est là maintenant~",
   "bubble_avatar_pop_fallback": "Ooh, laisse-moi éclater celle-ci pour toi~",
   "title_please_wait": "Veuillez patienter",
-  "msg_another_interaction_in_progress_0": "Une autre interaction est en cours ({0}).\n\nSi cela semble bloqué, clique sur Oui pour réinitialiser et réessayer."
+  "msg_another_interaction_in_progress_0": "Une autre interaction est en cours ({0}).\n\nSi cela semble bloqué, clique sur Oui pour réinitialiser et réessayer.",
+  "webhost_unavailable_title": "Vue Web indisponible",
+  "webhost_unavailable_no_engine": "Aucune vue Web native sur cette plateforme.",
+  "webhost_copy_command": "Copier la commande",
+  "btn_close_esc": "Fermer (Échap)",
+  "label_mind_wipe_custom_audio": "AUDIO PERSONNALISÉ",
+  "label_spiral_library": "BIBLIOTHÈQUE DE SPIRALES",
+  "btn_subliminal_messages": "Messages",
+  "setting_lockcard_solve_by_voice": "Résoudre à la voix"
 }

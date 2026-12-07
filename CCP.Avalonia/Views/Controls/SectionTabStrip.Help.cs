@@ -13,6 +13,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services.UI;
@@ -27,7 +28,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         // its own tooltip, so "hover before clicking" keeps working without a badge per pill.
         internal const double HelpButtonSize = 22;
 
-        private static readonly IBrush HelpHover = new SolidColorBrush(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF));
+        private static readonly IBrush HelpHover = new ImmutableSolidColorBrush(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF));
         private Button _helpButton = null!;
         private bool _helpShown;
         private string? _helpKey;

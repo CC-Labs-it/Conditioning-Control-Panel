@@ -9,6 +9,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Media.Immutable;
 using ConditioningControlPanel.Services.UI;
 using ConditioningControlPanel.Services.Friends;
 using ConditioningControlPanel.Services.GoonGame;
@@ -52,6 +53,8 @@ public partial class AvailableSubjectsTabView : UserControl
         AvailableSubjectsList.ItemsSource = _open;
         LobbyPlayingList.ItemsSource = _playing;
         LobbyFriendsList.ItemsSource = _friends;
+        // Same rule as the Goon row door: the host pills open only once GameWindow.Games registers "goon".
+        BtnHostGoon.IsEnabled = BtnEmptyHostGoon.IsEnabled = GameWindow.Games.ContainsKey("goon");
         Repaint();
         InitializeSubjectsMotion();
         SizeChanged += (_, e) => SetNarrow(LobbyPageRules.IsNarrowWidth(e.NewSize.Width));
@@ -169,7 +172,6 @@ public partial class AvailableSubjectsTabView : UserControl
         RemoteHostLock.IsVisible = !gates.CanHost(LobbyGame.Remote);
         BtnBecomeASubject.Opacity = gates.CanHost(LobbyGame.Remote) ? 1 : 0.7;
         TxtBecomeASubjectSubtitle.IsVisible = gates.SignedIn && !gates.CanHost(LobbyGame.Remote);
-        // Goon row join opens once JoinGoonTable is set by a join-code Goon launch; Goon host remains deferred.
     }
 
     private static void UpdateCards(ObservableCollection<LobbyCardView> cards, IReadOnlyList<LobbyRow> rows, LobbyGates gates)
@@ -188,6 +190,17 @@ public partial class AvailableSubjectsTabView : UserControl
         if (TopLevel.GetTopLevel(this) is not MainShellWindow shell) return;
         if (!ReadGates().SignedIn) { _ = shell.OpenUnifiedLoginDialog(); return; }
         GameWindow.OpenChessLobby("host");
+    }
+
+    // WPF MainWindow.Lobby.cs:290-312: sign-in first, then DemandPremium("Goon Game"), then LaunchToHost.
+    private void BtnHostGoon_Click(object? sender, RoutedEventArgs e)
+    {
+        if (TopLevel.GetTopLevel(this) is not MainShellWindow shell) return;
+        if (!ReadGates().SignedIn) { _ = shell.OpenUnifiedLoginDialog(); return; }
+        if (!TierGate.DemandPremium(Loc.Get("lobby_game_goon"))) return;
+        // shortcut: GoonHostService.LaunchToHost (auto-host / host-now) is not on base yet; swap when GameWindow.Goon registers.
+        try { PlayTabView.LaunchGame("goon"); }
+        catch (Exception ex) { Serilog.Log.Warning(ex, "[Lobby] host {Game} failed", LobbyGame.Goon); }
     }
 
     private void BtnLobbyRow_Click(object? sender, RoutedEventArgs e)
@@ -332,11 +345,10 @@ public sealed record LobbyCardView
     private static IBrush CreateCardShadow()
     {
         var c = Color.FromUInt32(DepthLaw.ShadowColor(NavStripTable.AccentRgb(NavSections.Social) | 0xFF000000, DepthLaw.FloatAlpha));
-        return new LinearGradientBrush
-        {
-            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
-            GradientStops = { new(c, 0), new(Color.FromArgb(0, c.R, c.G, c.B), 1) },
-        };
+        return new ImmutableLinearGradientBrush(
+            new[] { new ImmutableGradientStop(0, c), new ImmutableGradientStop(1, Color.FromArgb(0, c.R, c.G, c.B)) },
+            startPoint: new RelativePoint(0, 0, RelativeUnit.Relative),
+            endPoint: new RelativePoint(0, 1, RelativeUnit.Relative));
     }
     public string Title { get; }
     public string Line { get; }

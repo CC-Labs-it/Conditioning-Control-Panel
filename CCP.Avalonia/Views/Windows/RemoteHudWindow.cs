@@ -41,7 +41,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private double _bumpPeak, _bumpMs, _pressFrom, _pressTo, _pressMs;
         private ScaleTransform? _pressScale;
         internal Func<MotionLevel> Motion = () => AmbientFxCanvas.Env.Level;
-        internal Func<bool> AmbientMotion = () => AmbientFxCanvas.Env.AllowAmbientLoops;
+        internal Func<bool> AmbientMotion = () => AmbientFxCanvas.Env.AmbientAllowedByLevel;
         private readonly TextBlock _initial, _headline, _subline, _tagText;
         private readonly StackPanel _expanded;
         private bool _collapsed, _wasConnected, _disposed;

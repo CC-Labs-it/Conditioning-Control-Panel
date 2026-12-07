@@ -328,7 +328,7 @@
                             <!-- The fallback entry. PopulateMicDevices (code-behind) replaces the
                                  list from CoreSpeech.EnumerateInputDevices(); an empty enumeration
                                  means no speech head is attached, and this item stays. -->
-                            <ComboBoxItem Content="System default"/>
+                            <ComboBoxItem Content="{loc:Str set2_mic_system_default}"/>
                         </ComboBox>
                         <Button Grid.Column="2" x:Name="BtnMicRefresh"
                                 Padding="10,3" Background="#33FF69B4" Foreground="White" FontSize="12"

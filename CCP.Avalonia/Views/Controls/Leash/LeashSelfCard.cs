@@ -9,6 +9,7 @@ using Avalonia.Controls.Shapes;
 using Avalonia.Controls.Documents;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Avalonia.Platform;
@@ -23,7 +24,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Leash;
 
 public sealed class LeashSelfCard : Border
 {
-    private static readonly IBrush Ink = new SolidColorBrush(Color.Parse("#0B0716"));
+    private static readonly IBrush Ink = new ImmutableSolidColorBrush(Color.Parse("#0B0716"));
     private readonly Func<ILeashService?> _service;
     private readonly StackPanel _body = new();
     private readonly Canvas _sparks = new() { IsHitTestVisible = false, ClipToBounds = false, Tag = "leash-self-sparks" };
@@ -304,7 +305,7 @@ public sealed class LeashSelfCard : Border
     private static Button Button(string text, string tag, IBrush bg, IBrush ink, IconKind? icon = null)
     {
         object content = icon is { } k ? F.GlyphContent(k, text, center: true) : text;
-        var b = F.Pill(content, bg, ink, tag, bg);
+        var b = F.Pill(content, bg, ink, tag, bg, bg == F.Raised ? null : bg);
         b.HorizontalAlignment = HorizontalAlignment.Stretch;
         b.Padding = new Thickness(10, 7); b.CornerRadius = new CornerRadius(10);
         b.Margin = new Thickness(0, 10, 0, 0);

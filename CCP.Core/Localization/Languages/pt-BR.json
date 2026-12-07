@@ -61,6 +61,8 @@
   "possession_target_room": "o quarto",
   "possession_target_ghost_cursor": "o cursor fantasma",
   "possession_target_page": "a página",
+  "first_run_assets_title": "Escolher pasta de conteúdo",
+  "first_run_assets_body": "Escolher uma pasta para imagens, vídeos e pacotes baixados? Você pode alterá-la depois em Configurações > Recursos.",
   "scheduler_started_title": "Agendamento ativo",
   "scheduler_started_body": "Sessão iniciada automaticamente conforme o agendamento.",
   "scheduler_ended_title": "Agendamento",
@@ -9536,5 +9538,13 @@
   "avatar_companion_switch_greeting": "Oi. {0} está aqui agora~",
   "bubble_avatar_pop_fallback": "Ooh, deixa que eu estouro essa pra você~",
   "title_please_wait": "Aguarde",
-  "msg_another_interaction_in_progress_0": "Outra interação está em andamento ({0}).\n\nSe parecer travada, clique em Sim para redefinir e tentar novamente."
+  "msg_another_interaction_in_progress_0": "Outra interação está em andamento ({0}).\n\nSe parecer travada, clique em Sim para redefinir e tentar novamente.",
+  "webhost_unavailable_title": "Visualização web indisponível",
+  "webhost_unavailable_no_engine": "Nenhuma visualização web nativa nesta plataforma.",
+  "webhost_copy_command": "Copiar comando",
+  "btn_close_esc": "Fechar (Esc)",
+  "label_mind_wipe_custom_audio": "ÁUDIO PERSONALIZADO",
+  "label_spiral_library": "BIBLIOTECA DE ESPIRAIS",
+  "btn_subliminal_messages": "Mensagens",
+  "setting_lockcard_solve_by_voice": "Resolver por voz"
 }

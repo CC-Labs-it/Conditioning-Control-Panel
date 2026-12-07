@@ -61,6 +61,8 @@
   "possession_target_room": "그 방",
   "possession_target_ghost_cursor": "유령 커서",
   "possession_target_page": "그 페이지",
+  "first_run_assets_title": "콘텐츠 폴더 선택",
+  "first_run_assets_body": "이미지, 동영상 및 다운로드한 팩을 저장할 폴더를 선택할까요? 나중에 설정의 에셋에서 변경할 수 있습니다.",
   "scheduler_started_title": "일정 활성화",
   "scheduler_started_body": "일정에 따라 세션이 자동으로 시작되었습니다.",
   "scheduler_ended_title": "일정",
@@ -9536,5 +9538,13 @@
   "avatar_companion_switch_greeting": "안녕. 이제 {0}가 왔어~",
   "bubble_avatar_pop_fallback": "오, 이건 내가 터뜨려 줄게~",
   "title_please_wait": "잠시 기다려 주세요",
-  "msg_another_interaction_in_progress_0": "다른 상호작용이 진행 중입니다 ({0}).\n\n멈춘 것처럼 보이면 예를 눌러 초기화한 뒤 다시 시도하세요."
+  "msg_another_interaction_in_progress_0": "다른 상호작용이 진행 중입니다 ({0}).\n\n멈춘 것처럼 보이면 예를 눌러 초기화한 뒤 다시 시도하세요.",
+  "webhost_unavailable_title": "웹 보기를 사용할 수 없음",
+  "webhost_unavailable_no_engine": "이 플랫폼에는 네이티브 웹 보기가 없습니다.",
+  "webhost_copy_command": "명령 복사",
+  "btn_close_esc": "닫기 (Esc)",
+  "label_mind_wipe_custom_audio": "사용자 지정 오디오",
+  "label_spiral_library": "스파이럴 라이브러리",
+  "btn_subliminal_messages": "메시지",
+  "setting_lockcard_solve_by_voice": "음성으로 풀기"
 }

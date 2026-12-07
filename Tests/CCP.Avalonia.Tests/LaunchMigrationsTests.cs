@@ -172,6 +172,8 @@ public class LaunchMigrationsTests
         finally
         {
             desk.UnwireAppEvents();
+            // The exit flush shuts the shared desk down; reopen it so later tests can summon.
+            typeof(EmiDeskService).GetField("_shuttingDown", Private)!.SetValue(desk, false);
             desk.LineEngine = engine0;
             if (wired0)
                 desk.WireAppEvents((ConditioningControlPanel.Services.AutonomyScheduler?)src0[0],

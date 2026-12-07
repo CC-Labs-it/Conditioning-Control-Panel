@@ -161,7 +161,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 DefaultExtension = ".ccpphrases.json",
                 FileTypeChoices = new[]
                 {
-                    new FilePickerFileType("Phrase backup") { Patterns = new[] { "*.ccpphrases.json" } },
+                    new FilePickerFileType(Loc.Get("set2_data_phrase_backup_title")) { Patterns = new[] { "*.ccpphrases.json" } },
                 },
             });
             if (file?.TryGetLocalPath() is not { } path) return;
@@ -176,7 +176,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             catch (Exception ex)
             {
                 Log.Error(ex, "Failed to export phrases");
-                await Dialogs.MessageDialog.ShowAsync(owner, "Export Failed",
+                await Dialogs.MessageDialog.ShowAsync(owner, Loc.Get("title_export_failed"),
                     $"Could not export phrases:\n{ex.Message}");
             }
         }
@@ -193,7 +193,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 AllowMultiple = false,
                 FileTypeFilter = new[]
                 {
-                    new FilePickerFileType("Phrase backup") { Patterns = new[] { "*.ccpphrases.json" } },
+                    new FilePickerFileType(Loc.Get("set2_data_phrase_backup_title")) { Patterns = new[] { "*.ccpphrases.json" } },
                     new FilePickerFileType("All files") { Patterns = new[] { "*" } },
                 },
             });
@@ -212,7 +212,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             if (!await Dialogs.MessageDialog.ConfirmAsync(owner, "Import Phrases?",
                     "This replaces your current lock-card phrases, subliminals, mantras and other " +
                     "custom text with the ones in the backup file. Continue?",
-                    defaultToCancel: true, okText: "Import", cancelText: "Cancel"))
+                    defaultToCancel: true, okText: Loc.Get("btn_import"), cancelText: Loc.Get("btn_cancel")))
                 return;
 
             try
