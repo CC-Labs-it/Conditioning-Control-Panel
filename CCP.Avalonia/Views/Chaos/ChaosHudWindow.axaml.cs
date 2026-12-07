@@ -938,7 +938,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         // WPF ChaosHudWindow.xaml.cs:621-627: equipped tiles leave the loadout; + opens the shop.
         private void PocketTile_Click(object? sender, PointerPressedEventArgs e)
         {
-            if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+            if (e.GetCurrentPoint(this).Properties.PointerUpdateKind == PointerUpdateKind.LeftButtonPressed)
                 ChaosRunHost.SidebarPocketClicked(this, (sender as Control)?.Tag as string);
         }
 

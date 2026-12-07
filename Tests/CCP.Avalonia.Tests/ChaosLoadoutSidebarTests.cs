@@ -93,7 +93,7 @@ public sealed class ChaosLoadoutSidebarTests
         }
         return Task.CompletedTask;
     });
-    private static Task InPreview(Action<ChaosHubWindow, ChaosHudWindow, string> action) => AvaloniaTestDispatcher.RunAsync(() =>
+    internal static Task InPreview(Action<ChaosHubWindow, ChaosHudWindow, string> action) => AvaloniaTestDispatcher.RunAsync(() =>
     {
         var snapshot = ProcessStateSnapshot.Take(repairLateWrites: false);
         var render = ConditioningControlPanel.Avalonia.RenderProof.Rendering;
