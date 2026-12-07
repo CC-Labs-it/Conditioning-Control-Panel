@@ -22,6 +22,9 @@ import { ICON_CATALOG } from './icon-catalog.js';
 import * as GOLD_FX from './unlocks/basics/gold-fx.js';
 import * as P_API from '../sim/prestige.js';
 import * as LOOKS_API from '../sim/prestige-looks.js';
+import { PHONE_SHELL } from './perf.js';
+import { MAP_PINCH_ATTR, SKY_HOME_PHONE, fingers, pinchZoom, skyFloor, skyZoomRange } from './map-zoom.js';
+import { SKY_RING, hideSmall, roomOf, skyGeometry, skyPoints, starScale } from './sky-layout.js';
 
 const { LANES, STAR_BY_ID, ENDING_STARS, FINE_RULES, WORD_BANK, MAX_DEPTH, STEPS, T_RUN, P_RUN } = PD;
 const CORE_DATA = PD.CORE;
@@ -50,13 +53,7 @@ function hexA(h, a) { const v = parseInt(h.slice(1), 16); return `rgba(${v >> 16
 function shade(h, k) { const v = parseInt(h.slice(1), 16); const f = (c) => Math.round(k < 0 ? c * (1 + k) : c + (255 - c) * k); return `rgb(${f(v >> 16)},${f((v >> 8) & 255)},${f(v & 255)})`; }
 const DUST_SVG = '<svg class="ps-dust" viewBox="-20 -20 40 40" aria-hidden="true"><path d="M0-17 C3-5 5-3 17 0 C5 3 3 5 0 17 C-3 5 -5 3 -17 0 C-5-3 -3-5 0-17Z" fill="#f6c544" stroke="#2a2031" stroke-width="3" stroke-linejoin="round"/><path d="M-2-8 L-1 3 M2-5 L2 6 M-5 0 L5 0" stroke="#fff3c9" stroke-width="1.6" stroke-linecap="round"/></svg>';
 
-/* geometry: lanes run from the outer tip (t = 0) to the core (t = 1) */
-const R_OUT = 1000, R_IN = 250, CORE_R = 100, SWEEP = Math.PI * 1.12;
-const armR = (t) => (t < 0 ? R_OUT + -t * 900 : Math.max(CORE_R + 8, R_OUT - (R_OUT - R_IN) * Math.pow(t, 0.82)));
-const armTh = (a, t) => (a * Math.PI) / 4 + SWEEP * t - Math.PI / 2;
-const pos = (a, t) => { const r = armR(t), th = armTh(a, t); return [Math.cos(th) * r, Math.sin(th) * r]; };
-const rNode = (k) => armR(k / (STEPS - 1));
-const ringEdge = (d) => (d >= MAX_DEPTH ? 0 : (rNode(d - 1) + rNode(d)) / 2);   // fog radius with d depths open
+/* geometry (lanes from the outer tip, t = 0, to the core, t = 1) lives in ui/sky-layout.js: a phone spreads its stars */
 
 /* crayon shapes: one silhouette per star, four line-boil takes */
 function starPts(seed, frame, R, n, inner, jit) {
@@ -153,9 +150,10 @@ export const BROWSE_LABELS = Object.freeze({
  *  browse = true is the mid-run look from the Renewal menu (ui/renewal-menu.js): stars are bought with buyLater /
  *  buyCoreLater and felt from the next run, the Next run sheet only keeps its picks, nothing renews, signs or reloads,
  *  and "Back to the run" calls onBack(). */
-export function openSky({ doc = document, win = window, life, P, audio = null, gentle = () => false, frozen = () => false, save = () => {}, start = () => {}, renewal = null, visit = null, browse = false, onBack = () => {} }) {
+export function openSky({ doc = document, win = window, life, P, audio = null, gentle = () => false, frozen = () => false, save = () => {}, start = () => {}, renewal = null, visit = null, browse = false, onBack = () => {}, phone = PHONE_SHELL }) {
   if (browse) renewal = null;
   const p = life.prestige;
+  const GEO = skyGeometry(STEPS, MAX_DEPTH), { R_OUT, CORE_R, pos, ringEdge } = GEO;
   const calm = () => !!gentle() || !!win.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const changed = () => { try { doc.dispatchEvent(new win.CustomEvent(PRESTIGE_EVENT)); } catch { /* an old engine: nobody listens */ } };
 
@@ -192,6 +190,7 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
     <div class="ps-over" hidden></div>
     <div class="ps-note" hidden><div class="paper">Tap a glowing star</div><svg viewBox="0 0 70 56"><path d="M4 8 C 30 0, 56 14, 62 46 M52 38 L62 48 L67 35"/></svg></div>
     <div class="ps-flash"></div>`;
+  root.setAttribute(MAP_PINCH_ATTR, '');   // two fingers on the sky zoom it (the phone cockpit leaves them to us)
   doc.body.appendChild(root);
   const q = (sel) => root.querySelector(sel);
   const K = (k) => root.querySelector(`[data-k="${k}"]`);
@@ -282,18 +281,21 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
 
   /* ---------- nodes ---------- */
   const NODES = [];
+  const PTS = roomOf(skyPoints(GEO, LANES, ENDING_STARS, STEPS), CORE_R);   // where each star sits and how far it may reach
   LANES.forEach((lane, a) => {
     lane.stars.forEach((st, k) => {
-      const t = k / (STEPS - 1), [x, y] = pos(a, t), big = k % 3 === 0, R = big ? 56 : 28;
-      NODES.push({ kind: 'star', id: st.id, a, k, x, y, t, R, big, icon: big ? lane.icons[k / 3] : null, name: st.name, fx: st.flav, real: st.plain,
-        cost: st.cost, shape: makeShape(a * 100 + k * 7 + 11, R, 5, big ? 0.5 : 0.46), wake: -9, lit: -9, hop: Math.random() * 6 });
+      const t = k / (STEPS - 1), { x, y, R, room } = PTS[a * STEPS + k], big = k % 3 === 0;
+      NODES.push({ kind: 'star', id: st.id, a, k, x, y, t, R, room, big, icon: big ? lane.icons[k / 3] : null, name: st.name, fx: st.flav, real: st.plain,
+        cost: st.cost, spin: (a * STEPS + k) * 2.39, wake: -9, lit: -9, hop: Math.random() * 6 });
     });
   });
   ENDING_STARS.forEach((e, i) => {
-    const g = i % 8, k = i < 8 ? 2 : 5, t = (k + 1) / (STEPS - 1);
-    const r = (rNode(k + 1) + rNode(k - 1)) / 2, th = armTh(g, t) + 0.03;
-    NODES.push({ kind: 'end', id: e.id, e: i, x: Math.cos(th) * r, y: Math.sin(th) * r, R: 32, icon: e.icon, name: e.name, fx: 'Perk: ' + e.perk,
-      real: `An ending star. Finish a run on ${e.which} and it lights for good, with its perk in every later run.`, shape: makeShape(900 + i * 31, 34, 4, 0.38), lit: -9, wake: -9, hop: 0 });
+    /* A star whose ending left the shop shows only once it is lit (data/prestige.js shownEnding; T&C 1.0.1). Its place
+       stays empty, so the other stars never move when one lights. */
+    if (!PD.shownEnding(e.id, p.lit)) return;
+    const { x, y, R, room } = PTS[LANES.length * STEPS + i];
+    NODES.push({ kind: 'end', id: e.id, e: i, x, y, R, room, icon: e.icon, name: e.name, fx: 'Perk: ' + e.perk,
+      real: `An ending star. Finish a run on ${e.which} and it lights for good, with its perk in every later run.`, spin: i * 1.7, lit: -9, wake: -9, hop: 0 });
   });
   const CORE = { kind: 'core', id: 'core', x: 0, y: 0, R: CORE_R, name: CORE_DATA.name, fx: CORE_DATA.flav, real: CORE_DATA.plain, cost: CORE_DATA.cost, lit: -9, wake: -9 };
   NODES.push(CORE);
@@ -478,6 +480,8 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
       cx.font = `600 ${ts}px SkyFredoka, Fredoka, sans-serif`; const tag = lane.tag.toUpperCase(), tw = cx.measureText(tag).width + 10 * k;
       const w = pad + (ic ? ic + 5 * k : 0) + nw + 6 * k + tw + pad, h = Math.max(fs, ic) + 12 * k;
       let x = tx + (dx / L) * (w * 0.42) - w / 2, y = ty + (dy / L) * (h * 0.9) - h / 2;
+      // a phone opens zoomed in: a lane's tag whose tip is off the screen stays off, never pinned to an edge over other stars
+      if (phone && (x < -w / 2 || x > W - w / 2 || y < topH - h / 2 || y > H - botH - h / 2)) { LABELS[a] = null; return; }
       x = clamp(x, 8, W - w - 8); y = clamp(y, topH, H - h - botH);
       if (tx < -200 || ty < -200 || tx > W + 200 || ty > H + 200) { LABELS[a] = null; return; }
       LABELS[a] = { x, y, w, h };
@@ -557,11 +561,31 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
     }
     cx.restore();
   }
+  /* one faint two-arm spiral per colour, painted once into a sprite and turned per star: no per-frame path work */
+  const SWIRL = new Map();
+  function swirl(col) {
+    let c = SWIRL.get(col); if (c) return c;
+    c = doc.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+    g.translate(64, 64); g.strokeStyle = col; g.lineCap = 'round';
+    const turns = Math.PI * 3.2, step = 0.08;
+    for (const off of [0, Math.PI]) for (let th = 0; th < turns; th += step) {
+      const u = th / turns, r0 = 12 + u * 48, r1 = 12 + ((th + step) / turns) * 48;
+      g.globalAlpha = 0.25 + 0.75 * u; g.lineWidth = 1 + 3.2 * u; g.beginPath();
+      g.moveTo(Math.cos(th + off) * r0, Math.sin(th + off) * r0); g.lineTo(Math.cos(th + step + off) * r1, Math.sin(th + step + off) * r1); g.stroke();
+    }
+    SWIRL.set(col, c); return c;
+  }
+  const NAMES = [];
   function drawStar(n, i, alphaIn) {
-    const [sx, sy] = w2s(n.x, n.y), z = Math.max(cam.z, (n.big ? 21 : n.kind === 'end' ? 15 : 11) / n.R);
-    n.sx = sx; n.sy = sy; n.sr = n.R * 1.3 * z;
+    // a floor on screen (ui/map-zoom.js: on a phone twice the desktop's at the opening zoom, so the icons read), held
+    // inside the star's room (ui/sky-layout.js) so its spiral never reaches a neighbour's at any zoom
+    const [sx, sy] = w2s(n.x, n.y), z = starScale(n.R, n.room, skyFloor(n.big ? 'big' : n.kind === 'end' ? 'end' : 'small', phone, cam.z / fitZ), cam.z);
+    n.sx = sx; n.sy = sy; n.sr = SKY_RING * n.R * z;
+    // owner 2026-12-01 ("make the smaller star not visible"): on a phone zoomed out, a small star that is not owned and
+    // not buyable is not drawn (and not tappable) until the zoom passes SMALL_STAR_FROM
+    if (phone && hideSmall(n, cam.z / fitZ, owned(n), canBuy(n))) { n.sr = 0; return; }
     if (sx < -120 || sy < -120 || sx > W + 120 || sy > H + 120) return;
-    const still = calm(), hue = n.kind === 'end' ? '#fff1c4' : LANES[n.a].hue, take = n.shape[frameOf(i)], own = owned(n), open = ringOpen(n);
+    const still = calm(), hue = n.kind === 'end' ? '#fff1c4' : LANES[n.a].hue, own = owned(n), open = ringOpen(n);
     const ready = canBuy(n), rich = ready && p.dust >= n.cost;
     let scale = 1, lift = 0;
     if (!still) {
@@ -569,43 +593,48 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
       const litT = now - n.lit; if (litT < 0.7) scale *= 1 + 0.55 * Math.sin(clamp(litT / 0.7, 0, 1) * Math.PI) * (1 - litT / 0.7);
       if (rich) { const h = (now + n.hop) % 7; if (h < 0.5) lift = -Math.sin((h / 0.5) * Math.PI) * 9; scale *= 1 + 0.05 * Math.sin(now * 3 + n.hop); }
     }
-    cx.save(); cx.globalAlpha = alphaIn * armAlphaOf(n);
-    const zz = z * scale, y = sy + lift;
-    if (own) {
-      const gl = cx.createRadialGradient(sx, y, 0, sx, y, n.R * 2.6 * zz); gl.addColorStop(0, hexA(hue, 0.45)); gl.addColorStop(1, hexA(hue, 0));
-      cx.fillStyle = gl; cx.beginPath(); cx.arc(sx, y, n.R * 2.6 * zz, 0, 7); cx.fill();
-      cx.save(); cx.translate(sx + 3, y + 4); cx.scale(zz, zz); cx.fillStyle = 'rgba(5,2,14,.5)'; cx.fill(take.cut); cx.restore();   // one lamp: shadow down-right
-      cx.translate(sx, y); cx.scale(zz, zz);
-      cx.fillStyle = '#fbf6ee'; cx.fill(take.cut);
-      cx.fillStyle = hexA(hue, 0.55); cx.fill(take.star);
-      cx.save(); cx.clip(take.star); cx.strokeStyle = hue; cx.lineWidth = n.R * 0.11; cx.lineCap = 'round'; cx.stroke(take.hatch); cx.restore();
-      cx.strokeStyle = shade(hue, -0.45); cx.lineWidth = n.R * 0.085; cx.lineJoin = 'round'; cx.stroke(take.star); cx.globalAlpha *= 0.5; cx.lineWidth = n.R * 0.05; cx.stroke(take.star2);
-    } else {
-      cx.translate(sx, y); cx.scale(zz, zz);
-      if (ready && open) {
-        cx.save(); cx.rotate(still ? 0 : now * 0.6); cx.setLineDash([n.R * 0.3, n.R * 0.25]); cx.strokeStyle = hue; cx.globalAlpha *= rich ? 0.95 : 0.45; cx.lineWidth = n.R * 0.08;
-        cx.beginPath(); cx.arc(0, 0, n.R * (rich ? 1.55 + 0.08 * Math.sin(now * 4) * (still ? 0 : 1) : 1.45), 0, 7); cx.stroke(); cx.restore();
-        if (rich) { const gl = cx.createRadialGradient(0, 0, 0, 0, 0, n.R * 2); gl.addColorStop(0, hexA(hue, 0.28)); gl.addColorStop(1, hexA(hue, 0)); cx.fillStyle = gl; cx.beginPath(); cx.arc(0, 0, n.R * 2, 0, 7); cx.fill(); }
-      }
-      cx.fillStyle = rich ? hexA(hue, 0.22) : 'rgba(30,21,55,.75)'; cx.fill(take.star);
-      cx.strokeStyle = rich ? hue : '#ddd3f2'; cx.globalAlpha *= open ? (rich ? 1 : 0.55) : 0.3; cx.lineWidth = n.R * 0.07; cx.setLineDash(open ? [] : [n.R * 0.15, n.R * 0.2]); cx.stroke(take.star); cx.setLineDash([]);
+    const zz = z * scale, y = sy + lift, ring = SKY_RING * n.R * zz, a0 = alphaIn * armAlphaOf(n);
+    cx.save();
+    if (own || rich) {   // lit or within reach: a soft glow of the lane's colour inside the spiral
+      const gl = cx.createRadialGradient(sx, y, 0, sx, y, ring * 1.15); gl.addColorStop(0, hexA(hue, own ? 0.42 : 0.3)); gl.addColorStop(1, hexA(hue, 0));
+      cx.globalAlpha = a0; cx.fillStyle = gl; cx.beginPath(); cx.arc(sx, y, ring * 1.15, 0, 7); cx.fill();
     }
+    // the faint spiral: the lane's colour when lit or next, the sky's lilac otherwise; it holds still in Gentle visuals
+    cx.globalAlpha = a0 * (own ? 0.6 : rich ? 0.9 : ready && open ? 0.5 : open ? 0.26 : 0.12);
+    cx.translate(sx, y); cx.rotate(n.spin + (still ? 0 : now * (rich ? 0.9 : own ? 0.35 : 0.2)));
+    const sw = swirl(own || ready ? hue : '#ddd3f2'), k = (ring * 64) / 60; cx.drawImage(sw, -k, -k, k * 2, k * 2);
     cx.restore();
+    // the heart: an icon disc on a big star or an ending, a plain dot on a small one
+    const dR = (n.icon ? (n.kind === 'end' ? 20 / 32 : 34 / 56) : 0.36) * n.R * zz;
+    cx.save(); cx.globalAlpha = a0 * (own ? 1 : open ? 0.9 : 0.4);
+    if (own) { cx.fillStyle = 'rgba(5,2,14,.45)'; cx.beginPath(); cx.arc(sx + 2, y + 3, dR, 0, 7); cx.fill(); }   // one lamp: shadow down-right
+    cx.fillStyle = n.icon ? (own ? '#fbf6ee' : '#2b2244') : own ? hue : rich ? hexA(hue, 0.4) : '#2b2244'; cx.beginPath(); cx.arc(sx, y, dR, 0, 7); cx.fill();
+    cx.strokeStyle = own ? shade(hue, -0.3) : rich ? hue : '#8f84ad'; cx.lineWidth = Math.max(1.5, (n.icon ? 3 : 2.4) * zz);
+    if (!open && !own) cx.setLineDash([dR * 0.4, dR * 0.35]);
+    cx.stroke(); cx.setLineDash([]);
     if (n.icon) {
-      const dR = (n.kind === 'end' ? 20 : 34) * zz;
-      cx.save(); cx.globalAlpha = alphaIn * armAlphaOf(n) * (own ? 1 : open ? 0.9 : 0.4);
-      if (own) { cx.fillStyle = 'rgba(5,2,14,.45)'; cx.beginPath(); cx.arc(sx + 2, y + 3, dR, 0, 7); cx.fill(); }
-      cx.fillStyle = own ? '#fbf6ee' : '#2b2244'; cx.beginPath(); cx.arc(sx, y, dR, 0, 7); cx.fill();
-      cx.strokeStyle = own ? shade(hue, -0.3) : rich ? hue : '#8f84ad'; cx.lineWidth = Math.max(1.5, 3 * zz); cx.stroke();
       const im = own || rich ? img(n.icon) : greyOf(n.icon), s = dR * 1.7;
       if (im && (im.tagName !== 'IMG' || ok(im))) { cx.globalAlpha *= own || rich ? 1 : 0.7; cx.drawImage(im, sx - s / 2, y - s / 2, s, s); }
-      cx.restore();
-      if (cam.z / fitZ > 1.3 && open && n.kind === 'star') {
-        cx.save(); cx.globalAlpha = alphaIn * armAlphaOf(n) * clamp((cam.z / fitZ - 1.3) * 3, 0, 1); cx.font = `600 ${clamp((14 * cam.z) / fitZ / 1.4, 13, 19)}px SkyFredoka, Fredoka, sans-serif`;
-        cx.textAlign = 'center'; cx.textBaseline = 'top'; const ty = y + n.R * 1.25 * zz + 6; cx.lineJoin = 'round'; cx.lineWidth = 4; cx.strokeStyle = 'rgba(19,12,37,.9)'; cx.strokeText(n.name, sx, ty);
-        cx.fillStyle = own ? '#fff7e8' : '#cfc4ea'; cx.fillText(n.name, sx, ty); cx.restore();
-      }
     }
+    cx.restore();
+    if (n.icon && cam.z / fitZ > 1.3 && open && n.kind === 'star')
+      NAMES.push({ n, x: sx, y: y + ring + 4, own, pri: rich ? 3 : ready ? 2 : own ? 1 : 0, a: alphaIn * armAlphaOf(n) * clamp((cam.z / fitZ - 1.3) * 3, 0, 1) });
+  }
+  /* a star's name is drawn only where it covers no other name and no other star (the one within reach first) */
+  const hitsRect = (cx0, cy0, r, x, y, w, h) => { const dx = cx0 - clamp(cx0, x, x + w), dy = cy0 - clamp(cy0, y, y + h); return dx * dx + dy * dy < r * r; };
+  function drawNames() {
+    if (!NAMES.length) return;
+    const fs = clamp((14 * cam.z) / fitZ / 1.4, 13, 19), taken = [];
+    cx.save(); cx.font = `600 ${fs}px SkyFredoka, Fredoka, sans-serif`; cx.textAlign = 'center'; cx.textBaseline = 'top'; cx.lineJoin = 'round'; cx.lineWidth = 4; cx.strokeStyle = 'rgba(19,12,37,.9)';
+    NAMES.sort((a, b) => b.pri - a.pri);
+    for (const c of NAMES) {
+      const w = cx.measureText(c.n.name).width + 6, h = fs + 4, x = c.x - w / 2, y = c.y - 2;
+      if (taken.some((r) => x < r.x + r.w && x + w > r.x && y < r.y + r.h && y + h > r.y)) continue;
+      if (NODES.some((m) => m !== c.n && m.sx !== undefined && hitsRect(m.sx, m.sy, m.sr, x, y, w, h))) continue;
+      taken.push({ x, y, w, h });
+      cx.globalAlpha = c.a; cx.strokeText(c.n.name, c.x, c.y); cx.fillStyle = c.own ? '#fff7e8' : '#cfc4ea'; cx.fillText(c.n.name, c.x, c.y);
+    }
+    cx.restore(); NAMES.length = 0;
   }
   function drawCore(alphaIn, overFog) {
     const [sx, sy] = w2s(0, 0), z = cam.z, R = CORE_R * z, open = viewDepth >= MAX_DEPTH, still = calm(), got = coreOwned();
@@ -629,6 +658,15 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
     if (canBuy(CORE)) { cx.setLineDash([10 * z, 8 * z]); cx.lineDashOffset = still ? 0 : -now * 20; cx.strokeStyle = '#ff6fb5'; cx.lineWidth = 4 * z; cx.beginPath(); cx.arc(sx, sy, R * 1.35, 0, 7); cx.stroke(); }
     cx.restore();
   }
+  /* where the fog's tag sits: the top of its edge, or slid along the edge to just under the HUD; null when no part of
+   * the edge shows between the HUD bars */
+  function fogTagAt(ox, oy, R, tw) {
+    const Y = topH + 16, edge = (x) => x > tw / 2 + 8 && x < W - tw / 2 - 8;
+    if (oy - R >= Y) return oy - R < H - botH - 14 && edge(ox) ? [ox, oy - R] : null;
+    const c = (oy - Y) / R; if (c < -1 || c > 1) return null;
+    const s = Math.sqrt(1 - c * c) * R, xs = [ox - s, ox + s].filter(edge).sort((a, b) => Math.abs(a - W / 2) - Math.abs(b - W / 2));
+    return xs.length ? [xs[0], Y] : null;
+  }
   function drawFog(dt) {
     if (fogR < 2) return;
     const [ox, oy] = w2s(0, 0), still = calm();
@@ -643,9 +681,10 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
     const R = fogR * cam.z;
     cx.save(); cx.strokeStyle = '#ddd3f2'; cx.globalAlpha = 0.45; cx.lineWidth = 1.8; cx.setLineDash([4, 10]); cx.lineDashOffset = still ? 0 : now * 8;
     cx.beginPath(); cx.arc(ox, oy, R, 0, 7); cx.stroke(); cx.setLineDash([]);
-    if (viewDepth < MAX_DEPTH && R > 40) {
-      cx.globalAlpha = 0.95; cx.translate(ox, oy - R); cx.rotate(-0.06);
-      const txt = 'Depth ' + (viewDepth + 1); cx.font = '600 13px SkyFredoka, Fredoka, sans-serif'; const tw = cx.measureText(txt).width + 18;
+    const txt = 'Depth ' + (viewDepth + 1); cx.font = '600 13px SkyFredoka, Fredoka, sans-serif'; const tw = cx.measureText(txt).width + 18;
+    const tag = viewDepth < MAX_DEPTH && R > 40 ? fogTagAt(ox, oy, R, tw) : null;
+    if (tag) {
+      cx.globalAlpha = 0.95; cx.translate(tag[0], tag[1]); cx.rotate(-0.06);
       cx.fillStyle = '#2b2244'; cx.strokeStyle = '#ddd3f2'; cx.lineWidth = 2; roundRect(-tw / 2, -12, tw, 24, 8); cx.fill(); cx.stroke();
       cx.fillStyle = '#ddd3f2'; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillText(txt, 0, 1);
     }
@@ -716,6 +755,7 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
     NODES.forEach((n, i) => { if (n.kind !== 'core' && inFog(n)) drawStar(n, i, appear(n) * 0.55); });
     NODES.forEach((n, i) => { if (n.kind !== 'core' && (!inFog(n) || (n.kind === 'end' && owned(n)))) drawStar(n, i, appear(n)); });
     drawCore(appear(CORE), true);
+    drawNames();
     gA = ip; drawLabels(); gA = 1;
     drawShooters(dt);
     drawFX(dt);
@@ -752,6 +792,10 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
     b.addEventListener('click', () => { if (!frozen()) goLane(a); });
     legendEl.appendChild(b);
   });
+  function homeView() {
+    const next = NODES.filter((n) => canBuy(n)).sort((m, n) => m.cost - n.cost)[0] || starAt(0, Math.min(lv(0), STEPS - 1));
+    return { x: next.x * 0.85, y: next.y * 0.85, z: fitZ * SKY_HOME_PHONE };
+  }
   function goLane(a) { const n = starAt(a, Math.min(lv(a), STEPS - 1)); flyTo(n.x * 0.85, n.y * 0.85, Math.max(cam.z, fitZ * 1.7)); select(n); }
   function legend() {
     [...legendEl.children].forEach((b, a) => { const n = lv(a); b.querySelector('b').textContent = `${n}/${STEPS}`; b.querySelector('i').style.width = (n / STEPS) * 100 + '%';
@@ -1012,14 +1056,20 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
   }
 
   /* ---------- input ---------- */
-  const ptrs = new Map(); let downAt = null, moved = 0, pinch0 = null, hoverLabel = false;
+  const ptrs = new Map(); let downAt = null, moved = 0, pinch0 = null, pinched = false, hoverLabel = false;
+  const zRange = skyZoomRange(phone), zMin = () => fitZ * zRange.min, zMax = () => fitZ * zRange.max;
+  const xy = ([x, y]) => ({ x, y });
   function nodeAt(x, y) { let best = null, bd = 1e9; for (const n of NODES) { if (n.sx === undefined) continue; const d = Math.hypot(n.sx - x, n.sy - y); if (d < Math.max(n.sr, 16) + 6 && d < bd) { bd = d; best = n; } } return best; }
   const clampCam = () => { const lim = R_OUT * 1.1; cam.x = clamp(cam.x, -lim, lim); cam.y = clamp(cam.y, -lim, lim); };
-  function zoomAt(sx, sy, k) { const [wx, wy] = s2w(sx, sy); cam.z = clamp(cam.z * k, fitZ * 0.8, fitZ * 4.5); const [wx2, wy2] = s2w(sx, sy); cam.x += wx - wx2; cam.y += wy - wy2; clampCam(); }
+  function zoomAt(sx, sy, k) { const [wx, wy] = s2w(sx, sy); cam.z = clamp(cam.z * k, zMin(), zMax()); const [wx2, wy2] = s2w(sx, sy); cam.x += wx - wx2; cam.y += wy - wy2; clampCam(); }
   cv.addEventListener('pointerdown', (e) => {
     if (frozen()) return;
     cv.setPointerCapture?.(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); camFly = null;
-    if (ptrs.size === 1) { downAt = [e.clientX, e.clientY]; moved = 0; } else if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch0 = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), z: cam.z }; }
+    if (ptrs.size === 1) { downAt = [e.clientX, e.clientY]; moved = 0; pinched = false; }
+    else if (ptrs.size === 2) {
+      // a pinch zooms around the fingers and travels with them (ui/map-zoom.js); it never ends in a tap
+      const [a, b] = [...ptrs.values()], f = fingers(xy(a), xy(b)); pinch0 = { d: f.d, z: cam.z, w: s2w(f.m.x, f.m.y) }; pinched = true;
+    }
   });
   cv.addEventListener('pointermove', (e) => {
     if (frozen()) return;
@@ -1029,13 +1079,17 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
       cv.classList.toggle('hot', !!n || la >= 0 || sh); return;
     }
     const prev = ptrs.get(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]);
-    if (ptrs.size === 2 && pinch0) { const [a, b] = [...ptrs.values()]; const d = Math.hypot(a[0] - b[0], a[1] - b[1]); zoomAt((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (pinch0.z * d) / pinch0.d / cam.z); return; }
+    if (ptrs.size === 2 && pinch0) {
+      const [a, b] = [...ptrs.values()], f = fingers(xy(a), xy(b));
+      cam.z = pinchZoom(pinch0.z, pinch0.d, f.d, zMin(), zMax());
+      const [wx, wy] = s2w(f.m.x, f.m.y); cam.x += pinch0.w[0] - wx; cam.y += pinch0.w[1] - wy; clampCam(); return;
+    }
     const dx = e.clientX - prev[0], dy = e.clientY - prev[1]; moved += Math.abs(dx) + Math.abs(dy);
     if (moved > 6) { cv.classList.add('drag'); const c = Math.cos(-ROT()), s = Math.sin(-ROT()); cam.x -= (dx * c - dy * s) / cam.z; cam.y -= (dx * s + dy * c) / cam.z; clampCam(); }
   });
   const up = (e) => {
     if (!ptrs.has(e.pointerId)) return; ptrs.delete(e.pointerId); cv.classList.remove('drag'); if (ptrs.size < 2) pinch0 = null;
-    if (frozen() || ptrs.size || moved > 6 || !downAt || e.type !== 'pointerup') return;
+    if (frozen() || ptrs.size || moved > 6 || pinched || !downAt || e.type !== 'pointerup') return;
     if (catchShooter(e.clientX, e.clientY)) return;
     const la = labelAt(e.clientX, e.clientY); if (la >= 0) { goLane(la); return; }
     const n = nodeAt(e.clientX, e.clientY);
@@ -1043,8 +1097,10 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
   };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   cv.addEventListener('wheel', (e) => { e.preventDefault(); if (frozen()) return; camFly = null; zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
-  q('[data-act="zin"]').onclick = () => flyTo(cam.x, cam.y, clamp(cam.z * 1.5, fitZ * 0.8, fitZ * 4.5), 0.35);
-  q('[data-act="zout"]').onclick = () => flyTo(cam.x, cam.y, clamp(cam.z / 1.5, fitZ * 0.8, fitZ * 4.5), 0.35);
+  // Safari's own page zoom never starts on the sky: two fingers here are the sky's pinch
+  for (const type of ['gesturestart', 'gesturechange']) root.addEventListener(type, (e) => e.preventDefault(), { passive: false });
+  q('[data-act="zin"]').onclick = () => flyTo(cam.x, cam.y, clamp(cam.z * 1.5, zMin(), zMax()), 0.35);
+  q('[data-act="zout"]').onclick = () => flyTo(cam.x, cam.y, clamp(cam.z / 1.5, zMin(), zMax()), 0.35);
   q('[data-act="zfit"]').onclick = () => flyTo(0, 0, fitZ, 0.6);
   nextBtn.onclick = () => { if (!frozen()) nextSheet(); };
   q('[data-act="looks"]').onclick = () => { if (!frozen()) looksSheet(); };
@@ -1073,7 +1129,11 @@ export function openSky({ doc = document, win = window, life, P, audio = null, g
   }
 
   fogR = fogTarget = ringEdge(viewDepth);
-  if (!calm()) { cam.z = fitZ * 2.4; cam.rot = -0.5; flyTo(0, 0, fitZ, 2.2); tween(2.2, (pr) => { cam.rot = -0.5 * (1 - ease(pr)); }); }
+  /* A phone opens closer than the whole-sky fit (SKY_HOME_PHONE), on the cheapest star the player can light next, so the
+     bigger stars stand apart; a pinch goes out to the whole sky. A desktop opens on the whole sky, as before. */
+  const home = phone ? homeView() : { x: 0, y: 0, z: fitZ };
+  Object.assign(cam, home);
+  if (!calm()) { cam.z = home.z * 2.4; cam.rot = -0.5; flyTo(home.x, home.y, home.z, 2.2); tween(2.2, (pr) => { cam.rot = -0.5 * (1 - ease(pr)); }); }
   K('dust').textContent = fmt(shownDust);
   K('depth').textContent = viewDepth;
   hud(false);

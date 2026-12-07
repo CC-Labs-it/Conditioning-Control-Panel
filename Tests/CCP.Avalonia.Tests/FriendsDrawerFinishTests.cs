@@ -34,6 +34,47 @@ public sealed class FriendsDrawerFinishTests
     private static void Click(Control d, string tag) =>
         Assert.IsType<Button>(Find<Button>(d, tag)).RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
 
+    [Fact]
+    public Task AddCodeFieldMatchesReference() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Init();
+        using var svc = FriendsDrawerTests.Service().Svc;
+        var d = new FriendsDrawer(svc);
+        var box = Find<TextBox>(d, "friends-code-box")!;
+        Assert.Equal(64, box.MaxLength);
+        Assert.Equal(14, box.FontSize);
+        Assert.Equal(new Thickness(6, 3, 6, 3), box.Padding);
+        Assert.Equal(global::Avalonia.Media.Color.Parse("#100A1E"), ((global::Avalonia.Media.ISolidColorBrush)box.Background!).Color);
+        Assert.Equal(global::Avalonia.Media.Color.Parse("#B99CFF"), ((global::Avalonia.Media.ISolidColorBrush)box.CaretBrush!).Color);
+        return Task.CompletedTask;
+    });
+
+    [Theory]
+    [InlineData("block")]
+    [InlineData("remove")]
+    public Task ConfirmInkMatchesReference(string what) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        Init();
+        using var svc = FriendsDrawerTests.Service().Svc;
+        await svc.RefreshAsync();
+        var d = new FriendsDrawer(svc);
+        await d.RunMenuAsync(svc.Snapshot.Friends.Single(f => f.Id == "u_on"), what);
+        var yes = Find<Button>(d, "friends-confirm-yes")!;
+        Assert.Equal(global::Avalonia.Media.Color.Parse("#2A0610"), ((global::Avalonia.Media.ISolidColorBrush)yes.Foreground!).Color);
+    });
+
+    [Fact]
+    public Task CopyWithoutClipboardDoesNotClaimSuccess() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        Init();
+        using var svc = FriendsDrawerTests.Service().Svc;
+        await svc.RefreshAsync();
+        var d = new FriendsDrawer(svc) { CopyText = _ => Task.FromResult(false) };   // no clipboard
+        var label = Find<TextBlock>(d, "friends-copy-label")!;
+        Click(d, "friends-copy");
+        Assert.Equal(Loc.Get("friends_my_code"), label.Text);
+    });
+
     // WPF FriendsDrawer.Blocked.cs:66-73: asking Remove/Block clears the picker, even after Keep.
     [Theory]
     [InlineData("remove")]

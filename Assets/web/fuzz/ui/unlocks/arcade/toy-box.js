@@ -1,7 +1,10 @@
-import { advanceBox, BOX_FLIP, BOX_PRIZE_BASE, boxPerks, boxPrizeMult, boxPrizeSeconds, boxWindow, createToyBox, fitPiece, restoreBox, toyBoxRank } from './toy-box-model.js';
+import { advanceBox, BOX_FLIP, BOX_PRIZE_BASE, boxPerks, boxPrizeMult, boxPrizeSeconds, boxWindow, createToyBox, fitPiece, restoreBox, toyBoxRank, PHONE_WINDOW_PLUS } from './toy-box-model.js';
 import { sfx } from '../basics/fx.js';
 import { autopilotShare, peekRate, prizeMult } from '../prestige/boosts.js';  // prestige hooks (Renewal Sky, boosts lane)
 import { lostKeyRate } from '../../../sim/prestige-endings.js';  // prestige hook (Renewal Sky, ending stars)
+import { timedPhone, playLatch, phoneFit } from '../phone-toy.js';  // phone cockpit
+import { PHONE_SHELL } from '../../perf.js';
+import { toyPace, TOY_BOX_OPEN, finishPace, finishMs } from '../../cockpit-rules.js';   // feedback round 1, items 7 and 9; round 2, item A
 
 const art = (id) => `assets/toy-box/${id}.png`;
 const names = { pawn: 'Pawn', rook: 'Rook', knight: 'Knight', bishop: 'Bishop', queen: 'Queen', king: 'King' };
@@ -28,9 +31,25 @@ function shapeImage(doc, id) {
   return svg;
 }
 
+/** Phone cockpit: the Toy Box is timed. Ready while the lid is open; the ring fills toward the next box on its own clock.
+ *  box() answers the box (toy-box-model.js). */
+export const toyBoxPhone = (box) => timedPhone({ aspect: 282 / 315, minW: 120, grown: TOY_BOX_OPEN,   // item 9: opens bigger
+  ready: () => box()?.phase === 'play',
+  progress: () => { const b = box(); return b?.phase === 'closed' ? 1 - b.nextIn / Math.max(1, b.interval) : 0; } });
+
 export function mountToyBox(ctx) {
   const doc = ctx.button.el.ownerDocument;
-  const dock = ctx.dock({ title: 'Toy Box', width: 282, reserveHeight: 315, onMin(hidden) { if (hidden) clearDrag(); } });
+  let state = null;
+  /* Timed on a phone: ready while the lid is open; the ring fills toward the next box on the box's own clock. */
+  const phone = toyBoxPhone(() => state);
+  /* One play = the open window, packed or missed, and the lid's flip played out. */
+  /* Feedback round 2, item A: on the phone the play is over once the lid starts to close, and the toy leaves at
+   * FINISH_PACE of the flip; the desktop waits for the flip itself, as before. */
+  const fp = finishPace(PHONE_SHELL), earlyClose = fp !== 1;
+  const latch = playLatch({ played: phone.played, settleMs: earlyClose ? finishMs(BOX_FLIP * 1000, fp) : 0 });
+  let closeArmed = false;
+  let live = false;
+  const dock = ctx.dock({ title: 'Toy Box', width: 282, reserveHeight: 315, phone: phone.phone, onMin(hidden) { if (hidden && live) clearDrag(); } });   // the phone cockpit can fold it inside this very call, before drag exists
   const root = ctx.el('div', 'width:100%;max-width:282px;margin:auto;pointer-events:auto;', null, dock);
   root.dataset.dockSurface = '';
   root.dataset.arcade = 'toy_box';
@@ -64,7 +83,10 @@ export function mountToyBox(ctx) {
     if (text != null) e.textContent = text;
     parent.appendChild(e); return e;
   };
-  let state = restoreBox(ctx.store.get('box')) || createToyBox(ctx.rng), selected = null, drag = null, boxAnimation = null;
+  const pace = toyPace(PHONE_SHELL);   // feedback round 1, item 7: the phone's lid opens less often
+  const plus = PHONE_SHELL ? PHONE_WINDOW_PLUS : 0;   // feedback round 1, item 8: the phone's lid stays open 4 s more
+  state = restoreBox(ctx.store.get('box'), pace, plus) || createToyBox(ctx.rng, pace);
+  let selected = null, drag = null, boxAnimation = null; live = true;
   let lastClock = ctx.state.clock, shownClock = '', shownFill = '';
   const save = () => ctx.store.set('box', state);
   const clock = make('p', 'tb-clock', root), windowMeter = make('div', 'tb-window', root), windowFill = make('i', '', windowMeter);
@@ -119,7 +141,7 @@ export function mountToyBox(ctx) {
   function paintClock() {
     const text = state.phase === 'play' ? `Open | ${state.windowLeft.toFixed(1)} s` : state.phase === 'closing' ? (state.outcome === 'packed' ? 'Packed' : 'Next time') : `Opens in ${Math.ceil(state.nextIn)} s`;
     if (shownClock !== text) { clock.textContent = text; shownClock = text; }
-    const fill = `scaleX(${state.phase === 'play' ? (state.windowLeft / boxWindow(state)).toFixed(3) : 0})`;
+    const fill = `scaleX(${state.phase === 'play' ? (state.windowLeft / boxWindow(state, plus)).toFixed(3) : 0})`;
     if (fill !== shownFill) { windowFill.style.transform = fill; shownFill = fill; }
     windowMeter.style.visibility = state.phase === 'play' ? 'visible' : 'hidden';
   }
@@ -279,14 +301,20 @@ export function mountToyBox(ctx) {
     }
   }
   save(); render();
+  phoneFit(ctx, dock, root, 282);
   ctx.on('pause', clearDrag); ctx.on('suspend', clearDrag);
   ctx.frame(() => {
     /* The HUD clock is active real game time, so unrelated speed upgrades cannot shorten the window. */
     const elapsed = Math.max(0, ctx.state.clock - lastClock) / 1000;
     lastClock = ctx.state.clock;
     swingCarry(elapsed);
-    const before = state.phase, result = advanceBox(state, elapsed * (state.phase === 'closed' ? peekRate(ctx.prestige) * lostKeyRate(ctx.prestige) : 1), ctx.rng, boxPerks(toyBoxRank(ctx.state)));  // prestige hooks: Peek (luck_2/5), Lost Key ending (lo_end); Journey ranks read live per deal
+    const before = state.phase, result = advanceBox(state, elapsed * (state.phase === 'closed' ? peekRate(ctx.prestige) * lostKeyRate(ctx.prestige) : 1), ctx.rng, boxPerks(toyBoxRank(ctx.state)), pace, plus);  // prestige hooks: Peek (luck_2/5), Lost Key ending (lo_end); Journey ranks read live per deal
     state = result.box; save();
+    if (earlyClose) {   // item A: armed once per close, on the first frame of it
+      if (state.phase !== 'closing') closeArmed = false;
+      else if (!closeArmed) { closeArmed = true; latch.arm(ctx.state.clock); }
+    } else if (before === 'closing' && state.phase === 'closed') latch.arm(ctx.state.clock);
+    latch.step(ctx.state.clock);
     if (result.timedOut && autopilotShare(ctx.prestige)) { const rt = ctx.rates(); ctx.pay(Math.max(rt.fps, rt.click * 2, 2) * boxPrizeSeconds(state.completed) * prizeMult(ctx.prestige) * autopilotShare(ctx.prestige), 'toy_box'); }  // prestige hook: Autopilot (idle_6)
     if (result.timedOut && state.phase === 'closing') closeBox();
     else if (before !== state.phase || result.opened) render();
