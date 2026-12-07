@@ -9446,5 +9446,14 @@
   "native_repair_title": "Conditioning Control Panel - Start fehlgeschlagen",
   "native_repair_message": "Conditioning Control Panel kann seine Grafikbibliotheken nicht laden und nicht starten.\n\nSchließe die App, lösche diesen temporären Ordner und starte sie erneut:\n\n{0}\n\nDer Ordner wird automatisch neu erstellt. Falls das nicht hilft, prüfe, ob dein Virenschutz Dateien in Quarantäne verschoben hat.\n\nDetails: {1}",
   "brain_drain_capture_failed": "Brain Drain konnte den Bildschirm nicht aufnehmen. Bitte sende einen Fehlerbericht.",
+  "tutorial_visit_support": "linktr.ee/CodeBambi besuchen",
+  "tutorial_skip": "Tutorial überspringen",
+  "tutorial_skip_step": "Schritt überspringen",
+  "btn_finish": "Abschließen",
+  "title_announcement": "Ankündigung",
+  "btn_download_mod": "Mod herunterladen",
+  "mod_creator_add_phrase": "+ Phrase hinzufügen",
+  "pink_rush_remaining": "Noch {0} s",
+  "title_command_palette": "Befehlspalette",
   "avatar_companion_switch_greeting": "Hallo. {0} ist jetzt hier~"
 }

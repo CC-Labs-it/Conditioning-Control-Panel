@@ -9446,5 +9446,14 @@
   "native_repair_title": "Conditioning Control Panel - error de inicio",
   "native_repair_message": "Conditioning Control Panel no puede cargar sus bibliotecas gráficas y no puede iniciarse.\n\nCierra la aplicación, elimina esta carpeta temporal y vuelve a abrirla:\n\n{0}\n\nLa carpeta se crea de nuevo automáticamente. Si no funciona, comprueba si el antivirus puso archivos en cuarentena.\n\nDetalles: {1}",
   "brain_drain_capture_failed": "Brain Drain no pudo capturar la pantalla. Envía un informe de error.",
+  "tutorial_visit_support": "Visitar linktr.ee/CodeBambi",
+  "tutorial_skip": "Omitir tutorial",
+  "tutorial_skip_step": "Omitir paso",
+  "btn_finish": "Finalizar",
+  "title_announcement": "Anuncio",
+  "btn_download_mod": "Descargar mod",
+  "mod_creator_add_phrase": "+ Agregar frase",
+  "pink_rush_remaining": "Quedan {0} s",
+  "title_command_palette": "Paleta de comandos",
   "avatar_companion_switch_greeting": "Hola. {0} ya está aquí~"
 }

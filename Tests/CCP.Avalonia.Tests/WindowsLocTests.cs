@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CCP.Avalonia.Testing;
@@ -152,5 +153,69 @@ public sealed class WindowsLocTests
             Assert.Contains(Loc.Get("label_paused"), shell.Named<TextBlock>("TxtRemoteSessionTime")!.Text);
         }
         finally { runner?.Stop(); AvApp.Sessions = oldSessions; shell?.MarkExitRequestedForTest(); shell?.Close(); }
+    });
+
+    [Fact]
+    public void PartBKeysExistInAllTenLanguages()
+    {
+        var dir = Path.Combine(AppContext.BaseDirectory, "Localization", "Languages");
+        if (!Directory.Exists(dir)) dir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "CCP.Core", "Localization", "Languages"));
+        var files = Directory.GetFiles(dir, "*.json");
+        Assert.Equal(10, files.Length);
+        var dicts = files.ToDictionary(f => Path.GetFileNameWithoutExtension(f), f => JObject.Parse(File.ReadAllText(f)));
+        var newKeys = new[] { "tutorial_visit_support", "tutorial_skip", "tutorial_skip_step", "btn_finish", "title_announcement", "btn_download_mod", "mod_creator_add_phrase", "pink_rush_remaining", "title_command_palette" };
+        var allKeys = newKeys.Concat(new[] { "mod_art_title", "mod_emote_title", "leash_pick", "mod_barks_remove", "label_no_file", "mod_event_preview", "btn_browse", "btn_add_trigger", "btn_add_2", "modmgr_label_personality", "setting_slut_mode_personality", "setting_knowledge_base", "setting_output_rules" });
+        foreach (var k in allKeys)
+        {
+            Assert.All(dicts, p => Assert.True(p.Value[k] != null, $"Missing '{k}' in {p.Key}.json"));
+            Assert.NotEqual(dicts["en"][k]?.ToString(), dicts["de"][k]?.ToString());
+        }
+        Assert.All(newKeys, k => Assert.All(dicts.Values.Select(j => j[k]!.ToString()), v => Assert.True(!v.Contains('\u2014') && !v.Contains('\u2013') && !v.Contains('!') && (k != "pink_rush_remaining" || v.Contains("{0}")))));
+    }
+
+    [Fact]
+    public Task PartBWindowsFollowGermanLocalization() => RunIsolated(loc =>
+    {
+        var wins = new List<Window>();
+        T Track<T>(T w) where T : Window { wins.Add(w); return w; }
+        var saved = (CoreTutorial.IsActiveProvider, CoreTutorial.CurrentStepProvider, CoreTutorial.CurrentStepIndexProvider, CoreTutorial.TotalStepsProvider);
+        try
+        {
+            loc.SetLanguage("de"); Dispatcher.UIThread.RunJobs();
+            Assert.All(new[] { ("Finish", "btn_finish"), ("Browse", "btn_browse") }, p => Assert.NotEqual(p.Item1, Loc.Get(p.Item2)));
+            // WPF keeps the splash and The Descent title as English literals.
+            var splash = Track(new SplashScreen());
+            Assert.Equal("Starting up...", splash.FindControl<TextBlock>("TxtStatus")!.Text);
+            splash.ReassureTick(); Assert.Equal("Still loading... the app is fine and will open on its own.", splash.FindControl<TextBlock>("TxtHint")!.Text);
+            var tut = Track(new TutorialOverlay());
+            Assert.All(new[] { ("BtnSupport", "tutorial_visit_support"), ("BtnSkip", "tutorial_skip"), ("BtnSkipStep", "tutorial_skip_step") }, p => Assert.Equal(Loc.Get(p.Item2), BtnText(tut.FindControl<Button>(p.Item1)!)));
+            (CoreTutorial.IsActiveProvider, CoreTutorial.CurrentStepProvider, CoreTutorial.CurrentStepIndexProvider, CoreTutorial.TotalStepsProvider) =
+                (() => true, () => new CoreTutorial.Step { Id = "support", Title = "T", Description = "D", Advance = CoreTutorial.AdvanceTrigger.Manual }, () => 0, () => 1);
+            var host = Track(new Window { Width = 600, Height = 400 }); host.Show();
+            var liveTut = Track(new TutorialOverlay(host)); liveTut.Show(); Dispatcher.UIThread.RunJobs();
+            Assert.All(new[] { "de", "fr", "de" }, lang => { loc.SetLanguage(lang); Dispatcher.UIThread.RunJobs(); Assert.NotEqual("Finish", Loc.Get("btn_finish")); Assert.Equal(Loc.Get("btn_finish"), BtnText(liveTut.FindControl<Button>("BtnNext")!)); });
+            var ann = Track(new AnnouncementPopup("id", "T", "M", null, "https://example.com"));
+            Assert.Equal(Loc.Get("title_announcement"), ann.Title);
+            Assert.Contains(ann.FindControl<Button>("BtnDownload")!.GetLogicalDescendants().OfType<TextBlock>(), t => t.Text == Loc.Get("btn_download_mod"));
+            var rushText = Track(new PinkRushPopup(DateTime.Now.AddSeconds(45.9))).FindControl<TextBlock>("TxtCountdown")!.Text!;
+            Assert.Matches(Loc.GetF("pink_rush_remaining", @"\d+").Replace("(", @"\(").Replace(")", @"\)"), rushText);
+            Assert.DoesNotContain("remaining", rushText);
+            Assert.Equal((Loc.Get("title_command_palette"), "The Descent"), (Track(new SettingsPaletteWindow()).Title, Track(new DescentFuseWindow()).Title));
+            var mc = Track(new ModCreatorWindow());
+            var btns = mc.GetLogicalDescendants().OfType<Button>().ToList();
+            Assert.All(new[] { "mod_art_title", "mod_emote_title", "leash_pick", "btn_browse", "mod_creator_add_phrase", "btn_add_trigger", "btn_add_2" }, k => Assert.Contains(Loc.Get(k), btns.Select(BtnText)));
+            Assert.Contains(btns, b => AutomationProperties.GetName(b) == Loc.Get("mod_event_preview"));
+            Assert.Contains(mc.GetLogicalDescendants().OfType<TextBlock>(), t => t.Text == Loc.Get("label_no_file"));
+            btns.First(b => BtnText(b) == "+ Add Custom Avatar Set").RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.Contains(mc.GetLogicalDescendants().OfType<IconLabel>(), i => i.Text == Loc.Get("mod_barks_remove"));
+            btns.First(b => BtnText(b) == "+ Add Personality").RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            var mcTexts = mc.GetLogicalDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
+            Assert.All(new[] { "modmgr_label_personality", "setting_slut_mode_personality", "setting_knowledge_base", "setting_output_rules" }, k => Assert.Contains(Loc.Get(k), mcTexts));
+        }
+        finally
+        {
+            (CoreTutorial.IsActiveProvider, CoreTutorial.CurrentStepProvider, CoreTutorial.CurrentStepIndexProvider, CoreTutorial.TotalStepsProvider) = saved;
+            foreach (var w in wins) try { w.Close(); } catch (InvalidOperationException) { /* swallow: window already closed */ }
+        }
     });
 }

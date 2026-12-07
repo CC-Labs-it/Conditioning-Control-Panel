@@ -32,7 +32,7 @@
         xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
         xmlns:vm="clr-namespace:ConditioningControlPanel.Avalonia.Views.Windows"
         x:Class="ConditioningControlPanel.Avalonia.Views.Windows.SettingsPaletteWindow"
-        Title="Command Palette"
+        Title="{loc:Str title_command_palette}"
         Width="620" Height="470"
         SystemDecorations="None"
         TransparencyLevelHint="Transparent"

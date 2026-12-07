@@ -291,7 +291,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _btnNext.IsVisible = isManual && !step.IsFollowUpCard;
             // "Finish" only when the seam says there IS a last card to be on: unseeded, TotalSteps
             // is 0 and IsLastStep is false, so the sample card keeps the honest "Next".
-            _btnNext.Content = new TextBlock { Text = _live && CoreTutorial.IsLastStep ? "Finish" : Loc.Get("btn_next") };
+            (_btnNext.Content as TextBlock)?.Bind(TextBlock.TextProperty,
+                (global::Avalonia.Data.Binding)new Localization.StrExtension(_live && CoreTutorial.IsLastStep ? "btn_finish" : "btn_next").ProvideValue(null!));
 
             // Hide Previous in rails mode (going back is messy with state) and on follow-up cards.
             // On the sample card there is nowhere to go back to either, so it hides there too.

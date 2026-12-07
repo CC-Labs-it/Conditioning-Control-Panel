@@ -9446,5 +9446,14 @@
   "native_repair_title": "Conditioning Control Panel - échec du démarrage",
   "native_repair_message": "Conditioning Control Panel ne peut pas charger ses bibliothèques graphiques et ne peut pas démarrer.\n\nFermez l'application, supprimez ce dossier temporaire, puis relancez-la :\n\n{0}\n\nIl sera recréé automatiquement. Si le problème persiste, vérifiez si votre antivirus a mis des fichiers en quarantaine.\n\nDétails : {1}",
   "brain_drain_capture_failed": "Brain Drain ne peut pas capturer l’écran. Envoyez un rapport de bug.",
+  "tutorial_visit_support": "Visiter linktr.ee/CodeBambi",
+  "tutorial_skip": "Passer le tutoriel",
+  "tutorial_skip_step": "Passer l'étape",
+  "btn_finish": "Terminer",
+  "title_announcement": "Annonce",
+  "btn_download_mod": "Télécharger le mod",
+  "mod_creator_add_phrase": "+ Ajouter une phrase",
+  "pink_rush_remaining": "{0} s restantes",
+  "title_command_palette": "Palette de commandes",
   "avatar_companion_switch_greeting": "Salut. {0} est là maintenant~"
 }
