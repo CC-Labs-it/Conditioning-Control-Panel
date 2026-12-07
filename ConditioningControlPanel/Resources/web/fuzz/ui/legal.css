@@ -108,6 +108,8 @@
 /* The pictures choice beside the theme (ui/niche-card.js, owner 2026-12-07): the Keep tick, then the host's niches as paper
    chips that wrap, three at most pressed in. Chips are 36 px tall for a thumb. */
 .tc .niche-keep { margin: 0; }
+.tc .niche-keep b, .tc .niche-keep small { display: block; }
+.tc .niche-keep small { margin-top: 2px; font-size: 12.5px; line-height: 1.3; color: var(--tc-mute); }
 .tc .niche-note { margin: 0; font-size: 12.5px; color: var(--tc-mute); }
 .tc .niche-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .tc .niche-chips button { min-height: 36px; padding: 4px 11px; background: var(--tc-paper); border: 1px solid var(--tc-edge); border-radius: 18px; font-size: 13px; color: var(--tc-ink); cursor: pointer; }
