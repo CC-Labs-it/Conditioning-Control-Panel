@@ -54,9 +54,8 @@ internal static class DareMeterHead
             video = MandatoryVideoOverlay.Instance.IsLiveForDares || BrowserMediaSession.Shared.IsPlaying;
         }
         catch { video = false; }
-        // A session paused by panic or StopEngine is not live for counting or camera checks.
-        var session = CoreSession.IsSessionRunning && !CoreSession.IsSessionPaused;
-        return new DareLive(CoreSession.IsEngineRunning, session, video);
+        // A paused session stays live as in WPF (App.IsSessionRunning); panic stops via StopCounting.
+        return new DareLive(CoreSession.IsEngineRunning, CoreSession.IsSessionRunning, video);
     }
 
     internal static void Start(DareMeter? meter = null, IDareMeterHost? host = null, IDareCameraProbe? camera = null, Func<DateTimeOffset>? now = null)

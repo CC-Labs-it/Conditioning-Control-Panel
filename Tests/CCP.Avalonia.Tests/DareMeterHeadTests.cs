@@ -66,7 +66,7 @@ public sealed class DareMeterHeadTests
     }
 
     [Fact]
-    public void Hooks_count_events_and_AppLive_excludes_paused_session() => AvaloniaTestDispatcher.Run(() =>
+    public void Hooks_count_events_and_a_paused_session_keeps_counting() => AvaloniaTestDispatcher.Run(() =>
     {
         var savedProviders = (CoreSession.IsEngineRunningProvider, CoreSession.IsSessionRunningProvider, CoreSession.IsSessionPausedProvider);
         var host = new FakeHost();
@@ -79,6 +79,7 @@ public sealed class DareMeterHeadTests
             Bet("b", DareKind.Bubbles, type: DareType.Duel),
             Bet("s", DareKind.Session, "medium"),
             Bet("v", DareKind.Video, "15"),
+            Bet("m", DareKind.Minutes, "30"),
         });
         try
         {
@@ -94,12 +95,14 @@ public sealed class DareMeterHeadTests
             CoreSession.IsEngineRunningProvider = () => false;
             CoreSession.IsSessionRunningProvider = () => true;
             CoreSession.IsSessionPausedProvider = () => true;
-            Assert.False(DareMeterHead.AppLive().Session);
+            // WPF keeps a paused session live (App.IsSessionRunning stays true on pause).
+            Assert.True(DareMeterHead.AppLive().Session);
 
             BrowserMediaSession.Shared.OnMediaPlaying(120);
             Assert.True(DareMeterHead.AppLive().Video);
             for (var i = 0; i < 65; i++) { now = now.AddSeconds(1); host.Timers[0].Fire(); }
             Assert.Equal(1, meter.Reading("v")!.Value.Count);
+            Assert.Equal(1, meter.Reading("m")!.Value.Count);
         }
         finally
         {
