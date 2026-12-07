@@ -5,8 +5,8 @@
 // waits for init with no timeout). Hard exits (panic, title-bar X, a dead page, the watchdog) close the window at once;
 // the page's own exit ends on its exit-done or at 800 ms. Escape is its pause (GameWindow.Escape.cs); panic closes it
 // with every other game (PanicSurfaces "games"). The save carry is in GameWindow.Tc.Save.cs; toy pulses and live settings
-// in GameWindow.Tc.Feel.cs. Not on this head yet, so the init does not offer them: pictures and the Sparkles medal
-// (s20-tc-media). Their frames are refused here with a log line. The Llama Expo download is GameWindow.Tc.Expo.cs.
+// in GameWindow.Tc.Feel.cs. Pictures, the library and the Sparkles medal: GameWindow.Tc.Media.cs, where app setting
+// changes that move the pictures (Offline Mode, source, consent) are live. The Llama Expo download is GameWindow.Tc.Expo.cs.
 using System;
 using System.IO;
 using System.Threading.Tasks;
@@ -81,6 +81,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             _tcCloseAskedUtc = null;
             _tcLastAnyUtc = _tcLastBeatUtc = DateTime.UtcNow;
             Activated += OnTcActivated;
+            HookTcSettings(true);
             Closing += (_, _) => CloseTc();
             Closed += (_, _) => CloseTc();
             _tcWatch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
@@ -104,6 +105,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             CloseTcExpo();   // the partial stays for the next press
             _tcCloseAskedUtc = null;
             Activated -= OnTcActivated;
+            HookTcSettings(false);
+            DisposeTcPictures();   // panic and every other close stop any picture fetch on this call
             // Post() drops frames once closing; this one goes straight to the page, as WPF posts it before Dispose.
             try
             {
@@ -122,8 +125,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             {
                 var s = CoreSettings.Current;
                 var caps = TcRules.Caps(_tcEdition, saveSlot: TcSaveSlotOpen, TcExpoCap());
-                Post(TcHostRules.InitFrame(LocalizationManager.Instance.CurrentLanguage, s.MotionLevel, GentleVisuals.On, CoreMods.ActiveModId, caps,
-                    picturesOn: false, sparkles: false, toys: true, toysConnected: TcToysReady, ownMedia: false));
+                Post(TcMediaInit(TcHostRules.InitFrame(LocalizationManager.Instance.CurrentLanguage, s.MotionLevel, GentleVisuals.On, CoreMods.ActiveModId, caps,
+                    picturesOn: TcPicturesOnNow, sparkles: TcSparklesOn, toys: true, toysConnected: TcToysReady, offlineMode: s.OfflineMode)));
             }
             catch (Exception ex) { Log.Warning("Tc: init post failed: {E}", ex.Message); }
             try { Web.Focus(); } catch (Exception ex) { Diag.Swallowed(ex); }
@@ -198,6 +201,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                         break;
                     case "nudge":
                         OpenTcTierCard();   // desktop: every nudge is the tier compare card (Contract v2)
+                        break;
+                    case "set-setting":
+                        _ = SetTcPicturesAsync(f);
+                        break;
+                    case "scrolller-niches":
+                        SetTcNiches(f);
+                        break;
+                    case "own-media-list":
+                        OnTcOwnMediaList();
+                        break;
+                    case "fuzz-ended":
+                        OnTcRunEnded(f);
+                        break;
+                    case "tab":
+                        // WPF 55feb664cd: the Disguised Tab's title frame, about once a minute; the window title is ours,
+                        // so it is dropped on purpose instead of logging "not handled" every minute (ccp-bugs #1770).
                         break;
                     default:
                         Log.Debug("Tc: {Type} not handled by this head yet", f.Type);

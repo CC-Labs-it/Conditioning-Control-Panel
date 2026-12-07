@@ -93,13 +93,29 @@ public sealed partial class GameWindowTests
         Assert.Equal("desktop", (string?)caps["platform"]);
         Assert.False((bool)caps["saveSlot"]!);
         Assert.Null(caps["expo"]);   // the page refuses this head's http Expo base (GameWindowTests.TcExpo.cs)
-        Assert.Null(caps["ownMedia"]);   // this head cannot answer own-media-list yet (s20-tc-media)
+        Assert.True((bool)caps["ownMedia"]!["library"]!);   // Use local files = the ticked library (7c9a76bca3, s20-tc-media)
         Assert.True((bool)caps["toys"]!);   // toy pulses (s20-tc-feel)
         Assert.False((bool)caps["toysConnected"]!);   // no toy in tests
         Assert.False((bool)caps["sparkles"]!);
         Assert.True(w.IsReady);
         Assert.True(w.KeptEscapeReady);
         Assert.Equal(edition, w.TcEdition);
+    });
+
+    [Fact]
+    public void Tc_OfflineModeSendsNoRemoteMediaBase() => RunTc("full", (_, w, sent) =>
+    {
+        var s = CoreSettings.Current;
+        var old = s.OfflineMode;
+        try
+        {
+            s.OfflineMode = true;   // WPF TcHostService.cs:229: media {} so the page fetches nothing remote
+            w.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
+            var media = (JObject?)sent.Last(f => (string?)f["type"] == "init")["caps"]!["media"];
+            Assert.Null(media?["lofi"]);
+            Assert.Null(media?["podcast"]);
+        }
+        finally { s.OfflineMode = old; }
     });
 
     [Fact]

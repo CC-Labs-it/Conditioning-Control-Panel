@@ -49,6 +49,8 @@
     <Compile Include="..\ConditioningControlPanel.Tests\TcFeelRulesTests.cs" Link="TcFeelRulesTests.cs" />
     <Compile Include="..\ConditioningControlPanel.Tests\TcExpoRulesTests.cs" Link="TcExpoRulesTests.cs" />
     <Compile Include="..\ConditioningControlPanel.Tests\TcExpoPackRulesTests.cs" Link="TcExpoPackRulesTests.cs" />
+    <Compile Include="..\ConditioningControlPanel.Tests\TcMediaRulesTests.cs" Link="TcMediaRulesTests.cs" />
+    <Compile Include="..\ConditioningControlPanel.Tests\TcOwnMediaRulesTests.cs" Link="TcOwnMediaRulesTests.cs" />
     <Compile Include="..\ConditioningControlPanel.Tests\WpfBootstrapWait.cs" Link="WpfBootstrapWait.cs" />
     <Compile Include="..\ConditioningControlPanel.Tests\AwarenessEntitlementWiringTests.cs" Link="AwarenessEntitlementWiringTests.cs" />
     <Compile Include="..\ConditioningControlPanel.Tests\LockdownDoseRecoverySharingTests.cs" Link="LockdownDoseRecoverySharingTests.cs" />
