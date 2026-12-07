@@ -272,7 +272,8 @@ test('each veil kind mounts its world piece: the payload disc, a wash shell, the
   assert.ok(Math.abs(Math.hypot(p.x, p.y, p.z) - (VEIL_LAYOUT.clip.distanceM - tl.near)) < 1e-6, 'at 2 m, less its layer step');
   assert.ok(p.x < 0 && p.y > 0, 'left of and above the centre, where the DOM put it');
   assert.ok(tl.mesh.visible && tl.material.opacity > 0.9);
-  assert.equal(tl.mesh.parent, w.xr.rigLocked);
+  assert.equal(tl.mesh.parent, w.veil.world.picGaze.group, 'wave 12: on the gaze anchor of the pictures');
+  assert.equal(w.veil.world.picGaze.group.parent, w.xr.rigLocked, 'which hangs in the rig');
 
   w.veil.handle('clip', { id: 8, kind: 'image', url: 'https://elsewhere.example/x.png', el: null, durMs: 5000, origin: 'veil' });
   assert.equal(sameOriginUrl('https://elsewhere.example/x.png'), false);
@@ -396,19 +397,22 @@ test('wave 10 lane Y: every spiral gate paints its disc, not only the first of a
   assert.equal(disc.state.gen, gen);
   assert.equal(w.veil.stats.spiralsPainted, 2);
 
-  // a gate's flash clip lands round where the player looks (40 left, 10 up), then stands in the world
+  // a gate's flash clip comes in where the player looks (40 left, 10 up) and, since wave 12, follows the gaze
   w.xr.head.quaternion = quatYXZ(10, 40);
   w.veil.handle('clip', { id: 21, kind: 'image', url: '/__media/c.png', el: null, widthVw: 11.9, left: 50, top: 50, opacity: 0.95, durMs: 5000, origin: 'veil' });
   w.frames(500);
   const tl = w.veil.world.pool.tiles.find((x) => x.active && x.id === 21);
   assert.ok(tl && tl.mesh.visible);
-  const p = tl.mesh.position;
+  const p = tl.mesh.position, g = w.veil.world.picGaze.group;
   const az = (Math.atan2(p.x, -p.z) * 180) / Math.PI, el = (Math.atan2(p.y, Math.hypot(p.x, p.z)) * 180) / Math.PI;
-  assert.ok(Math.abs(az + 40) < 0.5 && Math.abs(el - 10) < 0.5, `in front of the gaze (az ${az.toFixed(1)}, el ${el.toFixed(1)})`);
+  assert.ok(Math.abs(az) < 0.5 && Math.abs(el) < 0.5, `at the centre of its anchor (az ${az.toFixed(1)}, el ${el.toFixed(1)})`);
+  const gy = (g.rotation.y * 180) / Math.PI, gx = (g.rotation.x * 180) / Math.PI;
+  assert.ok(Math.abs(gy - 40) < 0.5 && Math.abs(gx - 10) < 0.5, `and the anchor on the gaze (${gy.toFixed(1)}, ${gx.toFixed(1)})`);
   assert.equal(w.veil.stats.clipsAtGaze, 1);
   w.xr.head.quaternion = quatYXZ(0, 0);
   w.frames(300);
-  assert.ok(Math.abs((Math.atan2(tl.mesh.position.x, -tl.mesh.position.z) * 180) / Math.PI + 40) < 0.5, 'it stays where it landed when the head turns away');
+  const gy2 = (g.rotation.y * 180) / Math.PI;
+  assert.ok(gy2 < 30 && gy2 > 1, `it comes after the head when the head turns away (${gy2.toFixed(1)})`);
 });
 
 test('a moving clip shows a still: the DOM element\'s own frame when it has one, else one frame of a muted copy that is let go', () => {

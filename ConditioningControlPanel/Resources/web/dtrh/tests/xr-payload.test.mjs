@@ -533,3 +533,64 @@ test('a whisper bubble whispers a word in the headset, never a held picture; the
   const { packWord } = await import('../game/payloadFx.js');
   assert.equal(typeof packWord(), 'string');
 });
+
+// ---- wave 12: the pictures follow the gaze ----
+test('flash pictures and the whisper come in where the player looks and follow the gaze, eased slower under reduced motion', async () => {
+  const sw = await import('../engine/xr/switches.js');
+  const { PIC_GAZE } = await import('../engine/xr/fx/spiral.js');
+  sw._reset('');
+  const source = { pickImage: async () => 'https://ccp.assets/flash.png' };
+  const { p, c, xr } = makePresenter({ source });
+  xr.head.quaternion = quatYXZ(0, 60);   // looking 60 degrees to the left, far off the tube's straight ahead
+  p.mount();
+  const g = p.world.picGaze;
+  assert.ok(g, 'a gaze anchor of their own');
+  run(p, c, 100);
+  p.handle('flash', { burst: true, amount: 3, durMs: 1400 });
+  for (let i = 0; i < 6; i++) await Promise.resolve();
+  run(p, c, 300);
+  const on = p.world.pool.tiles.filter((x) => x.active);
+  assert.ok(on.length >= 1);
+  for (const tl of on) {
+    assert.equal(tl.mesh.parent, g.group, 'the picture hangs on the gaze anchor');
+    assert.ok(Math.abs(tl.az) <= PIC_GAZE.maxOffDeg + 1e-9 && Math.abs(tl.el0) <= PIC_GAZE.maxOffDeg + 1e-9, 'drawn in round the centre of the view');
+    assert.ok(tl.dist >= PIC_GAZE.minDistM);
+    const wDeg = 2 * deg(Math.atan(Math.max(tl.w, tl.h) / 2 / tl.dist));
+    assert.ok(wDeg <= PIC_GAZE.maxDeg + 1e-6, `never fills the view (${wDeg.toFixed(1)} degrees)`);
+  }
+  assert.ok(Math.abs(deg(g.group.rotation.y) - 60) < 0.01, 'it came in on the gaze');
+  // the head turns: the pictures come after it, softly
+  xr.head.quaternion = quatYXZ(0, 0);
+  run(p, c, 330);
+  const at330 = deg(g.group.rotation.y);
+  assert.ok(at330 > 10 && at330 < 40, `following (${at330.toFixed(1)})`);
+  p.unmount();
+  assert.equal(xr.rigLocked.children.length, 0, 'the anchors leave with the session');
+
+  // reduced motion: the same turn is followed more slowly; motion off holds it where it came in
+  const lag = (level) => {
+    const w = makePresenter({ source, motion: () => level });
+    w.xr.head.quaternion = quatYXZ(0, 60);
+    w.p.mount();
+    run(w.p, w.c, 50);
+    w.p.handle('subliminal', { durMs: 400, word: 'sink' });
+    run(w.p, w.c, 200);
+    assert.equal(w.p.world.words.sub.panel.mesh.parent, w.p.world.picGaze.group, 'the whispered word hangs on it too');
+    w.xr.head.quaternion = quatYXZ(0, 0);
+    run(w.p, w.c, 330);
+    const y = deg(w.p.world.picGaze.group.rotation.y);
+    w.p.unmount();
+    return y;
+  };
+  const full = lag('full'), reduced = lag('reduced'), still = lag('off');
+  assert.ok(reduced > full + 8, `reduced eases slower (${full.toFixed(1)} against ${reduced.toFixed(1)})`);
+  assert.ok(Math.abs(still - 60) < 0.01, 'motion off: set where the player looked, then still');
+
+  // ?off=picfollow: the rig lock, as before wave 12
+  sw._reset('?off=picfollow');
+  const b = makePresenter({ source });
+  b.p.mount();
+  assert.equal(b.p.world.picGaze, null);
+  b.p.unmount();
+  sw._reset('');
+});

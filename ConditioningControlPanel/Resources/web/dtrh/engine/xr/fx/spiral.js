@@ -179,8 +179,12 @@ export function createGazeAnchor({ THREE, smoothSec = GAZE_FOLLOW.smoothSec, max
   const yaw = { v: 0, vel: 0 }, pitch = { v: 0, vel: 0 };
   const maxPitch = (Math.max(0, Math.min(89, maxPitchDeg)) * Math.PI) / 180;
   let primed = false;
+  let smooth = smoothSec;
   return {
     group, yaw, pitch,
+    /** Change how long the ease takes (wave 12: the pictures ease slower under reduced motion). */
+    setSmooth(sec) { if (sec > 0) smooth = sec; },
+    get smoothSec() { return smooth; },
     follow(head, dt, snap = false) {
       const q = head && head.quaternion, p = head && head.position;
       if (!q || !p) return;
@@ -194,12 +198,42 @@ export function createGazeAnchor({ THREE, smoothSec = GAZE_FOLLOW.smoothSec, max
         primed = true;
       } else {
         const step = Math.max(0, Math.min(0.1, Number(dt) || 0));
-        yaw.v = wrapPi(dampStep(yaw, yaw.v + wrapPi(wantYaw - yaw.v), smoothSec, step));
-        dampStep(pitch, wantPitch, smoothSec, step);
+        yaw.v = wrapPi(dampStep(yaw, yaw.v + wrapPi(wantYaw - yaw.v), smooth, step));
+        dampStep(pitch, wantPitch, smooth, step);
       }
       group.position.set(p.x, p.y, p.z);
       group.rotation.order = 'YXZ';
       group.rotation.set(pitch.v, yaw.v, 0);
+    },
+  };
+}
+
+/**
+ * The pictures follow the gaze too (VR wave 12; an admin: "Flash images and subliminals appear in the middle of the
+ * tunnel and not in the center of the player's vision [...] I'd change them to match the spiral, which sits right in
+ * your face and moves with you as you turn"). Flash pictures, the whisper's picture and word, and a veil's clips hang
+ * on a gaze anchor of their own, the same follow as the spirals: centred where the player looks when one comes in,
+ * then eased after the head with no roll. The flat page's scatter is drawn in toward the centre (spreadK, at most
+ * maxOffDeg off it), a picture is never wider than maxDeg nor nearer than minDistM, so it never fills the view, and
+ * reduced motion eases slower (reducedSec); motion off sets it where the player looks and holds it still.
+ */
+export const PIC_GAZE = Object.freeze({ spreadK: 0.45, maxOffDeg: 12, maxDeg: 30, minDistM: 1.6,
+  smoothSec: GAZE_FOLLOW.smoothSec, reducedSec: 0.75 });
+/** A scatter angle (degrees off the centre of the flat page's view) drawn in toward the gaze. */
+export function picOffset(deg) {
+  const v = (Number(deg) || 0) * PIC_GAZE.spreadK;
+  return Math.max(-PIC_GAZE.maxOffDeg, Math.min(PIC_GAZE.maxOffDeg, v));
+}
+/** createPictureGaze({ THREE }) -> { group, anchor, step(head, dtS, level, showing) }: the pictures' gaze anchor. */
+export function createPictureGaze({ THREE, name = 'xr-pic-gaze' } = {}) {
+  const anchor = createGazeAnchor({ THREE });
+  anchor.group.name = name;
+  return {
+    group: anchor.group, anchor,
+    /** showing = something on it is visible; with nothing showing it sits on the gaze, so the next one comes in there. */
+    step(head, dtS, level, showing) {
+      anchor.setSmooth(level === 'reduced' ? PIC_GAZE.reducedSec : PIC_GAZE.smoothSec);
+      anchor.follow(head, level === 'off' ? 0 : dtS, !showing);
     },
   };
 }

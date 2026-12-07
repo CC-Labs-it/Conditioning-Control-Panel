@@ -46,7 +46,7 @@
 import { onPayloadFx, packWord } from './payloadFx.js';
 import { motionLevel } from '../shared/motion.js';
 import * as F from '../engine/xr/fx/index.js';
-import { createGazeAnchor } from '../engine/xr/fx/spiral.js';
+import { createGazeAnchor, createPictureGaze, picOffset, PIC_GAZE } from '../engine/xr/fx/spiral.js';
 import { textBodyKind, makeTextBody, createTumble, driftDepth, poseBody, measureTextBox, TEXT3D } from '../engine/xr/text/text3d.js';
 import { option, optionValue, onOption, familyOff } from '../engine/xr/switches.js';
 
@@ -203,6 +203,7 @@ export function fitBounce(measure, text, emDeg) {
 const PEAK = Object.freeze({ spiral: 0.85, pink: 1, braindrain: 1, gifwash: 1, blackout: 1 });
 const HOLD_KINDS = ['spiral', 'pink', 'braindrain', 'gifwash', 'blackout'];
 const MAX_TILES = 16;
+const GAZE_KINDS = new Set(['flash', 'sub']);   // the picture kinds that hang on the pictures' gaze anchor (wave 12)
 const MAX_BOUNCE = 2;
 const WORD_W = 512, WORD_H = 176, WORD_TEXT_PX = 112;
 const DOM_ACCENT = '255, 105, 180';   // styles.css :root --fx-accent-rgb
@@ -292,6 +293,17 @@ export function createXrPayload({ THREE, kit, xr = null, source = null, now = nu
   const rig = () => (xr && xr.rigLocked) || null;
   const headObj = () => (xr && xr.head) || null;
   const motionNow = () => { try { return motion(); } catch (e) { return 'full'; } };
+  /** Whether anything on the pictures' gaze anchor shows (wave 12): a picture tile on it, or the whispered word. */
+  function picShowing() {
+    if (!W || !W.picGaze) return false;
+    if (sub && W.words.sub && W.words.sub.panel.mesh.parent === W.picGaze.group) return true;
+    const tiles = W.pool.tiles;
+    for (let i = 0; i < tiles.length; i++) {
+      const tl = tiles[i];
+      if (tl.active && tl.mesh.visible && tl.mesh.parent === W.picGaze.group) return true;
+    }
+    return false;
+  }
 
   function newTexture(canvas) {
     const tex = new THREE.CanvasTexture(canvas);
@@ -376,10 +388,20 @@ export function createXrPayload({ THREE, kit, xr = null, source = null, now = nu
     tile.life = setup.life; tile.inMs = setup.inMs; tile.outMs = setup.outMs;
     tile.az = setup.az; tile.el0 = setup.el0; tile.el1 = setup.el1; tile.dist = setup.dist; tile.roll = setup.roll || 0;
     tile.s0 = setup.s0; tile.s1 = setup.s1; tile.peak = setup.peak;
+    let size = setup.size;
+    // wave 12: a flash picture and the whisper's picture hang on the pictures' gaze anchor, drawn in round the centre of
+    // the view, never nearer than PIC_GAZE.minDistM nor wider than PIC_GAZE.maxDeg (a gif rain keeps the tube's frame)
+    const host = W.picGaze && GAZE_KINDS.has(setup.kind) ? W.picGaze.group : rig();
+    if (host && tile.mesh.parent !== host) host.add(tile.mesh);
+    if (host && W.picGaze && host === W.picGaze.group) {
+      tile.az = picOffset(tile.az); tile.el0 = picOffset(tile.el0); tile.el1 = picOffset(tile.el1);
+      tile.dist = Math.max(PIC_GAZE.minDistM, tile.dist);
+      size = Math.min(size, F.spanAt(PIC_GAZE.maxDeg, tile.dist));
+    }
     // size: the long side (flash, subliminal) or the width (cascade), as the CSS sizes them
-    if (setup.byWidth) { tile.w = setup.size; tile.h = setup.size / aspect; }
-    else if (aspect >= 1) { tile.w = setup.size; tile.h = setup.size / aspect; }
-    else { tile.h = setup.size; tile.w = setup.size * aspect; }
+    if (setup.byWidth) { tile.w = size; tile.h = size / aspect; }
+    else if (aspect >= 1) { tile.w = size; tile.h = size / aspect; }
+    else { tile.h = size; tile.w = size * aspect; }
     if (setup.kind === 'cascade') {
       // the CSS top edge starts at -25vh and slides 150vh; the tile's centre sits half its height lower
       const halfVh = (setup.widthVmin / aspect) / 2;
@@ -710,6 +732,8 @@ export function createXrPayload({ THREE, kit, xr = null, source = null, now = nu
     p.widget.set({ text: word, size: f.px / kit.LEGIBILITY.texelsPerDeg });
     const k = (d * f.emDeg) / (f.px / kit.LEGIBILITY.texelsPerDeg);
     p.panel.mesh.scale.set(k, k, k);
+    // wave 12: the whispered word hangs on the pictures' gaze anchor, centred where the player looks
+    if (W.picGaze && p.panel.mesh.parent !== W.picGaze.group) W.picGaze.group.add(p.panel.mesh);
     F.placeFacing(p.panel.mesh, 0, 0, d, 0);
     subFit = f;
   }
@@ -770,7 +794,10 @@ export function createXrPayload({ THREE, kit, xr = null, source = null, now = nu
       layer: 0, stepped: !familyOff('flashfix') });
     let measure = null;
     try { measure = createCanvas(8, 8).getContext('2d'); } catch (e) { measure = null; }
-    W = { shellGeo, quadGeo, shells, looks, masks, weaver, discs, gaze, pool, words: { sub: null, freeze: null }, washMaps: { braindrain: null, gifwash: null }, video: null, measure };
+    // wave 12: the pictures' own gaze anchor (flash pictures, the whisper's picture and word; ?off=picfollow: the rig lock)
+    const picGaze = familyOff('picfollow') ? null : createPictureGaze({ THREE });
+    if (picGaze && rig()) rig().add(picGaze.group);
+    W = { shellGeo, quadGeo, shells, looks, masks, weaver, discs, gaze, picGaze, pool, words: { sub: null, freeze: null }, washMaps: { braindrain: null, gifwash: null }, video: null, measure };
     const offWords = onOption('words', () => { if (W && W.words.sub && sub) primeSub(); });
     const offSpiral = onOption('spiral', () => placeSpiral());
     offOptions = () => { offWords(); offSpiral(); };
@@ -804,6 +831,7 @@ export function createXrPayload({ THREE, kit, xr = null, source = null, now = nu
     W.discs.spiral.dispose();
     W.discs.pinned.dispose();
     if (W.gaze && W.gaze.group.parent) W.gaze.group.parent.remove(W.gaze.group);
+    if (W.picGaze && W.picGaze.group.parent) W.picGaze.group.parent.remove(W.picGaze.group);
     W.weaver.dispose();
     W.pool.dispose();
     dropWord('sub');
@@ -898,6 +926,12 @@ export function createXrPayload({ THREE, kit, xr = null, source = null, now = nu
       const gdt = W.gazeT ? Math.max(0, Math.min(0.1, (t - W.gazeT) / 1000)) : step;
       W.gazeT = t;
       W.gaze.follow(headObj(), gdt, !(W.discs.spiral.material.opacity > 0.002 || W.discs.pinned.material.opacity > 0.002));
+    }
+    // the pictures' gaze anchor (wave 12): on the gaze while nothing on it shows, then eased after the head
+    if (W.picGaze) {
+      const pdt = W.picT ? Math.max(0, Math.min(0.1, (t - W.picT) / 1000)) : step;
+      W.picT = t;
+      W.picGaze.step(headObj(), pdt, motionNow(), picShowing());
     }
 
     // the holds
