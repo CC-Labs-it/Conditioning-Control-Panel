@@ -262,7 +262,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     arcademyInFront: In(PanicPolicy.KeptEscapePage.Arcademy), arcademyReady: ready,
                     intakeInFront: intake != null, intakeReady: intakeReady,
                     counterInFront: In(PanicPolicy.KeptEscapePage.Counter), counterReady: ready,
-                    glassroadInFront: In(PanicPolicy.KeptEscapePage.Glassroad), glassroadReady: ready);
+                    glassroadInFront: In(PanicPolicy.KeptEscapePage.Glassroad), glassroadReady: ready,
+                    tcInFront: In(PanicPolicy.KeptEscapePage.Tc), tcReady: ready);
                 bool claim = PanicPolicy.GameClaimsEscapeAsPause(CoreSettings.Current.PanicKey,
                     gameInFront: game != null || intake != null, engineRunning: CoreEngine.IsRunning,
                     lockCardOpen: LockCardWindow.IsAnyOpen(), lastClaimUtc: _lastGameEscapeClaim, nowUtc: now,
