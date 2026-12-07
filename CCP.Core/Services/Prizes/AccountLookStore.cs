@@ -73,7 +73,12 @@ internal sealed class AccountLookStore(Func<string?> currentAccount, Func<string
 
     internal void Wire()
     {
-        WornLooks.Source = ReadWorn;
+        // The DEBUG shop preview answers WornLooks from its own file and wins over the account (#5986, WPF
+        // App.xaml.cs wires the preview last); off, the account's worn looks feed every effect.
+#if DEBUG
+        if (!ShopPreviewBackend.Enabled)
+#endif
+            WornLooks.Source = ReadWorn;
         PrizeCounterRelay.LooksProvider = () => this;
         PrizeGrants.GrantsChanged += OnGrantsChanged;
     }
@@ -111,7 +116,9 @@ internal sealed class AccountLookStore(Func<string?> currentAccount, Func<string
         lock (_gate)
         {
             if (currentAccount() != account) return;
-            before = _settledFor == account ? _worn : LookSet.Default;
+            // What was on screen: the last settled set, even another account's (A to B with free slots must still
+            // repaint A's looks away; review P2 on #6312), or the free rows before the first reply.
+            before = _settledFor != null ? _worn : LookSet.Default;
             _settledFor = account;
             _worn = next;
         }

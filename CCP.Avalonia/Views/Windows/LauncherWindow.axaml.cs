@@ -109,6 +109,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             InitializeComponent();
             Overlays.WinterLayer.Attach(this, RootGrid, Overlays.WinterWindowKind.Launcher);
+            InitializeSparkleFly();
             // A page swap shows the scroller with no layout yet: seat the tiles once it has a height.
             GamesScroller.SizeChanged += (_, _) => SeatGrid();
             RefreshEyebrows();
@@ -554,6 +555,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             int sp = CoreSettings.Current.SkillPoints;
             SpChip.IsVisible = sp >= 0 && CoreAccount.IsLoggedIn;
             if (!SpChip.IsVisible) { _spTween.On = false; _spShown = double.NaN; return; }
+            if (_spFlightHold) return;   // the Sparkles flight holds the number until its stars land (LauncherWindow.SparkleFly.cs)
             double from = countUp || double.IsNaN(_spShown) ? 0 : _spShown;
             if (!countUp && from == sp && !double.IsNaN(_spShown)) return;
             _spShown = sp;

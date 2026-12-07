@@ -90,12 +90,48 @@ public class AccountLookStoreTests
         }
     }
 
-    private sealed class LookReply : HttpMessageHandler
+    /// <summary>Review P2 on #6312: an account switch whose new account wears only free rows still repaints the old
+    /// account's looks away (the slot that changed on screen is raised).</summary>
+    [Fact]
+    public async Task ASwitchToAnAccountWithFreeSlotsRaisesTheSlotsTheOldAccountWore()
+    {
+        var oldSource = WornLooks.Source;
+        var oldChoice = BubbleSkinChoice.Worn;
+        var oldProvider = PrizeCounterRelay.LooksProvider;
+        var changes = new List<string>();
+        var account = "a";
+        var store = new AccountLookStore(() => account, id => id == "cos.fx.bubble.heart");
+        WornLooks.Changed += changes.Add;
+        try
+        {
+            WornLooks.Wire();
+            store.Wire();
+            using (var http = new HttpClient(new LookReply()))
+                await new PrizeCounterRelay(http, () => ("a", "token"), () => false, null, null)
+                    .RelayAsync(PrizeCounterRelay.OpState, new JObject(), null, TestContext.Current.CancellationToken);
+            Assert.Equal(BubbleSkinIds.Heart, BubbleSkinChoice.Choose(null, BubbleSkinChoice.Worn?.Invoke()));
+
+            account = "b";
+            changes.Clear();
+            using (var http = new HttpClient(new LookReply("""{"ok":true,"equip":{}}""")))
+                await new PrizeCounterRelay(http, () => ("b", "token"), () => false, null, null)
+                    .RelayAsync(PrizeCounterRelay.OpState, new JObject(), null, TestContext.Current.CancellationToken);
+            Assert.Contains(WornLooks.Bubble, changes);
+            Assert.Equal(BubbleSkinIds.Soap, BubbleSkinChoice.Choose(null, BubbleSkinChoice.Worn?.Invoke()));
+        }
+        finally
+        {
+            WornLooks.Changed -= changes.Add;
+            store.Unwire();
+            PrizeCounterRelay.LooksProvider = oldProvider;
+            BubbleSkinChoice.Worn = oldChoice;
+            WornLooks.Source = oldSource;
+        }
+    }
+
+    private sealed class LookReply(string body = """{"ok":true,"equip":{"bubble":"fx.bubble.heart"}}""") : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
-            => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent("""{"ok":true,"equip":{"bubble":"fx.bubble.heart"}}"""),
-            });
+            => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
     }
 }

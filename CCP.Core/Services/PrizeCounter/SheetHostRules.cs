@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Windows;
 using ConditioningControlPanel.Models;
 
 namespace ConditioningControlPanel.Services.PrizeCounter;
@@ -16,12 +15,13 @@ internal static class SheetHostRules
     /// The wallet star's centre in the page's CSS pixels, given that centre in the sheet slot's own space
     /// (DIPs) and the page's inset inside the slot once it is down. WebView2 draws one CSS pixel per DIP
     /// (zoom 1, the sheet never zooms), so this is a plain shift. The answer is usually above the page
-    /// (negative y): the chip sits in the bar over the sheet. Null for an unusable point.
+    /// (negative y): the chip sits in the bar over the sheet. Null for an unusable point. Shared by both heads
+    /// (moved to Core for the Avalonia sheet, Lane B 2026-12-06), so the point is two numbers, not a WPF Point.
     /// </summary>
-    public static (int X, int Y)? WalletAt(Point starInSlot, double insetX, double insetTop)
+    public static (int X, int Y)? WalletAt(double starX, double starY, double insetX, double insetTop)
     {
-        if (!double.IsFinite(starInSlot.X) || !double.IsFinite(starInSlot.Y) || !double.IsFinite(insetX) || !double.IsFinite(insetTop)) return null;
-        double x = starInSlot.X - insetX, y = starInSlot.Y - insetTop;
+        if (!double.IsFinite(starX) || !double.IsFinite(starY) || !double.IsFinite(insetX) || !double.IsFinite(insetTop)) return null;
+        double x = starX - insetX, y = starY - insetTop;
         if (Math.Abs(x) > 20000 || Math.Abs(y) > 20000) return null;
         return ((int)Math.Round(x), (int)Math.Round(y));
     }
