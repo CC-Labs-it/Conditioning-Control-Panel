@@ -1029,6 +1029,9 @@
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
           </Grid.RowDefinitions>
+          <!-- The bezel's LIP (WPF SettingsTabView.xaml:1228): a raised strip behind the header row. -->
+          <Border x:Name="BrowserLip" Grid.Row="0" Margin="-4,-4,-4,1" CornerRadius="9" BorderThickness="1" IsHitTestVisible="False"
+                  BorderBrush="{DynamicResource DepthRaisedBevel}" Background="{DynamicResource DepthRaisedSheen}"/>
           <!-- Browser header: site, page controls, fold, status and pop-out. -->
           <Grid Grid.Row="0" Margin="0,0,0,4">
             <Grid.ColumnDefinitions>
@@ -1171,7 +1174,20 @@
 
           <!-- Browser Container. No fixed Height on purpose - see the Grid note above. It fills
                the star row, so the web view's layout slot is always inside this card. -->
-          <Border x:Name="BrowserFoldBody" Grid.Row="1" Background="{DynamicResource SurfaceBgBrush}" CornerRadius="6" ClipToBounds="True">
+          <!-- THE BEZEL (WPF SettingsTabView.xaml:1614): the screen sits 5 px into a sunken ring that wears
+               the well bands. Declared before the screen, so nothing draws over the native web view;
+               follows the fold, so a folded card stays header-only. -->
+          <Border x:Name="BrowserBezel" Grid.Row="1" IsVisible="{Binding #BrowserFoldBody.IsVisible}"
+                  CornerRadius="9" ClipToBounds="True" IsHitTestVisible="False"
+                  Background="{DynamicResource DepthWellFloorBrush}"
+                  BorderBrush="{DynamicResource DepthPressedBevel}" BorderThickness="1">
+            <Grid>
+              <Border Height="9" VerticalAlignment="Top" Background="{DynamicResource DepthWellTop}"/>
+              <Border Width="6" HorizontalAlignment="Left" Background="{DynamicResource DepthWellLeft}"/>
+              <Border Height="1" VerticalAlignment="Bottom" Background="{DynamicResource DepthWellFoot}"/>
+            </Grid>
+          </Border>
+          <Border x:Name="BrowserFoldBody" Grid.Row="1" Margin="5" Background="{DynamicResource SurfaceBgBrush}" CornerRadius="6" ClipToBounds="True">
             <Grid>
               <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
@@ -1406,11 +1422,16 @@
       <!-- below is written by live code (Login.cs UpdateQuickLoginUI,    -->
       <!-- HelpButtons, the view's click wiring); none may be dropped.    -->
       <!-- ============================================================ -->
+      <!-- THE LEDGE (WPF SettingsTabView.xaml:1929): LedgeUpPx of shadow up into the card's bottom
+           padding, clear of the web view, plus the RaisedPx drop band below. Both hit-test off. -->
+      <Border x:Name="AccountLedgeUp" Grid.Row="2" Height="14" VerticalAlignment="Top" Margin="8,-14,8,0" IsHitTestVisible="False" Background="{DynamicResource DepthLedgeUp}"/>
       <Border x:Name="AccountStripDrop" Grid.Row="2" Height="3" VerticalAlignment="Bottom" Margin="6,0,6,-3" CornerRadius="3" IsHitTestVisible="False" Background="{DynamicResource HomeDepthDropBand}"/>
       <Border x:Name="AccountStrip" Grid.Row="2" CornerRadius="12" Padding="9,6"
               Background="{DynamicResource ElevatedSurfaceBrush}"
               BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1">
         <Grid ColumnDefinitions="*,Auto,Auto,Auto">
+          <!-- The ledge's lit top (WPF SettingsTabView.xaml:1946): the raised sheen, under every control. -->
+          <Border x:Name="AccountStripSheen" Grid.ColumnSpan="4" Margin="-9,-6" CornerRadius="11" IsHitTestVisible="False" Background="{DynamicResource DepthRaisedSheen}"/>
           <!-- The logged-out and logged-in faces share ONE cell (Login.cs flips the two). -->
           <Grid Grid.Column="0" Margin="0,0,10,0">
             <Button x:Name="BtnUnifiedLogin"

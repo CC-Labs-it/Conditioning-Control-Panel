@@ -423,6 +423,34 @@ public sealed class DashboardDecorationTests
         Assert.Equal("label_error_2", WebHost.FailureKey(new Exception()));
     });
 
+    // WPF SettingsTabView.xaml:1228,1614,1929,1946 and HomeDepthTests: the lip, bezel, ledge and sheen.
+    [Fact]
+    public Task BrowserBezelInsetsTheScreenAndTheLedgeStaysOffIt() => WithShell((shell, tab, _) =>
+    {
+        T C<T>(string n) where T : Control => tab.FindControl<T>(n)!;
+        var bezel = C<Border>("BrowserBezel");
+        var body = C<Border>("BrowserFoldBody");
+        var ledge = C<Border>("AccountLedgeUp");
+        body.IsVisible = true;
+        shell.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+        Assert.True(bezel.IsVisible);
+        Rect R(Control c) => new(c.TranslatePoint(default, shell)!.Value, c.Bounds.Size);
+        Rect b = R(bezel), s = R(body), l = R(ledge);
+        Assert.True(b.Width > 100 && b.Height > 100, $"bezel {b}");
+        Assert.InRange(s.Left - b.Left, 4, 6);
+        Assert.InRange(b.Right - s.Right, 4, 6);
+        Assert.InRange(s.Top - b.Top, 4, 6);
+        Assert.InRange(b.Bottom - s.Bottom, 4, 6);
+        var cell = (Panel)bezel.Parent!;
+        Assert.True(cell.Children.IndexOf(bezel) < cell.Children.IndexOf(body), "the bezel paints under the screen");
+        Assert.Equal(global::ConditioningControlPanel.Services.UI.DepthLaw.LedgeUpPx, ledge.Height);
+        Assert.True(l.Top >= s.Bottom, $"ledge {l.Top} over the screen ending {s.Bottom}");
+        Assert.All(new Control[] { bezel, ledge, C<Border>("BrowserLip"), C<Border>("AccountStripSheen") },
+            c => Assert.False(c.IsHitTestVisible, c.Name));
+        body.IsVisible = false;   // a folded card keeps its header only
+        Assert.False(bezel.IsVisible);
+    });
+
     private static Task WithShell(Action<MainShellWindow, SettingsTabView, SteppedTime> check) => AvaloniaTestDispatcher.RunAsync(() =>
     {
         if (Application.Current is null)
