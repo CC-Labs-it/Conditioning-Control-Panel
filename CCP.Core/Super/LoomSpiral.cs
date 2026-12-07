@@ -272,6 +272,9 @@ public sealed class LoomSpiral
         return cov;
     }
 
+    // The turn grows for hours: reduce it in double before the float draw. Tau * colour count keeps style 4's bands exact.
+    private static float Wrap(double a, int count) { double p = Tau * Math.Max(1, count); return (float)(a - Math.Floor(a / p) * p); }
+
     public void Add(LoomSpec q, double turn, double phase, double weight)
     {
         if (weight <= 0.002) return;
@@ -281,8 +284,8 @@ public sealed class LoomSpiral
         if (q.Layer2On) { StyleTable(_t2, q.Layer2.Style); c2 = UnpackColors(q.Layer2.Colors, _c2R, _c2G, _c2B); }
         float px = 2f / Size;
         float invZoom = 1f / (float)(1 + q.PulseAmp * Math.Sin(Tau * phase * q.PulseCycles));
-        float rot1 = (float)(q.Layer.Direction * turn * q.Layer.SpeedMul);
-        float rot2 = (float)(q.Layer2.Direction * turn * q.Layer2.SpeedMul);
+        float rot1 = Wrap(q.Layer.Direction * turn * q.Layer.SpeedMul, c1);
+        float rot2 = Wrap(q.Layer2.Direction * turn * q.Layer2.SpeedMul, c2);
         float w = (float)weight, glow = (float)q.Glow, glowK = 14f - 10f * glow;
         bool hasWob = q.WobAmp > 0.001;
         float wobAmp = (float)q.WobAmp, wobFreq = (float)(Tau * q.WobFreq), wobPhase = (float)(Tau * phase * q.WobCycles);
