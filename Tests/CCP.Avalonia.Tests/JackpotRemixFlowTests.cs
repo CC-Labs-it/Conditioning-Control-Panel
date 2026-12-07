@@ -69,6 +69,7 @@ public class JackpotRemixFlowTests
             Assert.True(await FlashOverlay.TryShowRemix(s, new[] { screen, screen }, null, true, FlashOverlay.Generation));
             Assert.False(File.Exists(cached));
             var window = Assert.Single(FlashOverlay.Active).Window;
+            Assert.Equal(2, FlashOverlay.LastDisplayedCount); // WPF counts both monitor copies, even the one the cap refused
             Assert.True(window.IsRemix);
             Assert.Equal(1, payments);
             Assert.Equal(1, procs);

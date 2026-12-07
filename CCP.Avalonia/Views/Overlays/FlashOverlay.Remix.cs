@@ -102,7 +102,7 @@ internal static partial class FlashOverlay
         creating = false;
         if (windows.Count == 0) { Cleanup(); return capped; }
         Platform.BarkHead.Engine?.Raise("FlashDisplayed");
-        LastDisplayedCount = 1;
+        LastDisplayedCount = targets.Length; // WPF FlashService.cs:1094-1110, 1663-1674: every monitor copy lined up counts, capped ones too
         Displayed?.Invoke();
         if (multiplier > 1) LuckyProc(App.Mods?.GetLuckyFlashLabel() ?? ConditioningControlPanel.Localization.Loc.Get("skill_lucky_flash"), multiplier);
         Paid(path, s, 0, multiplier); // Mirrors do not pay again.
