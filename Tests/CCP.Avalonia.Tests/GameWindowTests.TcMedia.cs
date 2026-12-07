@@ -65,9 +65,9 @@ public sealed partial class GameWindowTests
         w.TcAskConsent = () => { asked++; return Task.FromResult(false); };
         const string yes = "{\"type\":\"set-setting\",\"key\":\"media.remoteConsent\",\"value\":true,\"ask\":true}";
         CoreSettings.Current.OfflineMode = true;
-        w.HandleMessage(yes);   // Offline mode: disabled at once, never asked (41c57f2de9)
+        w.HandleMessage(yes);   // Offline mode: refused at once, never asked (41c57f2de9), naming Offline Mode (7c4a080352)
         Assert.Equal(0, asked);
-        Assert.Equal("disabled", (string?)LastOf(sent, "setting")["reason"]);
+        Assert.Equal("offline", (string?)LastOf(sent, "setting")["reason"]);
         CoreSettings.Current.OfflineMode = false;
         w.HandleMessage(yes);   // a local source (the default) is asked too: the yes is the game's own (d7642c74ce)
         Assert.Equal(1, asked);
