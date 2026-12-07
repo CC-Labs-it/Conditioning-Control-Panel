@@ -71,6 +71,7 @@ internal sealed class BrowserVideoSurface : IDisposable
     private DispatcherTimer? _startup;
     private bool _closed, _loaded, _primary, _paused, _failed;
     private string _url = "";
+    private string? _sinkLabel;
     internal BrowserVideoSurface(Func<string, Task<string?>>? execute = null) {
         _execute = execute ?? View.InvokeScriptAsync;
         View.AllowNavigation = uri => uri.ToString() == "about:blank";
@@ -81,6 +82,7 @@ internal sealed class BrowserVideoSurface : IDisposable
     internal void Start(string url, bool primary, int masterVolume) {
         _url = url;
         _primary = primary;
+        _sinkLabel = BrowserSinkLabel.Resolve();
         Volume = primary ? Math.Clamp(masterVolume / 100.0, 0, 1) : 0;
         _startup = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
         _startup.Tick += (_, _) => Fail();
@@ -91,7 +93,7 @@ internal sealed class BrowserVideoSurface : IDisposable
         if (_closed || _loaded || uri.ToString() != "about:blank") return;
         _loaded = true;
         try {
-            var result = await _execute(BuildScript(_url, Volume, _id, _primary, _paused));
+            var result = await _execute(BuildScript(_url, Volume, _id, _primary, _paused, _sinkLabel));
             if (_closed) return;
             if (result != "true") { Fail(); return; }
         }
@@ -169,7 +171,7 @@ internal sealed class BrowserVideoSurface : IDisposable
         Failed = null;
         View.Content = null;
     }
-    internal static string BuildScript(string url, double volume, string id, bool primary, bool paused = false) =>
+    internal static string BuildScript(string url, double volume, string id, bool primary, bool paused = false, string? sinkLabel = null) =>
         "(function(c){" + """
         let stopped=false;
         const send=m=>{if(stopped) return; m.session=c.id; const s=JSON.stringify(m);
@@ -179,6 +181,29 @@ internal sealed class BrowserVideoSurface : IDisposable
         const v=document.createElement('video'); v.playsInline=true; v.preload='auto';
         v.style='width:100vw;height:100vh;object-fit:contain';
         v.muted=c.volume===0; v.volume=c.volume; document.body.replaceChildren(v);
+        // WPF player.js:279-361: route asynchronously and leave playback on the default on failure.
+        const wanted=(c.sinkLabel||'').trim();
+        const reportSink=(ok,detail)=>send({type:'sink',ok,label:wanted,detail:detail||''});
+        if(wanted){
+          const md=navigator.mediaDevices;
+          if(!md||typeof md.enumerateDevices!=='function'||typeof v.setSinkId!=='function') reportSink(false,'setSinkId unsupported');
+          else Promise.resolve().then(()=>md.enumerateDevices()).then(devices=>{
+            if(devices.some(d=>d.kind==='audiooutput'&&d.label)) return devices;
+            return md.getUserMedia({audio:true}).then(stream=>{
+              stream.getTracks().forEach(t=>{try{t.stop();}catch(e){}});
+              return md.enumerateDevices();
+            });
+          }).then(devices=>{
+            const norm=s=>(s||'').trim().toLowerCase(), w=norm(wanted);
+            const outs=devices.filter(d=>d.kind==='audiooutput'&&d.deviceId&&d.deviceId!=='default'&&d.deviceId!=='communications');
+            let hit=outs.find(d=>norm(d.label)===w);
+            const open=w.indexOf('('), close=w.lastIndexOf(')');
+            const driver=open>=0&&close>open?w.substring(open+1,close).trim():w;
+            if(!hit) hit=outs.find(d=>{const l=norm(d.label); return !!l&&(l.startsWith(driver)||driver.startsWith(l)||l.includes(driver)||w.includes(l));});
+            if(!hit){reportSink(false,'no audiooutput label matched'); return;}
+            return v.setSinkId(hit.deviceId).then(()=>reportSink(true,hit.label));
+          }).catch(e=>reportSink(false,(e&&(e.name||e.message))||'error'));
+        }
         let started=false, hostPaused=!!c.paused, lastTime=0, lastAdvance=performance.now(), startAt=lastAdvance;
         // A host pause cancels a pending play() with AbortError; that is the host's choice, not a failure.
         const play=()=>{if(!hostPaused) v.play().catch(e=>{if(e?.name!=='AbortError') send({type:'error',code:v.error?.code||0});});};
@@ -293,5 +318,5 @@ internal sealed class BrowserVideoSurface : IDisposable
           t.hit=true; t.el.classList.add('attn-hit'); send({type:'attentionClick',id:t.id});
         },true);
         v.src=c.url; play(); return true;
-        """ + "})(" + JsonSerializer.Serialize(new { url, volume, id, primary, paused }) + ");";
+        """ + "})(" + JsonSerializer.Serialize(new { url, volume, id, primary, paused, sinkLabel = BrowserSinkLabel.ForWindow(primary, sinkLabel) }) + ");";
 }
