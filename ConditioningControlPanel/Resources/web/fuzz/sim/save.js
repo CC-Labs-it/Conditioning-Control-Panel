@@ -14,6 +14,7 @@ import { createPrestige, parsePrestige, parseStamp } from './prestige.js';
 import { cardSnapshot, parseCardSnapshot, parseLifeTally, parseStickers, syncLife } from './stickers.js';
 import { sleepsHere } from '../ui/edition.js';
 import { cleanVersion } from '../ui/notes-model.js';
+import { cleanChoice } from '../ui/picture-choice.js';
 
 // The playable preview has its own persistent slot, including both save import paths.
 const params = new URLSearchParams(globalThis.location?.search);
@@ -50,6 +51,7 @@ export function createLife() {
     tally: {},         // lifetime counters the book reads (golden, terms, wakeRuns)
     adcard: null,      // the latest Living Ad card, as numbers: the book reprints it (sim/stickers.js cardSnapshot)
     notesRead: null,   // the newest changelog version this player has read (ui/notes-model.js); null = none yet
+    pictures: null,    // the pictures choice beside the theme (ui/pictures.js cleanChoice): null = the theme's own
   };
 }
 
@@ -187,6 +189,7 @@ function parseLife(src) {
   life.tally = parseLifeTally(src.tally);
   life.adcard = parseCardSnapshot(src.adcard);
   life.notesRead = cleanVersion(src.notesRead);   // a save from before the notepad has none: it reads as returning
+  life.pictures = cleanChoice(src.pictures);   // checked again against the host's catalog when the game starts
   return life;
 }
 

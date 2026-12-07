@@ -13,6 +13,9 @@ import { CONFIG } from '../data/config.js';
 import { scrolllerMedia } from './scrolller-pictures.js';
 import { localImageInfo } from './local-image-motion.js';
 import { createMediaCache } from './media-cache.js';
+import { cleanChoice, readCatalog } from './picture-choice.js';
+
+export { PICTURE_PICKS, cleanChoice, readCatalog } from './picture-choice.js';
 
 export const PICTURE_SOURCES = Object.freeze(['online', 'own', 'none', 'scrolller']);
 
@@ -28,6 +31,7 @@ export function feedNiches(themes) {
   }
   return out.slice(0, 2);
 }
+
 export const OWN_KINDS = Object.freeze(['picture', 'gif', 'clip']);
 
 /** What a screen of that kind may show, best first. A clip screen never shows a still; a picture screen never a clip. */
@@ -105,8 +109,12 @@ export function hostedFiles(rows, pageOrigin, fetchImpl = globalThis.fetch, medi
 }
 
 export function createPictures({ source = null, onChange = () => {}, onAdded = () => {}, onProgress = () => {}, onMeter = () => {}, scrolller = null, send = () => {},
-  pageOrigin = globalThis.location?.origin, niches = () => [] } = {}) {
+  pageOrigin = globalThis.location?.origin, niches = () => [], choice: savedChoice = null, onChoice = () => {} } = {}) {
   const supported = typeof scrolller?.consent === 'boolean';
+  const catalog = supported ? readCatalog(scrolller.catalog) : [];
+  /* Checked against the host's catalog when it names one; kept as saved otherwise, so a host without the catalog never
+     wipes it. Only a host with a catalog is ever sent it. */
+  let choice = cleanChoice(savedChoice, catalog.length ? catalog : null);
   let gameplayActive = false, poolId = null, expiresAt = 0;
   const mediaCache = createMediaCache(() => onAdded(current));
   let consent = supported && scrolller.consent;
@@ -165,14 +173,31 @@ export function createPictures({ source = null, onChange = () => {}, onAdded = (
   const releaseFeed = () => { if (scrolller?.sessionOptIn) send('scrolller-release'); };
   let askedNiches = null;
   const currentNiches = () => feedNiches(niches());
+  /* The ask: the theme niches, and the pictures choice only for a host with a catalog (CONTRACT.md scrolller-niches). */
+  const askFrame = () => {
+    const frame = { niches: currentNiches() };
+    if (choice && catalog.length) frame.pictures = { keep: choice.keep, niches: [...choice.niches] };
+    return frame;
+  };
+  const askKey = (frame) => frame.niches.join(',') + (frame.pictures ? `|${frame.pictures.keep ? '+' : '='}${frame.pictures.niches.join(',')}` : '');
   const requestFeed = () => {
     if (current !== 'scrolller' || !consent) return;
-    const list = currentNiches();
-    askedNiches = list.join(',');
-    send('scrolller-niches', { niches: list });
+    const frame = askFrame();
+    askedNiches = askKey(frame);
+    send('scrolller-niches', frame);
   };
-  /** The theme set changed (fork, Second Theme, a switch): ask again only when the niches differ from the last ask. */
-  const refreshNiches = () => { if (askedNiches !== null && currentNiches().join(',') !== askedNiches) requestFeed(); };
+  /** The theme set or the pictures choice changed: ask again only when the ask differs from the last one. */
+  const refreshNiches = () => { if (askedNiches !== null && askKey(askFrame()) !== askedNiches) requestFeed(); };
+  /** The player's pictures choice (ui/niche-card.js). Saved through onChoice; the feed asks again at once. */
+  function setChoice(next) {
+    if (!catalog.length) return false;   // no niches named: nothing to pick, and the saved choice stays as it is
+    const clean = cleanChoice(next, catalog);
+    if (JSON.stringify(clean) === JSON.stringify(choice)) return false;
+    choice = clean;
+    onChoice(clean);
+    refreshNiches();
+    return true;
+  }
   function warmLibrary() {
     if (current === 'own') mediaCache.update(OWN_KINDS.flatMap(kind => own[kind].map(url => ({url,kind}))));
     else if (current === 'scrolller' && scrolller?.playWarmup && scrolller.origin === 'device') {
@@ -367,9 +392,13 @@ export function createPictures({ source = null, onChange = () => {}, onAdded = (
     markOwnKept(value = true) { own.kept = !!value; },
     get ownCounts() { return { picture: own.picture.length, gif: own.gif.length, clip: own.clip.length }; },
     /** Answers whether the source changed. Fires onChange so frames on screen can refill. */
-    setSource, requestFeed, refreshNiches,
+    setSource, requestFeed, refreshNiches, setChoice,
     /** The niches the feed asks for now (CONTRACT.md scrolller-niches). */
     get niches() { return currentNiches(); },
+    /** The host's niches for the pictures choice ([] = the host offers none, so no choice is shown). */
+    get catalog() { return catalog; },
+    /** The pictures choice: null = the theme's own, else { keep, niches }. */
+    get choice() { return choice ? { keep: choice.keep, niches: [...choice.niches] } : null; },
     get hasScrolllerHost() { return supported; },
     chooseScrolller(done) {
       if (consent && (!scrolller?.sessionOptIn || current === 'scrolller')) { setSource('scrolller'); done(true); }
