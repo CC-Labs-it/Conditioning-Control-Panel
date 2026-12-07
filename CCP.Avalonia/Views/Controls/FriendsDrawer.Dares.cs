@@ -275,7 +275,8 @@ public sealed partial class FriendsDrawer
         // WPF DareLook.cs:1033 sizes from the number (clamped), so no culture-formatted "0,5*" string here.
         var f = Math.Clamp(fraction, 0, 1);
         var bar = new Grid { ColumnDefinitions = { new ColumnDefinition(f, GridUnitType.Star), new ColumnDefinition(1 - f, GridUnitType.Star) }, Height = 6, VerticalAlignment = VerticalAlignment.Center, Tag = "dares-bar" };
-        bar.Children.Add(new Border { CornerRadius = new CornerRadius(3), Background = new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF)), [Grid.ColumnSpanProperty] = 2 });
+        // WPF DareLook.Bar (:1025): the track is the kind's own colour at 0x2A.
+        bar.Children.Add(new Border { CornerRadius = new CornerRadius(3), Background = new SolidColorBrush(Color.FromArgb(0x2A, c.R, c.G, c.B)), [Grid.ColumnSpanProperty] = 2 });
         bar.Children.Add(new Border { CornerRadius = new CornerRadius(3), Background = new SolidColorBrush(c) });
         Grid.SetColumn(bar, 1);
         g.Children.Add(bar);

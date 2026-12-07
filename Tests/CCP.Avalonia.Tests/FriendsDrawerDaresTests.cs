@@ -110,6 +110,9 @@ public sealed class FriendsDrawerDaresTests
             var cols = Tagged<Grid>(row, "dares-bar").ColumnDefinitions;
             Assert.Equal(new[] { 0.25, 0.75 }, cols.Select(c => c.Width.Value));
             Assert.All(cols, c => Assert.True(c.Width.IsStar));
+            // WPF DareLook.Bar (:1025): the track is the kind's colour at 0x2A, not a white wash.
+            var track = (Border)Tagged<Grid>(row, "dares-bar").Children[0];
+            Assert.Equal(global::Avalonia.Media.Color.FromArgb(0x2A, 0xFF, 0xC0, 0xCB), ((global::Avalonia.Media.ISolidColorBrush)track.Background!).Color);
         }
         finally { System.Globalization.CultureInfo.CurrentCulture = saved; }
         return Task.CompletedTask;

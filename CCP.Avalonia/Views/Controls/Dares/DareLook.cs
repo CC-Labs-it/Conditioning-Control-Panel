@@ -167,7 +167,8 @@ internal static class DareLook
     {
         var face = new Border
         {
-            Background = on ? Brushes.White : new SolidColorBrush(TileFace), BorderBrush = on ? InkBrush : new SolidColorBrush(Color.FromRgb(0xC9, 0xAF, 0xCC)),
+            // WPF :868: an unpressed face wears TileEdge.
+            Background = on ? Brushes.White : new SolidColorBrush(TileFace), BorderBrush = on ? InkBrush : new SolidColorBrush(TileEdge),
             BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(7), Padding = padding ?? new Thickness(6, 5, 7, 5),
             Margin = new Thickness(0, 0, 0, Ledge), Child = content,
         };

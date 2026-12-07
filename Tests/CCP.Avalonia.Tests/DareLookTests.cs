@@ -34,6 +34,15 @@ public class DareLookTests
         Assert.Equal(Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb), DareLook.ToneColor(tone));
     }
 
+    // WPF Controls/Dares/DareLook.cs:860-868: an unpressed tile face wears TileEdge (#DCC6DD).
+    [Fact]
+    public void PressTileFaceWearsTheTileEdge() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>
+    {
+        var b = DareLook.PressTile(new TextBlock(), Colors.Red, false, "t", "t");
+        var face = (Border)((Grid)b.Content!).Children[1];
+        Assert.Equal(DareLook.TileEdge, ((ISolidColorBrush)face.BorderBrush!).Color);
+    });
+
     // WPF Controls/Dares/DareLook.cs:248-263: line height = size (BlockLineHeight) and tabular figures.
     [Fact]
     public void HandwritingSitsAtLineHeightOneWithTabularFigures()
