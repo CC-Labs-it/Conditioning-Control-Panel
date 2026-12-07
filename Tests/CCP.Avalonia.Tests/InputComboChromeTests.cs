@@ -113,5 +113,29 @@ public sealed class InputComboChromeTests
         finally { window.Close(); Dispatcher.UIThread.RunJobs(); }
         return Task.CompletedTask;
     });
+    [Fact]
+    public Task EmptyPopupKeepsMinimumHeightAndRowsFollowOwnerAlignment() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>().UseSkia().WithInterFont()
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        var empty = new ComboBox { Width = 200 };
+        var filled = new ComboBox { Width = 200, HorizontalContentAlignment = HorizontalAlignment.Right, ItemsSource = new[] { "one" } };
+        var window = new Window { Width = 500, Height = 400, Content = new StackPanel { Children = { empty, filled } } };
+        try
+        {
+            window.Show(); Dispatcher.UIThread.RunJobs();
+            empty.IsDropDownOpen = true; Dispatcher.UIThread.RunJobs();
+            Assert.Equal(28, ((Border)Part<global::Avalonia.Controls.Primitives.Popup>(empty, "PART_Popup").Child!).MinHeight);
+            empty.IsDropDownOpen = false;
+            filled.IsDropDownOpen = true; Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0, ((Border)Part<global::Avalonia.Controls.Primitives.Popup>(filled, "PART_Popup").Child!).MinHeight);
+            var row = (ComboBoxItem)filled.ContainerFromIndex(0)!;
+            Assert.Equal(HorizontalAlignment.Right, row.HorizontalContentAlignment);
+            Assert.Equal(VerticalAlignment.Center, row.VerticalContentAlignment);
+        }
+        finally { window.Close(); Dispatcher.UIThread.RunJobs(); }
+        return Task.CompletedTask;
+    });
     private static T Part<T>(Visual host, string name) where T : Control => host.GetVisualDescendants().OfType<T>().First(c => c.Name == name);
 }
