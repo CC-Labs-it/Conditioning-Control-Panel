@@ -167,11 +167,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
 
         /// <summary>WPF TryChartWithoutAnalysis :857: an authored chart (the player's, then shipped) or a
         /// cache hit posts once and nothing is analysed; a "none" word pass is redone once Vosk exists.</summary>
-        private bool RaceTryChartWithoutAnalysis(string hash, string name)
+        private bool RaceTryChartWithoutAnalysis(string hash, string name, string? cloudId = null, string? displayName = null)
         {
-            var authored = AuthoredCharts.Find(hash, null, out string door);
+            var authored = AuthoredCharts.Find(hash, cloudId, out string door);
             if (authored != null)
             {
+                if (string.IsNullOrWhiteSpace(authored.Source.Name) && !string.IsNullOrWhiteSpace(displayName))
+                    authored.Source.Name = displayName!;
                 Log.Information("RaceHost: chart for {Name} via {Door}", name, door);
                 RacePostChart(authored, partial: false, authored: true);
                 return true;
@@ -186,7 +188,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         }
 
         /// <summary>WPF AnalyzeTrack :887, off the UI thread: every failure becomes a track-error.</summary>
-        private void RaceAnalyzeTrack(string path, string name, int gen, CancellationToken ct, CancellationTokenSource cts)
+        private void RaceAnalyzeTrack(string path, string name, int gen, CancellationToken ct, CancellationTokenSource cts,
+            string? displayName = null, string? cloudId = null)
         {
             var prior = RaceAnalysisMessageGeneration.Value;
             RaceAnalysisMessageGeneration.Value = gen;
@@ -196,7 +199,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 RacePostProgress("decode", 0, name, force: true);
 
                 string hash = TrackDecoder.HashFile(path);
-                if (RaceTryChartWithoutAnalysis(hash, name)) return;
+                if (RaceTryChartWithoutAnalysis(hash, name, cloudId, displayName)) return;
                 Log.Information("RaceHost: chart for {Name} via {Door}", name, AuthoredCharts.DoorGenerated);
 
                 var pcm = TrackDecoder.Decode(path, new Progress<double>(v => RacePostProgress("decode", v, name)), ct);
@@ -204,6 +207,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 var chart = TrackAnalyzer.Energy(pcm, new Progress<double>(v => RacePostProgress("energy", v, name)), ct);
                 ct.ThrowIfCancellationRequested();
                 chart.Analysis.Partial = true;
+                if (displayName != null) chart.Source.Name = displayName;
                 RacePostChart(chart, partial: true);
 
                 // The slow word pass, which is why the page already has a playable chart.
@@ -252,6 +256,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// <summary>WPF TrackPlay :957: the run started, so the file starts from its own zero.</summary>
         private void RaceTrackPlay()
         {
+            if (_raceCloudRefused && _raceClock is CloudTrackClock) return;
             var c = _raceClock;
             if (c == null) return;
             c.Start();
@@ -262,6 +267,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// <summary>WPF TrackPause :970: the Brake, a host pause and a video pop all land here.</summary>
         private void RaceTrackPause(bool on)
         {
+            if (!on && _raceCloudRefused && _raceClock is CloudTrackClock) return;
             var c = _raceClock;
             if (c == null) return;
             c.SetPaused(on);
@@ -271,6 +277,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// <summary>WPF StopTrack :982: end of run, exit or teardown.</summary>
         private void RaceStopTrack()
         {
+            if (_raceCloudSwapping) { _raceCloudSwapping = false; return; }
             StopRaceTrackClock();
             RaceCancelAnalysis(postCancelled: false);
             try { _raceClock?.Stop(); }

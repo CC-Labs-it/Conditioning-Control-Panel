@@ -418,6 +418,7 @@
   "friends_trail_tip_invite": "已发送、已送达、已读、已回复。邀请五分钟后失效。",
   "race_access_locked": "在 Back Room 购买试玩版或任意赛车包，即可解锁 Racing Thoughts。",
   "race_access_ready": "你购买的 Racing Thoughts 已可游玩。",
+  "race_cloud_down": "BambiCloud 没有响应。请改为加载文件。",
   "race_track_locked": "此曲目需要对应的 Racing Thoughts 赛车包。",
   "app_title": "调教控制面板",
   "awareness_consent_accept": "让她睁开眼睛",

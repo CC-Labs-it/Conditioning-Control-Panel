@@ -45,8 +45,6 @@ public sealed partial class GameWindowTests
             var w = OpenRetiredRace();
             Assert.Equal(new[] { "audio-web" }, packs);
             Assert.Equal(new[] { "race" }, usage);
-            Assert.False((bool)JObject.FromObject(w.RaceInitMessage())["settings"]!["cloud"]!);
-            GameWindow.RaceCloudOffered = true;
             Assert.True((bool)JObject.FromObject(w.RaceInitMessage())["settings"]!["cloud"]!);
             Assert.True(w.RaceWatchRunning);
             w.Web.OnBrowserProcessFailed();
@@ -54,7 +52,7 @@ public sealed partial class GameWindowTests
             Assert.False(GameWindow.IsAnyOpen());
             Assert.False(w.RaceWatchRunning);
         }
-        finally { GameWindow.RaceCloudOffered = false; GameWindow.RaceRequestPack = oldPack; GameWindow.RaceNoteUsage = oldUsage; }
+        finally { GameWindow.RaceRequestPack = oldPack; GameWindow.RaceNoteUsage = oldUsage; }
     });
 
     [Fact]
