@@ -34,8 +34,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     /// <para><b>Win32 -> Avalonia/X11.</b> Every P/Invoke in the original is gone; none of
     /// user32/shcore is referenced here.</para>
     /// <list type="bullet">
-    ///   <item><c>SetWindowLong(GWL_EXSTYLE, WS_EX_TOOLWINDOW)</c> to hide from Alt+Tab ->
-    ///         <c>ShowInTaskbar="False"</c> in the XAML.</item>
+    ///   <item><c>WS_EX_TOOLWINDOW</c> hides the Windows window from Alt+Tab; the XAML also sets
+    ///         <c>ShowInTaskbar="False"</c>.</item>
     ///   <item><c>SetWindowPos(HWND_TOPMOST)</c> (ForceTopmost, and the same call in CountBubble)
     ///         -> <c>Topmost="True"</c>. Avalonia maps that to <c>_NET_WM_STATE_ABOVE</c>, which is
     ///         the correct X11 mechanism, so nothing extra is needed (see X11Overlay's own note).
@@ -405,6 +405,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             if (!_useBrowser) BubbleCountWedgeWatchdog.Game.Register(this);
 
+            // WPF BubbleCountWindow.xaml.cs:153-158: hide the game from Alt+Tab.
+            Platform.Win32Window.HideBubbleCountFromAltTab(this);
             // WPF VideoService.cs:8709: clicking the game must not raise it over count bubbles.
             // X11 still needs its own deny-focus-on-click implementation.
             Platform.Win32Window.DenyMouseActivate(this);
@@ -539,7 +541,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             if (_closed || _gameCompleted || _videoEnded || _browserFailed) return;
             if (message.GetProperty("type").GetString() == "click") { QueueBubbleRestack(); return; }
-            if (!_isPrimary) return;
+            if (!_isPrimary && message.GetProperty("type").GetString() != "key") return;
             switch (message.GetProperty("type").GetString())
             {
                 case "playing":

@@ -58,6 +58,25 @@ public sealed class WinAvaloniaParityTests
     }
 
     [Fact]
+    public void BubbleCountWindowAppliesToolWindowStyleOnOpen()
+    {
+        // Headless has no HWND, so the wiring is checked in source (WPF BubbleCountWindow.xaml.cs:153-158).
+        static string Src(params string[] path) => System.Text.RegularExpressions.Regex.Replace(
+            System.IO.File.ReadAllText(System.IO.Path.Combine(Root(), System.IO.Path.Combine(path))),
+            @"//[^\n]*|/\*.*?\*/", " ", System.Text.RegularExpressions.RegexOptions.Singleline);
+
+        Assert.Matches(@"void OnOpened\(.*?Platform\.Win32Window\.HideBubbleCountFromAltTab\(this\);",
+            System.Text.RegularExpressions.Regex.Replace(Src("CCP.Avalonia", "Views", "Windows", "BubbleCountWindow.axaml.cs"), @"\s+", " "));
+        var helper = System.Text.RegularExpressions.Regex.Match(Src("CCP.Avalonia", "Platform", "Win32Window.cs"),
+            @"void HideBubbleCountFromAltTab\(.*?\n    \}", System.Text.RegularExpressions.RegexOptions.Singleline).Value;
+        Assert.Matches(@"AddWindowStylesCallback\(window, \(style, ex\) => \(style, ex \| 0x80\)\)", helper);
+        Assert.Matches(@"SetWindowLong\(hwnd, -20, .*\| 0x80\)", helper);
+    }
+
+    private static string Root([System.Runtime.CompilerServices.CallerFilePath] string here = "") =>
+        System.IO.Path.GetFullPath(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(here)!, "..", ".."));
+
+    [Fact]
     public void TitleBarPaintsDarkModeCaptionBorderAndText()
     {
         var values = new System.Collections.Generic.List<(int, int)>();
