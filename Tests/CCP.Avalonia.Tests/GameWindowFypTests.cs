@@ -762,6 +762,43 @@ public sealed class GameWindowFypTests
     });
 
     [Fact]
+    public void Eyes_CalibrationExitsGhostAndDoesNotRunAfterClose() => Run((_, _) =>
+    {
+        var old = (GameWindow.FypGhostSupport, GameWindow.FypGhostClickThrough, GameWindow.FypGhostOpacity,
+            GameWindow.FypGhostButtonConfigure, GameWindow.FypGhostMirror);
+        GameWindow.FypGhostSupport = () => null;
+        GameWindow.FypGhostClickThrough = (_, _) => true;
+        GameWindow.FypGhostOpacity = (_, _) => true;
+        GameWindow.FypGhostButtonConfigure = (_, _, passive) => passive;
+        GameWindow.FypGhostMirror = null;
+        try
+        {
+            CoreEntitlement.HasPremiumProvider = () => true;
+            var w = GameWindow.Launch(GameWindow.FypId)!;
+            w.FypCameraRunning = () => true;
+            int calls = 0;
+            bool ghostAtCalibration = true;
+            w.FypCalibration = () => { calls++; ghostAtCalibration = w.IsFypGhosted; return Task.CompletedTask; };
+            w.HandleMessage("{\"type\":\"settings-changed\",\"key\":\"clickThrough\",\"value\":true}");
+            Assert.True(w.IsFypGhosted);
+            w.HandleMessage("{\"type\":\"calibrate\"}");
+            Wait(w.FypEyeTask!);
+            Assert.Equal(1, calls);
+            Assert.False(ghostAtCalibration);
+            w.HandleMessage("{\"type\":\"calibrate\"}");
+            var pending = w.FypEyeTask!;
+            w.Close();
+            Wait(pending);
+            Assert.Equal(1, calls);
+        }
+        finally
+        {
+            (GameWindow.FypGhostSupport, GameWindow.FypGhostClickThrough, GameWindow.FypGhostOpacity,
+                GameWindow.FypGhostButtonConfigure, GameWindow.FypGhostMirror) = old;
+        }
+    });
+
+    [Fact]
     public void Eyes_StartFailureResetsSetting_AndCalibrationNeedsCamera() => Run((_, _) =>
     {
         CoreEntitlement.HasPremiumProvider = () => true;
