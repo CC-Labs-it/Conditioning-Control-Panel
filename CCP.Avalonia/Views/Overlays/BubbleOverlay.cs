@@ -396,6 +396,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             spec != null && image == null && !string.IsNullOrEmpty(spec.Label);
 
         public static bool IsRunning => _running && !_chaosOpenedWindows && !_oneShotWindows;
+
+        // WPF's bubble host never activates (ChaosBubbleHostOverlay.cs:230). A Free Desktop stage on X11 is WM-managed
+        // (SharedOverlayHost.Place), so a click could focus it: keep the override-redirect input window instead.
+        // Read live at Start and at every stage acquire, so a run start or pin change applies at the next acquire.
+        internal static bool OnDemandStageAllowed =>
+            OperatingSystem.IsWindows() || !ChaosRunHost.IsActive || CoreSettings.Current.ChaosPinOnTop;
         internal static bool IsFrameOwner(BubbleOverlayWindow w) => Windows.Count > 0 && Windows[0] == w;
 
         /// <summary><paramref name="frequency"/> per minute overrides the setting (WPF Start's).</summary>
@@ -421,7 +427,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             TeaseImage = ChaosArt.Resolve("bubbles", "tease");
             BrainDrainImage = ChaosArt.Resolve("bubbles", Services.Chaos.BrainDrainBubble.VariantId);
             _frameHost = TopLevel.GetTopLevel(host);
-            _hostedOnDemand = s.UnifiedOverlayHost && SharedOverlayHost.CanUseHost;
+            _hostedOnDemand = s.UnifiedOverlayHost && SharedOverlayHost.CanUseHost && OnDemandStageAllowed;
             foreach (var i in PinkFilterOverlay.ResolveScreenIndices(MonitorTarget.FollowGlobal, s.GlobalTargetMonitor, s.DualMonitorEnabled, screens.Count, primary))
             {
                 var sc = screens[i];
@@ -1693,6 +1699,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private bool AcquireOnDemandStage()
         {
             if (_stage != null) return true;
+            if (!BubbleOverlay.OnDemandStageAllowed) return false;   // Sync falls back to this override-redirect window
             var lease = SharedOverlayHost.Acquire(Bounds);
             if (lease == null) return false;
             if (TopLevel.GetTopLevel(lease.Canvas) is not Window stage) { lease.Dispose(); return false; }

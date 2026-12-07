@@ -12,9 +12,11 @@ using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Avalonia.Views.Features;
+using ConditioningControlPanel.Avalonia.Views.Chaos;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Chaos;
 using ConditioningControlPanel.Services.Compositor;
 using ConditioningControlPanel.Services.Super;
 using ConditioningControlPanel.SuperCore;
@@ -282,6 +284,94 @@ public sealed class OnDemandOverlayStageTests
             video.Close();
             (SharedOverlayHost.Raise, SharedOverlayHost.StackBelow, SharedOverlayHost.LiveVideos) = seams;
             (SharedOverlayHost.Configure, ScreenList.QueryOverride, BouncingTextOverlay.SkipPlatformChecksForTests, BouncingTextOverlay.ManualFramesForTests) = saved;
+            CoreSettings.ServiceProvider = provider;
+        }
+    });
+
+    // Panic goes through Stop: a stage the run holds at that moment is freed, not only one paused for a video.
+    [Fact]
+    public void BouncingText_Stop_frees_a_live_stage_lease() => AvaloniaTestDispatcher.Run(() =>
+    {
+        SubliminalSilentHintTests.EnsureAvalonia();
+        var provider = CoreSettings.ServiceProvider;
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        var s = settings.Current;
+        var saved = (SharedOverlayHost.Configure, ScreenList.QueryOverride, BouncingTextOverlay.SkipPlatformChecksForTests, BouncingTextOverlay.ManualFramesForTests);
+        var stages = new List<Window>();
+        var host = new Window();
+        try
+        {
+            ScreenList.QueryOverride = _ => new[] { MakeScreen(0, 0, 1000, 800, true) };
+            SharedOverlayHost.Configure = (w, b) => { stages.Add(w); w.Width = b.Width; w.Height = b.Height; return true; };
+            BouncingTextOverlay.SkipPlatformChecksForTests = true;
+            BouncingTextOverlay.ManualFramesForTests = true;
+            (s.UnifiedOverlayHost, s.DualMonitorEnabled, s.BouncingTextSecondText, s.BouncingTextAlwaysOnTop) = (true, false, false, false);
+            host.Show();
+
+            BouncingTextOverlay.Start(host, new[] { "HI" });
+            BouncingTextOverlay.Advance(0.016);
+            var stage = Assert.Single(stages);
+            Assert.True(stage.IsVisible);
+            BouncingTextOverlay.Stop();
+            Assert.False(stage.IsVisible);
+        }
+        finally
+        {
+            BouncingTextOverlay.Stop();
+            host.Close();
+            (SharedOverlayHost.Configure, ScreenList.QueryOverride, BouncingTextOverlay.SkipPlatformChecksForTests, BouncingTextOverlay.ManualFramesForTests) = saved;
+            CoreSettings.ServiceProvider = provider;
+        }
+    });
+
+    // WPF ChaosBubbleHostOverlay.cs:230: bubble input never activates. A Free Desktop chaos stage on X11 is
+    // WM-managed, so bubbles keep the classic override-redirect input window there; pinned, they use the stage.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Chaos_bubbles_use_the_stage_only_when_pinned_or_on_Windows(bool pin) => AvaloniaTestDispatcher.Run(() =>
+    {
+        SubliminalSilentHintTests.EnsureAvalonia();
+        var provider = CoreSettings.ServiceProvider;
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        var s = settings.Current;
+        var saved = (SharedOverlayHost.Configure, ScreenList.QueryOverride, BubbleOverlay.SkipPlatformChecksForTests, CoreAudio.PlayOneShotProvider);
+        var stages = new List<Window>();
+        var host = new Window();
+        try
+        {
+            ScreenList.QueryOverride = _ => new[] { MakeScreen(0, 0, 800, 600, true) };
+            SharedOverlayHost.Configure = (w, b) => { stages.Add(w); w.Width = b.Width; w.Height = b.Height; return true; };
+            BubbleOverlay.SkipPlatformChecksForTests = true;
+            CoreAudio.PlayOneShotProvider = (_, _, _, _, _) => { };
+            (s.UnifiedOverlayHost, s.DualMonitorEnabled, s.ChaosPinOnTop) = (true, false, pin);
+            host.Show();
+
+            ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3, BoonDraftEnabled = false });
+            Assert.True(ChaosRunHost.IsActive);
+            BubbleOverlay.BeginChaos(host, _ => { });
+            var w = Assert.Single(BubbleOverlay.OpenWindows);
+            var hosted = pin || OperatingSystem.IsWindows();
+            Assert.Equal(hosted, w.HostedOnDemand);
+            Assert.Equal(!hosted, w.IsVisible);   // the classic input window is shown at Start
+            BubbleOverlay.Field.Bubbles.Add(new AmbientBubble { Screen = 0, X = 100, Y = 100, Size = 40, Clickable = true, Spec = new EffectBubbleSpec() });
+            w.Sync();
+            Assert.True(w.InputRectCount > 0);
+            // Pin off: drawing may ride the stage (pre-PR TryHost), but the stage stays click-through.
+            var stage = Assert.Single(stages);
+            Assert.Same(stage, w.StageWindow);
+            Assert.Equal(hosted, stage.IsHitTestVisible);
+            Assert.Equal(!hosted, w.IsVisible);
+        }
+        finally
+        {
+            ChaosRunHost.ForceShutdown();
+            BubbleOverlay.EndChaos();
+            BubbleOverlay.Stop();
+            host.Close();
+            (SharedOverlayHost.Configure, ScreenList.QueryOverride, BubbleOverlay.SkipPlatformChecksForTests, CoreAudio.PlayOneShotProvider) = saved;
             CoreSettings.ServiceProvider = provider;
         }
     });
