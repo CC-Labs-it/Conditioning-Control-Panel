@@ -188,7 +188,7 @@ public class MandatoryVideoEnhancementTests
         await rig.Open(strict: false);
         var overlay = MandatoryVideoOverlay.Instance;
         var page = overlay.Browser!.Views[0];
-        page.View.OnNavigationCompleted(new Uri("about:blank"));
+        page.View.OnNavigationCompleted(global::ConditioningControlPanel.Avalonia.Platform.BrowserVideoSurface.Page);
         var outer = MandatoryVideoOverlay.ScreenRect(overlay.Surfaces[0].Picture);
         Assert.Equal(outer, overlay.VideoScreenRect());
         MandatoryVideoBrowserTests.Send(page, new { type = "meta", durationMs = 0, width = 160, height = 90 });

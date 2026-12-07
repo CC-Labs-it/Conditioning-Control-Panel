@@ -249,7 +249,7 @@ public sealed class MandatoryVideoBrowserTests
 
             o.Spawn(0);                                                     // before the page script ran: queued
             Assert.DoesNotContain(scripts, s => s.Contains("attentionShow"));
-            page.View.OnNavigationCompleted(new Uri("about:blank"));
+            page.View.OnNavigationCompleted(BrowserVideoSurface.Page);
             await Task.Delay(10);
             Dispatcher.UIThread.RunJobs();
             var show = Assert.Single(scripts, s => s.StartsWith("window.ccpVideo?.attentionShow?.("));
@@ -288,7 +288,7 @@ public sealed class MandatoryVideoBrowserTests
         var o = MandatoryVideoOverlay.Instance;
         await rig.Open(strict: false);
         var page = o.Browser!.Views[0];
-        page.View.OnNavigationCompleted(new Uri("about:blank"));
+        page.View.OnNavigationCompleted(BrowserVideoSurface.Page);
         await Task.Delay(10);
         Send(page, new { type = "playing" });
         Send(page, new { type = "time", ms = 50000, playedMs = 2500, paused = false });
@@ -309,7 +309,7 @@ public sealed class MandatoryVideoBrowserTests
         {
         await rig.Open(strict: false);
         var page = o.Browser!.Views[0];
-        page.View.OnNavigationCompleted(new Uri("about:blank"));
+        page.View.OnNavigationCompleted(BrowserVideoSurface.Page);
         await Task.Delay(10);
         Send(page, new { type = "meta", durationMs = 60000 });
         Send(page, new { type = "meta", durationMs = 60000 });
@@ -337,7 +337,7 @@ public sealed class MandatoryVideoBrowserTests
         {
             await rig.Open(strict: true);
             var page = o.Browser!.Views[0];
-            page.View.OnNavigationCompleted(new Uri("about:blank"));
+            page.View.OnNavigationCompleted(BrowserVideoSurface.Page);
             await Task.Delay(10);
             Send(page, new { type = "playing" });
             Send(page, new { type = "time", ms = 50000, playedMs = 8000, paused = false });
@@ -370,7 +370,7 @@ public sealed class MandatoryVideoBrowserTests
         {
             await rig.Open(strict: false);
             var page = o.Browser!.Views[0];
-            page.View.OnNavigationCompleted(new Uri("about:blank"));
+            page.View.OnNavigationCompleted(BrowserVideoSurface.Page);
             await Task.Delay(10);
             Send(page, new { type = "error", code = 4 });
             rig.Video.Stop();
@@ -392,7 +392,7 @@ public sealed class MandatoryVideoBrowserTests
         {
             await rig.Open(strict: false);
             var page = o.Browser!.Views[0];
-            page.View.OnNavigationCompleted(new Uri("about:blank"));
+            page.View.OnNavigationCompleted(BrowserVideoSurface.Page);
             await Task.Delay(10);
             Send(page, new { type = "error", code = 4 });
             Dispatcher.UIThread.RunJobs();
@@ -527,7 +527,7 @@ public sealed class MandatoryVideoBrowserTests
             foreach (var x in o.Surfaces)
                 Assert.DoesNotContain(((Panel)x.Window.Content!).Children.OfType<Border>(), b => ReferenceEquals(b.Background, global::Avalonia.Media.Brushes.Black));
 
-            foreach (var v in browser.Views) v.View.OnNavigationCompleted(new Uri("about:blank"));
+            foreach (var v in browser.Views) v.View.OnNavigationCompleted(BrowserVideoSurface.Page);
             await Task.Delay(10);
             Assert.Equal(2, scripts.Count);
             Assert.All(scripts, s => { Assert.Contains("\"rate\":1", s); Assert.Contains("\"fadeMs\":250", s); });
@@ -572,7 +572,7 @@ public sealed class MandatoryVideoBrowserTests
             await rig.Open(strict: false);
             var browser = Assert.IsType<MandatoryVideoOverlay.BrowserPlayback>(o.Browser);
             var page = browser.Views[0];
-            page.View.OnNavigationCompleted(new Uri("about:blank"));
+            page.View.OnNavigationCompleted(BrowserVideoSurface.Page);
             await Task.Delay(10);
             Send(page, new { type = "playing" });
             Assert.Empty(o.ControlHosts);

@@ -190,7 +190,7 @@ public sealed class MandatoryVideoBrowserMetaTests
             for (var i = 0; i < 100 && o.Windows.Count == 0; i++) await Task.Delay(50);
             Assert.Equal(windows, o.Windows.Count);
             var browser = Assert.IsType<MandatoryVideoOverlay.BrowserPlayback>(o.Browser);
-            foreach (var v in browser.Views) v.View.OnNavigationCompleted(new Uri("about:blank"));
+            foreach (var v in browser.Views) v.View.OnNavigationCompleted(BrowserVideoSurface.Page);
             await Task.Delay(10);
             return browser;
         }
