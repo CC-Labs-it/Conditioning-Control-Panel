@@ -1624,25 +1624,33 @@ public sealed class ChaosRunHostTests
         await AvaloniaTestDispatcher.RunAsync(() =>
         {
             Setup();
+            FreshMeta();
+            var (hostRng, variantRng) = (ChaosRunHost.Rng, ChaosBubbleVariants.Rng);
             try
             {
+                ChaosRunHost.Rng = new Random(1);
+                ChaosBubbleVariants.Rng = new Random(1);
+                BubbleOverlay.Field.Bubbles.Clear();
                 var cfg = Cfg();
                 cfg.EnabledVariants = new() { "flash", "subliminal" };   // treats: this test pops by click
                 ChaosRunHost.StartRun(cfg);
                 ChaosRunHost.SpawnTick();   // countdown up: nothing spawns
                 Assert.Equal(0, BubbleOverlay.ChaosCount);
                 ChaosRunHost.Overlay!.FinishCountdown();
+                ChaosRunHost.StopTimerForTests();
                 var state = ChaosRunHost.State!;
                 for (int i = 0; i < 3; i++) ChaosRunHost.SpawnTick();
                 Assert.True(BubbleOverlay.ChaosCount >= 3);
-                var b = BubbleOverlay.Field.Bubbles.First(x => x.Spec != null && !x.Popping);
+                // A darter or golden from the bonus rolls neither scores like a treat nor floats up.
+                static bool Treat(AmbientBubble x) => x.Spec?.VariantId is "flash" or "subliminal" && !x.Popping;
+                var b = BubbleOverlay.Field.Bubbles.First(Treat);
                 Assert.False(b.Spec!.IsLive);   // this click-to-pop test explicitly enables only treats
                 BubbleOverlay.Pop(b);
                 Assert.True(state.Score > 0);
                 Assert.Equal(1, state.Combo);
 
                 // WPF ToggleManualPause :265-268: a held field neither moves nor takes clicks.
-                var held = BubbleOverlay.Field.Bubbles.First(x => x.Spec != null && !x.Popping);
+                var held = BubbleOverlay.Field.Bubbles.First(Treat);
                 double score = state.Score, y = held.Y;
                 ChaosRunHost.ToggleManualPause();
                 BubbleOverlay.Field.Step();
@@ -1664,7 +1672,13 @@ public sealed class ChaosRunHostTests
                 Assert.Equal(0, BubbleOverlay.ChaosCount);
                 Assert.DoesNotContain(BubbleOverlay.Field.Bubbles, x => x.Spec != null);
             }
-            finally { ChaosRunHost.ForceShutdown(); }
+            finally
+            {
+                BubbleOverlay.Field.Bubbles.Clear();
+                ChaosRunHost.ForceShutdown();
+                (ChaosRunHost.Rng, ChaosBubbleVariants.Rng) = (hostRng, variantRng);
+                FreshMeta();
+            }
             return Task.CompletedTask;
         });
     }
@@ -2571,6 +2585,76 @@ public sealed class ChaosRunHostTests
             return Task.CompletedTask;
         });
     }
+
+    [Fact]
+    public async Task StopTimerForTests_stops_run_and_spawn_timers()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup();
+            FreshMeta();
+            try
+            {
+                ChaosRunHost.StartRun(Cfg());
+                ChaosRunHost.Overlay!.FinishCountdown();
+                ChaosRunHost.StopTimerForTests();
+                const System.Reflection.BindingFlags F = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
+                var runTimer = (global::Avalonia.Threading.DispatcherTimer?)typeof(ChaosRunHost).GetField("_runTimer", F)!.GetValue(null);
+                var spawnTimer = (global::Avalonia.Threading.DispatcherTimer?)typeof(ChaosRunHost).GetField("_spawnTimer", F)!.GetValue(null);
+                Assert.False(runTimer?.IsEnabled ?? false);
+                Assert.False(spawnTimer?.IsEnabled ?? false);
+            }
+            finally { ChaosRunHost.ForceShutdown(); FreshMeta(); }
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task Spawn_tick_treat_bubbles_rise_even_when_bonus_darter_spawns_first()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Setup();
+            FreshMeta();
+            var (hostRng, variantRng, rollDarter) = (ChaosRunHost.Rng, ChaosBubbleVariants.Rng, ChaosRunHost.RollDarter);
+            try
+            {
+                ChaosRunHost.Rng = new Random(1);
+                ChaosBubbleVariants.Rng = new Random(1);
+                bool emitted = false;
+                ChaosRunHost.RollDarter = (intensity, _) => emitted ? null : (emitted = true, ChaosBubbleVariants.BuildDarter(intensity)).Item2;
+                BubbleOverlay.Field.Bubbles.Clear();
+                var cfg = Cfg();
+                cfg.EnabledVariants = new() { "flash", "subliminal" };
+                ChaosRunHost.StartRun(cfg);
+                ChaosRunHost.Overlay!.FinishCountdown();
+                ChaosRunHost.StopTimerForTests();
+                for (int i = 0; i < 3; i++) ChaosRunHost.SpawnTick();
+                Assert.Contains(BubbleOverlay.Field.Bubbles, b => b.Spec?.IsDarter == true);
+                static bool Treat(AmbientBubble x) => x.Spec?.VariantId is "flash" or "subliminal" && !x.Popping;
+                var first = BubbleOverlay.Field.Bubbles.First(Treat);
+                BubbleOverlay.Pop(first);
+                // The first remaining non-popping bubble is the telegraphing darter, which stays put on Step.
+                var darter = BubbleOverlay.Field.Bubbles.First(x => x.Spec != null && !x.Popping);
+                Assert.True(darter.Spec!.IsDarter);
+                double darterY = darter.Y;
+                var held = BubbleOverlay.Field.Bubbles.First(Treat);
+                double heldY = held.Y;
+                BubbleOverlay.Field.Step();
+                Assert.Equal(darterY, darter.Y);
+                Assert.True(held.Y < heldY);
+            }
+            finally
+            {
+                BubbleOverlay.Field.Bubbles.Clear();
+                ChaosRunHost.ForceShutdown();
+                (ChaosRunHost.Rng, ChaosBubbleVariants.Rng, ChaosRunHost.RollDarter) = (hostRng, variantRng, rollDarter);
+                FreshMeta();
+            }
+            return Task.CompletedTask;
+        });
+    }
+
     [Fact]
     public async Task Blindfold_counts_snaps_during_payload_windows_and_resets_on_new_run()
     {
