@@ -65,20 +65,21 @@ public class ChaosHubMenuFxTests
         try
         {
             var type = typeof(ChaosHubWindow);
-            void Invoke(string n) => type.GetMethod(n, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(hub, null);
+            void Invoke(string n, params object?[] args) => type.GetMethod(n, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(hub, args);
+            long now = Environment.TickCount64;
             void Set(string n, object v) => type.GetField(n, BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(hub, v);
             var clip = hub.FindControl<Grid>("MenuArtClip")!;
             Invoke("StartMenuIntro"); Assert.Equal(0, clip.Opacity);
-            Set("_menuIntroStart", Environment.TickCount64 - 550); Invoke("StepMenuMotion");
+            Set("_menuIntroStart", now - 550); Invoke("StepMenuMotion", now);
             Assert.InRange(clip.Opacity, .87, .90);
             var motion = hub.FindControl<Grid>("MenuArtMotion")!;
             double IntroScale() => ((ScaleTransform)((TransformGroup)motion.RenderTransform!).Children[0]).ScaleX;
             Assert.InRange(IntroScale(), 1.009, 1.014);
-            Set("_menuIntroStart", Environment.TickCount64 - 1100); Invoke("StepMenuMotion"); Assert.Equal(1, clip.Opacity);
+            Set("_menuIntroStart", now - 1100); Invoke("StepMenuMotion", now); Assert.Equal(1, clip.Opacity);
             Assert.Equal(1, IntroScale());
             var fx = hub.FindControl<ChaosHubMenuFx>("MenuFog")!;
-            Set("_menuFading", true); Set("_menuShownFrame", 1); Set("_menuFadeStart", Environment.TickCount64 - 275);
-            Invoke("StepMenuMotion");
+            Set("_menuFading", true); Set("_menuShownFrame", 1); Set("_menuFadeStart", now - 275);
+            Invoke("StepMenuMotion", now);
             Assert.InRange((float)typeof(ChaosHubMenuFx).GetField("_fade", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(fx)!, .49f, .55f);
         }
         finally { hub.Close(); global::ConditioningControlPanel.Avalonia.RenderProof.Rendering = old; }
