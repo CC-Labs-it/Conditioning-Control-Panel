@@ -15,6 +15,7 @@ public partial class AvatarTubeWindow
     private int _possessionEpoch;
 
     internal bool? PossessionMoveSupportedOverride { get; set; }
+    internal Func<TimeSpan, CancellationToken, Task> PossessionStepDelay { get; set; } = Task.Delay;
 
     // Native Wayland does not allow clients to position their windows. Unknown backends are unsafe too.
     public bool CanPerformPossessionMove => IsVisible && CoreSettings.Current.AvatarEnabled
@@ -92,7 +93,7 @@ public partial class AvatarTubeWindow
             t = t < .5 ? 2 * t * t : 1 - Math.Pow(-2 * t + 2, 2) / 2;
             Position = new PixelPoint((int)Math.Round(start.X + (target.X - start.X) * t),
                 (int)Math.Round(start.Y + (target.Y - start.Y) * t));
-            await Task.Delay(28, ct);
+            await PossessionStepDelay(TimeSpan.FromMilliseconds(28), ct);
         }
     }
 

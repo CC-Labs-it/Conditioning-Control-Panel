@@ -439,7 +439,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 await clipboard.SetTextAsync(id);
                 var original = TxtProfileDiscordId.Text;
                 TxtProfileDiscordId.Text = Loc.Get("label_id_copied");
-                await Task.Delay(1500);
+                await CopyFeedbackDelay(TimeSpan.FromMilliseconds(1500));
                 // A different card or a consent repaint must keep its own label.
                 if (Equals(BtnProfileDiscord.Tag, id) && TxtProfileDiscordId.Text == Loc.Get("label_id_copied"))
                     TxtProfileDiscordId.Text = original;
@@ -448,6 +448,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         }
 
         internal Func<string, Task<bool>> OpenDiscordProfile = url => Platform.ExternalOpener.OpenAsync(null, url);
+        internal Func<TimeSpan, Task> CopyFeedbackDelay = Task.Delay;
         private bool _viewingOwn;
         private LeaderboardRow? _profileEntry;
 
