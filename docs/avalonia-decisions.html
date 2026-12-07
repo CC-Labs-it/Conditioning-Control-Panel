@@ -1871,5 +1871,11 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Deviation from WPF: <code>WebcamTrackingService.cs:1777-1778</code> tests the substring &quot;ETW&quot; case-insensitive, which also matches &quot;network&quot; and &quot;between&quot;, so an unrelated load error could disable webcam tracking until restart.</li>
 <li>Tests: <code>WebcamTrackerTests.IsEtwFailure_MatchesEtwOnlyAsAWordOrTheSink</code>.</li>
 </ul>
+<h2 id="2026-12-07-winter-gift-panic-hold">2026-12-07: A panic holds the winter present's wiggle off for 20 s (row s22-winter-gift)</h2>
+<ul>
+<li>Decision: <code>WinterGiftButton</code> stops its wiggle on <code>WinterSeason.Panic</code> and keeps it off for 20 s (<code>WinterGiftButton.PanicHold</code>, the same cool-down <code>WinterLayer</code> uses after a panic); the wiggle comes back on the next sync after that.</li>
+<li>Deviation from WPF: <code>Services/Season/WinterGiftButton.cs:141-144</code> only stops the wiggle, so the engine-stop season change that a panic itself causes re-arms it at once.</li>
+<li>Tests: <code>WinterGiftHeadTests.PresentMountsInSlotShowsStateAndPanicStopsWiggle</code>.</li>
+</ul>
 </body>
 </html>
