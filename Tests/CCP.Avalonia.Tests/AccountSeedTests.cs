@@ -332,6 +332,63 @@ public sealed partial class AccountSeedTests : IDisposable
     });
 
     [Fact]
+    public Task Heartbeat_adopts_a_clean_progression_lead_and_an_invite_week() => WithTierReadings("hb-progress", 0, ReadingClock(), (s, _) =>
+    {
+        var saved = (s.PlayerLevel, s.PlayerXP, s.CurrentSeason, s.PendingDescentMigrationChoice, s.InviteGrantUntil,
+            s.LastConfirmedServerXp, s.LastConfirmedServerXpAccount, s.LastConfirmedServerXpSeason);
+        try
+        {
+            s.PlayerLevel = 2; s.PlayerXP = 0; s.CurrentSeason = "2026-09"; s.PendingDescentMigrationChoice = null; s.InviteGrantUntil = null;
+            ProfileAdopt.RecordAgreedServerXp(s, Math.Max(ProfileAdopt.TotalXp(s), ProfileAdopt.MeaningfulProgressXp), 0, "test");
+            var serverXp = ProfileAdopt.TotalXp(s) + 50000;
+            var until = DateTime.UtcNow.AddDays(5);
+            var body = JsonConvert.SerializeObject(new
+            {
+                progression = new { level = 9, xp = serverXp, current_season = "2026-09" },
+                invite_grant_until = until.ToString("o"),
+            });
+            AccountSeed.ApplyHeartbeatTier(s.UnifiedId!, "old-token", body);
+            Assert.Equal(2, s.PlayerLevel);
+            Assert.Null(s.InviteGrantUntil);
+            AccountSeed.ApplyHeartbeatTier(s.UnifiedId!, s.AuthToken, body);
+            Assert.Equal(9, s.PlayerLevel);
+            Assert.NotNull(s.InviteGrantUntil);
+        }
+        finally
+        {
+            ConditioningControlPanel.Avalonia.Views.Controls.Invites.InvitePanel.CancelExpiry();
+            (s.PlayerLevel, s.PlayerXP, s.CurrentSeason, s.PendingDescentMigrationChoice, s.InviteGrantUntil,
+                s.LastConfirmedServerXp, s.LastConfirmedServerXpAccount, s.LastConfirmedServerXpSeason) = saved;
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task Bad_heartbeat_progression_does_not_block_tier_or_invite() => WithTierReadings("hb-bad-progress", 0, ReadingClock(), (s, _) =>
+    {
+        var savedGrant = s.InviteGrantUntil;
+        try
+        {
+            s.InviteGrantUntil = null;
+            var body = JsonConvert.SerializeObject(new
+            {
+                effective_tier = 2,
+                progression = new { level = 2147483648L, xp = 100 },
+                invite_grant_until = DateTime.UtcNow.AddDays(5).ToString("o"),
+            });
+            AccountSeed.ApplyHeartbeatTier(s.UnifiedId!, s.AuthToken, body);
+            Assert.Equal(2, s.PatreonTier);
+            Assert.NotNull(s.InviteGrantUntil);
+        }
+        finally
+        {
+            ConditioningControlPanel.Avalonia.Views.Controls.Invites.InvitePanel.CancelExpiry();
+            s.InviteGrantUntil = savedGrant;
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public Task A_rise_from_the_heartbeat_raises_TierRaised_before_TierChanged() => WithTierReadings("rising", 0, ReadingClock(), (s, events) =>
     {
         Assert.False(CoreAccount.HasPremiumAccess);
