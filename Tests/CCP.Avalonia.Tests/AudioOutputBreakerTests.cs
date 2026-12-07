@@ -120,6 +120,30 @@ public sealed class AudioOutputBreakerTests
         Assert.Equal("C", LibVlcAudio.PulseSubscribeStartInfo().Environment["LC_ALL"]);   // pactl translates its event lines
     }
 
+    private sealed class Watch : IDisposable { public bool Disposed; public void Dispose() => Disposed = true; }
+
+    [Fact]
+    public async Task TheWindowsEndpointWatchRegistersOffTheStartupPathAndALateOneIsReleased()
+    {
+        // WPF registers on its playback worker (AudioService.Playback.cs:449-454): a hung audio service must not stall launch.
+        var audio = new LibVlcAudio(_ => "[]", new Clock());
+        using var gate = new ManualResetEventSlim();
+        var late = new Watch();
+        var start = audio.StartWindowsWatch(() => { gate.Wait(TimeSpan.FromSeconds(5)); return late; });
+        Assert.False(start.IsCompleted);   // the caller did not wait for the registration
+        audio.Shutdown();
+        gate.Set();
+        await start;
+        Assert.True(late.Disposed);        // registered after shutdown: released, not leaked
+
+        var audio2 = new LibVlcAudio(_ => "[]", new Clock());
+        var live = new Watch();
+        await audio2.StartWindowsWatch(() => live);
+        Assert.False(live.Disposed);
+        audio2.Shutdown();
+        Assert.True(live.Disposed);
+    }
+
     [Fact]
     public void FiveFailuresRefuseOneShotsUntilTheCooldownEnds()
     {
