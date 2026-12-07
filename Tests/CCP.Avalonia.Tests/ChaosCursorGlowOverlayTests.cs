@@ -1,13 +1,17 @@
 using System;
 using System.Linq;
+using System.Reflection;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel.Avalonia.Views.Chaos;
+using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using Xunit;
+using ConditioningControlPanel;
+using ConditioningControlPanel.Services.Chaos;
 
 namespace CCP.Avalonia.Tests;
 
@@ -19,7 +23,7 @@ public sealed class ChaosCursorGlowOverlayTests
     private static void Setup()
     {
         if (Application.Current is null)
-            AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
                 .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                 .SetupWithoutStarting();
     }
@@ -49,6 +53,100 @@ public sealed class ChaosCursorGlowOverlayTests
             }
             return Task.CompletedTask;
         });
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public Task Run_precreates_only_the_equipped_classic_halo(bool equipped, bool skia) => WithSeams(() => true, (_, _) =>
+    {
+        var meta = ChaosMeta.State;
+        bool wasEquipped = meta.ActiveLifetimeBoons.Contains("rabbit_caller");
+        bool hadLevel = meta.LifetimeBoonLevels.TryGetValue("rabbit_caller", out int level);
+        bool wasSkia = CoreSettings.Current.ChaosSkiaFxEnabled;
+        try
+        {
+            if (equipped) meta.ActiveLifetimeBoons.Add("rabbit_caller");
+            else meta.ActiveLifetimeBoons.Remove("rabbit_caller");
+            meta.LifetimeBoonLevels["rabbit_caller"] = 1;
+            CoreSettings.Current.ChaosSkiaFxEnabled = skia;
+            ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3 });
+            Assert.Null(ChaosCursorGlowOverlay.Active); // countdown has not completed
+            ChaosRunHost.Overlay!.FinishCountdown();
+            Assert.Equal(equipped && !skia, ChaosCursorGlowOverlay.Active != null);
+            if (ChaosCursorGlowOverlay.Active is { } w)
+            {
+                Assert.True(w.IsVisible);
+                Assert.False(w.HaloVisible || w.Tracking);
+                Assert.Equal(new PixelPoint((int)(-152 * w.RenderScaling), (int)(-152 * w.RenderScaling)), w.Position);
+                ChaosCursorGlowOverlay.EnsureCreated();
+                Assert.Same(w, ChaosCursorGlowOverlay.Active);
+            }
+        }
+        finally
+        {
+            ChaosRunHost.ForceShutdown();
+            if (wasEquipped) meta.ActiveLifetimeBoons.Add("rabbit_caller");
+            else meta.ActiveLifetimeBoons.Remove("rabbit_caller");
+            if (hadLevel) meta.LifetimeBoonLevels["rabbit_caller"] = level;
+            else meta.LifetimeBoonLevels.Remove("rabbit_caller");
+            CoreSettings.Current.ChaosSkiaFxEnabled = wasSkia;
+        }
+        Assert.Null(ChaosCursorGlowOverlay.Active);
+    });
+
+    [Fact]
+    public Task Every_arm_restacks_the_same_precreated_window() => WithSeams(() => true, (_, _) =>
+    {
+        // WPF ChaosWindowZ.cs:47-66: an arm raises the halo only over a playing video while pinned.
+        var settings = CoreSettings.Current;
+        var (oldPin, oldRaise, oldVideo) = (settings.ChaosPinOnTop, ChaosRunHost.RaiseOverlayWindow, CoreEngine.Video);
+        var scheduler = MandatoryVideoOverlay.Instance.Scheduler;
+        var playing = scheduler.GetType().GetField("_playing", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var oldPlaying = playing.GetValue(scheduler);
+        try
+        {
+            int raised = 0;
+            ChaosRunHost.RaiseOverlayWindow = w =>
+            {
+                Assert.Same(ChaosCursorGlowOverlay.Active, w);
+                Assert.True(ChaosCursorGlowOverlay.Active!.HaloVisible);
+                raised++;
+            };
+            settings.ChaosPinOnTop = true;
+            CoreEngine.Video = scheduler;
+            playing.SetValue(scheduler, false);
+            ChaosCursorGlowOverlay.EnsureCreated();
+            var retained = ChaosCursorGlowOverlay.Active;
+            Assert.NotNull(retained);
+            Assert.False(retained.HaloVisible || retained.Tracking);
+            ChaosCursorGlowOverlay.EnsureCreated();
+            Assert.Same(retained, ChaosCursorGlowOverlay.Active);
+            Assert.Equal(0, raised);
+            ChaosCursorGlowOverlay.Arm();
+            ChaosCursorGlowOverlay.Disarm();
+            ChaosCursorGlowOverlay.Arm();
+            Assert.Same(retained, ChaosCursorGlowOverlay.Active);
+            Assert.Equal(0, raised);   // no video: never raised
+
+            playing.SetValue(scheduler, true);
+            ChaosCursorGlowOverlay.Disarm();
+            ChaosCursorGlowOverlay.Arm();
+            Assert.Equal(1, raised);
+            ChaosCursorGlowOverlay.Disarm();
+            ChaosCursorGlowOverlay.Arm();
+            Assert.Same(retained, ChaosCursorGlowOverlay.Active);
+            Assert.Equal(2, raised);   // video + pin: once per arm
+        }
+        finally
+        {
+            playing.SetValue(scheduler, oldPlaying);
+            CoreEngine.Video = oldVideo;
+            ChaosRunHost.RaiseOverlayWindow = oldRaise;
+            settings.ChaosPinOnTop = oldPin;
+        }
+    });
 
     [Theory]
     [InlineData(false)]
@@ -131,6 +229,20 @@ public sealed class ChaosCursorGlowOverlayTests
         ChaosCursorGlowOverlay.ReadPointer = () => (new PixelPoint(300, 200), false, false);
         ChaosCursorGlowOverlay.Arm();
         Assert.True(w.Tracking && w.HaloVisible);
+    });
+
+    [Fact]
+    public Task Retained_halo_breath_keeps_its_phase_while_hidden() => WithSeams(() => true, (clock, _) =>
+    {
+        ChaosCursorGlowOverlay.EnsureCreated();
+        clock.Now += TimeSpan.FromMilliseconds(620).Ticks;
+        ChaosCursorGlowOverlay.Arm();
+        var w = ChaosCursorGlowOverlay.Active!;
+        Assert.Equal(1.12, w.HaloScale, 6);
+        ChaosCursorGlowOverlay.Disarm();
+        clock.Now += TimeSpan.FromMilliseconds(620).Ticks;
+        ChaosCursorGlowOverlay.Arm();
+        Assert.Equal(0.85, w.HaloScale, 6);
     });
 
     [Fact]
