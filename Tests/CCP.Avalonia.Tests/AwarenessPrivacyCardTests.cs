@@ -58,6 +58,7 @@ public sealed class AwarenessPrivacyCardTests
     public Task PublishedAdultFrameUsesProjection() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         var previousProvider = CoreSettings.ServiceProvider;
+        var previousEntitlement = AwarenessObserver.EntitlementProvider;
         var previousObserver = AwarenessLive.ObserverEnabled;
         var previousPause = AwarenessPause.PausedUntil;
         // Publish assigns a new timestamp when CutAt is default, so preserve both fields exactly.
@@ -73,6 +74,9 @@ public sealed class AwarenessPrivacyCardTests
             CoreSettings.ServiceProvider = () => settings;
             var s = CoreSettings.Current;
             s.AwarenessModeEnabled = s.AwarenessConsentGiven = true;
+            s.UseAwarenessV2 = true;
+            s.AwarenessConsentShownV2 = false;
+            AwarenessObserver.EntitlementProvider = () => true;
             AwarenessPause.Resume();
             AwarenessLive.Clear();
             AwarenessLive.ObserverEnabled = false;
@@ -80,7 +84,7 @@ public sealed class AwarenessPrivacyCardTests
             Assert.True(vm.IsLegacyPipeline);
             Assert.False(vm.IsWireLive);
             AwarenessLive.Publish(new ContextFrame { AppCluster = AwarenessClusters.Adult, AppId = "private-app", ServiceName = "private-name", PageTitleSanitized = "private-title" });
-            AwarenessLive.ObserverEnabled = true;
+            s.AwarenessConsentShownV2 = true;
             vm.Sync();
             Assert.False(vm.IsLegacyPipeline);
             Assert.True(vm.IsWireLive);
@@ -99,6 +103,85 @@ public sealed class AwarenessPrivacyCardTests
         {
             lock (liveLock) { frameField.SetValue(null, previousFrame); timeField.SetValue(null, previousTime); }
             AwarenessLive.ObserverEnabled = previousObserver;
+            AwarenessObserver.EntitlementProvider = previousEntitlement;
+            AwarenessPause.Resume();
+            if (previousPause is { } until) AwarenessPause.Pause(TimeSpan.FromTicks(1), until.AddTicks(-1));
+            CoreSettings.ServiceProvider = previousProvider;
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task LegacyPipelineFollowsAwarenessObserverIsEnabled() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        var previousProvider = CoreSettings.ServiceProvider;
+        var previousEntitlement = AwarenessObserver.EntitlementProvider;
+        var previousObserver = AwarenessLive.ObserverEnabled;
+        var previousPause = AwarenessPause.PausedUntil;
+        var flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
+        var liveLock = typeof(AwarenessLive).GetField("Lock", flags)!.GetValue(null)!;
+        var frameField = typeof(AwarenessLive).GetField("_lastFrame", flags)!;
+        var timeField = typeof(AwarenessLive).GetField("_lastFrameAt", flags)!;
+        object? previousFrame, previousTime;
+        lock (liveLock) { previousFrame = frameField.GetValue(null); previousTime = timeField.GetValue(null); }
+        try
+        {
+            var settings = new SettingsService();
+            CoreSettings.ServiceProvider = () => settings;
+            var s = CoreSettings.Current;
+            s.AwarenessModeEnabled = true;
+            s.AwarenessConsentGiven = true;
+            s.AwarenessConsentShownV2 = true;
+            s.UseAwarenessV2 = true;
+            AwarenessObserver.EntitlementProvider = () => true;
+            AwarenessPause.Resume();
+            AwarenessLive.Clear();
+            // Observer not running must not raise the older-pipeline band when v2 is enabled.
+            AwarenessLive.ObserverEnabled = false;
+            var vm = new AwarenessPrivacyViewModel(() => null);
+            Assert.False(vm.IsLegacyPipeline);
+            Assert.True(vm.IsWireLive);
+            Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("companion_awareness_wire_idle"), vm.WireLine);
+            Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("companion_awareness_wire_caption"), vm.WireCaption);
+            Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("companion_awareness_incognito"), vm.IncognitoCopy);
+
+            // Dropping any v2 gate flips to legacy even if ObserverEnabled is true and a frame exists.
+            AwarenessLive.Publish(new ContextFrame { AppId = "editor", ServiceName = "Editor" });
+            AwarenessLive.ObserverEnabled = true;
+            s.AwarenessConsentShownV2 = false;
+            vm.Sync();
+            Assert.True(vm.IsLegacyPipeline);
+            Assert.False(vm.IsWireLive);
+            Assert.False(vm.HasWireJson);
+            Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("companion_awareness_wire_legacy"), vm.WireLine);
+            Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("companion_awareness_wire_caption_legacy"), vm.WireCaption);
+            Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("companion_awareness_incognito_legacy"), vm.IncognitoCopy);
+
+            s.AwarenessConsentShownV2 = true;
+            s.UseAwarenessV2 = false;
+            vm.Sync();
+            Assert.True(vm.IsLegacyPipeline);
+            Assert.False(vm.IsWireLive);
+            Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("companion_awareness_wire_legacy"), vm.WireLine);
+
+            s.UseAwarenessV2 = true;
+            AwarenessObserver.EntitlementProvider = () => false;
+            vm.Sync();
+            Assert.True(vm.IsLegacyPipeline);
+            Assert.False(vm.IsWireLive);
+            Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("companion_awareness_wire_legacy"), vm.WireLine);
+
+            s.AwarenessModeEnabled = false;
+            vm.Sync();
+            Assert.False(vm.IsLegacyPipeline);
+            Assert.False(vm.IsWireLive);
+            Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("companion_awareness_wire_closed"), vm.WireLine);
+        }
+        finally
+        {
+            lock (liveLock) { frameField.SetValue(null, previousFrame); timeField.SetValue(null, previousTime); }
+            AwarenessLive.ObserverEnabled = previousObserver;
+            AwarenessObserver.EntitlementProvider = previousEntitlement;
             AwarenessPause.Resume();
             if (previousPause is { } until) AwarenessPause.Pause(TimeSpan.FromTicks(1), until.AddTicks(-1));
             CoreSettings.ServiceProvider = previousProvider;
