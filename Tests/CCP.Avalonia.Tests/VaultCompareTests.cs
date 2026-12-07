@@ -41,7 +41,7 @@ public class VaultCompareTests
             Assert.Equal(2, tickets.Length);
             Assert.NotEqual(((ISolidColorBrush)tickets[0].Background!).Color, ((ISolidColorBrush)tickets[1].Background!).Color);
             Assert.Equal(2, Texts(dialog).Count(t => t == Loc.Get("vaultgate_ticket_admit").ToUpper(System.Globalization.CultureInfo.CurrentUICulture)));
-            Assert.Contains("01-10", Texts(dialog));
+            Assert.Contains("01-09", Texts(dialog));   // nine Basic perks, as WPF 7.4.5 (toys free since 2026-11-11)
             var monthly = VaultOffer.Money(VaultOffer.PriceFor(1, VaultOffer.HeadlineCurrency(PlanCatalog.Current), PlanCatalog.Current).MonthlyCents, VaultOffer.HeadlineCurrency(PlanCatalog.Current));
             var yearly = VaultOffer.Money(VaultOffer.PriceFor(1, VaultOffer.HeadlineCurrency(PlanCatalog.Current), PlanCatalog.Current).YearlyCents, VaultOffer.HeadlineCurrency(PlanCatalog.Current));
             Assert.Contains(monthly, Texts(dialog));

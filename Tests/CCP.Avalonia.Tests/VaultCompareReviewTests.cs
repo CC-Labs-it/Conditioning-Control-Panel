@@ -221,7 +221,7 @@ public class VaultCompareReviewTests
             if (part == "foil" && lab) Assert.Equal(5, Assert.IsType<LinearGradientBrush>(ticket.BorderBrush).GradientStops.Count);
             var choose = Named<Button>(dialog, lab ? "PrimeChoose" : "BasicChoose");
             var face = choose.GetVisualDescendants().OfType<Border>().Single(x => x.Name == "TicketFace");
-            if (part == "ink") Assert.Equal(Color.Parse(lab ? "#E5C76B" : "#C8235F"), Assert.IsType<SolidColorBrush>(face.Background).Color);
+            if (part == "ink") Assert.Equal(Color.Parse(lab ? "#E5C76B" : "#C8235F"), Assert.IsAssignableFrom<ISolidColorBrush>(face.Background).Color);
             var faceMove = Assert.IsType<TranslateTransform>(face.RenderTransform);
             if (part == "hover")
             {
