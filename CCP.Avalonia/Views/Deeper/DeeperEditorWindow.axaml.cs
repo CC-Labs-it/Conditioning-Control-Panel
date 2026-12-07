@@ -2207,9 +2207,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             HandleSelectionClick(region, e.KeyModifiers);
             if (ctrl)
             {
-                RebuildRegionVisuals();
-                RebuildHapticVisuals();
-                RebuildEffectVisuals();
+                RefreshSelectionVisuals();
                 e.Handled = true;
                 return;
             }
@@ -2368,9 +2366,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             HandleSelectionClick(ev, e.KeyModifiers);
             if (ctrl)
             {
-                RebuildRegionVisuals();
-                RebuildHapticVisuals();
-                RebuildEffectVisuals();
+                RefreshSelectionVisuals();
                 e.Handled = true;
                 return;
             }

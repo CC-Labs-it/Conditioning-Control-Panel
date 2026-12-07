@@ -291,9 +291,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         {
             if (_selectedHaptic == null) return;
             PushUndoSnapshot();
-            _selectedHaptic.CustomPattern = StockHapticPatterns.SeedCustomFrom(_selectedHaptic.PatternName);
+            _selectedHaptic.CustomPattern = StockHapticPatterns.SeedCustomFrom(null);
             MarkDirty();
             RebuildCurveEditor();
+            ScheduleValidation();
         }
 
         // WPF DeeperEditorWindow.xaml.cs:2740-2775: feel the selected pattern on the connected toy; a missing
@@ -336,10 +337,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         {
             if (_selectedHaptic == null || _selectedHapticTrack == null) return;
             PushUndoSnapshot();
-            _selectedHapticTrack.Events.Remove(_selectedHaptic);
-            // Remove a now-empty default track to keep the file clean.
-            if (_selectedHapticTrack.Events.Count == 0 && _selectedHapticTrack.Id == DefaultTrackId)
-                _enhancement.HapticTracks.Remove(_selectedHapticTrack);
+            RemoveHapticFromModel(_selectedHaptic);
             SelectNothing();
             MarkDirty();
             RebuildHapticVisuals();
