@@ -136,7 +136,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>Answers the announcement when <paramref name="record"/>, then fades and sinks out (quick: closes at once).</summary>
         private void Leave(bool record, bool quick = false)
         {
-            if (_leaving) return;
+            // Stricter than WPF (PromoCardWindow.xaml.cs:159 returns): a quick leave (panic, a replacing card) during the
+            // fade-out closes at once instead of waiting out the fade, so panic never leaves a card on screen.
+            if (_leaving) { if (quick) Close(); return; }
             _leaving = true;
             _countdownTimer.Stop();
             StopArt();

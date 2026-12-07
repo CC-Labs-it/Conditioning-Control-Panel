@@ -123,7 +123,9 @@ public sealed class PromoCardWindowTests
     [Fact]
     public Task NotNowAnswersTheAnnouncementAndPanicAnswersNothing() => Run(async () =>
     {
-        PromoCardWindow.ShowFor("a1", "For you", "Message", Promo(true));
+        // The card's own clock, not ShowFor's server clock: Promo(true) ends on 29 Nov 2026, so from then on a ShowFor card
+        // ended at once, answered "a1" and was still fading when panic came.
+        new PromoCardWindow("a1", "For you", "Message", Promo(true), () => Now).Show();
         Dispatcher.UIThread.RunJobs();
         var card = Assert.Single(PromoCardWindow.OpenForTests);
         PromoCardWindow.CloseForPanic();
@@ -136,6 +138,18 @@ public sealed class PromoCardWindowTests
         Assert.Equal("a2", CoreSettings.Current.DismissedAnnouncementId);
         await Until(() => PromoCardWindow.OpenForTests.Count == 0);
         Assert.Empty(PromoCardWindow.OpenForTests);
+    });
+
+    [Fact]
+    public Task PanicDuringTheFadeOutClosesTheCardAtOnce() => Run(() =>
+    {
+        var card = new PromoCardWindow("a4", "For you", "Message", Promo(true), () => Now.AddHours(27)); // already over
+        card.Show();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("a4", CoreSettings.Current.DismissedAnnouncementId); // the ended offer started its fade-out
+        PromoCardWindow.CloseForPanic();
+        Assert.Empty(PromoCardWindow.OpenForTests);
+        return Task.CompletedTask;
     });
 
     [Fact]
