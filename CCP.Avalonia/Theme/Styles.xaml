@@ -928,16 +928,17 @@
     <Style Selector="^:disabled /template/ Thumb#SliderThumb"><Setter Property="Opacity" Value="0.35"/></Style>
   </ControlTheme>
 
-  <!-- MainWindow.xaml:350. Same parts, heavier: 6px track, pink->purple gradient fill, 16px pink
-       thumb with a white ring. The thumb's DropShadowEffect glow is dropped. -->
+  <!-- MainWindow.xaml:350-407. Same parts, heavier: 6px track, pink->purple gradient fill, 16px pink
+       thumb with a white ring and 8px 0.8 pink glow (BoxShadow via InputFx rather than DropShadowEffect, P82). -->
   <ControlTheme x:Key="BlinkTrainerGradientSlider" TargetType="Slider">
+    <Setter Property="ClipToBounds" Value="False"/>
     <Setter Property="MinHeight" Value="22"/>
     <Setter Property="Foreground" Value="{DynamicResource PinkBrush}"/>
     <Setter Property="Template">
       <ControlTemplate TargetType="Slider">
-        <Grid Height="22">
+        <Grid Height="22" ClipToBounds="False">
           <Border Height="6" CornerRadius="3" Background="#22FFFFFF" VerticalAlignment="Center"/>
-          <Track x:Name="PART_Track" Orientation="Horizontal" VerticalAlignment="Center"
+          <Track x:Name="PART_Track" Orientation="Horizontal" VerticalAlignment="Center" ClipToBounds="False"
                  Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
                  Value="{TemplateBinding Value, Mode=TwoWay}" IsDirectionReversed="{TemplateBinding IsDirectionReversed}">
             <Track.DecreaseButton>
@@ -953,10 +954,12 @@
             <Track.IncreaseButton>
               <RepeatButton x:Name="PART_IncreaseButton" Theme="{StaticResource SliderFillButton}" Background="Transparent" Height="6"/>
             </Track.IncreaseButton>
-            <Thumb Width="16" Height="16" Cursor="Hand">
+            <Thumb x:Name="SliderThumb" Width="16" Height="16" Cursor="Hand" ClipToBounds="False">
               <Thumb.Template>
                 <ControlTemplate TargetType="Thumb">
-                  <Ellipse Fill="{DynamicResource PinkBrush}" Stroke="White" StrokeThickness="1.5"/>
+                  <Border x:Name="ThumbBody" Width="16" Height="16" CornerRadius="8" ClipToBounds="False"
+                          Background="{DynamicResource PinkBrush}" BorderBrush="White" BorderThickness="1.5"
+                          fx:InputFx.GlowColor="{DynamicResource PinkColor}" fx:InputFx.GlowBlur="8" fx:InputFx.GlowOpacity="0.8"/>
                 </ControlTemplate>
               </Thumb.Template>
             </Thumb>
@@ -1309,12 +1312,14 @@
 
   <!-- MainWindow.xaml:1366. Gradient-border card with a left accent strip and a chevron that
        rotates on expand. Expander's IsExpanded drives the content; the chevron rotation is a
-       :expanded selector rather than a Storyboard. DropShadowEffect dropped. -->
+       :expanded selector rather than a Storyboard. The outer border holds the accent glow. -->
   <ControlTheme x:Key="CollapsibleCard" TargetType="Expander">
     <Setter Property="IsExpanded" Value="True"/>
     <Setter Property="Template">
       <ControlTemplate TargetType="Expander">
-        <Border CornerRadius="10" Margin="0,0,0,10" BorderThickness="1" ClipToBounds="True">
+        <Border x:Name="CardGlow" CornerRadius="10" Margin="0,0,0,10"
+                fx:InputFx.GlowColor="{DynamicResource PinkColor}" fx:InputFx.GlowBlur="15" fx:InputFx.GlowOpacity="0.15">
+        <Border CornerRadius="10" BorderThickness="1" ClipToBounds="True">
           <Border.Background>
             <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
               <GradientStop Color="{DynamicResource SurfaceBg}" Offset="0"/>
@@ -1370,6 +1375,7 @@
                               ContentTemplate="{TemplateBinding ContentTemplate}"
                               IsVisible="{TemplateBinding IsExpanded}"/>
           </Grid>
+        </Border>
         </Border>
       </ControlTemplate>
     </Setter>
