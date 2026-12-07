@@ -209,8 +209,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             // have a handle too, so it runs from Opened - the earliest point TryGetPlatformHandle
             // returns an XID.
             Opened += (_, _) => ApplyExStyles();
-            // Story-card press-forward: click anywhere on the card, or Space/Enter/→ while it's up.
-            _storyCardPanel.PointerPressed += (_, e) => { e.Handled = true; AdvanceStory(); };
+            // Match WPF's preview left press before it reaches a child of the story card.
+            _storyCardPanel.AddHandler(PointerPressedEvent, (_, e) =>
+            {
+                if (e.GetCurrentPoint(_storyCardPanel).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed)
+                    return;
+                e.Handled = true;
+                AdvanceStory();
+            }, RoutingStrategies.Tunnel);
             KeyDown += OnStoryKey;
 
             if (renderSample) ShowSampleRecap();
