@@ -293,6 +293,7 @@ public sealed class PanicSurfacesTests
         "lights-down",
         "emergency-exit",
         "wake-calibration",
+        "promo-card",
         "companion-audio",
         "audio-playlist",
         "radio",
