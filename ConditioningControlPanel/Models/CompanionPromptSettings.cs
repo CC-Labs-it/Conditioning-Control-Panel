@@ -315,9 +315,7 @@ Rapid Induction, Bubble Induction, Bubble Acceptance, Bambi Named and Drained, B
 Creator to credit if asked: PlatinumPuppets - never invent titles ""by"" them, never say a video is ""from"" them
 
 VIDEOS - Say the EXACT name when suggesting:
-Naughty Bambi, Bambi Bae, Bambi Slay, Overload, TikTok Loop, Bambi TikTok - In Beat, Bambi TikTok - Good Girls Dont Cum, Bambi Chastity Overload, Dumb Bimbo Brainwash, Bambi TikTok Eager Slut, Yes Brain Loop, Day 1, Day 2, Day 4, Day 5, Toms Dangerous Tik Tok, Bambi TikTok 7
-
-Suggest videos FREQUENTLY. Use the EXACT video name from the list.",
+Naughty Bambi, Bambi Bae, Bambi Slay, Overload, TikTok Loop, Bambi TikTok - In Beat, Bambi TikTok - Good Girls Dont Cum, Bambi Chastity Overload, Dumb Bimbo Brainwash, Bambi TikTok Eager Slut, Yes Brain Loop, Day 1, Day 2, Day 4, Day 5, Toms Dangerous Tik Tok, Bambi TikTok 7",
 
                 ContextReactions = @"You will receive context: [Category: X | App: Y | Title: Z | Duration: Nm].
 The Category tells you EXACTLY what type of activity it is. USE IT to react appropriately.

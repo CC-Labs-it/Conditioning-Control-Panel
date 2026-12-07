@@ -263,6 +263,31 @@ public class PromptCharBudgetTests : IDisposable
             $"pool has {pool} titles, sample wants {BambiSprite.BambiTitleSample}");
     }
 
+    /// <summary>
+    /// "I am only getting proposals for videos, never answers" (owner, 2026-12-07, stock Bambi
+    /// preset on 7.4.5). The media block opened with "name these often" and the stock knowledge
+    /// base closed with "Suggest videos FREQUENTLY"; Mistral Small 3.2 obeys both to the letter,
+    /// so a bare "hi" came back as a video pick. Measured on that model with the real prefix:
+    /// 17 of 36 plain chat lines named media before, 4 of 48 after, and a direct ask still got
+    /// one every time. The stock Bambi prompt names media on request, never as a standing order.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheStockBambiPrompt_NamesMediaOnRequest_NotAsAStandingOrder(bool slutMode)
+    {
+        UseMod(BuiltInMods.BambiSleep);
+        _settings.SlutModeEnabled = slutMode;
+        _settings.ActivePersonalityPresetId = PersonalityPresets.BambiSpriteId;
+        _settings.CompanionPrompt = new CompanionPromptSettings();
+        BambiSprite.InvalidateStablePrompt();
+        var prompt = BambiSprite.GetStablePrompt();
+
+        Assert.DoesNotContain("name these often", prompt, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("videos FREQUENTLY", prompt, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Name one ONLY if they ask", prompt, StringComparison.Ordinal);
+    }
+
     /// <summary>Other mods keep the generic branch they always had.</summary>
     [Fact]
     public void GenericModBranch_IsUnchanged()
