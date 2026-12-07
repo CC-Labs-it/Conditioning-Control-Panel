@@ -54,7 +54,7 @@ public sealed class WinterLayer : Control
     private WinterLayer(Window win, Panel root, WinterWindowKind kind)
     {
         _win = win; _root = root; _kind = kind; Clock = () => _sw.Elapsed.TotalSeconds;
-        IsHitTestVisible = false; Focusable = false; ZIndex = 9990; // WPF WinterLayer.cs:186 IsVisible = false;
+        IsHitTestVisible = false; Focusable = false; ZIndex = 9990; IsVisible = false; // hidden until a tick shows it (WPF builds its surface only on show, WinterLayer.cs:204)
         Grid.SetRowSpan(this, 99); Grid.SetColumnSpan(this, 99);
         _timer = new BeatLoop(this, t => { if (t > 0) Tick(); }); // Start steps t = 0 inline; the caller's Tick already ran
         // WPF WinterLayer.cs:80,156-157: with no snow falling the caps still follow layout on a slow idle clock
