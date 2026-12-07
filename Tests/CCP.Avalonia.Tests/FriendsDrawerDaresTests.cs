@@ -37,10 +37,11 @@ public sealed class FriendsDrawerDaresTests
     {
         internal readonly List<string> Ops = new();
         internal string Bets = Owed + "," + Offer;
+        internal string Me = "{}";
         public Task<JObject?> CallAsync(string op, JObject body, CancellationToken ct = default)
         {
             Ops.Add(op);
-            return Task.FromResult<JObject?>(JObject.Parse("{\"ok\":true,\"me\":{},\"bets\":[" + Bets + "]}"));
+            return Task.FromResult<JObject?>(JObject.Parse("{\"ok\":true,\"me\":" + Me + ",\"bets\":[" + Bets + "]}"));
         }
     }
 
@@ -94,6 +95,32 @@ public sealed class FriendsDrawerDaresTests
             DareHead.Service = null;
             DareHead.Resume();
             (DareDebtCard.RunsAtStartup, DareIntro.Seen, DareIntro.MarkSeen) = saved;
+            svc.Dispose();
+        }
+    });
+
+    // WPF Controls/Friends/FriendsDrawer.Dares.cs:136-137: the banned line is set in the Display face.
+    [Fact]
+    public Task Banned_line_uses_the_display_face() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        PanicSurfacesTests.EnsureApp();
+        var api = new Api { Me = "{\"banned_until\":\"2099-01-01 00:00:00Z\"}" };   // no T: JObject.Parse would make it a Date token
+        var host = new DarePanicTests.Host();
+        using var dares = new DaresService(api, host, new DareMeter(), new DareLockdownKeeper(host, new DareLockdownKeeper.MemoryStore()));
+        var (svc, _) = FriendsDrawerTests.Service();
+        try
+        {
+            await svc.RefreshAsync();
+            var d = new FriendsDrawer(svc);
+            DareHead.Service = dares;
+            await dares.RefreshAsync();
+            d.Render();
+            Assert.Same(FriendsDrawer.Display, Tagged<TextBlock>(d, "dares-banned").FontFamily);
+        }
+        finally
+        {
+            DareHead.Service = null;
+            DareHead.Resume();
             svc.Dispose();
         }
     });

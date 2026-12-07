@@ -122,7 +122,8 @@ internal static class DareLook
     /// base, pressing onto it; <paramref name="on"/> sits pressed in, white, outlined in ink. The word shrinks to fit.</summary>
     private static Button WordStamp(string label, Color edge, string? tip, Action onClick, string tag, bool on, bool compact = true)
     {
-        var t = new TextBlock { Text = label, FontFamily = PrintFont, FontSize = compact ? CompactWord : 19, FontWeight = FontWeight.Bold, Foreground = CardInkBrush };
+        var t = new TextBlock { Text = label, FontFamily = PrintFont, FontSize = compact ? CompactWord : 19, FontWeight = FontWeight.Bold, Foreground = CardInkBrush,
+            FontFeatures = new FontFeatureCollection { FontFeature.Parse("tnum") } };   // WPF :789 tabular figures
         var face = new Border
         {
             Background = on ? Brushes.White : new SolidColorBrush(TileFace), BorderBrush = on ? InkBrush : new SolidColorBrush(edge),

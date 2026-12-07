@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -33,6 +34,15 @@ public class DareLookTests
     {
         Assert.Equal(Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb), DareLook.ToneColor(tone));
     }
+
+    // WPF Controls/Dares/DareLook.cs:789: a compact word stamp sets tabular figures.
+    [Fact]
+    public void WordStampUsesTabularFigures() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>
+    {
+        var b = DareLook.Choice("30", Colors.Red, null, () => { }, "t", compact: true);
+        var word = Assert.Single(global::Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(b).OfType<TextBlock>());
+        Assert.Contains(word.FontFeatures!, f => f.Tag == "tnum");
+    });
 
     // WPF Controls/Dares/DareLook.cs:860-868: an unpressed tile face wears TileEdge (#DCC6DD).
     [Fact]

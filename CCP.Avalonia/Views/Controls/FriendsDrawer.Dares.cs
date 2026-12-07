@@ -112,7 +112,7 @@ public sealed partial class FriendsDrawer
         _daresBox.Children.Add(head);
         if (banned)
         {
-            var b = Wrap(Label(Loc.GetF("dares_banned_until", snap.Me.BannedUntil!.Value.ToLocalTime().ToString("ddd d MMM HH:mm")), 11.5, Gold));
+            var b = Wrap(Label(Loc.GetF("dares_banned_until", snap.Me.BannedUntil!.Value.ToLocalTime().ToString("ddd d MMM HH:mm")), 11.5, Gold, Display));   // WPF :136-137
             (b.Margin, b.Tag) = (new Thickness(8, 0, 8, 4), "dares-banned");
             _daresBox.Children.Add(b);
         }
