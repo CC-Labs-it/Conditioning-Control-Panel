@@ -499,6 +499,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             lease.Canvas.Children.Add(item);
             Hosted.Add(entry);
             lease.Raise();
+            SubliminalOverlay.RestackStages(); // the stage raise buried the spiral (60) and an over tint (70)
             tick = HostedTimer(Tick, HostedFrame);
             timing?.Track(life => { if (!stopped && !fadingOut) expiresAt = ExpiresAt(life); });
             return true;
@@ -637,6 +638,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             w.ApplyCorners(CoreSettings.Current.FlashRoundedCorners, OwnsMotion, glow.HasGlow,
                 rect.Width / scaling, rect.Height / scaling);
             w.Show();
+            SubliminalOverlay.RestackStages(); // CompositorLayers: Flash (30) stays under a hosted subliminal card (40)
             w.Run(alpha, fade, lifetime);
             w.StartLuckyPulse();
             var motion = BuildMotion(rect, screen, CoreSettings.Current, Rng, w.InheritMotion);
