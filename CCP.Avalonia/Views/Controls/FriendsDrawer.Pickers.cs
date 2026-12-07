@@ -29,6 +29,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls;
 public sealed partial class FriendsDrawer
 {
     private static readonly IBrush Ground = new SolidColorBrush(Color.FromRgb(0x10, 0x0A, 0x1E));
+    // Base poke chip + invite tile look (FriendsPickerAppearanceTests pins them to WPF).
+    private static readonly IBrush ButtonBg = new SolidColorBrush(Color.FromRgb(0x1C, 0x12, 0x33)),
+        PokeInk = new SolidColorBrush(Color.FromRgb(0x2A, 0x0A, 0x1C));
     // WPF 67fadbf70f DareLook.Gold: the watch stamps' edge.
     private static readonly Color StampGold = DareLook.ToneColor(DareTone.Sp);
 
@@ -313,6 +316,13 @@ public sealed partial class FriendsDrawer
         }
         var size = Math.Floor(DareLook.CompactWord * scale * 2) / 2;   // half-point steps, never above the stock size
         foreach (var (text, _) in words) text.FontSize = size;
+    }
+
+    private static Button Chip(string text, string tag)
+    {
+        var chip = Pill(text, ButtonBg, Text, tag, Line2);
+        (chip.CornerRadius, chip.Padding, chip.Margin) = (new CornerRadius(999), new Thickness(11, 5, 11, 5), new Thickness(0, 0, 6, 6));
+        return chip;
     }
 
     /// <summary>WPF ShowResult: worded in the row; a drawer that folded while the send was out says it outside.</summary>
