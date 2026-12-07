@@ -163,9 +163,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             double NowMs() => FlashOverlay.Clock.GetElapsedTime(0).TotalMilliseconds;
             PointerPressed += (_, e) =>
             {
-                e.Handled = true;
-                // WPF FlashService.cs:4798-4807: a right (or any non-left) press always pops; only left may drag.
-                if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) { onPop(); return; }
+                // WPF FlashService.cs:5401-5408 routes only left and right mouse presses to the flash.
+                var properties = e.GetCurrentPoint(this).Properties;
+                var kind = properties.PointerUpdateKind;
+                var mouse = e.Pointer.Type == PointerType.Mouse;
+                if (mouse && kind is not (PointerUpdateKind.LeftButtonPressed or PointerUpdateKind.RightButtonPressed)) return;
+
+                var pop = mouse ? kind == PointerUpdateKind.RightButtonPressed : !properties.IsLeftButtonPressed;
+                e.Handled = pop || !mouse;
+                if (pop) { onPop(); return; }
                 if (!CoreSettings.Current.FlashDraggable || !FlashOverlay.OwnsMotion) { onTap(); return; }
                 var m = FlashOverlay.MotionForDrag(this);
                 var p = this.PointToScreen(e.GetPosition(this));
