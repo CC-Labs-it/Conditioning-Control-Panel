@@ -101,6 +101,31 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             return Loc.Get("remote_browser_unavailable");
         }
 
+        /// <summary>WPF App.AiEffects.cs:82-113 (MediaCommand.HypnoTubeSurface): opens an AI-requested
+        /// HypnoTube video in the embedded browser takeover. Refused when another web host owns the
+        /// screen, offline, or the browser has no engine (never falls back to an external browser).</summary>
+        internal bool PlayHypnoTubeFromAi(string url)
+        {
+            if (ScreenOwningWebHostName() != null) return false;
+            if (BrowserView is not { HasEngine: true } || BrowserBlockedOffline(userInitiated: false))
+            {
+                Log.Warning("MediaCommand: AI HypnoTube video not opened, browser not available");
+                return false;
+            }
+            // WPF App.AiEffects.cs:98-101 (owner 2026-10-13): a video asked for in chat plays whole.
+            ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared.ReplaceSession(
+                ConditioningControlPanel.Services.Browser.BrowserMediaSession.MediaOwner.Autonomy,
+                takeover: true, playerAskedFor: true);
+            if (NavigateToUrlInBrowser(url, autoPlayFullscreen: true, userInitiated: false))
+            {
+                Log.Information("MediaCommand: AI HypnoTube video opened on {Host}", ConditioningControlPanel.Services.Logging.UrlLog.Host(url));
+                return true;
+            }
+            ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared.OnMediaStopped("navigation-failed");
+            Log.Warning("MediaCommand: AI HypnoTube video not opened, browser not available");
+            return false;
+        }
+
         /// <summary>WPF StopBrowserVideoFromRemote (Browser.cs:3228) via EndWebVideoTakeover's remote branch
         /// (:995): the page stops, back to the site home, then the blindfold goes back on.</summary>
         internal void StopBrowserVideoFromRemote()
@@ -358,7 +383,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // ponytail: an unavailable adapter is known immediately; no 12-second ready poll is needed.
             // The navigation may rebuild a failed adapter first (WebHost.RetryFailedConstruction).
             var navigated = NavigateBrowser(url, linkNavigation: true, autoPlayFullscreen: autoPlayFullscreen, appDriven: !userInitiated);
-            if (BrowserView is { HasEngine: false })
+            if (userInitiated && BrowserView is { HasEngine: false })
             {
                 // reports false with no engine; the fallback panel still names the URL
                 if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps)
