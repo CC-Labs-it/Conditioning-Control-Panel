@@ -85,7 +85,7 @@ public partial class EnhancementPlayerWindow {
             host.Closing += OnVideoHostClosing; host.Closed += (_, _) => { _videoHostClosed = true; if (!_videoTransition) ExitVideoFullscreen(false); };
             host.Deactivated += OnVideoHostDeactivated; host.Activated += OnVideoHostActivated;
             host.AddHandler(KeyUpEvent, OnPlayerKeyUp, global::Avalonia.Interactivity.RoutingStrategies.Tunnel);
-            host.PointerMoved += OnVideoPointerMoved; host.AddHandler(KeyDownEvent, OnVideoHostKeyDown, global::Avalonia.Interactivity.RoutingStrategies.Tunnel);
+            host.PointerMoved += OnVideoPointerMoved; host.AddHandler(KeyDownEvent, OnVideoHostKeyDown, global::Avalonia.Interactivity.RoutingStrategies.Bubble);
             using var moving = VideoMoveOverride?.Invoke() ?? _videoBrowser.BeginReparenting();
             ((Grid)_videoPane.Child!).Children.Remove(_videoBrowser); host.Content = _videoBrowser;
             host.Show(); host.WindowState = WindowState.FullScreen;
@@ -107,7 +107,9 @@ public partial class EnhancementPlayerWindow {
     private readonly HashSet<Key> _pressed = new();
     private bool StrictInput => CoreSettings.Current.StrictLockEnabled || LockdownService.Current?.IsActive == true;
     private void OnVideoHostKeyDown(object? sender, KeyEventArgs e) {
-        if (e.Source is TextBox || (sender as Window)?.FocusManager?.GetFocusedElement() is TextBox) return;
+        // WPF binds F11 on the fullscreen host's bubbling KeyDown.
+        if (sender == this && (e.Key == Key.F11 || e.Source is TextBox || FocusManager?.GetFocusedElement() is TextBox))
+            return;
         e.Handled = PlayerKey(e.Key, e.KeyModifiers.HasFlag(KeyModifiers.Shift), !_pressed.Add(e.Key));
     }
     private void OnPlayerKeyUp(object? sender, KeyEventArgs e) { if ((sender as Window)?.FocusManager?.GetFocusedElement() is TextBox) return; _pressed.Remove(e.Key); if (e.Key == Key.Escape) { EscapeUp(); e.Handled = true; } }
