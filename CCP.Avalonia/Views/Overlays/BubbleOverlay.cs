@@ -183,9 +183,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             catch (Exception ex) { Log.Debug("Tease face decode: {E}", ex.Message); return (new(), 0, false); }
         }
 
-        private static async void LoadTeaseFace(AmbientBubble bubble)
+        /// <param name="picture">A Flash Images bubble's picture; null picks a tease face.</param>
+        private static async void LoadTeaseFace(AmbientBubble bubble, string? picture = null)
         {
-            var path = PickTeaseFace(CorePaths.EffectiveAssets, Field.Random);
+            var path = picture ?? PickTeaseFace(CorePaths.EffectiveAssets, Field.Random);
             if (path == null) return;
             bool slot = _teaseAnimated < MaxAnimatedTease(global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.CurrentTier) && (path.EndsWith(".gif", StringComparison.OrdinalIgnoreCase)
                 || path.EndsWith(".webp", StringComparison.OrdinalIgnoreCase));
@@ -198,8 +199,35 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (animated) _teaseAnimated--;
                 return;
             }
-            if (frames.Count > 0) TeaseFaces[bubble] = (frames, delay, Environment.TickCount64, animated);
+            if (frames.Count > 0)
+            {
+                TeaseFaces[bubble] = (frames, delay, Environment.TickCount64, animated);
+                // WPF BubbleService.cs:5418: only a face the user can see is delivered.
+                if (picture != null && bubble.Spec?.Payload is FlashPayload flash) flash.ImagePath = picture;
+            }
             RequestFrame();
+        }
+
+        // WPF BubbleService.cs:5183, :5411-5421: a Flash Images bubble wears a picture from the flash pool
+        // (picked off the UI thread: a pack pick decrypts).
+        private static async void LoadFlashFace(AmbientBubble bubble)
+        {
+            var s = CoreSettings.Current;
+            var path = await Task.Run(() => ChaosGifCascadeOverlay.PickFiles(1, s).FirstOrDefault());
+            if (path != null && Field.Bubbles.Contains(bubble) && !bubble.Popping) LoadTeaseFace(bubble, path);
+        }
+
+        /// <summary>WPF BubbleFace.Diameter: the picture sits inside the sprite's glass rim.</summary>
+        internal static double FaceScale(AmbientBubble b) => b.Spec?.IsTease == true ? .86 : .60;
+
+        /// <summary>WPF BubbleService.cs:5424-5430: a bubble showing its picture hands the flash its
+        /// centre and face diameter in physical px.</summary>
+        internal static void PrepareFlashDelivery(AmbientBubble b)
+        {
+            if (b.Spec?.Payload is not FlashPayload flash || flash.ImagePath == null || !TeaseFaces.ContainsKey(b)) return;
+            var c = CenterPx(b);
+            flash.OriginPx = (c.X, c.Y);
+            flash.FaceDiameterPx = b.Size * FaceScale(b) * ScaleFor(b) * b.FrothShown;
         }
 
         // WPF PerformanceProfile.cs:69 MaxAnimatedTeaseBubbles.
@@ -387,7 +415,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             // Outside sessions, bubbles are always clickable (no UI toggle exists for the setting).
             var clickable = !CoreSession.IsSessionRunning || s.BubblesClickable;
             var mod = (CoreMods.ActiveModTokenProvider?.Invoke() as ModManifest)?.BubbleScale;
-            Field.Bubbles.Add(CreateAmbient(i, a, Windows[i].Scaling, s, mod, clickable));
+            var bubble = CreateAmbient(i, a, Windows[i].Scaling, s, mod, clickable);
+            Field.Bubbles.Add(bubble);
+            if (bubble.AmbientTrigger && bubble.Spec?.VariantId == "flash") LoadFlashFace(bubble);
             RequestFrame();
         }
 
@@ -1023,6 +1053,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             if (b.Popping) return;   // WPF BubbleService.cs:4647 rejects an already popping bubble.
             if (b.Spec != null && !b.AmbientTrigger) { PopChaos(b); return; }
+            PrepareFlashDelivery(b);
             var s = CoreSettings.Current;
             bool guardStop = _running && FrothOn;
             bool Stopped() => guardStop && !_running;
@@ -1550,11 +1581,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                             }
                             if (HasChaosShine(b, variantImage != null))
                                 dc.DrawEllipse(ChaosShine, null, new Point(cx, cy), size / 2, size / 2);
-                            if (b.Spec?.IsTease == true && BubbleOverlay.TeaseFaces.TryGetValue(b, out var face)) using (dc.PushTransform(m.TryInvert(out var inverse) ? inverse : Matrix.Identity))
+                            if (BubbleOverlay.TeaseFaces.TryGetValue(b, out var face)) using (dc.PushTransform(m.TryInvert(out var inverse) ? inverse : Matrix.Identity))
                             {
                                 var frame = face.Frames[face.Animated
                                     ? (int)((Environment.TickCount64 - face.Start) / face.Delay % face.Frames.Count) : 0];
-                                double edge = size * .86, x = cx - edge / 2, y = cy - edge / 2;
+                                double edge = size * BubbleOverlay.FaceScale(b), x = cx - edge / 2, y = cy - edge / 2;
                                 var rect = new Rect(x, y, edge, edge);
                                 double side = Math.Min(frame.Size.Width, frame.Size.Height);
                                 var src = new Rect((frame.Size.Width - side) / 2, (frame.Size.Height - side) / 2, side, side);

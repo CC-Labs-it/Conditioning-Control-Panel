@@ -112,7 +112,9 @@ internal static class BubblePayloadHost
         {
             case FlashPayload p:
                 var (amount, duration, size) = p.ResolveBurst(CoreSettings.Current);
-                FlashOverlay.TriggerOnce(host!, amount, duration, size, ambient: p.Ambient);
+                // WPF EffectPayload.cs:104-108: a bubble that showed a picture delivers that picture.
+                FlashOverlay.TriggerOwned(host!, amount, duration, size, p.Ambient, null,
+                    delivery: p.ImagePath != null && p.OriginPx is { } o ? new FlashOverlay.Delivered(p.ImagePath, o.X, o.Y, p.FaceDiameterPx) : null);
                 break;
             case SubliminalPayload:
                 if (CoreSubliminal.PickPhrase() is { } phrase) CoreSubliminal.ShowProvider?.Invoke(phrase);

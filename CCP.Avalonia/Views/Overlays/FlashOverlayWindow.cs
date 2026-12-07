@@ -589,6 +589,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <summary>The motion a hydra parent passes down (WPF inheritMotion), and the one this flash resolved.</summary>
         internal FlashMotionStyle? InheritMotion { get; set; }
         internal FlashMotionStyle MotionStyle { get; set; }
+        /// <summary>Non-null while this lead picture still flies out of its bubble (FlashOverlay.StepDelivery).</summary>
+        internal FlashOverlay.Delivered? Delivery { get; set; }
 
         /// <summary>--render-all only: the flash card art as a sample picture.</summary>
         internal FlashOverlayWindow()
