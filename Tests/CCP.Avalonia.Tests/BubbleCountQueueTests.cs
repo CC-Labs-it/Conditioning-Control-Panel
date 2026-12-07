@@ -24,6 +24,38 @@ namespace CCP.Avalonia.Tests;
 public sealed class BubbleCountQueueTests
 {
     [Fact]
+    public Task StrictLeadInLocksStopUntilPanic() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        var clock = new Clock();
+        var b = new BubbleCountScheduler(BubbleCountHost.Instance, clock, () => new[] { "/none/clip.mp4" });
+        var settings = CoreSettings.Current;
+        var (oldBubble, oldFreeze, oldStrict) = (CoreEngine.BubbleCount, CoreSubliminal.BambiFreezeProvider, settings.BubbleCountStrictLock);
+        CoreEngine.BubbleCount = b;
+        CoreSubliminal.BambiFreezeProvider = () => { };
+        settings.BubbleCountStrictLock = true;
+        try
+        {
+            b.Trigger(forceTest: true);
+            Assert.True(b.IsBusy);
+            Assert.False(BubbleCountWindow.IsAnyOpen());
+            Assert.True(MainShellWindow.VoiceStopLocked());
+            settings.BubbleCountStrictLock = false;
+            Assert.False(MainShellWindow.VoiceStopLocked());
+            settings.BubbleCountStrictLock = true;
+            MainShellWindow.StopEngine();
+            clock.Advance(BubbleCountScheduler.LeadIn);
+            Assert.False(b.IsBusy);
+            Assert.False(MainShellWindow.VoiceStopLocked());
+        }
+        finally
+        {
+            b.ForceCleanup();
+            (CoreEngine.BubbleCount, CoreSubliminal.BambiFreezeProvider, settings.BubbleCountStrictLock) = (oldBubble, oldFreeze, oldStrict);
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public Task VideoTestNowWaitsForTheBubbleRound() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         if (Application.Current is null)

@@ -118,7 +118,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal static bool VoiceStopLocked() =>
             LockdownActive
             || (CoreEngine.Video is { IsPlaying: true, IsStrict: true })
-            || (BubbleCountWindow.IsAnyOpen() && CoreSettings.Current.BubbleCountStrictLock);
+            || (CoreEngine.BubbleCount?.IsBusy == true && CoreSettings.Current.BubbleCountStrictLock);
 
         /// <summary>The intents this head can run (null = not on this head, so not in the grammar).</summary>
         private Action? VoiceAction(string name) => name switch
