@@ -40,7 +40,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
         /// </summary>
         private void WireCellHostActions(WorkshopShelfParts parts)
         {
-            parts.Behavior.ChatShortcutRequested += async (_, _) => await RebindChatShortcutAsync();
+            parts.Behavior.ChatShortcutRequested += async (_, _) =>
+            {
+                if (TopLevel.GetTopLevel(this) is Windows.MainShellWindow shell) await shell.RebindChatShortcutAsync();
+            };
             // WPF MainWindow.SessionIO.cs:1403: the camera pill shares the shell's rebind.
             parts.Behavior.CameraShortcutRequested += async (_, _) =>
             {
@@ -71,56 +74,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
             //
             // Browser pause forwards from the cell to the shell's live Home WebHost.
             // Community owns its shared-service actions and native picker presentation.
-        }
-
-        /// <summary>
-        /// Port of WPF's MainWindow.SessionIO.cs:1202 <c>BtnChatShortcut_Click</c>, reached here
-        /// from the Behavior cell's shortcut pill. Identical to the twin already restored on
-        /// DevicesSettingsSection — the same settings write, the same two re-applications — because
-        /// WPF's one handler serves both surfaces and repaints both labels
-        /// (MainWindow.SessionIO.cs:1326/1332).
-        ///
-        /// </summary>
-        private async System.Threading.Tasks.Task RebindChatShortcutAsync()
-        {
-            try
-            {
-                // Avalonia throws on a non-visible owner, and the shell can be loaded-but-hidden in
-                // the tray. No visible window means no modal to show and nothing to capture.
-                if (TopLevel.GetTopLevel(this) is not Window owner || !owner.IsVisible) return;
-                var prompt = CoreSettings.Current.CompanionPrompt;
-                if (prompt == null) return;
-
-                var dlg = new Dialogs.ChatShortcutCaptureDialog { GlobalHotkey = prompt.ChatShortcutGlobal };
-                if (!await dlg.ShowDialogSafe<bool>(owner)) return;
-
-                if (dlg.ResetToDefault)
-                {
-                    prompt.ChatShortcutKey = "T";
-                    prompt.ChatShortcutModifiers = "Control";
-                }
-                else
-                {
-                    prompt.ChatShortcutKey = dlg.CapturedKey.ToString();
-                    // Serialises "Windows", not Avalonia's "Meta", so a file written here still
-                    // parses on the WPF head.
-                    prompt.ChatShortcutModifiers =
-                        AvatarTube.AvatarTubeWindow.SerializeModifiers(dlg.CapturedModifiers);
-                }
-                prompt.ChatShortcutGlobal = dlg.GlobalHotkey;
-                CoreSettings.Save();
-
-                AvatarTube.AvatarTubeWindow.ApplyChatShortcutTo(owner);
-                AvatarTube.AvatarTubeWindow.ApplyChatShortcutTo(AvatarTube.AvatarTubeWindow.Live);
-                if (owner is ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow shell) shell.ApplyChatHotkey();
-                (DataContext as WorkshopRuntimeVm)?.Parts.Behavior.RefreshChatShortcutLabel();
-                Log.Information("Chat shortcut rebound to {Combo}",
-                                AvatarTube.AvatarTubeWindow.FormatChatShortcut());
-            }
-            catch (Exception ex)
-            {
-                Log.Warning(ex, "Workshop: chat shortcut rebind failed");
-            }
         }
 
         /// <summary>

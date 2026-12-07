@@ -942,53 +942,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
         private void RefreshChatShortcutLabel() =>
             TxtChatShortcutLabelDevices.Text = AvatarTubeWindow.FormatChatShortcut();
 
-        /// <summary>
-        /// Opens the capture dialog, stores the captured combo and re-applies the binding without a
-        /// restart - WPF's BtnChatShortcut_Click (MainWindow.SessionIO.cs:1202) with its two
-        /// re-applications kept: the shell window (WPF passes <c>this</c>, i.e. MainWindow) and the
-        /// open tube, which is <see cref="AvatarTubeWindow.Live"/> here rather than App.AvatarWindow.
-        /// Awaited, not fire-and-forget: Avalonia's ShowDialog is async, and writing the setting
-        /// before the answer lands would store whatever the previous combo was.
-        ///
-        /// </summary>
+        /// <summary>WPF MainWindow.SessionIO.cs:1213 BtnChatShortcut_Click, shared with the Companion pill.</summary>
         private async void BtnChatShortcut_Click(object? sender, RoutedEventArgs e)
         {
-            try
-            {
-                // No owner means no modal dialog to show, so there is nothing to capture. WPF could
-                // not reach this state; here it is the headless/detached case.
-                if (TopLevel.GetTopLevel(this) is not Window owner) return;
-                var prompt = CoreSettings.Current.CompanionPrompt;
-                if (prompt == null) return;
-
-                var dlg = new ChatShortcutCaptureDialog { GlobalHotkey = prompt.ChatShortcutGlobal };
-                if (!await dlg.ShowDialogSafe<bool>(owner)) return;
-
-                if (dlg.ResetToDefault)
-                {
-                    prompt.ChatShortcutKey = "T";
-                    prompt.ChatShortcutModifiers = "Control";
-                }
-                else
-                {
-                    prompt.ChatShortcutKey = dlg.CapturedKey.ToString();
-                    // Serialises "Windows", not Avalonia's "Meta", so a file written here still
-                    // parses on the WPF head.
-                    prompt.ChatShortcutModifiers = AvatarTubeWindow.SerializeModifiers(dlg.CapturedModifiers);
-                }
-                prompt.ChatShortcutGlobal = dlg.GlobalHotkey;
-                CoreSettings.Save();
-
-                AvatarTubeWindow.ApplyChatShortcutTo(owner);
-                AvatarTubeWindow.ApplyChatShortcutTo(AvatarTubeWindow.Live);
-                if (owner is ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow shell) shell.ApplyChatHotkey();
-                RefreshChatShortcutLabel();
-                Log.Information("Chat shortcut rebound to {Combo}", AvatarTubeWindow.FormatChatShortcut());
-            }
-            catch (Exception ex)
-            {
-                Log.Warning(ex, "Settings/Devices: chat shortcut rebind failed");
-            }
+            if (TopLevel.GetTopLevel(this) is MainShellWindow shell) await shell.RebindChatShortcutAsync();
         }
 
         /// <summary>WPF MainWindow.SessionIO.cs:1403 BtnCameraShortcut_Click, shared with the Companion pill.</summary>
