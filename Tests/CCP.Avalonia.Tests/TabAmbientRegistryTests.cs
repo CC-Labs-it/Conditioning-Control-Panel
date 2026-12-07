@@ -119,8 +119,12 @@ public sealed class TabAmbientRegistryTests
             Assert.True(room.IsTicking);
             Assert.Single(registry["premium"]);
 
+            // WPF RefreshAmbientMotion (UiUpdates.cs:2575-2582) parks the current tab's canvas too
+            // when ambient loops close, and only the next tab visit resumes it.
             settings.MotionLevel = MotionLevel.Reduced;
             AmbientFxCanvas.Env.RaiseMotionGateChanged();
+            Assert.False(room.IsTicking);
+            shell.ShowTab("premium"); Settle();
             Assert.True(room.IsTicking); // Reduced runs only the few slow vault motes.
             Assert.Equal(AmbientFxLayers.VaultMotes, room.Layers);
             settings.MotionLevel = MotionLevel.Off;
@@ -128,6 +132,8 @@ public sealed class TabAmbientRegistryTests
             Assert.False(room.IsTicking);
             settings.MotionLevel = MotionLevel.Full;
             AmbientFxCanvas.Env.RaiseMotionGateChanged();
+            Assert.False(room.IsTicking); // held until the next visit
+            shell.ShowTab("premium"); Settle();
             Assert.True(room.IsTicking);
             settings.PerformanceMode = true;
             AmbientFxCanvas.Env.RaiseMotionGateChanged();
