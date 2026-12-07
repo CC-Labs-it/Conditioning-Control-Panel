@@ -293,6 +293,7 @@ public sealed class PanicSurfacesTests
         "lights-down",
         "winter",
         "emergency-exit",
+        "promo-card",
         "companion-audio",
         "audio-playlist",
         "radio",
