@@ -35,6 +35,20 @@ public class DareLookTests
         Assert.Equal(Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb), DareLook.ToneColor(tone));
     }
 
+    // WPF Controls/Dares/DareLook.cs:1104-1120: PopIn rises with QuadraticEase out and settles with ElasticEase out.
+    [Fact]
+    public void PopInRisesEasedAndSettlesWithABounce()
+    {
+        const double split = 0.25;
+        Assert.Equal(0.7, DareLook.PopScale(0, 1, split), 6);
+        Assert.Equal(1.12, DareLook.PopScale(split, 1, split), 6);
+        Assert.Equal(1.0, DareLook.PopScale(1, 1, split), 6);
+        // Quadratic out: halfway through the rise is three quarters of the way up, not half.
+        Assert.Equal(0.7 + 0.42 * 0.75, DareLook.PopScale(split / 2, 1, split), 6);
+        // Elastic out with one oscillation dips below rest on the way down.
+        Assert.True(System.Linq.Enumerable.Range(1, 99).Select(i => DareLook.PopScale(split + (1 - split) * i / 100.0, 1, split)).Min() < 0.99);
+    }
+
     // WPF Dialogs/Dares/DareSlipWindow.cs:253-262: the camera tick strip fills a star column, the pass line follows.
     [Fact]
     public void CameraTickStripFillsItsRow() => CCP.Avalonia.Testing.AvaloniaTestDispatcher.Run(() =>

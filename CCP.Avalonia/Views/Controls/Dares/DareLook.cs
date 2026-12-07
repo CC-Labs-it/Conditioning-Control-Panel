@@ -493,10 +493,28 @@ internal static class DareLook
         el.RenderTransformOrigin = RelativePoint.Center;
         el.RenderTransform = new ScaleTransform();
         var rise = GentleVisuals.RiseMs(120);
-        var a = new Animation { Duration = TimeSpan.FromMilliseconds(rise + 260) };
-        foreach (var (cue, s) in new[] { (0.0, 0.7), ((double)rise / (rise + 260), 1 + 0.12 * k), (1.0, 1.0) })
+        var a = new Animation { Duration = TimeSpan.FromMilliseconds(rise + 260), Easing = new PopEase(k, (double)rise / (rise + 260)) };
+        foreach (var (cue, s) in new[] { (0.0, 0.7), (1.0, 1 + 0.12 * k) })
             a.Children.Add(new KeyFrame { Cue = new Cue(cue), Setters = { new Setter(ScaleTransform.ScaleXProperty, s), new Setter(ScaleTransform.ScaleYProperty, s) } });
         _ = a.RunAsync(el);
+    }
+
+    /// <summary>WPF :1104-1120 PopIn: 0.7 up to 1 + 0.12k with QuadraticEase out over the rise, then down to 1 with
+    /// ElasticEase out (1 oscillation, springiness 5). <paramref name="split"/> is the rise's share of the run.</summary>
+    internal static double PopScale(double p, double k, double split)
+    {
+        double peak = 1 + 0.12 * k;
+        if (p < split) { double t = p / split; return 0.7 + (peak - 0.7) * (1 - (1 - t) * (1 - t)); }
+        double u = 1 - (p - split) / (1 - split);   // WPF EaseOut = 1 - EaseIn(1 - t)
+        double elasticIn = (Math.Exp(5 * u) - 1) / (Math.Exp(5) - 1) * Math.Sin((Math.PI * 2 + Math.PI / 2) * u);
+        return peak + (1 - peak) * (1 - elasticIn);
+    }
+
+    // Avalonia eases a whole run, not a key frame: this maps the two WPF segments onto one 0.7 -> peak run,
+    // so the eased progress stays inside 0..1 (the bounce dips to about 0.98, well above 0.7).
+    private sealed class PopEase(double k, double split) : Easing
+    {
+        public override double Ease(double progress) => (PopScale(progress, k, split) - 0.7) / (0.3 + 0.12 * k);
     }
 
     public static TextBlock Words(string text, double size, IBrush? fg = null, string? tag = null) => new()
