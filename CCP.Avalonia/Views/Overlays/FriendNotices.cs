@@ -22,6 +22,8 @@ internal sealed class NoticeLook
     public string? Word, ActionLabel, AvatarUrl;
     public bool Pink;
     public Action<object?>? Act, Open, Left, Missed;
+    /// <summary>WPF FriendNotices.cs:29,278: drawn in place of the avatar when set.</summary>
+    public Func<Control>? Icon;
 }
 // WPF Windows/Friends/FriendNotices.cs:64-188,202-393: passive stack, timers, placement and cards.
 // Core owns coalescing, caps and timers.
@@ -166,7 +168,7 @@ internal sealed class FriendNotices : Window
             var look = _looks[n];
             var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
             // WPF FriendNotices.cs:278 and LandingChrome.cs:35-77: proxy picture over initials.
-            var avatar = KnockCard.BuildAvatar(n.Name, look.AvatarUrl, 34);
+            var avatar = look.Icon?.Invoke() ?? KnockCard.BuildAvatar(n.Name, look.AvatarUrl, 34);
             avatar.VerticalAlignment = VerticalAlignment.Top;
             grid.Children.Add(avatar);
             var words = new StackPanel { Margin = new Thickness(10, 0, 4, 0) };
