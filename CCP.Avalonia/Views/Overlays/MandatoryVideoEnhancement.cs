@@ -61,7 +61,14 @@ internal sealed partial class MandatoryVideoOverlay
 
     // WPF VideoServiceTimeSource.cs:149: the primary picture's on-screen box in DIPs. The Uniform
     // Image arranges to the contain-fit box (FitContain :181); before a frame, the full area (:171).
-    internal PlaybackRect VideoScreenRect() => _surfaces.Count == 0 ? PlaybackRect.Empty : ScreenRect(_surfaces[0].Video);
+    internal PlaybackRect VideoScreenRect()
+    {
+        if (_surfaces.Count == 0) return PlaybackRect.Empty;
+        if (_browser == null) return ScreenRect(_surfaces[0].Video);
+        var outer = ScreenRect(_surfaces[0].Picture);
+        var (w, h) = ConditioningControlPanel.Services.VideoRenderMath.FitToAspect(outer.Width, outer.Height, _browser.VideoAspect);
+        return w <= 0 || h <= 0 ? outer : new PlaybackRect(outer.X + (outer.Width - w) / 2, outer.Y + (outer.Height - h) / 2, w, h);
+    }
     internal static PlaybackRect ScreenRect(Control video)
     {
         var box = video.Bounds.Width > 0 && video.Bounds.Height > 0 ? video : video.Parent as Control;

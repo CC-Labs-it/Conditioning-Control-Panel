@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -27,7 +28,14 @@ internal sealed class BrowserVideoSurface : IDisposable
         !StoodDown && WebHost.IsAvailable && !BrowserUnsafeVideoCache.Contains(path, key) && Map(path) != null;
     internal static string? Map(string path) {
         try {
+            if (Uri.TryCreate(path, UriKind.Absolute, out var remote)
+                && (remote.Scheme == Uri.UriSchemeHttp || remote.Scheme == Uri.UriSchemeHttps))
+                return remote.AbsoluteUri;
             var server = WebAssetServer.Shared;
+            var full = Path.GetFullPath(path);
+            var packRelative = Path.GetRelativePath(CorePaths.MediaTemp(), full);
+            var packPath = "/ccp.packs/" + Uri.EscapeDataString(packRelative);
+            if (server.ResolveFile(packPath) == full) return server.Url(packPath);
             var root = server.AssetsRoot?.Invoke();
             if (string.IsNullOrEmpty(root)) return null;
             var relative = Path.GetRelativePath(root, Path.GetFullPath(path));
@@ -62,8 +70,11 @@ internal sealed class BrowserVideoSurface : IDisposable
     private readonly Func<string, Task<string?>> _execute;
     private readonly string _id = Guid.NewGuid().ToString("N");
     private DispatcherTimer? _startup;
-    private bool _closed, _loaded, _primary, _paused, _failed;
+    private bool _closed, _loaded, _ready, _primary, _paused, _strict, _failed, _blurBackground;
+    private readonly List<string> _queued = new();
     private string _url = "";
+    private double _rate = 1.0;
+    private int _fadeMs;
     private string? _sinkLabel;
     internal BrowserVideoSurface(Func<string, Task<string?>>? execute = null) {
         _execute = execute ?? View.InvokeScriptAsync;
@@ -73,10 +84,14 @@ internal sealed class BrowserVideoSurface : IDisposable
         View.WebMessage += Receive;
         View.BrowserProcessFailed += OnProcessFailed;
     }
-    internal void Start(string url, bool primary, int masterVolume) {
+    internal void Start(string url, bool primary, int masterVolume, double playbackRate = 1.0, int fadeInMs = 0, bool strict = false, bool blurBackground = false) {
         _url = url;
         _primary = primary;
+        _rate = playbackRate;
+        _fadeMs = fadeInMs;
         _sinkLabel = BrowserSinkLabel.Resolve();
+        _strict = strict;
+        _blurBackground = blurBackground;
         Volume = primary ? Math.Clamp(masterVolume / 100.0, 0, 1) : 0;
         _startup = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
         _startup.Tick += (_, _) => Fail();
@@ -91,9 +106,12 @@ internal sealed class BrowserVideoSurface : IDisposable
         if (_closed || _loaded || !IsPage(uri)) return;
         _loaded = true;
         try {
-            var result = await _execute(BuildScript(_url, Volume, _id, _primary, _paused, _sinkLabel));
+            var result = await _execute(BuildScript(_url, Volume, _id, _primary, _paused, _rate, _fadeMs, _sinkLabel, _strict, _blurBackground));
             if (_closed) return;
             if (result != "true") { Fail(); return; }
+            _ready = true;
+            foreach (var script in _queued) Control(script);
+            _queued.Clear();
         }
         catch { if (!_closed) Fail(); }
     }
@@ -140,6 +158,12 @@ internal sealed class BrowserVideoSurface : IDisposable
         if (!Playing && !_closed && !_failed) _startup?.Start();
         Control("window.ccpVideo?.resume();");
     }
+    // WPF BrowserVideoWindow.Post: a target spawned during a cold start is queued until the page script runs.
+    internal void Attention(string call, object payload)
+    {
+        var script = $"window.ccpVideo?.{call}?.({JsonSerializer.Serialize(payload)});";
+        if (_ready) Control(script); else if (!_closed) _queued.Add(script);
+    }
     internal void Seek(long milliseconds) => Control($"window.ccpVideo?.seek({Math.Max(0, milliseconds)});");
     // WPF BrowserVideoEngine.cs:652-669: mirrors always stay muted, including after volume changes.
     internal void SetVolume(int volume)
@@ -154,10 +178,16 @@ internal sealed class BrowserVideoSurface : IDisposable
         try { await _execute(script); }
         catch { /* A dead script channel must not prevent teardown. */ }
     }
+    internal void Stop()
+    {
+        Pause();
+        Control("window.ccpVideo?.stop();");
+    }
     public void Dispose()
     {
         if (_closed) return;
-        Pause();
+        // WPF BubbleCountWindow.xaml.cs:1156-1158 and player.js teardown: drop src and load() so the decoder is freed now.
+        Stop();
         _closed = true;
         _startup?.Stop();
         _startup = null;
@@ -168,15 +198,44 @@ internal sealed class BrowserVideoSurface : IDisposable
         Failed = null;
         View.Content = null;
     }
-    internal static string BuildScript(string url, double volume, string id, bool primary, bool paused = false, string? sinkLabel = null) =>
+    internal static string BuildScript(string url, double volume, string id, bool primary, bool paused = false, double rate = 1.0, int fadeMs = 0, string? sinkLabel = null, bool strict = false, bool blurBackground = false) =>
         "(function(c){" + """
-        const send=m=>{m.session=c.id; const s=JSON.stringify(m);
+        let stopped=false;
+        const send=m=>{if(stopped) return; m.session=c.id; const s=JSON.stringify(m);
           if(typeof window.invokeCSharpAction==='function') window.invokeCSharpAction(s);
           else if(window.chrome?.webview) window.chrome.webview.postMessage(s);};
         document.body.style='margin:0;background:black;overflow:hidden';
-        const v=document.createElement('video'); v.playsInline=true; v.preload='auto';
-        v.style='width:100vw;height:100vh;object-fit:contain';
-        v.muted=c.volume===0; v.volume=c.volume; document.body.replaceChildren(v);
+        // WPF index.html:19-20 and player.js:102-139 (#1257): one video decoder; when blurBackground is on,
+        // a 96x54 canvas behind #fg cover-fits the current frame at ~6 Hz with a 6 px overscan pad.
+        const bg=document.createElement('canvas'); bg.id='bg'; bg.width=96; bg.height=54;
+        const v=document.createElement('video'); v.id='fg'; v.playsInline=true; v.preload='auto';
+        v.muted=c.volume===0; v.volume=c.volume;
+        const stage=document.createElement('div'); stage.id='stage'; stage.append(bg,v); document.body.replaceChildren(stage);
+        // WPF player.js:419,954-976: gentle visuals set rate before v.src and fade #stage in from black on first frame.
+        const rate=Number.isFinite(c.rate)&&c.rate>0&&c.rate<1?c.rate:1;
+        v.defaultPlaybackRate=rate; v.playbackRate=rate;
+        const fadeMs=Number.isFinite(c.fadeMs)&&c.fadeMs>0?c.fadeMs:0;
+        stage.style.transition=''; stage.style.opacity=fadeMs>0?'0':'';
+        let faded=false;
+        const reveal=()=>{if(faded||fadeMs<=0) return; faded=true; stage.style.transition='opacity '+fadeMs+'ms linear'; stage.style.opacity='1';};
+        if(fadeMs>0) setTimeout(reveal,3000);
+        let blur=!!c.blurBackground, bgTimer=null, bgLastT=-1;
+        const bgCtx=blur?bg.getContext?.('2d',{alpha:false}):null;
+        document.body.classList.toggle('has-bg',blur);
+        const stopBg=()=>{
+          if(bgTimer!=null){clearInterval(bgTimer); bgTimer=null;}
+          if(bgCtx){bgCtx.filter='none'; bgCtx.fillStyle='#000'; bgCtx.fillRect(0,0,bg.width,bg.height);}
+        };
+        const paintBg=()=>{
+          if(!blur||!bgCtx||v.readyState<2||!v.videoWidth||!v.videoHeight) return;
+          const t=v.currentTime||0;
+          if((v.paused||v.ended)&&t===bgLastT) return;
+          bgLastT=t;
+          const s=Math.max((bg.width+12)/v.videoWidth,(bg.height+12)/v.videoHeight);
+          const dw=v.videoWidth*s, dh=v.videoHeight*s;
+          try{bgCtx.filter='blur(2px) brightness(0.7)'; bgCtx.drawImage(v,(bg.width-dw)/2,(bg.height-dh)/2,dw,dh);}
+          catch{blur=false; document.body.classList.toggle('has-bg',false); stopBg();}
+        };
         // WPF player.js:279-361: route asynchronously and leave playback on the default on failure.
         const wanted=(c.sinkLabel||'').trim();
         const reportSink=(ok,detail)=>send({type:'sink',ok,label:wanted,detail:detail||''});
@@ -200,18 +259,21 @@ internal sealed class BrowserVideoSurface : IDisposable
             return v.setSinkId(hit.deviceId).then(()=>reportSink(true,hit.label));
           }).catch(e=>reportSink(false,(e&&(e.name||e.message))||'error'));
         }
-        let started=false, hostPaused=!!c.paused, lastTime=0, lastAdvance=performance.now(), startAt=lastAdvance;
+        let started=false, hostPaused=!!c.paused, lastTime=0, lastAdvance=performance.now(), startAt=lastAdvance, watchdog=0;
+        const fail=code=>{clearInterval(watchdog); stopBg(); send({type:'error',code});};
         // A host pause cancels a pending play() with AbortError; that is the host's choice, not a failure.
-        const play=()=>{if(!hostPaused) v.play().catch(e=>{if(e?.name!=='AbortError') send({type:'error',code:v.error?.code||0});});};
+        const play=()=>{if(!hostPaused) v.play().catch(e=>{if(e?.name!=='AbortError') fail(v.error?.code||0);});};
         window.ccpVideo={
           pause:()=>{hostPaused=true; v.pause();},
+          // WPF player.js:244-256: silence first, so the pause and error churn of the unload reaches no host.
+          stop:()=>{stopped=hostPaused=true; clearInterval(watchdog); stopBg(); v.pause(); v.removeAttribute('src'); v.load();},
           resume:()=>{hostPaused=false; lastAdvance=startAt=performance.now(); play();},
           seek:ms=>{v.currentTime=Math.max(0,ms)/1000;},
           volume:value=>{v.volume=c.primary?Math.max(0,Math.min(1,value)):0; v.muted=v.volume===0;}
         };
-        const meta=()=>send({type:'meta',durationMs:Number.isFinite(v.duration)?v.duration*1000:0});
+        const meta=()=>send({type:'meta',durationMs:Number.isFinite(v.duration)?v.duration*1000:0,width:v.videoWidth,height:v.videoHeight});
         v.onloadedmetadata=meta; v.ondurationchange=meta;
-        v.onplaying=()=>{started=true; lastAdvance=performance.now(); send({type:'playing'});};
+        v.onplaying=()=>{started=true; lastAdvance=performance.now(); reveal(); send({type:'playing'});};
         // WPF player.js:445: played ranges exclude seeks and pauses from watch credit.
         v.ontimeupdate=()=>{
           let played=0;
@@ -219,22 +281,25 @@ internal sealed class BrowserVideoSurface : IDisposable
           send({type:'time',ms:Math.round((v.currentTime||0)*1000),playedMs:Math.round(played*1000),paused:v.paused});
         };
         v.onended=()=>send({type:'ended'});
-        v.onerror=()=>send({type:'error',code:v.error?.code||0});
+        v.onerror=()=>fail(v.error?.code||0);
         // WPF player.js:486-493: the start and stall clocks are suspended while the host holds a pause.
-        const watchdog=setInterval(()=>{
+        watchdog=setInterval(()=>{
           if(hostPaused||v.ended) return;
-          if(!started){if(performance.now()-startAt>=10000){clearInterval(watchdog); send({type:'error',code:101});} return;}
+          if(!started){if(performance.now()-startAt>=10000){fail(101);} return;}
           if(v.paused) return;
           if(v.currentTime!==lastTime){lastTime=v.currentTime; lastAdvance=performance.now();}
-          else if(performance.now()-lastAdvance>=10000){clearInterval(watchdog); send({type:'error',code:100});}
+          else if(performance.now()-lastAdvance>=10000){fail(100);}
         },1000);
-        window.addEventListener('pointerdown',e=>{if(e?.target?.closest?.('.attn'))return; send({type:'click'});},true);
+        window.addEventListener('pointerdown',e=>{if(e?.target?.closest?.('.attn')) return; send({type:'click'});},true); // a press on an attention target is that target's alone (WPF player.js:1034-1041)
         window.addEventListener('contextmenu',e=>e.preventDefault());
         window.addEventListener('keydown',e=>{e.preventDefault(); if(!e.repeat)
           send({type:'key',key:e.key,alt:e.altKey});},true);
-        // WPF player.js:719-907 and player.css:70-144: attention targets. The host decides text, style, lifetime
-        // and scoring; the page paints and bounces them, reports a click once and waits for attentionHide.
-        const css=document.createElement('style'); css.textContent='#attn{position:fixed;inset:0;overflow:hidden;pointer-events:none}'
+        // WPF player.js:719-907 and player.css:33-60,70-144: blurred backdrop and attention targets. The host decides
+        // text, style, lifetime and scoring; the page paints and bounces them, reports a click once and waits for hide.
+        const css=document.createElement('style'); css.textContent='#stage{position:fixed;inset:0;background:#000;overflow:hidden}'
+          +'#bg,#fg{position:fixed;inset:0;width:100%;height:100%;background:transparent;pointer-events:none;-webkit-user-drag:none}'
+          +'#fg{object-fit:contain;z-index:1}#bg{object-fit:cover;z-index:0;display:none}body.has-bg #bg{display:block}'
+          +'#attn{position:fixed;inset:0;z-index:13;overflow:hidden;pointer-events:none}'
           +'.attn{position:absolute;left:0;top:0;min-width:150px;min-height:60px;display:flex;align-items:center;justify-content:center;pointer-events:auto;cursor:pointer;will-change:transform,opacity;transition:opacity .3s linear}'
           +'.attn.attn-hit,body.attn-paused .attn,.attn.gone{pointer-events:none}.attn.gone{opacity:0}'
           +'.attn-box{padding:10px 20px;border-radius:20px;border:0 solid transparent;box-shadow:0 5px 15px rgba(0,0,0,.6)}'
@@ -300,9 +365,22 @@ internal sealed class BrowserVideoSurface : IDisposable
           attnPaused=p; document.body.classList.toggle('attn-paused',p);
           if(p){if(raf){window.cancelAnimationFrame(raf); raf=0;} lastTs=0;} else pump();
         };
-        const {pause,resume}=window.ccpVideo;
+        // WPF player.js:153-194,246,416: strict locks claim Media Session actions with a no-op so OS or
+        // Bluetooth media keys cannot pause the clip behind the host's back; host stop releases them.
+        const mediaActions=['play','pause','stop','seekbackward','seekforward','seekto','previoustrack','nexttrack'];
+        let mediaGuarded=false;
+        const setMediaGuard=on=>{
+          const want=!!on;
+          if(mediaGuarded===want) return;
+          const ms=window.navigator?.mediaSession;
+          if(!ms||typeof ms.setActionHandler!=='function') return;
+          mediaActions.forEach(a=>{try{ms.setActionHandler(a,want?()=>{}:null);}catch{}});
+          mediaGuarded=want;
+        };
+        const {pause,resume,stop}=window.ccpVideo;
         Object.assign(window.ccpVideo,{attentionShow:show,attentionHide:hide,
-          pause:()=>{freeze(true); pause();}, resume:()=>{freeze(false); resume();}});
+          pause:()=>{freeze(true); pause();}, resume:()=>{freeze(false); resume();},
+          stop:()=>{setMediaGuard(false); freeze(true); stop();}});
         if(hostPaused) freeze(true);
         // WPF player.js:1034-1041: a press on a target is that target's alone; a hit reports once.
         window.addEventListener('pointerdown',e=>{
@@ -311,6 +389,7 @@ internal sealed class BrowserVideoSurface : IDisposable
           if(t.hit) return;
           t.hit=true; t.el.classList.add('attn-hit'); send({type:'attentionClick',id:t.id});
         },true);
-        v.src=c.url; play(); return true;
-        """ + "})(" + JsonSerializer.Serialize(new { url, volume, id, primary, paused, sinkLabel = BrowserSinkLabel.ForWindow(primary, sinkLabel) }) + ");";
+        setMediaGuard(c.strict);
+        v.src=c.url; if(blur) bgTimer=setInterval(paintBg,160); play(); return true;
+        """ + "})(" + JsonSerializer.Serialize(new { url, volume, id, primary, paused, rate, fadeMs, sinkLabel = BrowserSinkLabel.ForWindow(primary, sinkLabel), strict, blurBackground }) + ");";
 }

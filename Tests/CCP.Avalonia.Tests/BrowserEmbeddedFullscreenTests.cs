@@ -208,6 +208,20 @@ public sealed class BrowserEmbeddedFullscreenTests
     });
 
     [Fact]
+    public Task WithoutAThumbnailSourceNoCopyWindowOpensAtAll() => WithShell(true, (shell, page, host, _) =>
+    {
+        // Off Windows (no DWM) a copy window was shown and closed again at once: a black flash on Linux.
+        MainShellWindow.BrowserCopyThumbnail = null;
+        int opened = 0;
+        using var hook = Window.WindowOpenedEvent.AddClassHandler<Window>((w, _) => { if (w.Title == "Fullscreen copy") opened++; });
+        host.OnNativeFullscreenEntered();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(0, opened);
+        Assert.Empty(shell.BrowserFullscreenCopies);
+        host.OnNativeFullscreenExited();
+    });
+
+    [Fact]
     public Task DoubleClickingACopyLeavesFullscreen() => WithShell(true, (shell, page, host, _) =>
     {
         host.OnNativeFullscreenEntered();
@@ -491,11 +505,13 @@ public sealed class BrowserEmbeddedFullscreenTests
         var sub = new ConditioningControlPanel.Avalonia.Views.Overlays.SubliminalOverlayWindow("test");
         var bubble = new ConditioningControlPanel.Avalonia.Views.Overlays.BubbleOverlayWindow(0, new PixelRect(0, 0, 100, 100), 1.0);
         var stage = new ConditioningControlPanel.Avalonia.Views.Overlays.SharedOverlayStageWindow { Topmost = true };   // pinned: an unpinned stage is never re-raised
+        // A Free Desktop (unpinned) stage is never raised (WPF ChaosBubbleHostOverlay.cs:137-146 GetActiveHandle, OverlayService.cs:3374).
+        var unpinned = new ConditioningControlPanel.Avalonia.Views.Overlays.SharedOverlayStageWindow { Topmost = false };
         var hiddenTint = new ConditioningControlPanel.Avalonia.Views.Overlays.TintOverlayWindow();
         var lockCard = new LockCardWindow();
         var notices = new ConditioningControlPanel.Avalonia.Views.Overlays.FriendNotices();
         var plain = new Window();
-        var visible = new Window[] { plain, notices, lockCard, stage, bubble, sub, flash, spiral, tint };
+        var visible = new Window[] { plain, notices, lockCard, unpinned, stage, bubble, sub, flash, spiral, tint };
         var expected = new Window[] { tint, spiral, flash, sub, bubble, stage };
         foreach (var w in visible) w.Show();
         var raised = new List<Window>();
@@ -538,8 +554,10 @@ public sealed class BrowserEmbeddedFullscreenTests
         var tint = new ConditioningControlPanel.Avalonia.Views.Overlays.TintOverlayWindow();
         var spiral = new ConditioningControlPanel.Avalonia.Views.Overlays.SpiralOverlayWindow();
         var stage = new ConditioningControlPanel.Avalonia.Views.Overlays.SharedOverlayStageWindow { Topmost = true };   // pinned: an unpinned stage is never re-raised
+        // A Free Desktop (unpinned) stage is never raised (WPF ChaosBubbleHostOverlay.cs:137-146 GetActiveHandle, OverlayService.cs:3374).
+        var unpinned = new ConditioningControlPanel.Avalonia.Views.Overlays.SharedOverlayStageWindow { Topmost = false };
         var notices = new ConditioningControlPanel.Avalonia.Views.Overlays.FriendNotices();
-        var visible = new Window[] { notices, stage, spiral, tint };
+        var visible = new Window[] { notices, unpinned, stage, spiral, tint };
         var expected = new TopLevel[] { tint, spiral, stage };
         foreach (var w in visible) w.Show();
         var raised = new List<TopLevel>();

@@ -27,6 +27,7 @@ internal sealed class UiHangWatchdog
     private readonly string _logsDir;
     private long _lastBeatTick = Environment.TickCount64;
     private int _firstBeatSeen;
+    private int _startupDone;
     private bool _hangLogged;
     private int _reportsWritten;
 
@@ -58,13 +59,9 @@ internal sealed class UiHangWatchdog
             {
                 Thread.Sleep(HeartbeatMs);
                 if (App.IsExiting) return;
-                Dispatcher.UIThread.Post(() =>
-                {
-                    Volatile.Write(ref _lastBeatTick, Environment.TickCount64);
-                    Volatile.Write(ref _firstBeatSeen, 1);
-                }, DispatcherPriority.Normal);
+                Dispatcher.UIThread.Post(Beat, DispatcherPriority.Normal);
 
-                bool started = Volatile.Read(ref _firstBeatSeen) == 1;
+                bool started = Started;
                 long silence = Environment.TickCount64 - Volatile.Read(ref _lastBeatTick);
                 if (IsHung(silence, started))
                 {
@@ -78,6 +75,20 @@ internal sealed class UiHangWatchdog
             catch { }
         }
     }
+
+    /// <summary>WPF's startup runs inside OnStartup, so its first beat lands only once startup is over. Here
+    /// the startup steps yield a frame each behind the splash; a beat between them must not end the
+    /// 120 s startup allowance, or a slow cold step would be judged on the 10 s budget.</summary>
+    internal void Beat()
+    {
+        Volatile.Write(ref _lastBeatTick, Environment.TickCount64);
+        if (Volatile.Read(ref _startupDone) == 1) Volatile.Write(ref _firstBeatSeen, 1);
+    }
+
+    /// <summary>WPF App.xaml.cs:4069-4074 (OnStartup returns): from the next beat on, the running budget applies.</summary>
+    internal void EndStartup() => Volatile.Write(ref _startupDone, 1);
+
+    internal bool Started => Volatile.Read(ref _firstBeatSeen) == 1;
 
     /// <summary>One verdict after the grace re-check: the first hung one of an episode logs and writes the
     /// report, the first healthy one after it logs the recovery and disarms the sentinel.</summary>
@@ -123,9 +134,7 @@ internal sealed class UiHangWatchdog
 
             WriteThrough(path, text);
             WriteThrough(SentinelIn(_logsDir), text);
-            foreach (var f in new DirectoryInfo(_logsDir).GetFiles("hang_*.txt")
-                         .OrderByDescending(f => f.LastWriteTimeUtc).Skip(KeepReports))
-                try { f.Delete(); } catch { }
+            PruneReports();
 
             // File name only: this head's log file is not redacted, and the full path names the user.
             Serilog.Log.Error("[WATCHDOG] hang report written: {File}", Path.GetFileName(path));
@@ -138,6 +147,18 @@ internal sealed class UiHangWatchdog
             try { Serilog.Log.Error("[WATCHDOG] hang report file failed ({E})", ex.Message); } catch { }
             return null;
         }
+    }
+
+    // WPF CleanupOldReports (UiHangWatchdog.cs:602-614): its own try, so a listing that throws cannot skip the dump.
+    internal void PruneReports()
+    {
+        try
+        {
+            foreach (var f in new DirectoryInfo(_logsDir).GetFiles("hang_*.txt")
+                         .OrderByDescending(f => f.LastWriteTimeUtc).Skip(KeepReports))
+                try { f.Delete(); } catch { }
+        }
+        catch { }
     }
 
     // WriteThrough: a hard power-off must not take the file back with it.

@@ -21,7 +21,7 @@ public sealed class WallpaperHost
     private readonly object _gate = new();
     private Task _tail = Task.CompletedTask;
     private string? _original, _current;
-    private bool _closed;
+    private volatile bool _closed; // queued shuffles must see shutdown before they start
     // WPF WallpaperService.cs:52-96: a small pool of downloaded stills, filled in the background, and one deferred
     // retry when an activation found both pools empty. The retry only follows a fill that brought files, so a dead
     // CDN cannot spin it (WPF _remoteRetryConsumed).

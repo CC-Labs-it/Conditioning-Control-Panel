@@ -1,0 +1,93 @@
+using System;
+using Avalonia.Animation;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Markup.Xaml.MarkupExtensions;
+using Avalonia.Media;
+using Avalonia.Media.Immutable;
+using Avalonia.Threading;
+using ConditioningControlPanel.Localization;
+using ConditioningControlPanel.Services.Companion;
+using ConditioningControlPanel.Services.Safety;
+using Serilog;
+
+namespace ConditioningControlPanel.Avalonia.Views.AvatarTube;
+
+/// <summary>Port of WPF AvatarTubeWindow.GenerationPill.cs:29-128: the tube's V1 | V2 pill.</summary>
+public partial class AvatarTubeWindow
+{
+    private enum PillVisibility { Visible, Hidden, Collapsed }
+    private PillVisibility? _genPillTarget;
+    private IDisposable? _genPillFade;
+    private const int GenPillFadeInMs = 180, GenPillFadeOutMs = 140;
+    private static readonly IBrush PillMutedText = new ImmutableSolidColorBrush(Color.FromRgb(0xB8, 0xA9, 0xC6));
+    internal Func<Action, TimeSpan, IDisposable> GenPillFadeScheduler = static (action, delay) => DispatcherTimer.RunOnce(action, delay);
+
+    private void UpdateGenerationPill()
+    {
+        try
+        {
+            var pill = this.FindControl<Border>("BtnAvatarGeneration");
+            if (pill == null) return;
+            bool gateOn = RainGateOn(), hasRow = gateOn && EmoteGenerationFolder(CoreMods.ActiveModId, AvatarGenerationRule.V2) != null;
+            bool glitchUp = _possessionGlitchLayer?.IsVisible == true;
+            bool show = AvatarGenerationRule.PillVisible(gateOn, hasRow, IsPortraitMode, glitchUp);
+            // The glitch is a blink: keep the pill's layout slot (Hidden) so the plate does not jump.
+            var target = show ? PillVisibility.Visible : (hasRow && !IsPortraitMode && glitchUp) ? PillVisibility.Hidden : PillVisibility.Collapsed;
+            PaintGenerationPill(pill);
+            if (_genPillTarget == target) return;
+            _genPillTarget = target;
+            FadeGenerationPill(pill, target);
+        }
+        catch (Exception ex) { Log.Debug("Avatar tube: generation pill update failed ({Error})", ex.Message); }
+    }
+
+    private void FadeGenerationPill(Border pill, PillVisibility target)
+    {
+        StopGenerationPillFade();
+        bool show = target == PillVisibility.Visible;
+        pill.IsHitTestVisible = show;
+        if (target == PillVisibility.Collapsed && !pill.IsVisible) { pill.Opacity = 0; return; }
+        if (show || target == PillVisibility.Hidden) pill.IsVisible = true;
+        int ms = show ? GentleVisuals.RiseMs(GentleVisuals.FadeMs(GenPillFadeInMs)) : GentleVisuals.FadeMs(GenPillFadeOutMs);
+        var duration = TimeSpan.FromMilliseconds(Math.Max(1, ms));
+        pill.Transitions = new Transitions { new DoubleTransition { Property = OpacityProperty, Duration = duration } };
+        pill.Opacity = show ? 1.0 : 0.0;
+        if (target == PillVisibility.Collapsed)
+            _genPillFade = GenPillFadeScheduler(() => { if (!_avatarSetsClosed && _genPillTarget == PillVisibility.Collapsed) pill.IsVisible = false; }, duration);
+    }
+
+    private void StopGenerationPillFade() { _genPillFade?.Dispose(); _genPillFade = null; }
+
+    private void PaintGenerationPill(Border pill)
+    {
+        bool v2 = AvatarGenerationRule.IsV2(CoreSettings.Current.AvatarGeneration);
+        PaintPillSegment(this.FindControl<Border>("PillSegV1")!, this.FindControl<TextBlock>("PillTxtV1")!, on: !v2);
+        PaintPillSegment(this.FindControl<Border>("PillSegV2")!, this.FindControl<TextBlock>("PillTxtV2")!, on: v2);
+        ToolTip.SetTip(pill, Loc.Get(v2 ? "tube_pill_v2_tip" : "tube_pill_v1_tip"));
+    }
+
+    private static void PaintPillSegment(Border seg, TextBlock txt, bool on)
+    {
+        seg.Background = seg.TryFindResource(on ? "DepthPressedShade" : "DepthRaisedSheen", seg.ActualThemeVariant, out var found) && found is IBrush b ? b : Brushes.Transparent;
+        txt.ClearValue(TextBlock.ForegroundProperty);
+        if (on) txt[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("PinkBrush");
+        else txt.Foreground = PillMutedText;
+    }
+
+    private void OnGenerationPillPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        e.Handled = true;
+        var s = CoreSettings.Current;
+        if (_avatarSetsClosed || s == null || _genPillTarget != PillVisibility.Visible || !RainGateOn()) return;
+        bool watched = ReferenceEquals(s, _rainSettings);
+        s.AvatarGeneration = AvatarGenerationRule.Toggle(s.AvatarGeneration);
+        try { CoreSettings.Save(); } catch (Exception ex) { Log.Debug("Avatar tube: saving the avatar generation failed ({Error})", ex.Message); }
+        Log.Information("Avatar generation switched to {Generation}.", s.AvatarGeneration);
+        if (!watched) _ = RefreshRainPlayback();
+        UpdateGenerationPill();
+        UpdateQuickMenuState();
+        Dispatcher.UIThread.Post(() => { if (!_avatarSetsClosed && _rainMap != null && IsVisible && ResolveRainReaction("greeting") is { } clip) _ = PlayRainClip(clip); }, DispatcherPriority.Background);
+    }
+}

@@ -182,6 +182,27 @@ public class MandatoryVideoEnhancementTests
     }, Rule(new GazeTargetTrigger { MinDwellMs = 0 }));
 
     [Fact]
+    public Task BrowserMetaFitsGazeToThePicture() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var rig = new MandatoryVideoBrowserTests.Rig();
+        await rig.Open(strict: false);
+        var overlay = MandatoryVideoOverlay.Instance;
+        var page = overlay.Browser!.Views[0];
+        page.View.OnNavigationCompleted(global::ConditioningControlPanel.Avalonia.Platform.BrowserVideoSurface.Page);
+        var outer = MandatoryVideoOverlay.ScreenRect(overlay.Surfaces[0].Picture);
+        Assert.Equal(outer, overlay.VideoScreenRect());
+        MandatoryVideoBrowserTests.Send(page, new { type = "meta", durationMs = 0, width = 160, height = 90 });
+        var actual = overlay.VideoScreenRect();
+        var w = Math.Min(outer.Width, outer.Height * 16.0 / 9);
+        var h = w * 9 / 16;
+        Assert.Equal(new PlaybackRect(outer.X + (outer.Width - w) / 2, outer.Y + (outer.Height - h) / 2, w, h), actual);
+        MandatoryVideoBrowserTests.Send(page, new { type = "meta", durationMs = 0, width = 0, height = 0 });
+        Assert.Equal(actual, overlay.VideoScreenRect());
+        overlay.CloseAll();
+        Assert.Equal(PlaybackRect.Empty, overlay.VideoScreenRect());
+    });
+
+    [Fact]
     public Task EngineStartNudgeHonoursGatesConsentAndDontAskAgain() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         var s = CoreSettings.Current;

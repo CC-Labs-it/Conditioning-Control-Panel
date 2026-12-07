@@ -14,6 +14,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models.Race;
 using ConditioningControlPanel.Services.Race;
 using Serilog;
@@ -33,7 +34,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
     internal sealed partial class GameWindow
     {
         /// <summary>The message a pick gets on a build with no player: plain, and it is the truth.</summary>
-        internal const string RaceNoAudioMessage = "audio playback is not available on this machine";
+        internal static string RaceNoAudioMessage => Loc.Get("race_err_no_audio");
 
         /// <summary>Seams: the player factory (null = this build has none) and the file dialog
         /// (null result = the player cancelled).</summary>
@@ -111,18 +112,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             });
         }
 
+        internal static FilePickerOpenOptions RaceTrackPickerOptions() => new()
+        {
+            Title = Loc.Get("race_load_track_title"),
+            AllowMultiple = false,
+            FileTypeFilter = new[]
+            {
+                new FilePickerFileType(Loc.Get("race_filter_audio")) { Patterns = new[] { "*.mp3", "*.wav", "*.m4a", "*.wma", "*.flac", "*.ogg" } },
+                FilePickerFileTypes.All,
+            },
+        };
+
         private async Task<string?> RaceShowFileDialog()
         {
-            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-            {
-                Title = "Load a track",   // WPF :790 (not localized there either)
-                AllowMultiple = false,
-                FileTypeFilter = new[]
-                {
-                    new FilePickerFileType("Audio") { Patterns = new[] { "*.mp3", "*.wav", "*.m4a", "*.wma", "*.flac", "*.ogg" } },
-                    FilePickerFileTypes.All,
-                },
-            });
+            var files = await StorageProvider.OpenFilePickerAsync(RaceTrackPickerOptions());
             return files.FirstOrDefault()?.TryGetLocalPath();
         }
 

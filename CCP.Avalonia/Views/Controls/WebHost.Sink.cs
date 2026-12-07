@@ -72,12 +72,23 @@ public partial class WebHost
         // WPF ClearBankedMicDenial (GoonHostService.cs:612-627): a saved deny is served without asking us.
         // Fire and forget, as WPF: the repair must not hold the first navigation.
         if (Platform.WebAssetServer.SharedOrigin is { } origin)
-            _ = core.Profile.SetPermissionStateAsync(Microsoft.Web.WebView2.Core.CoreWebView2PermissionKind.Microphone,
-                    origin, Microsoft.Web.WebView2.Core.CoreWebView2PermissionState.Allow)
-                .ContinueWith(t => Log.Debug("WebHost: mic permission state write failed: {E}", t.Exception?.GetBaseException().Message),
-                    TaskContinuationOptions.OnlyOnFaulted);
+            ClearBankedMicDenial(() => core.Profile?.SetPermissionStateAsync(Microsoft.Web.WebView2.Core.CoreWebView2PermissionKind.Microphone,
+                origin, Microsoft.Web.WebView2.Core.CoreWebView2PermissionState.Allow));
         if (!string.IsNullOrEmpty(script)) await core.AddScriptToExecuteOnDocumentCreatedAsync(script);
     }
+
+    /// <summary>WPF ClearBankedMicDenial (GoonHostService.cs:622-640): best effort. A runtime without the
+    /// profile API throws on core.Profile; that must not skip the routing script installed after it.</summary>
+    internal static void ClearBankedMicDenial(Func<Task?> write)
+    {
+        try
+        {
+            _ = write()?.ContinueWith(t => Log.Debug("WebHost: mic permission state write failed: {E}", t.Exception?.GetBaseException().Message),
+                default, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+        }
+        catch (Exception ex) { Log.Debug("WebHost: mic permission state write skipped: {E}", ex.Message); }
+    }
+
     // DevTools gesture execution is provided by WebView2.
     internal Func<string, Task>? FullscreenGestureInvoker { get; set; }
     internal bool CanRetryFullscreenGesture => FullscreenGestureInvoker != null ||

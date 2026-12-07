@@ -86,6 +86,7 @@ internal static class RainLookSyncHead
         s.RainLookPushOwed = false;
         s.RainLookAgreedUtc = at;
         CoreSettings.Save();
+        Views.AvatarTube.AvatarTubeWindow.Live?.RefreshRainLook();
     }
 
     /// <summary>WPF AppRainProgressSource: the higher of the current and highest-ever level, and the

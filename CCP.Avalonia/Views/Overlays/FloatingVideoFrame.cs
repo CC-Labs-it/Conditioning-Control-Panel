@@ -154,7 +154,8 @@ internal sealed class FloatingVideoFrame
             var (r, g, b) = FloatingFrameLook.Border(FloatingFrameLook.AccentR, FloatingFrameLook.AccentG,
                 FloatingFrameLook.AccentB, _lit, FloatingFrameLook.Breath(_breathSeconds, CoreSettings.Current.MotionLevel));
             var color = Color.FromRgb(r, g, b);
-            if (_frame.BorderBrush is not SolidColorBrush brush || brush.Color != color) _frame.BorderBrush = new SolidColorBrush(color);
+            if (_frame.BorderBrush is SolidColorBrush brush) { if (brush.Color != color) brush.Color = color; }
+            else _frame.BorderBrush = new SolidColorBrush(color);
         }
         MotionSpeed = CoreSettings.Current.MandatoryVideoFloatingSpeedPercent / 100.0;
         _motion.Resize(_window.Bounds.Width * _window.RenderScaling, _window.Bounds.Height * _window.RenderScaling);

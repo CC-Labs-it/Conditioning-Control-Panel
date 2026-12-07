@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Threading;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -21,7 +22,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
     /// in sequence; the envelope is <see cref="ChaosAnnounceTiming"/> (Core). Master-gated on
     /// <c>ChaosAnnouncerEnabled</c>. ONE window is created on first use and kept alive (hidden while idle),
     /// as WPF does; <see cref="CloseActive"/> drops the queue and closes it (run teardown and panic).
-    /// <para>ponytail: narrator/CutShort waits for its Story narrator caller on this head.</para>
     /// </summary>
     internal sealed class ChaosAnnouncerOverlay : Window
     {
@@ -32,6 +32,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         private static readonly ChaosAnnounceQueue Queue = new();
         private static ChaosAnnouncerOverlay? _active;
         private static bool _showing;
+        private static long _closeGen;
 
         /// <summary>Test seam (P08): elapsed time of the envelope.</summary>
         internal static TimeProvider Clock { get; set; } = TimeProvider.System;
@@ -59,9 +60,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             {
                 if (string.IsNullOrWhiteSpace(text)) return;
                 if (CoreSettings.Current?.ChaosAnnouncerEnabled != true) return;
+                long gen = Volatile.Read(ref _closeGen);
                 if (!Dispatcher.UIThread.CheckAccess())
                 {
-                    Dispatcher.UIThread.Post(() => Announce(text, kind, artKey, subText, holdMs));
+                    Dispatcher.UIThread.Post(() => { if (gen == Volatile.Read(ref _closeGen)) Announce(text, kind, artKey, subText, holdMs); });
                     return;
                 }
                 Queue.Add(new ChaosAnnouncement(text, kind, artKey, subText, holdMs ?? ChaosAnnounceTiming.HoldMs, 0));
@@ -70,10 +72,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             catch (Exception ex) { Log.Debug("ChaosAnnouncer.Announce: {E}", ex.Message); }
         }
 
+        /// <summary>WPF ChaosAnnouncerOverlay.cs:89-106: queue a Madam narrator line gated on NarrativeActive.</summary>
+        public static void AnnounceNarrator(string text, int bandPriority, bool interrupt, int holdMs)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(text) || !ChaosRunHost.NarrativeActive) return;
+                long gen = Volatile.Read(ref _closeGen);
+                if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(() => { if (gen == Volatile.Read(ref _closeGen)) AnnounceNarrator(text, bandPriority, interrupt, holdMs); }); return; }
+                Queue.Add(new ChaosAnnouncement(text, ChaosAnnounceKind.Narrator, null, null, holdMs, ChaosAnnounceQueue.NarratorPriority(bandPriority)));
+                if (!_showing) ShowNext(); else if (interrupt) _active?.CutShort();
+            }
+            catch (Exception ex) { Log.Debug("ChaosAnnouncer.AnnounceNarrator: {E}", ex.Message); }
+        }
+
         /// <summary>Drop any queued/visible announcement and tear the window down (run teardown, panic).
         /// Safe when idle.</summary>
         public static void CloseActive()
         {
+            Interlocked.Increment(ref _closeGen);
             Queue.Clear();
             _showing = false;
             var w = _active;
@@ -163,6 +180,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             _host.Children.Clear();   // window stays - only content goes
             if (Queue.Count == 0) { try { Hide(); } catch (Exception ex) { Log.Debug("ChaosAnnouncer hide: {E}", ex.Message); } }
             ShowNext();
+        }
+
+        /// <summary>WPF ChaosAnnouncerOverlay.cs:271-275: end the current hold so a STORY line lands after fade-out.</summary>
+        internal void CutShort()
+        {
+            if (_current is not { } a) return;
+            int lifeMs = ChaosAnnounceTiming.LifeMs(a.HoldMs);
+            if (Clock.GetElapsedTime(_startTs).TotalMilliseconds >= lifeMs) return;
+            _startTs = Clock.GetTimestamp() - (long)Math.Round(lifeMs * (Clock.TimestampFrequency / 1000.0));
+            Step();
         }
 
         private void Build(ChaosAnnouncement a, (double left, double top, double width) wa)

@@ -99,11 +99,14 @@ public sealed class ChaosBrittleAndHeartTests
                 ChaosRunHost.ForceShutdown();
 
                 // Enabled: arms at 0.20 + 0.5 * 0.60 = 0.50 progress (10s into 20s wave = 40 ticks).
-                // Each cleared field is refilled first on the run tick (WPF :983 before the heart roll at :2972),
-                // so its golden roll (0.99, miss) comes before each wave's heart rolls.
+                // Clearing the field makes the next tick's empty-field rescue (WPF ChaosModeService.cs:981) spawn at once,
+                // and that spawn's golden roll (:1165) draws first: 0.99 keeps it ordinary, then the heart's two rolls.
                 ChaosRunHost.Rng = new SequenceRandom(0.0, 0.99, 0.10, 0.50, 0.99, 0.10, 0.25);
                 var cfg = Cfg(popupHeart: true);
                 cfg.HitboxScale = 2.0;
+                // A returning player: fresh meta would offer the Ripple at 6 s (WPF ChaosModeService.cs:990-999), and that
+                // teach card holds the announcer when the heart's RESIST call is checked below.
+                ChaosMeta.State.SeenRippleTeach = true;
                 ChaosRunHost.StartRun(cfg);
                 ChaosRunHost.Overlay!.FinishCountdown();
                 ChaosRunHost.StopTimerForTests();

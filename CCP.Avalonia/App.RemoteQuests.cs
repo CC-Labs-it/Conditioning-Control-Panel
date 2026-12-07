@@ -9,6 +9,7 @@ public partial class App
     // Wire the app-lifetime relay once at creation, independent of tab/window subscriptions.
     internal static RemoteRelay WireRemoteQuestProgress(RemoteRelay relay)
     {
+        relay.SessionStarted += (_, _) => global::Avalonia.Threading.Dispatcher.UIThread.Post(() => Achievements?.RemoteSessionStarted());
         relay.CommandReceived += (_, action) =>
         {
             if (action == "trigger_panic")
@@ -18,6 +19,7 @@ public partial class App
                 // card, not a session end or disconnect, since the holiday card is stamped seen when it opens.
                 global::Avalonia.Threading.Dispatcher.UIThread.Post(() => Views.Windows.PromoCardWindow.CloseForPanic());
             }
+            global::Avalonia.Threading.Dispatcher.UIThread.Post(() => Achievements?.TrackRemoteCommand());
             try { Quests?.TrackRemoteCommand(); }
             catch (System.Exception ex) { Serilog.Log.Warning(ex, "Remote quest credit failed"); }
         };
@@ -26,7 +28,11 @@ public partial class App
             try { Quests?.TrackRemoteCommandIssued(e.TargetUnifiedId); }
             catch (System.Exception ex) { Serilog.Log.Warning(ex, "Remote quest credit failed"); }
         };
-        relay.SessionEnded += (_, _) => { if (!CoreEngine.IsRunning) RemoteStopPass.Post(); };
+        relay.SessionEnded += (_, _) =>
+        {
+            if (!CoreEngine.IsRunning) RemoteStopPass.Post();
+            global::Avalonia.Threading.Dispatcher.UIThread.Post(() => Achievements?.RemoteSessionEnded());
+        };
         relay.ControllerConnectedChanged += (_, _) =>
         {
             if (relay.IsActive && !relay.ControllerConnected && CoreSettings.Current.StopEffectsOnRemoteDisconnect && !CoreEngine.IsRunning)

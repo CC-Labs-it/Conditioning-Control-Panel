@@ -181,6 +181,31 @@ public sealed class ChaosEStimChargeTests
         }
         finally { BubbleOverlay.EndChaos(); ChaosEStimOverlay.CloseActive(); ChaosEStimOverlay.CanShow = oldCanShow; }
     });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task Ambient_trigger_does_not_conduct_or_spend_charge(bool fork) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        Setup();
+        var oldCanShow = ChaosEStimOverlay.CanShow;
+        ChaosEStimOverlay.CanShow = () => false;
+        try
+        {
+            var trigger = Bubble(0); trigger.AmbientTrigger = true;
+            var near = Bubble(100);
+            BubbleOverlay.Field.Bubbles.AddRange(new[] { trigger, near });
+            BubbleOverlay.ArmEStim(1, fork);
+            BubbleOverlay.Press(trigger, 0, 0);
+            Assert.Equal(1, BubbleOverlay.EStimCharges);
+            await Task.Delay(250);
+            Assert.False(near.Popping);
+            var chaos = Bubble(0); BubbleOverlay.Field.Bubbles.Add(chaos);
+            BubbleOverlay.Press(chaos, 0, 0);
+            Assert.Equal(0, BubbleOverlay.EStimCharges);
+        }
+        finally { BubbleOverlay.EndChaos(); ChaosEStimOverlay.CloseActive(); ChaosEStimOverlay.CanShow = oldCanShow; }
+    });
 }
 
 [Collection(RunsAloneCollection.Name)]

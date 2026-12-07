@@ -147,6 +147,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             Web.AllowNavigation = JustDropHandoff.IsSite;
             Web.RequestHeader = uri => JustDropHeaderFor(uri, JustDropHandoff.AuthToken());
             Web.InjectCarrier = true;   // the remote page speaks chrome.webview; WebKitGTK needs the shim
+            // WPF JustDropHostService.cs:111,143,422: one asset map per window life, served on its core, cleared on close.
+            var assets = JustDropAssets = new JustDropAssetMap();
+            Web.ConfigureNative = handle => Platform.JustDropAssetTransport.Attach(handle, assets);
+            Closed += (_, _) => { JustDropAssets = null; Platform.JustDropAssetTransport.Detach(assets); try { assets.Clear(); } catch (Exception ex) { Log.Debug(ex, "[Game] justdrop: asset cleanup failed"); } };
             // WPF ChaosWebViewHost.cs:1227-1231,1562-1578: register before the first document.
             Web.WindowsDocumentStartScript = JustDropEscapeScript;
             // Keep the fallback for WebKit and for a failed WebView2 registration.
@@ -194,7 +198,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             bar.Children.Add(toggle);
             bar.Children.Add(new TextBlock
             {
-                Text = "Just Drop", Margin = new Thickness(12, 0, 8, 0),
+                Text = Loc.Get("jd_door_title"), Margin = new Thickness(12, 0, 8, 0),
                 VerticalAlignment = VerticalAlignment.Center, FontSize = 12,
                 FontWeight = FontWeight.SemiBold, Foreground = this.TryFindResource("PinkBrush", out var pink) ? pink as IBrush : Brushes.HotPink
             });
@@ -342,6 +346,26 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             _justDropToyWatch = null;
         }
 
+        internal JustDropAssetMap? JustDropAssets { get; private set; }
+
+        /// <summary>WPF OnHostAsk assets-request (JustDropHostService.cs:309-321): exactly one 'assets' answer per ask,
+        /// same kind, empty on a fault or where this engine cannot serve the urls.</summary>
+        private void AnswerJustDropAssets(JObject o)
+        {
+            // The sender is the site: HandleMessage only runs for a JustDropHandoff.IsSite page (WPF IsSiteSource).
+            if (!JustDropBridge.IsPageEnvelope(o) || JustDropBridge.ParseAssets(o["payload"] as JObject) is not { } ask) return;
+            var assets = JustDropAssets;
+            if (assets == null) return;
+            _ = System.Threading.Tasks.Task.Run(() => Platform.JustDropAssetTransport.Urls(assets, ask.Video, ask.Max))
+                .ContinueWith(t =>
+                {
+                    if (JustDropAssets != assets) return;
+                    var kind = ask.Video ? "video" : "image";
+                    var urls = t.IsFaulted ? new System.Collections.Generic.List<string>() : t.Result;
+                    Post(JustDropBridge.Envelope("assets", new { kind, items = urls.Select(url => new { url, kind }).ToArray() }));
+                }, System.Threading.Tasks.TaskScheduler.FromCurrentSynchronizationContext());
+        }
+
         /// <summary>WPF OnPageMessage: caps-request, haptic and assets-request are taken only from the live site
         /// in the v1 justdrop envelope; session-exit/complete stop haptics; everything else goes to Core JustDropService.</summary>
         private void HandleJustDrop(JObject o)
@@ -364,6 +388,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                             Log.Debug("[Game] justdrop: '{Type}' refused (not the site's envelope)", type);
                             return;
                         }
+                        if (type == "assets-request") { if (!_closing) AnswerJustDropAssets(o); return; }   // #5736: serve the player's assets
                         HandleJustDropHostAsk(type, o["payload"] as JObject);
                         return;
                     case "session-exit":
@@ -390,12 +415,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     Post(JustDropBridge.Caps(JustDropHapticDirector.Ready, CoreHaptics.Service?.IsConnected == true,
                         images: 0, videos: 0,
                         JustDropBridge.EffectiveMediaSource(s?.MediaSource, s?.HasRemoteMediaConsent ?? false)));
-                    break;
-                case "assets-request":
-                    if (JustDropBridge.ParseAssets(payload) is not { } ask) return;
-                    // shortcut: asset serving lands in s19-justdrop-host-b; answer with an empty list so the page never hangs.
-                    var kind = ask.Video ? "video" : "image";
-                    Post(JustDropBridge.Envelope("assets", new { kind, items = Array.Empty<object>() }));
                     break;
             }
         }

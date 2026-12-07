@@ -1,18 +1,23 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Controls;
+using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Chaos;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Avalonia.Views.Windows;
+using ConditioningControlPanel.Services.Bark;
 using ConditioningControlPanel.Services.Chaos;
 using Xunit;
 using IconKind = FluentIcons.Common.Symbol;
@@ -26,10 +31,24 @@ public sealed class ChaosAnnouncerOverlayTests
 {
     private sealed class SteppedClock : TimeProvider
     {
+        private readonly List<(long due, Action cb)> _timers = new();
+        private DateTimeOffset _now = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
         public long Ticks;
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
         public override long GetTimestamp() => Ticks;
-        public void Advance(int ms) => Ticks += TimeSpan.FromMilliseconds(ms).Ticks;
+        public override DateTimeOffset GetUtcNow() => _now;
+        public override ITimer CreateTimer(TimerCallback cb, object? s, TimeSpan due, TimeSpan p)
+        {
+            var e = (Ticks + due.Ticks, (Action)(() => cb(s)));
+            if (due != Timeout.InfiniteTimeSpan) _timers.Add(e);
+            return new Handle(() => _timers.Remove(e));
+        }
+        public void Advance(int ms)
+        {
+            Ticks += TimeSpan.FromMilliseconds(ms).Ticks; _now = _now.AddMilliseconds(ms);
+            foreach (var t in _timers.Where(x => x.due <= Ticks).ToList()) { _timers.Remove(t); t.cb(); }
+        }
+        private sealed class Handle(Action d) : ITimer { public bool Change(TimeSpan a, TimeSpan b) => true; public void Dispose() => d(); public ValueTask DisposeAsync() { d(); return ValueTask.CompletedTask; } }
     }
 
     private static void Setup()
@@ -280,4 +299,123 @@ public sealed class ChaosAnnouncerOverlayTests
         Assert.Equal(32, top);
         Assert.Equal(1216, width);
     }
+
+    private sealed class AudioProbe : IDisposable
+    {
+        private readonly (Func<string, float, string, Action<TimeSpan>?, Action?, Action?>?, Action<int>?, Action<long>?, Func<long>?) _old =
+            (CoreAudio.PlayStoppableProvider, CoreAudio.DuckProvider, CoreAudio.UnduckProvider, CoreAudio.DuckGenerationProvider);
+        public readonly List<(string path, float vol, string tag)> Played = new();
+        public readonly List<int> Ducks = new();
+        public readonly List<long> Unducks = new();
+        public int Stops;
+        public Action<TimeSpan>? LastOnStarted;
+        public Action? BeforePlayReturn;
+        public AudioProbe()
+        {
+            CoreAudio.PlayStoppableProvider = (p, v, t, s, _) => { Played.Add((p, v, t)); LastOnStarted = s; BeforePlayReturn?.Invoke(); return () => Stops++; };
+            (CoreAudio.DuckProvider, CoreAudio.UnduckProvider, CoreAudio.DuckGenerationProvider) = (Ducks.Add, Unducks.Add, () => 7);
+        }
+        public void Dispose() => (CoreAudio.PlayStoppableProvider, CoreAudio.DuckProvider, CoreAudio.UnduckProvider, CoreAudio.DuckGenerationProvider) = _old;
+    }
+
+    private static void WithNarrator(SteppedClock clock, string clipKey, Action<AudioProbe, string, BarkEngine, List<BarkSpeech>> body)
+    {
+        var s = CoreSettings.Current;
+        var saved = (s.NarrativeModeEnabled, s.MasterVolume, s.AvatarEnabled, s.BarkChatSuppressionMs, ChaosRunHost.ActiveMode);
+        var root = Path.Combine(Path.GetTempPath(), "ccp-narrator-" + Guid.NewGuid().ToString("N"));
+        var clip = Path.Combine(root, "narrator", clipKey + ".mp3");
+        Directory.CreateDirectory(Path.GetDirectoryName(clip)!); File.WriteAllBytes(clip, new byte[] { 1, 2, 3 });
+        ChaosArt.RootsOverride = () => new[] { root }; ChaosNarrator.Clock = clock;
+        var said = new List<BarkSpeech>();
+        var barks = new BarkEngine(() => new BarkRuleSet(new[] { new BarkRule { Id = "r-" + Guid.NewGuid().ToString("N"), Trigger = "AttentionCheckFail", VariantPool = new() { new BarkVariant("eyes") } } }), new Random(1)) { Clock = clock };
+        BarkHead.Seed(barks); barks.Speak = said.Add; barks.Start();
+        using var audio = new AudioProbe();
+        try { (s.NarrativeModeEnabled, s.MasterVolume, s.AvatarEnabled, s.BarkChatSuppressionMs, ChaosRunHost.ActiveMode) = (true, 80, true, 0, ChaosPlayMode.Story); body(audio, clip, barks, said); }
+        finally { ChaosNarrator.Reset(); ChaosNarrator.Clock = TimeProvider.System; ChaosArt.ResetForTest(); (s.NarrativeModeEnabled, s.MasterVolume, s.AvatarEnabled, s.BarkChatSuppressionMs, ChaosRunHost.ActiveMode) = saved; try { Directory.Delete(root, true); } catch { } }
+    }
+
+    [Fact]
+    public async Task Narrator_speak_plays_audio_ducks_announces_and_holds_barks_until_done() => await Run(clock => WithNarrator(clock, "line1", (audio, clip, barks, said) =>
+    {
+        CoreSettings.Current.ChaosAnnouncerEnabled = false; ChaosRunHost.ActiveMode = ChaosPlayMode.FreeDesktop;
+        ChaosAnnouncerOverlay.AnnounceNarrator("silent", (int)ChaosBand.Reactive, false, 2400);
+        Assert.Null(ChaosAnnouncerOverlay.Active);
+        ChaosRunHost.ActiveMode = ChaosPlayMode.Story;
+        ChaosNarrator.Speak(new ChaosNarrativeCue { Text = "good girl.", AudioKey = "line1", Band = ChaosBand.Reactive }, interrupt: false);
+        Assert.True(ChaosNarrator.IsPlaying);
+        Assert.Equal(new[] { ChaosNarrator.DuckStrength }, audio.Ducks);
+        Assert.Equal((clip, 0.8f, "chaos-narrator"), Assert.Single(audio.Played));
+        Assert.Equal(("good girl.", ChaosAnnounceKind.Narrator), (ChaosAnnouncerOverlay.Active!.Current!.Text, ChaosAnnouncerOverlay.Active.Current.Kind));
+        Assert.False(barks.Raise("AttentionCheckFail"));
+        clock.Advance(2620);   // 2400 ms min dwell + 220 ms tail
+        Assert.False(ChaosNarrator.IsPlaying);
+        Assert.Equal(new[] { 7L }, audio.Unducks);
+        Assert.True(barks.Raise("AttentionCheckFail"));
+        Assert.Single(said);
+    }));
+
+    [Fact]
+    public async Task Story_narrator_interrupt_cuts_current_announcement_short() => await Run(clock => WithNarrator(clock, "cut", (_, _, _, _) =>
+    {
+        ChaosAnnouncerOverlay.Announce("long teach line", ChaosAnnounceKind.Item, holdMs: ChaosAnnounceTiming.TeachHoldMs);
+        ChaosAnnouncerOverlay.Announce("later gameplay", ChaosAnnounceKind.Streak);
+        ChaosAnnouncerOverlay.AnnounceNarrator("story beat", (int)ChaosBand.Story, interrupt: true, holdMs: 2400);
+        Step(clock, ChaosAnnounceTiming.OutMs);
+        Assert.Equal(("story beat", ChaosAnnounceKind.Narrator), (ChaosAnnouncerOverlay.Active!.Current!.Text, ChaosAnnouncerOverlay.Active.Current.Kind));
+    }));
+
+    [Fact]   // WPF ChaosNarrator.cs:131 ducks once per window; ResolveAudio never leaves assets/Chaos/narrator.
+    public async Task Narrator_ducks_once_per_speaking_window_and_rejects_escaping_keys() => await Run(clock => WithNarrator(clock, "line1", (audio, _, _, _) =>
+    {
+        ChaosNarrator.Speak(new ChaosNarrativeCue { Text = "one", AudioKey = "line1", Band = ChaosBand.Reactive }, interrupt: false);
+        ChaosNarrator.PlayCardLine("line1", "two");
+        Assert.Equal((1, 2, 1), (audio.Ducks.Count, audio.Played.Count, audio.Stops));
+        Assert.Null(ChaosNarrator.ResolveAudio("../narrator/line1"));
+        Assert.Null(ChaosNarrator.ResolveAudio(Path.GetFullPath("line1")));
+    }));
+
+    [Fact]   // WPF announces with a blocking Invoke, so nothing lands after CloseActive (panic, run end).
+    public async Task Close_drops_announcements_posted_from_another_thread() => await Run(clock => WithNarrator(clock, "cut", (_, _, _, _) =>
+    {
+        Task.Run(() => ChaosAnnouncerOverlay.Announce("late", ChaosAnnounceKind.Item)).Wait();
+        Task.Run(() => ChaosAnnouncerOverlay.AnnounceNarrator("late madam", (int)ChaosBand.Story, true, 2400)).Wait();
+        ChaosAnnouncerOverlay.CloseActive();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Null(ChaosAnnouncerOverlay.Active);
+    }));
+
+    [Fact]   // WPF CutShort only restarts the hold timer; a line already fading keeps its fade.
+    public async Task Story_interrupt_during_fade_out_does_not_restart_the_fade() => await Run(clock => WithNarrator(clock, "cut", (_, _, _, _) =>
+    {
+        ChaosAnnouncerOverlay.Announce("fading", ChaosAnnounceKind.Item);
+        Step(clock, ChaosAnnounceTiming.LifeMs(ChaosAnnounceTiming.HoldMs) + 100);
+        ChaosAnnouncerOverlay.AnnounceNarrator("story beat", (int)ChaosBand.Story, interrupt: true, holdMs: 2400);
+        Step(clock, ChaosAnnounceTiming.OutMs - 100);
+        Assert.Equal("story beat", ChaosAnnouncerOverlay.Active!.Current!.Text);
+    }));
+
+    [Fact]
+    public async Task Safety_panic_and_run_end_cut_narrator_release_duck_and_bark_hold() => await Run(clock => WithNarrator(clock, "cut", (audio, _, barks, _) =>
+    {
+        ChaosNarrator.Speak(new ChaosNarrativeCue { Text = "panic test", AudioKey = "cut", Band = ChaosBand.Story }, interrupt: true);
+        Assert.False(barks.Raise("AttentionCheckFail"));
+        PanicSurfaces.All.Single(x => x.Id == "chaos").Stop(null);
+        Assert.Equal((1, false, 1, (ChaosAnnouncerOverlay?)null), (audio.Stops, ChaosNarrator.IsPlaying, audio.Unducks.Count, ChaosAnnouncerOverlay.Active));
+        Assert.True(barks.Raise("AttentionCheckFail"));
+
+        ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3, BoonDraftEnabled = false, PlayMode = ChaosPlayMode.Story });
+        ChaosRunHost.Overlay!.FinishCountdown();
+        ChaosNarrator.Speak(new ChaosNarrativeCue { Text = "run end test", AudioKey = "cut", Band = ChaosBand.Reactive }, interrupt: false);
+        Assert.False(barks.Raise("AttentionCheckFail"));
+        ChaosRunHost.RequestStop();
+        Assert.Equal((2, false, 2, (ChaosAnnouncerOverlay?)null), (audio.Stops, ChaosNarrator.IsPlaying, audio.Unducks.Count, ChaosAnnouncerOverlay.Active));
+        Assert.True(barks.Raise("AttentionCheckFail"));
+
+        audio.BeforePlayReturn = ChaosNarrator.Reset;   // stop wins over an in-flight start
+        ChaosNarrator.Speak(new ChaosNarrativeCue { Text = "race", AudioKey = "cut", Band = ChaosBand.Story }, interrupt: true);
+        Assert.Equal((3, false, 3), (audio.Stops, ChaosNarrator.IsPlaying, audio.Unducks.Count));
+        audio.LastOnStarted?.Invoke(TimeSpan.FromSeconds(5));
+        Assert.False(ChaosNarrator.IsPlaying);
+        Assert.Equal(3, audio.Ducks.Count);
+    }));
 }

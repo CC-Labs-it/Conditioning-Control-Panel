@@ -69,6 +69,25 @@ public sealed class BrowserUnsafeVideoCacheTests : IDisposable
     }
 
     [Fact]
+    public void PackVideoDecrypt_RegistersTheEntryKey_SoAFailedClipStaysUnsafeOnTheNextDraw()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ccp-unsafe-pack-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            ContentPackStoreTests.WritePack(root, "p1", "One", ("v.mp4", "video"));
+            var settings = new ConditioningControlPanel.Models.AppSettings();
+            var store = new ConditioningControlPanel.Services.ContentPackStore(() => root, () => settings, () => { }, tempDir: () => Path.Combine(root, ".temp"));
+            var pool = new ConditioningControlPanel.Services.PackMediaPool(ConditioningControlPanel.Services.ContentPackStore.VideoType, store: () => store);
+            var first = pool.TryDraw(0)!;
+            BrowserUnsafeVideoCache.Add(first, "test");
+            var second = pool.TryDraw(0)!;
+            Assert.NotEqual(first, second);
+            Assert.True(BrowserUnsafeVideoCache.Contains(second));
+        }
+        finally { try { Directory.Delete(root, true); } catch { } }
+    }
+
+    [Fact]
     public void AddedFile_IsSavedAfterTheDebounce_AndSurvivesAReload()
     {
         var clip = TempClip(30);

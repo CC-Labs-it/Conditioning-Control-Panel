@@ -636,7 +636,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _stampPopProgress!.Foreground = info.Completed ? QuestStampDoneInk : accent;
             _stampPopProgress.Text = $"{current} / {def.TargetValue}";
             int left = display.Remaining;
-            _stampPopRemaining!.Text = info.Completed ? "done" : left > 0 ? $"{left} to go" : "";
+            _stampPopRemaining!.Text = info.Completed ? Loc.Get("leash_step_done") : left > 0 ? Loc.GetF("shop_sheet_to_go", left) : "";
         }
 
         private void ShowStampPopup(QuestStampInfo info, bool animate)

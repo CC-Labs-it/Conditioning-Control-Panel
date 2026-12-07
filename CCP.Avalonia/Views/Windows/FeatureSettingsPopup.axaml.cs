@@ -11,6 +11,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Styling;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Views.Dialogs;
+using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows
@@ -532,7 +533,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // Button row
             var buttonGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*") };
 
-            var addButton = PhraseButton("+ Add", AddGreen, new Thickness(0, 0, 4, 0));
+            var addButton = PhraseButton(Loc.Get("btn_add_2"), AddGreen, new Thickness(0, 0, 4, 0));
             addButton.Click += (_, _) => AddPhrase(phrases, listBox, countText);
             Grid.SetColumn(addButton, 0);
             buttonGrid.Children.Add(addButton);
@@ -542,7 +543,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             Grid.SetColumn(removeButton, 1);
             buttonGrid.Children.Add(removeButton);
 
-            var clearButton = PhraseButton("Clear", NeutralGrey, new Thickness(4, 0, 0, 0));
+            var clearButton = PhraseButton(Loc.Get("btn_clear"), NeutralGrey, new Thickness(4, 0, 0, 0));
             clearButton.Click += (_, _) => ClearPhrases(phrases, listBox, countText);
             Grid.SetColumn(clearButton, 2);
             buttonGrid.Children.Add(clearButton);
@@ -645,7 +646,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             if (enabledPhrases == null || enabledPhrases.Count == 0)
             {
-                Notify("Import", "No enabled phrases found in global settings.");
+                Notify(Loc.Get("btn_import"), "No enabled phrases found in global settings.");
                 return;
             }
 

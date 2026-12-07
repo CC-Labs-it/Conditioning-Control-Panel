@@ -238,7 +238,7 @@ namespace ConditioningControlPanel.Avalonia
 
         /// <summary>The achievement engine (achievements.json), or null on the headless render path.
         /// Login streak startup is handled by LoginStreakHead.</summary>
-        internal static AchievementEngine? Achievements { get; private set; }
+        internal static AchievementEngine? Achievements { get; set; }
         private DispatcherTimer? _achievementSaveTimer;
         private DispatcherTimer? _achievementEffectsTimer;
 
@@ -822,8 +822,12 @@ namespace ConditioningControlPanel.Avalonia
             ConditioningControlPanel.Services.AIService.LocalAiService.PersistentMemoryRecalled += OnCompanionMemoryRecalled;
         }
 
-        private static void OnCompanionMemoryRecalled(object? sender, EventArgs e) =>
-            global::Avalonia.Threading.Dispatcher.UIThread.Post(() => Achievements?.TryUnlockExclusive("she_remembers"));
+        private static void OnCompanionMemoryRecalled(object? sender, EventArgs e)
+        {
+            void Credit() => Achievements?.TryUnlockExclusive("she_remembers");
+            if (global::Avalonia.Threading.Dispatcher.UIThread.CheckAccess()) Credit();
+            else global::Avalonia.Threading.Dispatcher.UIThread.Post(Credit);
+        }
 
         /// <summary>WPF FlashDisplayed / SubliminalDisplayed / OnBubblePopped, as a MemorySignalWriter feature id.</summary>
         internal static event Action<string>? FeatureUsed;
@@ -1098,7 +1102,7 @@ namespace ConditioningControlPanel.Avalonia
         internal static async Task StartBehindSplash(Views.Windows.SplashScreen? splash,
             Func<Func<double, string, Task>, Task> start, Func<global::Avalonia.Controls.Window?> shell, Action? completed = null)
         {
-            if (splash is null) { await start(static (_, _) => Task.CompletedTask); completed?.Invoke(); return; }
+            if (splash is null) { await start(static (_, _) => Task.CompletedTask); EndStartup(completed); return; }
             try
             {
                 await start((progress, status) => { splash.ShowStep(progress, status); return splash.NextFrame(); });
@@ -1115,7 +1119,13 @@ namespace ConditioningControlPanel.Avalonia
             window?.Show();
             splash.SetProgress(1.0, "Ready!");
             splash.FadeOutAndClose(() => { if (window is { IsVisible: true }) window.Activate(); });
-            completed?.Invoke(); // WPF App.xaml.cs:4069-4074: initialization has finished successfully.
+            EndStartup(completed); // WPF App.xaml.cs:4069-4074: initialization has finished successfully.
+        }
+
+        private static void EndStartup(Action? completed)
+        {
+            Platform.UiHangWatchdog.Current?.EndStartup();
+            completed?.Invoke();
         }
 
         private Platform.GazeDriftCorrection? _gazeDrift;
@@ -1863,6 +1873,11 @@ namespace ConditioningControlPanel.Avalonia
                 }
                 QueuePendingDeeperFileOpen(shell, desktop.Args);
                 RouteHandoffsOnceOpened(shell);
+                Dispatcher.UIThread.Post(() =>
+                {
+                    try { Views.Games.GameWindow.LaunchDtrhFromArgs(desktop.Args); }
+                    catch (Exception ex) { Serilog.Log.Warning(ex, "--dtrh launch failed"); }
+                }, DispatcherPriority.ApplicationIdle);
                 var boot = Views.Windows.LauncherWindow.Boot;
                 bool panelHidden = Services.Launcher.LauncherBoot.PanelStartsHidden(boot, Views.Windows.MainShellWindow.LockdownActive);
                 Serilog.Log.Information("[Launcher] boot surface {Surface} game {GameId}, panel shown: {Shown}", boot.Surface, boot.GameId, !panelHidden);
@@ -2269,6 +2284,8 @@ namespace ConditioningControlPanel.Avalonia
             _achievementEffectsTimer?.Stop();
             try { SaveAchievementsOnExit(_achievementSaveTimer, Achievements); } catch { /* the store logs write failures */ }
             ArmExitBackstop();
+            // WPF App.xaml.cs:5936 restores the desktop before slow teardown.
+            try { Platform.WallpaperHead.Service?.ShutdownAsync().Wait(TimeSpan.FromSeconds(3)); } catch { }
             ExitStep("media and libvlc teardown");
 
             FlushEmiDeskOnExit();   // #5632: appClosing flinch, unwire, then save emi-desk.json now
@@ -2297,7 +2314,6 @@ namespace ConditioningControlPanel.Avalonia
             try { Platform.AudioSyncHost.Stop(); } catch { }
             try { Platform.LibVlcAudio.Instance?.Shutdown(); } catch { }
             try { Platform.LayeredAudio.Instance?.Shutdown(); } catch { }
-            try { Platform.WallpaperHead.Service?.ShutdownAsync().Wait(TimeSpan.FromSeconds(3)); } catch { }
             try { ReleaseContent?.Dispose(); } catch { }
             try { Platform.ChasterHead.Service?.Dispose(); } catch { }
 
@@ -2348,6 +2364,7 @@ namespace ConditioningControlPanel.Avalonia
             try { Views.Overlays.KeywordHighlightOverlay.CloseAll(); } catch { }
             try { Views.Overlays.BlinkTrainerSession.Stop(); } catch { /* WPF Application.Exit += Stop */ }
             try { Views.Chaos.ChaosRunHost.ForceShutdown(); } catch { /* WPF App.OnExit:6241 Chaos.ForceShutdown */ }
+            try { Views.Games.GameWindow.CloseDtrhForExit(); } catch { /* WPF App.OnExit:5948 DtrhHostService.CloseActive */ }
             try { Views.Games.GameWindow.CloseCounterForExit(); } catch { /* WPF App.OnExit:6433 CloseFor(CloseAppExit) */ }
             try { Views.Games.GameWindow.DrainGoonInboxForExit(TimeSpan.FromSeconds(3)); } catch { /* partner media never outlives the app */ }
             try { global::ConditioningControlPanel.Avalonia.Possession.PossessionAvaloniaHead.Warden?.Dispose(); } catch { }

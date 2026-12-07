@@ -7,6 +7,7 @@ using System.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
+using ConditioningControlPanel.Services;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -54,6 +55,77 @@ public class VideoWedgeWatchdogTests
             finally { LibVlcAudio.Shared = old; }
         }
     }
+
+    [Fact]
+    public Task BrowserPlaybackDisarmsWatchdogAndCloseRemainsSafe() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var rig = new MandatoryVideoBrowserTests.Rig();
+        await rig.Open(strict: true);
+        var overlay = MandatoryVideoOverlay.Instance;
+        Assert.NotNull(overlay.Browser);
+        Assert.True(overlay._wedge is { Live: false });   // unarmed, escape hatch kept
+        Assert.True(overlay.VetoStrictClose(true));
+        rig.Video.Stop();
+        Assert.Empty(overlay.Windows);
+        Assert.Null(overlay.Browser);
+        Assert.Null(overlay._wedge);
+    });
+
+    [Fact]
+    public void PreRollAndTeardownStallsRunNoDestructiveRung()
+    {
+        AvaloniaTestDispatcher.Run(() =>
+        {
+            var preRoll = new ConcurrentQueue<VideoWedgeLadder.WedgeAction>();
+            var teardown = new ConcurrentQueue<VideoWedgeLadder.WedgeAction>();
+            var live = new ConcurrentQueue<VideoWedgeLadder.WedgeAction>();
+            using var unarmed = new VideoWedgeWatchdog((_, _) => { }, rescue: preRoll.Enqueue);
+            using var closing = new VideoWedgeWatchdog((_, _) => { }, cleaning: () => true, rescue: teardown.Enqueue);
+            using var playing = new VideoWedgeWatchdog((_, _) => { }, rescue: live.Enqueue);
+            closing.ArmPlayback();
+            playing.ArmPlayback();
+            Thread.Sleep(TimeSpan.FromSeconds(21));
+            Assert.Empty(preRoll);
+            Assert.Empty(teardown);
+            Assert.Equal(new[] { VideoWedgeLadder.WedgeAction.StopPlayers, VideoWedgeLadder.WedgeAction.RetireInstance }, live.ToArray());
+            Assert.True(unarmed.StallSeen && closing.StallSeen && playing.StallSeen);
+        });
+    }
+
+    private sealed class Decoder : IMandatoryPlayback
+    {
+        internal readonly ManualResetEventSlim Stopped = new();
+        internal int StopThread;
+        public long Time { get; set; }
+        public long Length => 60000;
+        public bool IsPlaying => true;
+        public bool IsSeekable => false;
+        public bool HasVideo => true;
+        public void SetPause(bool paused) { }
+        public void Stop() { StopThread = Environment.CurrentManagedThreadId; Stopped.Set(); }
+        public void Dispose() { }
+    }
+
+    [Fact]
+    public Task WedgedPlaybackStopsPlayerOffThreadThenTearsDownWhenTheDispatcherDrains() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var decoder = new Decoder();
+        var overlay = new MandatoryVideoOverlay(() => decoder);
+        try
+        {
+            overlay.Show("fake.mp4", false);
+            var watchdog = overlay._wedge;
+            Assert.NotNull(watchdog);
+            Assert.True(watchdog.Live);
+            Thread.Sleep(TimeSpan.FromSeconds(10));   // the UI thread is wedged
+            Assert.True(decoder.Stopped.Wait(TimeSpan.FromSeconds(5)), "rung 1 did not stop the player while the UI thread was blocked");
+            Assert.NotEqual(Environment.CurrentManagedThreadId, decoder.StopThread);
+            for (var i = 0; i < 100 && overlay._wedge != null; i++) await Task.Delay(20);
+            Assert.Null(overlay._wedge);   // the posted rescue teardown closed the clip
+            Assert.Equal(-1, overlay.FirstFrameMs);
+        }
+        finally { overlay.CloseAll(); }
+    });
 
     [Fact]
     public void BlockedDispatcherReleasesEveryCachedWindowAndStrictVeto()
