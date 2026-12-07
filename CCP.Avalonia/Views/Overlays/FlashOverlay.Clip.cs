@@ -52,10 +52,16 @@ internal static partial class FlashOverlay
         _clipLoop.Start();
     }
 
+    private static readonly List<ClipState> ClipScratch = new();
+    private static void TryStartClip(ClipState s) { s.Player = FlashClipPlayer.TryStart(s.Path, s.Width, s.Speed, s.Window.SetPicture, () => s.Window.SetPicture(s.Poster), out var atCap, flash: true); (s.Attempted, s.Refused) = FlashClipUpgrade.AfterTry(s.Player != null, atCap); }
+
     internal static void ClipTick()
     {
-        foreach (var state in Clips.ToArray())
+        ClipScratch.Clear();
+        for (var i = 0; i < Clips.Count; i++) ClipScratch.Add(Clips[i]);
+        for (var i = 0; i < ClipScratch.Count; i++)
         {
+            var state = ClipScratch[i];
             bool showing = !state.Window.IsFadingOut && state.Window.Exit == null && state.Window.Shatter == null;
             if (state.Player is { } player)
             {
@@ -69,10 +75,8 @@ internal static partial class FlashOverlay
             }
             if (FlashClipUpgrade.ShouldTryStart(true, true, showing, state.Player != null,
                     state.Attempted, state.Refused, FlashClipPlayer.CanStartFlash))
-            {
-                state.Player = FlashClipPlayer.TryStart(state.Path, state.Width, state.Speed, state.Window.SetPicture, () => state.Window.SetPicture(state.Poster), out var atCap, flash: true);
-                (state.Attempted, state.Refused) = FlashClipUpgrade.AfterTry(state.Player != null, atCap);
-            }
+                TryStartClip(state);
         }
+        ClipScratch.Clear();
     }
 }

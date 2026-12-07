@@ -127,10 +127,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (!any) StopDeckTick();
         }
 
+        private static int IndexOfActive(FlashOverlayWindow w) { for (var i = 0; i < Active.Count; i++) if (Active[i].Window == w) return i; return -1; }
+
         /// <summary>WPF RaiseDeckWindow (:2938) + FlashLayer.BringToFront: in the air, it is the top card.</summary>
         private static void RaiseDeck(FlashOverlayWindow w)
         {
-            var i = Active.FindIndex(e => e.Window == w);
+            var i = IndexOfActive(w);
             if (i < 0) return;
             var entry = Active[i];
             Active.RemoveAt(i);
@@ -143,7 +145,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private static void DeckHover(FlashOverlayWindow w, bool over)
         {
             if (w.Deck is not { } deck) return;
-            var at = Active.FindIndex(e => e.Window == w);
+            var at = IndexOfActive(w);
             if (!over || at < 0) { deck.Hover = false; return; }
             var r = Active[at].Rect;
             double sx = 0, sy = 0;
