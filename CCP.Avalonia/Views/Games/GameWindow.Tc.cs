@@ -6,9 +6,10 @@
 // the page's own exit ends on its exit-done or at 800 ms. Escape is its pause (GameWindow.Escape.cs); panic closes it
 // with every other game (PanicSurfaces "games"). The save carry is in GameWindow.Tc.Save.cs; toy pulses and live settings
 // in GameWindow.Tc.Feel.cs. Not on this head yet, so the init does not offer them: pictures and the Sparkles medal
-// (s20-tc-media) and the Llama Expo (s20-tc-expo). Their frames are refused here with a log line.
+// (s20-tc-media). Their frames are refused here with a log line. The Llama Expo download is GameWindow.Tc.Expo.cs.
 using System;
 using System.IO;
+using System.Threading.Tasks;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Windows;
@@ -75,6 +76,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             if (_tcOpen) return;
             _tcOpen = true;
             _tcEdition = TcReadEdition();
+            TcExpoOnLaunch();
             _tcFocusHeld = false;
             _tcCloseAskedUtc = null;
             _tcLastAnyUtc = _tcLastBeatUtc = DateTime.UtcNow;
@@ -99,6 +101,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             try { _tcWatch?.Stop(); } catch (Exception ex) { Diag.Swallowed(ex); }
             try { _tcCloseClock?.Stop(); } catch (Exception ex) { Diag.Swallowed(ex); }
             _tcWatch = _tcCloseClock = null;
+            CloseTcExpo();   // the partial stays for the next press
             _tcCloseAskedUtc = null;
             Activated -= OnTcActivated;
             // Post() drops frames once closing; this one goes straight to the page, as WPF posts it before Dispose.
@@ -118,7 +121,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             try
             {
                 var s = CoreSettings.Current;
-                var caps = TcRules.Caps(_tcEdition, saveSlot: TcSaveSlotOpen);
+                var caps = TcRules.Caps(_tcEdition, saveSlot: TcSaveSlotOpen, TcExpoCap());
                 Post(TcHostRules.InitFrame(LocalizationManager.Instance.CurrentLanguage, s.MotionLevel, GentleVisuals.On, CoreMods.ActiveModId, caps,
                     picturesOn: false, sparkles: false, toys: true, toysConnected: TcToysReady, ownMedia: false));
             }
@@ -149,6 +152,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                         // Every ready, the first and each Main-menu reload, gets a fresh init (15d5a5e50a).
                         IsReady = true;
                         _tcLastBeatUtc = _tcLastAnyUtc;
+                        // WPF OnPageReady: with no Expo size yet, wait for the manifest read, at most 1.5 s from open.
+                        if (TcExpoInitHold() is var hold && hold > TimeSpan.Zero && _tcExpoSizeRead is { } read)
+                        {
+                            _ = Task.WhenAny(read, Task.Delay(hold)).ContinueWith(_ => Dispatcher.UIThread.Post(() =>
+                            {
+                                if (_tcOpen && !_closing) PostTcInit();
+                            }), TaskScheduler.Default);
+                            break;
+                        }
                         PostTcInit();
                         break;
                     case "heartbeat":
@@ -177,6 +189,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                         break;
                     case "haptic":
                         OnTcHaptic(f);
+                        break;
+                    case "expo-fetch":
+                        OnTcExpoFetch();   // the page sends it only from a press
+                        break;
+                    case "expo-cancel":
+                        StopTcExpo();
                         break;
                     case "nudge":
                         OpenTcTierCard();   // desktop: every nudge is the tier compare card (Contract v2)
