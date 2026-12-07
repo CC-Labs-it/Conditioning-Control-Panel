@@ -4,6 +4,8 @@
   "chaos_label_spanked": "SPANKED",
   "chaos_last_breath_announce": "last breath x{0:0}",
   "avatar_bubble_count_win": "Good girl. So smart.",
+  "video_attention_default_target": "CLICK ME", "video_attention_mercy": "BAMBI GETS MERCY", "video_attention_troll": "NICE TRY!\nWATCH AGAIN 😜", "video_attention_fail": "MISSED IT!\nTRY AGAIN", "takeover_announcer_eyebrow": "TAKEOVER", "speak_cue_eyebrow": "SAY IT",
+  "race_load_track_title": "Load a track", "race_filter_audio": "Audio", "race_err_no_audio": "audio playback is not available on this machine", "race_err_not_found": "Track file not found", "race_err_open": "the track would not open", "race_err_decode_timeout": "the track took too long to decode", "race_err_decode": "the track would not decode",
   "chaos_no_focus_announce": "NO FOCUS TO DEFUSE",
   "chaos_unleashed_announce": "UNLEASHED",
   "mod_art_frame_surface_railChip": "Rail chip", "mod_art_frame_surface_railCard": "Rail launcher", "mod_art_frame_surface_playCard": "Play card header", "mod_art_frame_surface_playCardTall": "Play card header (tall)", "mod_art_frame_surface_loomStrip": "Loom strip", "mod_art_frame_surface_playHero": "Play hero banner", "mod_art_frame_surface_pageHeader": "Page header", "mod_art_frame_surface_intakeStrip": "Intake strip",

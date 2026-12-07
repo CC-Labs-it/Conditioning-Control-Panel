@@ -198,7 +198,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             bar.Children.Add(toggle);
             bar.Children.Add(new TextBlock
             {
-                Text = "Just Drop", Margin = new Thickness(12, 0, 8, 0),
+                Text = Loc.Get("jd_door_title"), Margin = new Thickness(12, 0, 8, 0),
                 VerticalAlignment = VerticalAlignment.Center, FontSize = 12,
                 FontWeight = FontWeight.SemiBold, Foreground = this.TryFindResource("PinkBrush", out var pink) ? pink as IBrush : Brushes.HotPink
             });

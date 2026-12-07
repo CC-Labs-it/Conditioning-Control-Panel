@@ -4,6 +4,8 @@
   "chaos_label_spanked": "ОТШЛЁПАН",
   "chaos_last_breath_announce": "последнее дыхание x{0:0}",
   "avatar_bubble_count_win": "Умница. Какая сообразительная.",
+  "video_attention_default_target": "НАЖМИ", "video_attention_mercy": "ПОЩАДА ДЛЯ БАМБИ", "video_attention_troll": "ХОРОШАЯ ПОПЫТКА\nСМОТРИ СНОВА", "video_attention_fail": "ПРОМАХ\nПОПРОБУЙ СНОВА", "takeover_announcer_eyebrow": "ЗАХВАТ", "speak_cue_eyebrow": "СКАЖИ",
+  "race_load_track_title": "Загрузить трек", "race_filter_audio": "Аудио", "race_err_no_audio": "Воспроизведение аудио недоступно на этом устройстве", "race_err_not_found": "Файл трека не найден", "race_err_open": "Не удалось открыть трек", "race_err_decode_timeout": "Декодирование трека заняло слишком много времени", "race_err_decode": "Не удалось декодировать трек",
   "chaos_no_focus_announce": "НЕДОСТАТОЧНО КОНЦЕНТРАЦИИ ДЛЯ ОБЕЗВРЕЖИВАНИЯ",
   "chaos_unleashed_announce": "НА СВОБОДЕ",
   "mod_art_frame_surface_railChip": "Плитка панели", "mod_art_frame_surface_railCard": "Кнопка панели", "mod_art_frame_surface_playCard": "Заголовок карточки", "mod_art_frame_surface_playCardTall": "Заголовок карточки (высокий)", "mod_art_frame_surface_loomStrip": "Полоса Loom", "mod_art_frame_surface_playHero": "Главный игровой баннер", "mod_art_frame_surface_pageHeader": "Заголовок страницы", "mod_art_frame_surface_intakeStrip": "Полоса приёма",

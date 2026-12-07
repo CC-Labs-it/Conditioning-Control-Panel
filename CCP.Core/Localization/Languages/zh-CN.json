@@ -4,6 +4,8 @@
   "chaos_label_spanked": "打屁股",
   "chaos_last_breath_announce": "最后一息 x{0:0}",
   "avatar_bubble_count_win": "乖女孩。真聪明。",
+  "video_attention_default_target": "点我", "video_attention_mercy": "宽恕班比", "video_attention_troll": "差一点\n再看一遍", "video_attention_fail": "错过了\n再试一次", "takeover_announcer_eyebrow": "接管", "speak_cue_eyebrow": "说出来",
+  "race_load_track_title": "加载音轨", "race_filter_audio": "音频", "race_err_no_audio": "此设备不支持音频播放", "race_err_not_found": "未找到音轨文件", "race_err_open": "无法打开该音轨", "race_err_decode_timeout": "音轨解码超时", "race_err_decode": "无法解码该音轨",
   "chaos_no_focus_announce": "专注不足，无法拆除",
   "chaos_unleashed_announce": "释放",
   "mod_art_frame_surface_railChip": "侧栏卡片", "mod_art_frame_surface_railCard": "侧栏启动器", "mod_art_frame_surface_playCard": "游戏卡片标题", "mod_art_frame_surface_playCardTall": "游戏卡片标题（高）", "mod_art_frame_surface_loomStrip": "Loom横幅", "mod_art_frame_surface_playHero": "游戏主横幅", "mod_art_frame_surface_pageHeader": "页面标题", "mod_art_frame_surface_intakeStrip": "入门横幅",

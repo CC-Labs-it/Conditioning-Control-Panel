@@ -9,6 +9,7 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Localization;
 using LibVLCSharp.Shared;
 using Serilog;
 
@@ -70,7 +71,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         {
             if (_disposed) return;
             if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
-                throw new FileNotFoundException("Track file not found", path ?? "");
+                throw new FileNotFoundException(Loc.Get("race_err_not_found"), path ?? "");
             var vlc = LibVlcAudio.Shared ?? throw new InvalidOperationException(GameWindow.RaceNoAudioMessage);
             Unload();
             var media = new Media(vlc, path, FromType.FromPath);
@@ -295,14 +296,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             player.EndReached += (_, _) => done.Set();
             player.EncounteredError += (_, _) => { failed = true; done.Set(); };
             player.PositionChanged += (_, e) => { try { progress?.Report(Math.Clamp(e.Position, 0f, 1f)); } catch { } };
-            if (!player.Play()) throw new InvalidDataException("the track would not open");
+            if (!player.Play()) throw new InvalidDataException(Loc.Get("race_err_open"));
             try
             {
                 // A sout chain has no clock, so it runs faster than real time; ten minutes means a wedged decoder.
                 var limit = DateTime.UtcNow.AddMinutes(10);
                 while (!done.Wait(100, ct))
                 {
-                    if (DateTime.UtcNow > limit) throw new TimeoutException("the track took too long to decode");
+                    if (DateTime.UtcNow > limit) throw new TimeoutException(Loc.Get("race_err_decode_timeout"));
                 }
             }
             finally
@@ -312,7 +313,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             }
             // EndReached can win the wait while cancellation arrives; Stop still runs before throwing.
             ct.ThrowIfCancellationRequested();
-            if (failed) throw new InvalidDataException("the track would not decode");
+            if (failed) throw new InvalidDataException(Loc.Get("race_err_decode"));
             progress?.Report(1);
         }
 
@@ -321,7 +322,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         internal static float[] ReadMono16(byte[] wav, int sampleRate = 16000)
         {
             if (wav.Length < 12 || BitConverter.ToUInt32(wav, 0) != 0x46464952 || BitConverter.ToUInt32(wav, 8) != 0x45564157)
-                throw new InvalidDataException("the track would not decode");
+                throw new InvalidDataException(Loc.Get("race_err_decode"));
             int pos = 12;
             bool fmtOk = false;
             while (pos + 8 <= wav.Length)
@@ -343,7 +344,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 if (size > wav.Length - pos) break;
                 pos += (int)(size + (size & 1));
             }
-            throw new InvalidDataException("the track would not decode");
+            throw new InvalidDataException(Loc.Get("race_err_decode"));
         }
     }
 }
