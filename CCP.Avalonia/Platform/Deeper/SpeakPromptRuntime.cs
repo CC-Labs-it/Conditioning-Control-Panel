@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using ConditioningControlPanel.Models.Deeper;
@@ -17,6 +18,10 @@ internal sealed class SpeakPromptRuntime
     private readonly Action<string> _show, _flash;
     private Task<bool>? _consentAttempt;
     private readonly Func<TimeSpan, Action, Action> _startCueTimer;
+    // The mic is process-wide, so the player and browser runtimes share one borrow count and one session list.
+    private static readonly object Gate = new();
+    private static int _borrowers;
+    private static readonly List<WeakReference<SpeakPromptSession>> Live = new();
 
     internal SpeakPromptRuntime(Func<bool> available, Func<bool> consented, Func<Task<bool>> askConsent,
         Func<bool> armed, Action stopVoice, Action restoreVoice, Func<bool> listening,
@@ -37,17 +42,40 @@ internal sealed class SpeakPromptRuntime
         });
     }
 
+    // Mic consent revoke: every live speak session ends, so none can listen again.
+    internal static void StopAll()
+    {
+        var live = new List<SpeakPromptSession>();
+        lock (Gate)
+            foreach (var reference in Live)
+                if (reference.TryGetTarget(out var session)) live.Add(session);
+        foreach (var session in live)
+            try { session.Stop(); } catch (Exception ex) { Serilog.Log.Warning(ex, "Speak stop failed"); }
+    }
+
     internal SpeakPromptSession CreateSession(TriggerEffectAction effect, IPlaybackTimeSource? source)
     {
         bool evicted = false, waited = false;
         int capturing = 0, cueStopped = 0;
         Action? stopTimer = null;
         bool intermittent = effect.SpeakCueMode == SpeakCueMode.Intermittent;
-        return new SpeakPromptSession(effect, source, _available, ConsentAsync,
-            () => { if (!_armed()) return false; _stopVoice(); evicted = true; return true; },
-            _restoreVoice,
+        SpeakPromptSession? session = null;
+        session = new SpeakPromptSession(effect, source, _available, ConsentAsync,
+            () =>
+            {
+                // Only the first borrower disarms voice; later ones join, so it is restored after the last.
+                lock (Gate)
+                {
+                    if (_borrowers == 0) { if (!_armed()) return false; _stopVoice(); evicted = true; }
+                    _borrowers++;
+                    return true;
+                }
+            },
+            () => { lock (Gate) if (--_borrowers == 0) _restoreVoice(); },
             async (target, ct) =>
             {
+                // Stricter than WPF (consent read once at start): a revoke ends the loop before the next listen.
+                if (!_consented()) { session!.Stop(); throw new OperationCanceledException(); }
                 Interlocked.Exchange(ref capturing, 1);
                 try
                 {
@@ -68,6 +96,12 @@ internal sealed class SpeakPromptRuntime
                 stopTimer?.Invoke();
                 if (Volatile.Read(ref capturing) != 0) _stopListening();
             }, intermittentCues: true);
+        lock (Gate)
+        {
+            Live.RemoveAll(reference => !reference.TryGetTarget(out _));
+            Live.Add(new WeakReference<SpeakPromptSession>(session));
+        }
+        return session;
     }
 
     private async Task<bool> ConsentAsync()

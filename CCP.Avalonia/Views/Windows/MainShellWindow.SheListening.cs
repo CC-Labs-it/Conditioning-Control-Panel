@@ -282,6 +282,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>The revoke itself, once confirmed.</summary>
         internal void RevokeMicConsent()
         {
+            Platform.Deeper.SpeakPromptRuntime.StopAll();   // Deeper speak prompts must not listen again
             DisarmVoiceMic();
             var s = CoreSettings.Current;
             s.SpokenMantrasEnabled = false;
