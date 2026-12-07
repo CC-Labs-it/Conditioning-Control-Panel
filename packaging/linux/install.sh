@@ -268,7 +268,8 @@ else
   else json=$(fetch "$api?per_page=100") || die "could not reach GitHub ($api)"; fi
   # Releases come newest first; the Linux builds are pre-releases, so /releases/latest (Windows) is not used.
   # Match the panel's own tarball by name: other apps in this repo (the T&C standalone) ship *-linux-x64.tar.gz too.
-  url=$(printf '%s' "$json" | grep -o '"browser_download_url": *"[^"]*/ConditioningControlPanel-[^"/]*-linux-x64\.tar\.gz"' | head -1 | sed 's/.*"\(https[^"]*\)"/\1/')
+  # "|| true": under pipefail a grep with no match would end the script silently, before the message below.
+  url=$(printf '%s' "$json" | { grep -o '"browser_download_url": *"[^"]*/ConditioningControlPanel-[^"/]*-linux-x64\.tar\.gz"' || true; } | head -1 | sed 's/.*"\(https[^"]*\)"/\1/')
   [ -n "$url" ] || die "no Linux build found${release:+ in release $release}"
   ok "$(basename "$url")"
   sha=$(fetch "$url.sha256" 2>/dev/null | awk '{print $1; exit}') || sha=
