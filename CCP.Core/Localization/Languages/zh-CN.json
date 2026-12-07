@@ -4425,8 +4425,6 @@
   "login_checking_availability": "检查可用性...",
   "login_could_not_check": "无法检查：{0}",
   "title_error": "错误",
-  "title_please_wait": "请稍候",
-  "msg_video_interaction_busy_0": "另一个互动正在进行 ({0})。\n\n如果看起来卡住了，点击“是”强制重置并重试。",
   "title_trigger_phrases": "触发短语",
   "title_invalid_name": "无效名称",
   "title_success": "成功",

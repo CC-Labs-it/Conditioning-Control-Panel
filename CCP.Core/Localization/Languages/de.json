@@ -3637,8 +3637,6 @@
   "login_checking_availability": "Verfügbarkeit wird geprüft...",
   "login_could_not_check": "Konnte nicht prüfen: {0}",
   "title_error": "Fehler",
-  "title_please_wait": "Bitte warten",
-  "msg_video_interaction_busy_0": "Eine andere Interaktion läuft gerade ({0}).\n\nWenn sie hängt, klicke auf Ja, um sie zurückzusetzen und es erneut zu versuchen.",
   "title_trigger_phrases": "Trigger-Phrasen",
   "title_invalid_name": "Ungültiger Name",
   "title_success": "Erfolg",

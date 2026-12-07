@@ -186,7 +186,7 @@ public sealed class LeashCardsTests
     public void HolderCardUsesGoldVioletGradientAndHighlightsOnlyOpenSheet() => Run(() =>
     {
         var card = new LeashHolderCard(Held(), () => null);
-        var gradient = Assert.IsType<LinearGradientBrush>(card.Background);
+        var gradient = Assert.IsAssignableFrom<ILinearGradientBrush>(card.Background);
         Assert.Equal(Color.Parse("#FF2A1D12"), gradient.GradientStops[0].Color);
         Assert.Equal(Color.Parse("#FF1F1528"), gradient.GradientStops[1].Color);
         Assert.Equal(Color.Parse("#FF6B5320"), Assert.IsAssignableFrom<ISolidColorBrush>(card.BorderBrush).Color);

@@ -241,7 +241,7 @@ public sealed class BubbleCountBrowserTests {
             CoreEngine.BubbleCount = new BubbleCountScheduler(BubbleCountHost.Instance);
             BubbleCountWindow.ShowOnAllMonitors(game.Clip, BubbleCountScheduler.Difficulty.Easy, true, _ => game.Completed++);
             var browser = Assert.Single(BubbleCountWindow.OpenWindows).Browser!;
-            browser.View.OnNavigationCompleted(new Uri("about:blank"));
+            browser.View.OnNavigationCompleted(BrowserVideoSurface.Page);
             Send(browser, "playing");
             browser.View.OnBrowserProcessFailed();
             foreach (var surface in PanicSurfaces.All)
@@ -268,7 +268,7 @@ public sealed class BubbleCountBrowserTests {
                 BubbleCountWindow.ShowOnAllMonitors(game.Clip, BubbleCountScheduler.Difficulty.Easy, true, _ => game.Completed++);
                 var primary = Assert.Single(BubbleCountWindow.OpenWindows);
                 var browser = primary.Browser!;
-                browser.View.OnNavigationCompleted(new Uri("about:blank"));
+                browser.View.OnNavigationCompleted(BrowserVideoSurface.Page);
                 if (played) Send(browser, "playing");
                 browser.View.OnBrowserProcessFailed();
                 browser.View.OnBrowserProcessFailed();
@@ -379,7 +379,7 @@ public sealed class BubbleCountBrowserTests {
             typeof(BubbleCountWindow).GetField("_useBrowser", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(mirror, true);
             mirror.Show();
             var browser = mirror.Browser!;
-            browser.View.OnNavigationCompleted(new Uri("about:blank"));
+            browser.View.OnNavigationCompleted(BrowserVideoSurface.Page);
             browser.View.OnWebMessage(JsonSerializer.Serialize(new { session = browser.SessionId, type = "key", key }));
             global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
             Assert.False(primary.IsVisible);

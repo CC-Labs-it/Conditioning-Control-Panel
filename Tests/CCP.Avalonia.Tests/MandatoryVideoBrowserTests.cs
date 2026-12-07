@@ -276,7 +276,7 @@ public sealed class MandatoryVideoBrowserTests
         var mirrorClosed = false;
         mirrorSurface.Window.Closed += (_, _) => mirrorClosed = true;
 
-        primary.View.OnNavigationCompleted(new Uri("about:blank"));
+        primary.View.OnNavigationCompleted(BrowserVideoSurface.Page);
         Send(primary, new { type = "playing" });
         for (var i = 0; i < 5; i++)
         {
@@ -286,7 +286,7 @@ public sealed class MandatoryVideoBrowserTests
         Assert.Equal(2, o.ControlHosts.Count);
         Assert.Equal(!strict, mirrorSurface.Buttons.Close.IsVisible);
 
-        mirror.View.OnNavigationCompleted(new Uri("about:blank"));
+        mirror.View.OnNavigationCompleted(BrowserVideoSurface.Page);
         if (mirrorStarted)
         {
             Send(mirror, new { type = "playing" });
@@ -424,7 +424,7 @@ public sealed class MandatoryVideoBrowserTests
             await rig.Open(strict: true);
             lockdown.Activate(TimeSpan.FromMinutes(10));
             var page = o.Browser!.Views[0];
-            page.View.OnNavigationCompleted(new Uri("about:blank"));
+            page.View.OnNavigationCompleted(BrowserVideoSurface.Page);
             await Task.Delay(10);
             Send(page, new { type = "playing" });
             Send(page, new { type = "key", key = "Escape" });
