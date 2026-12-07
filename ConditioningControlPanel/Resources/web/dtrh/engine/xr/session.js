@@ -1007,7 +1007,7 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
       warmLeft = -1;
       try {
         warmed = warmScene({ THREE, renderer, scene, camera });
-        if (dbg) dbg.warm = { compiled: warmed.compiled, hiddenWarmed: warmed.hiddenWarmed, programsBefore: warmed.programsBefore,
+        if (dbg) dbg.warm = { compiled: warmed.compiled, materials: warmed.materials, programsBefore: warmed.programsBefore,
           programsAfter: warmed.programsAfter, ms: warmed.ms };
       } catch (err) { note(err); }
     }

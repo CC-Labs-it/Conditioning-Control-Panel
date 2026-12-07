@@ -208,3 +208,76 @@ test('wave 12: the pointer is the dome\'s soft cone beam, over the HUD, while th
     assert.equal(S.xr.rig.visible, false);
   } finally { R.done(); }
 });
+
+// ---- the e-stim stutter: programs compiled before the first strike, no forced layout for an unseen DOM ----
+const warmMod = await import('../engine/xr/warm.js');
+
+test('wave 12: the strike keeper wears the strike\'s own material settings (engine/fx.js), so it holds that program', () => {
+  const fx = read('engine/fx.js');
+  const at = fx.indexOf('function strike(');
+  const block = fx.slice(at, fx.indexOf('scene.add(line)', at));
+  assert.ok(block.includes('new THREE.LineBasicMaterial('), 'strike still makes a LineBasicMaterial');
+  assert.ok(block.includes('transparent: true') && block.includes('THREE.AdditiveBlending') && block.includes('depthWrite: false'),
+    'and its settings are still the keeper\'s: if this fails, update engine/xr/warm.js STRIKE_KEEPER with it');
+  assert.ok(!/vertexColors|fog:\s*false|toneMapped|side:/.test(block), 'nothing else that would change the program');
+  const k = warmMod.strikeKeeper(THREE);
+  assert.equal(k.isLine, true);
+  assert.equal(k.visible, false, 'never drawn');
+  assert.equal(k.material.transparent, true);
+  assert.equal(k.material.blending, THREE.AdditiveBlending);
+  assert.equal(k.material.depthWrite, false);
+  assert.equal(k.material.fog, true, 'the strike uses the scene fog too');
+});
+
+test('wave 12: warmScene compiles the whole scene once, keeps the keeper for the session and releases it', () => {
+  const scene = new THREE.Scene();
+  const hidden = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial());
+  hidden.visible = false;
+  scene.add(hidden);
+  const renderer = { info: { programs: [1, 2] },
+    compile(s) { const set = new Set(); s.traverse((o) => { if (o.material) set.add(o.material); }); this.info.programs.push(3); return set; } };
+  const w = warmMod.warmScene({ THREE, renderer, scene, camera: new THREE.PerspectiveCamera() });
+  assert.equal(w.compiled, true);
+  assert.equal(w.materials, 2, 'the hidden mesh and the keeper');
+  assert.equal(w.programsBefore, 2); assert.equal(w.programsAfter, 3);
+  assert.equal(w.keeper.parent, scene);
+  assert.equal(hidden.visible, false, 'nothing shown');
+  w.release();
+  assert.equal(w.keeper.parent, null);
+  w.release();   // twice is fine
+  const broken = warmMod.warmScene({ THREE, renderer: { compile() { throw new Error('x'); } }, scene, camera: new THREE.PerspectiveCamera() });
+  assert.equal(broken.compiled, false, 'a failing compile is only reported');
+  broken.release();
+});
+
+test('wave 12: a headset session warms three frames in (under the entry fade), once, releases at the end; ?off=warm skips it', () => {
+  for (const q of ['', '?off=warm']) {
+    switches._reset(q);
+    const R = rigUp();
+    const keepers = () => R.scene.children.filter((c) => c.name === 'xr-warm-strike-keeper').length;
+    try {
+      R.rl.sessionstart();
+      R.frames(2);
+      assert.equal(R.dbg.warm, undefined, 'not before the third frame');
+      R.frames(10);
+      if (q) { assert.equal(R.dbg.warm, undefined, '?off=warm: never'); assert.equal(keepers(), 0); continue; }
+      assert.ok(R.dbg.warm, 'warmed');
+      assert.equal(keepers(), 1, 'one keeper');
+      R.frames(10);
+      assert.equal(keepers(), 1, 'and only once');
+      R.rl.sessionend();
+      assert.equal(keepers(), 0, 'released at the end');
+    } finally { R.done(); }
+  }
+});
+
+test('wave 12: the DOM HUD skips its forced layout only while a headset session presents', () => {
+  const hud = read('game/chaosHud.js');
+  const helper = 'function restartAnim(el) { if (!headsetPresenting()) void el.offsetWidth; }';
+  assert.ok(hud.includes(helper));
+  assert.ok(!/void [A-Za-z_]+\.offsetWidth;/.test(hud.replace(helper, '')), 'every restart goes through restartAnim');
+  assert.ok(hud.includes('window.__dtrhVR && window.__dtrhVR.presenting'), 'keyed on the headset session only');
+  // engine/xr/session.js (the only writer of __dtrhVR) is loaded only off the desktop app
+  const scene = read('engine/scene.js');
+  assert.ok(scene.includes('if (!bridge.isHosted) {') && scene.includes("xrMod = await import('./xr/session.js');"));
+});
