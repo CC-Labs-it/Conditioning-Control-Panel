@@ -48,11 +48,22 @@ namespace ConditioningControlPanel.Avalonia.Platform
         public void EndStartupPhase() => _startupPhase = false;
 
         /// <summary>A sandboxed profile (CCP_USERDATA_DIR) is a different instance, so kc and tests never
-        /// wake or block the user's real app. A shipped build never sets it and holds WPF's exact name.</summary>
-        public static string SandboxSuffix()
+        /// wake or block the user's real app. The Windows preview (PreviewProfile) runs beside WPF, so it takes
+        /// <see cref="PreviewSuffix"/>; any other shipped build holds WPF's exact name.</summary>
+        public static string SandboxSuffix() => SuffixFor(Environment.GetEnvironmentVariable("CCP_USERDATA_DIR"), Preview);
+
+        /// <summary>Program.Main sets it from CCP.Core PreviewProfile.IsActive before the first Claim (this file also
+        /// builds alone in Tests/CCP.SingleInstance.Probe, without Core).</summary>
+        internal static bool Preview { get; set; }
+
+        /// <summary>installer-preview.iss MyAppMutex is MutexName + this (InstallerPreviewContractTests).</summary>
+        public const string PreviewSuffix = "_Preview";
+
+        internal static string SuffixFor(string? userDataDir, bool preview)
         {
-            var dir = Environment.GetEnvironmentVariable("CCP_USERDATA_DIR");
-            return string.IsNullOrEmpty(dir) ? "" : "_" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(dir)))[..12];
+            var dir = userDataDir;
+            if (string.IsNullOrEmpty(dir)) return preview ? PreviewSuffix : "";
+            return "_" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(dir)))[..12];
         }
 
         /// <summary>Null means a live primary acknowledged the show request and this launch must exit.</summary>

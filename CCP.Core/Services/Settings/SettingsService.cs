@@ -22,8 +22,11 @@ namespace ConditioningControlPanel.Services
         // settings.json aside. See that method for why nothing may write after it.
         private volatile bool _sealed;
 
-        // Recovery and publication may run in different service instances for the same file.
-        // Keep a loader from deleting an in-flight temp or holding the destination during replace.
+        // Recovery and publication may run in different service instances for the same file. A loader's
+        // recover+read and a save's replace never overlap, so a load never holds the destination while it is
+        // replaced. Held only around the replace itself, never across a save's write or its test hooks: a load
+        // must not wait on a save that is still writing (that wait hung SettingsPublicationConcurrencyTests).
+        // In-flight temps are kept from recovery by ActiveTempFiles below.
         private static readonly object SettingsFileGate = new();
 
         // Serializes the rotate+write half of SaveImmediate. Without it two overlapping saves
@@ -986,7 +989,6 @@ namespace ConditioningControlPanel.Services
                 Directory.CreateDirectory(Path.GetDirectoryName(_settingsPath)!);
 
                 lock (_saveLock)
-                lock (SettingsFileGate)
                 {
                     // Sealed while this snapshot was being serialized: the reset owns the file now.
                     if (_sealed) return false;
@@ -1022,7 +1024,7 @@ namespace ConditioningControlPanel.Services
                         }
                         BeforeAtomicPublishForTest?.Invoke();
                         BeforeAtomicPublishForTests?.Invoke(tempPath);
-                        PublishAtomicFile(tempPath);
+                        lock (SettingsFileGate) PublishAtomicFile(tempPath);
                     }
                     catch
                     {

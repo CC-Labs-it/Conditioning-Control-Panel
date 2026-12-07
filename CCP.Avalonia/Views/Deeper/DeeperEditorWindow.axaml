@@ -21,12 +21,7 @@
        MouseLeftButtonDown / MouseMove /   -> PointerPressed / PointerMoved / PointerReleased /
        MouseLeftButtonUp / LostMouseCapture   PointerCaptureLost, wired in the constructor
        Checked/Unchecked, CheckBox.Click   -> IsCheckedChanged
-       PreviewMouseWheel                   -> AddHandler(PointerWheelChangedEvent, ..., Tunnel)
-
-     The WPF ScrollBar re-skin (DeeperScrollBarRepeat / DeeperScrollBarThumb / implicit ScrollBar)
-     is deliberately dropped: it existed because WPF's default scrollbar is white Windows chrome on
-     a dark window. Avalonia's Fluent scrollbar is already a thin dark overlay bar.
-     ponytail: no accent tint on the editor scrollbars; port the three styles if it is missed. -->
+       PreviewMouseWheel                   -> AddHandler(PointerWheelChangedEvent, ..., Tunnel) -->
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
@@ -131,6 +126,74 @@
             <Style Selector="^:disabled /template/ fx|IconGlyph#PART_ChevronPath">
                 <Setter Property="Foreground" Value="#666666"/>
             </Style>
+        </ControlTheme>
+
+        <!-- WPF DeeperEditorWindow.xaml:29-103: dark accent-tinted ScrollBar chrome. -->
+        <ControlTheme x:Key="DeeperScrollBarRepeat" TargetType="RepeatButton">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="IsTabStop" Value="False"/>
+            <Setter Property="Template">
+                <ControlTemplate TargetType="RepeatButton">
+                    <Border Background="Transparent"/>
+                </ControlTemplate>
+            </Setter>
+        </ControlTheme>
+
+        <ControlTheme x:Key="DeeperScrollBarThumb" TargetType="Thumb">
+            <Setter Property="MinWidth" Value="6"/>
+            <Setter Property="MinHeight" Value="30"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="CornerRadius" Value="4"/>
+            <Setter Property="Background" Value="{DynamicResource DeeperAccentBrush}"/>
+            <Setter Property="Template">
+                <ControlTemplate TargetType="Thumb">
+                    <Border x:Name="Bd" CornerRadius="{TemplateBinding CornerRadius}"
+                            Background="{TemplateBinding Background}"
+                            Opacity="0.55"/>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:pointerover /template/ Border#Bd">
+                <Setter Property="Opacity" Value="0.80"/>
+            </Style>
+            <Style Selector="^:pressed /template/ Border#Bd">
+                <Setter Property="Opacity" Value="1"/>
+            </Style>
+        </ControlTheme>
+
+        <ControlTheme x:Key="{x:Type ScrollBar}" TargetType="ScrollBar">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Template">
+                <ControlTemplate TargetType="ScrollBar">
+                    <Grid Background="{TemplateBinding Background}">
+                        <Border x:Name="TrackBg"
+                                Background="{DynamicResource DeeperLaneSeparatorBrush}"
+                                CornerRadius="4" Opacity="0.4" Margin="1"/>
+                        <Track x:Name="PART_Track"
+                               Orientation="{TemplateBinding Orientation}"
+                               Minimum="{TemplateBinding Minimum}"
+                               Maximum="{TemplateBinding Maximum}"
+                               Value="{TemplateBinding Value, Mode=TwoWay}"
+                               ViewportSize="{TemplateBinding ViewportSize}">
+                            <Track.DecreaseButton>
+                                <RepeatButton x:Name="PART_LineUpButton" Theme="{StaticResource DeeperScrollBarRepeat}"/>
+                            </Track.DecreaseButton>
+                            <Track.IncreaseButton>
+                                <RepeatButton x:Name="PART_LineDownButton" Theme="{StaticResource DeeperScrollBarRepeat}"/>
+                            </Track.IncreaseButton>
+                            <Thumb x:Name="ThumbElement" Theme="{StaticResource DeeperScrollBarThumb}"/>
+                        </Track>
+                    </Grid>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:horizontal"><Setter Property="Height" Value="8"/></Style>
+            <Style Selector="^:horizontal /template/ Track#PART_Track"><Setter Property="IsDirectionReversed" Value="False"/></Style>
+            <Style Selector="^:horizontal /template/ Thumb#ThumbElement">
+                <Setter Property="MinWidth" Value="30"/>
+                <Setter Property="MinHeight" Value="6"/>
+            </Style>
+            <Style Selector="^:vertical"><Setter Property="Width" Value="8"/></Style>
+            <Style Selector="^:vertical /template/ Track#PART_Track"><Setter Property="IsDirectionReversed" Value="True"/></Style>
+            <Style Selector="^:disabled /template/ Border#TrackBg"><Setter Property="Opacity" Value="0.15"/></Style>
         </ControlTheme>
 
         <!-- Local Deeper input themes, WPF DeeperEditorWindow.xaml. TextBox and ComboBox

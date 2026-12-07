@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Platform;
@@ -28,9 +29,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
     /// </summary>
     internal sealed class SpeakCueOverlay : Window
     {
-        private static readonly IBrush CueFill = new SolidColorBrush(Color.FromRgb(0xFF, 0xFF, 0xFF));
-        private static readonly IBrush StrokeBrush = new SolidColorBrush(Color.FromRgb(0x12, 0x06, 0x1A));
-        private static readonly IBrush AccentFill = new SolidColorBrush(Color.FromRgb(0xFF, 0x8A, 0xD8));
+        private static readonly IBrush CueFill = new ImmutableSolidColorBrush(Color.FromRgb(0xFF, 0xFF, 0xFF));
+        private static readonly IBrush StrokeBrush = new ImmutableSolidColorBrush(Color.FromRgb(0x12, 0x06, 0x1A));
+        private static readonly IBrush AccentFill = new ImmutableSolidColorBrush(Color.FromRgb(0xFF, 0x8A, 0xD8));
 
         private static SpeakCueOverlay? _active;
         /// <summary>Warn once per process; internal so tests restore it and never leak it into each other.</summary>

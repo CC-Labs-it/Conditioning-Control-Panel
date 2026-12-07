@@ -63,6 +63,8 @@
   "possession_target_room": "这个房间",
   "possession_target_ghost_cursor": "幽灵光标",
   "possession_target_page": "这页",
+  "first_run_assets_title": "选择内容文件夹",
+  "first_run_assets_body": "选择用于存放图片、视频和下载内容包的文件夹？以后可在设置的资源页面中更改。",
   "scheduler_started_title": "计划已启用",
   "scheduler_started_body": "会话已按计划自动开始。",
   "scheduler_ended_title": "计划",
@@ -10056,5 +10058,13 @@
   "avatar_companion_switch_greeting": "你好。{0}现在来了~",
   "bubble_avatar_pop_fallback": "哦，这个让我帮你戳破吧~",
   "title_please_wait": "请稍候",
-  "msg_another_interaction_in_progress_0": "另一项交互正在进行中 ({0})。\n\n如果似乎卡住，请点击是以强制重置并重试。"
+  "msg_another_interaction_in_progress_0": "另一项交互正在进行中 ({0})。\n\n如果似乎卡住，请点击是以强制重置并重试。",
+  "webhost_unavailable_title": "网页视图不可用",
+  "webhost_unavailable_no_engine": "此平台没有原生网页视图。",
+  "webhost_copy_command": "复制命令",
+  "btn_close_esc": "关闭 (Esc)",
+  "label_mind_wipe_custom_audio": "自定义音频",
+  "label_spiral_library": "螺旋库",
+  "btn_subliminal_messages": "消息",
+  "setting_lockcard_solve_by_voice": "语音解锁"
 }

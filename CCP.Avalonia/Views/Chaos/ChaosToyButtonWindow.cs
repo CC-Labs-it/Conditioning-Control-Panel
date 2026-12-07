@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls.Fx;
 using ConditioningControlPanel.Localization;
@@ -33,9 +34,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
 
         private static readonly Color Pink = Color.FromRgb(0xFF, 0x69, 0xB4);
         private static readonly Color Hot = Color.FromRgb(0xFF, 0xC8, 0xE8);
-        private static readonly IBrush ReadyBorder = new SolidColorBrush(Pink);
-        private static readonly IBrush ActiveBorder = new SolidColorBrush(Hot);
-        private static readonly IBrush CoolBorder = new SolidColorBrush(Color.FromArgb(0x55, 0x9A, 0x9A, 0xA8));
+        private static readonly IBrush ReadyBorder = new ImmutableSolidColorBrush(Pink);
+        private static readonly IBrush ActiveBorder = new ImmutableSolidColorBrush(Hot);
+        private static readonly IBrush CoolBorder = new ImmutableSolidColorBrush(Color.FromArgb(0x55, 0x9A, 0x9A, 0xA8));
 
         private enum VisualState { Unset, Cooling, Ready, Active }
 

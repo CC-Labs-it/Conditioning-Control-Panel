@@ -100,8 +100,7 @@ namespace ConditioningControlPanel.Services.Moderation
         {
             // Same path computation pattern as ModerationLog — we cannot reference
             // App.UserDataPath here without a circular dependency at startup.
-            var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-            var dir = Path.Combine(appData, "ConditioningControlPanel");
+            var dir = CorePaths.LegacyRoamingData;
             _persistencePath = Path.Combine(dir, "moderation-counter.json");
         }
 

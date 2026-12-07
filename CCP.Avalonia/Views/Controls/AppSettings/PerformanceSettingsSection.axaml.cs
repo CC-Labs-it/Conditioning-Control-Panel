@@ -216,6 +216,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             CoreSettings.Save();
             // The tier feeds Env.AllowAmbientLoops, so running loops re-read it now (WPF MainWindow.UiUpdates.cs:2536).
             global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.RaiseMotionGateChanged();
+            global::ConditioningControlPanel.Services.Season.WinterSeason.RaiseChanged();
         }
 
         private void ChkUnifiedOverlay_Changed(object? sender, RoutedEventArgs e)

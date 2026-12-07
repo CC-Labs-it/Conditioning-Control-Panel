@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using static ConditioningControlPanel.Avalonia.Controls.HelpLoops.LoopMath;
 
 namespace ConditioningControlPanel.Avalonia.Controls.HelpLoops.Scenes
@@ -37,8 +38,8 @@ namespace ConditioningControlPanel.Avalonia.Controls.HelpLoops.Scenes
         };
 
         // Palette Border (fixed colour); the accent pens follow the theme accent.
-        private static readonly Pen Edge = new(LoopPalette.Solid("#342a55"), 1);
-        private Pen? _accentEdge, _accentHot;
+        private static readonly IPen Edge = new ImmutablePen(LoopPalette.Solid("#342a55"), 1);
+        private IPen? _accentEdge, _accentHot;
 
         public override string Id => "Presets";
         public override double DurationMs => 6800;
@@ -58,8 +59,8 @@ namespace ConditioningControlPanel.Avalonia.Controls.HelpLoops.Scenes
             f.Desktop(Win, drawLines: false);
             if (_accentEdge?.Brush != p.Accent)
             {
-                _accentEdge = new Pen(p.Accent, 1);
-                _accentHot = new Pen(p.Accent, 1.5);
+                _accentEdge = new ImmutablePen(p.Accent, 1);
+                _accentHot = new ImmutablePen(p.Accent, 1.5);
             }
 
             double v1 = Schedule(S1, t), v2 = Schedule(S2, t);

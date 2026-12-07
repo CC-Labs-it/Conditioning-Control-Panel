@@ -116,7 +116,7 @@ public sealed class LeashAskTests
             Assert.Contains(row.GetLogicalDescendants().OfType<Image>(), image => image.Tag as string == "friends-frame");
             Assert.Contains(row.GetLogicalDescendants().OfType<Border>(), disc => disc.Background is ImageBrush);
             var button = Tagged<Button>(row, "leash-offer-look");
-            var brush = Assert.IsType<LinearGradientBrush>(button.Background);
+            var brush = Assert.IsAssignableFrom<ILinearGradientBrush>(button.Background);
             Assert.Equal(Color.Parse("#FFE3A0"), brush.GradientStops[0].Color);
             Assert.Equal(Color.Parse("#FFCF6B"), brush.GradientStops[1].Color);
             Assert.Equal(Color.Parse("#33FFFFFF"), Assert.IsAssignableFrom<ISolidColorBrush>(button.BorderBrush).Color);
@@ -152,7 +152,7 @@ public sealed class LeashAskTests
             var snap = new LeashSnapCard();
             static void Gradient(IBrush? background, string top, string bottom)
             {
-                var brush = Assert.IsType<LinearGradientBrush>(background);
+                var brush = Assert.IsAssignableFrom<ILinearGradientBrush>(background);
                 Assert.Equal(Color.Parse(top), brush.GradientStops[0].Color);
                 Assert.Equal(Color.Parse(bottom), brush.GradientStops[1].Color);
             }
@@ -161,7 +161,7 @@ public sealed class LeashAskTests
             Gradient(Tagged<Button>(snap, "leash-snap-ok").Background, "#FF8CC6", "#FF5FB4");
             var cut = Tagged<Border>(snap, "leash-snap-leashed");
             Gradient(cut.Background, "#1F3A33", "#172A26");
-            Assert.Equal(Color.Parse("#285D4F"), Assert.IsType<SolidColorBrush>(cut.BorderBrush).Color);
+            Assert.Equal(Color.Parse("#285D4F"), Assert.IsAssignableFrom<ISolidColorBrush>(cut.BorderBrush).Color);
             Assert.Equal(new Thickness(1), cut.BorderThickness);
         });
 

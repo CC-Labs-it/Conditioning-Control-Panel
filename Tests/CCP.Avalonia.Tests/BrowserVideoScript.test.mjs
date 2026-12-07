@@ -11,7 +11,7 @@ function page(play = () => Promise.resolve(), primary = true, paused = false, ra
     get src() { return this._src; } };
   const frames = new Map();
   let nextFrame = 0;
-  const window = { invokeCSharpAction: s => messages.push(JSON.parse(s)), addEventListener: (type, listener, capture) => { const all = [...(listeners.get(type)?.all ?? []), listener]; const fire = e => all.forEach(l => l(e)); listeners.set(type, Object.assign(fire, { listener: fire, capture, all })); },
+  const window = { invokeCSharpAction: s => messages.push(JSON.parse(s)), addEventListener: (type, listener, capture) => { const prev = listeners.get(type), all = [...(prev?.all ?? []), listener], fire = e => all.forEach(l => l(e)); listeners.set(type, Object.assign(fire, { all, listener: fire, capture: capture ?? prev?.capture })); },
     innerWidth: 1000, innerHeight: 800,
     requestAnimationFrame: f => { frames.set(++nextFrame, f); return nextFrame; }, cancelAnimationFrame: id => frames.delete(id) };
   const element = () => {

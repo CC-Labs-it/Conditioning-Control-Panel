@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk;
 
@@ -19,26 +20,26 @@ internal sealed class BrowsingPainter
 
     private const int Mail = 0, Board = 1, Bank = 2, Cards = 3, Deep = 4, Rec = 5;
     private const int PageCount = 6;
-    private static readonly SolidColorBrush DarkBrush =
-        new SolidColorBrush(Color.FromRgb(0x1A, 0x1A, 0x2E));
-    private static readonly SolidColorBrush RowBrush =
-        new SolidColorBrush(Color.FromRgb(0x2A, 0x2A, 0x44));
-    private static readonly SolidColorBrush BarBrush =
-        new SolidColorBrush(Color.FromRgb(0x43, 0x43, 0x6A));
-    private static readonly SolidColorBrush BlockBrush =
-        new SolidColorBrush(Color.FromRgb(0x26, 0x26, 0x3F));
-    private static readonly SolidColorBrush LabelBrush =
-        new SolidColorBrush(Color.FromRgb(0x5A, 0x5A, 0x7A));
-    private static readonly SolidColorBrush DropBrush =
-        new SolidColorBrush(Color.FromRgb(0xE8, 0x83, 0x6F));
-    private static readonly SolidColorBrush[] Accents =
+    private static readonly IBrush DarkBrush =
+        new ImmutableSolidColorBrush(Color.FromRgb(0x1A, 0x1A, 0x2E));
+    private static readonly IBrush RowBrush =
+        new ImmutableSolidColorBrush(Color.FromRgb(0x2A, 0x2A, 0x44));
+    private static readonly IBrush BarBrush =
+        new ImmutableSolidColorBrush(Color.FromRgb(0x43, 0x43, 0x6A));
+    private static readonly IBrush BlockBrush =
+        new ImmutableSolidColorBrush(Color.FromRgb(0x26, 0x26, 0x3F));
+    private static readonly IBrush LabelBrush =
+        new ImmutableSolidColorBrush(Color.FromRgb(0x5A, 0x5A, 0x7A));
+    private static readonly IBrush DropBrush =
+        new ImmutableSolidColorBrush(Color.FromRgb(0xE8, 0x83, 0x6F));
+    private static readonly IBrush[] Accents =
     {
-        new SolidColorBrush(Color.FromRgb(0x7F, 0xD4, 0xC1)),
-        new SolidColorBrush(Color.FromRgb(0xF2, 0xC1, 0x4E)),
-        new SolidColorBrush(Color.FromRgb(0x8C, 0xC6, 0x3F)),
-        new SolidColorBrush(Color.FromRgb(0xC9, 0xA0, 0xDC)),
-        new SolidColorBrush(Color.FromRgb(0x6F, 0xA8, 0xDC)),
-        new SolidColorBrush(Color.FromRgb(0xE8, 0x83, 0x6F))
+        new ImmutableSolidColorBrush(Color.FromRgb(0x7F, 0xD4, 0xC1)),
+        new ImmutableSolidColorBrush(Color.FromRgb(0xF2, 0xC1, 0x4E)),
+        new ImmutableSolidColorBrush(Color.FromRgb(0x8C, 0xC6, 0x3F)),
+        new ImmutableSolidColorBrush(Color.FromRgb(0xC9, 0xA0, 0xDC)),
+        new ImmutableSolidColorBrush(Color.FromRgb(0x6F, 0xA8, 0xDC)),
+        new ImmutableSolidColorBrush(Color.FromRgb(0xE8, 0x83, 0x6F))
     };
     private static readonly string[] Titles = { "MAIL", "BOARD", "BANK", "CARDS", "DEEP", "REC" };
 

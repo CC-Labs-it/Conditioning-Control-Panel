@@ -93,6 +93,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             AboutToDisplay?.Invoke();
             return true;
         }
+        /// <summary>WPF FlashService.LastDisplayedImagePaths.Count for the latest Displayed batch.</summary>
+        internal static int LastDisplayedCount { get; private set; } = 1;
         internal static event Action? Clicked;
         internal static Action<Action, TimeSpan> After = (then, delay) => DispatcherTimer.RunOnce(then, delay);
         // Test seam: headless has no click-through overlays, so the burst would stop before loading.
@@ -392,7 +394,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     {
                         // WPF FlashService.cs:1705-1711 reads the current cap at each spawn.
                         if (refused || _closed || generation != _generation || owner?.IsCancellationRequested == true || OnScreen >= Cap(CoreSettings.Current, ambient)) { Drop(bmp); return; }
-                        refused = !ShowOwned(bmp, rect, path, screen, alpha, fade, timing?.Current ?? lifetime, clickable, ambient, hydraGeneration, inheritMotion, !notified, timing, owner, suppressHaptic);
+                        refused = !ShowOwned(bmp, rect, path, screen, alpha, fade, timing?.Current ?? lifetime, clickable, ambient, hydraGeneration, inheritMotion, !notified, timing, owner, suppressHaptic, flashes.Count);
                         notified |= !refused;
                     }
                     catch (Exception ex) { refused = true; Log.Error(ex, "Flash: spawn failed"); }
@@ -414,7 +416,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         }
 
         private static bool ShowOwned(Bitmap bmp, PixelRect rect, string path, Screen screen, double alpha, TimeSpan fade,
-            TimeSpan lifetime, bool clickable, bool ambient, int hydraGeneration, FlashMotionStyle? inheritMotion, bool notify, BurstLifetime? timing, CancellationTokenSource? owner, bool suppressHaptic)
+            TimeSpan lifetime, bool clickable, bool ambient, int hydraGeneration, FlashMotionStyle? inheritMotion, bool notify, BurstLifetime? timing, CancellationTokenSource? owner, bool suppressHaptic, int batchCount = 1)
         {
             var generation = Volatile.Read(ref _generation);
             var s = CoreSettings.Current;
@@ -441,7 +443,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     ApplyLuminance(bmp, path, lifetime);
                     _ = CoreHaptics.Service?.FlashDecayVibeAsync();
                 }
-                if (notify) Displayed?.Invoke();
+                if (notify) { LastDisplayedCount = Math.Max(1, batchCount); Displayed?.Invoke(); }
                 Paid(path, s, hydraGeneration, multiplier);
                 return true;
             }
@@ -466,7 +468,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 _ = CoreHaptics.Service?.FlashDecayVibeAsync(); // WPF FlashService.cs:2143-2155
             }
             timing?.Track(w.SetVoiceLifetime);
-            if (notify) Displayed?.Invoke();
+            if (notify) { LastDisplayedCount = Math.Max(1, batchCount); Displayed?.Invoke(); }
             Paid(path, s, hydraGeneration, multiplier);
             return true;
         }

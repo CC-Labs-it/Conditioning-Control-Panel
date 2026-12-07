@@ -1,8 +1,8 @@
 // PORTED from WPF ConditioningControlPanel/Controls/Leash/Explain/LeashExplainer.cs Show/Build/Present
 // (the "?" door: title, close X, the four-step card in a row, "Got it") and LeashLook.Help (the 22px
 // lilac "?" pill). Leashed side only: the holder variant and BeforeOffer are LeashHolderIntro.cs (friend card offer chip).
-// Flat on this head (P82): the WPF DropShadowEffect is a BoxShadow; the drawn step art is the
-// ask card's Fluent glyphs (LeashAskCard.Explainer).
+// Flat on this head (P82): the WPF DropShadowEffect is a BoxShadow; step art and entrance come from
+// LeashExplainArt via LeashAskCard.Explainer.
 using System;
 using Avalonia;
 using Avalonia.Controls;
@@ -10,6 +10,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Localization;
 using F = ConditioningControlPanel.Avalonia.Views.Controls.FriendsDrawer;
@@ -19,9 +20,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Leash;
 /// <summary>"How the leash works": a borderless window over its owner. Escape, X and "Got it" close it.</summary>
 public sealed class LeashExplainWindow : Window
 {
-    private static readonly IBrush Lilac22 = new SolidColorBrush(Color.FromArgb(0x22, 0xB9, 0x9C, 0xFF));
-    private static readonly IBrush Lilac66 = new SolidColorBrush(Color.FromArgb(0x66, 0xB9, 0x9C, 0xFF));
-    private static readonly IBrush ButtonBg = new SolidColorBrush(Color.FromRgb(0x1C, 0x12, 0x33));
+    private static readonly IBrush Lilac22 = new ImmutableSolidColorBrush(Color.FromArgb(0x22, 0xB9, 0x9C, 0xFF));
+    private static readonly IBrush Lilac66 = new ImmutableSolidColorBrush(Color.FromArgb(0x66, 0xB9, 0x9C, 0xFF));
+    private static readonly IBrush ButtonBg = new ImmutableSolidColorBrush(Color.FromRgb(0x1C, 0x12, 0x33));
 
     internal LeashExplainWindow()
     {
@@ -52,7 +53,8 @@ public sealed class LeashExplainWindow : Window
         head.Children.Add(x);
 
         var ok = F.Pill(new TextBlock { Text = Loc.Get("leash_explain_got_it"), FontFamily = F.Display, FontWeight = FontWeight.SemiBold, FontSize = 14,
-            HorizontalAlignment = HorizontalAlignment.Center, Foreground = F.MintInk }, F.Mint, F.MintInk, "leash-explain-got-it", F.Mint);
+            HorizontalAlignment = HorizontalAlignment.Center, Foreground = F.MintInk }, F.Mint, F.MintInk, "leash-explain-got-it", F.Mint,
+            new SolidColorBrush(Color.FromRgb(0x8C, 0xFF, 0xE0)));
         ok.MinWidth = 96;
         ok.Padding = new Thickness(18, 8, 18, 8);
         ok.CornerRadius = new CornerRadius(12);

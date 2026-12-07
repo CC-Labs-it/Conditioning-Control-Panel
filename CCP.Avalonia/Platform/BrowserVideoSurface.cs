@@ -68,9 +68,11 @@ internal sealed class BrowserVideoSurface : IDisposable
     private string _url = "";
     private double _rate = 1.0;
     private int _fadeMs;
+    private string? _sinkLabel;
     internal BrowserVideoSurface(Func<string, Task<string?>>? execute = null) {
         _execute = execute ?? View.InvokeScriptAsync;
-        View.AllowNavigation = uri => uri.ToString() == "about:blank";
+        View.AllowNavigation = IsPage;
+        View.HandleVideoPermissions = true;
         View.NavigationCompleted += Navigated;
         View.WebMessage += Receive;
         View.BrowserProcessFailed += OnProcessFailed;
@@ -80,17 +82,22 @@ internal sealed class BrowserVideoSurface : IDisposable
         _primary = primary;
         _rate = playbackRate;
         _fadeMs = fadeInMs;
+        _sinkLabel = BrowserSinkLabel.Resolve();
         Volume = primary ? Math.Clamp(masterVolume / 100.0, 0, 1) : 0;
         _startup = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
         _startup.Tick += (_, _) => Fail();
         if (!_paused) _startup.Start();
-        View.Navigate(new Uri("about:blank"));
+        View.Navigate(Page);
     }
+    // WPF BrowserVideoSurface.cs:223-228 grants the sink-label mic probe to the player's own origin; about:blank has
+    // an opaque one, so the page lives on the asset server, which WebAssetServer.AllowsSharedMicrophone already covers.
+    internal static Uri Page => new(WebAssetServer.Shared.Url("player/surface.html"));
+    private static bool IsPage(Uri uri) => uri.GetLeftPart(UriPartial.Path) == Page.GetLeftPart(UriPartial.Path);
     private async void Navigated(Uri uri) {
-        if (_closed || _loaded || uri.ToString() != "about:blank") return;
+        if (_closed || _loaded || !IsPage(uri)) return;
         _loaded = true;
         try {
-            var result = await _execute(BuildScript(_url, Volume, _id, _primary, _paused, _rate, _fadeMs));
+            var result = await _execute(BuildScript(_url, Volume, _id, _primary, _paused, _rate, _fadeMs, _sinkLabel));
             if (_closed) return;
             if (result != "true") { Fail(); return; }
             _ready = true;
@@ -176,7 +183,7 @@ internal sealed class BrowserVideoSurface : IDisposable
         Failed = null;
         View.Content = null;
     }
-    internal static string BuildScript(string url, double volume, string id, bool primary, bool paused = false, double rate = 1.0, int fadeMs = 0) =>
+    internal static string BuildScript(string url, double volume, string id, bool primary, bool paused = false, double rate = 1.0, int fadeMs = 0, string? sinkLabel = null) =>
         "(function(c){" + """
         const send=m=>{m.session=c.id; const s=JSON.stringify(m);
           if(typeof window.invokeCSharpAction==='function') window.invokeCSharpAction(s);
@@ -194,6 +201,29 @@ internal sealed class BrowserVideoSurface : IDisposable
         let faded=false;
         const reveal=()=>{if(faded||fadeMs<=0) return; faded=true; stage.style.transition='opacity '+fadeMs+'ms linear'; stage.style.opacity='1';};
         if(fadeMs>0) setTimeout(reveal,3000);
+        // WPF player.js:279-361: route asynchronously and leave playback on the default on failure.
+        const wanted=(c.sinkLabel||'').trim();
+        const reportSink=(ok,detail)=>send({type:'sink',ok,label:wanted,detail:detail||''});
+        if(wanted){
+          const md=navigator.mediaDevices;
+          if(!md||typeof md.enumerateDevices!=='function'||typeof v.setSinkId!=='function') reportSink(false,'setSinkId unsupported');
+          else Promise.resolve().then(()=>md.enumerateDevices()).then(devices=>{
+            if(devices.some(d=>d.kind==='audiooutput'&&d.label)) return devices;
+            return md.getUserMedia({audio:true}).then(stream=>{
+              stream.getTracks().forEach(t=>{try{t.stop();}catch(e){}});
+              return md.enumerateDevices();
+            });
+          }).then(devices=>{
+            const norm=s=>(s||'').trim().toLowerCase(), w=norm(wanted);
+            const outs=devices.filter(d=>d.kind==='audiooutput'&&d.deviceId&&d.deviceId!=='default'&&d.deviceId!=='communications');
+            let hit=outs.find(d=>norm(d.label)===w);
+            const open=w.indexOf('('), close=w.lastIndexOf(')');
+            const driver=open>=0&&close>open?w.substring(open+1,close).trim():w;
+            if(!hit) hit=outs.find(d=>{const l=norm(d.label); return !!l&&(l.startsWith(driver)||driver.startsWith(l)||l.includes(driver)||w.includes(l));});
+            if(!hit){reportSink(false,'no audiooutput label matched'); return;}
+            return v.setSinkId(hit.deviceId).then(()=>reportSink(true,hit.label));
+          }).catch(e=>reportSink(false,(e&&(e.name||e.message))||'error'));
+        }
         let started=false, hostPaused=!!c.paused, lastTime=0, lastAdvance=performance.now(), startAt=lastAdvance;
         // A host pause cancels a pending play() with AbortError; that is the host's choice, not a failure.
         const play=()=>{if(!hostPaused) v.play().catch(e=>{if(e?.name!=='AbortError') send({type:'error',code:v.error?.code||0});});};
@@ -307,5 +337,5 @@ internal sealed class BrowserVideoSurface : IDisposable
           t.hit=true; t.el.classList.add('attn-hit'); send({type:'attentionClick',id:t.id});
         },true);
         v.src=c.url; play(); return true;
-        """ + "})(" + JsonSerializer.Serialize(new { url, volume, id, primary, paused, rate, fadeMs }) + ");";
+        """ + "})(" + JsonSerializer.Serialize(new { url, volume, id, primary, paused, rate, fadeMs, sinkLabel = BrowserSinkLabel.ForWindow(primary, sinkLabel) }) + ");";
 }

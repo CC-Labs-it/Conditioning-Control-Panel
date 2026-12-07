@@ -8,6 +8,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 
 namespace ConditioningControlPanel.Avalonia.Controls
 {
@@ -119,7 +120,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
             return image;
         }
 
-        private static readonly Pen Outline = new Pen(Hex("#73000000"), 1);
+        private static readonly IPen Outline = new ImmutablePen(Hex("#73000000"), 1);
 
         // ---------------------------------------------------------------------------------
         //  painters
@@ -274,7 +275,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
             return star;
         }
 
-        private static IBrush Hex(string hex) => new global::Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.Parse(hex));
+        private static IImmutableBrush Hex(string hex) => new ImmutableSolidColorBrush(Color.Parse(hex));
 
         private static Matrix Rotate(double degrees, double x, double y) =>
             Matrix.CreateTranslation(-x, -y) * Matrix.CreateRotation(degrees * Math.PI / 180) * Matrix.CreateTranslation(x, y);

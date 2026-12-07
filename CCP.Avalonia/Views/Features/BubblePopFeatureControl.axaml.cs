@@ -83,6 +83,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             base.OnAttachedToVisualTree(e);
             if (CoreSettings.Service is { } svc) svc.CurrentReplaced += OnCurrentReplaced;
             CoreMods.ModChanged += OnModChanged;
+            LocalizationManager.Instance.LanguageChanged += OnLanguageChanged;
             Overlays.BubbleOverlay.XpBudgetChanged += UpdateAmbientXpBudgetLine;   // WPF AmbientXpBudgetChanged
             _ownershipAttached = true;
             Services.Prizes.PrizeGrants.GrantsChanged += OnGrantsChanged;
@@ -97,6 +98,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         {
             if (CoreSettings.Service is { } svc) svc.CurrentReplaced -= OnCurrentReplaced;
             CoreMods.ModChanged -= OnModChanged;
+            LocalizationManager.Instance.LanguageChanged -= OnLanguageChanged;
             Overlays.BubbleOverlay.XpBudgetChanged -= UpdateAmbientXpBudgetLine;
             _ownershipAttached = false;
             Services.Prizes.PrizeGrants.GrantsChanged -= OnGrantsChanged;
@@ -105,6 +107,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             Unhook();
             base.OnDetachedFromVisualTree(e);
         }
+
+        private void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() =>
+        {
+            if (_ownershipAttached) { LoadFromSettings(); RebuildMotionPicker(); }
+        });
 
         private void OnCurrentReplaced() => Dispatcher.UIThread.Post(RebindToCurrentSettings);
 

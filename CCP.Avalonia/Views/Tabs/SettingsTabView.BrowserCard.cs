@@ -183,6 +183,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             // profile reopened with other arguments (GameWindow.cs:248-255).
             BrowserWebHost.WindowsBrowserArguments = "--autoplay-policy=no-user-gesture-required --disable-direct-composition-video-overlays";
             BrowserWebHost.WindowsUserDataFolder = System.IO.Path.Combine(CorePaths.UserData, "browser_data_avalonia_home");
+            BrowserWebHost.TrustTopFrameOnly = true; // WPF BrowserService.cs:479-488
             _ = BrowserWebHost.SetMutedAsync(CoreSettings.Current.BrowserVideoMuted); // seed before adapter creation
             BrowserWebHost.BrowserProcessFailed += OnBrowserCrash;
             BrowserWebHost.BrowserStartupFailed += OnBrowserStartupFailed;

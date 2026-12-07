@@ -32,7 +32,7 @@ public sealed class MandatoryVideoOverlayTests
             var scripts = new System.Collections.Generic.List<string>();
             var surface = new BrowserVideoSurface(script => { scripts.Add(script); return Task.FromResult<string?>("true"); });
             surface.Start("http://localhost/clip.mp4", primary, 50);
-            surface.View.OnNavigationCompleted(new Uri("about:blank"));
+            surface.View.OnNavigationCompleted(BrowserVideoSurface.Page);
             scripts.Clear();
             surface.Pause();
             surface.Resume();
@@ -59,7 +59,7 @@ public sealed class MandatoryVideoOverlayTests
         var messages = 0;
         var surface = new BrowserVideoSurface(_ => Task.FromResult<string?>("true"));
         surface.Start("http://localhost/clip.mp4", true, 50);
-        surface.View.OnNavigationCompleted(new Uri("about:blank"));
+        surface.View.OnNavigationCompleted(BrowserVideoSurface.Page);
         surface.Failed += media => failures.Add(media);
         surface.Message += _ => messages++;
         var error = $"{{\"session\":\"{surface.SessionId}\",\"type\":\"error\",\"code\":4}}";

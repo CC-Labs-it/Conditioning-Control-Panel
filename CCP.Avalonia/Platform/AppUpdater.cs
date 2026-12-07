@@ -61,13 +61,14 @@ namespace ConditioningControlPanel.Avalonia.Platform
         /// <summary>
         /// Where the releases API lives, or null for "no network": a CCP_USERDATA_DIR sandbox
         /// (tests, Keincheck) never calls GitHub unless CCP_UPDATE_API_URL names a loopback host -
-        /// the same rule App.SkipStartupFetch applies to content packs.
+        /// the same rule App.SkipStartupFetch applies to content packs. The Windows preview (PreviewProfile) never
+        /// updates itself either: the release feed's Setup is the WPF installer, and the preview must not touch WPF.
         /// </summary>
         internal static string? ApiBase()
         {
             if (LoopbackUrl.IsHonoured(Environment.GetEnvironmentVariable("CCP_UPDATE_API_URL"), out var u))
                 return u.GetLeftPart(UriPartial.Path).TrimEnd('/');
-            return Sandboxed ? null : GitHubApi;
+            return Sandboxed || PreviewProfile.IsActive ? null : GitHubApi;
         }
 
         private static bool Sandboxed => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CCP_USERDATA_DIR"));

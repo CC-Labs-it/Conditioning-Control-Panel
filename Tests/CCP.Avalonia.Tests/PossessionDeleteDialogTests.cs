@@ -7,6 +7,8 @@ using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Animation;
+using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -113,6 +115,41 @@ public class PossessionDeleteDialogTests
             await applying;
         }
         finally { await effect.UndoAsync(TimeSpan.Zero); host.PossessionWindow.Close(); }
+    });
+
+    [Fact]
+    public Task UndoFadesAndPanicClosesDuringFade() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var host = new Host();
+        var effect = new DeleteDialogEffect(() => new[] { "Session" });
+        using var lockdown = new LockdownService();
+        using var director = new PossessionDirector(lockdown, new[] { effect }, new PossessionDirectorHead
+        {
+            Attribution = _ => new Attribution(), StopReleasedEffects = h => DeleteDialogEffect.StopFades(h)
+        });
+        var previous = ConditioningControlPanel.Avalonia.App.Possession;
+        ConditioningControlPanel.Avalonia.App.Possession = director;
+        host.PossessionWindow!.Show();
+        try
+        {
+            director.AttachHost(host);
+            var ctx = new PossessionContext { Host = host, Attribution = new Attribution(), Rung = PossessionRung.ItKnows,
+                Intensity = PossessionIntensity.FullDoki, Photosafe = false, Rng = new Random(1), ElapsedFraction = 0,
+                Remaining = TimeSpan.Zero, Name = (_, _) => { } };
+            var starting = effect.ApplyAsync(ctx, null, CancellationToken.None);
+            var dialog = (DeleteDialogWindow)typeof(DeleteDialogEffect).GetField("_dialog", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(effect)!;
+            var undo = effect.UndoAsync(TimeSpan.FromMilliseconds(300));
+            Assert.True(dialog.IsVisible);
+            var frames = (FakeFrames)host.PossessionFrames;
+            frames.Frame(TimeSpan.Zero);
+            frames.Frame(TimeSpan.FromMilliseconds(75));
+            Assert.Equal(0.9375, dialog.Opacity, 4);
+            ConditioningControlPanel.Avalonia.Views.Windows.PanicSurfaces.All.Single(s => s.Id == "possession").Stop(null);
+            Assert.False(dialog.IsVisible);
+            await undo.WaitAsync(TimeSpan.FromSeconds(2));
+            await starting.WaitAsync(TimeSpan.FromSeconds(2));
+        }
+        finally { director.UndoAll(); ConditioningControlPanel.Avalonia.App.Possession = previous; host.PossessionWindow.Close(); }
     });
 
     [Fact]
@@ -227,7 +264,11 @@ public class PossessionDeleteDialogTests
             Assert.DoesNotContain(rows, x => x!.Contains("private") || x.Contains('/') || x.Contains('\\'));
             Assert.DoesNotContain("possession_delete", win.FindControl<TextBlock>("Status")!.Text);
             win.Step();
-            Assert.Equal(25, win.FindControl<ProgressBar>("Progress")!.Value);
+            var bar = win.FindControl<ProgressBar>("Progress")!;
+            Assert.Equal(50, bar.GetBaseValue(ProgressBar.ValueProperty).Value);
+            var ease = Assert.IsType<DoubleTransition>(Assert.Single(bar.Transitions!));
+            Assert.IsType<CubicEaseInOut>(ease.Easing);
+            Assert.Equal(Color.Parse("#FF8A5C"), ((ISolidColorBrush)bar.Foreground!).Color);
             Assert.Equal(0.35, ((TextBlock)win.FindControl<StackPanel>("Names")!.Children[0]).Opacity);
             win.FindControl<Button>("Cancel")!.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             Assert.False(win.IsVisible);
@@ -366,7 +407,7 @@ public class PossessionDeleteDialogTests
             Assert.False(starting.IsCompleted);
             await starting.WaitAsync(TimeSpan.FromSeconds(10));
             Assert.True(dialog.IsVisible);
-            Assert.Equal(100, dialog.FindControl<ProgressBar>("Progress")!.Value);
+            Assert.Equal(100, dialog.FindControl<ProgressBar>("Progress")!.GetBaseValue(ProgressBar.ValueProperty).Value);
             Assert.All(dialog.FindControl<StackPanel>("Names")!.Children.OfType<TextBlock>(), row => Assert.Equal(0.35, row.Opacity));
             Assert.Equal("nothing was deleted. i just wanted to watch you read it.", dialog.FindControl<TextBlock>("Status")!.Text);
             await Task.Delay(1100);

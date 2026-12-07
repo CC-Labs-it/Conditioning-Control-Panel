@@ -451,6 +451,10 @@ public sealed class WebAssetServer : IDisposable
     public string? RainAssetsRoot { get; init; }
     public Func<string?>? ContentRoot { get; init; }
 
+    /// <summary>Creator mod dtrh root behind <c>ccp.mod/</c>, captured when the race page opens (WPF CaucusHostService.cs:177-179
+    /// maps it once per page), so a mid-race mod switch keeps serving the manifest it built.</summary>
+    internal string? RaceModRoot { get; set; }
+
     /// <summary>The file a URL path names, or null if it is missing or lies outside its root, symlinks followed.</summary>
     internal string? ResolveFile(string urlPath, string? presetId = null)
     {
@@ -484,6 +488,17 @@ public sealed class WebAssetServer : IDisposable
             if (RainAssetsRoot == null || rel is not ("avatar.glb" or "pelvis-data.js")) return null;
             root = Path.GetFullPath(RainAssetsRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
             if (HoldsUserData(root)) return null;
+        }
+        bool raceMod = rel.StartsWith("ccp.mod/", StringComparison.Ordinal);
+        if (raceMod)
+        {
+            var modRoot = RaceModRoot;
+            if (modRoot == null) return null;
+            root = Path.GetFullPath(modRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            rel = rel["ccp.mod/".Length..];
+            var parts = rel.Split('/');
+            if (parts.Length != 2 || parts[0] is not ("images" or "videos") || parts[1].Contains('\\')
+                || !MediaTypeSniffer.MediaExtensions.Contains(Path.GetExtension(rel)) || HoldsUserData(root)) return null;
         }
         bool art = rel.StartsWith("__art__/", StringComparison.Ordinal);
         if (art)
@@ -537,7 +552,7 @@ public sealed class WebAssetServer : IDisposable
         if (!Inside(full, root)) return null;
         if (!File.Exists(full))
         {
-            if (art || asset || whisper || expo || !ContentLocator.IsIntakeWebAudio(rel) || ContentRoot?.Invoke() is not { Length: > 0 } content)
+            if (art || asset || whisper || expo || raceMod || !ContentLocator.IsIntakeWebAudio(rel) || ContentRoot?.Invoke() is not { Length: > 0 } content)
                 return null;
             root = Path.GetFullPath(content).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
             if (HoldsUserData(root)) return null;

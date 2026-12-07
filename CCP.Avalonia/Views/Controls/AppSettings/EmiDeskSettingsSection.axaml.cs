@@ -93,6 +93,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
 
                 RefreshHotkeyButton();
                 RefreshHotkeyHint();
+                RingPicker.Rebuild();
             }
             catch (Exception ex)
             {
