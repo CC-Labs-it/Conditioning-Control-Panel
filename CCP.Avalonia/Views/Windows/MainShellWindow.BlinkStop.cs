@@ -32,7 +32,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// the tube's voice); Autonomy.CancelActivePulses; the session PAUSE + StopEngine (StartStop.cs:443-516:
         /// SkillTree, LockCardWindow.ForceCloseAll). Run in registry order.</summary>
         internal static readonly HashSet<string> BlinkStopIds = new()
-            { "leash-task", "gaze-refine", "blink-trainer", "audio-playlist", "mantra-chant", "companion-audio", "mantra", "keyword-triggers", "takeover", "engine", "pink-rush", "lock-cards", "tube-speech" };
+            { "leash-task", "gaze-refine", "blink-trainer", "audio-playlist", "radio", "mantra-chant", "companion-audio", "mantra", "keyword-triggers", "takeover", "engine", "pink-rush", "lock-cards", "tube-speech" };
         // keyword-triggers: hard rule 6 (a stop gesture is never more permissive than the panic key) with the
         // owner call 2026-10-10 that panic switches keyword triggers off. The same registry row as the panic
         // pass (KeywordTriggerHead.SwitchOffForPanic, Awareness tab repaint), so there is one switch-off path.
@@ -40,6 +40,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         // mantra-chant + companion-audio: WPF KillAllAudio stops (and opts out of) the chant and Audio.StopSound;
         // the chant runs on its own timer, so the engine stop never reaches it (review 2026-11-06).
         // audio-playlist: WPF KillAllAudio (App.xaml.cs:1853) stops the audio player with a playlist first.
+        // radio: WPF KillAllAudio -> WinterSeason.RaisePanic (App.xaml.cs:1943) -> RadioService.Panic stops the radio.
 
         /// <summary>Test seam: replaces the restart-camera + "Recalibrate?" offer after the stop pass.</summary>
         internal Func<Task>? BlinkRecalOfferForTests;
