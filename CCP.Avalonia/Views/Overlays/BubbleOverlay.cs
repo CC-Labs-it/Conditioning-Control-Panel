@@ -201,6 +201,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (animated) _teaseAnimated--;
                 return;
             }
+            // WPF BubbleService.cs:5489: "via Scrolller" while a remote face is up; no credit, no face (as ChaosGifCascadeOverlay does).
+            if (frames.Count > 0 && (picture?.StartsWith('\0') == true || Services.Fyp.Online.ScrolllerCreditRules.IsScrolllerMedia(path))
+                && !global::ConditioningControlPanel.Avalonia.Controls.ScrolllerCreditChip.Hold(bubble, bubble.Screen >= 0 && bubble.Screen < Targets.Count ? Targets[bubble.Screen].Bounds : default))
+            {
+                foreach (var frame in frames) frame.Dispose();
+                if (animated) _teaseAnimated--;
+                frames.Clear();
+            }
             if (frames.Count > 0)
             {
                 TeaseFaces[bubble] = (frames, delay, Environment.TickCount64, animated);
@@ -240,7 +248,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static bool ShowsTeaseHint(AmbientBubble b) =>
             b.Spec?.IsTease == true && !b.Popping && !Services.Chaos.ChaosMeta.State.BubbleHintsLearned.Contains("tease");
 
-        private static void PruneTeaseFaces()
+        internal static void PruneTeaseFaces()
         {
             foreach (var entry in TeaseFaces)
                 if (!Field.Bubbles.Contains(entry.Key))
@@ -248,6 +256,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     foreach (var frame in entry.Value.Frames) frame.Dispose();
                     if (entry.Value.Animated) _teaseAnimated--;
                     TeaseFaces.Remove(entry.Key);
+                    global::ConditioningControlPanel.Avalonia.Controls.ScrolllerCreditChip.Release(entry.Key);   // WPF BubbleService.cs:5698
                 }
         }
         internal static int WindowCount => Windows.Count;

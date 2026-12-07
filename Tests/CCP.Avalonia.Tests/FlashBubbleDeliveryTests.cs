@@ -11,6 +11,7 @@ using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Views.Chaos;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
+using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Avalonia.Views.Windows;
@@ -166,7 +167,9 @@ public sealed class FlashBubbleDeliveryTests
     {
         var pick = ChaosGifCascadeOverlay.PickForTests;
         var seams = (FlashOverlay.OverlaysAvailable, FlashOverlay.Present, FlashOverlay.VoiceLead, FlashOverlay.After, FlashClipPlayer.Create);
-        var poster = Path.Combine(Path.GetTempPath(), $"ccp-bubble-poster-{Guid.NewGuid():N}.png");
+        var skip = ChaosFlashOverlay.SkipPlatformChecksForTests;
+        // RemoteFlashSource names its cached posters with ScrolllerDiskCache.TempPrefix.
+        var poster = Path.Combine(Path.GetTempPath(), $"ccp_temp_remote_{Guid.NewGuid():N}.png");
         var clip = poster + ".mp4";
         string? started = null;
         var flash = new FlashPayload();
@@ -179,11 +182,15 @@ public sealed class FlashBubbleDeliveryTests
             // The marked form ChaosGifCascadeOverlay.PickFiles returns for a remote item: "\0poster\0clip".
             var marker = "\0" + poster + "\0" + clip;
             ChaosGifCascadeOverlay.PickForTests = (_, _) => new() { marker };
+            ChaosFlashOverlay.SkipPlatformChecksForTests = true;   // headless: the credit window passes ScrolllerCreditChip.Hold
+            var holders = ScrolllerCreditChip.HolderCount;
             BubbleOverlay.Field.Bubbles.Add(b);
             BubbleOverlay.LoadFlashFace(b);
             for (int i = 0; i < 300 && !BubbleOverlay.TeaseFaces.ContainsKey(b); i++) { await Task.Delay(10); Dispatcher.UIThread.RunJobs(); }
             Assert.True(BubbleOverlay.TeaseFaces.ContainsKey(b), "the remote poster never showed on the bubble");
             Assert.Equal(marker, flash.ImagePath);   // the clip travels with the picture
+            // WPF BubbleService.cs:5489, :5698: "via Scrolller" is up while the remote face shows, and goes with it.
+            Assert.Equal(holders + 1, ScrolllerCreditChip.HolderCount);
 
             // WPF FlashService.cs:1215, :1226: the delivered remote picture plays its clip.
             FlashOverlay.CloseAll(final: false);
@@ -199,6 +206,10 @@ public sealed class FlashBubbleDeliveryTests
             for (int i = 0; i < 300 && FlashOverlay.Active.Count == 0; i++) { await Task.Delay(10); Dispatcher.UIThread.RunJobs(); }
             Assert.Single(FlashOverlay.Active);
             Assert.Equal(clip, started);
+            Assert.NotNull(FlashOverlay.Active[0].Window.CreditMark);   // the delivered lead carries its own credit (WPF FlashService.cs:2045-2059)
+            BubbleOverlay.Field.Bubbles.Remove(b);
+            BubbleOverlay.PruneTeaseFaces();
+            Assert.Equal(holders, ScrolllerCreditChip.HolderCount);
         }
         finally
         {
@@ -208,6 +219,8 @@ public sealed class FlashBubbleDeliveryTests
             ChaosGifCascadeOverlay.PickForTests = pick;
             BubbleOverlay.Field.Bubbles.Remove(b);
             if (BubbleOverlay.TeaseFaces.Remove(b, out var face)) foreach (var f in face.Frames) f.Dispose();
+            ScrolllerCreditChip.Release(b);
+            ChaosFlashOverlay.SkipPlatformChecksForTests = skip;
             File.Delete(poster);
             File.Delete(clip);
         }
