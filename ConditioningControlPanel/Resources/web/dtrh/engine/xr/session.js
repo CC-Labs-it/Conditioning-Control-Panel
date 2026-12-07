@@ -67,6 +67,7 @@
 import * as THREE from 'three';
 import { createDomPointer } from './domPointer.js';
 import { createHands } from './hands/index.js';
+import { createBeams } from './hands/beam.js';
 import * as uiKit from './ui/index.js';
 import * as switches from './switches.js';
 
@@ -122,6 +123,20 @@ function speedRange() {
     label: 'fall speed' });
 }
 export const SPEED = Object.freeze({ min: SPEED_MIN, max: SPEED_MAX, fallback: SPEED_DEFAULT, stop: SPEED_STOP });
+
+// ---- wave 12 (lane A): the seat ------------------------------------------------------------------------------
+// An admin "felt like i was sitting on top of the centerline of the tunnel, and would have liked to drop myself down
+// a bit". Option `seat` (centre as before, low, lower) drops the rig that far along its own down, below the line the
+// fall rides. Everything the player reaches or reads rides the rig (the bubble field, the menus, the cards and the
+// end card on rigLocked, the HUD on headLocked), so it drops with the view and stays where it was in it; only the
+// world (the tunnel, its ribs, the lure and what the spawner sets on the line ahead) is seen from below. A change eases
+// in and out over about a second; a new session starts in the chosen seat at once, under the entry fade.
+export const SEAT = Object.freeze({ drops: Object.freeze({ centre: 0, low: 0.8, lower: 1.6 }), fallback: 'centre', easeS: 0.35 });
+export const SEAT_CHOICES = Object.freeze(Object.keys(SEAT.drops));
+/** The drop in metres for a seat choice (unknown: centre). */
+export function seatDropM(choice) {
+  return Object.prototype.hasOwnProperty.call(SEAT.drops, choice) ? SEAT.drops[choice] : 0;
+}
 
 // ---- wave 10 (lane F): a frame rate the game can hold, and the frame clock -----------------------------------
 // The real headset measured 69 to 78 frames a second in quiet stretches against its 90 Hz display, so the compositor
@@ -634,6 +649,9 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
   }
 
   const pointers = [0, 1].map(makePointer);
+  // wave 12: the dome's soft cone beam draws each pointer; the line stays (hidden) as the cast's length
+  const beams = createBeams({ THREE, xr, pointers, maxM: RAY_LEN });
+  rig.add(beams.mesh);
 
   // ---- hands (wave 9): buttons, grip poses, haptics, the option picker ----
   const handsCore = createHands({ THREE, renderer, xr, pointers, kit: uiKit, switches, note,
@@ -790,6 +808,21 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
   const rateOff = switches.familyOff('rate'), sharpOff = switches.familyOff('sharp');
   if (!rateOff) switches.option('rate', RATE_CHOICES, RATE_FALLBACK, { label: 'frame rate' });
   if (!sharpOff) switches.option('sharp', Object.keys(SHARP_SCALE), SHARP_FALLBACK, { label: 'sharpness, next session' });
+
+  // ---- wave 12: the seat (see SEAT): taken off before the fall moves the rig, put back after ----
+  switches.option('seat', SEAT_CHOICES, SEAT.fallback, { label: 'seat' });
+  const seatEase = createSpeedEase(0);   // the same critically damped ease as the speed, in metres
+  const seatApplied = new THREE.Vector3();
+  const seatWant = () => seatDropM(switches.optionValue('seat'));
+  function seatLift() { rig.position.sub(seatApplied); seatApplied.set(0, 0, 0); }
+  function seatDrop(dt) {
+    seatEase.aim(seatWant());
+    const d = seatEase.step(dt);
+    if (!(d > 0)) return;
+    seatApplied.set(0, -d, 0).applyQuaternion(rig.quaternion);
+    rig.position.add(seatApplied);
+  }
+  if (dbg) dbg.seat = () => ({ choice: switches.optionValue('seat'), dropM: seatEase.value, want: seatWant() });
   const rateState = { supported: null, asked: null, got: null };
   if (dbg) dbg.rate = rateState;
   function publishRate(r) {
@@ -845,6 +878,8 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
     head.quaternion.identity();
     // a new session starts at the slider's value (saved on the device, or the ?speed= knob), at once under the entry fade
     setSpeedNow(switches.rangeValue(SPEED_RANGE), false);
+    seatApplied.set(0, 0, 0);
+    seatEase.snap(seatWant());   // wave 12: the chosen seat at once, under the entry fade
     nav.mount(rig, {
       speedScale: () => xr.speedScale,
       onCut: () => startFade(1, 0, FADE_CUT),   // a fresh plunge teleports the fall: cut under black, fade up
@@ -871,6 +906,7 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
 
   function onSessionEnd() {
     presenting = false;
+    seatLift();
     xr.presenting = false;
     for (const p of pointers) {
       if (p.captor) { const t = p.captor; p.captor = null; callRay(t, 'up', null, p); }
@@ -901,6 +937,7 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
     const dt = Math.min(rawDt || 0, 0.05);
     drainRaf(time);
     stepFade(dt);
+    seatLift();   // wave 12: the fall places the rig on its line; the seat goes back on in afterNav
     try { handsCore.poll(dt); } catch (err) { note(err); }   // button edges and the picker, before the speed stick
     pollSticks(dt);
     easeSpeed(dt);
@@ -931,6 +968,8 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
 
   function afterNav(dt) {
     if (!presenting) return;
+    seatLift();
+    seatDrop(dt);   // wave 12: the seat, below the line the fall just placed the rig on
     // the head pose for this frame, inside the rig the fall just moved
     rig.updateMatrixWorld(true);
     renderer.xr.updateCamera(head);
@@ -956,6 +995,7 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
     emit('frame', dt);
     rig.updateMatrixWorld(true);   // panels the frame listeners moved, before the rays look at them
     updatePointers();
+    try { beams.update(); } catch (err) { note(err); }
     try { handsCore.track(dt, performance.now()); } catch (err) { note(err); }
   }
 
@@ -978,6 +1018,7 @@ export function installXR({ renderer, scene, camera, nav, canvas, dbg, knobs, ge
     offSpeed();
     offRate();
     try { if (ownButton) button.remove(); else button.hidden = true; } catch (_) {}
+    try { beams.dispose(); } catch (_) {}
     scene.remove(rig);
     hudTex.dispose();
     core = null;
