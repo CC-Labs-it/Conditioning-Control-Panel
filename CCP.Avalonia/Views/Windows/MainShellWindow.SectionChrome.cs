@@ -107,10 +107,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             PanelDoorLink.IsLockedDown = () => LockdownActive;
             // Static on purpose: a lambda that captured this shell rooted every closed shell in Core
             // (ShellMemoryTests). The live shell is the one the button belongs to.
-            PanelDoorLink.Fallback = static () => { if (Current is { } shell) PressBackToCcLabs(shell); };
-            PanelDoorLink.OpenLauncherDoor = static key =>
+            // A weak handle on the wiring shell stands in when Current is not set yet, without rooting it.
+            var wired = new WeakReference<MainShellWindow>(this);
+            MainShellWindow? Live() => Current ?? (wired.TryGetTarget(out var w) ? w : null);
+            PanelDoorLink.Fallback = () => { if (Live() is { } shell) PressBackToCcLabs(shell); };
+            PanelDoorLink.OpenLauncherDoor = key =>
             {
-                if (Current is { } shell && LauncherDoorRules.TryParse(key, out var door))
+                if (Live() is { } shell && LauncherDoorRules.TryParse(key, out var door))
                     LauncherWindow.ShowDoor(shell, door);
             };
         }

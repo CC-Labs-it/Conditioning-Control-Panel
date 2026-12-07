@@ -637,7 +637,7 @@ public partial class LauncherWindow
             view.Ink.Go(view.Ink.Step(0), on ? 1 : 0, anim ? GentleVisuals.FadeMs(220) / 1000.0 : 0, Ease.Linear);
             // WPF LauncherWindow.Doors.cs:377-383: a sheen pass over the hovered door.
             ConditioningControlPanel.Avalonia.Controls.CardSheenAdorner.Detach(_doorSheen); _doorSheen = null;
-            if (on && !PerfLow && FxLive && Env.AllowAmbientLoops) _doorSheen = ConditioningControlPanel.Avalonia.Controls.CardSheenAdorner.Attach(view.Button, DoorRadius);
+            if (on && !PerfLow && FxLive && Env.AmbientAllowedByLevel) _doorSheen = ConditioningControlPanel.Avalonia.Controls.CardSheenAdorner.Attach(view.Button, DoorRadius);
             foreach (var other in _doorViews)
                 if (!ReferenceEquals(other, view)) other.Back.Go(other.Back.Step(0), on ? 1 : 0, secs);
             if (on) { _doorHover = view; BleedGlow(view.Hue); }

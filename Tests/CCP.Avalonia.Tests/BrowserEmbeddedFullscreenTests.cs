@@ -490,7 +490,7 @@ public sealed class BrowserEmbeddedFullscreenTests
             new global::Avalonia.Media.Imaging.WriteableBitmap(new PixelSize(1, 1), new Vector(96, 96)));
         var sub = new ConditioningControlPanel.Avalonia.Views.Overlays.SubliminalOverlayWindow("test");
         var bubble = new ConditioningControlPanel.Avalonia.Views.Overlays.BubbleOverlayWindow(0, new PixelRect(0, 0, 100, 100), 1.0);
-        var stage = new ConditioningControlPanel.Avalonia.Views.Overlays.SharedOverlayStageWindow();
+        var stage = new ConditioningControlPanel.Avalonia.Views.Overlays.SharedOverlayStageWindow { Topmost = true };   // pinned: an unpinned stage is never re-raised
         var hiddenTint = new ConditioningControlPanel.Avalonia.Views.Overlays.TintOverlayWindow();
         var lockCard = new LockCardWindow();
         var notices = new ConditioningControlPanel.Avalonia.Views.Overlays.FriendNotices();
@@ -537,7 +537,7 @@ public sealed class BrowserEmbeddedFullscreenTests
     {
         var tint = new ConditioningControlPanel.Avalonia.Views.Overlays.TintOverlayWindow();
         var spiral = new ConditioningControlPanel.Avalonia.Views.Overlays.SpiralOverlayWindow();
-        var stage = new ConditioningControlPanel.Avalonia.Views.Overlays.SharedOverlayStageWindow();
+        var stage = new ConditioningControlPanel.Avalonia.Views.Overlays.SharedOverlayStageWindow { Topmost = true };   // pinned: an unpinned stage is never re-raised
         var notices = new ConditioningControlPanel.Avalonia.Views.Overlays.FriendNotices();
         var visible = new Window[] { notices, stage, spiral, tint };
         var expected = new TopLevel[] { tint, spiral, stage };
