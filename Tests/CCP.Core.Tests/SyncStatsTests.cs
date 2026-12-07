@@ -102,6 +102,8 @@ public sealed class SyncStatsTests
             engine.Progress.TotalBubblesPopped = 3;
             using var quests = new QuestService(null, dir);   // stops its save/refresh timers before the dir goes
             quests.Progress.TotalWeeklyQuestsCompleted = 0;
+            using var dayLog = new FeatureDayLogService(() => engine.Progress, Path.Combine(dir, "daylog.json"));
+            sync.StatsDayLog = () => dayLog;
             sync.StatsEngine = () => engine;
             sync.StatsQuests = () => quests;
             var now = DateTime.UtcNow;
@@ -119,11 +121,14 @@ public sealed class SyncStatsTests
             Assert.Equal(2, s.DailyQuestStreak);                       // the override, not the take-higher 99
             Assert.Equal(4, quests.Progress.TotalWeeklyQuestsCompleted);
 
+            engine.Progress.TotalBubblesPopped += 2;
             handler.Reply = """{"success":true}""";
             now += SyncPush.Cooldown + TimeSpan.FromSeconds(1);
             Assert.True(await sync.PushAsync("second"));
             var stats = (JObject)handler.Bodies[1]["stats"]!;
-            Assert.Equal(40, (int)stats["total_bubbles_popped"]!);
+            Assert.Equal(42, (int)stats["total_bubbles_popped"]!);
+            Assert.Equal(2, (int)stats["feature_day_log"]![0]!["bb"]!);
+            Assert.True(File.Exists(Path.Combine(dir, "daylog.json")));
             Assert.Equal(2, (int)stats["daily_quest_streak"]!);
             Assert.Equal(4, (int)stats["total_weekly_quests_completed"]!);
             Assert.Equal(JTokenType.Array, stats["quest_completion_log"]!.Type);
@@ -136,7 +141,7 @@ public sealed class SyncStatsTests
             sync.Reset();
             sync.MarkLoaded(null);
             while (queue.TryDequeue(out var a)) a();
-            Assert.Equal(40, engine.Progress.TotalBubblesPopped);
+            Assert.Equal(42, engine.Progress.TotalBubblesPopped);
             now += SyncPush.Cooldown + TimeSpan.FromSeconds(1);
             handler.Reply = """{"success":true}""";
             Assert.True(await sync.PushAsync("after relogin"));

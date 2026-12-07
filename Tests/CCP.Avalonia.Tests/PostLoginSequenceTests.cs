@@ -50,7 +50,7 @@ public sealed partial class AccountSeedTests
         lock (wire.Seen)
             Assert.Equal(2, wire.Seen.Count(r => r.Path == "GET /v2/user/profile"));
         var body = Assert.Single(wire.Syncs);
-        Assert.Equal(new HashSet<string> { "unified_id", "xp", "level", "descent_epoch", "descent_auto" },
+        Assert.Equal(new HashSet<string> { "unified_id", "xp", "level", "descent_epoch", "descent_auto", "install_date" },
             body.Properties().Select(p => p.Name).ToHashSet());
         Assert.Equal("u1", body.Value<string>("unified_id"));
         Assert.Equal(40, s.PlayerLevel);
