@@ -350,9 +350,13 @@ public sealed class WallpaperHostTests
             var batch = new List<string> { file };
             var released = new List<string>();
             var applied = new List<string>();
-            var host = new WallpaperHost(new Recorder(applied)) { RemoteFetch = (_, _) => { var b = batch; batch = new(); return Task.FromResult(b); }, ReleaseRemote = released.Add };
+            // The fill runs on the pool and never blocks the shuffle (WPF :197); held until the shuffle has answered,
+            // or a fast pool thread lands the picture first and the shuffle reads it (Windows CI run 47833020964).
+            var fetched = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var host = new WallpaperHost(new Recorder(applied)) { RemoteFetch = async (_, _) => { await fetched.Task; var b = batch; batch = new(); return b; }, ReleaseRemote = released.Add };
             WallpaperHead.Service = host;
             Assert.False(await host.ShuffleAsync());
+            fetched.SetResult();
             await host.LastFill;
             await host.WhenIdle;
             Assert.Equal(new[] { file }, applied); // the retry put the online picture up
