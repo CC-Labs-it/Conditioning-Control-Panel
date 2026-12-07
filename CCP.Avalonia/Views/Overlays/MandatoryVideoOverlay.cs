@@ -176,27 +176,36 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             };
         }
 
-        /// <summary>WPF VideoService.MetadataCache: created on first use on the shared LibVLC; a miss starts
-        /// a background parse and the clip is kept this refill.</summary>
+        /// <summary>WPF VideoService.MetadataCache: created on first use; a miss starts a background
+        /// LibVLC parse when the shared engine is available, while browser meta backfills without it.</summary>
+        private static readonly object _lengthsLock = new();
         private static VideoMetadataCache? _lengths;
         private static LibVLC? _lengthsOwner;
-        private static VideoMetadataCache? Lengths()
+        internal static VideoMetadataCache MetadataCache()
         {
             var vlc = LibVlcAudio.Shared;
-            if (!ReferenceEquals(_lengthsOwner, vlc)) { _lengthsOwner = vlc; _lengths = vlc == null ? null : new VideoMetadataCache(vlc); }
-            return _lengths;
+            lock (_lengthsLock)
+            {
+                if (_lengths == null || !ReferenceEquals(_lengthsOwner, vlc))
+                {
+                    _lengths?.Flush();
+                    _lengthsOwner = vlc;
+                    _lengths = new VideoMetadataCache(vlc);
+                }
+                return _lengths;
+            }
         }
         internal static double? LengthOf(string path)
         {
-            var lengths = Lengths();
-            var d = lengths?.TryGetDuration(path);
-            if (d == null && lengths != null) _ = lengths.GetOrComputeDurationAsync(path);
+            var cache = MetadataCache();
+            var d = cache.TryGetDuration(path);
+            if (d == null) _ = cache.GetOrComputeDurationAsync(path);
             return d;
         }
 
         /// <summary>WPF FypAssetManifest.cs:101-106 (App.Video.MetadataCache.TryGetDuration): the cache
         /// is created (loading its file) on first use, but a miss stays unknown without a parse.</summary>
-        internal static double? CachedLengthOf(string path) => Lengths()?.TryGetDuration(path);
+        internal static double? CachedLengthOf(string path) => MetadataCache().TryGetDuration(path);
 
         /// <summary>The global panic listener can stop a video right now (LockCardWindow #875's
         /// PanicHookIsInstalled). Tests swap it.</summary>
