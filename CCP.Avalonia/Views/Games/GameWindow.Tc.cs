@@ -182,6 +182,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     case "fuzz-ended":
                         OnTcRunEnded(f);
                         break;
+                    case "tab":
+                        // WPF 55feb664cd: the Disguised Tab's title frame, about once a minute; the window title is ours,
+                        // so it is dropped on purpose instead of logging "not handled" every minute (ccp-bugs #1770).
+                        break;
                     default:
                         Log.Debug("Tc: {Type} not handled by this head yet", f.Type);
                         break;

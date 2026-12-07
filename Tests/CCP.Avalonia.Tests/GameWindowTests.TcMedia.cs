@@ -11,6 +11,7 @@ using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Games;
 using ConditioningControlPanel.Avalonia.Views.Windows;
+using ConditioningControlPanel.Services.Content;
 using ConditioningControlPanel.Services.GoonGame;
 using ConditioningControlPanel.Services.Safety;
 using ConditioningControlPanel.Services.Sparkles.Claims;
@@ -56,6 +57,17 @@ public sealed partial class GameWindowTests
         Assert.Null(caps["scrolller"]!["mediaOrigin"]);   // the page then takes its own (127.0.0.1) origin
         Assert.True((bool)caps["ownMedia"]!["library"]!);
         Assert.Null(caps["ownMedia"]!["mediaOrigin"]);
+        Assert.Equal(MediaHost.TcLofi, (string?)caps["media"]!["lofi"]);   // 01d2e8489e: the music the installer leaves out
+        Assert.Equal(MediaHost.TcPodcast, (string?)caps["media"]!["podcast"]);
+    });
+
+    [Fact]
+    public void TcMedia_OfflineModeSendsAnEmptyMediaCap() => RunTcMedia((_, w, sent, _) =>
+    {
+        CoreSettings.Current.OfflineMode = true;   // no remote fetch: the game skips a lo-fi track it cannot play (01d2e8489e)
+        w.HandleMessage("{\"type\":\"ready\"}");
+        var media = (JObject)LastOf(sent, "init")["caps"]!["media"]!;
+        Assert.Empty(media.Properties());
     });
 
     [Fact]
