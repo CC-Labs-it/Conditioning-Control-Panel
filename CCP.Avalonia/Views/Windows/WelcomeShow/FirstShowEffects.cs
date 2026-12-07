@@ -61,8 +61,8 @@ internal sealed class FirstShowEffects : Control, IDisposable
     private bool _disposed, _revealed, _wordsSpawned;
     /// <summary>WPF's ChaosFxLayer: the show's spark field (tests read its counts and seed it).</summary>
     internal readonly ChaosFxLayer Fx;
-    /// <summary>Test seam: MotionFx.AllowParticles (spawn sparks, trails, gather and reveal bursts).</summary>
-    internal Func<bool> Particles = () => global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.AllowParticles;
+    /// <summary>Test seam: MotionFx.ParticlesAllowedByLevel (spawn sparks, trails, gather and reveal bursts).</summary>
+    internal Func<bool> Particles = () => global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.ParticlesAllowedByLevel;
     /// <summary>Test seam: the gate of the pop burst, a user's own click (WPF Pop :313 asks MotionFx.AllowParticles).
     /// <see cref="global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.AllowFeedbackParticles"/>:
     /// WPF's gate at the user's own settings; the CPU path's lighter tier does not remove it.</summary>

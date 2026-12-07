@@ -156,6 +156,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>WPF MainWindow.StartStop.cs:365-367: Audio Only forces the existing layered bed.</summary>
         internal void OnEngineStarted()
         {
+            global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.SyncShowRunning();   // WPF App.IsEngineRunning setter: the panel stands down
             global::ConditioningControlPanel.Services.Super.SuperStageHost.Sync();
             global::ConditioningControlPanel.Services.Season.WinterSeason.RaiseChanged();
             Possession.PossessionAvaloniaHead.Warden?.ResumeForEngineStart();
@@ -184,6 +185,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             Platform.OverlayZOrder.Stop();
             Platform.DareHead.Interrupt();
+            global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.SyncShowRunning();
             global::ConditioningControlPanel.Services.Super.SuperStageHost.Stop();
             global::ConditioningControlPanel.Services.Season.WinterSeason.RaiseChanged();
             StopVideoEnhanceNudgeForPanic(this);

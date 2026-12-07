@@ -1265,6 +1265,7 @@ namespace ConditioningControlPanel.Avalonia
                 // WPF App.xaml.cs:3295: quest credit for each completed lockdown of 20+ minutes.
                 // LastActiveDuration is set in Deactivate before the event fires.
                 var lockdown = LockdownService.Current;
+                Controls.AmbientFxCanvas.Env.WatchLockdown(lockdown);   // WPF LockdownService: panel chrome stands down (#1808)
                 // WPF App.xaml.cs:3506-3515: the haunt that rides the lockdown timer, its ember tick / dip
                 // cues and the one remembered charge a Full Doki lockdown leaves. Constructing it costs
                 // nothing: it arms only when a lockdown starts with LockdownPossessionEnabled on.
@@ -1596,6 +1597,9 @@ namespace ConditioningControlPanel.Avalonia
                 };
                 Sessions.Started += Services.Season.WinterSeason.RaiseChanged;
                 Sessions.Stopped += (_, _) => Services.Season.WinterSeason.RaiseChanged();
+                // WPF App.IsSessionRunning setter: the panel stands down while a session runs.
+                Sessions.Started += Controls.AmbientFxCanvas.Env.SyncShowRunning;
+                Sessions.Stopped += (_, _) => Controls.AmbientFxCanvas.Env.SyncShowRunning();
                 IntakePunchCard = new IntakePunchCardService();
                 WireIntakeSessionCredit(Sessions);
                 // WPF Services/Session/SessionEngine.cs:396: clear session presence on every stop.

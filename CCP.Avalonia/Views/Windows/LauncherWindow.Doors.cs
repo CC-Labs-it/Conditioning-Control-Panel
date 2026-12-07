@@ -618,7 +618,7 @@ public partial class LauncherWindow
 
     // ------------------------------------------------------------------ poses
 
-    private static bool DoorLively => Env.AllowAmbientLoops && !PerfLow;
+    private static bool DoorLively => Env.AmbientAllowedByLevel && !PerfLow;
 
     /// <summary>IN: this door lifts and lights, the other steps back, the backdrop takes the hue.
     /// OUT: all of it back.</summary>

@@ -32,7 +32,7 @@ public partial class LauncherWindow
     private void StartSheens()
     {
         StopSheens();
-        if (!FxLive || !_fxActive || !AmbientFxCanvas.Env.AllowAmbientLoops) return;
+        if (!FxLive || !_fxActive || !AmbientFxCanvas.Env.AmbientAllowedByLevel) return;
         CtaSheen = CardSheenAdorner.Attach(PanelCta, 12);
         _wanderTimer.Interval = TimeSpan.FromSeconds(_sheenRandom.Next(6, 11));
         // WPF Choreo.cs:439 returns on _perfLow; AllowAmbientLoops already implies it here.
@@ -56,7 +56,7 @@ public partial class LauncherWindow
     {
         StopWanderingSheen();
         _wanderTimer.Interval = TimeSpan.FromSeconds(_sheenRandom.Next(6, 11));
-        if (!FxLive || !_fxActive || !AmbientFxCanvas.Env.AllowAmbientLoops) return;
+        if (!FxLive || !_fxActive || !AmbientFxCanvas.Env.AmbientAllowedByLevel) return;
         // WPF Choreo.cs:469-474: the doors view wanders the doors (never the hovered one), a page its tiles.
         // WPF TileInView permits a quarter-card of slack, never a wholly clipped tile.
         var pool = _door == null
