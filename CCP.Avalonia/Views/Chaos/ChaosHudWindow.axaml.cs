@@ -1322,6 +1322,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         }
 
         private readonly Dictionary<string, Tween> _tweens = new();
+        private readonly List<KeyValuePair<string, Tween>> _tweenScratch = new();
         private DispatcherTimer? _tweenTimer;
         private DateTime _tweenLastTick;
 
@@ -1386,8 +1387,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
 
         private void StepTweens(double dtMs)
         {
-            foreach (var pair in _tweens.ToList())
+            _tweenScratch.Clear();
+            foreach (var pair in _tweens) _tweenScratch.Add(pair);
+            for (int i = 0; i < _tweenScratch.Count; i++)
             {
+                var pair = _tweenScratch[i];
                 var tw = pair.Value;
                 tw.Elapsed += dtMs;
                 if (tw.Elapsed < tw.Delay) continue;
@@ -1405,14 +1409,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 try { tw.Done?.Invoke(); }
                 catch (Exception ex) { Log.Debug("ChaosHud tween {Key} completion: {E}", pair.Key, ex.Message); }
             }
+            _tweenScratch.Clear();
             if (_tweens.Count == 0) _tweenTimer?.Stop();
         }
+
+        private static readonly double[] ShakeOffsets = { 0, -9, 8, -6, 5, -3, 2, 0 };
 
         /// <summary>The streak-drop shake as a curve: WPF's eight linear key frames
         /// (0, -9, 8, -6, 5, -3, 2, 0 px) sampled at <paramref name="t"/> in 0..1.</summary>
         internal static double ShakeOffsetAt(double t)
         {
-            double[] xs = { 0, -9, 8, -6, 5, -3, 2, 0 };
+            var xs = ShakeOffsets;
             double p = Math.Clamp(t, 0, 1) * (xs.Length - 1);
             int i = Math.Min((int)p, xs.Length - 2);
             return xs[i] + (xs[i + 1] - xs[i]) * (p - i);

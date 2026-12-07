@@ -1412,6 +1412,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         }
 
         private readonly Dictionary<string, Tween> _tweens = new();
+        private readonly List<KeyValuePair<string, Tween>> _tweenScratch = new();
         private DispatcherTimer? _tweenTimer;
         private DateTime _tweenLastTick;
         private bool _closed;
@@ -1471,8 +1472,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
 
         private void StepTweens(double dtMs)
         {
-            foreach (var pair in _tweens.ToList())
+            _tweenScratch.Clear();
+            foreach (var pair in _tweens) _tweenScratch.Add(pair);
+            for (int i = 0; i < _tweenScratch.Count; i++)
             {
+                var pair = _tweenScratch[i];
                 var tw = pair.Value;
                 tw.Elapsed += dtMs;
                 if (tw.Elapsed < tw.Delay) continue;
@@ -1490,6 +1494,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 try { tw.Done?.Invoke(); }
                 catch (Exception ex) { Log.Debug("ChaosOverlay tween {Key} completion: {E}", pair.Key, ex.Message); }
             }
+            _tweenScratch.Clear();
             if (_tweens.Count == 0) _tweenTimer?.Stop();
         }
 
