@@ -240,7 +240,16 @@ export function createBubbles({ hud, canvas, media, onPop, onMiss, onEffect, onC
     el.style.left = `${x}px`;
     el.style.top = `${y}px`;
     fx.appendChild(el);
-    el.addEventListener('animationend', () => el.remove(), { once: true });
+    goneAfter(el, 950);   // .rh-xp-pop runs 0.95 s
+  }
+
+  // A node that leaves when its animation ends, with a timer behind it (VR wave 12): an immersive session renders
+  // no page frames, so animationend never fires there and the node would stay for the whole session. On the flat
+  // page the animation ends first and the timer removes a node that is already gone (a no-op).
+  function goneAfter(el, ms) {
+    const go = () => el.remove();
+    el.addEventListener('animationend', go, { once: true });
+    window.setTimeout(go, ms + 400);
   }
 
   // Chromium caps live media players per page (~75); an element that is just
@@ -306,6 +315,13 @@ export function createBubbles({ hud, canvas, media, onPop, onMiss, onEffect, onC
   // The flash bubbles pull from the player's own media pool (hostMedia). No pool =>
   // callers fall back to the built-in CSS flash. No bundled flash clips ship.
   const hasFlashMedia = () => !!(media && media.hasUserMedia && media.hasUserMedia());
+  // VR wave 12 (the ghosts): while a headset presents, the flash clips are not where the headset draws them (a burst's
+  // clips are not drawn at all, the payload layer shows its own pictures; a veil clip lands by the gaze), yet each
+  // clip takes DOM presses. A ray press that misses the field goes to the DOM at its flat-screen point, so it popped
+  // an unseen clip there (whose hydra children are unseen too) and never reached the 3D world behind it: after a run
+  // of quick pops, unseen clips covered the screen and the things in the tube could not be taken. The headset turns
+  // clip presses off through the seam (setClipPresses); the flat page never calls it, so its clips are untouched.
+  let clipPresses = true;
   const FLASH_LIVE_CAP = mobile ? 3 : 20; // cap concurrent flash-clip decoders (raised so the 'flash gifs' slider can reach 10 + hydra children; phones stay conservative)
   function spawnFlash(gen, origin = fxOrigin) {
     if (flashLive.size >= FLASH_LIVE_CAP) return; // too many decoders live: skip this one
@@ -335,6 +351,7 @@ export function createBubbles({ hud, canvas, media, onPop, onMiss, onEffect, onC
     const sizeVw = (gen >= 2 ? 19 : gen === 1 ? 26 : 34) * 0.7 * S.gifSize; // 30% smaller base (bubbles + tube-zone flashes)
     v.style.setProperty('--w', `${sizeVw.toFixed(1)}vw`);
     v.style.setProperty('--gifop', String(S.gifOpacity));
+    if (!clipPresses) v.style.pointerEvents = 'none';
     const left = rand(16, 84), top = rand(22, 78);
     v.style.left = `${left}%`;
     v.style.top = `${top}%`;
@@ -400,7 +417,7 @@ export function createBubbles({ hud, canvas, media, onPop, onMiss, onEffect, onC
     fx.appendChild(el);
     if (watchers.size) tell('wash', { cls, kind: FX_KIND[cls], opacity: fxop == null ? null : fxop, durMs: ms || FX_CSS_MS[cls] || 0, origin });
     if (ms) window.setTimeout(() => el.remove(), ms);
-    else el.addEventListener('animationend', () => el.remove(), { once: true });
+    else goneAfter(el, FX_CSS_MS[cls] || 5000);
   }
 
   function playVoice() {
@@ -420,7 +437,7 @@ export function createBubbles({ hud, canvas, media, onPop, onMiss, onEffect, onC
         el.textContent = word;
         fx.appendChild(el);
         if (watchers.size) tell('word', { word, durMs: WORD_MS, origin });
-        el.addEventListener('animationend', () => el.remove(), { once: true });
+        goneAfter(el, WORD_MS);
         // whisper the matching trigger drop as the word flashes (built-in words
         // only; custom words have no drop and flash silently)
         const drop = SUBLIMINAL_DROPS[dropSlug(word)];
@@ -513,7 +530,7 @@ export function createBubbles({ hud, canvas, media, onPop, onMiss, onEffect, onC
       el.className = 'rh-sublim-word';
       el.textContent = word;
       fx.appendChild(el);
-      el.addEventListener('animationend', () => el.remove(), { once: true });
+      goneAfter(el, WORD_MS);
       if (watchers.size) tell('word', { word, durMs: WORD_MS, origin: 'veil' });
     }
     const drop = SUBLIMINAL_DROPS[dropSlug(word)];
@@ -613,7 +630,7 @@ export function createBubbles({ hud, canvas, media, onPop, onMiss, onEffect, onC
       p.style.setProperty('--dy', `${Math.sin(ang) * dist}px`);
       p.style.setProperty('--fall', `${rand(28, 66)}px`);
       fx.appendChild(p);
-      p.addEventListener('animationend', () => p.remove(), { once: true });
+      goneAfter(p, 620);   // .rh-spark runs 0.62 s
     }
   }
 
@@ -649,7 +666,7 @@ export function createBubbles({ hud, canvas, media, onPop, onMiss, onEffect, onC
       s.style.setProperty('--dur', `${rand(2.2, 3.4)}s`);
       s.style.fontSize = `${rand(30, 44) | 0}px`;
       fx.appendChild(s);
-      s.addEventListener('animationend', () => s.remove(), { once: true });
+      goneAfter(s, 3400);   // --dur is at most 3.4 s
     }
   }
 
@@ -772,7 +789,15 @@ export function createBubbles({ hud, canvas, media, onPop, onMiss, onEffect, onC
   scheduleEntrance();
 
   // the headset seam: watchers hear every effect from here on; the web page loads the world version
-  const seam = { observe(fn) { watchers.add(fn); return () => watchers.delete(fn); } };
+  const seam = {
+    observe(fn) { watchers.add(fn); return () => watchers.delete(fn); },
+    /** The headset (game/xrVeil.js) turns the flash clips' DOM presses off while it presents, and back on after. */
+    setClipPresses(on) {
+      clipPresses = !!on;
+      for (const v of flashLive) v.style.pointerEvents = clipPresses ? '' : 'none';
+    },
+    get clipPresses() { return clipPresses; },
+  };
   announceFx(seam);
   loadHeadsetVeil();
 

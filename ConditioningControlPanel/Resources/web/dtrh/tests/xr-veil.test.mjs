@@ -513,3 +513,52 @@ test('inside the desktop app the headset veil code is never imported: bubbles.js
     assert.doesNotMatch(read(rel), /xrVeil/, `${rel} does not reach the veil module`);
   }
 });
+
+// ---- wave 12: the ghosts (an admin: "occasional popping bubbles in rapid succession left un popable ghosts") ----
+test('while the headset presents, unseen flash clips take no DOM presses, so a ray press reaches the world behind them', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  let seam = null;
+  const offFx = onBubblesFx((f) => { seam = f; });
+  const { field, fxLayer } = makeField(fakeMedia());
+  const clips = () => fxLayer.children.filter((e) => e.className === 'rh-fx-flashclip');
+  // the flat page: a clip takes presses (its own style says nothing, the stylesheet's pointer-events: auto holds)
+  field.flashBurst(2);
+  t.mock.timers.tick(200);
+  await settle();
+  assert.equal(clips().length, 2);
+  assert.equal(seam.clipPresses, true);
+  for (const v of clips()) assert.ok(!v.style.pointerEvents, 'untouched with no headset');
+  // the headset presents: the veil layer mounts and turns clip presses off, for the live clips and the new ones
+  const w = makeWorld();
+  w.veil.setSource(seam);
+  w.start();
+  assert.equal(seam.clipPresses, false);
+  for (const v of clips()) assert.equal(v.style.pointerEvents, 'none', 'a live clip stops taking presses');
+  field.flashBurst(1);
+  t.mock.timers.tick(200);
+  await settle();
+  assert.equal(clips().length, 3);
+  for (const v of clips()) assert.equal(v.style.pointerEvents, 'none', 'and so does a clip born while presenting');
+  // the session ends: presses come back
+  w.xr.emit('end'); w.veil.unmount(); w.payload.unmount();
+  assert.equal(seam.clipPresses, true);
+  for (const v of clips()) assert.equal(v.style.pointerEvents, '');
+  w.veil.setSource(null);
+  field.dispose();
+  offFx();
+});
+
+test('an effect node that leaves on animationend has a timer behind it, since an immersive session never ends its animation', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const { field, fxLayer } = makeField(null);
+  field.triggerVeil('glitch', true);   // the glitch lines: an animationend-only wash before wave 12
+  field.triggerVeil('pinkfilter', true);
+  const before = fxLayer.children.length;
+  assert.ok(before > 0);
+  t.mock.timers.tick(6000);            // no animationend ever fires in this fake DOM, as in the headset
+  assert.equal(fxLayer.children.filter((e) => e.className && e.className.startsWith('rh-fx ')).length, 0, 'every wash is gone');
+  const src = read('engine/bubbles.js');
+  const bare = src.split('\n').filter((l) => l.includes("addEventListener('animationend'") && l.includes('.remove()'));
+  assert.deepEqual(bare, [], 'no node is removed by animationend alone');
+  field.dispose();
+});

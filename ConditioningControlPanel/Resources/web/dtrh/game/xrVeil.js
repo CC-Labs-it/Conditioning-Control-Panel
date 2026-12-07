@@ -522,6 +522,7 @@ export function createXrVeil({ THREE, xr = null, payload = null, now = null, loa
   function mount() {
     if (mounted) return;
     gen++;
+    clipPresses(source, false);
     const looks = veilLooks(accent || defaultAccent());
     const shellGeo = new THREE.SphereGeometry(VEIL_LAYOUT.washRadiusM, 32, 16);
     const quadGeo = new THREE.PlaneGeometry(1, 1);
@@ -554,6 +555,7 @@ export function createXrVeil({ THREE, xr = null, payload = null, now = null, loa
     if (!mounted) return;
     mounted = false;
     gen++;
+    clipPresses(source, true);
     releasePic();
     W.shells.pic.dispose();
     for (const k of WASH_KINDS) W.shells[k].dispose();
@@ -591,8 +593,16 @@ export function createXrVeil({ THREE, xr = null, payload = null, now = null, loa
   function setSource(src) {
     if (offSource) { try { offSource(); } catch (e) { /* ignore */ } offSource = null; }
     const next = src || null;
-    if (next !== source) { source = next; reset(); }
+    if (next !== source) { clipPresses(source, true); source = next; reset(); if (mounted) clipPresses(source, false); }
     if (source && typeof source.observe === 'function') offSource = source.observe(handle);
+  }
+  /**
+   * The flash clips' DOM presses (wave 12, the ghosts): off while the headset presents, since a clip is not where
+   * the headset draws it and an unseen clip ate the ray presses meant for the world behind it (?off=clipguard keeps them).
+   */
+  function clipPresses(src, on) {
+    if (!src || typeof src.setClipPresses !== 'function' || (!on && familyOff('clipguard'))) return;
+    try { src.setClipPresses(on); } catch (e) { /* ignore */ }
   }
   /** The payload layer, read for the Surfacing only (src.surfacing(out) -> { melt, drain } or null). */
   function setSurfacing(src) { surf.src = src || null; surf.next = 0; }
