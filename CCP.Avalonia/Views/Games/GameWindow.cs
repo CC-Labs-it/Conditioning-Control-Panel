@@ -108,7 +108,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             id = ResolveDoor(id);   // one routing seam for the Racing Thoughts host
             if (!Games.TryGetValue(id, out var spec)) { Log.Warning("[Game] no game {Id}", id); return null; }
             if (spec.Id == JustDropId && !JustDropDoorOpen()) return null;
-            return spec.Id == GlassroadId ? LaunchRacingThoughts() :
+            return spec.Id == GlassroadId ? LaunchRacingThoughts(panel: panel) :
                 spec.Id == "raceclassic" ? (PassesGate(spec) ? LaunchWindow(spec, gated: true, panel: panel) : null) : LaunchWindow(spec, panel: panel, duckMainWindow: duckMainWindow);
         }
 
@@ -119,10 +119,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// <summary>The race launch seam; on Linux LaunchWindow tries the owned shell first (GameWindow.FirstRace.cs).
         /// WPF GlassroadHostService.Launch: DemandPrime runs before a live window is re-focused, so a tier
         /// loss cannot bring a live race forward through another door.</summary>
-        private static GameWindow? LaunchRacingThoughts(string? room = null)
+        private static GameWindow? LaunchRacingThoughts(string? room = null, Windows.MainShellWindow? panel = null)
         {
             var spec = Games[GlassroadId];
-            return PassesGate(spec) ? LaunchWindow(spec, gated: true, room) : null;
+            return PassesGate(spec) ? LaunchWindow(spec, gated: true, room, panel) : null;
         }
 
         private static bool PassesGate(Game spec)
@@ -193,7 +193,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 else window.CenterDefaultFrame();
                 window.Show();
                 if (spec.Id == "goon") window.DuckGoonPanel(panel ?? Windows.MainShellWindow.Current, duckMainWindow);
-                // WPF ChaosWebViewHost.cs:904-1013 AttachMainWindowGlue: the shop window is owned by the panel.
+                // WPF ChaosWebViewHost.cs:900-1005 AttachMainWindowGlue: keep OwnedByMainWindow games above the panel.
                 if ((panel ?? Windows.MainShellWindow.Current) is { } shell)
                     window.AttachEligibleGameOwner(shell);
                 return window;

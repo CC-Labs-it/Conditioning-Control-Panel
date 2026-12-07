@@ -86,6 +86,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             {
                 _fypRestore = (Position, Width, Height, WindowState, WindowDecorations, Topmost);
                 _fypGhosted = true;   // armed before the window moves: ExitFypGhost is the only way out (:493)
+                // WPF FypHostService.cs:833: sever main-window glue so minimizing main cannot cascade-hide the feed.
+                SuspendMainWindowGlue(true);
                 try
                 {
                     var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
@@ -192,6 +194,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 }
             }
             catch (Exception ex) { Log.Debug("[Game] fyp: ghost restore: {E}", ex.Message); }
+            // WPF FypHostService.cs:974: window is back on screen; resume main-window glue if still open.
+            try { SuspendMainWindowGlue(false); }
+            catch (Exception ex) { Log.Debug("[Game] fyp: ghost glue resume: {E}", ex.Message); }
             bool mirrored = _fypMirrored;
             (_fypMirrored, _fypNativeRestore, _fypParkRect) = (false, null, default);
             if (mirrored && !_closing)
