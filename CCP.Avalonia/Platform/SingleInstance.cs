@@ -283,9 +283,11 @@ namespace ConditioningControlPanel.Avalonia.Platform
                         PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                     while (!ct.IsCancellationRequested)
                     {
+                        bool connected = false;
                         try
                         {
                             await s.WaitForConnectionAsync(ct);
+                            connected = true;
                             var len = new byte[1];
                             await s.ReadExactlyAsync(len, ct);
                             int count = len[0];
@@ -305,6 +307,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                                 // accepting another one so startup requests keep their arrival order.
                                 await AcknowledgeAsync(s, ct);
                                 s.Disconnect();
+                                connected = false;
                                 Task shown;
                                 try { shown = show(payload); } catch (Exception ex) { shown = Task.FromException(ex); }
                                 _ = shown.ContinueWith(
@@ -318,7 +321,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
                         }
                         finally
                         {
-                            if (s.IsConnected) s.Disconnect();
+                            // Not IsConnected: a client that hung up (a legacy one after the ack) leaves the pipe Broken on
+                            // Windows, and without Disconnect the next WaitForConnection throws and the listener backs off 1 s.
+                            if (connected) s.Disconnect();
                         }
                     }
                 }
