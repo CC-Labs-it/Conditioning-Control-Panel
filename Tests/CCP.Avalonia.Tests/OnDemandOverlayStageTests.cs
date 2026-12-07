@@ -286,6 +286,59 @@ public sealed class OnDemandOverlayStageTests
         }
     });
 
+    // A frame the old run requested on the stage or host is still pending after a rebuild: it must not
+    // keep a second frame chain going next to the new run's.
+    [Fact]
+    public void Hosted_frame_callbacks_of_a_stopped_run_do_not_drive_the_next_run() => AvaloniaTestDispatcher.Run(() =>
+    {
+        SubliminalSilentHintTests.EnsureAvalonia();
+        var provider = CoreSettings.ServiceProvider;
+        var settings = new SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        var s = settings.Current;
+        var saved = (SharedOverlayHost.Configure, ScreenList.QueryOverride, BouncingTextOverlay.SkipPlatformChecksForTests,
+            BouncingTextOverlay.ManualFramesForTests, BubbleOverlay.SkipPlatformChecksForTests, CoreAudio.PlayOneShotProvider);
+        var host = new Window();
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
+        object? Get(Type t, string name) => t.GetField(name, flags)!.GetValue(null);
+        var late = TimeSpan.FromHours(5);
+        try
+        {
+            ScreenList.QueryOverride = _ => new[] { MakeScreen(0, 0, 1000, 800, true) };
+            SharedOverlayHost.Configure = (w, b) => { w.Width = b.Width; w.Height = b.Height; return true; };
+            BouncingTextOverlay.SkipPlatformChecksForTests = true;
+            BouncingTextOverlay.ManualFramesForTests = false;
+            BubbleOverlay.SkipPlatformChecksForTests = true;
+            CoreAudio.PlayOneShotProvider = (_, _, _, _, _) => { };
+            (s.UnifiedOverlayHost, s.DualMonitorEnabled, s.BouncingTextSecondText, s.BouncingTextAlwaysOnTop) = (true, false, false, false);
+            host.Show();
+
+            BouncingTextOverlay.Start(host, new[] { "HI" });
+            var oldText = Assert.IsAssignableFrom<Action<TimeSpan>>(Get(typeof(BouncingTextOverlay), "_hostedFrameCallback"));
+            BouncingTextOverlay.Restart();
+            Assert.NotSame(oldText, Get(typeof(BouncingTextOverlay), "_hostedFrameCallback"));
+            oldText(late);
+            Assert.NotEqual((TimeSpan?)late, (TimeSpan?)Get(typeof(BouncingTextOverlay), "_last"));
+
+            BubbleOverlay.Start(host);
+            var oldBubbles = Assert.IsAssignableFrom<Action<TimeSpan>>(Get(typeof(BubbleOverlay), "_hostedFrameCallback"));
+            BubbleOverlay.Stop();
+            BubbleOverlay.Start(host);
+            Assert.NotSame(oldBubbles, Get(typeof(BubbleOverlay), "_hostedFrameCallback"));
+            oldBubbles(late);
+            Assert.NotEqual((TimeSpan?)late, (TimeSpan?)Get(typeof(BubbleOverlay), "_lastStep"));
+        }
+        finally
+        {
+            BouncingTextOverlay.Stop();
+            BubbleOverlay.Stop();
+            host.Close();
+            (SharedOverlayHost.Configure, ScreenList.QueryOverride, BouncingTextOverlay.SkipPlatformChecksForTests,
+                BouncingTextOverlay.ManualFramesForTests, BubbleOverlay.SkipPlatformChecksForTests, CoreAudio.PlayOneShotProvider) = saved;
+            CoreSettings.ServiceProvider = provider;
+        }
+    });
+
     private static List<BouncingTextOverlayWindow> BtWindows() =>
         ((System.Collections.IList)typeof(BouncingTextOverlay).GetField("Windows", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!)
             .Cast<BouncingTextOverlayWindow>().ToList();

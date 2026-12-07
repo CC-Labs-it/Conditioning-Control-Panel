@@ -203,6 +203,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             _running = false;
             _hostedMode = false;
+            _chain++;   // a frame a Restart's old run still has requested must not become a second chain
             if (_screenOwner != null) _screenOwner.Screens.Changed -= OnScreensChanged;
             _screenOwner = null;
             _paused = false;

@@ -492,6 +492,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _running = false;
             _hostedOnDemand = false;
             _frameHost = null;
+            _hostedFrameCallback = null;   // a frame the stopped run still has requested must not become a second chain
             Field.StepFroth(false, 0, FrothFresh, CoreSettings.Current.FrothMaxSize, Pop);
             _pending = false;
             _spawnTimer?.Stop();
@@ -578,7 +579,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 var driver = Windows.FirstOrDefault(w => w.StageWindow is { IsVisible: true })?.StageWindow ?? _frameHost;
                 if (driver != null)
                 {
-                    _hostedFrameCallback ??= OnFrame;
+                    if (_hostedFrameCallback == null)
+                    {
+                        Action<TimeSpan>? chain = null;
+                        chain = now => { if (ReferenceEquals(chain, _hostedFrameCallback)) OnFrame(now); };
+                        _hostedFrameCallback = chain;
+                    }
                     driver.RequestAnimationFrame(_hostedFrameCallback);
                     return;
                 }
