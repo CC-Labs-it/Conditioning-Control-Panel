@@ -142,6 +142,8 @@
     <Content Include="$(Pkgorg_k2fsa_sherpa_onnx_runtime_linux-x64)/runtimes/linux-x64/native/*.so" Link="runtimes/linux-x64/native/sherpa/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <!-- Program.HideType1Fonts points fontconfig at this. -->
     <Content Include="Platform\fontconfig-no-type1.conf" Link="fontconfig-no-type1.conf" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- LinuxRaceHost.ProbeScriptPath: a dev build runs the same engine check as the tarball. -->
+    <Content Include="..\packaging\linux\rt-engine-check.sh" Link="packaging\linux\rt-engine-check.sh" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
