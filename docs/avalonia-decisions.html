@@ -1951,5 +1951,12 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Deviation from WPF: none in behaviour; WPF never had this move. The notice is new copy.</li>
 <li>Tests: <code>HomeProfileNoticeTests</code> (headless).</li>
 </ul>
+<h2 id="2026-12-07-webcam-splash-real-error-text">2026-12-07: The webcam loading splash shows the tracker's own failure text (owner decision 2026-12-07, area B follow-up 32)</h2>
+<ul>
+<li>Decision (Mich, 2026-12-07): keep this head's behaviour. A webcam start that fails before it is ready shows <code>WebcamTracker.LastError</code> on the splash for 2.8 s (<code>MainShellWindow.WebcamSplash.cs</code> <code>OnWebcamStartupState</code>); a start that a Stop overtook just closes the splash.</li>
+<li>Deviation from WPF: WPF shows one of three fixed lines by state (<code>MainWindow/MainWindow.LabTab.cs:649-663</code>: in use, denied with the Windows Settings path, or "engine failed, see the debug log"). Here the text says what actually failed (no camera opened, camera in use, OpenCV or the eye-tracking models could not load, ETW restricted, the previous session still closing). That is more useful than a line that points at the debug log, and it avoids naming a Windows Settings path on Linux.</li>
+<li>Safety check: every <code>LastError</code> is a fixed sentence or a localized string (<code>webcam_camera_unavailable_detail</code>, <code>webcam_etw_unavailable_detail</code>); exception text, file paths and model paths go only to the log, never to the splash. None has an em or en dash or an exclamation mark. Some of the fixed sentences are English only, as WPF's three lines are; no new strings.</li>
+<li>Tests: none added; no behaviour changed.</li>
+</ul>
 </body>
 </html>
