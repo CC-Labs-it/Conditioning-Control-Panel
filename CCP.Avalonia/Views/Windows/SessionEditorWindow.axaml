@@ -286,7 +286,7 @@
         </Border>
 
         <!-- Popup overlay for settings -->
-        <Popup x:Name="SettingsPopup" Placement="Pointer" IsLightDismissEnabled="True">
+        <Popup x:Name="SettingsPopup" Placement="Pointer">
             <local:FeatureSettingsPopup x:Name="FeatureSettings"/>
         </Popup>
 
