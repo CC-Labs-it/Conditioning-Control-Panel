@@ -17,3 +17,7 @@ packaging/linux/share/**/*.png -text
 
 # Shell scripts that ship in the Linux tarball (or run on Linux) must stay LF: a CRLF shebang cannot run.
 packaging/**/*.sh text eol=lf
+
+# OCR recognizer models, their character dictionaries and the Silero VAD test model are data, not text.
+Assets/OcrModels/* binary
+Tests/CCP.Avalonia.Tests/Fixtures/*.onnx binary

@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using ConditioningControlPanel.Services.ScreenCapture;
 using Serilog;
 
 namespace ConditioningControlPanel.Avalonia.Platform;
@@ -20,6 +22,53 @@ internal sealed class ScreenOcrService : IDisposable
     private CancellationTokenSource? _run;
     private int _scanning;
     internal int IntervalMs { get; private set; }
+
+    /// <summary>The Linux source: X11 root grab or, on Wayland, the Screenshot portal (ScreenFrameSourceFactory), read by
+    /// RapidOcrNet. Built once on first use; null off Linux, in a sandboxed run (no capture) or with the models missing.
+    /// Windows keeps the WinRT helper (WindowsOcrSource).</summary>
+    internal static Lazy<Func<CancellationToken, Task<IReadOnlyList<Word>>>?> Linux = // settable: tests swap in a fake engine path
+        new(() => OperatingSystem.IsLinux() ? CreateSource() : null);
+
+    // WPF ScreenOcrService.cs:41-43 only logs why OCR cannot run; so does this.
+    internal static Func<CancellationToken, Task<IReadOnlyList<Word>>>? CreateSource(IScreenFrameSource? frames = null, IScreenOcrEngine? engine = null)
+    {
+        frames ??= ScreenFrameSourceFactory.Create();
+        if (frames is UnavailableScreenFrames) { Log.Information("Screen OCR unavailable: no screen capture here"); return null; }
+        engine ??= new RapidScreenOcrEngine(); // one per process; its ORT sessions live until exit
+        if (!engine.IsAvailable) { Log.Warning("Screen OCR unavailable: OCR models missing"); return null; }
+        return Scan(frames, engine);
+    }
+
+    // Every monitor's frame through the engine, mapped to desktop pixels. Recognition is CPU-bound: off the UI thread.
+    // An unchanged monitor re-delivers its last words without recognition: WPF ScreenOcrService.cs:128-140 re-reads
+    // every screen each scan, so the quick confirmations (:85-115) see the same words either way.
+    internal static Func<CancellationToken, Task<IReadOnlyList<Word>>> Scan(IScreenFrameSource frames, IScreenOcrEngine engine)
+    {
+        var changes = new ScreenFrameChanges();
+        var cache = new Dictionary<string, Word[]>();
+        var run = CancellationToken.None; // each start of the scanner has a new token: a new run drops the cache
+        var readers = ""; // so do new recognizers (a language change): unchanged screens must be read with them
+        return async token =>
+        {
+            var result = await frames.CaptureAsync(token).ConfigureAwait(false);
+            if (result.Status != ScreenFrameStatus.Available) return [];
+            return await Task.Run<IReadOnlyList<Word>>(() =>
+            {
+                lock (cache)
+                {
+                    var now = engine.Recognizers;
+                    if (token != run || now != readers) { changes.Reset(); cache.Clear(); run = token; readers = now; }
+                    return result.Frames.SelectMany(f =>
+                    {
+                        if (!changes.Changed(f) && cache.TryGetValue(f.Screen, out var last)) return last;
+                        cache.Remove(f.Screen); // a cancelled or failed (null) read leaves no words: the next scan reads it again
+                        if (engine.Recognize(f, token) is not { } words) return [];
+                        return cache[f.Screen] = words.Select(w => new Word(w.Text, f.ToScreen(w.Bounds), f.Screen)).ToArray();
+                    }).ToArray();
+                }
+            }, token).ConfigureAwait(false);
+        };
+    }
 
     internal ScreenOcrService(Func<CancellationToken, Task<IReadOnlyList<Word>>> scan,
         Func<bool> hasAccess, Func<IReadOnlyList<Word>, CancellationToken, Task<bool>> deliver,
