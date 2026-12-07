@@ -66,7 +66,7 @@ public sealed class BubbleCountBrowserTests {
             ConditioningControlPanel.Avalonia.Views.Tabs.SettingsTabView.RemixBrowserMediaBusy = false;
             Assert.False(ConditioningControlPanel.Avalonia.Views.Overlays.FlashOverlay.RemixVideoBusy());
             BrowserVideoSurface.Create = () => new BrowserVideoSurface(script => {
-                if (script.Contains("?.pause()")) observed.Add(ConditioningControlPanel.Avalonia.Views.Overlays.FlashOverlay.RemixVideoBusy());
+                if (script.Contains("?.stop()")) observed.Add(ConditioningControlPanel.Avalonia.Views.Overlays.FlashOverlay.RemixVideoBusy());
                 return Task.FromResult<string?>("true");
             });
             BubbleCountWindow.ShowOnAllMonitors(game.Clip, BubbleCountScheduler.Difficulty.Easy, false, _ => { });
@@ -75,7 +75,7 @@ public sealed class BubbleCountBrowserTests {
             Assert.Contains(true, observed); // orphan disposal happens before publishing idle
             observed.Clear();
             Assert.Single(BubbleCountWindow.OpenWindows).Close();
-            Assert.Contains(true, observed); // the closing player's pause still holds the gate
+            Assert.Contains(true, observed); // the closing player's stop still holds the gate
             Assert.False(ConditioningControlPanel.Avalonia.Views.Overlays.FlashOverlay.RemixVideoBusy());
         }
         finally {
@@ -83,6 +83,20 @@ public sealed class BubbleCountBrowserTests {
             CoreEngine.Video = oldVideo;
             ConditioningControlPanel.Avalonia.Views.Tabs.SettingsTabView.RemixBrowserMediaBusy = oldBusy;
         }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task PanicForceCloseUnloadsTheBrowserDecoder() => AvaloniaTestDispatcher.RunAsync(() => {
+        EnsureApp();
+        using var game = new BrowserGame();
+        var scripts = new List<string>();
+        BrowserVideoSurface.Create = () => new BrowserVideoSurface(s => { scripts.Add(s); return Task.FromResult<string?>("true"); });
+        BubbleCountWindow.ShowOnAllMonitors(game.Clip, BubbleCountScheduler.Difficulty.Easy, false, _ => { });
+        Assert.Single(BubbleCountWindow.OpenWindows);
+        BubbleCountWindow.ForceCloseAll();
+        // WPF BubbleCountWindow.xaml.cs:1156-1158: the page drops src and load()s, not just a pause.
+        Assert.Contains("window.ccpVideo?.stop();", scripts);
         return Task.CompletedTask;
     });
 
