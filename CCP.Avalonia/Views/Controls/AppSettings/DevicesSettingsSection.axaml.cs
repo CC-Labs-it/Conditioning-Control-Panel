@@ -864,6 +864,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
 
             void OnCaptureKey(object? s, KeyEventArgs k)
             {
+                if (MainShellWindow.LockdownActive) return;
                 Detach();
                 k.Handled = true;
                 CoreSettings.Current.PanicKey = k.Key.ToString();
@@ -918,6 +919,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
 
             void OnCaptureKey(object? s, KeyEventArgs k)
             {
+                if (MainShellWindow.LockdownActive) return;
                 Detach();
                 k.Handled = true;
                 CoreSettings.Current.PauseKey = k.Key == Key.Escape ? "" : k.Key.ToString();
