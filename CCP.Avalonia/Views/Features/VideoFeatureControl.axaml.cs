@@ -610,7 +610,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
                         Loc.GetF("msg_another_interaction_in_progress_0", active ?? Windows.LockCardWindow.FirstPendingInteractionName ?? "Interaction"))) return;
                 ForceResetVideoAndInteractions(video);
             }
-            video.Trigger(userInitiated: true);
+            // WPF: past the checks the slot is free, so the clip starts now rather than queueing (#6381). A strict card or
+            // Lockdown that the reset above deliberately kept still holds the slot: then the clip queues as before.
+            if (Windows.LockCardWindow.ActiveInteractionName == null && !Windows.LockCardWindow.HasPendingInteraction)
+                Windows.LockCardWindow.RunUnqueued(() => video.Trigger(userInitiated: true));
+            else video.Trigger(userInitiated: true);
         }
     }
 }

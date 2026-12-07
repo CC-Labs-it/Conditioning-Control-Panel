@@ -3637,6 +3637,8 @@
   "login_checking_availability": "사용 가능 여부 확인 중...",
   "login_could_not_check": "확인할 수 없었어요: {0}",
   "title_error": "오류",
+  "title_please_wait": "잠시 기다려 주세요",
+  "msg_video_interaction_busy_0": "다른 상호작용이 진행 중입니다 ({0}).\n\n멈춘 것 같다면 예를 눌러 강제로 초기화한 뒤 다시 시도하세요.",
   "title_trigger_phrases": "트리거 문구",
   "title_invalid_name": "유효하지 않은 이름",
   "title_success": "성공",

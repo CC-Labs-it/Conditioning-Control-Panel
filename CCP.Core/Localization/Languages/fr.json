@@ -3637,6 +3637,8 @@
   "login_checking_availability": "Vérification de la disponibilité...",
   "login_could_not_check": "Impossible de vérifier : {0}",
   "title_error": "Erreur",
+  "title_please_wait": "Patiente",
+  "msg_video_interaction_busy_0": "Une autre interaction est en cours ({0}).\n\nSi elle semble bloquée, clique sur Oui pour forcer la réinitialisation et réessayer.",
   "title_trigger_phrases": "Phrases de déclenchement",
   "title_invalid_name": "Nom Invalide",
   "title_success": "Succès",
