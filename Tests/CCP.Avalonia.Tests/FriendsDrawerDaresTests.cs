@@ -237,6 +237,22 @@ public sealed class FriendsDrawerDaresTests
             Assert.Contains(Loc.Get(ConditioningControlPanel.Controls.Dares.DareCardRules.CameraHintKey), words);
             Assert.Contains(ConditioningControlPanel.Services.ProviderSubscription.ProxyBaseUrl + "/av/fen.png", fetched);
 
+            // WPF :299-309: the time-left clock 15 Muted, the camera eye 16 Mint with its name.
+            var icons = Tagged<Control>(run, "dares-progress").GetLogicalDescendants().OfType<global::ConditioningControlPanel.Avalonia.Controls.IconGlyph>().ToList();
+            var clock = icons.Single(i => i.Kind == FluentIcons.Common.Symbol.Clock);
+            Assert.Equal((15d, FriendsDrawer.Muted), (clock.Size, clock.Foreground));
+            var eye = icons.Single(i => i.Kind == FluentIcons.Common.Symbol.Eye);
+            Assert.Equal((16d, FriendsDrawer.Mint), (eye.Size, eye.Foreground));
+            Assert.Equal(Loc.Get("dares_help_camera"), global::Avalonia.Automation.AutomationProperties.GetName(eye));
+            // WPF :243: the row takes the hover wash and gives it back.
+            var rest = run.Background;
+            run.RaiseEvent(new global::Avalonia.Input.PointerEventArgs(global::Avalonia.Input.InputElement.PointerEnteredEvent, run, null!, run, default, 0,
+                global::Avalonia.Input.PointerPointProperties.None, global::Avalonia.Input.KeyModifiers.None));
+            Assert.Same(FriendsDrawer.Hover, run.Background);
+            run.RaiseEvent(new global::Avalonia.Input.PointerEventArgs(global::Avalonia.Input.InputElement.PointerExitedEvent, run, null!, run, default, 0,
+                global::Avalonia.Input.PointerPointProperties.None, global::Avalonia.Input.KeyModifiers.None));
+            Assert.Same(rest, run.Background);
+
             var done = Tagged<Border>(d, "dares-row:b1");
             var ok = Tagged<Control>(done, "dares-camera-seen:ok");
             words = ok.GetLogicalDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();

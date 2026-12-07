@@ -189,6 +189,7 @@ public sealed partial class FriendsDrawer
         Grid.SetColumn(buttons, 2);
         g.Children.Add(buttons);
         row.Child = g;
+        AttachHover(row, false);   // WPF :243 AttachSheen
         return row;
     }
 
@@ -229,13 +230,14 @@ public sealed partial class FriendsDrawer
             sp.Children.Add(Label(Loc.Get(bet.What.Kind == DareKind.Dare ? "dares_run_dare" : "dares_run_session"), 11, Dim));
         var (key, args) = DareCardRules.Left(bet.EndsAt - ServerClock.UtcNow);
         var left = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
-        left.Children.Add(new IconGlyph { Kind = IconKind.Clock, Size = 10, Foreground = Dim, Margin = new Thickness(0, 0, 4, 0) });
+        left.Children.Add(new IconGlyph { Kind = IconKind.Clock, Size = 15, Foreground = Muted, Margin = new Thickness(0, 0, 4, 0) });
         left.Children.Add(Label(Loc.GetF(key, args), 10.5, Dim, Mono));
         if (bet.Camera)
         {
-            var eye = DareLook.Icon(IconKind.Eye, 10, Mint);
+            var eye = DareLook.Icon(IconKind.Eye, 16, Mint);
             eye.Margin = new Thickness(8, 0, 0, 0);
             ToolTip.SetTip(eye, Loc.Get("dares_help_camera"));
+            global::Avalonia.Automation.AutomationProperties.SetName(eye, Loc.Get("dares_help_camera"));
             left.Children.Add(eye);
         }
         sp.Children.Add(left);
