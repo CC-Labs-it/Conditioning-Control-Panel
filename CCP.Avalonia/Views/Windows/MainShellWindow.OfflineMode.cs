@@ -19,6 +19,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private void InitializeOfflineModeUI()
         {
             if (CoreSettings.Current.OfflineMode) UpdateOfflineModeUI(true);
+            // Only the disabled tooltips need re-localising (the status line is a binding); the full
+            // UpdateOfflineModeUI would also navigate the browser and end a live banner announcement.
+            void onLanguage(object? _, EventArgs __) { if (CoreSettings.Current.OfflineMode) SetOfflineControlsDisabled(true); }
+            LocalizationManager.Instance.LanguageChanged += onLanguage;
+            Closed += (_, _) => LocalizationManager.Instance.LanguageChanged -= onLanguage;
         }
 
         /// <summary>WPF SyncOfflineModeState / the tail of ChkOfflineMode_Changed: offline stops
@@ -58,26 +63,38 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 element, isOffline, isOffline ? Loc.Get("tooltip_disabled_in_offline_mode") : null);
         }
 
+        private void SetOfflineControlsDisabled(bool isOffline)
+        {
+            // Login buttons: Settings · Account, the Home account strip and the Profile tab's privacy panel.
+            SetOfflineDisabled(SettingsPage?.FindControl<Button>("BtnUnifiedLogin"), isOffline);
+            SetOfflineDisabled(Deep<Button>("BtnPatreonLogin"), isOffline);
+            SetOfflineDisabled(Deep<Button>("BtnDiscordLogin"), isOffline);
+            SetOfflineDisabled(Deep<Button>("BtnDiscordTabLogin"), isOffline);
+
+            // Browser card.
+            var page = BrowserPage;
+            // WPF UiUpdates.cs:2701: Home's unified login button greys too.
+            SetOfflineDisabled(page?.FindControl<Button>("BtnUnifiedLogin"), isOffline);
+            SetOfflineDisabled(page?.FindControl<RadioButton>("RbBambiCloud"), isOffline);
+            SetOfflineDisabled(page?.FindControl<RadioButton>("RbHypnoTube"), isOffline);
+            SetOfflineDisabled(page?.FindControl<Button>("BtnPopOutBrowser"), isOffline);
+        }
+
         private void UpdateOfflineModeUI(bool isOffline)
         {
             try
             {
-                // Login buttons: Settings · Account, the Home account strip and the Profile tab's privacy panel.
-                SetOfflineDisabled(SettingsPage?.FindControl<Button>("BtnUnifiedLogin"), isOffline);
-                SetOfflineDisabled(Deep<Button>("BtnPatreonLogin"), isOffline);
-                SetOfflineDisabled(Deep<Button>("BtnDiscordLogin"), isOffline);
-                SetOfflineDisabled(Deep<Button>("BtnDiscordTabLogin"), isOffline);
-
-                // Browser card.
+                SetOfflineControlsDisabled(isOffline);
                 var page = BrowserPage;
-                // WPF UiUpdates.cs:2701: Home's unified login button greys too.
-                SetOfflineDisabled(page?.FindControl<Button>("BtnUnifiedLogin"), isOffline);
-                SetOfflineDisabled(page?.FindControl<RadioButton>("RbBambiCloud"), isOffline);
-                SetOfflineDisabled(page?.FindControl<RadioButton>("RbHypnoTube"), isOffline);
-                SetOfflineDisabled(page?.FindControl<Button>("BtnPopOutBrowser"), isOffline);
                 if (page?.FindControl<TextBlock>("TxtBrowserStatus") is { } status)
                 {
-                    status.Text = isOffline ? "● Offline" : "● Ready";
+                    status.Bind(TextBlock.TextProperty, new global::Avalonia.Data.Binding(
+                        isOffline ? "[lb_tooltip_offline]" : "[modpicker_status_done]")
+                    {
+                        Source = LocalizationManager.Instance,
+                        Mode = global::Avalonia.Data.BindingMode.OneWay,
+                        StringFormat = "● {0}",
+                    });
                     if (isOffline) status.Foreground = new SolidColorBrush(Color.FromRgb(128, 128, 128));
                     else status.Bind(TextBlock.ForegroundProperty, status.GetResourceObservable("PinkBrush"));
                 }

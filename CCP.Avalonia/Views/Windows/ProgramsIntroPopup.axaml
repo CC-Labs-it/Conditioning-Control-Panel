@@ -23,7 +23,7 @@
         xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
         xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
         x:Class="ConditioningControlPanel.Avalonia.Views.Windows.ProgramsIntroPopup"
-        Title="Training Programs"
+        Title="{loc:Str programs_browse_header}"
         Width="620" SizeToContent="Height" MaxHeight="640"
         SystemDecorations="None"
         TransparencyLevelHint="Transparent"
@@ -147,7 +147,7 @@
             <StackPanel Grid.Column="1" Margin="24,22,24,20" VerticalAlignment="Center">
                 <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,0,0,4">
                     <fx:IconGlyph Kind="Calendar" Size="21" Foreground="{DynamicResource PinkBrush}" VerticalAlignment="Center"/>
-                    <TextBlock Text="Training Programs"
+                    <TextBlock Text="{loc:Str programs_browse_header}"
                                Foreground="{DynamicResource PinkBrush}"
                                FontWeight="Bold" FontSize="21"
                                TextWrapping="Wrap" VerticalAlignment="Center"/>
@@ -225,7 +225,7 @@
                         Width="132" Height="37"
                         Cursor="Hand"
                         FontSize="14" FontWeight="SemiBold">
-                    <TextBlock Text="Got it"/>
+                    <TextBlock Text="{loc:Str btn_got_it}"/>
                 </Button>
             </StackPanel>
         </Grid>

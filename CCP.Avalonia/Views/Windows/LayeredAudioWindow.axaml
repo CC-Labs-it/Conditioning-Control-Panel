@@ -14,8 +14,9 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+        xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
         x:Class="ConditioningControlPanel.Avalonia.Views.Windows.LayeredAudioWindow"
-        Title="Audio Layers"
+        Title="{loc:Str title_audio_layers}"
         Width="480" Height="660"
         WindowStartupLocation="CenterOwner"
         Background="#0F0F1E"
@@ -33,7 +34,7 @@
         </Grid.RowDefinitions>
 
         <fx:IconLabel Grid.Row="0"
-                      Kind="Headphones" Text="Audio Layers"
+                      Kind="Headphones" Key="title_audio_layers"
                       TextElement.Foreground="{DynamicResource PinkBrush}"
                       TextElement.FontSize="20"
                       TextElement.FontWeight="SemiBold"/>
@@ -119,10 +120,11 @@
 
         <Button Grid.Row="5"
                 x:Name="BtnClose"
-                Content="Done"
                 Theme="{StaticResource OutlineButton}"
                 Padding="16,8"
                 HorizontalAlignment="Right"
-                Margin="0,14,0,0"/>
+                Margin="0,14,0,0">
+            <TextBlock Text="{loc:Str btn_done}"/>
+        </Button>
     </Grid>
 </Window>
