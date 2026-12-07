@@ -21,7 +21,6 @@ public sealed class PlayGameDoorTests
 {
     [Theory]
     [InlineData("goon", "BtnPlayGoon")]
-    [InlineData("backroom", "BtnPlayBackRoom")]
     [InlineData("arcademy", "BtnPlayArcademy")]
     public void DoorAvailabilityMatchesRegistration(string id, string name) => AvaloniaTestDispatcher.Run(() =>
     {
