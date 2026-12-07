@@ -179,7 +179,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         private static DateTime _lessonBusyUntilUtc;
         private static bool _active, _spawning, _manualPaused, _endingSoonFired, _lessonCardPaused, _draftPaused;
         private static int _pendingWave, _runsAtStart, _draftsThisRun;
-        private static bool _scriptThreat, _scriptSnapped, _scriptDraft, _sinRigged, _sinPending, _rippleTeachOffered;
+        private static bool _scriptThreat, _scriptSnapped, _scriptDraft, _sinRigged, _sinPending, _rippleTeachOffered, _secondRunGolden;
         private static bool _lessonCardsAfterDraft, _finalLoopAnnounced;
         private static readonly List<ChaosUnlockCardInfo> _pendingLessonCards = new();
 
@@ -261,7 +261,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             ChaosBackdropWindow.ShowForRun(ActiveMode, _state.ActIndex); // WPF ChaosModeService.cs:518
             HookRunVideo();   // WPF ChaosModeService.cs:504
             _runsAtStart = ChaosMeta.State.RunsCompleted; _draftsThisRun = 0;
-            _scriptThreat = _scriptSnapped = _scriptDraft = _sinRigged = _sinPending = _rippleTeachOffered = false;
+            _scriptThreat = _scriptSnapped = _scriptDraft = _sinRigged = _sinPending = _rippleTeachOffered = _secondRunGolden = false;
             _finalLoopAnnounced = false;
             // WPF BeginRun :417-420: the run-pick ribbon, rebuilt live on every drafted pick.
             var picks = _state.RunPickTiles;
@@ -1213,6 +1213,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 ChaosAnnouncerOverlay.Announce(Loc.Get("chaos_ripple_offer"), ChaosAnnounceKind.PowerUp,
                     artKey: "ripple_teach", subText: Loc.Get("chaos_ripple_offer_sub"), holdMs: ChaosAnnounceTiming.TeachHoldMs);
                 _state.PushEvent(Loc.Get("chaos_ripple_offer_event"));
+            }
+            // WPF ChaosHappyPath.cs:121, :265-275: the second descent gets one guaranteed lucky bubble at half-run.
+            if (!_secondRunGolden && _runsAtStart == 1 && !_state.Config.ScriptedFirstRun && _state.RunProgress >= 0.50)
+            {
+                _secondRunGolden = true;
+                ChaosMeta.MarkDiscovered("bubble:golden");
+                var golden = ChaosBubbleVariants.BuildGolden();
+                BubbleOverlay.SpawnChaos(golden, motion: golden.Motion);
+                PlayChime(0.30f);
             }
             TickToys();
             // WPF :1029-1040: focus below a defuse's price for 8 s while a live hangs on screen, once per run; checked before the
