@@ -52,6 +52,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <summary>Seconds the fog has been drawing, for the billow.</summary>
         internal static double T { get; private set; }
 
+        /// <summary>Monotonic step counter incremented on each 30 Hz steam tick so shared-stage
+        /// 60 Hz repaints from other overlays can blit the cached fog image instead of re-rasterizing.</summary>
+        internal static long StepVersion { get; private set; }
+
         /// <summary>The player's own subliminal words, read now and then.</summary>
         internal static string[] Pool { get; private set; } = Array.Empty<string>();
 
@@ -101,8 +105,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             On = on;
             if (!on) AfterglowLineOverlay.ClearFogLine();
             foreach (var w in PinkFilterOverlay.Shown) w.SetSteam(on);
+            PinkFilterOverlay.SetHostedSteam(on);
             if (on)
             {
+                StepVersion++;
                 if (_timer != null) return;
                 _last = 0;
                 ShowAlpha = GentleVisuals.On ? 0 : 1;
@@ -132,8 +138,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 {
                     SuperStageHost.Step();
                     T += dt;
+                    StepVersion++;
                 }
                 foreach (var w in PinkFilterOverlay.Shown) w.InvalidateSteam();
+                PinkFilterOverlay.InvalidateHostedSteam();
             }
             catch (Exception ex) { Log.Debug("Steam: tick failed: {E}", ex.Message); }
         }
@@ -170,6 +178,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private readonly SteamDraw _fog = new();
         private readonly SteamWords _words = new();
         private readonly SteamWordsDraw _wordsDraw = new();
+        private readonly object _drawGate = new();
+        private SteamField? _snap;
+        private long _drawnVersion = -1;
+        private SKColor _drawnColour;
+        private double _drawnStrength = -1;
         private string[]? _poolSeen;
         private string? _fontName;
         private SKTypeface? _wordFace;
@@ -199,66 +212,103 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
         {
             base.OnDetachedFromVisualTree(e);
-            lock (SteamOverlay.Gate)
+            lock (_drawGate)
             {
                 if (_gone) return;
                 _gone = true;
+                _drawnVersion = -1;
                 _fog.Dispose();
                 _wordsDraw.Dispose();
             }
         }
 
-        /// <summary>Render thread, under the gate. The canvas arrives in this control's DIPs; the
-        /// field lives in desktop pixels, so the picture is drawn in those and scaled back.</summary>
+        /// <summary>Render thread. Copies the small fog arrays under <see cref="SteamOverlay.Gate"/> in
+        /// microseconds so the UI thread never blocks on Skia noise synthesis or texture upload.</summary>
         internal void Draw(SKCanvas canvas)
         {
+            var rect = new System.Drawing.Rectangle(_px.X, _px.Y, _px.Width, _px.Height);
+            double t;
+            long stepVersion;
+            string[] pool;
+            (byte R, byte G, byte B, double Opacity) look;
+            double showAlpha;
+            string? fogLine;
+            string? font;
+            bool wordsInFog;
+            bool gentle;
+            bool rebuildFog;
+            SKColor colour;
+            double strength;
+            SteamField? snap;
+
             lock (SteamOverlay.Gate)
             {
-                if (_gone) return;
-                var rect = new System.Drawing.Rectangle(_px.X, _px.Y, _px.Width, _px.Height);
                 SuperStageHost.NoteScreen(rect, _scale);
                 var stage = SuperStageHost.Stage;
                 if (!stage.SteamOn) return;
                 var field = stage.Field(_fieldKey, rect.X, rect.Y, rect.Width, rect.Height);
-                // The gold-box options, read live: the next stage step heals and billows with them.
                 var set = CoreSettings.Current;
                 field.Heal = SteamOptions.HealRate(set.SteamFogReturn);
                 field.Drift = SteamOptions.Drift(set.SteamDrift);
+                t = SteamOverlay.T;
+                stepVersion = SteamOverlay.StepVersion;
+                pool = SteamOverlay.Pool;
+                look = SteamOverlay.Look;
+                showAlpha = SteamOverlay.ShowAlpha;
+                fogLine = AfterglowLineOverlay.FogLine;
+                font = set.SubliminalFont;
+                wordsInFog = set.SteamWordsInFog;
+                gentle = GentleVisuals.On;
+                strength = PinkComfortLimit.FogStrength(SteamOptions.Strength(look.Opacity)) * showAlpha;
+                colour = new SKColor(look.R, look.G, look.B);
+                rebuildFog = _snap == null || _snap.W != field.W || _snap.H != field.H || field.Dirty
+                    || stepVersion != _drawnVersion || colour != _drawnColour || Math.Abs(strength - _drawnStrength) > 1e-4;
+                if (rebuildFog)
+                {
+                    if (_snap == null || _snap.W != field.W || _snap.H != field.H)
+                        _snap = new SteamField(rect.Width, rect.Height);
+                    Array.Copy(field.Fog, _snap.Fog, field.Fog.Length);
+                    Array.Copy(field.Mem, _snap.Mem, field.Mem.Length);
+                    Array.Copy(field.ShiftX, _snap.ShiftX, field.ShiftX.Length);
+                    Array.Copy(field.ShiftY, _snap.ShiftY, field.ShiftY.Length);
+                    field.ClearDirty();
+                }
+                snap = _snap;
+            }
 
-                var pool = SteamOverlay.Pool;
+            lock (_drawGate)
+            {
+                if (_gone || snap == null) return;
                 if (!ReferenceEquals(pool, _poolSeen)) { _poolSeen = pool; _words.SetPool(pool); }
-
-                // The base filter's own colour and strength: thicker than the flat tint, never opaque.
-                var look = SteamOverlay.Look;
-                // The fog is drawn thicker than the tint, so with the Accessibility limit on its peak alpha is
-                // held to the limit as well (WPF SteamLayer; limit off = unchanged). SteamOptions.Strength is the
-                // WPF curve (thins linearly below the 10% default, 7.3.4 tier-2 round); this head had the old 0.3 floor.
-                double strength = PinkComfortLimit.FogStrength(SteamOptions.Strength(look.Opacity)) * SteamOverlay.ShowAlpha;
-                var colour = new SKColor(look.R, look.G, look.B);
                 var bounds = new SKRect(rect.Left, rect.Top, rect.Right, rect.Bottom);
-                double t = SteamOverlay.T;
 
                 canvas.Save();
                 try
                 {
                     canvas.Scale((float)(1 / _scale));
                     canvas.Translate(-rect.X, -rect.Y);
-                    _fog.Draw(canvas, bounds, field, colour, strength, Array.Empty<string>(), null, Face, t);
+                    if (rebuildFog || !_fog.HasCachedImage)
+                    {
+                        _fog.Draw(canvas, bounds, snap, colour, strength, Array.Empty<string>(), null, Face, t);
+                        _drawnVersion = stepVersion;
+                        _drawnColour = colour;
+                        _drawnStrength = strength;
+                    }
+                    else
+                    {
+                        _fog.DrawCached(canvas, bounds);
+                    }
 
                     double dt = _lastT < 0 ? 0 : Math.Clamp(t - _lastT, 0, 0.1);
                     _lastT = t;
-                    // A finished Afterglow line, written across the middle where its band was remembered.
-                    _words.Line = AfterglowLineOverlay.FogLine;
-                    _words.Step(field, dt, GentleVisuals.On, set.SteamWordsInFog);
-                    // WPF SteamLayer: the subliminal face (AfterglowLineLayer.FaceNow) and the worn word style.
-                    var font = set.SubliminalFont;
+                    _words.Line = fogLine;
+                    if (rebuildFog || dt > 0) _words.Step(snap, dt, gentle, wordsInFog);
                     if (_wordFace == null || !string.Equals(font, _fontName, StringComparison.Ordinal))
                         (_fontName, _wordFace) = (font, AfterglowLineDraw.FaceFor(font));
-                    _wordsDraw.Draw(canvas, bounds, field, _words, colour, _wordFace,
+                    _wordsDraw.Draw(canvas, bounds, snap, _words, colour, _wordFace,
                         ConditioningControlPanel.Services.Looks.WornWordStyle.Current, ConditioningControlPanel.Services.Looks.WornWordStyle.Motion);
                 }
                 finally { canvas.Restore(); }
-                field.ClearDirty();
             }
         }
 

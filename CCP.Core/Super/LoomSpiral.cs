@@ -145,14 +145,6 @@ public sealed class LoomSpiral
 
     public void Clear() => Array.Clear(_acc);
 
-    private static double Frac(double v) => v - Math.Floor(v);
-    private static double Smooth(double a, double b, double x)
-    {
-        if (b <= a) return x < a ? 0 : 1;
-        double t = Math.Clamp((x - a) / (b - a), 0, 1);
-        return t * t * (3 - 2 * t);
-    }
-
     private static void StyleTable(float[] t, int style)
     {
         for (int k = 0; k <= 512; k++)
@@ -168,98 +160,166 @@ public sealed class LoomSpiral
         }
     }
 
-    private static void Pick(LoomLayer l, double idx, out float r, out float g, out float b)
+    private const float TauF = MathF.PI * 2f;
+    private const float InvTauF = 1f / TauF;
+    private static int FastFloor(float v) { int i = (int)v; return v < i ? i - 1 : i; }
+    private static float FracF(float v) => v - FastFloor(v);
+    private static float SmoothF(float a, float b, float x)
     {
-        int n = l.Colors.Length, i = ((int)Math.Floor(idx) % n + n) % n;
-        uint c = l.Colors[i];
-        r = ((c >> 16) & 255) / 255f; g = ((c >> 8) & 255) / 255f; b = (c & 255) / 255f;
+        if (b <= a) return x < a ? 0f : 1f;
+        float t = Math.Clamp((x - a) / (b - a), 0f, 1f);
+        return t * t * (3f - 2f * t);
     }
 
-    private static void Blend(LoomLayer l, double gpos, out float r, out float g, out float b)
+    private readonly float[] _c1R = new float[8], _c1G = new float[8], _c1B = new float[8];
+    private readonly float[] _c2R = new float[8], _c2G = new float[8], _c2B = new float[8];
+
+    private static int UnpackColors(uint[] colors, float[] rs, float[] gs, float[] bs)
     {
-        double i0 = Math.Floor(gpos); float f = (float)(gpos - i0);
-        Pick(l, i0, out float r0, out float g0, out float b0);
-        Pick(l, i0 + 1, out float r1, out float g1, out float b1);
-        r = r0 + (r1 - r0) * f; g = g0 + (g1 - g0) * f; b = b0 + (b1 - b0) * f;
+        int n = Math.Min(Math.Max(1, colors.Length), rs.Length);
+        for (int i = 0; i < n; i++)
+        {
+            uint c = colors[i];
+            rs[i] = ((c >> 16) & 255) / 255f; gs[i] = ((c >> 8) & 255) / 255f; bs[i] = (c & 255) / 255f;
+        }
+        return n;
     }
 
-    private static double LayerAt(LoomLayer l, float[] table, double r, double th, double wob, double rot, double glow, double px,
+    private static float LayerAtFast(LoomLayer l, float[] table, float[] rs, float[] gs, float[] bs, int count,
+        float r, float th, float wob, float rot, float glow, float glowK, float px,
         out float cr, out float cg, out float cb)
     {
-        double rc = Math.Clamp(r, 0, 1), t = table[(int)(rc * 512)];
-        int arms = Math.Max(1, l.Arms), count = Math.Max(1, l.Colors.Length);
-        double duty = l.Duty, cov;
+        float rc = r < 0f ? 0f : r > 1f ? 1f : r;
+        float t = table[(int)(rc * 512f)];
+        int arms = l.Arms > 1 ? l.Arms : 1;
+        float duty = (float)l.Duty, turns = (float)l.Turns, cov;
         if (l.Style < 4)
         {
-            double a = th - rot - Tau * l.Turns * t + wob, qf = Frac(a / Tau), pos = qf * arms, armIdx = Math.Floor(pos), s = pos - armIdx;
-            double aa = Math.Min(px * arms / (Tau * Math.Max(rc, 0.02)), 0.45);
-            cov = Smooth(0, aa, s) * (1 - Smooth(duty, duty + aa, s));
-            if (glow > 0.001)
+            float a = th - rot - TauF * turns * t + wob;
+            float qf = FracF(a * InvTauF), pos = qf * arms;
+            int armIdx = FastFloor(pos);
+            float s = pos - armIdx;
+            float aa = MathF.Min(px * arms / (TauF * MathF.Max(rc, 0.02f)), 0.45f);
+            cov = SmoothF(0f, aa, s) * (1f - SmoothF(duty, duty + aa, s));
+            if (glow > 0.001f)
             {
-                double k = 14 + (4 - 14) * glow, halo = Math.Exp(-Math.Max(0, s - duty) * k) + Math.Exp(-(1 - s) * k);
-                cov = Math.Min(1, cov + glow * 0.55 * halo * (1 - cov));
+                float halo = MathF.Exp(-MathF.Max(0f, s - duty) * glowK) + MathF.Exp(-(1f - s) * glowK);
+                cov = MathF.Min(1f, cov + glow * 0.55f * halo * (1f - cov));
             }
-            if (!l.Gradient) Pick(l, armIdx, out cr, out cg, out cb);
-            else Blend(l, Frac(qf * arms / count) * count, out cr, out cg, out cb);
+            if (!l.Gradient)
+            {
+                int ci = (armIdx % count + count) % count;
+                cr = rs[ci]; cg = gs[ci]; cb = bs[ci];
+            }
+            else
+            {
+                float gp = FracF(qf * arms / count) * count;
+                int i0 = (int)MathF.Floor(gp); float f = gp - i0;
+                int c0 = (i0 % count + count) % count, c1 = ((i0 + 1) % count + count) % count;
+                cr = rs[c0] + (rs[c1] - rs[c0]) * f; cg = gs[c0] + (gs[c1] - gs[c0]) * f; cb = bs[c0] + (bs[c1] - bs[c0]) * f;
+            }
         }
         else if (l.Style == 4)
         {
-            double shift = rot * arms / Tau, helix = Math.Floor((l.Turns - 0.5) / count + 0.5) * count;
-            double pos = t * arms - shift + helix * th / Tau + wob * 0.5, s = Frac(pos);
-            double aa = Math.Min(px * arms * 1.5, 0.45);
-            cov = Smooth(0, aa, s) * (1 - Smooth(duty, duty + aa, s));
-            if (glow > 0.001)
+            float shift = rot * arms * InvTauF;
+            float helix = MathF.Floor((turns - 0.5f) / count + 0.5f) * count;
+            float pos = t * arms - shift + helix * th * InvTauF + wob * 0.5f;
+            float s = FracF(pos);
+            float aa = MathF.Min(px * arms * 1.5f, 0.45f);
+            cov = SmoothF(0f, aa, s) * (1f - SmoothF(duty, duty + aa, s));
+            if (glow > 0.001f)
             {
-                double k = 14 + (4 - 14) * glow, halo = Math.Exp(-Math.Max(0, s - duty) * k) + Math.Exp(-(1 - s) * k);
-                cov = Math.Min(1, cov + glow * 0.55 * halo * (1 - cov));
+                float halo = MathF.Exp(-MathF.Max(0f, s - duty) * glowK) + MathF.Exp(-(1f - s) * glowK);
+                cov = MathF.Min(1f, cov + glow * 0.55f * halo * (1f - cov));
             }
-            if (!l.Gradient) Pick(l, Math.Floor(pos), out cr, out cg, out cb);
-            else Blend(l, Frac(pos / count) * count, out cr, out cg, out cb);
+            if (!l.Gradient)
+            {
+                int ci = ((int)MathF.Floor(pos) % count + count) % count;
+                cr = rs[ci]; cg = gs[ci]; cb = bs[ci];
+            }
+            else
+            {
+                float gp = FracF(pos / count) * count;
+                int i0 = (int)MathF.Floor(gp); float f = gp - i0;
+                int c0 = (i0 % count + count) % count, c1 = ((i0 + 1) % count + count) % count;
+                cr = rs[c0] + (rs[c1] - rs[c0]) * f; cg = gs[c0] + (gs[c1] - gs[c0]) * f; cb = bs[c0] + (bs[c1] - bs[c0]) * f;
+            }
         }
         else
         {
-            double a = th - rot - Tau * l.Turns * t * 0.35 + wob, m = 0.5 + 0.5 * Math.Cos(a * arms);
-            double aa = Math.Min(px * arms * 2, 0.45), thr = 1 - duty;
-            cov = Smooth(thr - aa, thr + aa, m);
-            cov *= Smooth(0.03, 0.18, rc) * (1 - Smooth(0.85, 1, rc));
-            if (glow > 0.001)
+            float a = th - rot - TauF * turns * t * 0.35f + wob;
+            float m = 0.5f + 0.5f * MathF.Cos(a * arms);
+            float aa = MathF.Min(px * arms * 2f, 0.45f), thr = 1f - duty;
+            cov = SmoothF(thr - aa, thr + aa, m) * SmoothF(0.03f, 0.18f, rc) * (1f - SmoothF(0.85f, 1f, rc));
+            if (glow > 0.001f)
             {
-                double halo = Smooth(thr - 0.35 * glow - aa, thr, m);
-                cov = Math.Min(1, cov + glow * 0.5 * halo * (1 - cov));
+                float halo = SmoothF(thr - 0.35f * glow - aa, thr, m);
+                cov = MathF.Min(1f, cov + glow * 0.5f * halo * (1f - cov));
             }
-            if (!l.Gradient) Pick(l, Math.Floor(Frac(a / Tau) * arms + 0.5), out cr, out cg, out cb);
-            else Blend(l, Frac(a / Tau * arms / count) * count, out cr, out cg, out cb);
+            if (!l.Gradient)
+            {
+                int ci = (FastFloor(FracF(a * InvTauF) * arms + 0.5f) % count + count) % count;
+                cr = rs[ci]; cg = gs[ci]; cb = bs[ci];
+            }
+            else
+            {
+                float gp = FracF(a * InvTauF * arms / count) * count;
+                int i0 = FastFloor(gp); float f = gp - i0;
+                int c0 = (i0 % count + count) % count, c1 = ((i0 + 1) % count + count) % count;
+                cr = rs[c0] + (rs[c1] - rs[c0]) * f; cg = gs[c0] + (gs[c1] - gs[c0]) * f; cb = bs[c0] + (bs[c1] - bs[c0]) * f;
+            }
         }
         return cov;
     }
 
-    /// <summary>
-    /// Add one spiral to the picture at <paramref name="weight"/> (two calls whose weights sum to 1
-    /// are a melt from one into the other). <paramref name="turn"/> is how far it has turned, in
-    /// radians; <paramref name="phase"/> runs the pulse and the wobble (one unit = one cycle).
-    /// </summary>
     public void Add(LoomSpec q, double turn, double phase, double weight)
     {
         if (weight <= 0.002) return;
         StyleTable(_t1, q.Layer.Style);
-        if (q.Layer2On) StyleTable(_t2, q.Layer2.Style);
-        double px = 2.0 / Size, zoom = 1 + q.PulseAmp * Math.Sin(Tau * phase * q.PulseCycles);
-        double rot1 = q.Layer.Direction * turn * q.Layer.SpeedMul, rot2 = q.Layer2.Direction * turn * q.Layer2.SpeedMul;
-        float w = (float)weight;
-        for (int i = 0, j = 0; i < _r.Length; i++, j += 4)
+        int c1 = UnpackColors(q.Layer.Colors, _c1R, _c1G, _c1B);
+        int c2 = 0;
+        if (q.Layer2On) { StyleTable(_t2, q.Layer2.Style); c2 = UnpackColors(q.Layer2.Colors, _c2R, _c2G, _c2B); }
+        float px = 2f / Size;
+        float invZoom = 1f / (float)(1 + q.PulseAmp * Math.Sin(Tau * phase * q.PulseCycles));
+        float rot1 = (float)(q.Layer.Direction * turn * q.Layer.SpeedMul);
+        float rot2 = (float)(q.Layer2.Direction * turn * q.Layer2.SpeedMul);
+        float w = (float)weight, glow = (float)q.Glow, glowK = 14f - 10f * glow;
+        bool hasWob = q.WobAmp > 0.001;
+        float wobAmp = (float)q.WobAmp, wobFreq = (float)(Tau * q.WobFreq), wobPhase = (float)(Tau * phase * q.WobCycles);
+        bool l2On = q.Layer2On;
+        var rArr = _r; var thArr = _th; var acc = _acc;
+        for (int i = 0, j = 0; i < rArr.Length; i++, j += 4)
         {
-            double r = _r[i] / zoom;
-            if (r >= 1) continue;
-            double th = _th[i];
-            double wob = q.WobAmp > 0.001 ? q.WobAmp * Math.Sin(Tau * (q.WobFreq * r + phase * q.WobCycles)) : 0;
-            double a = LayerAt(q.Layer, _t1, r, th, wob, rot1, q.Glow, px, out float cr, out float cg, out float cb);
-            float pr = (float)(cr * a), pg = (float)(cg * a), pb = (float)(cb * a), pa = (float)a;
-            if (q.Layer2On)
+            float r = rArr[i] * invZoom;
+            if (r >= 1f) continue;
+            float th = thArr[i];
+            float wob = hasWob ? wobAmp * MathF.Sin(wobFreq * r + wobPhase) : 0f;
+            float a = LayerAtFast(q.Layer, _t1, _c1R, _c1G, _c1B, c1, r, th, wob, rot1, glow, glowK, px, out float cr, out float cg, out float cb);
+            float pr = cr * a, pg = cg * a, pb = cb * a, pa = a;
+            if (l2On)
             {
-                float a2 = (float)(LayerAt(q.Layer2, _t2, r, th, wob, rot2, q.Glow, px, out float r2, out float g2, out float b2) * 0.85);
-                pr = pr * (1 - a2) + r2 * a2; pg = pg * (1 - a2) + g2 * a2; pb = pb * (1 - a2) + b2 * a2; pa = pa * (1 - a2) + a2;
+                float a2 = LayerAtFast(q.Layer2, _t2, _c2R, _c2G, _c2B, c2, r, th, wob, rot2, glow, glowK, px, out float r2, out float g2, out float b2) * 0.85f;
+                float invA2 = 1f - a2;
+                pr = pr * invA2 + r2 * a2; pg = pg * invA2 + g2 * a2; pb = pb * invA2 + b2 * a2; pa = pa * invA2 + a2;
             }
-            _acc[j] += pr * w; _acc[j + 1] += pg * w; _acc[j + 2] += pb * w; _acc[j + 3] += pa * w;
+            acc[j] += pr * w; acc[j + 1] += pg * w; acc[j + 2] += pb * w; acc[j + 3] += pa * w;
+        }
+    }
+
+    /// <summary>Fused copy: writes premultiplied BGRA bytes multiplied by <paramref name="rimFade"/> in one pass.</summary>
+    public void CopyToBgraPremul(byte[] bgra, byte[] rimFade)
+    {
+        var acc = _acc;
+        int pixels = Math.Min(rimFade.Length, Math.Min(bgra.Length, acc.Length) / 4);
+        for (int c = 0, q = 0; c < pixels; c++, q += 4)
+        {
+            int f = rimFade[c];
+            if (f == 0) { bgra[q] = 0; bgra[q + 1] = 0; bgra[q + 2] = 0; bgra[q + 3] = 0; continue; }
+            float scale = f == 255 ? 255f : (float)f;
+            bgra[q] = (byte)(Math.Clamp(acc[q + 2], 0f, 1f) * scale + 0.5f);
+            bgra[q + 1] = (byte)(Math.Clamp(acc[q + 1], 0f, 1f) * scale + 0.5f);
+            bgra[q + 2] = (byte)(Math.Clamp(acc[q], 0f, 1f) * scale + 0.5f);
+            bgra[q + 3] = (byte)(Math.Clamp(acc[q + 3], 0f, 1f) * scale + 0.5f);
         }
     }
 

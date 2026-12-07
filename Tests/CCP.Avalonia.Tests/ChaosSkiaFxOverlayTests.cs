@@ -756,13 +756,14 @@ public sealed class ChaosSkiaFxOverlayTests
     {
         var s = CoreSettings.Current;
         var saved = (s.PinkFilterEnabled, s.PinkFilterUnderEffects);
-        var (skip, query, hold) = (PinkFilterOverlay.SkipPlatformChecksForTests, ScreenList.QueryOverride, PinkFilterOverlay.PulseHold);
+        var (skip, query, hold, cfg) = (PinkFilterOverlay.SkipPlatformChecksForTests, ScreenList.QueryOverride, PinkFilterOverlay.PulseHold, PinkFilterOverlay.ConfigureWindowForTests);
         var host = new Window();
         try
         {
             s.UnifiedOverlayHost = true;
             ChaosSkiaFxOverlay.AvailableMonitorBoundsForTests = new[] { new PixelRect(0, 0, 200, 200) };
             PinkFilterOverlay.SkipPlatformChecksForTests = true; PinkFilterOverlay.PulseHold = true;
+            PinkFilterOverlay.ConfigureWindowForTests = (_, _) => true; // exercise classic separate TintOverlayWindow fallback
             ScreenList.QueryOverride = _ => new[] { TestScreen() };
             (s.PinkFilterEnabled, s.PinkFilterUnderEffects) = (true, false);
             host.Show(); PinkFilterOverlay.Refresh(host);
@@ -778,7 +779,7 @@ public sealed class ChaosSkiaFxOverlayTests
         {
             PinkFilterOverlay.Stop(); host.Close();
             (s.PinkFilterEnabled, s.PinkFilterUnderEffects) = saved;
-            (PinkFilterOverlay.SkipPlatformChecksForTests, ScreenList.QueryOverride, PinkFilterOverlay.PulseHold) = (skip, query, hold);
+            (PinkFilterOverlay.SkipPlatformChecksForTests, ScreenList.QueryOverride, PinkFilterOverlay.PulseHold, PinkFilterOverlay.ConfigureWindowForTests) = (skip, query, hold, cfg);
         }
     });
 

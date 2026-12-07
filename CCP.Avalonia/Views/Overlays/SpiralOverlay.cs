@@ -40,9 +40,39 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// real show/animate/close path. Never set outside tests.</summary>
         internal static bool SkipPlatformChecksForTests;
 
+        private sealed class HostedSpiral
+        {
+            internal readonly SharedOverlayHost.Lease Lease;
+            internal readonly Grid Root;
+            internal readonly Image Image;
+            internal readonly PixelRect Bounds;
+            internal readonly double Scale;
+            internal WhirlpoolCanvas? Pool;
+
+            internal HostedSpiral(SharedOverlayHost.Lease lease, Grid root, Image image, PixelRect bounds, double scale)
+                => (Lease, Root, Image, Bounds, Scale) = (lease, root, image, bounds, scale);
+
+            internal void SetPool(bool on)
+            {
+                if (on == (Pool != null)) return;
+                if (on)
+                {
+                    Pool = new WhirlpoolCanvas(Bounds, Scale) { ZIndex = CompositorLayers.Whirlpool };
+                    Lease.Canvas.Children.Add(Pool);
+                }
+                else
+                {
+                    Lease.Canvas.Children.Remove(Pool!);
+                    Pool = null;
+                }
+            }
+        }
+
         private static readonly List<SpiralOverlayWindow> Windows = new();
-        // WPF OverlayService.cs:1589 SpiralLayer: GIF spirals on the shared per-screen stage.
-        private static readonly List<(SharedOverlayHost.Lease Lease, Grid Root, Image Image)> Hosted = new();
+        // WPF OverlayService.cs:1589 SpiralLayer: GIF spirals (and Whirlpool) on the shared per-screen stage.
+        private static readonly List<HostedSpiral> Hosted = new();
+        internal static IEnumerable<WhirlpoolCanvas> HostedPools => Hosted.Where(h => h.Pool != null).Select(h => h.Pool!);
+        internal static void SetHostedPool(bool on) { for (var i = 0; i < Hosted.Count; i++) Hosted[i].SetPool(on); }
         private static bool _hostMode;
         private static IDisposable? _hostFade;
         private static int[] _shownOn = Array.Empty<int>();
@@ -337,10 +367,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             PushStepAside();
             var opacity = PulseOpacity;
             // WPF OverlayService.cs:1581: only the GIF path uses the compositor; video keeps its windows.
-            var hostMode = s.UnifiedOverlayHost && !video
-                // The Whirlpool rides the classic spiral windows (WhirlpoolOverlay): while it may run, keep them.
-                // A star flip reseats on the next 500 ms reconcile (hostMode != _hostMode).
-                && !ConditioningControlPanel.Services.Super.SuperAccess.IsOn(ConditioningControlPanel.Services.Super.SuperEffect.Vortex);
+            // Whirlpool rides the shared stage at CompositorLayers.Whirlpool (72), eliminating 3 extra full-screen GLX windows.
+            var hostMode = s.UnifiedOverlayHost && !video;
 
             if (IsShowing && hostMode == _hostMode && want.SequenceEqual(_shownOn))
             {
@@ -360,7 +388,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _hostMode = hostMode;
             foreach (var i in want)
             {
-                if (hostMode && ShowHosted(screens[i].Bounds, _frames[_index % _frames.Count])) continue;
+                if (hostMode && ShowHosted(screens[i].Bounds, screens[i].Scaling, _frames[_index % _frames.Count])) continue;
                 var w = new SpiralOverlayWindow();
                 w.Place(screens[i].Bounds, screens[i].Scaling);
                 if (!video) w.Spiral.Source = _frames[_index % _frames.Count];
@@ -412,7 +440,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         }
 
         // WPF SpiralLayer.cs:31,130: ZIndex Spiral (above subliminals), UniformToFill. A refused stage falls back to a window.
-        private static bool ShowHosted(PixelRect bounds, Bitmap frame)
+        private static bool ShowHosted(PixelRect bounds, double scale, Bitmap frame)
         {
             var lease = SharedOverlayHost.Acquire(bounds);
             if (lease == null) return false;
@@ -424,7 +452,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 root.Transitions = new Transitions { new DoubleTransition { Property = Visual.OpacityProperty, Duration = TimeSpan.FromSeconds(GentleVisuals.FadeSeconds) } };
             }
             lease.Canvas.Children.Add(root);
-            Hosted.Add((lease, root, image));
+            var entry = new HostedSpiral(lease, root, image, bounds, scale > 0 ? scale : 1);
+            if (WhirlpoolOverlay.On) entry.SetPool(true);
+            Hosted.Add(entry);
             root.Opacity = 1;
             return true;
         }
@@ -551,7 +581,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }
             _hostFade?.Dispose();
             _hostFade = null;
-            foreach (var h in Hosted) { h.Lease.Canvas.Children.Remove(h.Root); h.Lease.Dispose(); }
+            foreach (var h in Hosted) { h.SetPool(false); h.Lease.Canvas.Children.Remove(h.Root); h.Lease.Dispose(); }
             Hosted.Clear();
             _shownOn = Array.Empty<int>();
             // Rebuilding windows keeps the logical run and minute clock (WPF AchievementService.cs:203,246-253).

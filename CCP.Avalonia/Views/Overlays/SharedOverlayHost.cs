@@ -44,8 +44,10 @@ internal static class SharedOverlayHost
     }
     // No compositor -> no per-pixel transparency: the stage would paint an opaque full-screen block for the
     // whole run. Refuse like PinkFilterOverlay/CornerGifOverlay; the caller falls back to classic cards.
-    internal static Func<Window, PixelRect, bool> Configure = (w, bounds) =>
+    internal static readonly Func<Window, PixelRect, bool> DefaultConfigure = (w, bounds) =>
         X11Overlay.IsCompositing && X11Overlay.SetClickThrough(w, true) && Place(w, bounds);
+    internal static Func<Window, PixelRect, bool> Configure = DefaultConfigure;
+    internal static bool CanUseHost => !ReferenceEquals(Configure, DefaultConfigure) || X11Overlay.IsCompositing;
 
     // Free Desktop on X11: no override-redirect, so the WM may stack other apps above the stage
     // (WPF ChaosWindowZ.cs:47-50 HWND_NOTOPMOST); Windows demotes through SetOverrideRedirect's topmost.

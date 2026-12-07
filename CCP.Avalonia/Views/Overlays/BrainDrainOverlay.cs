@@ -41,10 +41,13 @@ internal static class BrainDrainOverlay
     private static AppSettings? _settings;
     private static SettingsService? _service;
     private static bool? _clear;
+    private static bool _blurUnavailableLogged;
     private static DateTime _retryAfterUtc = DateTime.MinValue; private static int _retrySeconds = 5;
     private static readonly DispatcherTimer Timer = new() { Interval = TimeSpan.FromMilliseconds(500) };
-    internal static Func<Window, bool> Prepare = w => OperatingSystem.IsWindows()
+    private static readonly Func<Window, bool> DefaultPrepare = w => OperatingSystem.IsWindows()
         ? X11Overlay.SetClickThrough(w, true) : X11Overlay.EnableDesktopBlur(w);
+    internal static Func<Window, bool> Prepare = DefaultPrepare;
+    internal static Func<bool> CanUseDesktopBlur = () => OperatingSystem.IsWindows() || X11Overlay.HasKwinBlur();
     internal static Func<IReadOnlyList<Window>, IReadOnlyList<BrainDrainKeepClear.BandEntry>> ReadBand = X11Overlay.VisibleOwnBand;
     internal static Action<Image> InvalidateFrame = image => image.InvalidateVisual();
     internal static Func<Window, uint, bool> Capture = Win32Overlay.SetCaptureAffinity;
@@ -100,7 +103,18 @@ internal static class BrainDrainOverlay
             _settings = s; s.PropertyChanged += Changed;
         }
         if (!BrainDrainVisualPolicy.WantsBlur(s.BrainDrainEnabled, s.BrainDrainBlurStrength))
-        { CloseHosts(); _retryAfterUtc = DateTime.MinValue; _retrySeconds = 5; return; } // WPF :2247,2577-2579.
+        { CloseHosts(); _blurUnavailableLogged = false; _retryAfterUtc = DateTime.MinValue; _retrySeconds = 5; return; } // WPF :2247,2577-2579.
+        if (ReferenceEquals(Prepare, DefaultPrepare) && !CanUseDesktopBlur())
+        {
+            CloseHosts();
+            if (!_blurUnavailableLogged)
+            {
+                _blurUnavailableLogged = true;
+                Serilog.Log.Information("Brain Drain: compositor blur unavailable on this desktop; skipped");
+            }
+            return;
+        }
+        _blurUnavailableLogged = false;
         if (utcNow < _retryAfterUtc) return;
         var screens = Screens(_owner);
         if (screens.Count == 0) { CloseHosts(); NotifyNoFrames(); return; } // WPF OverlayService.cs:2324-2330.
@@ -216,7 +230,7 @@ internal static class BrainDrainOverlay
     }
     internal static void CloseAll()
     {
-        Timer.Stop(); _retryAfterUtc = DateTime.MinValue; _retrySeconds = 5;
+        Timer.Stop(); _blurUnavailableLogged = false; _retryAfterUtc = DateTime.MinValue; _retrySeconds = 5;
         if (_settings != null) _settings.PropertyChanged -= Changed;
         if (_service != null) _service.CurrentReplaced -= SettingsReplaced;
         if (_owner != null) _owner.Closed -= OwnerClosed;
