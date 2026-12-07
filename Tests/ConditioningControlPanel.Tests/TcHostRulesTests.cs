@@ -201,6 +201,51 @@ public class TcHostRulesTests
         Assert.Equal(new[] { "bimbo", "drone" }, r.Frame!.Niches);
         Assert.Empty(Gate("{\"type\":\"scrolller-niches\",\"niches\":[]}").Frame!.Niches!);
         Assert.False(Gate("{\"type\":\"scrolller-niches\",\"niches\":\"bimbo\"}").Accepted);
+        Assert.Null(r.Frame.Pictures);   // no pictures field = the theme's own, as before
+    }
+
+    // The pictures choice beside the theme (owner 2026-12-07, CONTRACT.md scrolller-niches `pictures`).
+
+    [Fact]
+    public void Pictures_keep_catalog_ids_only_and_at_most_three()
+    {
+        var r = Gate("{\"type\":\"scrolller-niches\",\"niches\":[\"sissy\"],\"pictures\":{\"keep\":false,"
+            + "\"niches\":[\"feet\",\"nope\",\"feet\",\"trance\",\"femdom\",\"BBC\",\"milf\",\"lesbian\"]}}");
+        Assert.True(r.Accepted);
+        Assert.Equal(new[] { "sissy" }, r.Frame!.Niches);
+        Assert.NotNull(r.Frame.Pictures);
+        Assert.False(r.Frame.Pictures!.Keep);
+        // "nope" and "trance" (a theme id, not a catalog niche) are not in the catalog, the repeat drops, ids are case-exact.
+        Assert.Equal(new[] { "feet", "femdom", "milf" }, r.Frame.Pictures.Niches);
+    }
+
+    [Theory]
+    [InlineData("true", true)]
+    [InlineData("false", false)]
+    [InlineData("null", true)]        // keep is false only for a JSON false, like the web host (tc-niches.ts)
+    [InlineData("\"false\"", true)]
+    [InlineData("0", true)]
+    public void Pictures_keep_reads_as_a_bool(string keep, bool expected)
+    {
+        var r = Gate("{\"type\":\"scrolller-niches\",\"niches\":[],\"pictures\":{\"keep\":" + keep + ",\"niches\":[\"curvy\"]}}");
+        Assert.Equal(expected, r.Frame!.Pictures!.Keep);
+        Assert.True(Gate("{\"type\":\"scrolller-niches\",\"niches\":[],\"pictures\":{\"niches\":[\"curvy\"]}}").Frame!.Pictures!.Keep);
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("\"feet\"")]
+    [InlineData("[\"feet\"]")]
+    [InlineData("{\"keep\":false}")]
+    [InlineData("{\"keep\":false,\"niches\":[]}")]
+    [InlineData("{\"keep\":false,\"niches\":[\"nope\",7,null,{\"id\":\"feet\"}]}")]
+    [InlineData("{\"keep\":true,\"niches\":\"feet\"}")]
+    public void A_malformed_or_empty_choice_is_the_themes_own_and_never_refuses_the_ask(string pictures)
+    {
+        var r = Gate("{\"type\":\"scrolller-niches\",\"niches\":[\"bimbo\"],\"pictures\":" + pictures + "}");
+        Assert.True(r.Accepted);
+        Assert.Equal(new[] { "bimbo" }, r.Frame!.Niches);
+        Assert.Null(r.Frame.Pictures);
     }
 
     [Fact]
