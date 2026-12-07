@@ -138,7 +138,7 @@ public sealed partial class GameWindowTests
     public void PrizeCounter_ReopenDuringLoad_KeepsTheNewReadyAfterOldFailure() => RunPageBoot(() =>
     {
         // WPF PrizeCounterHostService.cs:320,376,358 reloads the page and answers ready with init.
-        var w = GameWindow.LaunchPrizeCounter("launcher", "kart")!;
+        var w = GameWindow.LaunchPrizeCounter("glassroad", "kart")!;   // a game door: the counter window (wallet doors get the sheet)
         try
         {
             w.Web.NewScrolllerEngine()(true);
@@ -154,7 +154,7 @@ public sealed partial class GameWindowTests
             }
             Start(); // the first tab is still loading
             var requests = w.Web.NavigationRequests;
-            Assert.Same(w, GameWindow.LaunchPrizeCounter("launcher", "chess"));
+            Assert.Same(w, GameWindow.LaunchPrizeCounter("glassroad", "chess"));
             Assert.Equal(requests + 1, w.Web.NavigationRequests);
             Start(); // Navigate has started the replacement
             w.Web.OnWebMessage("{\"type\":\"ready\"}");

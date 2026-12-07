@@ -123,7 +123,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
                 if (!Set(ref _ollamaHost, value ?? "") || _suppressWrite) return;
                 if (string.IsNullOrWhiteSpace(_ollamaHost) || Services.AIService.LocalAiHost.TryNormalize(_ollamaHost, out _))
                     Write(p => p.AiOllamaHost = _ollamaHost.Trim());
-                else SetStatus(Loc.Get("label_status_failed"), false);
+                else { var (text, healthy) = Providers.InvalidHostStatus; SetStatus(text, healthy); }
             }
         }
 

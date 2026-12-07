@@ -1,0 +1,78 @@
+using System;
+using System.Collections.Generic;
+using Avalonia.Controls;
+using Avalonia.Media;
+using Avalonia.Threading;
+using CCP.Avalonia.Testing;
+using ConditioningControlPanel;
+using ConditioningControlPanel.Avalonia.Views.Controls;
+using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Services.PrizeCounter;
+using Newtonsoft.Json.Linq;
+using Xunit;
+
+namespace CCP.Avalonia.Tests;
+
+/// <summary>Row ctrl-counter-sheet, the page bridge (WPF CounterSheetView.cs:325-560, CONTRACT.md "Reuse"): the page
+/// is handed over on ready with its queued frames, frames nobody owns are dropped, a closed sheet resets its page
+/// and the next open takes it without a load.</summary>
+public sealed class CounterSheetPageTests
+{
+    private static void WithPlainPage(Action body)
+    {
+        var s = CoreSettings.Current;
+        var (oldLevel, oldPage) = (s.MotionLevel, CounterSheetView.PageFactory);
+        try
+        {
+            s.MotionLevel = MotionLevel.Off;
+            CounterSheetView.PageFactory = _ => new Border { Background = Brushes.Transparent };   // no web engine in tests
+            body();
+        }
+        finally { (s.MotionLevel, CounterSheetView.PageFactory) = (oldLevel, oldPage); }
+    }
+
+    [Fact]
+    public void ThePageIsHandedOverOnReadyThenResetAndKeptForTheNextOpen() => AvaloniaTestDispatcher.Run(() =>
+    {
+        CounterSheetViewTests.Platform();
+        WithPlainPage(() =>
+        {
+            var d = CounterSheetViewTests.MakeDoor();
+            var sheet = CounterSheetView.Mount(d.Window, d.Root, d.Bar, CounterSheetRules.FromLauncher, () => d.Chip);
+            var sent = new List<JObject>();
+            sheet.Posted += json => sent.Add(JObject.Parse(json));
+            var url = new Uri("http://127.0.0.1:9/prizecounter/sheet.html");
+            var got = new List<string>();
+            int readies = 0;
+
+            int first = sheet.Open(_ => { });
+            sheet.Load(first, url, () => { readies++; sheet.Post(first, new { type = "init", sheet = true }); }, o => got.Add((string)o["type"]!));
+            sheet.Post(first, new { type = "reply", reqId = "r1" });   // queued until the page is live
+            sheet.HandleMessage("{\"type\":\"request\",\"reqId\":\"early\"}");   // nobody owns it yet: dropped
+            Assert.Empty(sent);
+            Assert.Empty(got);
+            sheet.HandleMessage("\"{\\\"type\\\":\\\"ready\\\",\\\"protocol\\\":1}\"");   // the string carrier's wrapped frame
+            Assert.Equal(1, readies);
+            Assert.Equal(new[] { "init", "reply" }, sent.ConvertAll(o => (string)o["type"]!));
+            Assert.True(sheet.IsPageReady(first));
+            sheet.HandleMessage("{\"type\":\"request\",\"reqId\":\"q\"}");
+            Assert.Equal(new[] { "request" }, got);
+
+            sheet.Close(first, animate: false);
+            Assert.Equal("reset", (string)sent[^1]["type"]!);   // CONTRACT "Reuse": the used page starts over
+            sheet.HandleMessage("{\"type\":\"request\",\"reqId\":\"stale\"}");
+            Assert.Single(got);   // a closed sheet's page reaches nobody
+            sheet.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");   // the reset page, waiting
+
+            int second = sheet.Open(_ => { });
+            Assert.NotEqual(first, second);
+            sheet.Load(second, url, () => readies++, _ => { });
+            Dispatcher.UIThread.RunJobs();   // the kept page is handed over without a load
+            Assert.Equal(2, readies);
+            Assert.True(sheet.IsPageReady(second));
+            CounterSheetViewTests.ShootIf(d.Window, "sheet-down.png");
+            sheet.Close(second, animate: false);
+            d.Window.Close();
+        });
+    });
+}

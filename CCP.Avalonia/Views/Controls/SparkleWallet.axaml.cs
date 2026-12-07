@@ -21,6 +21,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
     public partial class SparkleWallet : UserControl
     {
         internal const double WaveSeconds = .62, GainSeconds = 1.6;
+#if DEBUG
+        internal static Func<bool> PreviewOn { get; set; } = () => global::ConditioningControlPanel.Services.PrizeCounter.ShopPreviewBackend.Enabled;
+#endif
         private static readonly (double At, double V)[] WaveKeys =
             { (0, 0), (.10, -17), (.22, 13), (.34, -13), (.47, 8), (.62, 0) }; // SparkleWallet.xaml.cs:175
 
@@ -31,6 +34,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         private double _riseFrom;
         private bool _animate, _particles, _listening;
         public event EventHandler? VisitRequested;
+
+        /// <summary>WPF SparkleWallet.xaml.cs:31: with a listener the pill opens the Prize Counter instead of the invite card.</summary>
         public event EventHandler? CounterRequested;
 
         public SparkleWallet()
@@ -56,7 +61,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             };
             WalletButton.Click += (_, _) =>
             {
-                if (CounterRequested is { } counter) { ClosePopup(); counter(this, EventArgs.Empty); return; }
+                if (CounterRequested is { } counter) { ClosePopup(); counter(this, EventArgs.Empty); return; }   // WPF :58
                 HelpPopup.IsOpen = false; InvitePopup.IsOpen = !InvitePopup.IsOpen;
             };
             WalletButton.PointerEntered += (_, _) => Wave();
@@ -110,11 +115,30 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         internal bool Waving => _wave.IsRunning;
         internal string GainLabel => GainText.Text ?? "";
 
+        private int? _held;
+        private StarKick? _kick;
+
+        /// <summary>The Sparkles flight (WPF SparkleWallet.xaml.cs:122): show <paramref name="value"/> until
+        /// <see cref="ReleaseShown"/>, whatever balance updates arrive meanwhile.</summary>
+        internal void HoldShown(int value) { _held = Math.Max(0, value); SetBalance(_balance); }
+
+        internal void ReleaseShown() { _held = null; SetBalance(_balance); }
+
+        /// <summary>The star the flight lands on (WPF :141).</summary>
+        internal SparkleStar? Star => SparkleStar.FindStar(this);
+
+        /// <summary>A star landed: the balance kicks, bigger on the last (WPF :155).</summary>
+        internal void Kick(bool settle)
+        {
+            if (!AnimateInteractions) return;
+            (_kick ??= new StarKick(BalanceRow, BalancePulse)).Kick(settle, 0.06, 0.14);
+        }
+
         /// <summary>Call for every balance update, including login, restore, spending and rewards.</summary>
         public void SetBalance(int balance)
         {
             _balance = Math.Max(0, balance);
-            BalanceText.Text = _balance.ToString("N0", CultureInfo.CurrentCulture);
+            BalanceText.Text = (_held ?? _balance).ToString("N0", CultureInfo.CurrentCulture);
             AutomationProperties.SetName(WalletButton, Loc.GetF("sparkle_wallet_balance", BalanceText.Text));
         }
 
@@ -137,7 +161,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         public void RefreshText()
         {
             var hint = Loc.Get("sparkle_help_tooltip");
-            ToolTip.SetTip(WalletButton, hint);
+            var walletTip = hint;
+#if DEBUG
+            // WPF SparkleWallet.xaml.cs:196-198: mark the pretend preview wallet on hover (DEBUG chrome only).
+            if (PreviewOn()) walletTip = "Preview wallet. " + hint;
+#endif
+            ToolTip.SetTip(WalletButton, walletTip);
             ToolTip.SetTip(HelpButton, hint);
             AutomationProperties.SetName(HelpButton, Loc.Get("sparkle_help_title"));
             WalletLabel.Text = Loc.Get("sparkle_wallet_label");

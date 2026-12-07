@@ -17,7 +17,7 @@ namespace CCP.Avalonia.Tests;
 /// <summary>Super Afterglow on this head: every pool subliminal leaves a ghost in a line along the
 /// bottom of one monitor, drawn on a passive subliminal stage. The gate is Core's SuperAccess, tested
 /// WITHOUT the DEBUG override.</summary>
-public class AfterglowOverlayTests
+public partial class AfterglowOverlayTests
 {
     private static global::Avalonia.Platform.Screen Screen()
     {

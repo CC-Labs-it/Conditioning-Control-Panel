@@ -258,9 +258,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 // The Linux race shell's session window is never shown, so the shell's focus stands in for IsActive.
                 var game = Games.GameWindow.EscapePauseInFront() ?? Games.LinuxRaceHost.InFrontWindow;
-                var page = game?.KeptEscapePage ?? PanicPolicy.KeptEscapePage.None;
-                bool ready = game?.KeptEscapeReady == true;
-                var intake = game == null ? IntakeHostWindow.InFront() : null;
+                // The counter sheet in its door window keeps Escape as its back, as the counter window does (WPF :1583).
+                bool sheet = game == null && Games.PrizeSheetHost.InFront;
+                var page = sheet ? PanicPolicy.KeptEscapePage.Counter : game?.KeptEscapePage ?? PanicPolicy.KeptEscapePage.None;
+                bool ready = sheet ? Games.PrizeSheetHost.IsReady : game?.KeptEscapeReady == true;
+                var intake = game == null && !sheet ? IntakeHostWindow.InFront() : null;
                 bool intakeReady = intake?.KeptEscapeReady == true;
                 bool In(PanicPolicy.KeptEscapePage p) => page == p;
                 PanicPolicy.KeptEscapePage Route(bool claimed) => PanicPolicy.KeptEscapeGoesTo(claimed,
@@ -273,18 +275,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     glassroadInFront: In(PanicPolicy.KeptEscapePage.Glassroad), glassroadReady: ready,
                     tcInFront: In(PanicPolicy.KeptEscapePage.Tc), tcReady: ready);
                 bool claim = PanicPolicy.GameClaimsEscapeAsPause(CoreSettings.Current.PanicKey,
-                    gameInFront: game != null || intake != null, engineRunning: CoreEngine.IsRunning,
+                    gameInFront: game != null || intake != null || sheet, engineRunning: CoreEngine.IsRunning,
                     lockCardOpen: LockCardWindow.IsAnyOpen(), lastClaimUtc: _lastGameEscapeClaim, nowUtc: now,
                     frontGameReady: Route(true) != PanicPolicy.KeptEscapePage.None, fromPanicKey: fromPanicKey);
                 if (!claim) { _lastGameEscapeClaim = null; return false; }
                 _lastGameEscapeClaim = now;
                 Serilog.Log.Information("Panic: Escape kept by {Game} as its pause (again within 2 s = full panic)",
-                    game?.Spec.Id ?? "intake");
+                    sheet ? "prizecounter sheet" : game?.Spec.Id ?? "intake");
                 switch (Route(claim))
                 {
                     case PanicPolicy.KeptEscapePage.Intake: intake!.PostKeptEscape(); break;
                     case PanicPolicy.KeptEscapePage.None: break;
-                    default: game!.PostKeptEscape(); break;
+                    default: if (sheet) Games.PrizeSheetHost.PostKeptEscape(); else game!.PostKeptEscape(); break;
                 }
                 return true;
             }

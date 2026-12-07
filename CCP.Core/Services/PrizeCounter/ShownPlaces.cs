@@ -17,7 +17,7 @@ internal static class ShownPlaces
     public const string Profile = "profile", Desk = "desk", Race = "race", Chess = "chess",
         Bubbles = "bubbles", Deck = "flash", Words = "subliminal", Fog = "pinkfilter";
 
-    internal static readonly string[] GameDoors = { "glassroad", "piecebypiece", "backroom", "rain-wardrobe" };
+    internal static readonly string[] GameDoors = PrizeCounterRules.GameDoors;
 
     public static readonly IReadOnlyList<string> All = new[] { Profile, Desk, Race, Chess, Bubbles, Deck, Words, Fog };
 
