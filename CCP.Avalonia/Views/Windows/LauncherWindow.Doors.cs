@@ -71,7 +71,7 @@ public partial class LauncherWindow
     /// its game tree on disk, WPF LauncherCatalogue.cs:250).</summary>
     internal static bool Available(LauncherCard card)
     {
-        if (!Destinations.ContainsKey(card.Id)) return false;
+        if (!CanStartGame(card.Id)) return false;
         if (string.Equals(card.Id, Games.GameWindow.TcId, StringComparison.OrdinalIgnoreCase)) return Games.GameWindow.TcTreePresent();
         if (!string.Equals(card.Id, Games.GameWindow.JustDropId, StringComparison.OrdinalIgnoreCase)) return true;
         try { return JustDropService.DoorAvailable; }
