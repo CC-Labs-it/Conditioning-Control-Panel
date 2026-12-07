@@ -781,6 +781,9 @@ test('planes: today\'s volume plus five far planes, each a smaller screen inside
   }
   for (let seq = 1; seq < 40; seq++) assert.equal(pickPlane({ spec: { kind: 'live', variantId: 'video' }, size: 260 }, seq), 0, 'a giant');
   assert.equal(pickPlane(plain, 3, 4), 4, 'an inherited plane wins');
+  let farLook = 0;
+  for (let seq = 1; seq <= 60; seq++) if (pickPlane({ spec: { kind: 'treat' }, size: 100, look: { plain: true } }, seq) > 0) farLook++;
+  assert.ok(farLook > 25, 'an Incognito run (every bubble disguised) still spreads over the planes');
 });
 
 test('planes: a far bubble is drawn where its plane puts it, at its plane\'s size, and a ray at what is seen pops it', () => {

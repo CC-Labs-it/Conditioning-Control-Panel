@@ -91,7 +91,7 @@ export function farPlane(i) { return i >= 1 && i <= PLANES.far.length ? PLANES.f
 export function pickPlane(b, seq, inherit = -1) {
   if (inherit >= 0) return inherit;
   const sp = (b && b.spec) || {};
-  if (isGiant(b) || PLANE_KINDS_NEAR.has(sp.kind) || b.look) return 0;
+  if (isGiant(b) || PLANE_KINDS_NEAR.has(sp.kind)) return 0;   // (an Incognito run's disguised bubbles take planes too)
   const u = (seq * PLASTIC) % 1;
   let acc = 0;
   for (let i = 0; i < PLANES.share.length; i++) { acc += PLANES.share[i]; if (u < acc) return i; }
