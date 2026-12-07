@@ -3,6 +3,7 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Controls.Fx;
@@ -122,25 +123,25 @@ internal sealed class GazeDebugCursor : Window
         private Point? _position;
         internal bool HasGaze => _position != null;
         private static readonly Color PinkColor = Color.FromRgb(0xFF, 0x69, 0xB4), GoldColor = Color.FromRgb(0xFF, 0xD0, 0x80);
-        private static readonly IBrush Pink = new SolidColorBrush(PinkColor), Gold = new SolidColorBrush(GoldColor);
+        private static readonly IBrush Pink = new ImmutableSolidColorBrush(PinkColor), Gold = new ImmutableSolidColorBrush(GoldColor);
         internal Color BodyColor => ((ISolidColorBrush)(Locked ? Gold : Pink)).Color;
         internal Color BloomColor
         {
             get
             {
-                var color = ((RadialGradientBrush)(Locked ? GoldBloom : PinkBloom)).GradientStops[0].Color;
+                var color = ((IRadialGradientBrush)(Locked ? GoldBloom : PinkBloom)).GradientStops[0].Color;
                 return Color.FromRgb(color.R, color.G, color.B);
             }
         }
-        private static readonly IPen Rim = new Pen(Brushes.White, 1.6);
-        private static IBrush MakeBloom(Color color) => new RadialGradientBrush
-        {
-            GradientStops = new GradientStops
+        private static readonly IPen Rim = new ImmutablePen(Brushes.White, 1.6);
+        private static IBrush MakeBloom(Color color) => new ImmutableRadialGradientBrush(
+            new[]
             {
-                new(Color.FromArgb(190, color.R, color.G, color.B), 0),
-                new(Colors.Transparent, 1),
+                new ImmutableGradientStop(0, Color.FromArgb(190, color.R, color.G, color.B)),
+                new ImmutableGradientStop(1, Colors.Transparent),
             },
-        };
+            radiusX: new RelativeScalar(0.5, RelativeUnit.Relative),
+            radiusY: new RelativeScalar(0.5, RelativeUnit.Relative));
         private static readonly IBrush PinkBloom = MakeBloom(PinkColor), GoldBloom = MakeBloom(GoldColor);
         internal void Move(Point point)
         {

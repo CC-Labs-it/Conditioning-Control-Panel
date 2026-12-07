@@ -11,6 +11,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Shapes;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Services.Billboard;
@@ -23,7 +24,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Leash;
 
 public sealed class LeashGateCard : Grid
 {
-    private static readonly IBrush Ink = new SolidColorBrush(Color.FromRgb(0x0B, 0x07, 0x16));
+    private static readonly IBrush Ink = new ImmutableSolidColorBrush(Color.FromRgb(0x0B, 0x07, 0x16));
     private Punishment? _p;
     private int _pardons;
     private int _done;
@@ -260,7 +261,7 @@ public sealed class LeashGateCard : Grid
     private static Button Chunky(string text, bool pink, IconKind? icon, double size, string tag, double top)
     {
         var fg = pink ? Ink : F.Muted;
-        var b = F.Pill(IconAndText(icon, text, size, fg), pink ? F.Pink : Brushes.Transparent, fg, tag, pink ? F.Pink : F.Line2);
+        var b = F.Pill(IconAndText(icon, text, size, fg), pink ? F.Pink : Brushes.Transparent, fg, tag, pink ? F.Pink : F.Line2, pink ? F.Pink : null);
         (b.HorizontalAlignment, b.HorizontalContentAlignment) = (HorizontalAlignment.Stretch, HorizontalAlignment.Center);
         (b.Padding, b.CornerRadius, b.Margin) = (new Thickness(12, 9, 12, 9), new CornerRadius(12), new Thickness(0, top, 0, 0));
         return b;

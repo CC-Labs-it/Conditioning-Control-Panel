@@ -13,6 +13,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+        xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
         x:Class="ConditioningControlPanel.Avalonia.Views.Features.FeaturePopupWindow"
         Title="Feature"
         Width="520" Height="640"
@@ -104,8 +105,8 @@
                             Theme="{StaticResource CloseButton}"
                             Cursor="Hand"
                             Width="38" Height="38"
-                            AutomationProperties.Name="Close (Esc)"
-                            ToolTip.Tip="Close (Esc)"/>
+                            AutomationProperties.Name="{loc:Str btn_close_esc}"
+                            ToolTip.Tip="{loc:Str btn_close_esc}"/>
                 </Grid>
             </Border>
 

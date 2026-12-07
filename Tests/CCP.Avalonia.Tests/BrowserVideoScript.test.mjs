@@ -7,7 +7,21 @@ function page(play = () => Promise.resolve(), primary = true, paused = false) {
   let now = 0, nextId = 0;
   const timers = new Map(), messages = [], listeners = new Map();
   const video = { paused: false, ended: false, currentTime: 0, play, pause() { this.paused = true; } };
-  const window = { invokeCSharpAction: s => messages.push(JSON.parse(s)), addEventListener: (type, listener, capture) => listeners.set(type, { listener, capture }) };
+  const frames = new Map();
+  let nextFrame = 0;
+  const window = { invokeCSharpAction: s => messages.push(JSON.parse(s)), addEventListener: (type, listener, capture) => { const prev = listeners.get(type), all = [...(prev?.all ?? []), listener], fire = e => all.forEach(l => l(e)); listeners.set(type, Object.assign(fire, { all, listener: fire, capture: capture ?? prev?.capture })); },
+    innerWidth: 1000, innerHeight: 800,
+    requestAnimationFrame: f => { frames.set(++nextFrame, f); return nextFrame; }, cancelAnimationFrame: id => frames.delete(id) };
+  const element = () => {
+    const el = { style: {}, dataset: {}, children: [], classes: new Set(), parentNode: null,
+      classList: { add: c => el.classes.add(c), toggle: (c, on) => on ? el.classes.add(c) : el.classes.delete(c) },
+      append: (...nodes) => nodes.forEach(n => { n.parentNode = el; el.children.push(n); }),
+      remove() { if (el.parentNode) el.parentNode.children.splice(el.parentNode.children.indexOf(el), 1); el.parentNode = null; },
+      closest: sel => { for (let n = el; n; n = n.parentNode) if (sel === '.attn' && n.className?.split(' ').includes('attn')) return n; return null; },
+      getBoundingClientRect: () => ({ width: 200, height: 100 }) };
+    return el;
+  };
+  const body = Object.assign(element(), { replaceChildren() {} });
   const schedule = (f, ms, repeat) => {
     const id = ++nextId;
     timers.set(id, { f, due: now + ms, period: repeat ? ms : 0 });
@@ -15,10 +29,12 @@ function page(play = () => Promise.resolve(), primary = true, paused = false) {
   };
   new Function('c', 'document', 'window', 'performance', 'setTimeout', 'setInterval', 'clearInterval', script)(
     { url: 'http://localhost/video.mp4', volume: primary ? 0.5 : 0, id: 'test', primary, paused },
-    { body: { replaceChildren() {} }, createElement: () => video },
+    { body, createElement: tag => tag === 'video' ? video : element() },
     window,
     { now: () => now }, (f, ms) => schedule(f, ms, false), (f, ms) => schedule(f, ms, true), id => timers.delete(id));
-  return { video, messages, listeners, controls: window.ccpVideo, advance(ms) {
+  return { video, messages, listeners, body, controls: window.ccpVideo,
+    frame(ts) { const due = [...frames.values()]; frames.clear(); due.forEach(f => f(ts)); return due.length; },
+    targets: () => body.children.find(n => n.id === 'attn').children, advance(ms) {
     const end = now + ms;
     for (;;) {
       const due = [...timers].filter(([, t]) => t.due <= end).sort((a, b) => a[1].due - b[1].due)[0];
@@ -157,4 +173,64 @@ test('a page loaded under a host pause stays paused until resumed', () => {
   assert.deepEqual(p.messages, []);
   p.controls.resume();
   assert.equal(plays, 1);
+});
+
+test('attention targets render text safely, bounce, and report moves only when asked', () => {
+  const p = page();
+  p.controls.attentionShow({ id: 'a', text: '<b>good girl</b>', xPct: 0, yPct: 0, vx: -100, vy: 0, reportMotion: true });
+  p.controls.attentionShow({ id: 'a', text: 'replaced', xPct: 0, yPct: 0, vx: -100, vy: 0, reportMotion: true });
+  const [target] = p.targets();
+  assert.equal(p.targets().length, 1);
+  assert.equal(target.children[0].children[0].children[0].textContent, 'replaced');
+  assert.equal(target.style.transform, 'translate3d(80px,64px,0)');
+  p.frame(1000);
+  assert.equal(target.style.transform, 'translate3d(80px,64px,0)');
+  assert.deepEqual(p.messages.at(-1), { type: 'attentionMove', id: 'a', xPct: 0.08, yPct: 0.08, wPct: 0.2, hPct: 0.125, session: 'test' });
+  p.controls.attentionShow({ id: 'quiet', xPct: 1, yPct: 1 });
+  p.frame(1100);
+  assert.equal(p.messages.filter(m => m.id === 'quiet').length, 0);
+  p.controls.attentionHide({ id: 'a' });
+  p.controls.attentionHide({ id: 'quiet' });
+  assert.equal(p.targets().length, 0);
+  assert.equal(p.frame(1200), 1);
+  assert.equal(p.frame(1300), 0);
+});
+
+test('a target press is reported once, stops there, and waits for the host to hide it', () => {
+  const p = page();
+  p.controls.attentionShow({ id: '7', text: 'tap' });
+  const [target] = p.targets();
+  let stopped = 0;
+  const press = { target: target.children[0], preventDefault() {}, stopPropagation() { stopped++; } };
+  p.listeners.get('pointerdown')(press);
+  p.listeners.get('pointerdown')(press);
+  assert.deepEqual(p.messages.filter(m => m.type === 'attentionClick'), [{ type: 'attentionClick', id: '7', session: 'test' }]);
+  assert.equal(stopped, 2);
+  assert.equal(p.targets().length, 1);
+  p.controls.attentionHide({ id: '7', fade: true });
+  assert.equal(target.classes.has('gone'), true);
+  p.advance(400);
+  assert.equal(p.targets().length, 0);
+});
+
+test('a host pause freezes attention targets in place until resume', () => {
+  const p = page();
+  p.controls.attentionShow({ id: 'a', xPct: 0.5, yPct: 0.5 });
+  const [target] = p.targets();
+  p.controls.pause();
+  assert.equal(p.body.classes.has('attn-paused'), true);
+  const frozen = target.style.transform;
+  assert.equal(p.frame(5000), 0);
+  assert.equal(target.style.transform, frozen);
+  p.controls.resume();
+  assert.equal(p.body.classes.has('attn-paused'), false);
+  p.frame(6000);
+  assert.notEqual(target.style.transform, frozen);
+});
+
+test('a page loaded under a host pause starts with attention frozen', () => {
+  const p = page(() => Promise.resolve(), true, true);
+  assert.equal(p.body.classes.has('attn-paused'), true);
+  p.controls.attentionShow({ id: 'a' });
+  assert.equal(p.frame(1000), 0);
 });

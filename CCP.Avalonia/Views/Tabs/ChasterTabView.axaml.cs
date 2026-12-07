@@ -6,8 +6,7 @@
 // ponytail: the ground (spiral/glow/ambient), hero art drift,
 // LockTitle letters and most Fx. The numbers + receipt (Numbers.cs), calendar (Calendar.cs), keys (Keys.cs),
 // menu (Menu.cs), how-it-works/hint/reset (Help.cs), the price box (PriceEdit.cs) and the limits (Limits.cs) are partials.
-// The heads-up clock, raffle card and ladder scrap are ChasterTabView.Ladder.cs (ChasterTabView.Fx.cs: FxSwitch/FxConsentShown/FxConsentOk
-// bursts included) are later slices. Unlink, the switch + consent and pause are real (slice 2).
+// The heads-up clock, raffle card and ladder scrap are ChasterTabView.Ladder.cs; switch, consent, key and row bursts are ChasterTabView.Bursts.cs. Unlink, the switch + consent and pause are real (slice 2).
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -201,12 +200,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 try { ChkTab.IsChecked = false; }
                 finally { _loading = false; }
                 ConsentCard.IsVisible = true;
+                FxConsentShown();
                 return;
             }
             ConsentCard.IsVisible = false;
             settings.ChasterTabEnabled = wanted;
             CoreSettings.Save();
             RefreshHero();
+            FxSwitch(wanted);
         }
 
         private void BtnConsentOk_Click(object? sender, RoutedEventArgs e)
@@ -220,6 +221,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             finally { _loading = false; }
             PaintSwitch(true);
             RefreshHero();
+            FxConsentOk();
             ConsentCard.IsVisible = false;
         }
 

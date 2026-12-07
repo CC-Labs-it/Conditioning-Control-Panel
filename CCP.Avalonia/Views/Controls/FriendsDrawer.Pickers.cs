@@ -153,6 +153,7 @@ public sealed partial class FriendsDrawer
         var b = Pill(sp, ButtonBg, Text, "friends-invite:" + id, Line2);
         (b.CornerRadius, b.Padding, b.HorizontalAlignment, b.HorizontalContentAlignment) =
             (new CornerRadius(10), new Thickness(0), HorizontalAlignment.Stretch, HorizontalAlignment.Stretch);
+        b.Resources["ButtonBorderBrushPointerOver"] = b.Resources["ButtonBorderBrushPressed"] = Lilac;
         b.PointerEntered += (_, _) => { if (b.IsEnabled) b.BorderBrush = Lilac; };
         b.PointerExited += (_, _) => b.BorderBrush = Line2;
         return b;

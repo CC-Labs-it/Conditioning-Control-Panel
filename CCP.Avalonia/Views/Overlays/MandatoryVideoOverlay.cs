@@ -156,8 +156,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private readonly Stopwatch _sinceShow = new();
         private readonly Stopwatch _sinceReady = new();
 
-        // WPF VideoService.cs:2305: the game owns its lead-in, answer and retry cards too.
-        public bool BubbleCountActive => CoreEngine.BubbleCount?.IsBusy == true;
+        // WPF VideoService.cs:2305: the game owns its lead-in, answer and retry cards too. A forced Test
+        // (WPF VideoFeatureControl.xaml.cs:547-553, ForceReset then TriggerVideo) plays at once.
+        public bool BubbleCountActive => !Views.Windows.LockCardWindow.ForcedRun && CoreEngine.BubbleCount?.IsBusy == true;
 
         private MandatoryVideoOverlay() : this(null) { }
 

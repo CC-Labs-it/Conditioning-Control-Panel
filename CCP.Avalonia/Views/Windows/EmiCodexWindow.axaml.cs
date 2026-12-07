@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services.EmiDesk;
 using Serilog;
@@ -56,12 +57,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     public partial class EmiCodexWindow : Window
     {
         // ---- palette, literal on purpose (see the XAML header) ----------------------
-        private static readonly IBrush Ink = new SolidColorBrush(Color.FromRgb(0xDC, 0xDC, 0xE8));
-        private static readonly IBrush Quiet = new SolidColorBrush(Color.FromRgb(0xA0, 0xA0, 0xBC));
-        private static readonly IBrush Accent = new SolidColorBrush(Color.FromRgb(0xFF, 0x9E, 0xCF));
-        private static readonly IBrush CalloutFill = new SolidColorBrush(Color.FromRgb(0x1E, 0x1E, 0x36));
-        private static readonly IBrush CalloutEdge = new SolidColorBrush(Color.FromRgb(0x3D, 0x3D, 0x60));
-        private static readonly IBrush LimitEdge = new SolidColorBrush(Color.FromRgb(0xC8, 0x7A, 0x4B));
+        private static readonly IBrush Ink = new ImmutableSolidColorBrush(Color.FromRgb(0xDC, 0xDC, 0xE8));
+        private static readonly IBrush Quiet = new ImmutableSolidColorBrush(Color.FromRgb(0xA0, 0xA0, 0xBC));
+        private static readonly IBrush Accent = new ImmutableSolidColorBrush(Color.FromRgb(0xFF, 0x9E, 0xCF));
+        private static readonly IBrush CalloutFill = new ImmutableSolidColorBrush(Color.FromRgb(0x1E, 0x1E, 0x36));
+        private static readonly IBrush CalloutEdge = new ImmutableSolidColorBrush(Color.FromRgb(0x3D, 0x3D, 0x60));
+        private static readonly IBrush LimitEdge = new ImmutableSolidColorBrush(Color.FromRgb(0xC8, 0x7A, 0x4B));
 
         /// <summary>One row of the contents list. A volume header is a row with no chapter.</summary>
         private sealed record Row(CodexChapter? Chapter, string Text, bool IsHeader);

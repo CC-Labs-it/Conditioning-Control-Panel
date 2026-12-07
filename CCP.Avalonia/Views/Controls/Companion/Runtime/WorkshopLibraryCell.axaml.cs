@@ -8,6 +8,7 @@ using ConditioningControlPanel.Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using ConditioningControlPanel.Helpers;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
@@ -29,11 +30,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion.Runtime
     /// </summary>
     public partial class WorkshopLibraryCell : UserControl
     {
-        private static readonly IBrush UrlBrush = new SolidColorBrush(Color.FromRgb(120, 200, 255));
-        private static readonly IBrush WarnBrush = new SolidColorBrush(Color.FromRgb(0xFF, 0x8B, 0x5A));
-        private static readonly IBrush BoxBorder = new SolidColorBrush(Color.FromArgb(0x55, 0x80, 0x80, 0x80));
-        private static readonly IBrush BoxBack = new SolidColorBrush(Color.FromRgb(0x1A, 0x1A, 0x2E));
-        private static readonly IBrush RemoveBrush = new SolidColorBrush(Color.FromRgb(255, 100, 100));
+        private static readonly IBrush UrlBrush = new ImmutableSolidColorBrush(Color.FromRgb(120, 200, 255));
+        private static readonly IBrush WarnBrush = new ImmutableSolidColorBrush(Color.FromRgb(0xFF, 0x8B, 0x5A));
+        private static readonly IBrush BoxBorder = new ImmutableSolidColorBrush(Color.FromArgb(0x55, 0x80, 0x80, 0x80));
+        private static readonly IBrush BoxBack = new ImmutableSolidColorBrush(Color.FromRgb(0x1A, 0x1A, 0x2E));
+        private static readonly IBrush RemoveBrush = new ImmutableSolidColorBrush(Color.FromRgb(255, 100, 100));
 
         private readonly StackPanel _pool;
         private readonly TextBlock _noLinks;
@@ -51,6 +52,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion.Runtime
             // CompanionWheelRelay is NOT ported: Avalonia chains an unusable wheel notch to the
             // parent itself (ScrollViewer.IsScrollChainingEnabled, default true).
             this.FindControl<Button>("BtnAddVideoLink")!.Click += (_, _) => AddVideoLink();
+            Loaded += (_, _) => { LocalizationManager.Instance.LanguageChanged -= OnLanguageChanged; LocalizationManager.Instance.LanguageChanged += OnLanguageChanged; RefreshModeLabel(); };
+            Unloaded += (_, _) => LocalizationManager.Instance.LanguageChanged -= OnLanguageChanged;
         }
 
         // WPF rebuilds at startup and on every mod switch (MainWindow.xaml.cs:3150/3642). Rebuilding
@@ -71,11 +74,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion.Runtime
         private void OnModChanged(object? sender, ModPackage e)
             => global::Avalonia.Threading.Dispatcher.UIThread.Post(RefreshPool);
 
+        private void OnLanguageChanged(object? sender, EventArgs e)
+            => global::Avalonia.Threading.Dispatcher.UIThread.Post(RefreshModeLabel);
+
+        private void RefreshModeLabel() => _modeLabel.Text = CoreMods.ModeDisplayName ?? Loc.Get("modpicker_name_ccp_default");
+
         /// <summary>WPF RefreshHypnotubeLinksUI: the mode label, then the rows from the active
         /// mod's pool (user override, else shipped links), dropping browse/listing pages.</summary>
         internal void RefreshPool()
         {
-            _modeLabel.Text = CoreSettings.Current?.ContentModeDisplay ?? "CCP Default";
+            RefreshModeLabel();
             Rows.Clear();
             _pool.Children.Clear();
             _pool.Children.Add(_noLinks);

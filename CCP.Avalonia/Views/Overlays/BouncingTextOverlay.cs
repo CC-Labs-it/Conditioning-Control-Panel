@@ -134,6 +134,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _host = host;
             _screenOwner = TopLevel.GetTopLevel(host);
             if (_screenOwner != null) _screenOwner.Screens.Changed += OnScreensChanged;
+            if ((TopLevel.GetTopLevel(host) ?? host) is Window hw) { _hostWindow = hw; hw.Closed += OnHostClosed; }
             _running = true;
             _last = null;
             StartScrawl();
@@ -148,6 +149,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             Log.Information("Bouncing text started - Logos: {Count}", Engine.Logos.Count);
         }
 
+        private static Window? _hostWindow;
+        private static void OnHostClosed(object? sender, EventArgs e) => Stop();
+
         public static void Stop() => Stop(rebuilding: false);
 
         private static void Stop(bool rebuilding)
@@ -157,6 +161,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _screenOwner = null;
             _paused = false;
             _zAccum = 0;
+            if (_hostWindow != null) { _hostWindow.Closed -= OnHostClosed; _hostWindow = null; }
+            _host = null;
             StopScrawl();
             foreach (var w in Windows) w.Close();
             Windows.Clear();

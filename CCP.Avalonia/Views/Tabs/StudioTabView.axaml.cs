@@ -13,6 +13,7 @@ using Avalonia.Markup.Xaml;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Media.Immutable;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Helpers;
@@ -1134,33 +1135,29 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// of ending on a hard edge under the caption. Alpha is all that matters in an OpacityMask;
         /// the black is arbitrary.
         /// </summary>
-        private static readonly LinearGradientBrush TileArtFadeMask = new()
-        {
-            StartPoint = new RelativePoint(0, 0.5, RelativeUnit.Relative),
-            EndPoint = new RelativePoint(1, 0.5, RelativeUnit.Relative),
-            GradientStops =
+        private static readonly IBrush TileArtFadeMask = new ImmutableLinearGradientBrush(
+            new[]
             {
-                new GradientStop(Color.FromArgb(0x00, 0, 0, 0), 0.00),
-                new GradientStop(Color.FromArgb(0x8C, 0, 0, 0), 0.40),
-                new GradientStop(Color.FromArgb(0xFF, 0, 0, 0), 0.75),
+                new ImmutableGradientStop(0.00, Color.FromArgb(0x00, 0, 0, 0)),
+                new ImmutableGradientStop(0.40, Color.FromArgb(0x8C, 0, 0, 0)),
+                new ImmutableGradientStop(0.75, Color.FromArgb(0xFF, 0, 0, 0)),
             },
-        };
+            startPoint: new RelativePoint(0, 0.5, RelativeUnit.Relative),
+            endPoint: new RelativePoint(1, 0.5, RelativeUnit.Relative));
 
         /// <summary>
         /// Readability scrim over the tile: near-solid panel colour under the caption, gone by 80%
         /// so the right-hand plate stays clean.
         /// </summary>
-        private static readonly LinearGradientBrush TileScrimBrush = new()
-        {
-            StartPoint = new RelativePoint(0, 0.5, RelativeUnit.Relative),
-            EndPoint = new RelativePoint(1, 0.5, RelativeUnit.Relative),
-            GradientStops =
+        private static readonly IBrush TileScrimBrush = new ImmutableLinearGradientBrush(
+            new[]
             {
-                new GradientStop(Color.FromArgb(0xF2, 0x1E, 0x1E, 0x38), 0.00),
-                new GradientStop(Color.FromArgb(0xF2, 0x1E, 0x1E, 0x38), 0.22),
-                new GradientStop(Color.FromArgb(0x00, 0x1E, 0x1E, 0x38), 0.80),
+                new ImmutableGradientStop(0.00, Color.FromArgb(0xF2, 0x1E, 0x1E, 0x38)),
+                new ImmutableGradientStop(0.22, Color.FromArgb(0xF2, 0x1E, 0x1E, 0x38)),
+                new ImmutableGradientStop(0.80, Color.FromArgb(0x00, 0x1E, 0x1E, 0x38)),
             },
-        };
+            startPoint: new RelativePoint(0, 0.5, RelativeUnit.Relative),
+            endPoint: new RelativePoint(1, 0.5, RelativeUnit.Relative));
 
         /// <summary>Two-stop gradient in relative coordinates. Avalonia points are ABSOLUTE unless
         /// declared relative, which is the quiet way a ported WPF gradient ends up painting one

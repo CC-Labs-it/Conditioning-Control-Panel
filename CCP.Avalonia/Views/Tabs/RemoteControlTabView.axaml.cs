@@ -11,6 +11,7 @@ using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Media.Immutable;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Views.Dialogs;
 using ConditioningControlPanel.Avalonia.Views.Windows;
@@ -112,9 +113,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         private readonly ObservableCollection<string> _log = new();
 
-        private static readonly IBrush Green = new SolidColorBrush(Color.FromRgb(0x00, 0xFF, 0x88)),
-            Orange = new SolidColorBrush(Color.FromRgb(0xFF, 0xA5, 0x00)), Grey = new SolidColorBrush(Color.FromRgb(0xA0, 0xA0, 0xA0)),
-            TierDim = new SolidColorBrush(Color.FromArgb(0x40, 0x5E, 0xD4, 0xE8)), TierActive = new SolidColorBrush(Color.FromRgb(0x5E, 0xD4, 0xE8));
+        private static readonly IBrush Green = new ImmutableSolidColorBrush(Color.FromRgb(0x00, 0xFF, 0x88)),
+            Orange = new ImmutableSolidColorBrush(Color.FromRgb(0xFF, 0xA5, 0x00)), Grey = new ImmutableSolidColorBrush(Color.FromRgb(0xA0, 0xA0, 0xA0)),
+            TierDim = new ImmutableSolidColorBrush(Color.FromArgb(0x40, 0x5E, 0xD4, 0xE8)), TierActive = new ImmutableSolidColorBrush(Color.FromRgb(0x5E, 0xD4, 0xE8));
 
         // A code-set string over a {loc:Str} binding is undone on the next language change; bind the key instead.
         private static void BindKey(TextBlock t, string key) =>

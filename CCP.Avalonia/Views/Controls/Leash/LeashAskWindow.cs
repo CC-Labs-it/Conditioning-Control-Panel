@@ -46,7 +46,7 @@ public sealed class LeashAskWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Title = Loc.Get("leash_title");
         Content = new Grid { Margin = new Thickness(40), Children = { card } };
-        Closed += (_, _) => StopThud();
+        Closed += (_, _) => { StopThud(); Content = null; };
         AddHandler(KeyDownEvent, (_, e) =>
         {
             if (e.Key != Key.Escape) return;

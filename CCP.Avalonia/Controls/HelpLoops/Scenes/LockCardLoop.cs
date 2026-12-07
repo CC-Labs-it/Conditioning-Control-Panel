@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 
 namespace ConditioningControlPanel.Avalonia.Controls.HelpLoops.Scenes
 {
@@ -20,11 +21,11 @@ namespace ConditioningControlPanel.Avalonia.Controls.HelpLoops.Scenes
         private static readonly IBrush DimBrush = LoopPalette.Solid("#07040fcc");
         private static readonly IBrush InputFill = LoopPalette.Solid("#0f0b1c");
         // Palette Red / Mint / Border / Lilac (fixed colours).
-        private static readonly Pen RedEdge = new(LoopPalette.Solid("#ff5a6e"), 1);
-        private static readonly Pen MintEdge = new(LoopPalette.Solid("#5fffd0"), 1);
-        private static readonly Pen PlainEdge = new(LoopPalette.Solid("#342a55"), 1);
-        private static readonly Pen LilacPen = new(LoopPalette.Solid("#b99cff"), 2);
-        private static readonly Pen MintPen = new(LoopPalette.Solid("#5fffd0"), 2);
+        private static readonly IPen RedEdge = new ImmutablePen(LoopPalette.Solid("#ff5a6e"), 1);
+        private static readonly IPen MintEdge = new ImmutablePen(LoopPalette.Solid("#5fffd0"), 1);
+        private static readonly IPen PlainEdge = new ImmutablePen(LoopPalette.Solid("#342a55"), 1);
+        private static readonly IPen LilacPen = new ImmutablePen(LoopPalette.Solid("#b99cff"), 2);
+        private static readonly IPen MintPen = new ImmutablePen(LoopPalette.Solid("#5fffd0"), 2);
 
         public override string Id => "LockCard";
         public override double DurationMs => 7600;

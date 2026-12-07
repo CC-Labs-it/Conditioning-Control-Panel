@@ -176,7 +176,7 @@ public sealed class FriendsRequestParityTests
         var rest = row.Background;
         row.RaiseEvent(new PointerEventArgs(InputElement.PointerEnteredEvent, row,
             new Pointer(1, PointerType.Mouse, true), row, default, 0, new PointerPointProperties(), KeyModifiers.None));
-        Assert.Equal(Color.Parse("#14FFFFFF"), Assert.IsType<SolidColorBrush>(row.Background).Color);
+        Assert.Equal(Color.Parse("#14FFFFFF"), Assert.IsAssignableFrom<ISolidColorBrush>(row.Background).Color);
         row.RaiseEvent(new PointerEventArgs(InputElement.PointerExitedEvent, row,
             new Pointer(1, PointerType.Mouse, true), row, default, 0, new PointerPointProperties(), KeyModifiers.None));
         Assert.Same(rest, row.Background);
@@ -207,7 +207,7 @@ public sealed class FriendsRequestParityTests
             host.MouseMove(new Point(2, 2));
             host.MouseMove(at);
             Assert.True(row.IsPointerOver);
-            Assert.Equal(Color.Parse("#14FFFFFF"), Assert.IsType<SolidColorBrush>(row.Background).Color);
+            Assert.Equal(Color.Parse("#14FFFFFF"), Assert.IsAssignableFrom<ISolidColorBrush>(row.Background).Color);
             host.MouseMove(new Point(2, 2));
             Assert.False(row.IsPointerOver);
             Assert.Equal(Colors.Transparent, Assert.IsAssignableFrom<ISolidColorBrush>(row.Background).Color);
