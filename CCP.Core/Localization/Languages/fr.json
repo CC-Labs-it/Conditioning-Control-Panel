@@ -61,6 +61,8 @@
   "possession_target_room": "la pièce",
   "possession_target_ghost_cursor": "le curseur fantôme",
   "possession_target_page": "la page",
+  "first_run_assets_title": "Choisir le dossier de contenu",
+  "first_run_assets_body": "Choisir un dossier pour les images, vidéos et packs téléchargés ? Vous pourrez le modifier dans Paramètres > Ressources.",
   "scheduler_started_title": "Planification active",
   "scheduler_started_body": "Séance démarrée automatiquement selon le planning.",
   "scheduler_ended_title": "Planification",

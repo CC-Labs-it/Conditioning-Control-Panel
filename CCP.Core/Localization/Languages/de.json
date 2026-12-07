@@ -61,6 +61,8 @@
   "possession_target_room": "der Raum",
   "possession_target_ghost_cursor": "der Geisterzeiger",
   "possession_target_page": "die Seite",
+  "first_run_assets_title": "Inhaltsordner wählen",
+  "first_run_assets_body": "Einen Ordner für Bilder, Videos und heruntergeladene Pakete wählen? Du kannst ihn später unter Einstellungen > Inhalte ändern.",
   "scheduler_started_title": "Zeitplan aktiv",
   "scheduler_started_body": "Sitzung automatisch nach Zeitplan gestartet.",
   "scheduler_ended_title": "Zeitplan",
