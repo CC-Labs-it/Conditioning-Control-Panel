@@ -1138,6 +1138,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             try { RemoveCountdownSkipHooks(); } catch { }
             _rankBeatTimer?.Stop(); _rankBeatTimer = null;
             _rankCardTimer?.Stop(); _rankCardTimer = null;
+            // A card closed with its window never reaches CloseConversation; do not leave the duck or bark hold behind.
+            if (_storyLines != null || _storyCardPanel.IsVisible) ChaosNarrator.EndCard();
             OnDismissed?.Invoke();
         }
 
@@ -1650,12 +1652,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         // ChaosBoonColors is no longer stubbed here: the head's class is a pure id -> family
         // colour table, so it is copied whole into ChaosBoonColors.cs beside this file and the
         // two call sites above now bind to that. Draft cards get their real family colour.
-
-        private static class ChaosNarrator
-        {
-            public static void PlayCardLine(string? audioKey, string text) { }
-            public static void EndCard() { }
-        }
 
         /// <summary>Real now, not a stand-in. The head's <c>ChaosWindowZ.BornTopmost</c> is its
         /// <c>PinTopmost</c> field, and the ONE place that writes it is

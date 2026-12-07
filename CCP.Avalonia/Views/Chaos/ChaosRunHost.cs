@@ -62,7 +62,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
     /// </summary>
     internal static partial class ChaosRunHost
     {
-        internal static ChaosPlayMode ActiveMode { get; private set; } = ChaosPlayMode.Story;
+        internal static ChaosPlayMode ActiveMode { get; set; } = ChaosPlayMode.Story;
+        /// <summary>WPF ChaosModeService.cs:52-53: Story-only and honors NarrativeModeEnabled.</summary>
+        internal static bool NarrativeActive =>
+            CoreSettings.Current?.NarrativeModeEnabled == true && ActiveMode == ChaosPlayMode.Story;
         private static ChaosRunState? _state;
         private static ChaosHudWindow? _hud;
         private static ChaosOverlayWindow? _overlay;
@@ -1717,6 +1720,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             CloseLoadoutSidebar();
             ChaosTunnelWindow.CloseActive();
             ChaosUnlockCardOverlay.CloseActive();
+            ChaosNarrator.Reset();   // WPF ChaosModeService.cs:3337 -> ChaosNarrativeHooks.OnRunEnded
             ChaosAnnouncerOverlay.CloseActive();   // WPF :3177; also clears a queue left by an idle caller
             ChaosCursorGlowOverlay.CloseActive();   // WPF ForceShutdown :3183
             ChaosSkiaFxOverlay.CloseActive();   // WPF ChaosModeService.ForceShutdown; before the idle return
@@ -1794,6 +1798,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             ChaosRunLessons.OnChannelEnded(BubbleOverlay.Field.Clock());
             ChaosRunLessons.OnRunCompleted(_state.Shields, _state.Config.Difficulty, ranFullCourse);
             _spawning = false;
+            ChaosNarrator.Reset();   // cut narrator, release duck and bark hold before ChaosRunCompleted
             UnhookRunVideo("run end");   // WPF origin/main:ConditioningControlPanel/Services/Chaos/ChaosModeService.cs:3224
             _heavyUntilUtc = DateTime.MinValue;
             _draftPaused = false;
@@ -2046,6 +2051,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             ChaosHubWindow.SetCompanionActive(false);
             ChaosBackdropWindow.CloseActive();   // WPF CleanupAfterRun :3321; EndRun keeps the plate under the recap
             ChaosUnlockCardOverlay.CloseActive();
+            ChaosNarrator.Reset();   // WPF ChaosModeService.cs:3337
             _lessonCardPaused = false;
             StopToys();
             Overlays.ChaosFlashOverlay.CloseActive();   // WPF ForceShutdown :3175
@@ -2078,6 +2084,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             _endingSoonFired = false;
             _heartRolledWave = 0;
             _heartArmedThisWave = false;
+            ActiveMode = ChaosPlayMode.Story;   // WPF ChaosModeService.cs:3350
         }
     }
 }
