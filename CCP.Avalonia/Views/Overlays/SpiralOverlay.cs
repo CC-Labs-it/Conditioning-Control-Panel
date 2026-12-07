@@ -354,6 +354,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 }
                 w.Show();
                 Windows.Add(w);
+                w.Closed += (_, _) =>
+                {
+                    if (!Windows.Remove(w)) return;
+                    if (!IsShowing) { _timer?.Stop(); _timer = null; StopVideo(); _shownOn = Array.Empty<int>(); SyncSuper(); QuestMinutes.Follow(false); }
+                };
                 if (GentleVisuals.On) w.Opacity = 1;
             }
             _shownOn = want;
@@ -504,12 +509,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _timer?.Stop();
             _timer = null;
             StopVideo();
-            foreach (var w in Windows)
+            var windows = Windows.ToArray();
+            Windows.Clear();
+            foreach (var w in windows)
             {
                 try { w.Close(); }
                 catch (Exception ex) { Log.Debug("Spiral: failed to close a window: {E}", ex.Message); }
             }
-            Windows.Clear();
             _hostFade?.Dispose();
             _hostFade = null;
             foreach (var h in Hosted) { h.Lease.Canvas.Children.Remove(h.Root); h.Lease.Dispose(); }
