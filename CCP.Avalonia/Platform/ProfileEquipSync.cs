@@ -45,6 +45,14 @@ public static class ProfileEquipSync
     /// <summary>Raised on the UI thread when an adoption changed a slot: repaint the card.</summary>
     public static event Action? Adopted;
 
+    /// <summary>WPF OwnProfileLook.Changed: the own frame or picture changed (a save here or an adoption). UI thread.</summary>
+    public static event Action? OwnLookChanged;
+    internal static void RaiseOwnLook()
+    {
+        try { OwnLookChanged?.Invoke(); }
+        catch (Exception ex) { Log.Debug("ProfileEquipSync own look listeners failed: {E}", ex.Message); }
+    }
+
     /// <summary>Send a real slot change after the settings save, on the UI thread.</summary>
     public static void Saved(ProfileSlots before, ProfileCosmetics chosen)
     {
@@ -58,6 +66,7 @@ public static class ProfileEquipSync
             var stamp = MarkOwed(s);
             CoreSettings.Save();
             if (s.ProfileEquipAccount is { } account && Ready(account)) _ = PutAsync(now, stamp);
+            RaiseOwnLook();
         }
         catch (Exception ex) { Log.Debug("ProfileEquipSync save failed: {E}", ex.Message); }
     }
@@ -139,6 +148,7 @@ public static class ProfileEquipSync
         if (!changed) return;
         Log.Information("Profile equip adopted: frame {Frame}, avatar {Avatar}", clean.FrameId ?? "none", clean.AvatarId ?? "none");
         Adopted?.Invoke();
+        RaiseOwnLook();
     }
 
     private static ProfileSlots OwnSlots(AppSettings s) => ProfileSlots.Of(MainShellWindow.SanitizeOwnWardrobe(s.ProfileCosmetics));
