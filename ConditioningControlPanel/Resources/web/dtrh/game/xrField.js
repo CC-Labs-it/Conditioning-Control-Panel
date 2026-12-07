@@ -306,7 +306,12 @@ export function createXrField({ THREE, xr, port = null, win = (typeof window !==
       if ('colorSpace' in tex && THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
       tex.generateMipmaps = false;
       if (THREE.LinearFilter != null) tex.minFilter = THREE.LinearFilter;
-    } else tex.image = canvas;
+    } else {
+      // wave 12: a pooled texture still holds its last bubble's picture on the GPU (a flash bubble's face on a whisper
+      // bubble, say) until an upload lands, and uploads are budgeted; upload the new canvas now, as a new texture does
+      tex.image = canvas;
+      tex.needsUpdate = true;
+    }
     tex.userData.key = key;
     return tex;
   }

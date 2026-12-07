@@ -853,3 +853,41 @@ test('planes: a bubble born over a far one shares its plane in front of it; ?off
   for (const b of all) { const pl = x2.placeOf(b); assert.equal(pl.plane, 0); assert.ok(pl.drawDepth <= DEPTH.farM + 1e-9); }
   x2.unmount();
 });
+
+test('a pooled living-canvas texture is uploaded as soon as a new bubble takes it, never showing the face of the bubble before', () => {
+  const { field, port } = makeField();
+  const { xf, lifeMap } = makePresenter(port);
+  // forty living bubbles redrawing every frame keep the upload budget spent, as a busy field does
+  const busy = [];
+  for (let i = 0; i < 40; i++) {
+    const o = field.spawn(spec(treatSpec, 60 + (i % 10) * 120, 80 + Math.floor(i / 10) * 150));
+    lifeMap.set(o.body, { canvas: stubCanvas(128, 128), rev: 1, halo: false });
+    busy.push(o);
+  }
+  const frame = () => { for (const o of busy) lifeMap.get(o.body).rev++; xf.tick(1 / 72); };
+  frame();
+  let reused = 0;
+  for (let trial = 0; trial < 8; trial++) {
+    const a = field.spawn(spec(treatSpec, 640, 660));
+    const canvasA = stubCanvas(256, 256);
+    lifeMap.set(a.body, { canvas: canvasA, rev: 1, halo: false });
+    for (let i = 0; i < 3; i++) frame();
+    const texA = xf.placeOf(a).mesh.material.uniforms.uMap.value;
+    port.press(a, a.x, a.y);   // popped: its slot leaves and gives the texture back to the pool
+    for (let i = 0; i < 40 + trial; i++) frame();
+    // a newcomer with a canvas of the same size takes the pooled texture
+    const b = field.spawn(spec(treatSpec, 640, 660));
+    const canvasB = stubCanvas(256, 256);
+    lifeMap.set(b.body, { canvas: canvasB, rev: 1, halo: false });
+    const v0 = texA.version;
+    frame();
+    const texB = xf.placeOf(b).mesh.material.uniforms.uMap.value;
+    if (texB === texA) reused++;
+    assert.equal(texB.image, canvasB);
+    assert.ok(texB.version > v0, `trial ${trial}: uploaded on the frame it is taken, whatever the upload budget`);
+    port.press(b, b.x, b.y);
+    for (let i = 0; i < 40; i++) frame();
+  }
+  assert.ok(reused >= 6, `the pooled texture is reused (${reused} of 8)`);
+  xf.unmount();
+});
