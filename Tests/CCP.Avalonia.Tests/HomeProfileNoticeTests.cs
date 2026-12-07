@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -10,6 +11,7 @@ using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Dialogs;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Localization;
+using ConditioningControlPanel.Services.Safety;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -19,6 +21,7 @@ namespace CCP.Avalonia.Tests;
 /// who used Home in the shared browser_data_avalonia is signed out once. One notice, once per user, never on a
 /// fresh install. Headless: no window reaches the desktop.
 /// </summary>
+[Collection(RunsAloneCollection.Name)] // flips the session provider and the panic quiet
 public class HomeProfileNoticeTests
 {
     private static string State(string userData) => Path.Combine(userData, AppUpdater.HomeProfileNoticeState);
@@ -74,8 +77,9 @@ public class HomeProfileNoticeTests
             owner.Show();
             var fresh = Directory.CreateDirectory(Path.Combine(root, "fresh")).FullName;
             Assert.False(AppUpdater.DecideHomeProfileNotice(fresh, true));
-            await AppUpdater.ShowHomeProfileNoticeAsync(owner);
+            var none = AppUpdater.ShowHomeProfileNoticeAsync(owner);
             Assert.Null(AppUpdater.HomeProfileDialog); // fresh install: nothing opens
+            await none;
 
             Assert.True(AppUpdater.DecideHomeProfileNotice(root, true));
             var shown = AppUpdater.ShowHomeProfileNoticeAsync(owner);
@@ -96,6 +100,56 @@ public class HomeProfileNoticeTests
         }
         finally
         {
+            AppUpdater.HomeProfileDialog?.Close();
+            owner.Close();
+            AppUpdater.DecideHomeProfileNotice(root, false);
+            Directory.Delete(root, true);
+        }
+    });
+
+    [Fact]
+    public async Task NeverOverASessionOrAPanicQuietAndAPanicClosesIt() => await AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                .WithInterFont().With(AppFonts.Options()).ConfigureFonts(AppFonts.Register)
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        var root = Directory.CreateTempSubdirectory("ccp-home-profile-").FullName;
+        Directory.CreateDirectory(Path.Combine(root, WebViewProfile.FolderName));
+        var oldSession = CoreSession.IsSessionRunningProvider;
+        var owner = new Window();
+        try
+        {
+            owner.Show();
+            Assert.True(AppUpdater.DecideHomeProfileNotice(root, true));
+
+            CoreSession.IsSessionRunningProvider = () => true;
+            var held = AppUpdater.ShowHomeProfileNoticeAsync(owner);
+            Assert.Null(AppUpdater.HomeProfileDialog);
+            await held;
+            CoreSession.IsSessionRunningProvider = oldSession;
+            Assert.True(AppUpdater.HomeProfileNoticeOwed);
+            Assert.Equal("owed", File.ReadAllText(State(root)));
+
+            PanicAftermath.ArmQuiet();
+            held = AppUpdater.ShowHomeProfileNoticeAsync(owner);
+            Assert.Null(AppUpdater.HomeProfileDialog);
+            await held;
+            PanicAftermath.EndQuiet();
+            Assert.True(AppUpdater.HomeProfileNoticeOwed);
+            Assert.Equal("owed", File.ReadAllText(State(root)));
+
+            var shown = AppUpdater.ShowHomeProfileNoticeAsync(owner);
+            Assert.NotNull(AppUpdater.HomeProfileDialog);
+            PanicSurfaces.All.Single(s => s.Id == "home-profile-notice").Stop(null);
+            await shown;
+            Assert.Null(AppUpdater.HomeProfileDialog);
+        }
+        finally
+        {
+            CoreSession.IsSessionRunningProvider = oldSession;
+            PanicAftermath.EndQuiet();
             AppUpdater.HomeProfileDialog?.Close();
             owner.Close();
             AppUpdater.DecideHomeProfileNotice(root, false);

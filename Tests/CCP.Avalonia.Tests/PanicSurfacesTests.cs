@@ -322,6 +322,7 @@ public sealed class PanicSurfacesTests
         "games",
         "rain-wardrobe",
         "upgrade-intro",
+        "home-profile-notice",
         "first-show", "quest-stamps", "quest-voice",
         "voice-capture",
         "companion-conversation",

@@ -342,6 +342,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
         // Once per user: "shown" is written before the dialog opens, so closing the app with it up still counts.
         internal static async Task ShowHomeProfileNoticeAsync(Window owner)
         {
+            // Stricter than WPF: never over a session, the engine, Lockdown or a panic's quiet; stays owed for a later launch.
+            if (CoreSession.IsSessionRunning || CoreEngine.IsRunning || MainShellWindow.LockdownActive
+                || ConditioningControlPanel.Services.Safety.PanicAftermath.TriggersSilenced()) return;
             if (_homeProfileUserData is not { } userData) return;
             _homeProfileUserData = null;
             try
