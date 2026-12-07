@@ -105,21 +105,9 @@ internal static class DareLook
             BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 3, Blur = 7, Color = Color.FromArgb(102, 0, 0, 0) }),
             IsHitTestVisible = false,
         };
-        var button = new Button
-        {
-            Content = new Grid { Children = { shadow, face } },
-            Template = new FuncControlTemplate<Button>((b, _) => new ContentPresenter
-            {
-                [!ContentPresenter.ContentProperty] = b[!ContentControl.ContentProperty],
-            }),
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-            Padding = new Thickness(0),
-            Margin = new Thickness(0, 0, 8, 8),
-            Cursor = new Cursor(StandardCursorType.Hand),
-            Focusable = false,
-            Tag = tag,
-        };
+        // WPF :808: through Bare, so a disabled choice fades to 0.45 like every other piece.
+        var button = Bare(new Grid { Children = { shadow, face } }, tag);
+        (button.Margin, button.Focusable) = (new Thickness(0, 0, 8, 8), false);
         AutomationProperties.SetName(button, label);
         ToolTip.SetTip(button, tip);
         button.PointerEntered += (_, _) => face.Background = Brushes.White;

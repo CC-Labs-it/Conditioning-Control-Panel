@@ -74,6 +74,7 @@ public sealed class DareSlipWindowTests
             var chip = Assert.IsType<Button>(Find(w, "dares-amount:100:short"));
             var have = Loc.GetF("dares_sp_have", 60);
             Assert.False(chip.IsEnabled);
+            Assert.Equal(0.45, chip.Opacity);
             Assert.True(ToolTip.GetShowOnDisabled(chip));
             Assert.Equal(have, ToolTip.GetTip(chip));
             Assert.Equal(have, AutomationProperties.GetHelpText(chip));
