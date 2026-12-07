@@ -28,11 +28,12 @@ public sealed class SpeakCueOverlayTests
 
     private static async Task Run(Action<SteppedClock, List<double>> body)
     {
-        var (clock, prepare, alpha, raise, warned) = (SpeakCueOverlay.Clock, SpeakCueOverlay.Prepare, SpeakCueOverlay.ApplyAlpha, SpeakCueOverlay.Raise, SpeakCueOverlay.Warned);
+        var (clock, prepare, alpha, raise, warned, composited) = (SpeakCueOverlay.Clock, SpeakCueOverlay.Prepare, SpeakCueOverlay.ApplyAlpha, SpeakCueOverlay.Raise, SpeakCueOverlay.Warned, SpeakCueOverlay.Composited);
         var c = new SteppedClock();
         var alphas = new List<double>();
         SpeakCueOverlay.Clock = c;
         SpeakCueOverlay.Prepare = (_, _) => true;
+        SpeakCueOverlay.Composited = () => true;
         SpeakCueOverlay.ApplyAlpha = (_, a) => alphas.Add(a);
         try
         {
@@ -46,8 +47,8 @@ public sealed class SpeakCueOverlayTests
         }
         finally
         {
-            (SpeakCueOverlay.Clock, SpeakCueOverlay.Prepare, SpeakCueOverlay.ApplyAlpha, SpeakCueOverlay.Raise, SpeakCueOverlay.Warned) =
-                (clock, prepare, alpha, raise, warned);
+            (SpeakCueOverlay.Clock, SpeakCueOverlay.Prepare, SpeakCueOverlay.ApplyAlpha, SpeakCueOverlay.Raise, SpeakCueOverlay.Warned, SpeakCueOverlay.Composited) =
+                (clock, prepare, alpha, raise, warned, composited);
         }
     }
 
@@ -145,6 +146,16 @@ public sealed class SpeakCueOverlayTests
         SpeakCueOverlay.ShowCue("Say YES");
         Assert.Null(SpeakCueOverlay.Active);
         Assert.True(SpeakCueOverlay.Warned);              // warned once; Run restores it
+    });
+
+    /// <summary>WPF SpeakCueOverlay.cs:79-81 AllowsTransparency: with no X11 compositor the full-screen
+    /// window would paint opaque over the desktop, so the cue is refused even when the platform setup succeeds.</summary>
+    [Fact]
+    public Task NoCompositor_ShowsNothing() => Run((_, _) =>
+    {
+        SpeakCueOverlay.Composited = () => false;
+        SpeakCueOverlay.ShowCue("Say YES");
+        Assert.Null(SpeakCueOverlay.Active);
     });
 
     [Fact]
