@@ -295,9 +295,23 @@ public sealed class LauncherFxTests
             Assert.Equal(1.0, dot.Opacity);
             Step(w, 2.6);
             Assert.Equal(1.0, dot.Opacity);
+
+            CoreSettings.Current.PerformanceMode = false;
+            CoreSettings.Current.GentleVisuals = true;
+            ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.RaiseMotionGateChanged();
+            Assert.Equal(1.0, dot.Opacity);
+            Step(w, 2.6);
+            Assert.Equal(1.0, dot.Opacity);
+
+            CoreSettings.Current.GentleVisuals = false;
+            ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.RaiseMotionGateChanged();
+            Assert.Equal(0.55, dot.Opacity, 2);
+            Step(w, 2.6);
+            Assert.Equal(1.0, dot.Opacity, 2);
         }
         finally
         {
+            CoreSettings.Current.GentleVisuals = false;
             CoreSettings.Current.PerformanceMode = false;
             CoreEngine.Stop();
             ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.SyncShowRunning();
@@ -325,6 +339,16 @@ public sealed class LauncherFxTests
             Step(w, 1.3);
             Assert.InRange(dot.Opacity, 0.7, 0.85);
 
+            w.WindowState = WindowState.Minimized;
+            Assert.False(w.FxTicking);
+            Assert.Equal(1.0, dot.Opacity);
+
+            w.WindowState = WindowState.Normal;
+            Assert.True(w.FxTicking);
+            Assert.Equal(0.55, dot.Opacity, 2);
+            Step(w, 1.3);
+            Assert.InRange(dot.Opacity, 0.7, 0.85);
+
             w.Hide();
             Assert.False(w.FxTicking);
             Assert.Equal(1.0, dot.Opacity);
@@ -343,6 +367,11 @@ public sealed class LauncherFxTests
             ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.RaiseMotionGateChanged();
             w.StepFx(0.5);
             Assert.False(w.FxTicking);
+            Assert.Equal(1.0, dot.Opacity);
+
+            // Closed must unsubscribe MotionGateChanged, so an engine stop + gate pulse cannot mutate the closed dot.
+            CoreEngine.Stop();
+            ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.RaiseMotionGateChanged();
             Assert.Equal(1.0, dot.Opacity);
         }
         finally
