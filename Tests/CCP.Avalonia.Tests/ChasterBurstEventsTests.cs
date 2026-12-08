@@ -173,8 +173,9 @@ public sealed class ChasterBurstEventsTests
             using var resp = await http.GetAsync($"http://localhost:{ChasterService.LoopbackPort}/callback?code=ok&state={Uri.EscapeDataString(query["state"])}");
             Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
             await linked.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var linkingRow = tab.FindControl<Control>("LinkingRow")!;
             var deadline = DateTime.UtcNow.AddSeconds(5);
-            while (chaster.IsLinking && DateTime.UtcNow < deadline) { Dispatcher.UIThread.RunJobs(); await Task.Delay(5); }
+            while ((chaster.IsLinking || linkingRow.IsVisible) && DateTime.UtcNow < deadline) { Dispatcher.UIThread.RunJobs(); await Task.Delay(5); }
             Dispatcher.UIThread.RunJobs();
 
             Assert.True(chaster.IsLinked);
@@ -193,8 +194,13 @@ public sealed class ChasterBurstEventsTests
         var showLinking = typeof(ChasterTabView).GetMethod("ShowLinking", BindingFlags.NonPublic | BindingFlags.Instance)!;
         var s = CoreSettings.Current;
 
+        // Dropping below MotionLevel.Full during PlayEntry() stops the title entry clock immediately.
+        title.PlayEntry();
+        Assert.True(title.IsTicking);
+
         // MotionLevel.Reduced: no sparks, no linking comet, no sheet nudge, no jolt; transitions (rings + pops) still run.
         s.MotionLevel = MotionLevel.Reduced; AmbientFxCanvas.Env.RaiseMotionGateChanged();
+        Assert.False(title.IsTicking);
         showLinking.Invoke(tab, new object[] { true });
         Assert.Null(Comet(hero));
         Assert.True(chaster.Note("attention").Booked); Dispatcher.UIThread.RunJobs(); clock.Step(0.133);
@@ -276,14 +282,22 @@ public sealed class ChasterBurstEventsTests
         Assert.Equal(0, sparks.BurstCount); Assert.False(sparks.IsRunning); Assert.Empty(rings.Children); Assert.Equal(1.0, ScaleOf(balance), 3); Assert.False(title.IsTicking);
         Assert.DoesNotContain(BeatLoop.Running, b => b.Owner == rings);
 
+        // Direct panic during PlayEntry() stops the title entry clock immediately.
+        title.PlayEntry();
+        Assert.True(title.IsTicking);
+        StopPanic();
+        Assert.False(title.IsTicking);
+
         var before = balance.Text;
         Assert.True(chaster.Note("attention").Booked); StopPanic(); Dispatcher.UIThread.RunJobs(); clock.Step(0.133);
         Assert.NotEqual(before, balance.Text);
         Assert.Equal(0, sparks.BurstCount); Assert.Empty(rings.Children); Assert.Equal(1.0, ScaleOf(balance), 3); Assert.False(title.IsTicking);
 
+        // Stale OnLinkChanged across an unlinked-to-linked transition must not leave PlayEntry ticking after panic.
+        title.Text = "";
         typeof(ChasterTabView).GetMethod("OnLinkChanged", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(tab, null);
         StopPanic(); Dispatcher.UIThread.RunJobs();
-        Assert.Equal(0, sparks.BurstCount); Assert.Empty(rings.Children);
+        Assert.Equal(0, sparks.BurstCount); Assert.Empty(rings.Children); Assert.False(title.IsTicking);
 
         // Clearing the calendar drops the detached tonight ring cleanly before close.
         tab.BuildCalendar(null);
