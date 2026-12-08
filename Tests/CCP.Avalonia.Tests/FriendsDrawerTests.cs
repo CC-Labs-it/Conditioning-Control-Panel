@@ -884,6 +884,17 @@ public sealed partial class FriendsDrawerTests
             Assert.Empty(wire.Sends);
             Assert.Empty(host.OwnedWindows.OfType<FloatingWord>());
             Assert.Equal(0, scheduledTimers);
+
+            // Case 3: earlier panic quiet window is still active, no new panic during OpenGoonRoom -> fresh user invite still sends.
+            Assert.True(ConditioningControlPanel.Services.Safety.PanicAftermath.TriggersSilenced());
+            var fresh = new TaskCompletionSource<(string?, bool)>(TaskCreationOptions.RunContinuationsAsynchronously);
+            FriendsInviteCodes.OpenGoonRoom = _ => fresh.Task;
+            var pendingFresh = d.InviteToGoonAsync("u_on");
+            fresh.SetResult(("AFTER1", false));
+            Assert.Equal(SendResult.Sent, await pendingFresh);
+            Assert.Single(wire.Sends);
+            Assert.Contains("AFTER1", wire.Sends[0]);
+            Assert.True(ConditioningControlPanel.Services.Safety.PanicAftermath.TriggersSilenced());
         }
         finally
         {

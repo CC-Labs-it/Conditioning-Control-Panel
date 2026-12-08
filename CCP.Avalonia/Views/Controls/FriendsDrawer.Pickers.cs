@@ -204,8 +204,7 @@ public sealed partial class FriendsDrawer
             try { opened = await FriendsInviteCodes.OpenGoonRoom(TimeSpan.FromSeconds(45)); }
             catch { opened = (null, false); }
             finally { _openingGoonRoom = false; }
-            if (ConditioningControlPanel.Services.Safety.PanicAftermath.PanicCount != panicBefore
-                || ConditioningControlPanel.Services.Safety.PanicAftermath.TriggersSilenced())
+            if (ConditioningControlPanel.Services.Safety.PanicAftermath.PanicCount != panicBefore)
             {
                 ClearNote(friendId);
                 return null;
