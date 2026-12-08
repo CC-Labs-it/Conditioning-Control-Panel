@@ -82,7 +82,16 @@ internal sealed partial class GameWindow
     private void OnGoonProcessFailed()
     {
         GoonToyCues.Close();
-        Dispatcher.UIThread.Post(() => { if (!_closing) RecoverGoon(); });
+        Dispatcher.UIThread.Post(() =>
+        {
+            try
+            {
+                if (_closing) return;
+                if (_shellExiting) { Close(); return; }
+                RecoverGoon();
+            }
+            catch (Exception ex) { Log.Warning(ex, "GoonHost: recovery failed"); }
+        });
     }
 
     // WPF HookToys (:2074): cues may play while the window is up, and the page hears a toy connect or drop.
@@ -599,9 +608,10 @@ internal sealed partial class GameWindow
         var epoch = _goonPanicEpoch;
         Close();
         if (!retry || epoch != _goonPanicEpoch) return;
-        GameWindow? next;
+        GameWindow? next = null;
         _goonRecoveryWindowed = true;
         try { next = LaunchWindow(Spec, panel: _goonDuckPanel, duckMainWindow: _goonDuckPreference); }
+        catch (Exception ex) { Log.Warning(ex, "GoonHost: recovery relaunch failed"); }
         finally { _goonRecoveryWindowed = false; }
         if (next != null) _goonRetried = next._goonRetried = true;
     }

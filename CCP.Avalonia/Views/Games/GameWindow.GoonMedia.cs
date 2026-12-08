@@ -153,8 +153,10 @@ internal sealed partial class GameWindow
     {
         var clip = w.Clipboard ?? throw new InvalidOperationException("Clipboard unavailable");
         using var ms = new MemoryStream(png);
-        using var bmp = new Bitmap(ms);
-        await clip.SetBitmapAsync(bmp);
+        // Avalonia's clipboard holds bmp lazily for X11/Win32/macOS paste; dispose only on handoff failure.
+        var bmp = new Bitmap(ms);
+        try { await clip.SetBitmapAsync(bmp); }
+        catch { bmp.Dispose(); throw; }
     };
 
     private async Task ShareGoonCard(JObject o)

@@ -464,6 +464,20 @@ public sealed partial class GameWindowTests
         }
     });
 
+    [Fact]
+    public void Goon_BrowserProcessFailedDuringExitWindDownClosesWithoutRelaunch() => Run((_, _) =>
+    {
+        CoreAccount.IsLoggedInProvider = () => true;
+        var goon = GameWindow.Launch(GameWindow.GoonId)!;
+        goon.HandleMessage("{\"type\":\"ready\"}");
+        goon.HandleMessage("{\"type\":\"exit\"}");
+
+        goon.Web.OnBrowserProcessFailed();
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.DoesNotContain(GameWindow.OpenWindowsForTests(), x => x.Spec.Id == GameWindow.GoonId);
+    });
+
     private static void WithGoonToy(Action<HapticService, System.Collections.Concurrent.ConcurrentQueue<string>, Func<Func<bool>, bool>> body)
     {
         var s = CoreSettings.Current.Haptics;
