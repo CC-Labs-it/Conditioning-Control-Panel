@@ -335,4 +335,134 @@ public sealed class BrowserFullscreenGateTests
         Assert.Equal(0, shell.PendingTakeoverReassertTimerCount);
         Assert.False(shell.IsBrowserFullscreenEffectTimerRunning);
     });
+
+    [Fact]
+    public Task EngineAndSixBlinkStopAbortInFlightTakeoverRetryAndIgnoreLateAsk() => WithShell((shell, page, host) =>
+    {
+        var previousHook = CoreEngine.StoppedHook;
+        try
+        {
+            CoreEngine.StoppedHook = shell.OnEngineStopped;
+
+            // OnEngineStopped aborts an in-flight gesture retry during focus delay and ignores late fsAsk/fsDenied.
+            var focusCalls = 0;
+            var gestureCalls = 0;
+            var delay = new TaskCompletionSource();
+            shell.TakeoverFocusForTest = _ => focusCalls++;
+            shell.TakeoverFocusDelay = () => delay.Task;
+            host.FullscreenGestureInvoker = _ => { gestureCalls++; return Task.CompletedTask; };
+            shell.ArmTakeoverGestureRetry(host);
+            shell.OnBrowserMediaMessage("{\"type\":\"fsAsk\"}");
+            shell.OnBrowserMediaMessage("{\"type\":\"fsDenied\",\"activation\":false}");
+            Assert.Equal(1, focusCalls);
+
+            shell.OnEngineStopped();
+            delay.SetResult();
+            Dispatcher.UIThread.RunJobs();
+            shell.OnBrowserMediaMessage("{\"type\":\"fsAsk\"}");
+            shell.OnBrowserMediaMessage("{\"type\":\"fsDenied\",\"activation\":false}");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(1, focusCalls);
+            Assert.Equal(0, gestureCalls);
+            Assert.Null(shell.BrowserTakeoverWindow);
+
+            // Six-Blink stop aborts an in-flight fallback retry (via engine stop) and ignores late fsAsk/fsDenied.
+            host.FullscreenGestureInvoker = null;
+            host.TakeoverFullscreenFallbackOverride = true;
+            var scripts = new List<string>();
+            var fallbackSetup = new TaskCompletionSource<string?>();
+            host.ScriptInvoker = js =>
+            {
+                scripts.Add(js);
+                return js == WebHostTakeover.FullscreenFallbackScript ? fallbackSetup.Task : Task.FromResult<string?>(null);
+            };
+            shell.TakeoverFocusDelay = () => Task.CompletedTask;
+            shell.ArmTakeoverGestureRetry(host);
+            shell.OnBrowserMediaMessage("{\"type\":\"fsAsk\"}");
+            shell.OnBrowserMediaMessage("{\"type\":\"fsDenied\",\"activation\":false}");
+            Assert.Single(scripts, s => s == WebHostTakeover.FullscreenFallbackScript);
+
+            MainShellWindow.StopAllForRecalibration(shell);
+            fallbackSetup.SetResult("true");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(shell.BrowserTakeoverWindow);
+            Assert.Contains(host, page.BrowserContainer.Children);
+            Assert.Contains(WebHostTakeover.FullscreenFallbackCleanupScript, scripts);
+
+            // Late fsAsk and fsDenied after Six-Blink stop must neither focus nor re-enter fullscreen.
+            var focusBeforeLate = focusCalls;
+            var fallbackBeforeLate = scripts.FindAll(s => s == WebHostTakeover.FullscreenFallbackScript).Count;
+            shell.OnBrowserMediaMessage("{\"type\":\"fsAsk\"}");
+            shell.OnBrowserMediaMessage("{\"type\":\"fsDenied\",\"activation\":false}");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(focusBeforeLate, focusCalls);
+            Assert.Equal(fallbackBeforeLate, scripts.FindAll(s => s == WebHostTakeover.FullscreenFallbackScript).Count);
+            Assert.Null(shell.BrowserTakeoverWindow);
+        }
+        finally
+        {
+            CoreEngine.StoppedHook = previousHook;
+            shell.CancelTakeoverGestureRetry();
+        }
+    });
+
+    [Fact]
+    public Task VideoEndedAndFsExitDeferFullscreenTeardownAndVideoEndedClearsTakeoverHold() => WithShell((shell, page, host) =>
+    {
+        var media = ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared;
+        try
+        {
+            // Non-held fsExit releases takeover immediately but defers fullscreen teardown to Normal drain.
+            media.ReplaceSession(ConditioningControlPanel.Services.Browser.BrowserMediaSession.MediaOwner.Autonomy, takeover: true);
+            media.OnMediaPlaying(60);
+            host.OnNativeFullscreenEntered();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Normal);
+            var window = shell.BrowserTakeoverWindow;
+            Assert.NotNull(window);
+
+            shell.OnBrowserMediaMessage("{\"type\":\"fsExit\"}");
+            Assert.False(media.IsTakeover);
+            Assert.Same(window, shell.BrowserTakeoverWindow);
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Normal);
+            Assert.Null(shell.BrowserTakeoverWindow);
+            Assert.Contains(host, page.BrowserContainer.Children);
+
+            // Armed takeover holds fsExit, while videoEnded clears the hold and defers teardown to Normal drain.
+            media.ReplaceSession(ConditioningControlPanel.Services.Browser.BrowserMediaSession.MediaOwner.Autonomy, takeover: true);
+            media.OnMediaPlaying(60);
+            shell.ArmTakeoverGestureRetry(host);
+            host.OnNativeFullscreenEntered();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Normal);
+            var takeoverWindow = shell.BrowserTakeoverWindow;
+            Assert.NotNull(takeoverWindow);
+
+            shell.OnBrowserMediaMessage("{\"type\":\"fsExit\"}");
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Normal);
+            Assert.Same(takeoverWindow, shell.BrowserTakeoverWindow);
+            Assert.True(media.IsTakeover);
+
+            shell.OnBrowserMediaMessage("{\"type\":\"videoEnded\"}");
+            Assert.False(media.HoldsScreen);
+            Assert.Same(takeoverWindow, shell.BrowserTakeoverWindow);
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Normal);
+            Assert.Null(shell.BrowserTakeoverWindow);
+            Assert.Contains(host, page.BrowserContainer.Children);
+
+            // videoEnded before a queued enter drains clears the takeover hold immediately, so a later exit is not held.
+            shell.ArmTakeoverGestureRetry(host);
+            host.OnNativeFullscreenEntered();
+            Assert.Null(shell.BrowserTakeoverWindow);
+            shell.OnBrowserMediaMessage("{\"type\":\"videoEnded\"}");
+            host.OnNativeFullscreenEntered();
+            host.OnNativeFullscreenExited();
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Normal);
+            Assert.Null(shell.BrowserTakeoverWindow);
+            Assert.Contains(host, page.BrowserContainer.Children);
+        }
+        finally
+        {
+            media.OnMediaStopped("test");
+            shell.CancelTakeoverGestureRetry();
+        }
+    });
 }

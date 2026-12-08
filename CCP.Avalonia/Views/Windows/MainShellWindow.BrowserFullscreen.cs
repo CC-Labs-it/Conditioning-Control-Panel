@@ -405,6 +405,7 @@ public partial class MainShellWindow
     {
         // WPF :3320-3322: any exit (panic, teardown, Esc) drops queued enters, ends the takeover hold and
         // disposes pending re-checks.
+        CancelTakeoverGestureRetry();
         _browserFsGate.Clear();
         _browserFsGate.BeginTransition();
         CancelTakeoverReassertTimers();
