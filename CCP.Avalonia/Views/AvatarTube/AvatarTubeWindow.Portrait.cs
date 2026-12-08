@@ -63,6 +63,7 @@ public partial class AvatarTubeWindow
         this.FindControl<Control>("MistOverlay")!.IsVisible = true;
         (_imgAvatar.MaxHeight, second.MaxHeight, _imgAvatar.MaxWidth, second.MaxWidth) = (306 * 0.88, 306 * 0.88, 198 * 0.88, 198 * 0.88);
         _avatarBorder.RenderTransform = new TranslateTransform(10, -30);
+        UpdateAnimatedAvatarGlow();
         UpdatePortraitTitle();
         return true;
     }

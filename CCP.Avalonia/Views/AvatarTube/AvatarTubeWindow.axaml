@@ -397,6 +397,7 @@
                      blurs on the animated Rain/emote layers (ImgAvatar retains its DropShadowEffect). -->
                 <Ellipse x:Name="AnimatedAvatarGlow"
                          IsHitTestVisible="False"
+                         IsVisible="False"
                          MaxHeight="306"
                          MaxWidth="198"
                          Opacity="0.35">

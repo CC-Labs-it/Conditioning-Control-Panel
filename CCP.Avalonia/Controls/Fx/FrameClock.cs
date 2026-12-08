@@ -117,22 +117,25 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
         // AvatarTubeWindow) share one beat epoch and park timer so they request frames in phase
         // instead of waking the render thread out of phase at 2x the rate.
         private static readonly Dictionary<long, SharedBeat> SharedBeats = new();
-        private static readonly HashSet<TopLevelFrameSource> ActiveSources = new();
+        private static readonly List<WeakReference<TopLevelFrameSource>> ActiveSources = new();
 
         private readonly WeakReference<TopLevel> _top;
         private readonly List<Action<TimeSpan>> _subs = new();
         private readonly Dictionary<long, (long Epoch, long FrameSeq)> _lastWindowBeat = new();
         private Action<TimeSpan>[] _snapshot = Array.Empty<Action<TimeSpan>>();
         private bool _requested;
+        private bool _closed;
         private long _frameSeq;
         private SharedBeat? _parkedOn;
         private readonly Action<TimeSpan> _callback;
+        internal Action<TopLevel, Action<TimeSpan>>? RequestFrameOverride;
 
         private TopLevelFrameSource(TopLevel top)
         {
             _top = new WeakReference<TopLevel>(top);
             _callback = OnFrame;
-            top.Closed += OnTopClosed;
+            if (top.PlatformImpl == null) _closed = true;
+            else top.Closed += OnTopClosed;
         }
 
         public static TopLevelFrameSource For(TopLevel top) => Table.GetValue(top, t => new TopLevelFrameSource(t));
@@ -151,10 +154,12 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
 
         public void Subscribe(Action<TimeSpan> onFrame)
         {
+            if (_closed) return;
+            if (!_top.TryGetTarget(out var top) || top.PlatformImpl == null) { OnTopClosed(top, EventArgs.Empty); return; }
             if (_subs.Contains(onFrame)) return;
             _subs.Add(onFrame);
             _snapshot = _subs.ToArray();
-            ActiveSources.Add(this);
+            AddActiveSource(this);
             Request();
         }
 
@@ -168,6 +173,8 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
         private void OnTopClosed(object? sender, EventArgs e)
         {
             if (sender is TopLevel top) top.Closed -= OnTopClosed;
+            _closed = true;
+            _requested = false;
             _subs.Clear();
             _snapshot = Array.Empty<Action<TimeSpan>>();
             GoIdle();
@@ -178,8 +185,38 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
             Unpark();
             Wake(false);
             _lastWindowBeat.Clear();
-            ActiveSources.Remove(this);
-            if (ActiveSources.Count == 0) ClearSharedBeats();
+            if (RemoveActiveSource(this) == 0) ClearSharedBeats();
+        }
+
+        private static void AddActiveSource(TopLevelFrameSource src)
+        {
+            bool found = false;
+            for (int i = ActiveSources.Count - 1; i >= 0; i--)
+            {
+                if (!ActiveSources[i].TryGetTarget(out var target)) ActiveSources.RemoveAt(i);
+                else if (ReferenceEquals(target, src)) found = true;
+            }
+            if (!found) ActiveSources.Add(new WeakReference<TopLevelFrameSource>(src));
+        }
+
+        private static int RemoveActiveSource(TopLevelFrameSource src)
+        {
+            for (int i = ActiveSources.Count - 1; i >= 0; i--)
+            {
+                if (!ActiveSources[i].TryGetTarget(out var target) || ReferenceEquals(target, src))
+                    ActiveSources.RemoveAt(i);
+            }
+            return ActiveSources.Count;
+        }
+
+        internal static int ActiveSourceCountForTests
+        {
+            get
+            {
+                for (int i = ActiveSources.Count - 1; i >= 0; i--)
+                    if (!ActiveSources[i].TryGetTarget(out _)) ActiveSources.RemoveAt(i);
+                return ActiveSources.Count;
+            }
         }
 
         private static void ClearSharedBeats()
@@ -191,10 +228,13 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
         /// <summary>Test isolation hook: stops every shared beat timer and clears process-wide epochs.</summary>
         internal static void ResetSharedBeatsForTests()
         {
-            foreach (var src in new List<TopLevelFrameSource>(ActiveSources))
+            foreach (var wr in ActiveSources.ToArray())
             {
-                src.Unpark();
-                src._lastWindowBeat.Clear();
+                if (wr.TryGetTarget(out var src))
+                {
+                    src.Unpark();
+                    src._lastWindowBeat.Clear();
+                }
             }
             ActiveSources.Clear();
             ClearSharedBeats();
@@ -207,11 +247,20 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
         {
             Unpark();
             Wake(false);
-            if (_requested || _subs.Count == 0) return;
-            if (!_top.TryGetTarget(out var top)) { GoIdle(); return; }
+            if (_closed || _requested || _subs.Count == 0) return;
+            if (!_top.TryGetTarget(out var top) || top.PlatformImpl == null) { OnTopClosed(top, EventArgs.Empty); return; }
             _requested = true;
             System.Threading.Interlocked.Increment(ref FrameRequests);
-            top.RequestAnimationFrame(_callback);
+            try
+            {
+                if (RequestFrameOverride != null) RequestFrameOverride(top, _callback);
+                else top.RequestAnimationFrame(_callback);
+            }
+            catch
+            {
+                _requested = false;
+                throw;
+            }
         }
 
         /// <summary>True when <paramref name="clock"/>'s owner draws nothing on this window: detached or moved off it,
@@ -228,7 +277,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
         // an attach, a tab switch) runs a layout pass, and a restore changes WindowState; either wakes the source.
         private void Sleep(TopLevel top)
         {
-            if (_asleep) return;
+            if (_asleep || _closed) return;
             _asleep = true;
             top.LayoutUpdated += OnWake;
             top.PropertyChanged += OnTopChanged;
@@ -250,7 +299,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
                 top.LayoutUpdated -= OnWake;
                 top.PropertyChanged -= OnTopChanged;
             }
-            if (request) Request();
+            if (request && !_closed) Request();
         }
 
         /// <summary>True while every listener is gated and the source waits for a show or restore (tests).</summary>
@@ -262,7 +311,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
         // all active windows so MainShellWindow and AvatarTubeWindow request frames in phase at 30 Hz
         // instead of waking the shared render thread out of phase at 60 Hz.
 
-        private sealed class SharedBeat
+        internal sealed class SharedBeat
         {
             public readonly FrameGate Gate;
             public TimeSpan Frame = TimeSpan.MinValue;
@@ -283,8 +332,9 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
                     Timer = new DispatcherTimer(DispatcherPriority.Render);
                     Timer.Tick += (_, _) => OnTimerTick();
                 }
-                if (!Timer.IsEnabled || TargetDue != due)
+                if (!Timer.IsEnabled || due < TargetDue)
                 {
+                    if (Timer.IsEnabled) Timer.Stop();
                     TargetDue = due;
                     Timer.Interval = wait;
                     Timer.Start();
@@ -305,6 +355,8 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
             {
                 Timer?.Stop();
                 TargetDue = TimeSpan.MinValue;
+                foreach (var wr in Parked)
+                    if (wr.TryGetTarget(out var target) && target._parkedOn == this) target._parkedOn = null;
                 Parked.Clear();
             }
 
@@ -327,9 +379,19 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
                 TargetDue = TimeSpan.MinValue;
                 var wake = new List<TopLevelFrameSource>(Parked.Count);
                 foreach (var wr in Parked)
-                    if (wr.TryGetTarget(out var target)) wake.Add(target);
+                {
+                    if (wr.TryGetTarget(out var target))
+                    {
+                        if (target._parkedOn == this) target._parkedOn = null;
+                        wake.Add(target);
+                    }
+                }
                 Parked.Clear();
-                foreach (var target in wake) target.OnSharedBeatWake(this);
+                foreach (var target in wake)
+                {
+                    try { target.OnSharedBeatWake(this); }
+                    catch (Exception ex) { Serilog.Log.Debug("FrameClock shared beat wake: {E}", ex.Message); }
+                }
             }
         }
 
@@ -344,6 +406,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
         private void OnSharedBeatWake(SharedBeat beat)
         {
             if (_parkedOn == beat) _parkedOn = null;
+            if (_closed) return;
             Request();
         }
 
@@ -377,9 +440,11 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
 
         private void OnFrame(TimeSpan now)
         {
+            if (_closed) { _requested = false; return; }
             _frameSeq++;
             foreach (var s in _snapshot)
             {
+                if (_closed) break;
                 try { s(now); }
                 catch (Exception ex) { Serilog.Log.Debug("FrameClock subscriber: {E}", ex.Message); }
             }
@@ -387,12 +452,12 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
             // the next pulse and its animation timer (or the compositor) brings that pulse round.
             // Posting the re-arm instead schedules an immediate render op and spins the dispatcher.
             _requested = false;
-            if (_subs.Count == 0) return;
+            if (_closed || _subs.Count == 0) return;
             var wait = UntilNextBeat(now, out var due, out var beat);
             if (wait <= TimeSpan.Zero) { Request(); return; }
             if (wait == TimeSpan.MaxValue)
             {
-                if (_subs.Count > 0 && _top.TryGetTarget(out var top)) Sleep(top);
+                if (!_closed && _subs.Count > 0 && _top.TryGetTarget(out var top) && top.PlatformImpl != null) Sleep(top);
                 return;
             }
             // Nothing is due before the next beat: park on the shared beat timer so every window at

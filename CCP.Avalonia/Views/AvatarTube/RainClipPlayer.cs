@@ -25,7 +25,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube;
         private WriteableBitmap? _bitmap;
         public RainClipPlayer(Image target) {
             _target = target ?? throw new ArgumentNullException(nameof(target));
-            _timer = new BeatLoop(_target, _ => Tick(Now()));
+            _timer = new BeatLoop(_target, _ => Tick(Now()), TimeSpan.FromMilliseconds(33));
         }
         public bool IsReady { get; private set; }
         public bool IsComplete { get; private set; }
@@ -35,14 +35,6 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube;
         public event Action<RainClipPlayer>? Completed;
         public Func<long> Now { get; set; } = static () => Environment.TickCount64;
         internal bool ManualClock { get; set; } internal bool TimerRunning => _timer.IsRunning; internal TimeSpan TimerInterval => _timer.Interval; internal long FrameStarted => _frameStartMs; internal int Decodes { get; private set; }
-        /// <summary>Pace the clip timer to the shortest frame duration, clamped to >= 33 ms and quantized to 33 ms multiples.</summary>
-        internal static TimeSpan PaceInterval(int[] durations)
-        {
-            if (durations.Length == 0) return TimeSpan.FromMilliseconds(33);
-            int min = int.MaxValue;
-            for (int i = 0; i < durations.Length; i++) if (durations[i] < min) min = durations[i];
-            return TimeSpan.FromMilliseconds(Math.Max(1, min / 33) * 33);
-        }
         public async Task Load(Uri source) {
             int gen = ++_generation;
             IsReady = false; IsComplete = false; _timer.Stop(); ReleaseCodec();
@@ -67,7 +59,6 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube;
             _strip = strip;
             _info = new SKImageInfo(strip.Width, strip.Height / frames, SKColorType.Bgra8888, SKAlphaType.Premul);
             _durations = new int[frames]; Array.Fill(_durations, Math.Max(MinFrameMs, (int)Math.Round(1000.0 / fps)));
-            _timer.Interval = PaceInterval(_durations);
             _index = 0; _frameStartMs = Now(); if (_pausedAtMs != null) _pausedAtMs = _frameStartMs; EnsureBitmap(); CopyStripFrame(0); Show();
             IsReady = true; IsComplete = false;
             if (!ManualClock && _pausedAtMs == null && (!Loop || _durations.Length > 1)) _timer.Start();
@@ -104,7 +95,6 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube;
         }
         private void Adopt(Decoded d) {
             _codec = d.Codec; _data = d.Data; _info = d.Canvas.Info; _durations = d.Durations; _required = d.Required;
-            _timer.Interval = PaceInterval(_durations);
             _index = 0; _frameStartMs = Now(); if (_pausedAtMs != null) _pausedAtMs = _frameStartMs;
             var bmp = EnsureBitmap();
             using (var fb = bmp.Lock())

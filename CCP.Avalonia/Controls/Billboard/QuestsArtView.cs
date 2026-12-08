@@ -64,10 +64,9 @@ public sealed class QuestsArtView : Control, IBillboardArtView
     private static readonly IImmutableBrush?[] TwinkleAlpha = new IImmutableBrush?[256];
     private static readonly IImmutableBrush?[] MintAlpha = new IImmutableBrush?[256];
 
-    private static (double Band, double Height, StreamGeometry Geometry) _sheenGeomCache;
-
     // Bounds-dependent immutable brush and pen cache (rebuilt only when Bounds changes).
-    private double _cacheW = -1, _cacheH = -1;
+    private double _cacheW = -1, _cacheH = -1, _sheenBand = -1, _sheenHeight = -1;
+    private StreamGeometry? _sheenGeom;
     private IImmutableBrush? _groundBrush;
     private IPen? _boardBevel, _recessBevel, _clipBevel, _clipRecessBevel, _rowRaisedBevel, _rowPressedBevel;
     private IPen? _doneCirclePen, _pendingCirclePen, _doneStrikePen;
@@ -103,6 +102,7 @@ public sealed class QuestsArtView : Control, IBillboardArtView
     private static IImmutableBrush Fill(Color c, double a = 1) => new ImmutableSolidColorBrush(c, Math.Clamp(a, 0, 1));
     private static IImmutableBrush AlphaBrush(Color c, double a)
     {
+        if (!double.IsFinite(a)) a = 0;
         int slot = (int)Math.Round(Math.Clamp(a, 0, 1) * 255);
         var table = c == Accent ? AccentAlpha : c == Colors.White ? WhiteAlpha : c == TwinkleGold ? TwinkleAlpha : c == Mint ? MintAlpha : null;
         if (table == null) return Fill(c, a);
@@ -278,7 +278,7 @@ public sealed class QuestsArtView : Control, IBillboardArtView
                 if (next)
                 {
                     PaintHalo(d, sw, sh, t);
-                    if (ShowSheen) PaintSheen(d, new Rect(-sw / 2, -sh / 2, sw, sh), t);
+                    if (ShowSheen) PaintSheenCore(d, new Rect(-sw / 2, -sh / 2, sw, sh), t, this);
                     double poke = p >= 3.25 && p < 3.7 ? Math.Sin((p - 3.25) / 0.45 * Math.PI) * sh * 0.224 : 0;
                     using (d.PushTransform(new Matrix(sh * 0.364, 0, 0, sh * 0.364, -sw / 2 - sh * 0.53 + Math.Sin(t * 3.2) * sh * 0.056 + poke, 0))) d.DrawGeometry(PinkSolid, null, Arrow);
                 }
@@ -296,10 +296,8 @@ public sealed class QuestsArtView : Control, IBillboardArtView
         if (ShowStamp) PaintStampWithPens(d, sh, sw, bh, y0, gap, target, p, _stampBaseBevel, _stampBodyBevel, _stampHandleBevel);
     }
 
-    private static StreamGeometry SheenGeometry(double band, double height)
+    private static StreamGeometry CreateSheenGeometry(double band, double height)
     {
-        if (_sheenGeomCache.Geometry != null && _sheenGeomCache.Band == band && _sheenGeomCache.Height == height)
-            return _sheenGeomCache.Geometry;
         var g = new StreamGeometry();
         using (var c = g.Open())
         {
@@ -309,11 +307,21 @@ public sealed class QuestsArtView : Control, IBillboardArtView
             c.LineTo(new Point(-height * 0.5, height));
             c.EndFigure(true);
         }
-        _sheenGeomCache = (band, height, g);
         return g;
     }
 
-    internal static void PaintSheen(DrawingContext d, Rect bounds, double t)
+    private StreamGeometry GetSheenGeometry(double band, double height)
+    {
+        if (_sheenGeom != null && _sheenBand == band && _sheenHeight == height)
+            return _sheenGeom;
+        _sheenBand = band;
+        _sheenHeight = height;
+        return _sheenGeom = CreateSheenGeometry(band, height);
+    }
+
+    internal static void PaintSheen(DrawingContext d, Rect bounds, double t) => PaintSheenCore(d, bounds, t, null);
+
+    private static void PaintSheenCore(DrawingContext d, Rect bounds, double t, QuestsArtView? owner)
     {
         double u = (t + 0.4) / 2.9, k = (u - Math.Floor(u)) / 0.32;
         if (k <= 0 || k >= 1) return;
@@ -322,7 +330,7 @@ public sealed class QuestsArtView : Control, IBillboardArtView
         using var clip = d.PushClip(new RoundedRect(bounds, bounds.Height * 0.16));
         using var opacity = d.PushOpacity(0.95 * Math.Sin(k * Math.PI));
         using var shift = d.PushTransform(Matrix.CreateTranslation(x, bounds.Top));
-        d.DrawGeometry(SheenBrush, null, SheenGeometry(band, bounds.Height));
+        d.DrawGeometry(SheenBrush, null, owner != null ? owner.GetSheenGeometry(band, bounds.Height) : CreateSheenGeometry(band, bounds.Height));
     }
 
     internal static Matrix StampTransform(double p, double sh, double bh, double x, double y)
