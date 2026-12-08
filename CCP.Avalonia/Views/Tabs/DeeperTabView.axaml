@@ -420,7 +420,7 @@
                                 Foreground="{DynamicResource DeeperAccentBrush}"
                                 BorderBrush="{DynamicResource DeeperAccentTransparent40Brush}" BorderThickness="1"
                                 Margin="0,0,8,0">
-                            <TextBlock Text="{loc:Str deeper_playview_back}"/>
+                            <fx:IconLabel Key="deeper_playview_back"/>
                         </Button>
                         <Button x:Name="BtnDeeperTutorial"
                                 Theme="{StaticResource DeeperRoundButton}"
@@ -535,7 +535,7 @@
                                 Padding="26,10" FontSize="14" FontWeight="SemiBold"
                                 Foreground="White" BorderThickness="0" Cursor="Hand"
                                 Background="{DynamicResource DeeperAccentBrush}">
-                            <TextBlock Text="{loc:Str deeper_playview_play}"/>
+                            <fx:IconLabel Key="deeper_playview_play"/>
                         </Button>
                         <Button x:Name="BtnDeeperPlayOpenPlayer"
                                 Theme="{StaticResource DeeperRoundButton}"
