@@ -161,16 +161,19 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 }
             }
 
+            var solid = new List<PixelRect>(1);
             if (this.FindControl<Viewbox>("ContentViewbox")?.Child is Panel canvas)
                 foreach (var child in canvas.Children)
                 {
                     if (!child.IsVisible || child == _imgTubeFrame) continue;
                     if (child.Name == "TubeMotes") continue;   // decorative, inside the glass
                     if (child == _avatarBorder) { AddAvatar(rects, s); continue; }
-                    if (WindowBox(child, s) is { } box) TubeInputShape.AddBox(rects, box);
+                    // The title plate (pill, hanger) is opaque: past the dock seam it is drawn over the
+                    // shell, so the dock cut must not hand its clicks to the shell (TubeInputShape.Finish).
+                    if (WindowBox(child, s) is { } box) TubeInputShape.AddBox(child.Name == "TitleBox" ? solid : rects, box);
                 }
 
-            return TubeInputShape.Finish(rects, window, _isAttached ? InputRect : null);
+            return TubeInputShape.Finish(rects, window, _isAttached ? InputRect : null, solid);
         }
 
         /// <summary>The avatar Border is margin-sized (most of the canvas), so it is her drawn layers

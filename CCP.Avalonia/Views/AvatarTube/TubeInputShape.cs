@@ -147,16 +147,27 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         }
 
         /// <summary>Every rect cut to <paramref name="clip"/> (the attached dock cut, #1847) and to the
-        /// window; empties dropped. Overlaps are fine: XFixesCreateRegion unions them.</summary>
-        internal static PixelRect[] Finish(List<PixelRect> rects, PixelRect window, PixelRect? clip)
+        /// window; empties dropped. Overlaps are fine: XFixesCreateRegion unions them.
+        /// <paramref name="solid"/> rects are opaque controls (the title plate with its pill and hanger):
+        /// they are cut to the window only. The dock cut exists for her CLEAR margin over the shell; a
+        /// plate that reaches past the seam is painted over the shell, so it takes its own clicks and
+        /// hover there (desk run app8, 2026-12-08: the widened pill pushed the hanger past the seam and
+        /// its clicks and hover fell through to the shell).</summary>
+        internal static PixelRect[] Finish(List<PixelRect> rects, PixelRect window, PixelRect? clip, IReadOnlyList<PixelRect>? solid = null)
         {
             var bound = clip is { } c ? Intersect(window, c) : window;
-            var result = new List<PixelRect>(rects.Count);
+            var result = new List<PixelRect>(rects.Count + (solid?.Count ?? 0));
             foreach (var r in rects)
             {
                 var cut = Intersect(r, bound);
                 if (cut.Width > 0 && cut.Height > 0) result.Add(cut);
             }
+            if (solid != null)
+                foreach (var r in solid)
+                {
+                    var cut = Intersect(r, window);
+                    if (cut.Width > 0 && cut.Height > 0) result.Add(cut);
+                }
             return result.ToArray();
         }
 
