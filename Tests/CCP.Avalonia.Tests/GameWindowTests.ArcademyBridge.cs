@@ -275,7 +275,24 @@ public sealed partial class GameWindowTests
             var bag = (JObject)frames.Single(f => (string?)f["type"] == "init")["settings"]!;
 
             var spirals = Assert.IsType<JArray>(bag["loomSpirals"]).Values<string>().ToArray();
-            Assert.Contains($"https://ccp.spirals/loom_{slug}.gif", spirals);
+            var expectedSpiral = $"/__spirals__/loom_{slug}.gif";
+            Assert.Contains(expectedSpiral, spirals);
+            Assert.DoesNotContain(spirals, u => u != null && u.Contains("ccp.spirals", StringComparison.OrdinalIgnoreCase));
+
+            // End-to-end: the exact projected URL fetches HTTP 200 with the saved GIF bytes via cookie auth,
+            // and the served arcademy scripts accept it while rejecting non-matching/arbitrary strings.
+            var webRoot = Path.Combine(ConditioningControlPanel.Tests.SourceRoots.RepoRoot, "Assets", "web");
+            using var server = new WebAssetServer(webRoot);
+            using var http = new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler { UseCookies = true, CookieContainer = new CookieContainer() });
+            Assert.Equal(HttpStatusCode.OK, http.GetAsync(server.Url("arcademy/index.html")).GetAwaiter().GetResult().StatusCode);
+            var origin = $"http://127.0.0.1:{server.Port}";
+            var gifRes = http.GetAsync(origin + expectedSpiral).GetAwaiter().GetResult();
+            Assert.Equal(HttpStatusCode.OK, gifRes.StatusCode);
+            Assert.Equal("image/gif", gifRes.Content.Headers.ContentType!.MediaType);
+            Assert.Equal(Convert.FromBase64String(gif), gifRes.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult());
+            var servedShell = http.GetStringAsync(origin + "/arcademy/shell/shell.js").GetAwaiter().GetResult();
+            var servedSpirals = http.GetStringAsync(origin + "/arcademy/games/instant-recall/spirals.js").GetAwaiter().GetResult();
+            VerifyServedArcademySpiralScripts(servedShell, servedSpirals, expectedSpiral);
 
             var catalog = Assert.IsType<JArray>(bag["remoteCatalog"]);
             Assert.Equal(FypOnlineCoordinator.Catalog.Length, catalog.Count);
@@ -362,4 +379,103 @@ public sealed partial class GameWindowTests
             (s.MediaSource, s.RemoteMediaConsented, s.FypOnlineConsented, s.ArcademySettingsJson) = old;
         }
     });
+
+    // Empty-fallback check: zero saved Loom spirals and default/empty sub library project [] rather than null/missing.
+    [Fact]
+    public void Arcademy_InitSettingsBagEmptyFallbacksWhenNoLoomsOrSubs() => Run((_, _) =>
+    {
+        var s = CoreSettings.Current;
+        var old = (s.RemoteSubLibrary.ToList(), new Dictionary<string, RemoteSubVerdict>(s.FypOnlineSubVerdicts),
+            s.FypOnlineCustomSubs.ToList());
+        var w = new GameWindow(GameWindow.Games["arcademy"]);
+        var frames = new List<JObject>(); w.Posted += json => frames.Add(JObject.Parse(json));
+        try
+        {
+            Assert.Equal(TestUserDataProfile.Root, CorePaths.UserData);
+            Assert.Empty(DtrhLoomStore.List());
+            s.RemoteSubLibrary = new();
+            s.FypOnlineSubVerdicts = new();
+            s.FypOnlineCustomSubs = new();
+            w.HandleMessage("{\"type\":\"ready\"}");
+            var bag = (JObject)frames.Single(f => (string?)f["type"] == "init")["settings"]!;
+            Assert.Empty(Assert.IsType<JArray>(bag["loomSpirals"]));
+            Assert.Empty(Assert.IsType<JArray>(bag["subLibrary"]));
+        }
+        finally
+        {
+            w.Close();
+            (s.RemoteSubLibrary, s.FypOnlineSubVerdicts, s.FypOnlineCustomSubs) = old;
+        }
+    });
+
+    // Syntax-checks the served shell.js and spirals.js and runs loomSpiralRows, spiralUrlFor, spiralPoolRows, and kinOf.
+    private static void VerifyServedArcademySpiralScripts(string servedShell, string servedSpirals, string expectedSpiral)
+    {
+        var seededUri = new Uri(Path.Combine(ConditioningControlPanel.Tests.SourceRoots.RepoRoot,
+            "Assets", "web", "arcademy", "engine", "loom", "seeded.js")).AbsoluteUri;
+        var js = $"import {{ LOOM_ID_RE }} from '{seededUri}';" + @"
+let raw = '';
+process.stdin.on('data', d => raw += d).on('end', () => {
+  const { shell, spirals, url } = JSON.parse(raw);
+  const start = shell.indexOf('const SPIRAL_POOL');
+  const end = shell.indexOf('function pickSpiralUrl(');
+  if (start < 0 || end < 0) throw new Error('spiral helpers not found in served shell.js');
+  const slice = shell.slice(start, end).replaceAll('import.meta.url', JSON.stringify('http://127.0.0.1/arcademy/shell/shell.js'));
+  const sh = new Function(slice + '\nreturn { loomSpiralRows, spiralUrlFor, spiralPoolRows };')();
+  const rows = sh.loomSpiralRows({
+    loomSpirals: [
+      url, url,
+      'https://ccp.spirals/loom_unmapped.gif',
+      '/__spirals__/../secret.gif',
+      '/__spirals__/other.gif',
+      '/__spirals__/loom_bad""quote.gif',
+      '/etc/passwd',
+      'http://evil.example/x.gif',
+      'javascript:alert(1)',
+      '',
+      null,
+    ],
+  });
+  const pool = sh.spiralPoolRows({ loomSpirals: [url] });
+  const kStart = spirals.indexOf('export const SPIRAL_KIN');
+  const kEnd = spirals.indexOf('/** 0..1, clamped');
+  if (kStart < 0 || kEnd < 0) throw new Error('kinOf not found in served spirals.js');
+  const kSlice = spirals.slice(kStart, kEnd).replaceAll('export ', '');
+  const sp = new Function('LOOM_ID_RE', kSlice + '\nreturn { kinOf };')(LOOM_ID_RE);
+  process.stdout.write(JSON.stringify({
+    rows,
+    resolvedLoom: sh.spiralUrlFor(url),
+    resolvedBundled: sh.spiralUrlFor('sp6.gif'),
+    poolHasLoom: pool.some(r => r.url === url && r.weight === 20),
+    kin: sp.kinOf(url),
+  }));
+});";
+        string RunNode(string[] args, string stdin)
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo("node") { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            foreach (var a in args) psi.ArgumentList.Add(a);
+            System.Diagnostics.Process p;
+            try { p = System.Diagnostics.Process.Start(psi)!; }
+            catch (System.ComponentModel.Win32Exception) { Assert.Skip("node is not on PATH"); throw; }
+            using (p)
+            {
+                p.StandardInput.Write(stdin); p.StandardInput.Close();
+                var err = p.StandardError.ReadToEndAsync(); var output = p.StandardOutput.ReadToEnd();
+                Assert.True(p.WaitForExit(30_000)); Assert.True(p.ExitCode == 0, err.Result);
+                return output;
+            }
+        }
+        RunNode(new[] { "--input-type=module", "--check" }, servedShell);
+        RunNode(new[] { "--input-type=module", "--check" }, servedSpirals);
+        var payload = new JObject { ["shell"] = servedShell, ["spirals"] = servedSpirals, ["url"] = expectedSpiral }
+            .ToString(Newtonsoft.Json.Formatting.None);
+        var result = JObject.Parse(RunNode(new[] { "--input-type=module", "-e", js }, payload));
+        var row = Assert.Single((JArray)result["rows"]!);
+        Assert.Equal(expectedSpiral, (string?)row[0]);
+        Assert.Equal(20, (int)row[1]!);
+        Assert.Equal(expectedSpiral, (string?)result["resolvedLoom"]);
+        Assert.Equal("http://127.0.0.1/dtrh/assets/bubbles/effects/spirals/sp6.gif", (string?)result["resolvedBundled"]);
+        Assert.True((bool)result["poolHasLoom"]!);
+        Assert.Equal("loom", (string?)result["kin"]);
+    }
 }

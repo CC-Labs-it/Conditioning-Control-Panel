@@ -385,6 +385,11 @@ public sealed class WebAssetServer : IDisposable
             var bytes = Encoding.UTF8.GetBytes(RainWardrobeHost.CarrierPrelude + File.ReadAllText(path).Replace("https://ccp.rain-assets/", "/ccp.rain-assets/", StringComparison.Ordinal));
             res.ContentLength64 = bytes.Length; if (req.HttpMethod == "GET") res.OutputStream.Write(bytes); return;
         }
+        if (RewriteArcademySpiralScript(path) is { } rewritten)
+        {
+            var bytes = Encoding.UTF8.GetBytes(rewritten);
+            res.ContentLength64 = bytes.Length; if (req.HttpMethod == "GET") res.OutputStream.Write(bytes); return;
+        }
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         long from = 0, to = file.Length - 1;
         // One bytes=a-b / a- / -n range (what a media element asks for to seek, as WebView2's virtual host
@@ -407,6 +412,21 @@ public sealed class WebAssetServer : IDisposable
             res.OutputStream.Write(buf, 0, n);
             left -= n;
         }
+    }
+
+    /// <summary>WPF maps <c>https://ccp.spirals/</c> as a virtual host; Avalonia serves saved Loom GIFs at
+    /// <c>/__spirals__/</c> on this server, so rewrite Arcademy's spiral URL checks without touching vendored web files.</summary>
+    string? RewriteArcademySpiralScript(string path)
+    {
+        var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (string.Equals(path, Path.Combine(_root, "arcademy", "shell", "shell.js"), cmp))
+            return File.ReadAllText(path)
+                .Replace("!/^https:\\/\\/ccp\\.spirals\\//.test(u)", "!/^\\/__spirals__\\/loom_[a-z0-9_-]{1,24}\\.gif$/.test(u)", StringComparison.Ordinal)
+                .Replace("if (/^https:\\/\\//.test(file)) return file;", "if (/^(?:https:\\/\\/|\\/__spirals__\\/)/.test(file)) return file;", StringComparison.Ordinal);
+        if (string.Equals(path, Path.Combine(_root, "arcademy", "games", "instant-recall", "spirals.js"), cmp))
+            return File.ReadAllText(path)
+                .Replace("const LOOM_RE = /^https:\\/\\/ccp\\.spirals\\/loom_/;", "const LOOM_RE = /^\\/__spirals__\\/loom_/;", StringComparison.Ordinal);
+        return null;
     }
 
     /// <summary>The Cache-Control a served file gets: no-store for a remote copy, else no-cache.</summary>

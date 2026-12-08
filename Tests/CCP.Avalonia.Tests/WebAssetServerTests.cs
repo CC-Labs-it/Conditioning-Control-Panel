@@ -284,4 +284,58 @@ public class WebAssetServerTests
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
         Assert.Contains("<html", (await res.Content.ReadAsStringAsync()).ToLowerInvariant());
     }
+
+    [Fact]
+    public async Task ArcademySpiralScripts_RewriteOnServe_ForGetAndHead_AndServeSavedLoomGif()
+    {
+        const string gif = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+        var slug = "ws-" + Guid.NewGuid().ToString("N")[..10];
+        var webRoot = Path.Combine(ConditioningControlPanel.Tests.SourceRoots.RepoRoot, "Assets", "web");
+        Assert.Equal(TestUserDataProfile.Root, CorePaths.UserData);
+        Assert.True(ConditioningControlPanel.Services.Chaos.DtrhLoomStore.Save(slug, gif, null, false).Ok);
+        try
+        {
+            using var server = new WebAssetServer(webRoot);
+            using var http = Client();
+            var origin = $"http://127.0.0.1:{server.Port}";
+            var spiralPath = $"/__spirals__/loom_{slug}.gif";
+            using (var unauth = Client(cookies: false))
+                Assert.Equal(HttpStatusCode.Forbidden, (await unauth.GetAsync(origin + spiralPath)).StatusCode);
+
+            Assert.Equal(HttpStatusCode.OK, (await http.GetAsync(server.Url("arcademy/index.html"))).StatusCode);
+
+            var gifRes = await http.GetAsync(origin + spiralPath);
+            Assert.Equal(HttpStatusCode.OK, gifRes.StatusCode);
+            Assert.Equal("image/gif", gifRes.Content.Headers.ContentType!.MediaType);
+            Assert.Equal(Convert.FromBase64String(gif), await gifRes.Content.ReadAsByteArrayAsync());
+
+            var shellGet = await http.GetAsync(origin + "/arcademy/shell/shell.js");
+            Assert.Equal(HttpStatusCode.OK, shellGet.StatusCode);
+            Assert.Equal("text/javascript", shellGet.Content.Headers.ContentType!.MediaType);
+            var shellBody = await shellGet.Content.ReadAsStringAsync();
+            Assert.Contains("!/^\\/__spirals__\\/loom_[a-z0-9_-]{1,24}\\.gif$/.test(u)", shellBody);
+            Assert.Contains("if (/^(?:https:\\/\\/|\\/__spirals__\\/)/.test(file)) return file;", shellBody);
+            Assert.DoesNotContain("!/^https:\\/\\/ccp\\.spirals\\//.test(u)", shellBody);
+
+            var shellHead = await http.SendAsync(new HttpRequestMessage(HttpMethod.Head, origin + "/arcademy/shell/shell.js"));
+            Assert.Equal(HttpStatusCode.OK, shellHead.StatusCode);
+            Assert.Equal(System.Text.Encoding.UTF8.GetByteCount(shellBody), shellHead.Content.Headers.ContentLength);
+            Assert.Empty(await shellHead.Content.ReadAsByteArrayAsync());
+
+            var spiralsGet = await http.GetAsync(origin + "/arcademy/games/instant-recall/spirals.js");
+            Assert.Equal(HttpStatusCode.OK, spiralsGet.StatusCode);
+            var spiralsBody = await spiralsGet.Content.ReadAsStringAsync();
+            Assert.Contains("const LOOM_RE = /^\\/__spirals__\\/loom_/;", spiralsBody);
+            Assert.DoesNotContain("const LOOM_RE = /^https:\\/\\/ccp\\.spirals\\/loom_/;", spiralsBody);
+
+            var spiralsHead = await http.SendAsync(new HttpRequestMessage(HttpMethod.Head, origin + "/arcademy/games/instant-recall/spirals.js"));
+            Assert.Equal(HttpStatusCode.OK, spiralsHead.StatusCode);
+            Assert.Equal(System.Text.Encoding.UTF8.GetByteCount(spiralsBody), spiralsHead.Content.Headers.ContentLength);
+            Assert.Empty(await spiralsHead.Content.ReadAsByteArrayAsync());
+        }
+        finally
+        {
+            ConditioningControlPanel.Services.Chaos.DtrhLoomStore.Delete(slug);
+        }
+    }
 }

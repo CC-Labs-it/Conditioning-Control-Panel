@@ -57,7 +57,8 @@ internal sealed partial class GameWindow
         var s = CoreSettings.Current;
         try { bag["localAssets"] = ConditioningControlPanel.Services.Arcademy.ArcademyLocalAssets.Build(CorePaths.EffectiveAssets, s.DisabledAssetPaths, WebAssetServer.AssetPath); }
         catch (Exception ex) { Log.Debug("[Arcademy] local assets manifest failed: {E}", ex.Message); }
-        try { bag["loomSpirals"] = new JArray(DtrhLoomStore.List().Select(sp => (object)$"https://ccp.spirals/loom_{sp.Slug}.gif").ToArray()); }
+        // Root-relative: WebAssetServer serves saved Loom GIFs at /__spirals__/loom_<slug>.gif (no ccp.spirals virtual host).
+        try { bag["loomSpirals"] = new JArray(DtrhLoomStore.List().Select(sp => (object)$"/__spirals__/loom_{sp.Slug}.gif").ToArray()); }
         catch (Exception ex) { Log.Debug("[Arcademy] loom spirals unavailable: {E}", ex.Message); }
         try
         {
