@@ -208,7 +208,9 @@ function lashPatch(mat, u) {
 //                      bones is squeezed along the bone axis toward its joint by the same k (the inverse bind matrix
 //                      gets an axial scale, for her own meshes and for any bought piece bound later, so sleeves,
 //                      gloves, jeans and boots follow). Shoulders, clavicles, hips and feet keep their size. With
-//                      shorter legs the skeleton root comes down by what the feet rose at rest, so she still stands.
+//                      shorter legs the skeleton root comes down by what the feet rose at rest, so she still stands,
+//                      and every clip's pelvis move away from rest is scaled by the same k as it is written (round
+//                      4c), so a crouch bends the shorter legs as far as the long ones instead of sinking her.
 // The scale and position tracks of the bones touched are taken out of her clips so nothing resets them, and update()
 // puts them back if anything else writes them.
 const LENGTH_GROUPS = { arm: ['upperarm_l', 'lowerarm_l', 'upperarm_r', 'lowerarm_r'], leg: ['thigh_l', 'calf_l', 'thigh_r', 'calf_r'] };
@@ -274,6 +276,27 @@ function createProportions(model, manifest) {
     moves.push({ bone: rootBone, target });
     moved.add(rootBone.name);
     factors.lowered = +rise.toFixed(4);
+  }
+  // round 4c: a clip's pelvis move was recorded for the long legs, so a crouch dropped her hips by the full amount and
+  // the shorter legs went through the floor (13 mm at leg 0.89 in the deepest jump crouch). Every clip writes the pelvis
+  // through its binding (fromArray), so the move away from rest is scaled by the leg factor right there, before LIFE,
+  // the tube's leg pin or anything else touches the pose: planted feet stay planted, a hop is k as high. toArray hands
+  // the clip's own value back, so the mixer's blending and original state stay in clip terms. Direct writes (.copy,
+  // .set, the tube's body layer) are left alone.
+  if (factors.leg && pelvis && !pelvis.position.__propK) {
+    const k = factors.leg, r = pelvis.position.clone(), pos = pelvis.position;
+    const from = THREE.Vector3.prototype.fromArray;
+    pos.fromArray = function (a, o = 0) {
+      from.call(this, a, o);
+      this.x = r.x + k * (this.x - r.x); this.y = r.y + k * (this.y - r.y); this.z = r.z + k * (this.z - r.z);
+      return this;
+    };
+    pos.toArray = function (a = [], o = 0) {
+      a[o] = r.x + (this.x - r.x) / k; a[o + 1] = r.y + (this.y - r.y) / k; a[o + 2] = r.z + (this.z - r.z) / k;
+      return a;
+    };
+    pos.__propK = k;
+    factors.pelvis = k;
   }
   for (const clip of model.animations || []) {
     clip.tracks = clip.tracks.filter((t) => {
