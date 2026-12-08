@@ -162,6 +162,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (Named<Grid>("RootGrid") is { } winterRoot) Overlays.WinterLayer.Attach(this, winterRoot, Overlays.WinterWindowKind.Panel);
             Controls.WinterGiftButton.Mount(this); // WPF WinterGiftButton.InstallMountHook: the present in WinterTopBarSlot, starts the gift service
             Platform.HolidayCardHead.Watch(this); // WPF HolidayCard.Watch: the holiday card, once per winter
+            Platform.YearOneCardHead.Watch(this); // WPF MainWindow.xaml.cs:268: Year One card when owed
             InitializeFirstVisitPulses(); // MainShellWindow.TabTransitions.cs (WPF MainWindow.xaml.cs:3795-3830)
             InitializeLockdownGreys(); // MainShellWindow.Lockdown.cs (WPF Lab.cs:612/707)
             InitializeLockdownDoseEngine(); // MainShellWindow.LockdownDose.cs (WPF LockdownDoseKeeper.Install)

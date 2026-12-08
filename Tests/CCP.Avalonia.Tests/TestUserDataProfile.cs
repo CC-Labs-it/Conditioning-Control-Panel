@@ -22,6 +22,7 @@ internal static class TestUserDataProfile
         ConditioningControlPanel.Avalonia.Platform.Win32Windows.AwarenessDisabled = true;
         // In the winter window a shown shell would offer the holiday card; HolidayCardTests drive it themselves.
         ConditioningControlPanel.Avalonia.Platform.HolidayCardHead.Disabled = true;
+        ConditioningControlPanel.Avalonia.Platform.YearOneCardHead.Disabled = true;
         // The runner's Windows "Animation effects" flag (off on CI) must not cap every motion test to Reduced.
         ConditioningControlPanel.Avalonia.Platform.UiMotionPreference.OsProbe = () => true;
         // The first-run wizard opens in the OS display language; on a non-English runner that would

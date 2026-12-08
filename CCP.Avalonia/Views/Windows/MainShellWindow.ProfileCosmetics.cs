@@ -83,6 +83,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             return await Task.Run(() => { using var ms = new MemoryStream(bytes); return new Bitmap(ms); });
         };
 
+        /// <summary>WPF MainWindow.ProfileCosmetics.cs:123: current avatar picture for the Year One frame preview.</summary>
+        internal IImageBrushSource? OwnAvatarImage { get { try { return ProfilePage?.ProfileHeroAvatar?.AvatarImage; } catch { return null; } } }
+
         /// <summary>WPF SetProfilePictureLoad: the load path owns the slot the moment it writes it.</summary>
         internal void SetProfilePictureLoad(ProfilePictureLoad load)
         {
