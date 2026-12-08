@@ -196,7 +196,7 @@ public class AmbientFxAdditiveTests
         AmbientFxCanvas.PaintPlusSprites(surface.Canvas, sprites, bounds);
 
         Assert.True(AmbientFxCanvas.LastPaintUsedSaveLayer);
-        Assert.Equal(new SKRect(18, 18, 52, 47), AmbientFxCanvas.LastSaveLayerRect);
+        Assert.Equal(new SKRect(17, 17, 53, 48), AmbientFxCanvas.LastSaveLayerRect);
         Assert.True(AmbientFxCanvas.LastSaveLayerRect.Width < bounds.Width / 2);
         using var snap = surface.Snapshot();
         using var actual = SKBitmap.FromImage(snap);
@@ -258,14 +258,74 @@ public class AmbientFxAdditiveTests
     [Fact]
     public void ColorFilterCacheRemainsBoundedForArbitraryDynamicColors()
     {
-        var bounds = new SKRect(0, 0, 64, 64);
-        using var surface = SKSurface.Create(new SKImageInfo(64, 64));
-        for (int i = 0; i < 80; i++)
+        AmbientFxCanvas.ResetColorFilterCacheForTests();
+        try
         {
-            var c = Color.FromRgb((byte)(i * 3), (byte)(255 - i * 2), (byte)(i + 10));
-            AmbientFxCanvas.PaintPlusSprites(surface.Canvas, new[] { new AmbientFxCanvas.PlusSprite(32, 32, 24, 24, 0.5f, c, null) }, bounds);
+            var bounds = new SKRect(0, 0, 64, 64);
+            using var surface = SKSurface.Create(new SKImageInfo(64, 64));
+            for (int i = 0; i < 80; i++)
+            {
+                var c = Color.FromRgb((byte)(i * 3), (byte)(255 - i * 2), (byte)(i + 10));
+                AmbientFxCanvas.PaintPlusSprites(surface.Canvas, new[] { new AmbientFxCanvas.PlusSprite(32, 32, 24, 24, 0.5f, c, null) }, bounds);
+            }
+            Assert.InRange(AmbientFxCanvas.ColorFilterCacheCount, 1, 64);
         }
-        Assert.InRange(AmbientFxCanvas.ColorFilterCacheCount, 1, 64);
+        finally
+        {
+            AmbientFxCanvas.ResetColorFilterCacheForTests();
+        }
+        Assert.Equal(0, AmbientFxCanvas.ColorFilterCacheCount);
+    }
+
+    [Fact]
+    public void NonFiniteBoundsAndSpritesAreIgnoredAndAdjacentSpritesUseSaveLayer()
+    {
+        var bounds = new SKRect(0, 0, 100, 100);
+        var background = new SKColor(18, 28, 44);
+        using var surface = SKSurface.Create(new SKImageInfo(100, 100));
+        surface.Canvas.Clear(background);
+        int saveBefore = surface.Canvas.SaveCount;
+
+        // Non-finite bounds are rejected cleanly without touching canvas state.
+        AmbientFxCanvas.PaintPlusSprites(surface.Canvas, new[]
+        {
+            new AmbientFxCanvas.PlusSprite(50, 50, 20, 20, 0.8f, Colors.White, null),
+        }, new SKRect(0, 0, float.PositiveInfinity, 100));
+        AmbientFxCanvas.PaintPlusSprites(surface.Canvas, new[]
+        {
+            new AmbientFxCanvas.PlusSprite(50, 50, 20, 20, 0.8f, Colors.White, null),
+        }, new SKRect(float.NaN, 0, 100, 100));
+        Assert.Equal(saveBefore, surface.Canvas.SaveCount);
+        Assert.False(AmbientFxCanvas.LastPaintUsedSaveLayer);
+
+        // Sprites with any NaN/Infinity field are skipped safely.
+        AmbientFxCanvas.PaintPlusSprites(surface.Canvas, new[]
+        {
+            new AmbientFxCanvas.PlusSprite(float.NaN, 50, 20, 20, 0.8f, Colors.White, null),
+            new AmbientFxCanvas.PlusSprite(50, float.PositiveInfinity, 20, 20, 0.8f, Colors.White, null),
+            new AmbientFxCanvas.PlusSprite(50, 50, float.NaN, 20, 0.8f, Colors.White, null),
+            new AmbientFxCanvas.PlusSprite(50, 50, 20, float.PositiveInfinity, 0.8f, Colors.White, null),
+            new AmbientFxCanvas.PlusSprite(50, 50, 20, 20, float.NaN, Colors.White, null),
+            new AmbientFxCanvas.PlusSprite(50, 50, 20, 20, 0.8f, Colors.White, null, Angle: float.PositiveInfinity),
+        }, bounds);
+        Assert.Equal(saveBefore, surface.Canvas.SaveCount);
+        using (var snap = surface.Snapshot())
+        using (var bmp = SKBitmap.FromImage(snap))
+            Assert.Equal(background, bmp.GetPixel(50, 50));
+
+        // Adjacent sprites separated by 1 px overlap under the 1 px AA pad and use SaveLayer.
+        var adjacent = new[]
+        {
+            new AmbientFxCanvas.PlusSprite(20, 50, 20, 20, 0.5f, Colors.White, null),
+            new AmbientFxCanvas.PlusSprite(41, 50, 20, 20, 0.5f, Color.FromRgb(255, 140, 210), null),
+        };
+        using var expected = RenderReferenceWithFullBoundsSaveLayer(100, 100, background, adjacent, bounds);
+        AmbientFxCanvas.PaintPlusSprites(surface.Canvas, adjacent, bounds);
+        Assert.Equal(saveBefore, surface.Canvas.SaveCount);
+        Assert.True(AmbientFxCanvas.LastPaintUsedSaveLayer);
+        using var actualSnap = surface.Snapshot();
+        using var actual = SKBitmap.FromImage(actualSnap);
+        AssertBitmapsEqual(expected, actual);
     }
 
 }

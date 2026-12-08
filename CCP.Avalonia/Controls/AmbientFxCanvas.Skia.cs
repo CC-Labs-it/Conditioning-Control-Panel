@@ -31,6 +31,18 @@ namespace ConditioningControlPanel.Avalonia.Controls
         internal static SKRect LastSaveLayerRect => _lastSaveLayerRect;
         internal static int ColorFilterCacheCount { get { lock (ColorFilterCacheLock) return ColorFilterCache.Count; } }
 
+        internal static void ResetColorFilterCacheForTests()
+        {
+            List<SKColorFilter> toDispose;
+            lock (ColorFilterCacheLock)
+            {
+                if (ColorFilterCache.Count == 0) return;
+                toDispose = new List<SKColorFilter>(ColorFilterCache.Values);
+                ColorFilterCache.Clear();
+            }
+            foreach (var f in toDispose) f.Dispose();
+        }
+
         private static SKColorFilter GetOrCreateColorFilter(Color c, out bool ownsFilter)
         {
             uint key = ((uint)c.R << 16) | ((uint)c.G << 8) | c.B;
@@ -49,8 +61,24 @@ namespace ConditioningControlPanel.Avalonia.Controls
                     return created;
                 }
             }
+            var transient = SKColorFilter.CreateBlendMode(new SKColor(c.R, c.G, c.B), SKBlendMode.Modulate);
             ownsFilter = true;
-            return SKColorFilter.CreateBlendMode(new SKColor(c.R, c.G, c.B), SKBlendMode.Modulate);
+            return transient;
+        }
+
+        private static bool IsFiniteRect(in SKRect r) =>
+            float.IsFinite(r.Left) && float.IsFinite(r.Top) && float.IsFinite(r.Right) && float.IsFinite(r.Bottom);
+
+        private static bool IsValidSprite(in PlusSprite sprite, out byte alpha)
+        {
+            alpha = 0;
+            if (!float.IsFinite(sprite.X) || !float.IsFinite(sprite.Y)
+                || !float.IsFinite(sprite.Width) || !float.IsFinite(sprite.Height)
+                || !float.IsFinite(sprite.Alpha) || !float.IsFinite(sprite.Angle)
+                || sprite.Width <= 0f || sprite.Height <= 0f)
+                return false;
+            alpha = (byte)Math.Clamp(sprite.Alpha * 255f, 0f, 255f);
+            return alpha != 0;
         }
 
         private static SKRect SpriteBounds(in PlusSprite sprite)
@@ -103,7 +131,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
         {
             _lastPaintUsedSaveLayer = false;
             _lastSaveLayerRect = SKRect.Empty;
-            if (sprites.Length == 0 || bounds.IsEmpty) return;
+            if (sprites.Length == 0 || !IsFiniteRect(bounds) || bounds.IsEmpty) return;
 
             Span<SKRect> clippedRects = stackalloc SKRect[MaxDisjointCheck];
             int visibleCount = 0;
@@ -114,14 +142,16 @@ namespace ConditioningControlPanel.Avalonia.Controls
             for (int i = 0; i < sprites.Length; i++)
             {
                 ref readonly var sprite = ref sprites[i];
-                byte alpha = (byte)Math.Clamp(sprite.Alpha * 255f, 0f, 255f);
-                if (alpha == 0 || sprite.Width <= 0f || sprite.Height <= 0f) continue;
+                if (!IsValidSprite(sprite, out _)) continue;
 
                 var raw = SpriteBounds(sprite);
-                var clipped = SKRect.Intersect(raw, bounds);
+                if (!IsFiniteRect(raw)) continue;
+                // 1 px pad accounts for Skia AA and subpixel rounding on rotated or adjacent sprites.
+                var padded = SKRect.Inflate(raw, 1f, 1f);
+                var clipped = SKRect.Intersect(padded, bounds);
                 if (clipped.IsEmpty) continue;
 
-                if (raw.Left < bounds.Left || raw.Top < bounds.Top || raw.Right > bounds.Right || raw.Bottom > bounds.Bottom)
+                if (padded.Left < bounds.Left || padded.Top < bounds.Top || padded.Right > bounds.Right || padded.Bottom > bounds.Bottom)
                     needsClip = true;
 
                 tightRect = visibleCount == 0 ? clipped : SKRect.Union(tightRect, clipped);
@@ -147,47 +177,57 @@ namespace ConditioningControlPanel.Avalonia.Controls
             if (visibleCount == 0 || tightRect.IsEmpty) return;
 
             int outerSave = -1;
-            SKBlendMode blendMode;
-            if (hasOverlap)
-            {
-                _lastPaintUsedSaveLayer = true;
-                _lastSaveLayerRect = tightRect;
-                outerSave = canvas.SaveLayer(tightRect, null);
-                blendMode = SKBlendMode.Plus;
-            }
-            else
-            {
-                // Pairwise disjoint sprites composite identically with SrcOver directly on the framebuffer,
-                // avoiding offscreen GPU FBO switches. Clip to bounds only if any sprite straddles an edge.
-                if (needsClip)
-                {
-                    outerSave = canvas.Save();
-                    canvas.ClipRect(bounds);
-                }
-                blendMode = SKBlendMode.SrcOver;
-            }
-
             SKColorFilter? filter = null;
             bool ownsFilter = false;
             uint lastKey = uint.MaxValue;
             try
             {
+                SKBlendMode blendMode;
+                if (hasOverlap)
+                {
+                    _lastPaintUsedSaveLayer = true;
+                    _lastSaveLayerRect = tightRect;
+                    outerSave = canvas.SaveLayer(tightRect, null);
+                    blendMode = SKBlendMode.Plus;
+                }
+                else
+                {
+                    // Pairwise disjoint sprites composite identically with SrcOver directly on the framebuffer,
+                    // avoiding offscreen GPU FBO switches. Clip to bounds only if any sprite straddles an edge.
+                    if (needsClip)
+                    {
+                        outerSave = canvas.Save();
+                        canvas.ClipRect(bounds);
+                    }
+                    blendMode = SKBlendMode.SrcOver;
+                }
+
                 using var paint = new SKPaint { IsAntialias = true, BlendMode = blendMode };
                 for (int i = 0; i < sprites.Length; i++)
                 {
                     ref readonly var sprite = ref sprites[i];
-                    byte alpha = (byte)Math.Clamp(sprite.Alpha * 255f, 0f, 255f);
-                    if (alpha == 0 || sprite.Width <= 0f || sprite.Height <= 0f) continue;
-                    if (SKRect.Intersect(SpriteBounds(sprite), bounds).IsEmpty) continue;
+                    if (!IsValidSprite(sprite, out byte alpha)) continue;
+                    var raw = SpriteBounds(sprite);
+                    if (!IsFiniteRect(raw) || SKRect.Intersect(SKRect.Inflate(raw, 1f, 1f), bounds).IsEmpty) continue;
 
                     uint key = ((uint)sprite.Color.R << 16) | ((uint)sprite.Color.G << 8) | sprite.Color.B;
                     if (filter == null || lastKey != key)
                     {
+                        var nextFilter = GetOrCreateColorFilter(sprite.Color, out bool nextOwns);
+                        try
+                        {
+                            paint.ColorFilter = nextFilter;
+                        }
+                        catch
+                        {
+                            if (nextOwns) nextFilter.Dispose();
+                            throw;
+                        }
                         var prevFilter = ownsFilter ? filter : null;
-                        filter = GetOrCreateColorFilter(sprite.Color, out ownsFilter);
-                        paint.ColorFilter = filter;
-                        prevFilter?.Dispose();
+                        filter = nextFilter;
+                        ownsFilter = nextOwns;
                         lastKey = key;
+                        prevFilter?.Dispose();
                     }
                     paint.Color = SKColors.White.WithAlpha(alpha);
                     var img = sprite.SoftGlow ? GlowDotSprite.Value : DotSprite.Value;
@@ -208,8 +248,14 @@ namespace ConditioningControlPanel.Avalonia.Controls
             }
             finally
             {
-                if (ownsFilter) filter?.Dispose();
-                if (outerSave >= 0) canvas.RestoreToCount(outerSave);
+                try
+                {
+                    if (ownsFilter) filter?.Dispose();
+                }
+                finally
+                {
+                    if (outerSave >= 0) canvas.RestoreToCount(outerSave);
+                }
             }
         }
 

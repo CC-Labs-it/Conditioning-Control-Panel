@@ -71,6 +71,10 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
         /// <summary>True when the last Start found a window to lock to (tests, bench).</summary>
         internal bool IsFrameLocked => _source is TopLevelFrameSource;
 
+        /// <summary>When true, cadence-controlled windows pause this clock while unfocused (endless ambient loops).
+        /// Defaults to false so finite/stateful clocks finish cleanly while unfocused on a second monitor.</summary>
+        internal bool PauseWhenInactive { get; set; }
+
         public void Start()
         {
             if (IsEnabled) return;
@@ -135,7 +139,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
 
         private readonly WeakReference<TopLevel> _top;
         private readonly List<Action<TimeSpan>> _subs = new();
-        private readonly Dictionary<long, (SharedBeat Beat, long Epoch, long FrameSeq, TimeSpan TickTime)> _lastWindowBeat = new();
+        private readonly Dictionary<long, (SharedBeat Beat, long Epoch, long FrameSeq, TimeSpan TickTime, TimeSpan Interval)> _lastWindowBeat = new();
         private Action<TimeSpan>[] _snapshot = Array.Empty<Action<TimeSpan>>();
         private bool _requested;
         private bool _closed;
@@ -143,7 +147,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
         private SharedBeat? _parkedOn;
         private bool _cadenceEnabled;
         private bool _everActivated;
-        private bool _unfocusedPaused;
+        private bool _windowInactive;
         private bool _inCalmIdle;
         private long _lastActivityStamp;
         private readonly Action<TimeSpan> _callback;
@@ -179,6 +183,11 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
             _subs.Add(onFrame);
             _snapshot = _subs.ToArray();
             AddActiveSource(this);
+            if (_windowInactive && onFrame.Target is FrameClock { PauseWhenInactive: true })
+            {
+                if (!HasActiveSubscriberWhileInactive()) { Unpark(); Sleep(top); }
+                return;
+            }
             Request();
         }
 
@@ -186,7 +195,12 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
         {
             if (!_subs.Remove(onFrame)) return;
             _snapshot = _subs.ToArray();
-            if (_subs.Count == 0) GoIdle();
+            if (_subs.Count == 0) { GoIdle(); return; }
+            if (_windowInactive && !HasActiveSubscriberWhileInactive())
+            {
+                Unpark();
+                if (_top.TryGetTarget(out var top) && top.PlatformImpl != null) Sleep(top);
+            }
         }
 
         private void OnTopClosed(object? sender, EventArgs e)
@@ -286,7 +300,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
         {
             if (!_cadenceEnabled) return;
             _cadenceEnabled = false;
-            _unfocusedPaused = false;
+            _windowInactive = false;
             _inCalmIdle = false;
             if (top is Window win)
             {
@@ -301,57 +315,106 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
         }
 
         internal bool IsCadenceControlEnabled => _cadenceEnabled;
-        internal bool IsUnfocusedPaused => _unfocusedPaused;
+        internal bool IsUnfocusedPaused => _windowInactive;
         internal bool IsCalmIdle =>
             _cadenceEnabled
-            && !_unfocusedPaused
+            && !_windowInactive
             && CalmIdleAfter >= TimeSpan.Zero
             && CadenceTime.GetElapsedTime(_lastActivityStamp) >= CalmIdleAfter;
 
-        private void OnWindowActivated(object? sender, EventArgs e) => SetWindowActive(true);
-        private void OnWindowDeactivated(object? sender, EventArgs e) => SetWindowActive(false);
+        private bool HasActiveSubscriberWhileInactive()
+        {
+            foreach (var s in _snapshot)
+            {
+                if (s.Target is not FrameClock c) return true;
+                if (c.IsEnabled && !c.PauseWhenInactive && !Gated(c)) return true;
+            }
+            return false;
+        }
+
+        private void OnWindowActivated(object? sender, EventArgs e)
+        {
+            try { SetWindowActive(true); }
+            catch (Exception ex) { Serilog.Log.Debug("FrameClock cadence handler: {E}", ex.Message); }
+        }
+
+        private void OnWindowDeactivated(object? sender, EventArgs e)
+        {
+            try { SetWindowActive(false); }
+            catch (Exception ex) { Serilog.Log.Debug("FrameClock cadence handler: {E}", ex.Message); }
+        }
+
         private void OnCadencePropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
         {
-            if (e.Property == WindowBase.IsActiveProperty && e.NewValue is bool active)
-                SetWindowActive(active);
+            try
+            {
+                if (e.Property == WindowBase.IsActiveProperty && e.NewValue is bool active)
+                    SetWindowActive(active);
+            }
+            catch (Exception ex) { Serilog.Log.Debug("FrameClock cadence handler: {E}", ex.Message); }
         }
 
         internal void SetWindowActive(bool active)
         {
             if (_closed || !_cadenceEnabled) return;
+            if (!_top.TryGetTarget(out var top) || top.PlatformImpl == null) { OnTopClosed(top, EventArgs.Empty); return; }
             if (active)
             {
                 _everActivated = true;
-                bool wasPaused = _unfocusedPaused;
-                _unfocusedPaused = false;
+                bool wasInactive = _windowInactive;
+                _windowInactive = false;
                 RecordUserActivity();
-                if (wasPaused && _subs.Count > 0)
+                if (wasInactive && _subs.Count > 0)
                 {
                     Wake(false);
                     Request();
                 }
             }
-            else if (_everActivated && !_unfocusedPaused)
+            else if (_everActivated && !_windowInactive)
             {
-                _unfocusedPaused = true;
+                _windowInactive = true;
                 _inCalmIdle = false;
-                Unpark();
+                if (!HasActiveSubscriberWhileInactive())
+                {
+                    Unpark();
+                    if (_subs.Count > 0) Sleep(top);
+                }
             }
         }
 
-        private void OnPointerMoved(object? sender, PointerEventArgs e) => RecordUserActivity();
-        private void OnPointerPressed(object? sender, PointerPressedEventArgs e) => RecordUserActivity();
-        private void OnPointerWheelChanged(object? sender, PointerWheelEventArgs e) => RecordUserActivity();
-        private void OnKeyDown(object? sender, KeyEventArgs e) => RecordUserActivity();
+        private void OnPointerMoved(object? sender, PointerEventArgs e)
+        {
+            try { RecordUserActivity(); }
+            catch (Exception ex) { Serilog.Log.Debug("FrameClock cadence handler: {E}", ex.Message); }
+        }
+
+        private void OnPointerPressed(object? sender, PointerPressedEventArgs e)
+        {
+            try { RecordUserActivity(); }
+            catch (Exception ex) { Serilog.Log.Debug("FrameClock cadence handler: {E}", ex.Message); }
+        }
+
+        private void OnPointerWheelChanged(object? sender, PointerWheelEventArgs e)
+        {
+            try { RecordUserActivity(); }
+            catch (Exception ex) { Serilog.Log.Debug("FrameClock cadence handler: {E}", ex.Message); }
+        }
+
+        private void OnKeyDown(object? sender, KeyEventArgs e)
+        {
+            try { RecordUserActivity(); }
+            catch (Exception ex) { Serilog.Log.Debug("FrameClock cadence handler: {E}", ex.Message); }
+        }
 
         internal void RecordUserActivity()
         {
             if (_closed || !_cadenceEnabled) return;
+            if (!_top.TryGetTarget(out var top) || top.PlatformImpl == null) { OnTopClosed(top, EventArgs.Empty); return; }
             _lastActivityStamp = CadenceTime.GetTimestamp();
             if (_inCalmIdle)
             {
                 _inCalmIdle = false;
-                if (!_unfocusedPaused && _subs.Count > 0 && _parkedOn != null)
+                if (!_windowInactive && _subs.Count > 0 && _parkedOn != null)
                     Request();
             }
         }
@@ -369,9 +432,10 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
 
         private void Request()
         {
+            if (_closed || _requested || _subs.Count == 0) { Unpark(); return; }
+            if (_windowInactive && !HasActiveSubscriberWhileInactive()) { Unpark(); return; }
             Unpark();
             Wake(false);
-            if (_closed || _requested || _subs.Count == 0 || _unfocusedPaused) return;
             if (!_top.TryGetTarget(out var top) || top.PlatformImpl == null) { OnTopClosed(top, EventArgs.Empty); return; }
             _requested = true;
             System.Threading.Interlocked.Increment(ref FrameRequests);
@@ -391,7 +455,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
         /// hidden (itself or any ancestor: a hidden tab or page), or the window minimised. Such a clock skips its
         /// ticks and asks for no frames, the way <c>BeatLoop.Parked</c> does for the ambient loops.</summary>
         internal bool Gated(FrameClock clock) =>
-            _unfocusedPaused
+            (_windowInactive && clock.PauseWhenInactive)
             || (clock.Owner is { } o && _top.TryGetTarget(out var top)
                 && (TopLevel.GetTopLevel(o) != top || !o.IsEffectivelyVisible
                     || top is Window { WindowState: WindowState.Minimized }));
@@ -410,12 +474,14 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
 
         private void OnWake(object? sender, EventArgs e)
         {
-            if (!_unfocusedPaused) Wake(true);
+            if (!_windowInactive || HasActiveSubscriberWhileInactive()) Wake(true);
         }
 
         private void OnTopChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
         {
-            if (!_unfocusedPaused && (e.Property == Window.WindowStateProperty || e.Property == Visual.IsVisibleProperty)) Wake(true);
+            if ((!_windowInactive || HasActiveSubscriberWhileInactive())
+                && (e.Property == Window.WindowStateProperty || e.Property == Visual.IsVisibleProperty))
+                Wake(true);
         }
 
         private void Wake(bool request)
@@ -509,6 +575,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
             {
                 Timer?.Stop();
                 TargetDue = TimeSpan.MinValue;
+                _armedStamp = 0;
                 foreach (var entry in _parked)
                     if (entry.Source.TryGetTarget(out var target) && target._parkedOn == this) target._parkedOn = null;
                 _parked.Clear();
@@ -535,10 +602,17 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
 
             private void OnTimerTick()
             {
+                var armedInterval = Timer?.Interval ?? TimeSpan.Zero;
+                var elapsed = _armedStamp != 0 ? System.Diagnostics.Stopwatch.GetElapsedTime(_armedStamp) : TimeSpan.Zero;
+                var overrun = elapsed - armedInterval;
+                if (overrun < TimeSpan.Zero) overrun = TimeSpan.Zero;
                 Timer?.Stop();
+                _armedStamp = 0;
                 var firedDue = TargetDue;
                 TargetDue = TimeSpan.MinValue;
-                var cutoff = firedDue == TimeSpan.MinValue ? TimeSpan.MaxValue : firedDue + TimeSpan.FromMilliseconds(FrameGate.SlackMs);
+                var cutoff = firedDue == TimeSpan.MinValue
+                    ? TimeSpan.MaxValue
+                    : firedDue + overrun + TimeSpan.FromMilliseconds(FrameGate.SlackMs);
                 var wake = new List<TopLevelFrameSource>(_parked.Count);
                 var nextDue = TimeSpan.MaxValue;
                 for (int i = _parked.Count - 1; i >= 0; i--)
@@ -561,10 +635,10 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
                     }
                 }
                 wake.Reverse();
-                // Keep slower harmonic sources armed before waking earlier sources.
+                // Keep slower harmonic sources armed before waking earlier sources, subtracting any timer overrun.
                 if (_parked.Count > 0 && nextDue < TimeSpan.MaxValue && Timer != null)
                 {
-                    var remaining = firedDue == TimeSpan.MinValue ? Gate.Interval : nextDue - firedDue;
+                    var remaining = (firedDue == TimeSpan.MinValue ? Gate.Interval : nextDue - firedDue) - overrun;
                     if (remaining < TimeSpan.FromMilliseconds(1)) remaining = TimeSpan.FromMilliseconds(1);
                     TargetDue = nextDue;
                     Timer.Interval = remaining;
@@ -579,23 +653,48 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
             }
         }
 
+        private static bool HasActiveBaseSubscriber(long baseKey)
+        {
+            for (int i = ActiveSources.Count - 1; i >= 0; i--)
+            {
+                if (!ActiveSources[i].TryGetTarget(out var src))
+                {
+                    ActiveSources.RemoveAt(i);
+                    continue;
+                }
+                if (src._closed) continue;
+                bool calm = src.IsCalmIdle;
+                foreach (var s in src._snapshot)
+                {
+                    if (s.Target is not FrameClock c || !c.IsEnabled || src.Gated(c)) continue;
+                    var eff = calm && c.Interval < CalmIdleInterval ? CalmIdleInterval : c.Interval;
+                    if ((long)Math.Round(eff.TotalMilliseconds) == baseKey)
+                        return true;
+                }
+            }
+            return false;
+        }
+
         private static SharedBeat? ResolveBeat(TimeSpan interval, bool create, out int multiplier)
         {
             double ms = interval.TotalMilliseconds;
             long key = (long)Math.Round(ms);
 
-            // Coalesce harmonic multiples (e.g. 66.7 ms = 2x 33.3 ms) onto an active faster base beat
-            // so mixed 30 Hz and 15 Hz clocks never spawn an out-of-phase timer.
+            // Coalesce harmonic multiples (e.g. 66.7 ms = 2x 33.3 ms) onto a faster base beat that
+            // currently has at least one active mult == 1 subscriber and baseMs >= 25.0, so transient
+            // 16 ms one-shots or orphaned faster buckets never hijack 30 Hz / 15 Hz beats.
             SharedBeat? bestBase = null;
             int bestMult = 1;
             double bestBaseMs = 0;
-            foreach (var candidate in SharedBeats.Values)
+            foreach (var kvp in SharedBeats)
             {
+                var candidate = kvp.Value;
                 double baseMs = candidate.Gate.Interval.TotalMilliseconds;
-                if (baseMs < 15.0 || baseMs >= ms - 2.0) continue;
+                if (baseMs < 25.0 || baseMs >= ms - 2.0) continue;
                 int mult = (int)Math.Round(ms / baseMs);
                 if (mult < 2 || mult > 4) continue;
                 if (Math.Abs(ms - mult * baseMs) > 2.0) continue;
+                if (!HasActiveBaseSubscriber(kvp.Key)) continue;
                 if (baseMs > bestBaseMs)
                 {
                     bestBase = candidate;
@@ -630,18 +729,31 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
         private void OnSharedBeatWake(SharedBeat beat)
         {
             if (_parkedOn == beat) _parkedOn = null;
-            if (_closed || _unfocusedPaused) return;
+            if (_closed || (_windowInactive && !HasActiveSubscriberWhileInactive())) return;
             Request();
         }
 
         /// <summary>True when the shared beat for <paramref name="own"/>'s interval is due on this frame.</summary>
-        internal bool BeatDue(FrameGate own, TimeSpan now) => BeatDue(own.Interval, now);
+        internal bool BeatDue(FrameGate own, TimeSpan now) => BeatDue(own.Interval, own.Interval, now);
 
-        internal bool BeatDue(FrameClock clock, TimeSpan now) => BeatDue(EffectiveInterval(clock), now);
+        internal bool BeatDue(FrameClock clock, TimeSpan now) => BeatDue(clock.Interval, EffectiveInterval(clock), now);
 
-        private bool BeatDue(TimeSpan interval, TimeSpan now)
+        private bool BeatDue(TimeSpan baseInterval, TimeSpan interval, TimeSpan now)
         {
             var beat = ResolveBeat(interval, create: true, out int mult)!;
+            long key = (long)Math.Round(baseInterval.TotalMilliseconds);
+            bool hasSeen = _lastWindowBeat.TryGetValue(key, out var seen);
+            if (hasSeen)
+            {
+                if (seen.FrameSeq == _frameSeq && seen.TickTime == now) return true;
+                double minElapsed = (mult > 1
+                    ? Math.Min(seen.Interval.TotalMilliseconds, Math.Min(interval.TotalMilliseconds, mult * beat.Gate.Interval.TotalMilliseconds))
+                    : Math.Min(seen.Interval.TotalMilliseconds, interval.TotalMilliseconds)) - FrameGate.SlackMs;
+                // Guard cross-beat transitions (calm-idle switches or uncoalescing onto a fresh bucket)
+                // before advancing beat.Gate so early frames never double-tick or shift a fresh beat's phase.
+                if (!ReferenceEquals(seen.Beat, beat) && (now - seen.TickTime).TotalMilliseconds < minElapsed)
+                    return false;
+            }
             if (beat.Frame != now)
             {
                 beat.Frame = now;
@@ -654,36 +766,36 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
                 }
             }
             if (beat.Epoch == 0) return false;
-            long key = (long)Math.Round(interval.TotalMilliseconds);
-            if (_lastWindowBeat.TryGetValue(key, out var seen))
+            if (hasSeen && ReferenceEquals(seen.Beat, beat))
             {
-                if (seen.FrameSeq == _frameSeq) return true;
-                double minElapsed = mult > 1
-                    ? Math.Min(interval.TotalMilliseconds, mult * beat.Gate.Interval.TotalMilliseconds) - FrameGate.SlackMs
-                    : interval.TotalMilliseconds - FrameGate.SlackMs;
-                if (ReferenceEquals(seen.Beat, beat))
-                {
-                    if (seen.Epoch == beat.Epoch) return false;
-                    if (mult > 1 && (beat.Epoch - seen.Epoch) < mult && (now - seen.TickTime).TotalMilliseconds < minElapsed)
-                        return false;
-                }
-                else if ((now - seen.TickTime).TotalMilliseconds < minElapsed)
-                {
+                if (seen.Epoch == beat.Epoch) return false;
+                double minElapsed = (mult > 1
+                    ? Math.Min(seen.Interval.TotalMilliseconds, Math.Min(interval.TotalMilliseconds, mult * beat.Gate.Interval.TotalMilliseconds))
+                    : Math.Min(seen.Interval.TotalMilliseconds, interval.TotalMilliseconds)) - FrameGate.SlackMs;
+                if (mult > 1 && (beat.Epoch - seen.Epoch) < mult && (now - seen.TickTime).TotalMilliseconds < minElapsed)
                     return false;
-                }
             }
             if ((now - beat.EpochTime).TotalMilliseconds > FrameGate.SlackMs) return false;
-            _lastWindowBeat[key] = (beat, beat.Epoch, _frameSeq, now);
+            _lastWindowBeat[key] = (beat, beat.Epoch, _frameSeq, now, interval);
             return true;
         }
 
         private void OnFrame(TimeSpan now)
         {
-            if (_closed || _unfocusedPaused) { _requested = false; Unpark(); return; }
+            if (_closed) { _requested = false; Unpark(); return; }
+            if (_windowInactive && !HasActiveSubscriberWhileInactive())
+            {
+                _requested = false;
+                Unpark();
+                if (_subs.Count > 0 && _top.TryGetTarget(out var inactiveTop) && inactiveTop.PlatformImpl != null)
+                    Sleep(inactiveTop);
+                return;
+            }
             _frameSeq++;
             foreach (var s in _snapshot)
             {
-                if (_closed || _unfocusedPaused) break;
+                if (_closed) break;
+                if (_windowInactive && s.Target is FrameClock { PauseWhenInactive: true }) continue;
                 try { s(now); }
                 catch (Exception ex) { Serilog.Log.Debug("FrameClock subscriber: {E}", ex.Message); }
             }
@@ -691,7 +803,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
             // the next pulse and its animation timer (or the compositor) brings that pulse round.
             // Posting the re-arm instead schedules an immediate render op and spins the dispatcher.
             _requested = false;
-            if (_closed || _subs.Count == 0 || _unfocusedPaused) return;
+            if (_closed || _subs.Count == 0) return;
             var wait = UntilNextBeat(now, out var due, out var beat);
             if (wait <= TimeSpan.Zero) { Request(); return; }
             if (wait == TimeSpan.MaxValue)
@@ -721,7 +833,6 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
         {
             due = TimeSpan.MaxValue;
             earliestBeat = null;
-            if (_unfocusedPaused) return TimeSpan.MaxValue;
             bool calm = IsCalmIdle;
             _inCalmIdle = calm;
             foreach (var s in _snapshot)
@@ -730,28 +841,53 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
                 if (!c.IsEnabled || Gated(c)) continue;
                 var interval = calm && c.Interval < CalmIdleInterval ? CalmIdleInterval : c.Interval;
                 var beat = ResolveBeat(interval, create: false, out int mult);
-                if (beat == null) return TimeSpan.Zero;
-                var next = beat.Gate.NextDue;
-                if (next == TimeSpan.MinValue) return TimeSpan.Zero;
-                if (mult > 1)
+                long key = (long)Math.Round(c.Interval.TotalMilliseconds);
+                bool hasSeen = _lastWindowBeat.TryGetValue(key, out var seen);
+                if (beat == null)
                 {
-                    long key = (long)Math.Round(interval.TotalMilliseconds);
-                    if (_lastWindowBeat.TryGetValue(key, out var seen))
+                    if (!hasSeen) return TimeSpan.Zero;
+                    beat = ResolveBeat(interval, create: true, out mult)!;
+                }
+                var next = beat.Gate.NextDue;
+                if (next == TimeSpan.MinValue && !hasSeen) return TimeSpan.Zero;
+                if (hasSeen)
+                {
+                    if (ReferenceEquals(seen.Beat, beat))
                     {
-                        if (ReferenceEquals(seen.Beat, beat))
+                        if (mult > 1 && next != TimeSpan.MinValue)
                         {
                             long epochsLeft = mult - (beat.Epoch - seen.Epoch);
                             if (epochsLeft > 1)
                                 next += TimeSpan.FromTicks(beat.Gate.Interval.Ticks * (epochsLeft - 1));
                         }
-                        else
+                    }
+                    else
+                    {
+                        double minElapsed = (mult > 1
+                            ? Math.Min(seen.Interval.TotalMilliseconds, Math.Min(interval.TotalMilliseconds, mult * beat.Gate.Interval.TotalMilliseconds))
+                            : Math.Min(seen.Interval.TotalMilliseconds, interval.TotalMilliseconds)) - FrameGate.SlackMs;
+                        var ownDue = seen.TickTime + TimeSpan.FromMilliseconds(Math.Max(0, minElapsed));
+                        if (next == TimeSpan.MinValue || (mult == 1 && next < now))
                         {
-                            var ownDue = seen.TickTime + interval - TimeSpan.FromMilliseconds(FrameGate.SlackMs);
-                            while (next + TimeSpan.FromMilliseconds(2) < ownDue)
-                                next += beat.Gate.Interval;
+                            next = ownDue;
+                        }
+                        else if (next + TimeSpan.FromMilliseconds(2) < ownDue)
+                        {
+                            long stepTicks = beat.Gate.Interval.Ticks;
+                            if (stepTicks > 0)
+                            {
+                                long diff = (ownDue - next).Ticks;
+                                long steps = (diff + stepTicks - 1) / stepTicks;
+                                next += TimeSpan.FromTicks(steps * stepTicks);
+                            }
+                            else
+                            {
+                                next = ownDue;
+                            }
                         }
                     }
                 }
+                if (next == TimeSpan.MinValue) return TimeSpan.Zero;
                 if (next < due) { due = next; earliestBeat = beat; }
             }
             if (due == TimeSpan.MaxValue) return due;
