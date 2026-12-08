@@ -11,6 +11,7 @@ public partial class EmiDeskWindow
     {
         if (PresentationActive || !IsVisible) return;
         if (!AskLive) StopAskTimer();
+        if (PropUp) HideProp();
         CancelChain();
         CancelHold();
         engine.Ack(line.Id, spoke: !line.Hold);
