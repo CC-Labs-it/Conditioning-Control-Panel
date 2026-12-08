@@ -259,6 +259,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             };
             if (this.FindControl<Border>("BtnAvatarGeneration") is { } genPill)
                 genPill.PointerPressed += OnGenerationPillPointerPressed;
+            if (this.FindControl<Border>("BtnDressingRoom") is { } hanger)
+                hanger.PointerPressed += OnDressingRoomPointerPressed;
             this.FindControl<ContextMenu>("AvatarContextMenu")!.Opened += (_, _) => { UpdateQuickMenuState(); PopulatePersonalityMenu(); };
 
             // Pose switching for static avatars. ApplyAvatarSet below starts it only when more than

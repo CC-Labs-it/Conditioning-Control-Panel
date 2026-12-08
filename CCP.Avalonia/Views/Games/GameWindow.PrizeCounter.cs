@@ -59,6 +59,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         internal static GameWindow? LaunchPrizeCounter(string from = "wallet", string? tab = null, Action<string>? onClosed = null)
         {
             tab = PrizeCounterRules.CounterTab(tab);
+            if (DressingRoomHost.IsOpen) DressingRoomHost.CloseFor(DressingRoomHost.CloseCounter);   // one sheet at a time
             // WPF Launch: a wallet door slides the 2D sheet down inside its own window (PrizeSheetHost); its second
             // press closes it; one counter at a time. Game doors keep this window on this head (no game sheet yet).
             var want = CounterSheetRules.PickSurface(from, onClosed != null, force3D: true);   // force3D: no game sheet here, game doors get the window

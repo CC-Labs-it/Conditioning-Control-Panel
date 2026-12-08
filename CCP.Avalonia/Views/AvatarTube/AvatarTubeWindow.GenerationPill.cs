@@ -35,6 +35,7 @@ public partial class AvatarTubeWindow
             // The glitch is a blink: keep the pill's layout slot (Hidden) so the plate does not jump.
             var target = show ? PillVisibility.Visible : (hasRow && !IsPortraitMode && glitchUp) ? PillVisibility.Hidden : PillVisibility.Collapsed;
             PaintGenerationPill(pill);
+            UpdateDressingRoomDoor();
             if (_genPillTarget == target) return;
             _genPillTarget = target;
             FadeGenerationPill(pill, target);

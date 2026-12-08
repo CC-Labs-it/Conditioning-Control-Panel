@@ -320,6 +320,7 @@ public sealed class PanicSurfacesTests
         "awareness-observer",
         "tour",
         "games",
+        "dressing-room",
         "rain-wardrobe",
         "upgrade-intro",
         "home-profile-notice",
