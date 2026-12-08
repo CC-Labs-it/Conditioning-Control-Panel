@@ -432,10 +432,16 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
 
         private void Request()
         {
-            if (_closed || _requested || _subs.Count == 0) { Unpark(); return; }
-            if (_windowInactive && !HasActiveSubscriberWhileInactive()) { Unpark(); return; }
+            if (_closed || _subs.Count == 0) { Unpark(); return; }
+            if (_windowInactive && !HasActiveSubscriberWhileInactive())
+            {
+                Unpark();
+                if (_top.TryGetTarget(out var inactiveTop) && inactiveTop.PlatformImpl != null) Sleep(inactiveTop);
+                return;
+            }
             Unpark();
             Wake(false);
+            if (_requested) return;
             if (!_top.TryGetTarget(out var top) || top.PlatformImpl == null) { OnTopClosed(top, EventArgs.Empty); return; }
             _requested = true;
             System.Threading.Interlocked.Increment(ref FrameRequests);

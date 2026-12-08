@@ -33,14 +33,8 @@ namespace ConditioningControlPanel.Avalonia.Controls
 
         internal static void ResetColorFilterCacheForTests()
         {
-            List<SKColorFilter> toDispose;
-            lock (ColorFilterCacheLock)
-            {
-                if (ColorFilterCache.Count == 0) return;
-                toDispose = new List<SKColorFilter>(ColorFilterCache.Values);
-                ColorFilterCache.Clear();
-            }
-            foreach (var f in toDispose) f.Dispose();
+            // SKObject's finalizer safely unrefs the <= 64 dropped handles after any concurrent render call releases its reference.
+            lock (ColorFilterCacheLock) ColorFilterCache.Clear();
         }
 
         private static SKColorFilter GetOrCreateColorFilter(Color c, out bool ownsFilter)

@@ -1164,4 +1164,90 @@ public sealed class FrameClockTests
         }
         return Task.CompletedTask;
     });
+
+    [Fact]
+    public Task HiddenFiniteClockOnInactiveWindowSleepsAndWakesWhenShownWhileUnfocused() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        EnsureApp();
+        TopLevelFrameSource.ResetSharedBeatsForTests();
+        var hiddenVisual = new Border { Width = 10, Height = 10, IsVisible = false };
+        var ambientVisual = new Border { Width = 10, Height = 10 };
+        var w = new Window
+        {
+            Width = 100,
+            Height = 100,
+            Content = new StackPanel { Children = { hiddenVisual, ambientVisual } },
+            ShowActivated = false,
+        };
+        w.Show();
+        var finiteClock = new FrameClock(hiddenVisual) { Interval = TimeSpan.FromMilliseconds(33) };
+        var ambientClock = new FrameClock(ambientVisual) { Interval = TimeSpan.FromMilliseconds(33), PauseWhenInactive = true };
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            var src = TopLevelFrameSource.For(w);
+            src.EnableWindowCadenceControl();
+
+            Action<TimeSpan>? pending = null;
+            int requestCalls = 0, finiteTicks = 0, ambientTicks = 0;
+            src.RequestFrameOverride = (_, f) => { requestCalls++; pending = f; };
+            finiteClock.Tick += (_, _) => finiteTicks++;
+            ambientClock.Tick += (_, _) => ambientTicks++;
+
+            void Step(double ms)
+            {
+                var fn = pending;
+                pending = null;
+                fn?.Invoke(TimeSpan.FromMilliseconds(ms));
+            }
+
+            // Deactivate with no subscribers so the window is inactive and not yet asleep.
+            src.SetWindowActive(true);
+            src.SetWindowActive(false);
+            Assert.True(src.IsUnfocusedPaused);
+            Assert.False(src.IsAsleep);
+
+            // Subscribing a hidden PauseWhenInactive=false clock on an inactive window must sleep
+            // (hooking LayoutUpdated/PropertyChanged) rather than staying unhooked.
+            finiteClock.Start();
+            Assert.True(src.IsAsleep);
+            Assert.False(src.IsRequesting);
+            Assert.Null(pending);
+
+            // Showing its owner while the window remains unfocused wakes and ticks without needing focus.
+            hiddenVisual.IsVisible = true;
+            Pump();
+            Assert.True(src.IsUnfocusedPaused);
+            Assert.False(src.IsAsleep);
+            Assert.True(src.IsRequesting);
+            Assert.NotNull(pending);
+            Step(33);
+            Assert.Equal(1, finiteTicks);
+
+            // Waking across an already in-flight frame must clear IsAsleep without duplicating the frame request.
+            finiteClock.Stop();
+            src.SetWindowActive(true);
+            ambientClock.Start();
+            Assert.True(src.IsRequesting);
+            int requestsBefore = requestCalls;
+            src.SetWindowActive(false);
+            Assert.True(src.IsAsleep);
+            Assert.True(src.IsRequesting);
+
+            finiteClock.Start();
+            Assert.False(src.IsAsleep);
+            Assert.True(src.IsRequesting);
+            Assert.Equal(requestsBefore, requestCalls);
+            Step(66);
+            Assert.Equal(2, finiteTicks);
+            Assert.Equal(0, ambientTicks);
+        }
+        finally
+        {
+            ambientClock.Stop();
+            finiteClock.Stop();
+            w.Close();
+        }
+        return Task.CompletedTask;
+    });
 }
