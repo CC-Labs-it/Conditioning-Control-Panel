@@ -112,6 +112,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             if (_page != null || _disposed) return;
             _page = PageFactory(this);
             _pageSlot.Children.Add(_page);
+            BuildHidden(_page);
+        }
+
+        /// <summary>
+        /// The page slot stays hidden until the page says <c>ready</c>, and layout never measures a hidden subtree, so a
+        /// templated page (WebHost is a UserControl) never got its template: its content, and with it the NativeWebView,
+        /// never reached the visual tree, no browser was ever created, no <c>ready</c> could come and the sheet sat on
+        /// its waiting card for good. Build the template and the presenter's content by hand: the native view attaches
+        /// (and starts its browser) while hidden, and it stays hidden until the slot shows.
+        /// </summary>
+        internal static void BuildHidden(Control page)
+        {
+            try
+            {
+                if (page is not global::Avalonia.Controls.Primitives.TemplatedControl templated) return;
+                templated.ApplyTemplate();
+                (templated as ContentControl)?.Presenter?.ApplyTemplate();
+            }
+            catch (Exception ex) { Log.Warning("PrizeSheet: the page could not be built while hidden: {E}", ex.Message); }
         }
 
         private void Navigate(Uri url)
