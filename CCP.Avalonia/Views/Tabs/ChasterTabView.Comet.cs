@@ -1,3 +1,4 @@
+using System.Threading;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls;
 
@@ -22,18 +23,24 @@ public partial class ChasterTabView
         _linkComet = null;
     }
 
+    private void PostLinkComet()
+    {
+        var generation = Volatile.Read(ref _fxBurstGeneration);
+        Dispatcher.UIThread.Post(() => { if (generation == Volatile.Read(ref _fxBurstGeneration) && _attached) RefreshLinkComet(); }, DispatcherPriority.Loaded);
+    }
+
     private void HookLinkComet()
     {
         AttachedToVisualTree += (_, _) => AmbientFxCanvas.Env.MotionGateChanged += RefreshLinkComet;
         DetachedFromVisualTree += (_, _) => AmbientFxCanvas.Env.MotionGateChanged -= RefreshLinkComet;
         // Visibility propagation and the layer can finish after OnTabShown/Loaded.
-        Loaded += (_, _) => Dispatcher.UIThread.Post(RefreshLinkComet, DispatcherPriority.Loaded);
+        Loaded += (_, _) => PostLinkComet();
         DetachedFromVisualTree += (_, _) => StopLinkComet();
         PropertyChanged += (_, e) =>
         {
             if (e.Property != IsVisibleProperty) return;
             if (!IsVisible) StopLinkComet();
-            else Dispatcher.UIThread.Post(RefreshLinkComet, DispatcherPriority.Loaded);
+            else PostLinkComet();
         };
     }
 }
