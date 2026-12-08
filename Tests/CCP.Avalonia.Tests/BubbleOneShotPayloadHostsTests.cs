@@ -67,6 +67,7 @@ public sealed class BubbleOneShotPayloadHostsTests
             BubblePayloadHost.Stop();
             CoreSettings.ServiceProvider = oldProvider;
             Dispatcher.UIThread.RunJobs();
+            SettingsService.DisarmAllPendingSaves();
             try { Directory.Delete(dir, true); } catch (IOException) { }
         }
     }
@@ -83,6 +84,7 @@ public sealed class BubbleOneShotPayloadHostsTests
             (settings.Current.OfflineMode, settings.Current.ProtectBrowserVideoPlayback, settings.Current.Welcomed,
                 settings.Current.HasAcceptedAgeVerification, settings.Current.WhatMovedCardShown, settings.Current.AvatarEnabled)
                 = (false, false, true, true, 1, false);
+            settings.Current.SeenFeatureIntros.AddRange(FeatureIntros.All.Keys);
             var shell = new MainShellWindow();
             using var lifetime = new ClassicDesktopStyleApplicationLifetime
             {
@@ -103,7 +105,8 @@ public sealed class BubbleOneShotPayloadHostsTests
                 host.NewScrolllerEngine()(true);
                 media.OnMediaStopped("test-setup");
                 LockCardWindow.EndWebVideo();
-                media.TearDownTakeover = shell.EndWebVideoTakeover;
+                // Production App.axaml.cs:1345-1346 delegate: async post through MainShellWindow.Current.
+                media.TearDownTakeover = () => Dispatcher.UIThread.Post(() => MainShellWindow.Current?.EndWebVideoTakeover());
                 body(shell, host, navigated, scripts);
             }
             finally
@@ -112,6 +115,7 @@ public sealed class BubbleOneShotPayloadHostsTests
                 media.TearDownTakeover = oldTeardown;
                 media.OnMediaStopped("test-teardown");
                 LockCardWindow.EndWebVideo();
+                FeatureIntroPopup.CancelPending();
                 lifetimeField.SetValue(Application.Current, oldLifetime);
                 shell.Close();
                 Dispatcher.UIThread.RunJobs();
@@ -399,6 +403,7 @@ public sealed class BubbleOneShotPayloadHostsTests
             EffectPayload.GlobalDurationMult = oldMult;
             CoreSettings.ServiceProvider = oldProvider;
             Dispatcher.UIThread.RunJobs();
+            SettingsService.DisarmAllPendingSaves();
             try { Directory.Delete(dir, true); } catch (IOException) { }
         }
     });
@@ -578,6 +583,325 @@ public sealed class BubbleOneShotPayloadHostsTests
                 BubblePayloadHost.HostProvider = oldHost;
                 SubliminalWhisperShow.After = oldAfter;
                 CoreAudio.PlayStoppableProvider = oldStoppable;
+                SubliminalOverlay.IsAvailable = oldAvail;
+                SubliminalOverlay.ConfigureClassic = oldConfigure;
+                SubliminalOverlay.StackOverVideo = oldStack;
+                SubliminalOverlayWindow.RequestFrame = oldReqFrame;
+            }
+        });
+    });
+
+    [Fact]
+    public void HtLinkPayloadStopTearsDownSynchronouslyUnderProductionTeardownAndGuardsClosedShell() => AvaloniaTestDispatcher.Run(() =>
+    {
+        WithBrowserShell((shell, _, navigated, scripts) =>
+        {
+            var media = BrowserMediaSession.Shared;
+            var s = CoreSettings.Current;
+            s.ActiveModId = "bubble-mod";
+            s.VideoLinksByMod = new Dictionary<string, Dictionary<string, string>>
+            {
+                ["bubble-mod"] = new() { ["Clip"] = "https://127.0.0.1/video/bubble-sync" }
+            };
+
+            // 1. Stop tears down synchronously (before RunJobs) and does not queue a stale post that kills a newer takeover.
+            BubblePayloadHost.Fire(new HtLinkPayload());
+            Assert.True(LockCardWindow.WebVideoClaimed);
+            BubblePayloadHost.Stop();
+            Assert.False(LockCardWindow.WebVideoClaimed);
+            Assert.Null(media.Owner);
+            Assert.Contains(WebHostTakeover.StopScript, scripts);
+
+            scripts.Clear();
+            BubblePayloadHost.Fire(new HtLinkPayload());
+            Assert.Equal(2, navigated.Count);
+            Assert.True(LockCardWindow.WebVideoClaimed);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(LockCardWindow.WebVideoClaimed);
+            Assert.Equal(BrowserMediaSession.MediaOwner.Chaos, media.Owner);
+            Assert.True(BubblePayloadHost.HtLinkOwnedActive);
+            Assert.DoesNotContain(WebHostTakeover.StopScript, scripts);
+
+            // 2. Shell close still clears LockCardWindow.WebVideoClaimed even when MainShellWindow.Current is already null.
+            var lifetime = (ClassicDesktopStyleApplicationLifetime)Application.Current!.ApplicationLifetime!;
+            lifetime.MainWindow = null;
+            Assert.Null(MainShellWindow.Current);
+            shell.Close();
+            Assert.Null(media.Owner);
+            Assert.False(LockCardWindow.WebVideoClaimed);
+            Assert.False(BubblePayloadHost.HtLinkOwnedActive);
+            Assert.Contains(WebHostTakeover.StopScript, scripts);
+
+            // 3. Firing against a closed shell (PlatformImpl == null) is a clean no-op with zero media claim.
+            navigated.Clear();
+            lifetime.MainWindow = shell;
+            Assert.Null(shell.PlatformImpl);
+            BubblePayloadHost.Fire(new HtLinkPayload());
+            Assert.Empty(navigated);
+            Assert.Null(media.Owner);
+            Assert.False(LockCardWindow.WebVideoClaimed);
+            Assert.False(BubblePayloadHost.HtLinkOwnedActive);
+        });
+    });
+
+    [Theory]
+    [InlineData("stop-all")]
+    [InlineData("finish-video-freeze")]
+    public void WhisperPayloadStopAllAndFinishVideoFreezeCloseBubbleCardCleanly(string mode) => AvaloniaTestDispatcher.Run(() =>
+    {
+        WithTempSettings(settings =>
+        {
+            var oldHost = BubblePayloadHost.HostProvider;
+            var oldAfter = SubliminalWhisperShow.After;
+            var oldAvail = SubliminalOverlay.IsAvailable;
+            var oldConfigure = SubliminalOverlay.ConfigureClassic;
+            var oldStack = SubliminalOverlay.StackOverVideo;
+            var oldReqFrame = SubliminalOverlayWindow.RequestFrame;
+            var host = new Window();
+            try
+            {
+                host.Show();
+                var s = settings.Current;
+                s.SubliminalEnabled = false;
+                s.SubAudioEnabled = true;
+                s.SubAudioMuted = true;
+                s.SubliminalSolidMode = false;
+                s.UnifiedOverlayHost = false;
+                s.SubliminalStealsFocus = false;
+                s.SubliminalPool = new Dictionary<string, bool> { ["GOOD GIRL"] = true };
+                BubblePayloadHost.HostProvider = () => host;
+                SubliminalWhisperShow.After = (_, _) => { };
+                SubliminalOverlay.IsAvailable = () => true;
+                SubliminalOverlay.ConfigureClassic = (_, _) => true;
+                SubliminalOverlay.StackOverVideo = _ => { };
+                SubliminalOverlayWindow.RequestFrame = (_, _) => { };
+
+                BubblePayloadHost.Fire(new AudioPayload());
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(SubliminalOverlay.ActiveCardCount > 0);
+
+                if (mode == "stop-all") SubliminalWhisperShow.StopAll();
+                else SubliminalWhisperShow.FinishVideoFreeze(cancelled: true);
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(0, SubliminalOverlay.ActiveCardCount);
+
+                SubliminalWhisperShow.StopBubbleWhisper();
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(0, SubliminalOverlay.ActiveCardCount);
+            }
+            finally
+            {
+                BubblePayloadHost.Stop();
+                SubliminalWhisperShow.StopAll();
+                SubliminalOverlay.CloseAll();
+                host.Close();
+                BubblePayloadHost.HostProvider = oldHost;
+                SubliminalWhisperShow.After = oldAfter;
+                SubliminalOverlay.IsAvailable = oldAvail;
+                SubliminalOverlay.ConfigureClassic = oldConfigure;
+                SubliminalOverlay.StackOverVideo = oldStack;
+                SubliminalOverlayWindow.RequestFrame = oldReqFrame;
+            }
+        });
+    });
+
+    [Fact]
+    public async Task WhisperPayloadDelayedResetOffThreadRespectsStopAndAsyncFinishClearsStopHandle() => await AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        EnsureApp();
+        var oldProvider = CoreSettings.ServiceProvider;
+        var dir = Path.Combine(Path.GetTempPath(), "ccp-bubble-whisper-race-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var svc = new SettingsService(Path.Combine(dir, "settings.json"));
+        CoreSettings.ServiceProvider = () => svc;
+
+        var oldHost = BubblePayloadHost.HostProvider;
+        var oldAfter = SubliminalWhisperShow.After;
+        var oldRoll = SubliminalWhisperShow.Roll;
+        var oldStoppable = CoreAudio.PlayStoppableProvider;
+        var oldDuck = CoreAudio.DuckProvider;
+        var oldUnduck = CoreAudio.UnduckProvider;
+        using var coreMods = new CoreModsSnapshot();
+        var oldMods = global::ConditioningControlPanel.Avalonia.App.Mods;
+        if (oldMods is null) global::ConditioningControlPanel.Avalonia.App.StartMods();
+        var mods = global::ConditioningControlPanel.Avalonia.App.Mods!;
+        var startModId = mods.ActiveModId;
+        mods.ActivateMod(BuiltInMods.BambiSleepId);
+        var host = new Window();
+        var timers = new List<(int Ms, Action Then)>();
+        var events = new List<string>();
+        int bubbleStops = 0;
+        int ambientStops = 0;
+        try
+        {
+            host.Show();
+            var s = svc.Current;
+            s.SubAudioEnabled = true;
+            s.SubAudioMuted = false;
+            s.AudioDuckingEnabled = true;
+            s.DuckingLevel = 70;
+            s.SubliminalPool = new Dictionary<string, bool> { ["Bambi Freeze"] = true };
+            BubblePayloadHost.HostProvider = () => host;
+            SubliminalWhisperShow.After = (ms, then) => timers.Add((ms, then));
+            SubliminalWhisperShow.Roll = () => 0.5;
+            CoreAudio.DuckProvider = lvl => events.Add("duck:" + lvl);
+            CoreAudio.UnduckProvider = _ => events.Add("unduck");
+
+            // 1. ThreadPool-dispatched Freeze -> Reset timer dropped cleanly after StopAll / BubblePayloadHost.Stop.
+            CoreAudio.PlayStoppableProvider = (path, _, _, _, _) =>
+            {
+                events.Add("play:" + Path.GetFileName(path));
+                return () => bubbleStops++;
+            };
+            BubblePayloadHost.Fire(new AudioPayload());
+            var resetTimer = Assert.Single(timers, t => t.Ms >= 4000);
+            timers.Clear();
+            events.Clear();
+            BubblePayloadHost.Stop();
+            Assert.Equal(1, bubbleStops);
+
+            await Task.Run(() => resetTimer.Then());
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(events);
+            Assert.Empty(timers);
+
+            // 2. Synchronous/async onFinished during PlayStoppable clears _stopBubbleWhisper cleanly so later stop does not invoke stale stop.
+            bubbleStops = 0;
+            CoreAudio.PlayStoppableProvider = (_, _, _, _, done) =>
+            {
+                done?.Invoke();
+                return () => bubbleStops++;
+            };
+            BubblePayloadHost.Fire(new AudioPayload());
+            CoreAudio.PlayStoppableProvider = (_, _, _, _, _) => () => ambientStops++;
+            SubliminalWhisperShow.Phrase("Bambi Reset");
+            BubblePayloadHost.Stop();
+            Assert.Equal(0, bubbleStops);
+            Assert.Equal(0, ambientStops);
+        }
+        finally
+        {
+            BubblePayloadHost.Stop();
+            SubliminalWhisperShow.StopAll();
+            SubliminalOverlay.CloseAll();
+            host.Close();
+            if (mods.ActiveModId != startModId) mods.ActivateMod(startModId);
+            typeof(global::ConditioningControlPanel.Avalonia.App)
+                .GetProperty(nameof(global::ConditioningControlPanel.Avalonia.App.Mods), BindingFlags.Static | BindingFlags.NonPublic)!
+                .SetValue(null, oldMods);
+            BubblePayloadHost.HostProvider = oldHost;
+            SubliminalWhisperShow.After = oldAfter;
+            SubliminalWhisperShow.Roll = oldRoll;
+            CoreAudio.PlayStoppableProvider = oldStoppable;
+            CoreAudio.DuckProvider = oldDuck;
+            CoreAudio.UnduckProvider = oldUnduck;
+            CoreSettings.ServiceProvider = oldProvider;
+            Dispatcher.UIThread.RunJobs();
+            SettingsService.DisarmAllPendingSaves();
+            try { Directory.Delete(dir, true); } catch (IOException) { }
+        }
+    });
+
+    [Fact]
+    public void WhisperPayloadSkipsClosedHostAndRetiresPreviousWhisperWhenSwitchingHosts() => AvaloniaTestDispatcher.Run(() =>
+    {
+        WithTempSettings(settings =>
+        {
+            var oldHost = BubblePayloadHost.HostProvider;
+            var oldAfter = SubliminalWhisperShow.After;
+            var oldRoll = SubliminalWhisperShow.Roll;
+            var oldStoppable = CoreAudio.PlayStoppableProvider;
+            var oldDuck = CoreAudio.DuckProvider;
+            var oldAvail = SubliminalOverlay.IsAvailable;
+            var oldConfigure = SubliminalOverlay.ConfigureClassic;
+            var oldStack = SubliminalOverlay.StackOverVideo;
+            var oldReqFrame = SubliminalOverlayWindow.RequestFrame;
+
+            var closedHost = new Window();
+            var hostA = new Window();
+            var hostB = new Window();
+            var timers = new List<(int Ms, Action Then)>();
+            int played = 0;
+            int stopped = 0;
+            try
+            {
+                closedHost.Show();
+                closedHost.Close();
+                Assert.Null(closedHost.PlatformImpl);
+                hostA.Show();
+                hostB.Show();
+
+                var s = settings.Current;
+                s.SubliminalEnabled = false;
+                s.SubAudioEnabled = true;
+                s.SubAudioMuted = false;
+                s.SubliminalSolidMode = false;
+                s.UnifiedOverlayHost = false;
+                s.SubliminalStealsFocus = false;
+                s.SubliminalPool = new Dictionary<string, bool> { ["Freeze"] = true };
+
+                SubliminalWhisperShow.After = (ms, then) => timers.Add((ms, then));
+                SubliminalWhisperShow.Roll = () => 0.99; // skip reset roll
+                CoreAudio.DuckProvider = _ => { };
+                CoreAudio.PlayStoppableProvider = (_, _, _, _, _) => { played++; return () => stopped++; };
+                SubliminalOverlay.IsAvailable = () => true;
+                SubliminalOverlay.ConfigureClassic = (_, _) => true;
+                SubliminalOverlay.StackOverVideo = _ => { };
+                SubliminalOverlayWindow.RequestFrame = (_, _) => { };
+
+                // 1. Firing on a closed host is a clean no-op with zero timers, audio, or cards.
+                BubblePayloadHost.HostProvider = () => closedHost;
+                BubblePayloadHost.Fire(new AudioPayload());
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(0, played);
+                Assert.Empty(timers);
+                Assert.Equal(0, SubliminalOverlay.ActiveCardCount);
+
+                // 2. Switching from hostA to hostB retires hostA's whisper and unsubscribes hostA.Closed.
+                BubblePayloadHost.HostProvider = () => hostA;
+                BubblePayloadHost.Fire(new AudioPayload());
+                Assert.Equal(1, played);
+                var leadA = Assert.Single(timers, t => t.Ms == SubliminalWhisper.HapticLeadMs);
+                timers.Clear();
+
+                BubblePayloadHost.HostProvider = () => hostB;
+                BubblePayloadHost.Fire(new AudioPayload());
+                Assert.Equal(2, played);
+                Assert.Equal(1, stopped); // hostA whisper retired before hostB started
+
+                // Stale hostA timer does nothing, and closing hostA leaves hostB's active whisper intact.
+                leadA.Then();
+                hostA.Close();
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(1, stopped);
+
+                // hostB's lead + visual gap still opens its card, and closing hostB tears it down completely.
+                var leadB = Assert.Single(timers, t => t.Ms == SubliminalWhisper.HapticLeadMs);
+                timers.Remove(leadB);
+                leadB.Then();
+                var gapB = Assert.Single(timers, t => t.Ms == SubliminalWhisper.VisualAfterHapticMs);
+                timers.Remove(gapB);
+                gapB.Then();
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(SubliminalOverlay.ActiveCardCount > 0);
+
+                hostB.Close();
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(2, stopped);
+                Assert.Equal(0, SubliminalOverlay.ActiveCardCount);
+            }
+            finally
+            {
+                BubblePayloadHost.Stop();
+                SubliminalWhisperShow.StopAll();
+                SubliminalOverlay.CloseAll();
+                hostA.Close();
+                hostB.Close();
+                BubblePayloadHost.HostProvider = oldHost;
+                SubliminalWhisperShow.After = oldAfter;
+                SubliminalWhisperShow.Roll = oldRoll;
+                CoreAudio.PlayStoppableProvider = oldStoppable;
+                CoreAudio.DuckProvider = oldDuck;
                 SubliminalOverlay.IsAvailable = oldAvail;
                 SubliminalOverlay.ConfigureClassic = oldConfigure;
                 SubliminalOverlay.StackOverVideo = oldStack;

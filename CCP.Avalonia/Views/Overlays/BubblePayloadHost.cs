@@ -106,7 +106,7 @@ internal static class BubblePayloadHost
 
     // WPF Services/Chaos/EffectPayload.cs:262-294: one-shot HypnoTube takeover in the embedded browser,
     // respecting browser media deferral, offline mode, lock-card occupancy and engine availability.
-    private static void OnHtLinkShellClosed(object? sender, EventArgs e) => StopHtLink();
+    private static void OnHtLinkShellClosed(object? sender, EventArgs e) => StopHtLink(shellClosed: true);
 
     private static void FireHtLink()
     {
@@ -118,7 +118,7 @@ internal static class BubblePayloadHost
         }
         var url = Chaos.HtLinkPool.PickRandom();
         if (CoreSettings.Current.OfflineMode || string.IsNullOrWhiteSpace(url)
-            || Windows.MainShellWindow.Current is not { HasBrowserEngine: true } shell)
+            || Windows.MainShellWindow.Current is not { HasBrowserEngine: true, PlatformImpl: not null } shell)
             return;
         if (!media.BeginTakeover(Services.Browser.BrowserMediaSession.MediaOwner.Chaos,
                 () => Windows.LockCardWindow.InteractionBusy))
@@ -149,22 +149,28 @@ internal static class BubblePayloadHost
         _htLinkSessionGeneration = 0;
     }
 
-    private static void StopHtLink()
+    private static void StopHtLink(bool shellClosed = false)
     {
         var shell = _htLinkShell;
         var gen = _htLinkSessionGeneration;
         ClearHtLinkTracking();
         if (gen == 0) return;
         var media = Services.Browser.BrowserMediaSession.Shared;
-        if (media.SessionGeneration != gen || media.Owner != Services.Browser.BrowserMediaSession.MediaOwner.Chaos)
+        if (media.SessionGeneration != gen) return;
+        // MainShellWindow.OnClosing runs ChaosRunHost.ForceShutdown() -> media.ForceEnd() before Closed fires,
+        // clearing media.Owner while deferring TearDownTakeover; still tear down the closing shell synchronously.
+        if (media.Owner != Services.Browser.BrowserMediaSession.MediaOwner.Chaos
+            && !(shellClosed && media.Owner == null))
             return;
-        if (media.TearDownTakeover != null)
-            media.ForceEnd("bubble-stop");
-        else
+        if (shell != null && Dispatcher.UIThread.CheckAccess())
         {
-            try { shell?.EndWebVideoTakeover(); }
+            try { shell.EndWebVideoTakeover(); }
             catch (Exception ex) { Log.Debug("Bubble: HT link teardown failed: {E}", ex.Message); }
             finally { media.OnMediaStopped("bubble-stop"); }
+        }
+        else
+        {
+            media.ForceEnd("bubble-stop");
         }
     }
 
@@ -178,8 +184,9 @@ internal static class BubblePayloadHost
 
     private static void FireWhisper(Window? host)
     {
+        if (host is { PlatformImpl: null }) return;
         if (CoreSubliminal.PickPhrase() is not { } phrase) return;
-        if (_whisperHost != null) { _whisperHost.Closed -= OnWhisperHostClosed; _whisperHost = null; }
+        StopWhisper();
         if (host != null) { _whisperHost = host; host.Closed += OnWhisperHostClosed; }
         SubliminalWhisperShow.BubbleWhisper(phrase, host);
     }
