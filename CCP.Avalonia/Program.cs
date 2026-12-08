@@ -21,11 +21,9 @@ namespace ConditioningControlPanel.Avalonia
         private static void ApplyWebKitEnv()
         {
             var pulse = ConditioningControlPanel.Services.LinuxWebKitEnv.PulseProp;
+            // libc only: programs .NET launches (xdg-open, a browser) get .NET's copy and must keep the user's saved volume and mute.
             if (ConditioningControlPanel.Services.LinuxWebKitEnv.PulsePropDefault(Environment.GetEnvironmentVariable(pulse)) is { } props)
-            {
-                Environment.SetEnvironmentVariable(pulse, props);
                 setenv(pulse, props, 0);
-            }
             var name = ConditioningControlPanel.Services.LinuxWebKitEnv.DisableDmabuf;
             // CCP_NVIDIA_PROBE replaces the probe paths, as in the tarball launcher: the test seam (WebKitEnvStartupTests).
             var seam = Environment.GetEnvironmentVariable("CCP_NVIDIA_PROBE")?.Split(' ', StringSplitOptions.RemoveEmptyEntries);
@@ -67,7 +65,7 @@ namespace ConditioningControlPanel.Avalonia
             {
                 ApplyWebKitEnv();   // before any thread or WebKitGTK init (LinuxWebKitEnv)
                 HideType1Fonts();   // before Skia or GTK first reads fontconfig
-                // --webkit-env-check prints the value WebKitGTK's own getenv sees, then exits (WebKitEnvStartupTests).
+                // --webkit-env-check prints the values WebKitGTK's own getenv sees, then the PULSE_PROP .NET child processes get, and exits (WebKitEnvStartupTests).
                 if (Array.IndexOf(args, "--webkit-env-check") >= 0)
                 {
                     foreach (var key in new[] { ConditioningControlPanel.Services.LinuxWebKitEnv.DisableDmabuf, ConditioningControlPanel.Services.LinuxWebKitEnv.PulseProp })
@@ -75,6 +73,7 @@ namespace ConditioningControlPanel.Avalonia
                         var native = getenv(key);
                         Console.WriteLine(native == IntPtr.Zero ? "unset" : "=" + System.Runtime.InteropServices.Marshal.PtrToStringUTF8(native));
                     }
+                    Console.WriteLine(new System.Diagnostics.ProcessStartInfo().Environment.TryGetValue(ConditioningControlPanel.Services.LinuxWebKitEnv.PulseProp, out var child) ? "=" + child : "unset");
                     return 0;
                 }
             }

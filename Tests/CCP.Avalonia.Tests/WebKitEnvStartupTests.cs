@@ -63,4 +63,15 @@ public class WebKitEnvStartupTests
         if (!OperatingSystem.IsLinux()) Assert.Skip("PulseAudio and the libc environment are Linux only.");
         Assert.Equal(expected, Run("/nonexistent", null, user)[1]);
     }
+
+    // #6454 review: a browser opened through xdg-open inherits .NET's environment copy, and with our PULSE_PROP in it
+    // WirePlumber would ignore the volume or mute the user saved for that browser.
+    [Theory]
+    [InlineData(null, "=state.restore-props=false", "unset")]
+    [InlineData("media.role=game", "=media.role=game", "=media.role=game")]
+    public void PulsePropStaysOutOfLaunchedProgramsUnlessTheUserSetIt(string? user, string native, string child)
+    {
+        if (!OperatingSystem.IsLinux()) Assert.Skip("PulseAudio and the libc environment are Linux only.");
+        Assert.Equal(new[] { native, child }, Run("/nonexistent", null, user)[1..]);
+    }
 }
