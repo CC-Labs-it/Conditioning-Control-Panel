@@ -23,10 +23,13 @@ internal sealed class RoomWarpEffect : PossessionEffectBase
     private bool _ownsRoom;
     private LockdownService? _lockdown;
     private Window? _window;
-    private double _width0, _height0;
+    private Window? _closedWindow;
+    private double _width0 = double.NaN, _height0 = double.NaN;
     private SizeToContent _sizeToContent0 = SizeToContent.Manual;
     private PixelPoint _position0;
+    private bool _metricsCaptured;
     private int _shrunk;
+    private int _generation;
     private PossessionLease? _lease;
     private Canvas? _layer;
     private Border? _wash;
@@ -36,6 +39,7 @@ internal sealed class RoomWarpEffect : PossessionEffectBase
     private bool _subscribed, _returning;
     private double _returnMs, _returnAngle, _returnSag, _returnOpacity;
     private TaskCompletionSource? _returned;
+    private CancellationTokenSource? _returnDelayCts;
     private double _amp = 1;
     private PossessionDirector? _rungSource;
     private Action<PossessionRung>? _onRung;
@@ -58,21 +62,32 @@ internal sealed class RoomWarpEffect : PossessionEffectBase
             ?? window?.GetVisualDescendants().OfType<Viewbox>().FirstOrDefault()?.Child as Control;
     }
 
+    private static bool IsOpen(Window? window) => window is { IsVisible: true, PlatformImpl: not null };
+
     protected override bool CanApplyCore(PossessionContext ctx, PossessionTarget? target) =>
         Volatile.Read(ref _liveCount) == 0 && ctx.Host is IAvaloniaPossessionHost host && host.GhostLayer != null
+        && IsOpen(host.PossessionWindow)
         && CanvasOf(host) is { IsEffectivelyVisible: true } canvas && !PossessionLease.IsLeased(canvas);
 
     protected override async Task ApplyCoreAsync(PossessionContext ctx, PossessionTarget? target, CancellationToken ct)
     {
-        if (ctx.Host is not IAvaloniaPossessionHost host || CanvasOf(host) is not { } canvas || host.GhostLayer is not { } layer) return;
+        if (ctx.Host is not IAvaloniaPossessionHost host || CanvasOf(host) is not { } canvas || host.GhostLayer is not { } layer
+            || !IsOpen(host.PossessionWindow))
+            throw new OperationCanceledException(ct);
+        var window = host.PossessionWindow!;
         if (Interlocked.CompareExchange(ref _liveCount, 1, 0) != 0)
             throw new InvalidOperationException("The room is already warped.");
         _ownsRoom = true;
+        int generation = ++_generation;
+        Live.Add(this);
+        _closedWindow = window;
+        window.Closed += OnWindowClosed;
         await ChargeAndPossessAsync(canvas, ct).ConfigureAwait(true);
         ct.ThrowIfCancellationRequested();
+        if (generation != _generation || !IsOpen(window) || !canvas.IsEffectivelyVisible)
+            throw new OperationCanceledException(ct);
         _lease = PossessionLease.Take(canvas);
-        if (_lease == null) return;
-        Live.Add(this);
+        if (_lease == null) throw new OperationCanceledException(ct);
         _lease.SetOrigin(0.5, 0.5);
         double amp = _amp = ctx.Photosafe ? 0.5 : 1;
         _angle = (0.5 + ctx.Rng.NextDouble() * 0.5) * (ctx.Rng.Next(2) == 0 ? -1 : 1) * amp;
@@ -85,42 +100,62 @@ internal sealed class RoomWarpEffect : PossessionEffectBase
         _frames = host.PossessionFrames;
         _frames.Subscribe(OnFrame);
         _subscribed = true;
-        _window = host.PossessionWindow;
+        _window = window;
         _lockdown = LockdownService.Current;
         if (_lockdown != null) _lockdown.EscapeAttempted += OnEscape;
         // WPF RoomWarpEffect.cs:244-251: the wash deepens with the rung while the room stays warped.
         if (App.Possession is { } director)
         {
-            _onRung = r => global::Avalonia.Threading.Dispatcher.UIThread.Post(() => RetargetWash(r));
+            _onRung = r => global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                if (generation == _generation) RetargetWash(r);
+            });
             _rungSource = director;
             director.RungChanged += _onRung;
         }
     }
 
+    private void OnWindowClosed(object? sender, EventArgs e)
+    {
+        if (IsLive) _ = UndoAsync(TimeSpan.Zero);
+        else Finish();
+    }
+
     private void OnEscape(EscapeAttempt attempt)
     {
         var w = _window;
-        if (w == null || w.WindowState != WindowState.Normal || _shrunk >= 40) return;
-        double width = double.IsNaN(w.Width) ? w.Bounds.Width : w.Width;
-        double height = double.IsNaN(w.Height) ? w.Bounds.Height : w.Height;
-        double nextWidth = width - 1, nextHeight = height - 1;
-        if (nextWidth < Math.Max(w.MinWidth, 400) || nextHeight < Math.Max(w.MinHeight, 300)) return;
-        var position = w.Position;
-        var screen = w.Screens.ScreenFromPoint(position) ?? w.Screens.Primary;
-        if (screen == null) return;
-        double scale = screen.Scaling;
-        var next = new PixelPoint(position.X + (int)Math.Round(2 * scale), position.Y + (int)Math.Round(2 * scale));
-        if (next.X + nextWidth * scale > screen.WorkingArea.Right || next.Y + nextHeight * scale > screen.WorkingArea.Bottom) return;
-        if (_shrunk == 0)
+        if (w == null || _returning || !IsLive || !IsOpen(w) || w.WindowState != WindowState.Normal || _shrunk >= 40) return;
+        try
         {
-            // WPF RoomWarpEffect.cs:314: capture SizeToContent before squeezing; Avalonia Window.Show
-            // writes LocalValue on Width/Height, so SizeToContent itself determines content-sized axes.
-            _sizeToContent0 = w.SizeToContent;
-            _width0 = width; _height0 = height; _position0 = position;
-            if (_sizeToContent0 != SizeToContent.Manual) w.SizeToContent = SizeToContent.Manual;
+            double width = double.IsNaN(w.Width) ? w.Bounds.Width : w.Width;
+            double height = double.IsNaN(w.Height) ? w.Bounds.Height : w.Height;
+            double nextWidth = width - 1, nextHeight = height - 1;
+            double minWidth = double.IsFinite(w.MinWidth) ? Math.Max(w.MinWidth, 400) : 400;
+            double minHeight = double.IsFinite(w.MinHeight) ? Math.Max(w.MinHeight, 300) : 300;
+            if (!double.IsFinite(nextWidth) || !double.IsFinite(nextHeight) || nextWidth < minWidth || nextHeight < minHeight) return;
+            var position = w.Position;
+            var screens = w.Screens;
+            var screen = screens?.ScreenFromPoint(position) ?? screens?.Primary;
+            if (screen == null) return;
+            double scale = double.IsFinite(screen.Scaling) && screen.Scaling > 0 ? screen.Scaling : 1;
+            var next = new PixelPoint(position.X + (int)Math.Round(2 * scale), position.Y + (int)Math.Round(2 * scale));
+            if (next.X + nextWidth * scale > screen.WorkingArea.Right || next.Y + nextHeight * scale > screen.WorkingArea.Bottom) return;
+            if (!_metricsCaptured)
+            {
+                // WPF RoomWarpEffect.cs:314: capture SizeToContent before squeezing; Avalonia Window.Show
+                // writes LocalValue on Width/Height, so SizeToContent itself determines content-sized axes.
+                _sizeToContent0 = w.SizeToContent;
+                _width0 = width; _height0 = height; _position0 = position;
+                _metricsCaptured = true;
+                if (_sizeToContent0 != SizeToContent.Manual) w.SizeToContent = SizeToContent.Manual;
+            }
+            w.Width = nextWidth; w.Height = nextHeight; w.Position = next;
+            _shrunk++;
         }
-        w.Width = nextWidth; w.Height = nextHeight; w.Position = next;
-        _shrunk++;
+        catch (Exception ex)
+        {
+            Serilog.Log.Warning("Possession roomwarp shrink failed: {Error}", ex.Message);
+        }
     }
 
     /// <summary>WPF ApplyWashOpacity: 0.04 below It Knows, 0.08 from it, halved under photosafe.</summary>
@@ -153,12 +188,19 @@ internal sealed class RoomWarpEffect : PossessionEffectBase
         _washStart = null;
     }
 
-    private void UnhookRung()
+    private void UnhookEvents(bool unhookWindowClosed)
     {
+        if (_lockdown != null) _lockdown.EscapeAttempted -= OnEscape;
+        _lockdown = null;
         if (_rungSource != null && _onRung != null) _rungSource.RungChanged -= _onRung;
         _rungSource = null;
         _onRung = null;
         StopWash();
+        if (unhookWindowClosed)
+        {
+            if (_closedWindow != null) _closedWindow.Closed -= OnWindowClosed;
+            _closedWindow = null;
+        }
     }
 
     private void OnFrame(TimeSpan now)
@@ -184,9 +226,7 @@ internal sealed class RoomWarpEffect : PossessionEffectBase
     // WPF RoomWarpEffect.cs:107-140: ease home on reassembly; zero is synchronous panic.
     protected override async Task UndoCoreAsync(TimeSpan duration)
     {
-        if (_lockdown != null) _lockdown.EscapeAttempted -= OnEscape;
-        _lockdown = null;
-        UnhookRung();
+        UnhookEvents(unhookWindowClosed: false);
         if (duration <= TimeSpan.Zero || _lease == null || _frames == null) { Finish(); return; }
         Park();
         _returning = true;
@@ -196,12 +236,22 @@ internal sealed class RoomWarpEffect : PossessionEffectBase
         _returnOpacity = _wash?.Opacity ?? 0;
         _start = null;
         var returned = _returned = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var delayCts = new CancellationTokenSource();
+        _returnDelayCts = delayCts;
         _frames.Subscribe(OnFrame);
         _subscribed = true;
-        // A hidden window may stop producing frames. Do not leave the lease behind indefinitely.
-        if (await Task.WhenAny(returned.Task, Task.Delay(TimeSpan.FromMilliseconds(_returnMs + 100))).ConfigureAwait(true) != returned.Task)
-            Finish();
-        await returned.Task.ConfigureAwait(true);
+        try
+        {
+            // A hidden window may stop producing frames. Do not leave the lease behind indefinitely.
+            await Task.WhenAny(returned.Task, Task.Delay(TimeSpan.FromMilliseconds(_returnMs + 100), delayCts.Token)).ConfigureAwait(true);
+            if (!returned.Task.IsCompleted) Finish();
+            await returned.Task.ConfigureAwait(true);
+        }
+        finally
+        {
+            if (ReferenceEquals(_returnDelayCts, delayCts)) _returnDelayCts = null;
+            try { delayCts.Cancel(); } catch { }
+        }
     }
 
     private void Park()
@@ -213,32 +263,42 @@ internal sealed class RoomWarpEffect : PossessionEffectBase
 
     private void Finish()
     {
-        UnhookRung();
+        ++_generation;
+        UnhookEvents(unhookWindowClosed: true);
         Park();
-        if (_shrunk > 0 && _window is { } window)
+        if (_metricsCaptured && _window is { } window)
         {
-            // WPF RoomWarpEffect.cs:332,341-361: gate manual pixel and position restore on Normal state,
-            // but always undo our own SizeToContent pause so maximized or minimized windows do not stay Manual.
-            bool contentSizesWidth = _sizeToContent0 is SizeToContent.Width or SizeToContent.WidthAndHeight;
-            bool contentSizesHeight = _sizeToContent0 is SizeToContent.Height or SizeToContent.WidthAndHeight;
-            if (window.WindowState == WindowState.Normal)
+            try
             {
-                if (!contentSizesWidth && !double.IsNaN(_width0) && _width0 > 0) window.Width = _width0;
-                if (!contentSizesHeight && !double.IsNaN(_height0) && _height0 > 0) window.Height = _height0;
+                // WPF RoomWarpEffect.cs:332,341-361: gate manual pixel and position restore on Normal state,
+                // but always undo our own SizeToContent pause so maximized or minimized windows do not stay Manual.
+                bool contentSizesWidth = _sizeToContent0 is SizeToContent.Width or SizeToContent.WidthAndHeight;
+                bool contentSizesHeight = _sizeToContent0 is SizeToContent.Height or SizeToContent.WidthAndHeight;
+                if (window.WindowState == WindowState.Normal)
+                {
+                    if (!contentSizesWidth && !double.IsNaN(_width0) && _width0 > 0) window.Width = _width0;
+                    if (!contentSizesHeight && !double.IsNaN(_height0) && _height0 > 0) window.Height = _height0;
+                }
+                if (contentSizesWidth) window.ClearValue(Layoutable.WidthProperty);
+                if (contentSizesHeight) window.ClearValue(Layoutable.HeightProperty);
+                if (_sizeToContent0 != SizeToContent.Manual && window.SizeToContent != _sizeToContent0)
+                    window.SizeToContent = _sizeToContent0;
+                if (window.WindowState == WindowState.Normal && window.PlatformImpl != null) window.Position = _position0;
             }
-            if (contentSizesWidth) window.ClearValue(Layoutable.WidthProperty);
-            if (contentSizesHeight) window.ClearValue(Layoutable.HeightProperty);
-            if (_sizeToContent0 != SizeToContent.Manual && window.SizeToContent != _sizeToContent0)
-                window.SizeToContent = _sizeToContent0;
-            if (window.WindowState == WindowState.Normal) window.Position = _position0;
+            catch (Exception ex)
+            {
+                Serilog.Log.Warning("Possession roomwarp metric restore failed: {Error}", ex.Message);
+            }
         }
+        _metricsCaptured = false;
         _shrunk = 0; _window = null;
+        _width0 = double.NaN; _height0 = double.NaN; _position0 = default;
         _sizeToContent0 = SizeToContent.Manual;
         _start = null;
-        if (_wash != null) _layer?.Children.Remove(_wash);
+        try { if (_wash != null) _layer?.Children.Remove(_wash); } catch { }
         _wash = null;
         _layer = null;
-        _lease?.ReleaseImmediate();
+        try { _lease?.ReleaseImmediate(); } catch { }
         _lease = null;
         _frames = null;
         _returning = false;
@@ -246,6 +306,7 @@ internal sealed class RoomWarpEffect : PossessionEffectBase
         if (_ownsRoom) { _ownsRoom = false; Interlocked.Exchange(ref _liveCount, 0); }
         _returned?.TrySetResult();
         _returned = null;
+        try { _returnDelayCts?.Cancel(); } catch { }
     }
 
     internal static void UndoAllLive()
