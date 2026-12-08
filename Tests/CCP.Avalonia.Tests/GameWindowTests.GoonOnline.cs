@@ -89,6 +89,32 @@ public sealed partial class GameWindowTests
     }, paid));
 
     [Fact]
+    public void GoonOnline_OfflineModeClearsInitTokenAndBlocksRelay() => Run((_, launcher) => WithGoonAccount(() =>
+    {
+        var s = ConditioningControlPanel.CoreSettings.Current;
+        var oldOffline = s.OfflineMode;
+        var fake = new GrHttp();
+        using var http = new HttpClient(fake);
+        GameWindow.GoonHttpClient = () => http;
+        launcher.Hide();
+        try
+        {
+            s.OfflineMode = true;
+            var frames = new List<JObject>();
+            var w = ConfirmedGoon(frames);
+            var init = Assert.Single(frames, x => (string?)x["type"] == "init");
+            Assert.Equal("", (string?)init["net"]?["authToken"]);
+            w.Web.OnWebMessage("{\"type\":\"net-post\",\"id\":\"off1\",\"path\":\"/v2/goon/invite\",\"body\":{\"a\":1}}");
+            WaitFrames(frames, "net-post-result", 1);
+            var reply = Assert.Single(frames, x => (string?)x["type"] == "net-post-result");
+            Assert.Equal(("off1", 0, ""), ((string?)reply["id"], (int?)reply["status"], (string?)reply["body"]));
+            Assert.Empty(fake.Seen);
+            w.Close();
+        }
+        finally { s.OfflineMode = oldOffline; }
+    }));
+
+    [Fact]
     public void GoonOnline_TokenAndRelayNeverReachAnotherDocument() => Run((_, launcher) => WithGoonAccount(() =>
     {
         var fake = new GrHttp();

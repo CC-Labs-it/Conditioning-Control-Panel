@@ -61,19 +61,28 @@ internal sealed partial class GameWindow
     static partial void RegisterGoon(Dictionary<string, Game> games) =>
         games[GoonId] = new(GoonId, "launcher_game_goon_title", "goon/index.html");
 
-    /// <summary>WPF :300: built in the remembered window mode; :361,2110 UnhookToys on close.</summary>
+    /// <summary>WPF :300: built in the remembered window mode; :315,1773 recover on process crash; :361,2110 UnhookToys on close.</summary>
     private void WireGoon()
     {
         // WPF :300,1789-1792: a recovery relaunch comes back windowed, so a re-wedged page keeps a close button.
         if (CoreSettings.Current.GoonFullscreen && !_goonRecoveryWindowed) WindowState = WindowState.FullScreen;
+        Web.BrowserProcessFailed += OnGoonProcessFailed;
         // The toy first, and refused until a window is up again (panic included).
         Closing += (_, _) =>
         {
+            Web.BrowserProcessFailed -= OnGoonProcessFailed;
             _goonNet?.Cancel();
             GoonToyCues.Close();
             if (_goonToys != null) _goonToys.ConnectionChanged -= OnGoonToys;
             _goonToys = null;
         };
+    }
+
+    // WPF GoonHostService.cs:315,1773: end any sustained toy cue right away, then recover on the UI thread.
+    private void OnGoonProcessFailed()
+    {
+        GoonToyCues.Close();
+        Dispatcher.UIThread.Post(() => { if (!_closing) RecoverGoon(); });
     }
 
     // WPF HookToys (:2074): cues may play while the window is up, and the page hears a toy connect or drop.
@@ -221,7 +230,7 @@ internal sealed partial class GameWindow
                 try { Web.FocusPage(); } catch (Exception ex) { Log.Debug("[Game] goon focus: {E}", ex.Message); }
                 Post(InitMessage());   // BootGoonInbox posts the manifest with the inbox once its walk ends (WPF :519)
                 Post(new { type = "fullscreen", on = WindowState == WindowState.FullScreen });
-                if (_goonOptIn) StartGoonMedia();   // WPF StartOnlineMediaFromSettings: a page reload keeps this window's pick
+                if (_goonOptIn && !CoreSettings.Current.OfflineMode) StartGoonMedia();   // WPF StartOnlineMediaFromSettings: a page reload keeps this window's pick
                 break;
             case "fullscreen-set":
                 SetGoonFullscreen(message["on"]?.Type == JTokenType.Boolean && (bool)message["on"]!);
@@ -238,7 +247,7 @@ internal sealed partial class GameWindow
                 break;
             case "open-prime":
                 // WPF :825: the Prime sheet and recap send the player to the app's own refusal and upgrade path.
-                TierGate.DemandPremium(Loc.Get("launcher_game_goon_title"));
+                if (!_closing && !_shellExiting) TierGate.DemandPremium(Loc.Get("launcher_game_goon_title"));
                 handled = true;
                 break;
             case "net-post":
@@ -381,7 +390,7 @@ internal sealed partial class GameWindow
     // WPF GoonHostService.cs:1290-1306: refresh own avatar off-thread only when linked and sharing.
     private void KickGoonOwnAvatarRefresh()
     {
-        if (!CoreSettings.Current.GoonShareAvatar || !GoonAvatarCache.OwnDiscord().Linked) return;
+        if (CoreSettings.Current.OfflineMode || !CoreSettings.Current.GoonShareAvatar || !GoonAvatarCache.OwnDiscord().Linked) return;
         _ = Task.Run(async () =>
         {
             if (await GoonAvatarCache.RefreshOwnAvatarAsync().ConfigureAwait(false) != null && !_closing)
@@ -610,6 +619,11 @@ internal sealed partial class GameWindow
             if (!_closing && generation == Volatile.Read(ref _goonInboxGeneration))
                 Post(new { type = "net-post-result", id, status, body });
         });
+        if (CoreSettings.Current.OfflineMode)
+        {
+            Reply(0, "");
+            return;
+        }
         if (!HostNetPathRule.TryBuild(GoonSignalingClient.ProxyBaseUrl, (string?)message["path"], "/v2/goon/", out var target) || target == null)
         {
             Reply(0, "forbidden_path");
@@ -665,7 +679,7 @@ internal sealed partial class GameWindow
                 displayName = string.IsNullOrWhiteSpace(settings.UserDisplayName) ? "Player" : settings.UserDisplayName,
                 appVersion = CoreReleaseContent.AppVersion,
             },
-            net = new { serverBase = GoonSignalingClient.ProxyBaseUrl, authToken = _goonNavigationConfirmed ? PbpAuthToken() : "", viaHost = true },
+            net = new { serverBase = GoonSignalingClient.ProxyBaseUrl, authToken = _goonNavigationConfirmed && !settings.OfflineMode ? PbpAuthToken() : "", viaHost = true },
             caps = new
             {
                 haptics = GoonToyCues.ReadyNow,

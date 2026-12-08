@@ -49,11 +49,11 @@ internal sealed partial class GameWindow
                 if (o["online"]?.Type == JTokenType.Boolean) s.GoonMediaOnline = (bool)o["online"]!;
                 _goonOptIn = GoonOnlineMediaRules.IsSessionOptIn(s.GoonMediaOnline, flavour);
                 try { CoreSettings.Save(); } catch { }
-                if (_goonOptIn) StartGoonMedia();
+                if (_goonOptIn && !s.OfflineMode) StartGoonMedia();
                 else { _goonMediaGeneration++; _goonMedia?.Off(); }
                 return true;
             case "media-more":
-                if (_goonOptIn && GoonOnlineMediaRules.ShouldFetch(s.GoonMediaOnline,
+                if (!s.OfflineMode && _goonOptIn && GoonOnlineMediaRules.ShouldFetch(s.GoonMediaOnline,
                     GoonOnlineMediaRules.CleanFlavour(s.GoonMediaFlavour), GoonOnlineMediaRules.SplitSubs(s.GoonMediaSubs)))
                 {
                     if (GoonMoreForTests is { } more) more();
@@ -65,7 +65,7 @@ internal sealed partial class GameWindow
                 var peer = CleanGoonSubs(o);
                 EnsureGoonMedia();
                 if (peer.Count == 0) _goonPeerMedia!.Off();
-                else if (!GoonHostRules.PeerFetchAllowed(s.GoonMediaOnline))
+                else if (s.OfflineMode || !GoonHostRules.PeerFetchAllowed(s.GoonMediaOnline))
                 {
                     _goonPeerMedia!.Off();
                     Post(new { type = "peer-media", state = "declined", subs = Array.Empty<string>(), images = Array.Empty<object>(), videos = Array.Empty<object>() });
@@ -78,7 +78,7 @@ internal sealed partial class GameWindow
                 if (string.IsNullOrEmpty(set)) { ReleaseGoonNoise(); return true; }
                 var sub = GoonNoiseSets.SubFor(set);
                 if (sub == null) return true;
-                if (!GoonNoiseSets.FetchAllowed(s.GoonMediaOnline, _goonOptIn, s.MediaSource, s.HasRemoteMediaConsent))
+                if (s.OfflineMode || !GoonNoiseSets.FetchAllowed(s.GoonMediaOnline, _goonOptIn, s.MediaSource, s.HasRemoteMediaConsent))
                 {
                     Post(new { type = "noise-media", set, state = "declined", images = Array.Empty<object>() });
                     return true;
@@ -102,6 +102,7 @@ internal sealed partial class GameWindow
     private void StartGoonMedia()
     {
         _goonMediaGeneration++;
+        if (CoreSettings.Current.OfflineMode) { _goonMedia?.Off(); return; }
         var subs = GoonOnlineMediaRules.SplitSubs(CoreSettings.Current.GoonMediaSubs);
         EnsureGoonMedia();
         if (GoonStartForTests is { } start) start("online", subs);
@@ -151,7 +152,9 @@ internal sealed partial class GameWindow
     internal static Func<GameWindow, byte[], Task> GoonCopyBitmap = async (w, png) =>
     {
         var clip = w.Clipboard ?? throw new InvalidOperationException("Clipboard unavailable");
-        await clip.SetBitmapAsync(new Bitmap(new MemoryStream(png)));
+        using var ms = new MemoryStream(png);
+        using var bmp = new Bitmap(ms);
+        await clip.SetBitmapAsync(bmp);
     };
 
     private async Task ShareGoonCard(JObject o)
@@ -165,7 +168,8 @@ internal sealed partial class GameWindow
         if (req == null) { Reply(false, error); return; }
         try
         {
-            using var bmp = new Bitmap(new MemoryStream(req.Png));
+            using var ms = new MemoryStream(req.Png);
+            using var bmp = new Bitmap(ms);
             if (bmp.PixelSize.Width > GoonShareCard.MaxPixels || bmp.PixelSize.Height > GoonShareCard.MaxPixels)
             { Reply(false, "bad-format"); return; }
             if (req.Action == "copy")

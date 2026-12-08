@@ -220,10 +220,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         private void OnHapticPanicClicked()
         {
+            // WPF MainWindow.Haptics.cs:747: close Goon cues first so no cue races PanicStop.
+            try { ConditioningControlPanel.Services.GoonGame.GoonToyCues.Close(); }
+            catch (Exception ex) { Log.Warning(ex, "Goon toy cues close failed"); }
             try { Haptics?.PanicStop(); }
             catch (Exception ex) { Log.Warning(ex, "Haptics panic stop failed"); }
-            // WPF MainWindow.Haptics.cs:747: Goon cues stay off until the Goon window is opened again.
-            ConditioningControlPanel.Services.GoonGame.GoonToyCues.Close();
             SetKey(TxtHapticActivity, "haptics_panic_done");
         }
 

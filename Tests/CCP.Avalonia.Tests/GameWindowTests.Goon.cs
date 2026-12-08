@@ -358,6 +358,112 @@ public sealed partial class GameWindowTests
         Assert.Contains(goon, GameWindow.OpenWindowsForTests());
     }));
 
+    /// <summary>WPF GoonHostService.cs:315,1773: a renderer crash closes GoonToyCues immediately (before the
+    /// posted UI-thread recovery even runs) and recovers once into a windowed replacement.</summary>
+    [Fact]
+    public void Goon_BrowserProcessFailedClosesToysImmediatelyAndRecoversOnce() => Run((_, _) => WithGoonToy((_, toasts, Wait) =>
+    {
+        var openField = typeof(GoonToyCues).GetField("_open", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        CoreSettings.Current.GoonFullscreen = true;
+        try
+        {
+            var goon = GameWindow.Launch(GameWindow.GoonId)!;
+            goon.HandleMessage("{\"type\":\"ready\"}");
+            Assert.True((bool)openField.GetValue(null)!);
+            goon.HandleMessage("{\"type\":\"toy-pattern\",\"intensity\":0.5,\"durationMs\":0,\"pattern\":\"steady\"}");
+            Assert.True(Wait(() => toasts.Any(t => t.Contains('%'))));
+
+            goon.Web.OnBrowserProcessFailed();
+            // Toys close synchronously in the crash handler, before Dispatcher.UIThread processes RecoverGoon().
+            Assert.False((bool)openField.GetValue(null)!);
+
+            Dispatcher.UIThread.RunJobs();
+            var next = Assert.Single(GameWindow.OpenWindowsForTests(), x => x.Spec.Id == GameWindow.GoonId);
+            Assert.NotSame(goon, next);
+            Assert.Equal(WindowState.Normal, next.WindowState);
+
+            // A second renderer crash on the recovery window closes it without relaunching a third.
+            next.Web.OnBrowserProcessFailed();
+            Dispatcher.UIThread.RunJobs();
+            Assert.DoesNotContain(GameWindow.OpenWindowsForTests(), x => x.Spec.Id == GameWindow.GoonId);
+        }
+        finally { CoreSettings.Current.GoonFullscreen = false; }
+    }));
+
+    /// <summary>PanicWatchdog and the Haptics tab panic button must close GoonToyCues BEFORE calling PanicStop
+    /// so no pending cue can race the hardware all-stop.</summary>
+    [Theory]
+    [InlineData("watchdog")]
+    [InlineData("haptics-button")]
+    public void Goon_PanicStopsCloseToyCuesBeforeHapticsPanicStop(string route) => Run((_, _) => WithGoonToy((_, toasts, _) =>
+    {
+        var openField = typeof(GoonToyCues).GetField("_open", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        var prevToast = MockProviderV2.Toast;
+        bool allStopSeen = false;
+        bool openAtPanicStop = true;
+        MockProviderV2.Toast = msg =>
+        {
+            prevToast?.Invoke(msg);
+            if (!allStopSeen && msg == "Mock haptics: ALL STOP")
+            {
+                allStopSeen = true;
+                openAtPanicStop = (bool)openField.GetValue(null)!;
+            }
+        };
+        try
+        {
+            var goon = GameWindow.Launch(GameWindow.GoonId)!;
+            goon.HandleMessage("{\"type\":\"ready\"}");
+            Assert.True((bool)openField.GetValue(null)!);
+
+            if (route == "watchdog")
+            {
+                System.Threading.Tasks.Task.Run(PanicWatchdog.Teardown).Wait();
+                PanicAftermath.EndQuiet();
+            }
+            else
+            {
+                new HapticsTabView().FindControl<Button>("BtnHapticPanic")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
+
+            Assert.True(allStopSeen);
+            Assert.False(openAtPanicStop);
+        }
+        finally { MockProviderV2.Toast = prevToast; }
+    }));
+
+    [Fact]
+    public void Goon_ExitWindDownClosesToysAndIgnoresOpenPrime() => Run((_, _) =>
+    {
+        var openField = typeof(GoonToyCues).GetField("_open", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        var oldPremium = CoreEntitlement.HasPremiumProvider;
+        var oldDenied = CoreEntitlement.ShowDeniedHandler;
+        var denied = 0;
+        try
+        {
+            CoreAccount.IsLoggedInProvider = () => true;
+            CoreEntitlement.HasPremiumProvider = () => false;
+            CoreEntitlement.ShowDeniedHandler = _ => denied++;
+            var goon = GameWindow.Launch(GameWindow.GoonId)!;
+            goon.HandleMessage("{\"type\":\"ready\"}");
+            Assert.True((bool)openField.GetValue(null)!);
+
+            goon.HandleMessage("{\"type\":\"open-prime\"}");
+            Assert.Equal(1, denied);
+
+            goon.HandleMessage("{\"type\":\"exit\"}");
+            Assert.False((bool)openField.GetValue(null)!);
+            goon.HandleMessage("{\"type\":\"open-prime\"}");
+            Assert.Equal(1, denied);
+            goon.Close();
+        }
+        finally
+        {
+            CoreEntitlement.HasPremiumProvider = oldPremium;
+            CoreEntitlement.ShowDeniedHandler = oldDenied;
+        }
+    });
+
     private static void WithGoonToy(Action<HapticService, System.Collections.Concurrent.ConcurrentQueue<string>, Func<Func<bool>, bool>> body)
     {
         var s = CoreSettings.Current.Haptics;

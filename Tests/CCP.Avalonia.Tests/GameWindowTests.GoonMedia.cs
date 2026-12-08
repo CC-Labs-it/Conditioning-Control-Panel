@@ -199,6 +199,83 @@ public sealed partial class GameWindowTests
         w.Close();
     });
 
+    [Fact]
+    public void GoonMedia_OfflineModeBlocksFeedsDeclinesPeerAndNoiseAndSkipsAvatarRefresh() => RunGoonMedia((shell, launcher) =>
+    {
+        var s = CoreSettings.Current;
+        var oldSettings = (s.OfflineMode, s.GoonMediaOnline, s.GoonMediaFlavour, s.GoonMediaSubs, s.GoonShareAvatar, s.MediaSource, s.RemoteMediaConsented);
+        var oldOwnDiscord = GoonAvatarCache.OwnDiscordProvider;
+        var oldDtrhFetch = ConditioningControlPanel.Services.Chaos.DtrhRemoteMedia.Fetch;
+        var dtrhFetches = 0;
+        const string tinyPng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/a3sAAAAASUVORK5CYII=";
+        using var server = new CCP.Tests.Shared.FakeServer();
+        server.Handle = c =>
+        {
+            c.Response.ContentType = "image/png";
+            return CCP.Tests.Shared.FakeServer.Send(c, Convert.FromBase64String(tinyPng));
+        };
+        try
+        {
+            ConditioningControlPanel.Services.Chaos.DtrhRemoteMedia.ResetForTests();
+            ConditioningControlPanel.Services.Chaos.DtrhRemoteMedia.Fetch = (_, _) =>
+            {
+                Interlocked.Increment(ref dtrhFetches);
+                return Task.FromResult((new List<ConditioningControlPanel.Services.Fyp.FypAssetManifest.Entry>(), (string?)"test-stub"));
+            };
+            GoonAvatarCache.Delete(GoonAvatarCache.OwnFile);
+            var tagPath = Path.Combine(GoonAvatarCache.Dir, "own.tag");
+            if (File.Exists(tagPath)) File.Delete(tagPath);
+            (s.OfflineMode, s.GoonMediaOnline, s.GoonMediaFlavour, s.GoonMediaSubs, s.GoonShareAvatar, s.MediaSource, s.RemoteMediaConsented)
+                = (true, true, "pink", "good", true, "online", true);
+            GoonAvatarCache.OwnDiscordProvider = () => (true, "off-hash", server.Prefix + "avatar.png?size=128");
+
+            var w = new GameWindow(new GameWindow.Game("goon", "launcher_game_goon_title", "goon/index.html"));
+            w.Load(GameWindow.Server()); w.Show();
+            var starts = new List<string>();
+            var refills = 0;
+            w.GoonStartForTests = (kind, subs) => starts.Add(kind + ":" + string.Join(",", subs));
+            w.GoonMoreForTests = () => refills++;
+            var frames = new List<JObject>();
+            w.Posted += json => frames.Add(JObject.Parse(json));
+
+            w.HandleMessage("{\"type\":\"media-flavour\",\"flavour\":\"pink\",\"online\":true,\"subs\":[\"good\"]}");
+            w.HandleMessage("{\"type\":\"ready\"}");
+            w.HandleMessage("{\"type\":\"media-more\"}");
+            w.HandleMessage("{\"type\":\"peer-niches\",\"subs\":[\"good\"]}");
+            w.HandleMessage("{\"type\":\"noise-want\",\"set\":\"cats\"}");
+            WaitFrames(frames, "manifest", 1);
+            Thread.Sleep(150);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Empty(starts);
+            Assert.Equal(0, refills);
+            Assert.Equal(0, Volatile.Read(ref dtrhFetches));
+            Assert.Contains(frames, f => (string?)f["type"] == "peer-media" && (string?)f["state"] == "declined");
+            Assert.Contains(frames, f => (string?)f["type"] == "noise-media" && (string?)f["set"] == "cats" && (string?)f["state"] == "declined");
+            Assert.Empty(server.Requests);
+
+            // Turning OfflineMode off proves the same setup does reach the avatar refresh and media feed.
+            s.OfflineMode = false;
+            w.HandleMessage("{\"type\":\"ready\"}");
+            for (var i = 0; i < 300 && server.Requests.IsEmpty; i++) { Thread.Sleep(10); Dispatcher.UIThread.RunJobs(); }
+            Assert.Single(server.Requests);
+            Assert.Equal(new[] { "online:good" }, starts);
+            w.Close();
+            GameWindow.GoonInboxIdle.Wait(TimeSpan.FromSeconds(5));
+            ConditioningControlPanel.Services.Chaos.DtrhRemoteMedia.RefillTask.Wait(TimeSpan.FromSeconds(5));
+        }
+        finally
+        {
+            ConditioningControlPanel.Services.Chaos.DtrhRemoteMedia.Fetch = oldDtrhFetch;
+            ConditioningControlPanel.Services.Chaos.DtrhRemoteMedia.ResetForTests();
+            GoonAvatarCache.OwnDiscordProvider = oldOwnDiscord;
+            (s.OfflineMode, s.GoonMediaOnline, s.GoonMediaFlavour, s.GoonMediaSubs, s.GoonShareAvatar, s.MediaSource, s.RemoteMediaConsented) = oldSettings;
+            GoonAvatarCache.Delete(GoonAvatarCache.OwnFile);
+            var tagPath = Path.Combine(GoonAvatarCache.Dir, "own.tag");
+            if (File.Exists(tagPath)) File.Delete(tagPath);
+        }
+    });
+
     // WPF GoonShareCard.cs:70-150 (#5743): every request answers once; save writes the PNG bytes.
     [Fact]
     public void GoonShareCard_RefusesBadFramesAndSavesThePng() => Run((_, launcher) =>
