@@ -48,6 +48,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         }
 
         private TopLevel? _hookedTopLevel;
+        private AppSettings? _hookedSettings;
         private bool _subscriptionsHooked;
 
         protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -57,7 +58,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             {
                 Platform.WebcamTracker.Instance.StateChanged += RefreshWebcamStatus;
                 CoreMods.ModChanged += OnModChanged;
-                CoreSettings.Current.PropertyChanged += OnWebcamSettingsChanged;
+                _hookedSettings = CoreSettings.Current;
+                _hookedSettings.PropertyChanged += OnWebcamSettingsChanged;
                 Platform.WebcamTracker.Instance.StateChanged += RefreshWebcamColumn;
                 _subscriptionsHooked = true;
             }
@@ -95,7 +97,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             {
                 Platform.WebcamTracker.Instance.StateChanged -= RefreshWebcamStatus;
                 CoreMods.ModChanged -= OnModChanged;
-                CoreSettings.Current.PropertyChanged -= OnWebcamSettingsChanged;
+                if (_hookedSettings != null)
+                {
+                    _hookedSettings.PropertyChanged -= OnWebcamSettingsChanged;
+                    _hookedSettings = null;
+                }
                 Platform.WebcamTracker.Instance.StateChanged -= RefreshWebcamColumn;
                 _subscriptionsHooked = false;
             }
@@ -103,7 +109,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         internal void RefreshWebcamStatus()
         {
-            if (_hookedTopLevel is { PlatformImpl: null }) return;
+            if (TopLevel.GetTopLevel(this) is { PlatformImpl: null }) return;
             Helpers.WebcamStatusPresentation.Paint(this,
                 "WebcamStatusChipDeeperDot", "TxtWebcamStatusChipDeeper", Platform.WebcamTracker.Instance.State);
         }
@@ -112,7 +118,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         private void OnModChanged(object? sender, ModPackage mod) =>
             Dispatcher.UIThread.Post(() =>
             {
-                if (!_subscriptionsHooked || _hookedTopLevel is { PlatformImpl: null }) return;
+                if (!_subscriptionsHooked || TopLevel.GetTopLevel(this) is { PlatformImpl: null }) return;
                 ApplyFeatureArt();
             });
 
@@ -146,7 +152,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         internal void RefreshWebcamColumn()
         {
             if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(RefreshWebcamColumn); return; }
-            if (ViewModel == null || _hookedTopLevel is { PlatformImpl: null }) return;
+            if (ViewModel == null || TopLevel.GetTopLevel(this) is { PlatformImpl: null }) return;
             ViewModel.RefreshWebcamColumn();
             bool consented = WebcamConsent.IsCurrent(CoreSettings.Current);
             DeeperWebcamConsentCard.Background = new SolidColorBrush(consented
@@ -270,7 +276,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             if (e.PropertyName?.StartsWith("Webcam", StringComparison.Ordinal) == true && !_webcamRefreshQueued)
             {
                 _webcamRefreshQueued = true;
-                Dispatcher.UIThread.Post(() => { _webcamRefreshQueued = false; RefreshWebcamColumn(); });
+                Dispatcher.UIThread.Post(() =>
+                {
+                    _webcamRefreshQueued = false;
+                    if (!_subscriptionsHooked || TopLevel.GetTopLevel(this) is { PlatformImpl: null }) return;
+                    RefreshWebcamColumn();
+                });
             }
         }
         private bool _webcamRefreshQueued;

@@ -13,6 +13,7 @@ using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Tours;
 using ConditioningControlPanel.Avalonia.Views.Controls;
 using ConditioningControlPanel.Avalonia.Views.Deeper;
+using ConditioningControlPanel.Avalonia.Views.Dialogs;
 using ConditioningControlPanel.Avalonia.Views.Features;
 using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Avalonia.Views.Windows;
@@ -20,6 +21,7 @@ using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Models.Deeper;
 using ConditioningControlPanel.Services.Deeper;
+using ConditioningControlPanel.Services.Safety;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -85,17 +87,21 @@ public sealed class DeeperPlayViewAndHeatmapTests
     {
         Setup();
         var libDir = DeeperLocalLibrary.DefaultFolder;
-        var externalDir = Directory.CreateTempSubdirectory("ccp-deeper-play-browse-");
-        var now = DateTime.UtcNow.AddHours(1); // newer than any pre-existing library files
-        var videoPath = WriteEnhancement(libDir, "pv-video", "PlayView Video", "Alice", MediaTypes.Video, 120, 10, now);
-        var audioPath = WriteEnhancement(libDir, "pv-audio", "PlayView Audio", "Bob", MediaTypes.Audio, 65, 55, now.AddMinutes(-1));
-        var externalPath = WriteEnhancement(externalDir.FullName, "pv-ext", "External File", "Cara", MediaTypes.Audio, 90, 45, now.AddMinutes(-2));
         var oldPicker = MainShellWindow.DeeperPlayBrowsePicker;
         var oldPerf = CoreSettings.Current.PerformanceMode;
-        CoreSettings.Current.PerformanceMode = true;
+        DirectoryInfo? externalDir = null;
+        string? videoPath = null;
+        string? audioPath = null;
         MainShellWindow? shell = null;
         try
         {
+            externalDir = Directory.CreateTempSubdirectory("ccp-deeper-play-browse-");
+            var now = DateTime.UtcNow.AddHours(1); // newer than any pre-existing library files
+            videoPath = WriteEnhancement(libDir, "pv-video", "PlayView Video", "Alice", MediaTypes.Video, 120, 10, now);
+            audioPath = WriteEnhancement(libDir, "pv-audio", "PlayView Audio", "Bob", MediaTypes.Audio, 65, 55, now.AddMinutes(-1));
+            var externalPath = WriteEnhancement(externalDir.FullName, "pv-ext", "External File", "Cara", MediaTypes.Audio, 90, 45, now.AddMinutes(-2));
+            CoreSettings.Current.PerformanceMode = true;
+
             shell = new MainShellWindow();
             shell.Show();
             shell.ShowTab("deeper");
@@ -169,10 +175,11 @@ public sealed class DeeperPlayViewAndHeatmapTests
             {
                 foreach (var w in shell.OwnedWindows.ToArray()) w.Close();
                 shell.Close();
+                Dispatcher.UIThread.RunJobs();
             }
-            if (File.Exists(videoPath)) File.Delete(videoPath);
-            if (File.Exists(audioPath)) File.Delete(audioPath);
-            externalDir.Delete(true);
+            if (videoPath != null && File.Exists(videoPath)) try { File.Delete(videoPath); } catch { }
+            if (audioPath != null && File.Exists(audioPath)) try { File.Delete(audioPath); } catch { }
+            if (externalDir != null && externalDir.Exists) try { externalDir.Delete(true); } catch { }
         }
         return Task.CompletedTask;
     });
@@ -182,14 +189,19 @@ public sealed class DeeperPlayViewAndHeatmapTests
     {
         Setup();
         var folder = DeeperLocalLibrary.DefaultFolder;
-        var backup = folder + ".playview-empty-backup";
-        var existed = Directory.Exists(folder);
-        if (existed) Directory.Move(folder, backup);
+        var backup = $"{folder}.playview-empty-backup-{Guid.NewGuid():N}";
+        var moved = false;
         var oldSeeded = CoreSettings.Current.HasSeededDeeperDemos;
-        CoreSettings.Current.HasSeededDeeperDemos = true;
         MainShellWindow? shell = null;
         try
         {
+            if (Directory.Exists(folder))
+            {
+                Directory.Move(folder, backup);
+                moved = true;
+            }
+            CoreSettings.Current.HasSeededDeeperDemos = true;
+
             shell = new MainShellWindow();
             shell.Show();
             shell.ShowTab("deeper");
@@ -206,9 +218,14 @@ public sealed class DeeperPlayViewAndHeatmapTests
         finally
         {
             shell?.Close();
+            Dispatcher.UIThread.RunJobs();
             CoreSettings.Current.HasSeededDeeperDemos = oldSeeded;
-            if (Directory.Exists(folder)) Directory.Delete(folder, true);
-            if (existed) Directory.Move(backup, folder);
+            try
+            {
+                if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            }
+            catch { }
+            if (moved && Directory.Exists(backup)) Directory.Move(backup, folder);
         }
         return Task.CompletedTask;
     });
@@ -274,13 +291,15 @@ public sealed class DeeperPlayViewAndHeatmapTests
     {
         Setup();
         var libDir = DeeperLocalLibrary.DefaultFolder;
-        var now = DateTime.UtcNow.AddHours(2);
-        var path = WriteEnhancement(libDir, "pv-roundtrip", "RoundTrip Enh", "Dana", MediaTypes.Video, 100, 5, now);
         var oldPerf = CoreSettings.Current.PerformanceMode;
-        CoreSettings.Current.PerformanceMode = true;
-        var shell = new MainShellWindow();
+        string? path = null;
+        MainShellWindow? shell = null;
         try
         {
+            var now = DateTime.UtcNow.AddHours(2);
+            path = WriteEnhancement(libDir, "pv-roundtrip", "RoundTrip Enh", "Dana", MediaTypes.Video, 100, 5, now);
+            CoreSettings.Current.PerformanceMode = true;
+            shell = new MainShellWindow();
             shell.Show();
             shell.ShowTab("deeper");
             Dispatcher.UIThread.RunJobs();
@@ -348,8 +367,167 @@ public sealed class DeeperPlayViewAndHeatmapTests
         finally
         {
             CoreSettings.Current.PerformanceMode = oldPerf;
+            shell?.Close();
+            Dispatcher.UIThread.RunJobs();
+            if (path != null && File.Exists(path)) try { File.Delete(path); } catch { }
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task BrowseAbortsOnMidFlightPanicAndPreventsConcurrentPickers() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var oldPicker = MainShellWindow.DeeperPlayBrowsePicker;
+        var oldPerf = CoreSettings.Current.PerformanceMode;
+        DirectoryInfo? externalDir = null;
+        MainShellWindow? shell = null;
+        try
+        {
+            externalDir = Directory.CreateTempSubdirectory("ccp-deeper-play-panic-");
+            var externalPath = WriteEnhancement(externalDir.FullName, "pv-panic-ext", "Panic Ext", "Eve", MediaTypes.Video, 60, 10, DateTime.UtcNow);
+            var corruptPath = Path.Combine(externalDir.FullName, "corrupt.ccpenh.json");
+            File.WriteAllText(corruptPath, "{ not valid json");
+
+            CoreSettings.Current.PerformanceMode = true;
+            shell = new MainShellWindow();
+            shell.Show();
+            shell.ShowTab("deeper");
+            Dispatcher.UIThread.RunJobs();
+
+            var tab = shell.Named<DeeperTabView>("DeeperTab")!;
+            var pathField = typeof(MainShellWindow).GetField("_deeperPlayPath", flags)!;
+            var browsedField = typeof(MainShellWindow).GetField("_deeperPlayBrowsedEntry", flags)!;
+            var initialPath = (string?)pathField.GetValue(shell);
+
+            // First browse: double-click is ignored while picker is in flight, and mid-flight panic aborts mutation.
+            var tcs1 = new TaskCompletionSource<string?>();
+            var pickerCalls = 0;
+            MainShellWindow.DeeperPlayBrowsePicker = _ => { pickerCalls++; return tcs1.Task; };
+
+            Click(tab, "BtnDeeperPlayBrowse");
+            Click(tab, "BtnDeeperPlayBrowse");
+            Assert.Equal(1, pickerCalls);
+
+            PanicAftermath.ArmQuiet();
+            tcs1.SetResult(externalPath);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(initialPath, (string?)pathField.GetValue(shell));
+            Assert.Null(browsedField.GetValue(shell));
+            Assert.Empty(shell.OwnedWindows.OfType<MessageDialog>());
+
+            // Second browse with corrupt file aborted by another mid-flight panic must not pop a warning dialog.
+            var tcs2 = new TaskCompletionSource<string?>();
+            MainShellWindow.DeeperPlayBrowsePicker = _ => tcs2.Task;
+            Click(tab, "BtnDeeperPlayBrowse");
+            PanicAftermath.ArmQuiet();
+            tcs2.SetResult(corruptPath);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(initialPath, (string?)pathField.GetValue(shell));
+            Assert.Empty(shell.OwnedWindows.OfType<MessageDialog>());
+        }
+        finally
+        {
+            PanicAftermath.EndQuiet();
+            MainShellWindow.DeeperPlayBrowsePicker = oldPicker;
+            MainShellWindow.CloseDeeperEditorErrors();
+            CoreSettings.Current.PerformanceMode = oldPerf;
+            if (shell != null)
+            {
+                foreach (var w in shell.OwnedWindows.ToArray()) w.Close();
+                shell.Close();
+                Dispatcher.UIThread.RunJobs();
+            }
+            if (externalDir != null && externalDir.Exists) try { externalDir.Delete(true); } catch { }
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task PlayStartAfterShellCloseDoesNotLaunchPlayer() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var libDir = DeeperLocalLibrary.DefaultFolder;
+        var oldPerf = CoreSettings.Current.PerformanceMode;
+        string? path = null;
+        MainShellWindow? shell = null;
+        try
+        {
+            path = WriteEnhancement(libDir, "pv-closed-start", "Closed Start", "Fay", MediaTypes.Video, 60, 10, DateTime.UtcNow.AddHours(3));
+            CoreSettings.Current.PerformanceMode = true;
+            shell = new MainShellWindow();
+            shell.Show();
+            shell.ShowTab("deeper");
+            Dispatcher.UIThread.RunJobs();
+
+            var factoryCalled = false;
+            shell.DeeperPlayerFactory = () => { factoryCalled = true; return new EnhancementPlayerWindow(null, null); };
+
             shell.Close();
-            if (File.Exists(path)) File.Delete(path);
+            Dispatcher.UIThread.RunJobs();
+
+            shell.BtnDeeperPlayStart_Click(null, new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.False(factoryCalled);
+            Assert.Null(typeof(MainShellWindow).GetField("_deeperPlayer", flags)!.GetValue(shell));
+            Assert.Empty(shell.OwnedWindows.OfType<EnhancementPlayerWindow>());
+            Assert.Empty(shell.OwnedWindows.OfType<MessageDialog>());
+        }
+        finally
+        {
+            CoreSettings.Current.PerformanceMode = oldPerf;
+            shell?.Close();
+            Dispatcher.UIThread.RunJobs();
+            if (path != null && File.Exists(path)) try { File.Delete(path); } catch { }
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task QueuedWebcamSettingsRefreshAfterWindowCloseIsSkipped() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var settings = CoreSettings.Current;
+        var oldConsent = settings.WebcamConsentGiven;
+        Window? host = null;
+        try
+        {
+            var view = new DeeperTabView();
+            host = new Window { Content = view };
+            host.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            var vm = (DeeperTabViewModel)view.DataContext!;
+            var vmNotifies = 0;
+            vm.PropertyChanged += (_, _) => vmNotifies++;
+
+            // Queue OnWebcamSettingsChanged on the UI thread, then close the host before pumping.
+            settings.WebcamConsentGiven = !oldConsent;
+            Assert.True((bool)typeof(DeeperTabView).GetField("_webcamRefreshQueued", flags)!.GetValue(view)!);
+
+            host.Close();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(0, vmNotifies);
+            Assert.False((bool)typeof(DeeperTabView).GetField("_webcamRefreshQueued", flags)!.GetValue(view)!);
+            Assert.Null(typeof(DeeperTabView).GetField("_hookedSettings", flags)!.GetValue(view));
+
+            // Direct calls after Close must also bail out via TopLevel.GetTopLevel(this) PlatformImpl == null.
+            view.RefreshWebcamColumn();
+            view.RefreshWebcamStatus();
+            Assert.Equal(0, vmNotifies);
+        }
+        finally
+        {
+            host?.Close();
+            settings.WebcamConsentGiven = oldConsent;
+            Dispatcher.UIThread.RunJobs();
         }
         return Task.CompletedTask;
     });

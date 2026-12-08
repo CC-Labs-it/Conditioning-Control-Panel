@@ -15,6 +15,7 @@ using Avalonia.Platform.Storage;
 using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services.Deeper;
+using ConditioningControlPanel.Services.Safety;
 using Serilog;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows
@@ -37,6 +38,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private EnhancementLibraryEntry? _deeperPlayBrowsedEntry;
 
         private bool _deeperPlayPickerFilling;
+        private bool _deeperPlayBrowseInFlight;
 
         /// <summary>Open the Deeper tab on its FULL layout (library, editor, import, publishing).</summary>
         internal void ShowDeeperEditorLayout()
@@ -176,10 +178,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         internal async void BtnDeeperPlayBrowse_Click(object? sender, RoutedEventArgs e)
         {
+            if (_deeperPlayBrowseInFlight || _windowClosed || _deeperHubClosed || PlatformImpl == null) return;
             try
             {
+                _deeperPlayBrowseInFlight = true;
+                var panicBefore = PanicAftermath.PanicCount;
                 var path = await DeeperPlayBrowsePicker(this);
-                if (string.IsNullOrEmpty(path) || _deeperHubClosed) return;
+                if (string.IsNullOrEmpty(path) || _windowClosed || _deeperHubClosed
+                    || PlatformImpl == null || PanicAftermath.PanicCount != panicBefore) return;
 
                 var all = DeeperModel?.AllEntries ?? Array.Empty<EnhancementLibraryEntry>();
                 var inLibrary = all.FirstOrDefault(x => DeeperTabViewModel.PathsEqual(x.FilePath, path));
@@ -217,11 +223,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 Log.Warning(ex, "Deeper play view: browse picker failed");
             }
+            finally
+            {
+                _deeperPlayBrowseInFlight = false;
+            }
         }
 
         /// <summary>The one-click button: load the chosen file, maximise the player, start playback.</summary>
         internal void BtnDeeperPlayStart_Click(object? sender, RoutedEventArgs e)
         {
+            if (_windowClosed || _deeperHubClosed || PlatformImpl == null) return;
             var path = _deeperPlayPath;
             if (string.IsNullOrEmpty(path)) return;
             if (!File.Exists(path))
