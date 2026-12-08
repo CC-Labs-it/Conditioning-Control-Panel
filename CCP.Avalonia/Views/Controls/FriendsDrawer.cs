@@ -200,7 +200,7 @@ public sealed partial class FriendsDrawer : Border
             e.Handled = true;
         }, RoutingStrategies.Tunnel);
         AttachedToVisualTree += (_, _) => WatchTopLevel(TopLevel.GetTopLevel(this));
-        DetachedFromVisualTree += (_, _) => { WatchTopLevel(null); StopLoops(); StopAmbient(); };
+        DetachedFromVisualTree += (_, _) => { WatchTopLevel(null); OnClosed(); };
         Render();
     }
     private void WatchTopLevel(TopLevel? top)
@@ -256,6 +256,12 @@ public sealed partial class FriendsDrawer : Border
         StopLinkNoteTimer();
         _copyReset?.Dispose();
         _copyReset = null;
+        foreach (var (rowId, timer) in _resultTimers)
+        {
+            timer.Dispose();
+            _results.Remove(rowId);
+        }
+        _resultTimers.Clear();
         _linkFx.Children.Clear();
         LeashSection?.SetDrawerOpen(false);
     }

@@ -506,4 +506,104 @@ public sealed class FriendsDrawerFoldTests
             BeatLoop.Time = oldTime;
         }
     });
+
+    [Fact]
+    public Task DetachStopsDaresRepaintsResultTimersStopOnCloseAndPostClosePlayLinkFxIsNoOp() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var settings = CoreSettings.Current;
+        var oldMotion = (settings.MotionLevel, settings.GentleVisuals, UiMotionPreference.OsProbe);
+        var oldTime = BeatLoop.Time;
+        var oldDares = FriendsDrawer.DaresSource;
+        var oldTables = GoonOpenTables.Fetch;
+        var time = new SteppedTime();
+        BeatLoop.Time = time;
+        FriendsFold.UseMemory();
+        GoonOpenTables.Fetch = _ => new TaskCompletionSource<OpenTablesReply>().Task;
+        var dares = new FakeDares(SampleBets());
+        FriendsDrawer.DaresSource = () => dares;
+        var (svc, wire) = FriendsDrawerTests.Service();
+        wire.ActSucceeds = false;
+        var timers = new List<(Action Fire, bool[] Dead)>();
+        var drawer = new FriendsDrawer(svc)
+        {
+            After = (fire, _) =>
+            {
+                var dead = new bool[1];
+                timers.Add((fire, dead));
+                return new ActionDisposable(() => dead[0] = true);
+            },
+        };
+        var host = new Window { Width = 360, Height = 640, Content = drawer };
+        try
+        {
+            settings.MotionLevel = MotionLevel.Full;
+            settings.GentleVisuals = false;
+            UiMotionPreference.OsProbe = () => true;
+            UiMotionPreference.CacheStamp = long.MinValue;
+
+            await svc.RefreshAsync();
+            host.Show();
+            Dispatcher.UIThread.RunJobs();
+            drawer.OnOpened();
+            Assert.Equal(new[] { "off" }, drawer.DareRowIds);
+
+            // Schedule a ShowTimed result timer while open.
+            await drawer.AnswerRequestAsync(svc.Snapshot.Incoming[0], "accept");
+            Assert.NotEmpty(timers);
+            Assert.All(timers, t => Assert.False(t.Dead[0]));
+
+            // Detaching from the visual tree runs full OnClosed cleanup and disposes _resultTimers.
+            host.Content = null;
+            Dispatcher.UIThread.RunJobs();
+            Assert.All(timers, t => Assert.True(t.Dead[0]));
+            Assert.DoesNotContain(BeatLoop.Running, l => OwnedByDrawer(l, drawer));
+
+            // Even if a stale timer callback fires late, it must not call Render() or re-subscribe dares.
+            foreach (var (fire, _) in timers) fire();
+            var freshBet = Bet("late", me: DareSide.To, state: DareState.Sent, at: FoldNow.AddMinutes(5));
+            dares.Push(freshBet);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(new[] { "off" }, drawer.DareRowIds);
+
+            // Re-attaching and opening re-subscribes cleanly and picks up the new dare.
+            host.Content = drawer;
+            Dispatcher.UIThread.RunJobs();
+            drawer.OnOpened();
+            Assert.Equal(new[] { "late" }, drawer.DareRowIds);
+
+            // Close the host window directly (PlatformImpl becomes null while TopLevel stays non-null).
+            host.Close();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(host.PlatformImpl);
+
+            // Post-close PlayLinkFx is a no-op and appends no LinkBurst children or BeatLoops.
+            drawer.PlayLinkFx(new Border(), true);
+            Assert.Equal(0, drawer.LinkFxCount);
+            Assert.DoesNotContain(BeatLoop.Running, l => OwnedByDrawer(l, drawer));
+
+            // Post-close OnDaresChanged push does not repaint the strip.
+            dares.Push(Bet("after-close", me: DareSide.To, state: DareState.Sent, at: FoldNow.AddMinutes(10)));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(new[] { "late" }, drawer.DareRowIds);
+        }
+        finally
+        {
+            drawer.OnClosed();
+            if (host.PlatformImpl != null) host.Close();
+            FriendsDrawer.DaresSource = oldDares;
+            GoonOpenTables.Fetch = oldTables;
+            FriendsFold.UseMemory();
+            svc.Dispose();
+            (settings.MotionLevel, settings.GentleVisuals, UiMotionPreference.OsProbe) = oldMotion;
+            UiMotionPreference.CacheStamp = long.MinValue;
+            time.Advance(TimeSpan.FromSeconds(5));
+            BeatLoop.StepAll();
+            BeatLoop.Time = oldTime;
+        }
+    });
+
+    private sealed class ActionDisposable(Action dispose) : IDisposable
+    {
+        public void Dispose() => dispose();
+    }
 }

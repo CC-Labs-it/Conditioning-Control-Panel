@@ -86,7 +86,7 @@ public sealed partial class FriendsDrawer
     private void OnDaresChanged()
     {
         if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(OnDaresChanged); return; }
-        if (_daresLive == null) return;
+        if (_daresLive == null || TopLevel.GetTopLevel(this) is not { PlatformImpl: not null }) return;
         try { if (IsVisible || AsPage) FillDares(); }
         catch (Exception ex) { Serilog.Log.Debug("[Dares] strip repaint failed: {E}", ex.Message); }
     }

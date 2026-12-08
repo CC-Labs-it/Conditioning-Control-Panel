@@ -76,10 +76,12 @@ public sealed partial class FriendsDrawer
         }
         BeatLoop? beat = null;
         Action? cancel = null;
+        bool settled = false;
         void Finish(bool completed)
         {
-            if (beat is not { IsRunning: true }) return;
-            beat.Stop();
+            if (settled) return;
+            settled = true;
+            beat?.Stop();
             if (cancel != null) _loops.Remove(cancel);
             owner.DetachedFromVisualTree -= Detached;
             step(total);
