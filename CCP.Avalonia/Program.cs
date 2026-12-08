@@ -20,6 +20,8 @@ namespace ConditioningControlPanel.Avalonia
 
         private static void ApplyWebKitEnv()
         {
+            // Freeze .NET's environment snapshot to the clean inherited host environ before libc-only setenv.
+            _ = Environment.GetEnvironmentVariables();
             var pulse = ConditioningControlPanel.Services.LinuxWebKitEnv.PulseProp;
             // libc only: programs .NET launches (xdg-open, a browser) get .NET's copy and must keep the user's saved volume and mute.
             if (ConditioningControlPanel.Services.LinuxWebKitEnv.PulsePropDefault(Environment.GetEnvironmentVariable(pulse)) is { } props)

@@ -160,6 +160,7 @@ public sealed class OnDemandOverlayStageTests
             host.Close();
             (SharedOverlayHost.Configure, ScreenList.QueryOverride, CoreSession.IsEngineRunningProvider, PinkFilterOverlay.SkipPlatformChecksForTests) = saved;
             CoreSettings.ServiceProvider = provider;
+            settings.TrySaveImmediate(suppressCloudBackup: true);
             dir.Delete(true);
         }
     });
@@ -804,10 +805,29 @@ public sealed class OnDemandOverlayStageTests
             SharedOverlayHost.Configure = (_, _) => false;
             BubbleOverlay.SkipPlatformChecksForTests = false;
             BubbleOverlay.ConfigureWindowForTests = null;
-            BubbleOverlay.Field.Bubbles.Add(new AmbientBubble { Screen = 0, X = 100, Y = 100, Size = 40, Clickable = true, Spec = new EffectBubbleSpec() });
+            var (sa, sb) = ChaosBubbleVariants.BuildBoundPair(1);
+            BubbleOverlay.SpawnBoundPair(sa, sb);
+            BubbleOverlay.TriggerPlayerRipple(new Point(-5000, -5000), 10, 500);
+            var hoveredLive = new AmbientBubble { Screen = 0, X = 100, Y = 100, Size = 40, Clickable = true, Spec = new EffectBubbleSpec { IsLive = true } };
+            BubbleOverlay.Field.Bubbles.Add(hoveredLive);
+            BubbleOverlay.SetHover(0, 120, 120);
+            BubbleOverlay.PointerHold(true, 120, 120);
+            Assert.Equal(1, BubbleOverlay.BoundPairCount);
+            Assert.Equal(1, BubbleOverlay.PlayerRippleCount);
+            Assert.True(BubbleOverlay.Field.Held);
+            Assert.True(BubbleOverlay.CursorOnLive);
+
             BubbleOverlay.OnFrame(TimeSpan.FromSeconds(1));
             Assert.False(open.IsVisible);
             Assert.Equal(0, BubbleOverlay.WindowCount);
+            Assert.True(BubbleOverlay.IsChaosActive);
+            Assert.Equal(0, BubbleOverlay.BoundPairCount);
+            Assert.Equal(0, BubbleOverlay.PlayerRippleCount);
+            Assert.False(BubbleOverlay.Field.Held);
+            Assert.True(double.IsPositiveInfinity(BubbleOverlay.Field.CursorX));
+            Assert.True(double.IsPositiveInfinity(BubbleOverlay.Field.CursorY));
+            BubbleOverlay.Field.Bubbles.Add(hoveredLive);
+            Assert.False(BubbleOverlay.CursorOnLive);
         }
         finally
         {

@@ -497,10 +497,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 return;
             }
             _chaosOpenedWindows = false;
+            ClearEStimHops();
+            ChaosRunHost.ClearBodyBuzzHops();
+            ClearBoundPairs();
             ChaosRipples.Clear();
+            PlayerRipples.Clear();
             ChaosResidues.Clear();
             RabbitTrails.Clear();
             RabbitTrailSteps.Clear();
+            Field.Held = false;
+            _hoverScreen = -1;
+            Field.CursorX = double.PositiveInfinity;
+            Field.CursorY = double.PositiveInfinity;
             _oneShotWindows = false;
             _running = false;
             _hostedOnDemand = false;
@@ -513,9 +521,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             Field.Bubbles.Clear();
             ClearSkinFx();   // WPF PopAllBubbles :2366: and every skin pop burst
             PruneTeaseFaces();   // WPF PopAllBubbles: force-destroy, no animation
-            foreach (var w in Windows) w.Close();
+            foreach (var w in Windows) { w.ReleaseStage(restore: false); w.Close(); }
             Windows.Clear();
             Targets.Clear();
+            ChaosRunHost.RefreshRippleInput();
             if (wasRunning) App.DiscordRpc?.SetIdleActivity();   // WPF BubbleService.cs:827 (WPF Stop returns early when idle)
         }
 
@@ -885,6 +894,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         // WPF BubbleService.cs:1538, 1800-1894: both halves share a clock and a tether.
         private static readonly ChaosBoundPairs BoundPairs = new();
         private static readonly Dictionary<int, (AmbientBubble A, AmbientBubble B)> BoundHalves = new();
+        internal static int BoundPairCount => BoundHalves.Count;
         private static Action<AmbientBubble>? _chaosBoundEnraged;   // WPF _chaosOnBoundEnraged (:1791)
 
         internal static (AmbientBubble A, AmbientBubble B) SpawnBoundPair(EffectBubbleSpec a, EffectBubbleSpec b,
@@ -1742,7 +1752,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         }
 
         /// <summary>Stage closed under a live run: draw classically again. Own close: drop only this lease.</summary>
-        private void ReleaseStage(bool restore)
+        internal void ReleaseStage(bool restore)
         {
             if (_stage is not { } lease) return;
             var stage = StageWindow!;
