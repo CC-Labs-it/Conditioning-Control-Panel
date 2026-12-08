@@ -570,6 +570,12 @@ export default {
       try { node.onerror = () => mediaBroke(url); } catch (e) { /* ignore */ }
     }
 
+    function releaseVideo(node) {
+      if (!node || String(node.tagName || '').toUpperCase() !== 'VIDEO') return;
+      try { node.pause?.(); } catch (e) { /* noop */ }
+      try { node.removeAttribute?.('src'); node.load?.(); } catch (e) { /* noop */ }
+    }
+
     function makeMedia(url) {
       const video = isVideoUrl(url);
       const node = document.createElement(video ? 'video' : 'img');
@@ -639,7 +645,7 @@ export default {
         const face = faceEls[i];
         const existing = mediaEls[i];
         if (want === 'plain') {
-          if (existing) { try { existing.remove(); } catch (e) { /* noop */ } mediaEls[i] = null; }
+          if (existing) { releaseVideo(existing); try { existing.remove(); } catch (e) { /* noop */ } mediaEls[i] = null; }
           continue;
         }
         if (existing && existing.tagName === (want === 'video' ? 'VIDEO' : 'IMG')) {
@@ -654,7 +660,7 @@ export default {
             continue;
           } catch (e) { /* fall through and replace */ }
         }
-        if (existing) { try { existing.remove(); } catch (e) { /* noop */ } }
+        if (existing) { releaseVideo(existing); try { existing.remove(); } catch (e) { /* noop */ } }
         const node = makeMedia(url);
         mediaEls[i] = node;
         face.appendChild(node);
@@ -1677,6 +1683,7 @@ export default {
         pressure = null;
         if (pool && typeof pool.release === 'function') { try { pool.release(); } catch (e) { /* noop */ } }
         pool = null;
+        for (const m of mediaEls) releaseVideo(m);
         tileEls.length = 0;
         faceEls.length = 0;
         mediaEls.length = 0;

@@ -155,11 +155,15 @@ export function createCloud({ settings = {}, hooks = {}, log = null, ui = null, 
 
   /* ---- the element and the clock ---------------------------------------- */
   function stopTick() { if (timer) { clearInterval(timer); timer = 0; } }
+  function releaseAudio(node) {
+    if (!node) return;
+    try { node.pause?.(); } catch (e) { /* already gone */ }
+    try { node.removeAttribute?.('src'); node.load?.(); } catch (e) { /* stub element */ }
+  }
   function dropEl() {
     stopTick();
     if (!el) return;
-    try { el.pause(); } catch (e) { /* already gone */ }
-    try { el.removeAttribute('src'); } catch (e) { /* stub element */ }
+    releaseAudio(el);
     el = null;
   }
   /** The 250 ms tick, the host's own cadence: the file is the authority on the second. */
@@ -216,15 +220,15 @@ export function createCloud({ settings = {}, hooks = {}, log = null, ui = null, 
       a.preload = 'auto';
       a.src = e.url;
       if (typeof a.load === 'function') a.load();
-    } catch (err) { return bail(i, err, mine); }
+    } catch (err) { releaseAudio(a); return bail(i, err, mine); }
     let dur = 0;
-    try { dur = await metadata(a); } catch (err) { return bail(i, err, mine); }
-    if (disposed || mine !== gen) return false;
+    try { dur = await metadata(a); } catch (err) { releaseAudio(a); return bail(i, err, mine); }
+    if (disposed || mine !== gen) { releaseAudio(a); return false; }
     let chart = null;
     try { chart = await call('chart', { id: e.id, url: e.url, title: e.title, durationSec: dur, bytes: e.bytes || 0, el: a }); }
-    catch (err) { return bail(i, err, mine); }
-    if (disposed || mine !== gen) return false;
-    if (!chart) return bail(i, new Error('no chart'), mine);
+    catch (err) { releaseAudio(a); return bail(i, err, mine); }
+    if (disposed || mine !== gen) { releaseAudio(a); return false; }
+    if (!chart) { releaseAudio(a); return bail(i, new Error('no chart'), mine); }
     el = a;
     el.addEventListener('ended', onEnded);
     tries = 0; busy = false;

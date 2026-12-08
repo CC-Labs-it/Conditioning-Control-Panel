@@ -220,6 +220,12 @@ function el(tag, cls) {
   } catch (e) { return null; }
 }
 
+export function releaseVideo(node) {
+  if (!node || String(node.tagName || '').toUpperCase() !== 'VIDEO') return;
+  try { node.pause?.(); } catch (e) { /* ignore */ }
+  try { node.removeAttribute?.('src'); node.load?.(); } catch (e) { /* ignore */ }
+}
+
 /** Build the media element for a url. Never throws; broken media self-removes. */
 export function mediaElFor(url) {
   if (!url) return null;
@@ -238,7 +244,7 @@ export function mediaElFor(url) {
     try { v.disableRemotePlayback = true; } catch (e) { /* not everywhere */ }
     if (typeof v.addEventListener === 'function') {
       v.addEventListener('error', () => {
-        try { v.removeAttribute('src'); if (v.load) v.load(); } catch (e) { /* ignore */ }
+        releaseVideo(v);
         try { if (v.parentNode) v.remove(); } catch (e) { /* ignore */ }
       });
     }
@@ -271,7 +277,7 @@ export function paintFace(face, url) {
   const existing = kids.length ? kids[0] : null;
   if (existing && existing._irUrl === url) return existing;
   if (!url) {
-    if (existing) { try { existing.remove(); } catch (e) { /* ignore */ } }
+    if (existing) { releaseVideo(existing); try { existing.remove(); } catch (e) { /* ignore */ } }
     return null;
   }
   if (existing) {
@@ -288,6 +294,7 @@ export function paintFace(face, url) {
         return existing;
       } catch (e) { /* fall through to replace */ }
     }
+    releaseVideo(existing);
     try { existing.remove(); } catch (e) { /* ignore */ }
   }
   const media = mediaElFor(url);
@@ -925,9 +932,21 @@ export function createMontage(o = {}) {
 
   /* ------------------------------------------------------------- structure */
   function clearContainers() {
-    for (const c of containers) { try { c.remove(); } catch (e) { /* ignore */ } }
+    for (const tile of tiles) {
+      if (tile.faces) {
+        for (const f of tile.faces) {
+          if (!f || !f.children) continue;
+          for (const k of Array.from(f.children)) releaseVideo(k);
+        }
+      }
+      tile.node = null;
+      tile.faces = [null, null];
+    }
+    for (const c of containers) {
+      try { if (c && typeof c.querySelectorAll === 'function') { for (const v of c.querySelectorAll('video')) releaseVideo(v); } } catch (e) { /* ignore */ }
+      try { c.remove(); } catch (e) { /* ignore */ }
+    }
     containers = [];
-    for (const tile of tiles) { tile.node = null; tile.faces = [null, null]; }
   }
 
   function buildTileEl(tile) {

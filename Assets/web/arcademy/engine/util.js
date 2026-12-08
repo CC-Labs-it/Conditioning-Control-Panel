@@ -128,6 +128,8 @@ export function resetVideoBudget() { liveVideos = 0; try { adoptedVideos.clear()
 function forgetVideo(node) {
   if (!node || node.__aeVideo !== true) return;
   try { node.__aeVideo = false; } catch { /* ignore */ }
+  try { node.pause?.(); } catch { /* ignore */ }
+  try { node.removeAttribute?.('src'); node.load?.(); } catch { /* ignore */ }
   liveVideos = liveVideos > 0 ? liveVideos - 1 : 0;
 }
 

@@ -605,6 +605,7 @@
       ..\Assets\web\arcademy\vn\demo.html;
       ..\Assets\web\arcademy\emi\demo.html;
       ..\Assets\web\arcademy\shell\recordsroom.demo.html;
+      ..\Assets\web\arcademy\tests\**\*;
       ..\Assets\web\arcademy\games\**\smoke\**\*;
       ..\Assets\web\backroom\smoke\**\*;
       ..\Assets\web\glassroad-shell\**\*;
@@ -649,6 +650,7 @@
       $(MSBuildProjectDirectory)\..\Assets\web\arcademy\vn\demo.html;
       $(MSBuildProjectDirectory)\..\Assets\web\arcademy\emi\demo.html;
       $(MSBuildProjectDirectory)\..\Assets\web\arcademy\shell\recordsroom.demo.html;
+      $(MSBuildProjectDirectory)\..\Assets\web\arcademy\tests\**\*;
       $(MSBuildProjectDirectory)\..\Assets\web\arcademy\games\**\smoke\**\*;
       $(MSBuildProjectDirectory)\..\Assets\web\backroom\smoke\**\*;
       $(MSBuildProjectDirectory)\..\Assets\web\glassroad-shell\**\*;
