@@ -75,4 +75,32 @@ public sealed class CounterSheetPageTests
             d.Window.Close();
         });
     });
+
+    /// <summary>The sheet keeps its page hidden until <c>ready</c>, and layout never measures a hidden subtree: a templated
+    /// page (WebHost is a UserControl) must still get its content into the visual tree while hidden, or its native view
+    /// never attaches, no browser starts, no ready comes and the sheet waits on its card for good (desk run 2026-12-08).</summary>
+    [Fact]
+    public void AHiddenTemplatedPageStillGetsItsContentIntoTheTree() => AvaloniaTestDispatcher.Run(() =>
+    {
+        CounterSheetViewTests.Platform();
+        var s = CoreSettings.Current;
+        var (oldLevel, oldPage) = (s.MotionLevel, CounterSheetView.PageFactory);
+        var probe = new Border();
+        bool attached = false;
+        probe.AttachedToVisualTree += (_, _) => attached = true;
+        try
+        {
+            s.MotionLevel = MotionLevel.Off;
+            CounterSheetView.PageFactory = _ => new UserControl { Content = probe };
+            var d = CounterSheetViewTests.MakeDoor();
+            var sheet = CounterSheetView.Mount(d.Window, d.Root, d.Bar, CounterSheetRules.FromLauncher, () => d.Chip);
+            int session = sheet.Open(_ => { });
+            Assert.NotEqual(0, session);
+            Assert.False(sheet.IsPageReady(session));   // still hidden: no ready yet
+            Assert.True(attached);
+            sheet.Close(session, animate: false);
+            d.Window.Close();
+        }
+        finally { (s.MotionLevel, CounterSheetView.PageFactory) = (oldLevel, oldPage); }
+    });
 }
