@@ -43,31 +43,23 @@ internal static class DareLook
         _ => Color.FromRgb(0x3A, 0x1D, 0x78),
     };
 
-    public static string ToneIconName(DareTone tone) => tone switch
-    {
-        DareTone.Pics => "picture",
-        DareTone.Minutes or DareTone.When => "clock",
-        DareTone.Video => "video",
-        DareTone.Session => "play",
-        DareTone.Bubbles => "bubble",
-        DareTone.Sp => "star",
-        DareTone.Lock => "lock",
-        DareTone.Lockdown => "ldn",
-        DareTone.CameraOn => "eye",
-        DareTone.CameraOff => "eyeoff",
-        DareTone.Cant => "cross",
-        DareTone.Duel => "versus",
-        _ => "envelope",
-    };
-
-    // WPF c2cf10de4d DareLook.cs:52-69 MDL2 glyphs, as Fluent kinds (IconMap D5 where it has the codepoint).
+    // WPF DareLook.cs:183-198 ToneIcon (the one map WPF uses, :346 and :695), its names as Fluent kinds. Owner decision
+    // 2026-12-07 (follow-up 156): this replaced an older MDL2-based map (Lock key, Lockdown shield, When calendar,
+    // Who person); CB to confirm. WPF draws "ldn" as a screen with a lock; here it is the lock, as IconMap's lockdown.
     public static IconKind ToneIcon(DareTone tone) => tone switch
     {
-        DareTone.Pics => IconKind.Image, DareTone.Minutes => IconKind.Clock, DareTone.Video => IconKind.Video,
-        DareTone.Session => IconKind.Play, DareTone.Bubbles => IconKind.BubbleMultiple, DareTone.Dare => IconKind.Mail,
-        DareTone.Sp => IconKind.Star, DareTone.Lock => IconKind.Key, DareTone.Lockdown => IconKind.Shield,
-        DareTone.When => IconKind.Calendar, DareTone.CameraOn => IconKind.Eye, DareTone.CameraOff => IconKind.EyeOff,
-        DareTone.Cant => IconKind.Dismiss, DareTone.Duel => IconKind.ArrowSwap, _ => IconKind.Person,
+        DareTone.Pics => IconKind.Image,                          // picture
+        DareTone.Minutes or DareTone.When => IconKind.Clock,      // clock
+        DareTone.Video => IconKind.Video,                         // video
+        DareTone.Session => IconKind.Play,                        // play
+        DareTone.Bubbles => IconKind.BubbleMultiple,              // bubble
+        DareTone.Sp => IconKind.Star,                             // star
+        DareTone.Lock or DareTone.Lockdown => IconKind.LockClosed, // lock, ldn
+        DareTone.CameraOn => IconKind.Eye,                        // eye
+        DareTone.CameraOff => IconKind.EyeOff,                    // eyeoff
+        DareTone.Cant => IconKind.Dismiss,                        // cross
+        DareTone.Duel => IconKind.ArrowSwap,                      // versus
+        _ => IconKind.Mail,                                       // envelope
     };
 
     /// <summary>WPF e0065f6b76 DareLook.cs:783: a compact choice's word size before any shrink to fit.</summary>
@@ -237,15 +229,6 @@ internal static class DareLook
     public static Control Icon(IconKind kind, double size, IBrush fg) =>
         new IconGlyph { Kind = kind, Size = size, Foreground = fg, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
 
-    /// <summary>WPF :183 <see cref="ToneIconName"/> as a Fluent icon ("ldn" is a lock, as IconMap's lockdown).</summary>
-    public static IconKind ToneKind(DareTone tone) => ToneIconName(tone) switch
-    {
-        "picture" => IconKind.Image, "clock" => IconKind.Clock, "video" => IconKind.Video, "play" => IconKind.Play,
-        "bubble" => IconKind.BubbleMultiple, "star" => IconKind.Star, "lock" or "ldn" => IconKind.LockClosed,
-        "eye" => IconKind.Eye, "eyeoff" => IconKind.EyeOff, "cross" => IconKind.Dismiss, "versus" => IconKind.ArrowSwap,
-        _ => IconKind.Mail,
-    };
-
     // WPF :200-212: a friend's own hue, stable by name.
     private static readonly Color[] FriendHues =
     {
@@ -329,7 +312,7 @@ internal static class DareLook
             var icon = new Grid { VerticalAlignment = VerticalAlignment.Center };
             // WPF :346: Sparkles' star is filled gold under its outline.
             if (seg.Tone == DareTone.Sp) icon.Children.Add(new IconGlyph { Kind = IconKind.Star, Variant = IconVariant.Filled, Size = iconSize, Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0xD4, 0x5E)) });
-            icon.Children.Add(Icon(ToneKind(seg.Tone), iconSize, line));
+            icon.Children.Add(Icon(ToneIcon(seg.Tone), iconSize, line));
             sp.Children.Add(icon);
         }
         var words = Hand(seg.Text, small ? 20 : 29, inverted ? Brushes.White : InkBrush);
@@ -435,7 +418,7 @@ internal static class DareLook
         var g = new Grid { Width = 46, Height = 46 };
         var disc = new Grid { Opacity = locked ? 0.55 : 1 };
         disc.Children.Add(new global::Avalonia.Controls.Shapes.Ellipse { Fill = new SolidColorBrush(ToneColor(tone)) });
-        disc.Children.Add(Icon(ToneKind(tone), 28, Brushes.White));
+        disc.Children.Add(Icon(ToneIcon(tone), 28, Brushes.White));
         g.Children.Add(disc);
         if (locked)
             g.Children.Add(new Grid { Width = 20, Height = 20, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, -3, -3),

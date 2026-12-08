@@ -169,13 +169,15 @@ public sealed class SubliminalCompositorRouteTests
     {
         var s = env.Service.Current;
         (s.UnifiedOverlayHost, s.PinkFilterEnabled, s.PinkFilterUnderEffects) = (true, true, tintUnder);
-        var (effects, raiseWindow, skip, present, stageRaise, hostedTimer) = (PinkFilterOverlay.EffectWindows, PinkFilterOverlay.RaiseWindow,
-            PinkFilterOverlay.SkipPlatformChecksForTests, FlashOverlay.Present, SharedOverlayHost.Raise, FlashOverlay.HostedTimer);
+        var (effects, raiseWindow, skip, cfgTint, present, stageRaise, hostedTimer) = (PinkFilterOverlay.EffectWindows, PinkFilterOverlay.RaiseWindow,
+            PinkFilterOverlay.SkipPlatformChecksForTests, PinkFilterOverlay.ConfigureWindowForTests, FlashOverlay.Present, SharedOverlayHost.Raise, FlashOverlay.HostedTimer);
         var spiral = new SpiralOverlayWindow();
         var raised = new List<Window>();
         try
         {
             PinkFilterOverlay.SkipPlatformChecksForTests = true;
+            // Pin classic TintOverlayWindow cross-window ordering; unified single-stage tint ordering is tested in OnDemandOverlayStageTests.
+            PinkFilterOverlay.ConfigureWindowForTests = (_, _) => true;
             PinkFilterOverlay.Refresh(env.Owner);
             var tint = Assert.Single(PinkFilterOverlay.Shown);
             PinkFilterOverlay.EffectWindows = () => new Window[] { tint, spiral };
@@ -230,8 +232,8 @@ public sealed class SubliminalCompositorRouteTests
             FlashOverlay.CloseAll(final: false);
             PinkFilterOverlay.CloseAll();
             spiral.Close();
-            (PinkFilterOverlay.EffectWindows, PinkFilterOverlay.RaiseWindow, PinkFilterOverlay.SkipPlatformChecksForTests,
-                FlashOverlay.Present, SharedOverlayHost.Raise, FlashOverlay.HostedTimer) = (effects, raiseWindow, skip, present, stageRaise, hostedTimer);
+            (PinkFilterOverlay.EffectWindows, PinkFilterOverlay.RaiseWindow, PinkFilterOverlay.SkipPlatformChecksForTests, PinkFilterOverlay.ConfigureWindowForTests,
+                FlashOverlay.Present, SharedOverlayHost.Raise, FlashOverlay.HostedTimer) = (effects, raiseWindow, skip, cfgTint, present, stageRaise, hostedTimer);
         }
     });
 }

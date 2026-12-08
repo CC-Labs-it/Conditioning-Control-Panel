@@ -424,6 +424,34 @@ public sealed class KeywordAudioRuntimeTests
         }
     });
 
+    [Fact] // Linux reads through ScreenOcrService.Linux when no Windows helper exists; the panic row stops it like any source
+    public Task LinuxOcrSourceFeedsTheConsumerAndPanicStopsIt() => RunAsync(async (_, s, played) =>
+    {
+        var saved = (s.ScreenOcrEnabled, s.ScreenOcrIntervalMs, s.OcrConfirmationScans, s.AwarenessLoopProtectionEnabled, ScreenOcrService.Linux);
+        var scans = 0;
+        KeywordTriggerHead.OcrSource = null;
+        ScreenOcrService.Linux = new(() => _ => { scans++; return Task.FromResult<IReadOnlyList<ScreenOcrService.Word>>(
+            [new("sit", new System.Drawing.Rectangle(500, 500, 20, 10))]); });
+        try
+        {
+            s.KeywordTriggersEnabled = true; s.ScreenOcrEnabled = true; s.ScreenOcrIntervalMs = 60000;
+            s.OcrConfirmationScans = 1; s.AwarenessLoopProtectionEnabled = false;
+            KeywordTriggerHead.Sync();
+            await KeywordTriggerHead.TickOcrForTest(); Assert.Equal(1, scans);
+            Assert.Single(played);
+            Assert.Equal("OCR", KeywordTriggerHead.Engine.GetRecentFires()[0].Source);
+            Assert.Single(PanicSurfaces.All, x => x.Id == "keyword-triggers").Stop(null);
+            Assert.False(s.ScreenOcrEnabled);
+            KeywordTriggerHead.SyncOcr();
+            await KeywordTriggerHead.TickOcrForTest(); Assert.Equal(1, scans);
+        }
+        finally
+        {
+            (s.ScreenOcrEnabled, s.ScreenOcrIntervalMs, s.OcrConfirmationScans, s.AwarenessLoopProtectionEnabled, ScreenOcrService.Linux) = saved;
+            KeywordTriggerHead.SyncOcr();
+        }
+    });
+
     [Fact] // hard rule 6 (restack fixkwstop): the 6-blink stop reaches the same real row, never a second copy
     public Task BlinkStopSwitchesKeywordTriggersOffThroughThePanicRow() => RunAsync(async (_, s, played) =>
     {

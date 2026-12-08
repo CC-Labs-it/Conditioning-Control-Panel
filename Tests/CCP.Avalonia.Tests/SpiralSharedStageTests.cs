@@ -131,7 +131,7 @@ public sealed class SpiralSharedStageTests
     public Task Stage_raise_keeps_an_over_tint_on_top_and_a_mid_video_stage_goes_under_the_video() => WithSpiral(true, async (host, s, stage, _) =>
     {
         var saved = (s.PinkFilterEnabled, s.PinkFilterUnderEffects);
-        var (raiseTint, skipTint) = (PinkFilterOverlay.RaiseWindow, PinkFilterOverlay.SkipPlatformChecksForTests);
+        var (raiseTint, skipTint, cfgTint) = (PinkFilterOverlay.RaiseWindow, PinkFilterOverlay.SkipPlatformChecksForTests, PinkFilterOverlay.ConfigureWindowForTests);
         var (raiseStage, stackBelow, videos) = (SharedOverlayHost.Raise, SharedOverlayHost.StackBelow, SharedOverlayHost.LiveVideos);
         var raised = new List<Window>();
         var stacked = new List<(Window, IReadOnlyList<Window>)>();
@@ -139,6 +139,8 @@ public sealed class SpiralSharedStageTests
         try
         {
             PinkFilterOverlay.SkipPlatformChecksForTests = true;
+            // Pin classic TintOverlayWindow cross-window ordering here; unified single-stage ZIndex order is tested in OnDemandOverlayStageTests.
+            PinkFilterOverlay.ConfigureWindowForTests = (_, _) => true;
             PinkFilterOverlay.RaiseWindow = w => { raised.Add(w); return true; };
             SharedOverlayHost.Raise = w => { raised.Add(w); return true; };
             SharedOverlayHost.StackBelow = (w, v) => { stacked.Add((w, v)); return true; };
@@ -170,7 +172,7 @@ public sealed class SpiralSharedStageTests
         {
             PinkFilterOverlay.CloseAll();
             (s.PinkFilterEnabled, s.PinkFilterUnderEffects) = saved;
-            (PinkFilterOverlay.RaiseWindow, PinkFilterOverlay.SkipPlatformChecksForTests) = (raiseTint, skipTint);
+            (PinkFilterOverlay.RaiseWindow, PinkFilterOverlay.SkipPlatformChecksForTests, PinkFilterOverlay.ConfigureWindowForTests) = (raiseTint, skipTint, cfgTint);
             (SharedOverlayHost.Raise, SharedOverlayHost.StackBelow, SharedOverlayHost.LiveVideos) = (raiseStage, stackBelow, videos);
             video.Close();
         }
@@ -183,7 +185,7 @@ public sealed class SpiralSharedStageTests
     public Task Mid_video_stage_stays_under_an_over_tint_after_the_video_closes() => WithSpiral(true, async (host, s, stage, _) =>
     {
         var saved = (s.PinkFilterEnabled, s.PinkFilterUnderEffects);
-        var (raiseTint, skipTint) = (PinkFilterOverlay.RaiseWindow, PinkFilterOverlay.SkipPlatformChecksForTests);
+        var (raiseTint, skipTint, cfgTint) = (PinkFilterOverlay.RaiseWindow, PinkFilterOverlay.SkipPlatformChecksForTests, PinkFilterOverlay.ConfigureWindowForTests);
         var (raiseStage, stackBelow, videos) = (SharedOverlayHost.Raise, SharedOverlayHost.StackBelow, SharedOverlayHost.LiveVideos);
         var z = new List<Window>();   // bottom -> top
         bool Top(Window w) { z.Remove(w); z.Add(w); return true; }
@@ -200,6 +202,7 @@ public sealed class SpiralSharedStageTests
             SubliminalOverlay.CloseAll();
             SpiralOverlay.CloseAll();
             PinkFilterOverlay.SkipPlatformChecksForTests = true;
+            PinkFilterOverlay.ConfigureWindowForTests = (_, _) => true;
             PinkFilterOverlay.RaiseWindow = Top;
             SharedOverlayHost.Raise = Top;
             SharedOverlayHost.StackBelow = Below;
@@ -231,7 +234,7 @@ public sealed class SpiralSharedStageTests
         {
             PinkFilterOverlay.CloseAll();
             (s.PinkFilterEnabled, s.PinkFilterUnderEffects) = saved;
-            (PinkFilterOverlay.RaiseWindow, PinkFilterOverlay.SkipPlatformChecksForTests) = (raiseTint, skipTint);
+            (PinkFilterOverlay.RaiseWindow, PinkFilterOverlay.SkipPlatformChecksForTests, PinkFilterOverlay.ConfigureWindowForTests) = (raiseTint, skipTint, cfgTint);
             (SharedOverlayHost.Raise, SharedOverlayHost.StackBelow, SharedOverlayHost.LiveVideos) = (raiseStage, stackBelow, videos);
             video.Close();
         }

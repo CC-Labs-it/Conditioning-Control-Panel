@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -10,6 +12,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Deeper;
 using ConditioningControlPanel.Services.Video;
 using ConditioningControlPanel.Services.Video.Browser;
 using Serilog;
@@ -48,7 +51,14 @@ internal sealed partial class MandatoryVideoOverlay
             if (url != null) BrowserVideoSurface.StoodDown = true;   // no engine: LibVLC from now on
             return false;
         }
-        _browser = new BrowserPlayback(this, views);
+        // WPF VideoService.Browser.cs:135-153: loop or fill short clips up to the minimum duration.
+        var keepShort = LoopShortClipApplies(path);
+        var loopUntilMs = VideoMinLoop.PageLoopUntilMs(keepShort, CoreSettings.Current.VideoMinDurationSeconds);
+        var (fillUrls, fillSeconds) = (new List<string>(), 0.0);
+        if (keepShort && CoreSettings.Current.MandatoryVideoFillShortWithOthers)
+            foreach (var f in PlanFillClips(path))
+                if (BrowserVideoSurface.Map(f.Path) is { } u) { fillUrls.Add(u); fillSeconds += f.Ms / 1000.0; }
+        _browser = new BrowserPlayback(this, views) { LoopUntilMs = loopUntilMs, FillSeconds = fillSeconds };
         System.Threading.Volatile.Write(ref _playback, _browser);
         DropEntrance();   // the page's #stage fades in from black and owns its 3 s backstop
         PlayerVolume = EffectivePlayerVolume;
@@ -64,10 +74,43 @@ internal sealed partial class MandatoryVideoOverlay
             view.Message += m => OnBrowserMessage(view, m);
             view.Failed += media => OnBrowserFailed(view, media);
             // WPF BrowserVideoEngine.cs:554-557 and VideoService.Browser.cs:179: every surface carries strict.
-            view.Start(url!, i == 0, PlayerVolume, rate, fadeMs, _strict, blur);
+            view.Start(url!, i == 0, PlayerVolume, rate, fadeMs, _strict, blur, loopUntilMs, fillUrls);
         }
         Log.Information("VideoService: {File} plays in the browser engine", System.IO.Path.GetFileName(path));
         return true;
+    }
+
+    private const int FillCandidateProbe = 48;
+    private double? CachedDuration(string path) =>
+        Scheduler.DurationOf == LengthOf ? CachedLengthOf(path) : Scheduler.DurationOf?.Invoke(path);   // a cache read, never a parse
+    private static bool ClipHasEnhancement(string path) { try { return EnhancementResolver.ResolveForLocalMedia(path).Enhancement != null; } catch { return true; } }
+
+    // WPF VideoService.cs:7105-7116: "Fill the minimum" keeps a short clip on the same terms as the loop.
+    private bool LoopShortClipApplies(string? path)
+    {
+        var s = CoreSettings.Current;
+        return (s.MandatoryVideoLoopShortClips || s.MandatoryVideoFillShortWithOthers) && s.VideoMinDurationSeconds > 0 && !string.IsNullOrEmpty(path)
+            && VideoMinLoop.Applies(true, s.VideoMinDurationSeconds, Floating, Scheduler.RandomSegmentSeconds > 0,
+                s.VideoEnhanceIfPossible && ClipHasEnhancement(path), credited: HasCredit(_source, CreditLookup));
+    }
+
+    // WPF VideoService.Browser.cs:555-591: pick cached local clips to follow a short clip until the minimum.
+    private List<(string Path, long Ms)> PlanFillClips(string path)
+    {
+        var s = CoreSettings.Current;
+        var candidates = new List<(string Path, long Ms)>();
+        try
+        {
+            foreach (var f in Scheduler.LocalFillPool.OrderBy(_ => Random.Shared.Next()))
+            {
+                if (candidates.Count >= FillCandidateProbe) break;
+                if (string.Equals(f, path, StringComparison.OrdinalIgnoreCase) || CachedDuration(f) is not { } sec || sec <= 0) continue;
+                if (!File.Exists(f) || BrowserVideoSurface.Map(f) == null || HasCredit(f, CreditLookup) || (s.VideoEnhanceIfPossible && ClipHasEnhancement(f))) continue;
+                candidates.Add((f, (long)Math.Round(sec * 1000)));
+            }
+        }
+        catch (Exception ex) { Log.Debug(ex, "VideoService: fill candidate probe failed"); return new(); }
+        return VideoMinFill.Plan(path, (long)Math.Round((CachedDuration(path) ?? 0) * 1000), s.VideoMinDurationSeconds, candidates, Random.Shared);
     }
 
     /// <summary>The LibVLC path's clocks after Play (MandatoryVideoOverlay.cs:355-362). The funscript follows
@@ -128,7 +171,12 @@ internal sealed partial class MandatoryVideoOverlay
                 // WPF OnBrowserTime (VideoService.Browser.cs:585): the pause state comes from the message (#874).
                 if (message.TryGetProperty("paused", out var p) && p.ValueKind is JsonValueKind.True or JsonValueKind.False) _browser!.Paused = p.GetBoolean();
                 if (message.TryGetProperty("playedMs", out var played) && played.TryGetInt64(out var playedMs)) _browser!.PlayedMs = Math.Max(0, playedMs);
-                if (message.TryGetProperty("ms", out var t) && t.TryGetDouble(out var ms)) ReportPlaybackTime(_browser!.TimeMs = (long)ms);
+                // WPF OnBrowserTime (VideoService.Browser.cs:648): watch credit is the page's playedMs, so loop and fill passes count.
+                if (message.TryGetProperty("ms", out var t) && t.TryGetDouble(out var ms))
+                {
+                    Interlocked.Exchange(ref _watchedMs, message.TryGetProperty("playedMs", out var pm) && pm.TryGetDouble(out var pms) ? (long)pms : (long)ms);
+                    RaisePlaybackTime(_browser!.TimeMs = (long)ms);
+                }
                 break;
             case "meta":
                 if (message.TryGetProperty("width", out var width) && width.TryGetInt32(out var w) && w > 0 &&
@@ -141,6 +189,11 @@ internal sealed partial class MandatoryVideoOverlay
                     _browser!.LengthMs = (long)len;
                     if (!_closing) System.Threading.Volatile.Write(ref _primaryDurationSeconds, len / 1000.0);
                     BackfillBrowserDuration(_path, len / 1000.0);
+                    // WPF VideoService.Browser.cs:501-509: the pass count comes with the length and re-arms the safety deadline.
+                    _browser.LoopPasses = _browser.LoopUntilMs > 0 && _browser.FillSeconds <= 0
+                        ? VideoMinLoop.Passes(true, (int)(_browser.LoopUntilMs / 1000), _browser.LengthMs) : 1;
+                    SafetyDeadline.Arm(Now, _browser.PlannedSeconds);
+                    _safetyLengthArmed = true;
                 }
                 SampleCutPlayback();
                 break;
@@ -303,9 +356,13 @@ internal sealed partial class MandatoryVideoOverlay
     internal sealed class BrowserPlayback(MandatoryVideoOverlay owner, List<BrowserVideoSurface> views) : IMandatoryPlayback
     {
         internal IReadOnlyList<BrowserVideoSurface> Views => views;
-        internal long TimeMs, LengthMs, PlayedMs;
-        internal double VideoAspect;
+        internal long TimeMs, LengthMs, PlayedMs, LoopUntilMs;
+        internal double VideoAspect, FillSeconds;
+        internal int LoopPasses = 1;
         internal bool Started, Paused;
+        internal double PlannedSeconds => LengthMs <= 0 ? 0
+            : FillSeconds > 0 ? LengthMs / 1000.0 + FillSeconds
+            : VideoMinLoop.SafetySeconds(LengthMs / 1000.0, LoopPasses);
         public long Time { get => TimeMs; set { foreach (var v in views) v.Seek(value); } }
         public long Length => LengthMs;
         public bool IsPlaying => Started && !Paused;

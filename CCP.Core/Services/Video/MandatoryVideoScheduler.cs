@@ -970,10 +970,18 @@ namespace ConditioningControlPanel.Services
             if (_queue.Count == 0)
             {
                 var enabled = _library();
-                var kept = KeepByLength(enabled, CoreSettings.Current.VideoMinDurationSeconds,
-                    CoreSettings.Current.VideoMaxDurationSeconds, DurationOf);
+                var settings = CoreSettings.Current;
+                var min = settings.VideoMinDurationSeconds;
+                var kept = KeepByLength(enabled, min, settings.VideoMaxDurationSeconds, DurationOf == null ? null : f =>
+                {
+                    var duration = DurationOf(f);
+                    var loopOrFill = settings.MandatoryVideoLoopShortClips || settings.MandatoryVideoFillShortWithOthers;
+                    return duration.HasValue && loopOrFill && !Video.VideoMinLoop.FilterDropsShortClip(true, min, _host.IsFloating(IsStrict), duration.Value)
+                        ? null : duration;
+                });
                 LastFunnelEnabled = enabled.Count;   // WPF _lastFunnelEnabled / _lastFunnelDuration (#1352)
                 LastFunnelDuration = kept.Count;
+                LocalFillPool = kept.ToArray();      // WPF VideoService.cs:9016 (_localFillPool)
                 _queue = new Queue<string>(kept.OrderBy(_ => _random.Next()));
             }
             // WPF GetNextVideo (VideoService.cs:7981-8005): try the ready remote pool first,
@@ -992,6 +1000,9 @@ namespace ConditioningControlPanel.Services
 
         /// <summary>The content-pack clips mixed in (WPF _packVideoQueue); null = local only.</summary>
         public PackMediaPool? PackVideos { get; set; }
+
+        /// <summary>The local clips the last refill kept (WPF VideoService._localFillPool).</summary>
+        public IReadOnlyList<string> LocalFillPool { get; private set; } = Array.Empty<string>();
 
         /// <summary>The picked source of the clip being shown (a Scrolller URL for a remote clip, while the
         /// host plays its cached file); null when nothing plays. The host keys remote rules and the credit on it.</summary>

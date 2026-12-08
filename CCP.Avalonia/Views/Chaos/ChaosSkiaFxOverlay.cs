@@ -72,10 +72,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
 
         public static void ArmCursorGlow() => OnFx(w => w.Fx.ArmCursor());
 
-        // WPF CompositorLayers.Fx (120) is over PinkTint (70), but SyncOrder raises the tint window over
-        // every shared stage unless PinkFilterUnderEffects, so FX keeps its own window, which OnFx raises.
+        // WPF CompositorLayers.Fx (120) is over PinkTint (70). When PinkTint is hosted on SharedOverlayHost,
+        // ZIndex orders Fx above PinkTint directly; only a separate classic TintOverlayWindow (Shown.Count > 0)
+        // is raised over every shared stage unless PinkFilterUnderEffects, in which case FX keeps its own window.
         private static bool UseSharedHost => CoreSettings.Current is { UnifiedOverlayHost: true } s
-            && !(PinkFilterOverlay.IsShowing && !s.PinkFilterUnderEffects);
+            && !(PinkFilterOverlay.Shown.Count > 0 && !s.PinkFilterUnderEffects);
 
         /// <summary>WPF run-start prewarm (ChaosSkiaFxOverlay.cs:55-59): realize the idle surface and
         /// hide it if visible, without hiding a shared stage window.</summary>

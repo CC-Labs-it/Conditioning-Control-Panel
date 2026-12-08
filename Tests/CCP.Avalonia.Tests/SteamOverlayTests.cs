@@ -7,6 +7,7 @@ using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Views.Features;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Services.Super;
+using ConditioningControlPanel.SuperCore;
 using SkiaSharp;
 using Xunit;
 
@@ -84,6 +85,53 @@ public class SteamOverlayTests
             CoreSettings.ServiceProvider = provider;
         }
         return Task.CompletedTask;
+    });
+
+    [Fact]
+    public void AFinishedWordClearsTheLiveWipeMarksSoThePlaceMustBeWipedAgain() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
+        var tProp = typeof(SteamOverlay).GetProperty("T", flags)!;
+        var poolProp = typeof(SteamOverlay).GetProperty("Pool", flags)!;
+        var (t0, pool0) = (tProp.GetValue(null), poolProp.GetValue(null));
+        try
+        {
+            SteamOverlay.Seed();
+            poolProp.SetValue(null, new[] { "deeper" });
+            SuperStageHost.Stage.SteamOn = true;
+            var fog = new SteamCanvas();
+            using var surface = SKSurface.Create(new SKImageInfo(1280, 720));
+            var field = SuperStageHost.Stage.Field(new System.Drawing.Rectangle(0, 0, 1280, 720).ToString(), 0, 0, 1280, 720);
+            // Everywhere wiped and fogged back: every place may speak (the first draw's snapshot sees it too).
+            Array.Fill(field.Mem, 1f);
+            Array.Fill(field.Fog, 1f);
+            fog.Draw(surface.Canvas);
+
+            SteamWordSlot? done = null;
+            var spoke = new System.Collections.Generic.HashSet<SteamWordSlot>();
+            double t = (double)tProp.GetValue(null)!;
+            for (int i = 0; i < 400 && done == null; i++)
+            {
+                t += 0.1;
+                tProp.SetValue(null, t);
+                fog.Draw(surface.Canvas);
+                foreach (var s in fog.Words.Slots)
+                {
+                    if (s.Phase == SteamWordPhase.Out) spoke.Add(s);
+                    else if (s.Phase == SteamWordPhase.Hidden && spoke.Contains(s)) { done = s; break; }
+                }
+            }
+            Assert.NotNull(done);
+            // WPF SteamLayer steps the words on the live field: the marks under the word are gone there.
+            int gx = Math.Clamp((int)(done!.X * field.W), 0, field.W - 1), gy = Math.Clamp((int)(done.Y * field.H), 0, field.H - 1);
+            Assert.Equal(0f, field.Mem[gy * field.W + gx]);
+        }
+        finally
+        {
+            SuperStageHost.Stop();
+            tProp.SetValue(null, t0);
+            poolProp.SetValue(null, pool0);
+        }
     });
 
     [Fact]

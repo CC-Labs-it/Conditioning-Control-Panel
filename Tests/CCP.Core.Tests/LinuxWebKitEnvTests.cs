@@ -29,4 +29,11 @@ public sealed class LinuxWebKitEnvTests
         var env = new Dictionary<string, string> { [name] = current };
         Assert.Null(LinuxWebKitEnv.ForceShmDefault(n => env.GetValueOrDefault(n), _ => true));
     }
+
+    [Fact]
+    public void WebViewStreamsSkipWirePlumberRestoreUnlessTheUserSetPulseProp()
+    {
+        Assert.Equal("state.restore-props=false", LinuxWebKitEnv.PulsePropDefault(null));
+        Assert.Null(LinuxWebKitEnv.PulsePropDefault("media.role=game"));
+    }
 }

@@ -4,11 +4,13 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Animation;
+using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.Media;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Features;   // ScreenList
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Compositor;       // CompositorLayers
 using ConditioningControlPanel.Services.Safety;
 using ConditioningControlPanel.Services.UI;               // MonitorTarget
 using Serilog;
@@ -126,7 +128,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }
             _pulseWeight = weight;
             var (r, g, b) = EffectiveColor();
-            foreach (var w in Windows) Paint(w, r, g, b, PaintedOpacity);
+            var op = PaintedOpacity;
+            foreach (var w in Windows) Paint(w, r, g, b, op);
+            PaintHosted(r, g, b, op);
         }
 
         /// <summary>Whether a tint can actually reach the screen: X11 with click-through, a
@@ -138,8 +142,45 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             !_refused && X11Overlay.BackendOf(host.TryGetPlatformHandle()) != OverlayBackend.None
             && X11Overlay.IsAvailable && X11Overlay.IsCompositing;
 
+        internal sealed class HostedTint
+        {
+            internal readonly SharedOverlayHost.Lease Lease;
+            internal readonly Grid Root;
+            internal readonly Border Flat;
+            internal readonly SolidColorBrush Fill;
+            internal readonly PixelRect Bounds;
+            internal readonly double Scale;
+            internal SteamCanvas? Steam;
+
+            internal HostedTint(SharedOverlayHost.Lease lease, Grid root, Border flat, SolidColorBrush fill, PixelRect bounds, double scale)
+                => (Lease, Root, Flat, Fill, Bounds, Scale) = (lease, root, flat, fill, bounds, scale);
+
+            internal void SetSteam(bool on)
+            {
+                if (on == (Steam != null)) return;
+                if (on)
+                {
+                    Steam = new SteamCanvas(Bounds, Scale);
+                    Flat.IsVisible = false;
+                    Root.Children.Add(Steam);
+                }
+                else
+                {
+                    Root.Children.Remove(Steam!);
+                    Steam = null;
+                    Flat.IsVisible = true;
+                }
+            }
+
+            internal void InvalidateSteam() => Steam?.InvalidateVisual();
+        }
+
         private static readonly List<TintOverlayWindow> Windows = new();
         private static readonly List<TintOverlayWindow> FadingWindows = new();
+        private static readonly List<HostedTint> Hosted = new();
+        private static IDisposable? _hostedFade;
+        private static bool _hostMode;
+        internal static IReadOnlyList<HostedTint> HostedShown => Hosted;
         // Test seam for the fade close deadline; production schedules on the UI dispatcher.
         internal static Action<Action, TimeSpan> ScheduleFadeClose = (action, delay) => DispatcherTimer.RunOnce(action, delay);
 
@@ -154,8 +195,27 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             m => { App.Achievements?.TrackPinkFilterMinutes(m); App.Quests?.TrackPinkFilterMinutes(m); });
 
         /// <summary>The tint is on screen now.</summary>
-        internal static bool IsShowing => Windows.Count > 0;
+        internal static bool IsShowing => Windows.Count > 0 || Hosted.Count > 0;
         private static (int Index, PixelRect Bounds, double Scaling)[] _shownOn = Array.Empty<(int, PixelRect, double)>();
+
+        private static void PaintHosted(byte r, byte g, byte b, double opacity)
+        {
+            var c = Color.FromArgb((byte)(Math.Clamp(PinkComfortLimit.Apply(opacity), 0, 1) * 255), r, g, b);
+            for (var i = 0; i < Hosted.Count; i++) Hosted[i].Fill.Color = c;
+        }
+
+        private static int HostedZIndex() => CoreSettings.Current.PinkFilterUnderEffects
+            ? CompositorLayers.PinkTintUnder : CompositorLayers.PinkTint;
+
+        internal static void SetHostedSteam(bool on)
+        {
+            for (var i = 0; i < Hosted.Count; i++) Hosted[i].SetSteam(on);
+        }
+
+        internal static void InvalidateHostedSteam()
+        {
+            for (var i = 0; i < Hosted.Count; i++) Hosted[i].InvalidateSteam();
+        }
         private static Window? _hookedOwner;
         private static SettingsService? _hookedSettingsService;
         private static int _ownerGeneration;
@@ -213,9 +273,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
             // Same monitors as last time: repaint the brushes and leave the windows alone. This is
             // the whole reason the slider does not tear down a full-screen window per tick.
-            if (Windows.Count > 0 && layout.SequenceEqual(_shownOn))
+            // A Chaos run raises bubble stages above a mandatory video (BubbleOverlay.RaiseAll, skipping Seat); WPF lifts
+            // only the bubbles (ChaosModeService.cs:776), so the tint stays on its own window below the video.
+            var wantHosted = s.UnifiedOverlayHost && ConfigureWindowForTests == null && !ConditioningControlPanel.Avalonia.Views.Chaos.ChaosRunHost.IsActive;
+            if (IsShowing && _hostMode == wantHosted && layout.SequenceEqual(_shownOn))
             {
                 foreach (var w in Windows) Paint(w, r, g, b, opacity);
+                PaintHosted(r, g, b, opacity);
+                if (_hostedFade != null)
+                {
+                    _hostedFade.Dispose();
+                    _hostedFade = null;
+                    foreach (var h in Hosted) h.Root.Opacity = 1;
+                }
                 SyncSuper();
                 return;
             }
@@ -234,9 +304,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }
 
             HookOwner(TopLevel.GetTopLevel(host) as Window);
+            _hostMode = wantHosted;
 
             foreach (var i in want)
             {
+                var sc = screens[i];
+                if (wantHosted && TryShowHosted(sc, r, g, b, opacity)) continue;
                 var w = new TintOverlayWindow();
                 Paint(w, r, g, b, opacity);
                 if (GentleWindows) w.Opacity = 0;
@@ -244,14 +317,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 // rather than tinting some screens and not others.
                 // A refusal is not a stop: the payload timer still ends its hold.
                 // Click-through and override redirect before Show, as WPF OverlayService.cs:1629: never map a click-eating sheet.
-                if (!(ConfigureWindowForTests?.Invoke(w, screens[i].Bounds)
-                    ?? (SkipPlatformChecksForTests || (X11Overlay.SetClickThrough(w, true) && X11Overlay.SetOverrideRedirect(w, screens[i].Bounds)))))
+                if (!(ConfigureWindowForTests?.Invoke(w, sc.Bounds)
+                    ?? (SkipPlatformChecksForTests || (X11Overlay.SetClickThrough(w, true) && X11Overlay.SetOverrideRedirect(w, sc.Bounds)))))
                 {
                     Log.Warning("Pink filter: cannot configure a click-through tint, so it is not shown");
                     _refused = true;
                     Close(w); CloseWindows(); return;
                 }
-                w.PlaceOn(screens[i]);   // after override-redirect: geometry set while managed is replayed stale by KWin (X11Overlay.SetOverrideRedirect)
+                w.PlaceOn(sc);   // after override-redirect: geometry set while managed is replayed stale by KWin (X11Overlay.SetOverrideRedirect)
                 w.Show();
                 if (!SkipPlatformChecksForTests && !Accept(w)) { CloseWindows(); return; }
                 Windows.Add(w);
@@ -262,10 +335,30 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 }
             }
             _shownOn = layout;
-            QuestMinutes.Follow(Windows.Count > 0);
-            if (s.PinkFilterUnderEffects) SyncOrder();   // a fresh tint maps on top: put the effects back over it
+            QuestMinutes.Follow(IsShowing);
+            if (Windows.Count > 0 && s.PinkFilterUnderEffects) SyncOrder();   // a fresh tint maps on top: put the effects back over it
             SyncSuper();
-            Log.Debug("Pink filter showing on {Count} screen(s) at {Opacity}%", Windows.Count, s.PinkFilterOpacity);
+            Log.Debug("Pink filter showing on {Count} screen(s) at {Opacity}%", Windows.Count + Hosted.Count, s.PinkFilterOpacity);
+        }
+
+        private static bool TryShowHosted(Screen sc, byte r, byte g, byte b, double opacity)
+        {
+            var lease = SharedOverlayHost.Acquire(sc.Bounds, syncTint: false);
+            if (lease == null) return false;
+            var fill = new SolidColorBrush(Color.FromArgb((byte)(Math.Clamp(PinkComfortLimit.Apply(opacity), 0, 1) * 255), r, g, b));
+            var flat = new Border { Background = fill, IsHitTestVisible = false };
+            var root = new Grid { IsHitTestVisible = false, ZIndex = HostedZIndex(), Children = { flat } };
+            if (GentleVisuals.On)
+            {
+                root.Opacity = 0;
+                root.Transitions = FadeTransition(GentleVisuals.FadeSeconds);
+            }
+            lease.Canvas.Children.Add(root);
+            var entry = new HostedTint(lease, root, flat, fill, sc.Bounds, sc.Scaling > 0 ? sc.Scaling : 1);
+            if (SteamOverlay.On) entry.SetSteam(true);
+            Hosted.Add(entry);
+            root.Opacity = 1;
+            return true;
         }
 
         /// <summary>The effect windows the tint goes under when <see cref="Models.AppSettings.PinkFilterUnderEffects"/>
@@ -285,6 +378,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// No tint on screen: nothing to sort, the next show applies the setting.</summary>
         internal static void SyncOrder()
         {
+            if (Hosted.Count > 0)
+            {
+                var z = HostedZIndex();
+                for (var i = 0; i < Hosted.Count; i++) Hosted[i].Root.ZIndex = z;
+            }
             if (Windows.Count == 0) return;
             var raise = CoreSettings.Current.PinkFilterUnderEffects ? EffectWindows().ToArray() : Windows.ToArray<Window>();
             foreach (var w in raise)
@@ -297,8 +395,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         private static void HideAll()
         {
-            if (Windows.Count == 0) return;
-            if (!GentleWindows) { CloseAll(); return; }
+            if (Hosted.Count > 0 && Windows.Count == 0 && GentleVisuals.On)
+            {
+                if (_hostedFade != null) return;
+                var fade = TimeSpan.FromSeconds(GentleVisuals.FadeSeconds);
+                foreach (var h in Hosted)
+                {
+                    h.Root.Transitions = FadeTransition(fade.TotalSeconds);
+                    h.Root.Opacity = 0;
+                }
+                _hostedFade = DispatcherTimer.RunOnce(() => { _hostedFade = null; CloseAll(); }, fade);
+                return;
+            }
+            if (Windows.Count == 0 && Hosted.Count == 0) return;
+            if (!GentleWindows || Hosted.Count > 0) { CloseAll(); return; }
             _pulseWeight = null;
             var fading = Windows.ToArray();
             Windows.Clear();
@@ -327,6 +437,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private static void CloseWindows()
         {
             _pulseWeight = null;
+            _hostedFade?.Dispose();
+            _hostedFade = null;
+            foreach (var h in Hosted)
+            {
+                h.SetSteam(false);
+                h.Lease.Canvas.Children.Remove(h.Root);
+                h.Lease.Dispose();
+            }
+            Hosted.Clear();
             foreach (var w in FadingWindows.ToArray()) Close(w);
             FadingWindows.Clear();
             foreach (var w in Windows)
@@ -427,6 +546,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             {
                 if (generation == _ownerGeneration && _hookedOwner is { } owner) Refresh(owner);
             });
+        }
+
+        /// <summary>A Chaos run started or ended: move a live tint between the shared stage and its own window.</summary>
+        internal static void RefreshForChaosRun()
+        {
+            if (IsShowing && _hookedOwner is { } owner) Refresh(owner);
         }
 
         private static void OnScreensChanged(object? sender, EventArgs e)

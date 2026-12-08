@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Runtime.InteropServices;
 using ConditioningControlPanel.SuperCore;
 using SkiaSharp;
 
@@ -9,13 +8,22 @@ namespace ConditioningControlPanel.Services.Super.Draw;
 /// <summary>
 /// Draws one monitor's <see cref="SteamField"/>: the fog as a small bitmap stretched soft over the
 /// monitor. Skia only, no WPF and no App, so
-/// the Avalonia head can take this file as it is. One instance per monitor; it owns its bitmaps.
+/// the Avalonia head can take this file as it is. One instance per monitor; it owns its image.
 /// </summary>
 public sealed class SteamDraw : IDisposable
 {
-    private SKBitmap? _fog;
+    private SKImage? _fogImg;
     private byte[] _fogPx = Array.Empty<byte>();
     private readonly SKPaint _soft = new() { FilterQuality = SKFilterQuality.Low };
+
+    /// <summary>True once a rasterized fog image is ready to blit via <see cref="DrawCached"/>.</summary>
+    public bool HasCachedImage => _fogImg != null;
+
+    /// <summary>Blits the last rasterized fog image with zero CPU synthesis or GPU texture upload.</summary>
+    public void DrawCached(SKCanvas canvas, SKRect bounds)
+    {
+        if (_fogImg != null) canvas.DrawImage(_fogImg, bounds, _soft);
+    }
 
     // The fog's texture: one small tile of smooth noise that wraps, read at three sizes that
     // slide past each other. Built once from a fixed seed so every monitor and every run match.
@@ -35,13 +43,17 @@ public sealed class SteamDraw : IDisposable
     }
 
     /// <summary>Smooth noise 0..1 at a point of the wrapping tile (one unit = one lattice step).</summary>
-    private static float NoiseAt(double x, double y)
+    private static float NoiseAt(float x, float y)
     {
-        double fx = Math.Floor(x), fy = Math.Floor(y);
-        float tx = (float)(x - fx), ty = (float)(y - fy);
-        tx = tx * tx * tx * (tx * (tx * 6 - 15) + 10); ty = ty * ty * ty * (ty * (ty * 6 - 15) + 10);
-        int x0 = (int)fx & (NoiseN - 1), y0 = (int)fy & (NoiseN - 1), x1 = (x0 + 1) & (NoiseN - 1), y1 = (y0 + 1) & (NoiseN - 1);
-        float a = Noise[y0 * NoiseN + x0], b = Noise[y0 * NoiseN + x1], c = Noise[y1 * NoiseN + x0], d = Noise[y1 * NoiseN + x1];
+        int ix = (int)x; if (x < ix) ix--;
+        int iy = (int)y; if (y < iy) iy--;
+        float tx = x - ix, ty = y - iy;
+        tx = tx * tx * tx * (tx * (tx * 6f - 15f) + 10f);
+        ty = ty * ty * ty * (ty * (ty * 6f - 15f) + 10f);
+        int x0 = ix & (NoiseN - 1), y0 = iy & (NoiseN - 1), x1 = (x0 + 1) & (NoiseN - 1), y1 = (y0 + 1) & (NoiseN - 1);
+        int r0 = y0 * NoiseN, r1 = y1 * NoiseN;
+        var noise = Noise;
+        float a = noise[r0 + x0], b = noise[r0 + x1], c = noise[r1 + x0], d = noise[r1 + x1];
         float top = a + (b - a) * tx, bot = c + (d - c) * tx;
         return top + (bot - top) * ty;
     }
@@ -60,55 +72,56 @@ public sealed class SteamDraw : IDisposable
         bool twoTone = mix != null && ramp is { Count: > 1 };
         int top = twoTone ? ramp!.Count - 1 : 0;
         byte cr = colour.Red, cg = colour.Green, cb = colour.Blue;
-        int n = f.W * f.H;
-        if (_fog == null || _fog.Width != f.W || _fog.Height != f.H)
+        int w = f.W, h = f.H, n = w * h;
+        if (_fogPx.Length != n * 4) _fogPx = new byte[n * 4];
+        float fMaxAlpha = (float)maxAlpha;
+        float ft = (float)t;
+        float tBankX = ft * 0.036f, tBankY = -ft * 0.022f;
+        float tMidX = -ft * 0.11f, tMidY = ft * 0.06f;
+        float tFineX = ft * 0.18f, tFineY = -ft * 0.1f;
+        const float inv34 = 1f / 34f, inv26 = 1f / 26f, inv15 = 1f / 15f, inv10 = 1f / 10f, inv75 = 1f / 7.5f, inv55 = 1f / 5.5f;
+        var fogArr = f.Fog; var sxArr = f.ShiftX; var syArr = f.ShiftY; var px = _fogPx;
+        float invW = 1f / w, invH = 1f / h;
+        for (int gy = 0, i = 0, j = 0; gy < h; gy++)
         {
-            _fog?.Dispose();
-            var info = new SKImageInfo(f.W, f.H, SKColorType.Bgra8888, SKAlphaType.Premul);
-            _fog = new SKBitmap(info);
-            _fogPx = new byte[n * 4];
-        }
-        for (int gy = 0, i = 0, j = 0; gy < f.H; gy++)
-        {
-            for (int gx = 0; gx < f.W; gx++, i++, j += 4)
+            for (int gx = 0; gx < w; gx++, i++, j += 4)
             {
-                double fog = f.Fog[i];
-                // Wisps: big slow banks bend two finer layers that slide the other ways, so the
-                // fog is seen to roll. The pattern rides with the fog: where the cursor or the
-                // pool drags it (ShiftX/Y) the wisps are pulled along and spring back.
-                double u = gx - f.ShiftX[i], v = gy - f.ShiftY[i];
-                // Each layer reads the tile at its own slant, so no layer lines up with the grid
-                // or with another layer.
-                double bank = NoiseAt((u * 0.914 + v * 0.407) / 34 + t * 0.036, (v * 0.914 - u * 0.407) / 26 - t * 0.022);
-                double bend = (bank - 0.5) * 12;
-                double mid = NoiseAt((u * 0.788 - v * 0.616 + bend) / 15 - t * 0.11, (v * 0.788 + u * 0.616 - bend * 0.6) / 10 + t * 0.06);
-                double fine = NoiseAt((u * 0.530 + v * 0.848 - bend * 0.5) / 7.5 + t * 0.18, (v * 0.530 - u * 0.848 + bend) / 5.5 - t * 0.1);
-                double cloud = 0.56 + 0.26 * bank + 0.36 * mid + 0.17 * fine;
-                // Thin fog breaks into wisps more than thick fog does.
-                double thin = 1 - Math.Min(1, fog);
-                cloud += (mid - 0.5) * 0.5 * thin;
-                // Piled-up fog (above 1) only thickens by half as much: a soft bank, never a bright line.
-                double thick = fog <= 1 ? fog : 1 + (fog - 1) * 0.5;
-                double a = Math.Clamp(thick * cloud * maxAlpha, 0, 1);
+                float fog = fogArr[i];
+                if (fog <= 0.002f || fMaxAlpha <= 0.001f)
+                {
+                    px[j] = 0; px[j + 1] = 0; px[j + 2] = 0; px[j + 3] = 0;
+                    continue;
+                }
+                float u = gx - sxArr[i], v = gy - syArr[i];
+                float bank = NoiseAt((u * 0.914f + v * 0.407f) * inv34 + tBankX, (v * 0.914f - u * 0.407f) * inv26 + tBankY);
+                float bend = (bank - 0.5f) * 12f;
+                float mid = NoiseAt((u * 0.788f - v * 0.616f + bend) * inv15 + tMidX, (v * 0.788f + u * 0.616f - bend * 0.6f) * inv10 + tMidY);
+                float fine = NoiseAt((u * 0.530f + v * 0.848f - bend * 0.5f) * inv75 + tFineX, (v * 0.530f - u * 0.848f + bend) * inv55 + tFineY);
+                float cloud = 0.56f + 0.26f * bank + 0.36f * mid + 0.17f * fine;
+                float thin = 1f - (fog < 1f ? fog : 1f);
+                cloud += (mid - 0.5f) * 0.5f * thin;
+                float thick = fog <= 1f ? fog : 1f + (fog - 1f) * 0.5f;
+                float a = Math.Clamp(thick * cloud * fMaxAlpha, 0f, 1f);
                 if (twoTone)
                 {
-                    double s = mix!.At(u / f.W, v / f.H) + (mid - 0.5) * 0.55 + (fine - 0.5) * 0.25;
+                    double s = mix!.At(u * invW, v * invH) + (mid - 0.5f) * 0.55 + (fine - 0.5f) * 0.25;
                     var c = ramp![(int)(FogMix.Shape(s) * top + 0.5)];
                     cr = c.R; cg = c.G; cb = c.B;
                 }
-                _fogPx[j] = (byte)(cb * a); _fogPx[j + 1] = (byte)(cg * a);
-                _fogPx[j + 2] = (byte)(cr * a); _fogPx[j + 3] = (byte)(a * 255);
+                px[j] = (byte)(cb * a); px[j + 1] = (byte)(cg * a);
+                px[j + 2] = (byte)(cr * a); px[j + 3] = (byte)(a * 255f);
             }
         }
-        Marshal.Copy(_fogPx, 0, _fog.GetPixels(), _fogPx.Length);
-        _fog.NotifyPixelsChanged();
-        canvas.DrawBitmap(_fog, bounds, _soft);
+        var info = new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul);
+        _fogImg?.Dispose();
+        _fogImg = SKImage.FromPixelCopy(info, px, w * 4);
+        canvas.DrawImage(_fogImg, bounds, _soft);
     }
 
     public void Dispose()
     {
-        _fog?.Dispose();
-        _fog = null;
+        _fogImg?.Dispose();
+        _fogImg = null;
         _soft.Dispose();
     }
 }

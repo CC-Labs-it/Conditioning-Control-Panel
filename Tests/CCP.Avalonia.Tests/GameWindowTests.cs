@@ -662,7 +662,10 @@ public sealed partial class GameWindowTests
     {
         CoreSettings.Current.PanicKey = "Escape";
         launcher.Hide();
+        StartupLadder.ResetForTests();   // before the card opens: the reset forgets the passive windows up
         PromoCardWindow.ShowFor("a1", "For you", "Message", PromoCardWindowTests.Promo(false));
+        var held = 0;
+        StartupLadder.PresentOrInbox(new ConditioningControlPanel.Services.Startup.InboxItem { Key = "held-behind-promo", Open = () => held++ });
         var board = GameWindow.Launch("piecebypiece")!;
         board.Activate();
         Dispatcher.UIThread.RunJobs();
@@ -676,6 +679,13 @@ public sealed partial class GameWindowTests
         Assert.Single(sent, x => x.Contains("pbp:escape"));   // the press was the board's pause, no stop pass
         Assert.Empty(PromoCardWindow.OpenForTests);
         Assert.True(string.IsNullOrEmpty(CoreSettings.Current.DismissedAnnouncementId));
+        // the card held behind the promo card goes to the Inbox, not on screen once the game closes
+        Assert.True(StartupLadder.Inbox.Contains("held-behind-promo"));
+        GameWindow.CloseAllForPanic();
+        ((StartupLadder.TestClock)StartupLadder.Time).Advance(ConditioningControlPanel.Services.Startup.StartupQueueCore.PassiveSettle + TimeSpan.FromSeconds(2));
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(0, held);
+        StartupLadder.ResetForTests();
     });
 
     [Fact]

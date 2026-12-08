@@ -1,8 +1,10 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Collections.Generic;
 using System.Reflection;
 using System.Threading;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Skia;
@@ -10,6 +12,7 @@ using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Views.Controls;
 using ConditioningControlPanel.Avalonia.Views.Games;
 using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Avalonia.Views.Windows;
@@ -400,6 +403,31 @@ public sealed class JustDropWindowTests
         PanicSurfaces.All.Single(x => x.Id == "games").Stop(shell);
         Dispatcher.UIThread.RunJobs();
         Assert.Null(Open());
+    });
+
+    // WPF ChaosWebViewHost.cs:1570-1578: the Esc bridge is registered before the page's first script. On WebKitGTK it
+    // rides the carrier's user-script seam, after the carrier it posts through, and before the held navigation.
+    [Fact]
+    public void EscapeHookIsRegisteredAtDocumentStartOnWebKitGtk() => Run(shell =>
+    {
+        if (!OperatingSystem.IsLinux()) return;   // WebView2 path: ShowTab_OpensTheShopOnlyWhenTheDoorIsOpen_AndPanicClosesIt
+        JustDropService.SetServerEnabledForTests(true);
+        shell.ShowTab("justdrop");
+        Dispatcher.UIThread.RunJobs();
+        var w = Open()!;
+        var installed = new List<string>();
+        var pending = new TaskCompletionSource<bool>();
+        // NativeCarrierInvoker carries the document-start script as well as the carrier shim.
+        w.Web.NativeCarrierInvoker = script => { installed.Add(script); return script == WebHost.CarrierShim ? Task.FromResult(true) : pending.Task; };
+        w.Web.NewScrolllerEngine()(true);
+        Assert.Equal(new[] { WebHost.CarrierShim, GameWindow.JustDropEscapeScript }, installed);
+        Assert.Null(w.Web.ScrolllerGate);                 // the page waits for the hook
+        pending.SetResult(true);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(w.Web.ScrolllerGate);
+        // The hook only listens: it never cancels the key, so the app's own panic and Esc paths still get it.
+        Assert.DoesNotContain("preventDefault", GameWindow.JustDropEscapeScript);
+        Assert.DoesNotContain("stopPropagation", GameWindow.JustDropEscapeScript);
     });
 
     [Theory]

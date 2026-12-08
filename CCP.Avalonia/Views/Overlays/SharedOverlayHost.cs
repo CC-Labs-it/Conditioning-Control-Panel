@@ -44,8 +44,10 @@ internal static class SharedOverlayHost
     }
     // No compositor -> no per-pixel transparency: the stage would paint an opaque full-screen block for the
     // whole run. Refuse like PinkFilterOverlay/CornerGifOverlay; the caller falls back to classic cards.
-    internal static Func<Window, PixelRect, bool> Configure = (w, bounds) =>
+    internal static readonly Func<Window, PixelRect, bool> DefaultConfigure = (w, bounds) =>
         X11Overlay.IsCompositing && X11Overlay.SetClickThrough(w, true) && Place(w, bounds);
+    internal static Func<Window, PixelRect, bool> Configure = DefaultConfigure;
+    internal static bool CanUseHost => !ReferenceEquals(Configure, DefaultConfigure) || X11Overlay.IsCompositing;
 
     // Free Desktop on X11: no override-redirect, so the WM may stack other apps above the stage
     // (WPF ChaosWindowZ.cs:47-50 HWND_NOTOPMOST); Windows demotes through SetOverrideRedirect's topmost.
@@ -121,7 +123,8 @@ internal static class SharedOverlayHost
 
     // WPF compositor: one host per screen, so consumers' ZIndex orders them (SpiralLayer above SubliminalLayer,
     // passive flashes under the cards): subliminal cards, flashes and spirals share it.
-    internal sealed class Stage { internal Window Window = null!; internal Grid Canvas = null!; internal int Leases; }
+    // WmManaged: born in a Free Desktop run on X11 (Place), so it stays WM-managed even after Lease.Raise re-pins it.
+    internal sealed class Stage { internal Window Window = null!; internal Grid Canvas = null!; internal int Leases; internal bool WmManaged; }
     private static readonly Dictionary<PixelRect, Stage> Stages = new();
 
     // WPF ChaosBubbleHostOverlay.GetActiveHandle: only a visible, pinned stage; a Free Desktop stage is never dragged back up.
@@ -151,7 +154,8 @@ internal static class SharedOverlayHost
     {
         private Stage? _stage;
         internal Grid Canvas { get; }
-        internal Lease(Stage stage) => (_stage, Canvas) = (stage, stage.Canvas);
+        internal bool WmManaged { get; }
+        internal Lease(Stage stage) => (_stage, Canvas, WmManaged) = (stage, stage.Canvas, stage.WmManaged);
         internal void Raise(bool syncTint = true)
         {
             if (_stage == null) return;
@@ -192,7 +196,7 @@ internal static class SharedOverlayHost
             window.Show();
         }
         catch { window.Close(); return null; } // caller falls back to classic cards
-        var stage = new Stage { Window = window, Canvas = canvas, Leases = 1 };
+        var stage = new Stage { Window = window, Canvas = canvas, Leases = 1, WmManaged = !window.Topmost && !OperatingSystem.IsWindows() };
         Stages[bounds] = stage;
         // A panic sweep may close it under live leases: forget it so the next Acquire builds a new one.
         window.Closed += (_, _) =>

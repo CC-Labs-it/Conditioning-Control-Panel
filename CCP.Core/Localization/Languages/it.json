@@ -10395,5 +10395,7 @@
   "label_mind_wipe_custom_audio": "AUDIO PERSONALIZZATO",
   "label_spiral_library": "LIBRERIA SPIRALI",
   "btn_subliminal_messages": "Messaggi",
-  "setting_lockcard_solve_by_voice": "Risolvi con la voce"
+  "setting_lockcard_solve_by_voice": "Risolvi con la voce",
+  "title_home_profile_signed_out": "Disconnesso dai siti di Home",
+  "msg_home_profile_signed_out": "Home ora ha un proprio profilo del browser, quindi sei stato disconnesso dai siti che usi lì. Accedi di nuovo a quei siti da Home. Account CCP, impostazioni e progressi restano invariati."
 }
