@@ -17,6 +17,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
     {
         private static readonly ConcurrentDictionary<string, Bitmap?> Cache = new(StringComparer.OrdinalIgnoreCase);
 
+        static ChaosArt() => Platform.MemoryTrim.Trimming += compact => { if (compact) ClearTransientCaches(); };
+
+        internal static void ClearTransientCaches() => Cache.Clear();
+
         /// <summary>Test seam: the roots probed, in order. Null = the live roots.</summary>
         internal static Func<IEnumerable<string>>? RootsOverride;
 

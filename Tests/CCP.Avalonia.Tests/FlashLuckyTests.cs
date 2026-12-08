@@ -75,7 +75,7 @@ public sealed class FlashLuckyTests
             return Task.CompletedTask;
         });
 
-    private static Bitmap Picture() => new(AssetLoader.Open(new Uri("avares://CCP.Avalonia/Resources/features/flash.png")));
+    private static Bitmap Picture() => new(global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.Open("features/flash.png"));
 
     private static Screen? _screen;
 

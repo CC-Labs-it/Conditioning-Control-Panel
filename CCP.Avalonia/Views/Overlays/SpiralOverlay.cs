@@ -36,6 +36,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
     /// </summary>
     internal static partial class SpiralOverlay
     {
+        static SpiralOverlay() => MemoryTrim.Trimming += compact =>
+        {
+            if (compact) Dispatcher.UIThread.Post(ReleaseCachedFramesIfStopped);
+        };
+
         /// <summary>Headless tests have no X11 window to make click-through; this lets them drive the
         /// real show/animate/close path. Never set outside tests.</summary>
         internal static bool SkipPlatformChecksForTests;
@@ -553,6 +558,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             ResetRun();
             CloseWindows();
             SyncSuper();
+        }
+
+        /// <summary>Releases cached decoded GIF frames after a panic or engine stop when no spiral is showing or fading.</summary>
+        internal static void ReleaseCachedFramesIfStopped()
+        {
+            if (IsShowing || Fading.Count > 0 || Decoding is { IsCompleted: false } || _frames.Count == 0) return;
+            foreach (var f in _frames) f.Dispose();
+            _frames.Clear();
+            _framesKey = "";
+            _index = 0;
         }
 
         private static void ResetRun(bool keepOwner = false)

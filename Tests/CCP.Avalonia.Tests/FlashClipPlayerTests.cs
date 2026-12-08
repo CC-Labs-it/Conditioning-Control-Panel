@@ -32,7 +32,7 @@ public sealed class FlashClipPlayerTests
     private sealed class OnDispose(Action action) : IDisposable { public void Dispose() => action(); }
     private sealed class FrozenClock : TimeProvider { public override long GetTimestamp() => 1; }
     private sealed class Blocked(ManualResetEventSlim gate) : IDisposable { public void Dispose() => gate.Wait(); }
-    private static Bitmap Picture() => new(AssetLoader.Open(new Uri("avares://CCP.Avalonia/Resources/features/flash.png")));
+    private static Bitmap Picture() => new(global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.Open("features/flash.png"));
 
     [Fact]
     public Task RefusedFlashUpgradesAfterCloseAndFadingFlashCanBeEvicted() => AvaloniaTestDispatcher.RunAsync(async () =>

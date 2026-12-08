@@ -213,7 +213,7 @@ internal sealed class KnockCard : Window
 
     private static Bitmap? Picture(string resourcePath)
     {
-        try { using var s = AssetLoader.Open(new Uri("avares://CCP.Avalonia/Resources/" + resourcePath)); return Bitmap.DecodeToWidth(s, 480); }
+        try { using var s = Helpers.ShippedAsset.TryOpen(resourcePath); return s == null ? null : Bitmap.DecodeToWidth(s, 480); }
         catch (Exception ex) { Log.Debug("[Friends] picture {P}: {E}", resourcePath, ex.Message); return null; }
     }
 
