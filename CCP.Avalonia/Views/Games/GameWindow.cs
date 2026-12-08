@@ -99,7 +99,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         internal WebHost Web { get; }
         internal Uri? PageUrl { get; private set; }
         private readonly List<string> _pendingPosts = new();   // JSON queued until ready (WPF ChaosWebViewHost.cs:201)
-        private bool _isReady;
+        private bool _isReady, _hasNavigated;
         internal bool IsReady
         {
             get => _isReady;
@@ -112,6 +112,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             }
         }
         private bool _closing;
+
+        private void OnNavigationBeginning()
+        {
+            if (_hasNavigated || _isReady || Web.CurrentUrl != null) IsReady = false;
+            _hasNavigated = true;
+        }
 
         /// <summary>WPF LauncherHost.LaunchGame -> each host's LaunchCore: one live window per game, focused
         /// rather than relaunched (a second click mid-match must never restart it). Null when refused.</summary>
@@ -366,6 +372,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             Content = Web;
             Web.WebMessage += OnPageMessage;
+            Closing += (_, _) => { _closing = true; IsReady = false; };
+            Closed += (_, _) => { _closing = true; IsReady = false; };
             PropertyChanged += (_, e) =>
             {
                 if (!IsBreakout || e.Property != WindowStateProperty) return;
@@ -382,14 +390,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             }
             Opened += (_, _) => { lock (Open) { if (!Open.Contains(this)) Open.Add(this); } if (IsRace) StartRace(); if (IsDtrh) StartDtrh(); if (Spec.Id == "arcademy") StartArcademyWatch(); StartBreakoutAccessWatch(); };
             Activated += (_, _) => { FunnelPageMessage.OnAppActivated(); ResumeBreakoutAfterPanic(DateTime.Now); };   // WPF's Application.Activated covers every window
-            Closing += (_, _) => { _closing = true; IsReady = false; _backRoomFx?.CancelAll(); if (IsBreakout) StopBreakoutHaptic(); CancelRaceFetch(); CancelRaceLaunch(); };
-            Closed += (_, _) => { _closing = true; IsReady = false; lock (Open) Open.Remove(this); DisposeRace(); DisposeDtrh(); if (Spec.Id == "arcademy") StopArcademyWatch(); if (Spec.Id == FypId) { DisableFypEyes(); CloseFypVisit(); } StopBreakoutAccessWatch(); DisposeBreakoutMedia(); _raceRooms.Clear(); };
+            Closing += (_, _) => { _closing = true; _backRoomFx?.CancelAll(); if (IsBreakout) StopBreakoutHaptic(); CancelRaceFetch(); CancelRaceLaunch(); };
+            Closed += (_, _) => { lock (Open) Open.Remove(this); DisposeRace(); DisposeDtrh(); if (Spec.Id == "arcademy") StopArcademyWatch(); if (Spec.Id == FypId) { DisableFypEyes(); CloseFypVisit(); } StopBreakoutAccessWatch(); DisposeBreakoutMedia(); _raceRooms.Clear(); };
             // WPF BackRoom/BackRoomHostService.cs:390,792: Breakout presence lasts until close.
             if (spec.Id == BreakoutDemoId || spec.Id == "breakout")
             {
                 Opened += (_, _) => FriendsHead.Service?.EnterActivity(ConditioningControlPanel.Services.Friends.PresenceActivity.Breakout);
                 Closed += (_, _) => FriendsHead.Service?.LeaveActivity(ConditioningControlPanel.Services.Friends.PresenceActivity.Breakout);
             }
+            if (spec.Id != JustDropId)
+                Web.NavigationBeginning += OnNavigationBeginning;
             if (spec.Id != "goon" && spec.Id != JustDropId)
             {
                 Web.NavigationStarting += () => _earlyReady = null;
@@ -407,7 +417,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             if (spec.Id == "goon")
             {
                 Web.NavigationStarting += () => _goonEarlyReady = false;
-                Web.NavigationBeginning += () => { _goonNavigationConfirmed = false; IsReady = false; System.Threading.Interlocked.Increment(ref _goonInboxGeneration); };
+                Web.NavigationBeginning += () => { _goonNavigationConfirmed = false; System.Threading.Interlocked.Increment(ref _goonInboxGeneration); };
                 Web.NavigationFinished += (url, ok) =>
                 {
                     var ready = _goonEarlyReady;
@@ -482,6 +492,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         internal void Load(WebAssetServer server, string? room = null)
         {
             if (Spec.Id == JustDropId) { LoadJustDrop(); return; }
+            IsReady = false;
+            _hasNavigated = false;
             _server = server;
             if (Spec.Id == PbpId) StartPbpLocalProbe();
             if (Spec.Id == "loom") DirectoryForLoom();
