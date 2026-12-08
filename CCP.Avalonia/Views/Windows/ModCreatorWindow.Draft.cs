@@ -493,9 +493,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         public static bool IsPassive(Control control) =>
             Passive.TryGetValue(control, out _)
-            || control is Button b && (
-                b.Content is string s && (s == "▶" || s == "⏹")
-                || b.Content is IconGlyph { Kind: IconKind.Play or IconKind.Stop });
+            || control is Button { Content: IconGlyph { Kind: IconKind.Play or IconKind.Stop } };
 
         public static bool IsEdit(RoutedEvent? evt, object? source, int changedItems = 1)
         {

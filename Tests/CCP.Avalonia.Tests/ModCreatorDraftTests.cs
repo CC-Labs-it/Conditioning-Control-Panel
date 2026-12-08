@@ -431,8 +431,6 @@ public sealed class ModCreatorDraftTests
         Assert.False(ModCreatorEditSignal.IsEdit(Button.ClickEvent, new CheckBox()));
         Assert.False(ModCreatorEditSignal.IsEdit(Button.ClickEvent, new HyperlinkButton()));
         Assert.False(ModCreatorEditSignal.IsEdit(Button.ClickEvent, new SafeHyperlinkButton()));
-        Assert.False(ModCreatorEditSignal.IsEdit(Button.ClickEvent, new Button { Content = "▶" }));
-        Assert.False(ModCreatorEditSignal.IsEdit(Button.ClickEvent, new Button { Content = "⏹" }));
         Assert.False(ModCreatorEditSignal.IsEdit(Button.ClickEvent, new Button { Content = new IconGlyph { Kind = IconKind.Play } }));
         Assert.False(ModCreatorEditSignal.IsEdit(Button.ClickEvent, new Button { Content = new IconGlyph { Kind = IconKind.Stop } }));
 
