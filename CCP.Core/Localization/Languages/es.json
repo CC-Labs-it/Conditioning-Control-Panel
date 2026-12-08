@@ -9662,5 +9662,6 @@
   "btn_subliminal_messages": "Mensajes",
   "setting_lockcard_solve_by_voice": "Resolver por voz",
   "title_home_profile_signed_out": "Sesión cerrada en los sitios de Inicio",
-  "msg_home_profile_signed_out": "Inicio ahora tiene su propio perfil de navegador, así que se cerró tu sesión en los sitios que usas allí. Vuelve a iniciar sesión en ellos desde Inicio. Tu cuenta de CCP, tus ajustes y tu progreso no cambian."
+  "msg_home_profile_signed_out": "Inicio ahora tiene su propio perfil de navegador, así que se cerró tu sesión en los sitios que usas allí. Vuelve a iniciar sesión en ellos desde Inicio. Tu cuenta de CCP, tus ajustes y tu progreso no cambian.",
+  "awareness_ocr_portal_refused": "Se canceló el permiso de captura de pantalla en Wayland. El OCR de pantalla permanece desactivado hasta que reinicies CCP."
 }

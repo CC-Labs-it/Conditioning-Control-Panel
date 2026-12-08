@@ -4,6 +4,9 @@ using System.Drawing;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia.Threading;
+using ConditioningControlPanel.Avalonia.Helpers;
+using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services.ScreenCapture;
 using Serilog;
 
@@ -22,6 +25,28 @@ internal sealed class ScreenOcrService : IDisposable
     private CancellationTokenSource? _run;
     private int _scanning;
     internal int IntervalMs { get; private set; }
+
+    // Linux-only one-shot notice for refused Wayland screenshot portal capture.
+    internal static Func<bool> IsLinuxPlatform = OperatingSystem.IsLinux;
+    internal static int PortalRefusalNotifiedFlag;
+    internal static bool PortalRefusalNotified => Volatile.Read(ref PortalRefusalNotifiedFlag) != 0;
+    internal static event Action? PortalRefused;
+
+    internal static void NotifyPortalRefused()
+    {
+        if (!IsLinuxPlatform()) return;
+        if (Interlocked.Exchange(ref PortalRefusalNotifiedFlag, 1) != 0) return;
+        try
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                try { App.Notifications.Show(Loc.Get("awareness_ocr_portal_refused"), NotificationType.Warning, TimeSpan.FromSeconds(10)); }
+                catch (Exception ex) { Log.Debug(ex, "Screen OCR portal refusal toast failed"); }
+                PortalRefused?.Invoke();
+            });
+        }
+        catch (Exception ex) { Log.Debug(ex, "Screen OCR portal refusal notice failed"); }
+    }
 
     /// <summary>The Linux source: X11 root grab or, on Wayland, the Screenshot portal (ScreenFrameSourceFactory), read by
     /// RapidOcrNet. Built once on first use; null off Linux, in a sandboxed run (no capture) or with the models missing.
@@ -51,7 +76,11 @@ internal sealed class ScreenOcrService : IDisposable
         return async token =>
         {
             var result = await frames.CaptureAsync(token).ConfigureAwait(false);
-            if (result.Status != ScreenFrameStatus.Available) return [];
+            if (result.Status != ScreenFrameStatus.Available)
+            {
+                if (frames is PortalScreenFrames && PortalScreenFrames.Refused) NotifyPortalRefused();
+                return [];
+            }
             return await Task.Run<IReadOnlyList<Word>>(() =>
             {
                 lock (cache)

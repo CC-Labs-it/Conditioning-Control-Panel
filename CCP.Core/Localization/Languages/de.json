@@ -9662,5 +9662,6 @@
   "btn_subliminal_messages": "Nachrichten",
   "setting_lockcard_solve_by_voice": "Per Sprache lösen",
   "title_home_profile_signed_out": "Von den Websites unter Start abgemeldet",
-  "msg_home_profile_signed_out": "Start hat jetzt ein eigenes Browserprofil, daher wurdest du von den Websites abgemeldet, die du dort nutzt. Melde dich unter Start erneut an. Dein CCP-Konto, deine Einstellungen und dein Fortschritt bleiben erhalten."
+  "msg_home_profile_signed_out": "Start hat jetzt ein eigenes Browserprofil, daher wurdest du von den Websites abgemeldet, die du dort nutzt. Melde dich unter Start erneut an. Dein CCP-Konto, deine Einstellungen und dein Fortschritt bleiben erhalten.",
+  "awareness_ocr_portal_refused": "Die Berechtigung zur Bildschirmaufnahme unter Wayland wurde abgebrochen. Bildschirm-OCR bleibt bis zum Neustart von CCP aus."
 }
