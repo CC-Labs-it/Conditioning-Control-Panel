@@ -509,26 +509,26 @@ public class UserLookupResult
     [JsonProperty("achievements")]
     public List<string>? Achievements { get; set; }
 
-    [JsonProperty("is_online")]
+    [JsonProperty("is_online", NullValueHandling = NullValueHandling.Ignore)]
     public bool IsOnline { get; set; }
 
-    [JsonProperty("is_patreon")]
+    [JsonProperty("is_patreon", NullValueHandling = NullValueHandling.Ignore)]
     public bool IsPatreon { get; set; }
 
     /// <summary>Whitelist (Lab pass) badge. Server-computed; false on older servers.</summary>
-    [JsonProperty("is_whitelisted")]
+    [JsonProperty("is_whitelisted", NullValueHandling = NullValueHandling.Ignore)]
     public bool IsWhitelisted { get; set; }
 
     /// <summary>Discord staff-role badge. Only ever written server-side from the bot's
     /// guild-member fetch; false on older servers.</summary>
-    [JsonProperty("is_staff")]
+    [JsonProperty("is_staff", NullValueHandling = NullValueHandling.Ignore)]
     public bool IsStaff { get; set; }
 
     /// <summary>Staff tier ("owner" | "admin" | "support") or null; badge border color.</summary>
     [JsonProperty("staff_role")]
     public string? StaffRole { get; set; }
 
-    [JsonProperty("patreon_tier")]
+    [JsonProperty("patreon_tier", NullValueHandling = NullValueHandling.Ignore)]
     public int PatreonTier { get; set; }
 
     [JsonProperty("discord_id")]
@@ -540,7 +540,7 @@ public class UserLookupResult
     [JsonProperty("last_seen")]
     public string? LastSeen { get; set; }
 
-    [JsonProperty("is_season0_og")]
+    [JsonProperty("is_season0_og", NullValueHandling = NullValueHandling.Ignore)]
     public bool IsSeason0Og { get; set; }
 
     /// <summary>

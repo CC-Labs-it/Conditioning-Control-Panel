@@ -10416,5 +10416,7 @@
   "label_mind_wipe_custom_audio": "CUSTOM AUDIO",
   "label_spiral_library": "SPIRAL LIBRARY",
   "btn_subliminal_messages": "Messages",
-  "setting_lockcard_solve_by_voice": "Solve by voice"
+  "setting_lockcard_solve_by_voice": "Solve by voice",
+  "title_home_profile_signed_out": "Signed out of Home's websites",
+  "msg_home_profile_signed_out": "Home now has its own browser profile, so you were signed out of the websites you use there. Sign in to them again in Home. Your CCP account, settings and progress are not affected."
 }

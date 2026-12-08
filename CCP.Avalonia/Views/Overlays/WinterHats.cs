@@ -40,6 +40,8 @@ public static class WinterHats
         try
         {
             if (Done.TryGetValue(w, out _)) return; Done.Add(w, new object());
+            // Code-only windows (overlays, speech bubbles) have no XAML NameScope; FindControl throws on them.
+            if (NameScope.GetNameScope(w) is null) return;
             if (w.FindControl<Grid>("BodyRoot") is { } body && w.FindControl<Control>("DeskHatOverImage") is { } deskHat)
             {
                 var hat = new SantaHat { AnchorX = 575.0 / 859, AnchorY = 176.0 / 869, UnitOfWidth = 6.4 / 859, Tilt = .18, Pixel = true, Blocked = () => deskHat.IsVisible };
@@ -49,7 +51,7 @@ public static class WinterHats
                 hat.BindExtra(() => deskHat.PropertyChanged += OnDeskHat, () => deskHat.PropertyChanged -= OnDeskHat);
                 body.Children.Insert(at + 1, hat); hat.Refresh(animate: false);
             }
-            if (w.FindControl<Views.Controls.SparkleWallet>("HeaderSparkleWallet") is { } wallet && wallet.FindControl<Grid>("CroupierBody") is { } croupier) DressCroupier(croupier);
+            if (w.FindControl<Views.Controls.SparkleWallet>("HeaderSparkleWallet") is { } wallet && NameScope.GetNameScope(wallet) is not null && wallet.FindControl<Grid>("CroupierBody") is { } croupier) DressCroupier(croupier);
             if (w.FindControl<Image>("WordmarkImage") is { } mark) Adorn(mark, .6, .16, .42 / 28, .12);
         }
         catch (Exception ex) { Serilog.Log.Debug(ex, "winter hats dress"); }

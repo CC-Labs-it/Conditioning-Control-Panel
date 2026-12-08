@@ -56,7 +56,19 @@ public sealed partial class AccountSeedTests
             if (AccountSeed.Patreon is { } patreon) patreon.TierChanged -= OnTier;
             CoreDispatch.PostProvider = oldPost;
             prop.SetValue(null, oldEngine);
-            if (Directory.Exists(dir)) Directory.Delete(dir, true);
+            DeleteTempDir(dir);
         }
     });
+
+    // A background achievements write (the head's autosave or a fire-and-forget save) can still hold
+    // achievements.json.tmp when the test ends (CI run 47889112702, both platforms): retry briefly, never fail on cleanup.
+    private static void DeleteTempDir(string dir)
+    {
+        for (var attempt = 0; attempt < 20 && Directory.Exists(dir); attempt++)
+        {
+            try { Directory.Delete(dir, true); return; }
+            catch (IOException) { System.Threading.Thread.Sleep(50); }
+            catch (UnauthorizedAccessException) { System.Threading.Thread.Sleep(50); }
+        }
+    }
 }

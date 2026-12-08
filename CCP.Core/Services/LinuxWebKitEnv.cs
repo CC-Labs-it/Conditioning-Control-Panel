@@ -21,5 +21,18 @@ namespace ConditioningControlPanel.Services
         /// <summary>The value to set for <see cref="DisableDmabuf"/>, or null to leave the environment alone.</summary>
         public static string? DmabufDefault(string? current, Func<string, bool> exists) =>
             current is null && Array.Exists(NvidiaProbes, p => exists(p)) ? "1" : null;
+
+        /// <summary>
+        /// WebKitGTK applies a page's &lt;video muted&gt; and element volume to the PulseAudio stream itself (playbin mute and
+        /// volume reach pulsesink), and WirePlumber stores that per application.name ("CCP.Avalonia" for every web view) and
+        /// restores it on the next stream. One muted clip in any game left Terms and Conditioning's Web Audio stream
+        /// muted (2026-12-07, WirePlumber 0.5.19). WebView2 never touches the system mixer, so libpulse clients of this
+        /// process (WebKitWebProcess inherits it) opt out of WirePlumber's per-app volume and mute restore.
+        /// </summary>
+        public const string PulseProp = "PULSE_PROP";
+        public const string NoStreamRestore = "state.restore-props=false";
+
+        /// <summary>The value to set for <see cref="PulseProp"/>, or null to keep a value the user set.</summary>
+        public static string? PulsePropDefault(string? current) => current is null ? NoStreamRestore : null;
     }
 }

@@ -77,6 +77,12 @@ def bad_lines(text):
             and (line.count("<tr") != 1 or line.count("</tr>") != 1 or not re.fullmatch(r"\s*<tr[^>]*>.*</tr>\s*", line))]
 
 
+def duplicate_ids(text):
+    """Parity ids that have more than one row (a merge that kept both sides of a row)."""
+    ids = [r["id"] for r in rows(text, "id")]
+    return sorted({i for i in ids if ids.count(i) > 1})
+
+
 if __name__ == "__main__":  # self-check: python3 .github/scripts/avalonia_docs.py
     t = ("<table>\n<tr><th>id</th><th>status</th><th>notes</th></tr>\n"
          "<tr><td>a-b</td><td>wired</td><td>x.<br>Y <code>F.cs</code> 1|2 &amp; &lt;slug&gt;</td></tr>\n</table>\n"
@@ -84,4 +90,12 @@ if __name__ == "__main__":  # self-check: python3 .github/scripts/avalonia_docs.
     assert rows(t, "id") == [{"id": "a-b", "status": "wired", "notes": "x. Y `F.cs` 1|2 & <slug>"}], rows(t, "id")
     assert meta(t) == {"total": 1} and bad_lines(t) == []
     assert bad_lines("<tr><td>a</td></tr><tr><td>b</td></tr>\n<tr><td>c\n</td></tr>") == [1, 2, 3]
+    assert duplicate_ids(t) == [] and duplicate_ids(t.replace("</table>", t.split("\n")[2] + "\n</table>")) == ["a-b"]
     print("avalonia_docs self-check OK")
+    import os
+    import sys
+    if os.path.exists("docs/avalonia-parity.html"):
+        dup = duplicate_ids(open("docs/avalonia-parity.html", encoding="utf-8").read())
+        if dup:
+            sys.exit(f"docs/avalonia-parity.html: more than one row for {len(dup)} ids: {', '.join(dup)}")
+        print("avalonia-parity.html: one row per id")

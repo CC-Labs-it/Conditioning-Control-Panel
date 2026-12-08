@@ -110,6 +110,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private readonly Func<IMandatoryPlayback>? _playbackFactory;
         internal Random CutRandom { get; set; } = Random.Shared;
         private bool _cutStartChosen;
+        /// <summary>LibVLC passes of the current clip (WPF VideoService.cs:68 _loopPasses); 1 = plays once.</summary>
+        internal int LoopPasses { get; private set; } = 1;
 
         // UI thread only. Poll the native position after choosing the slice, never credit the seek.
         private void SampleCutPlayback()
@@ -130,7 +132,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 }
             }
             if (_browser != null) return;
-            _cutClock.Observe(_playback.Time, (long)Time.GetElapsedTime(0).TotalMilliseconds);
+            _cutClock.Observe(_playback.Time, (long)Time.GetElapsedTime(0).TotalMilliseconds, LoopPasses > 1 ? _playback.Length : 0);
         }
 
         // WPF Services/Video/VideoService.cs:2783: the primary player's raw millisecond clock
@@ -422,6 +424,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _safetyLengthArmed = false;
             // WPF DecidePresentation: full screen or ONE floating window, on a random targeted screen.
             Floating = Floats(strict);
+            // WPF VideoService.cs:3372-3379: LibVLC needs the pass count before the Media exists, so it comes from
+            // the duration cache; an unknown length plays once. LibVLC never fills: "Fill the minimum" loops here.
+            LoopPasses = VideoMinLoop.Passes(LoopShortClipApplies(path), CoreSettings.Current.VideoMinDurationSeconds,
+                (long)Math.Round((CachedDuration(path) ?? 0) * 1000));
             _videoFadeSeconds = Floating ? Services.Safety.GentleVisuals.FadeSeconds : 0;
             _revealAudioHeld = _volumeHeld = false;
             // WPF LightsDownService.Attach: VideoStarted posts TryStart, after the windows exist.
@@ -570,6 +576,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             sinkMedia = _media;
             foreach (var option in ConditioningControlPanel.Services.Video.RemoteVideoOptions.For(path)) _media.AddOption(option);
             if (MandatoryVideoScheduler.SoftwareDecodeOption(s.VideoForceHardwareDecoding) is { } swDecode) _media.AddOption(swDecode);
+            // WPF VideoService.cs:4061-4066: VLC replays the input itself, with no EndReached between passes, so the run ends once.
+            if (LoopPasses > 1) _media.AddOption($":input-repeat={LoopPasses - 1}");
             _player.Play(_media);
             BeginEnhancement(path);
             // WPF VideoService.cs:3410: discover the companion script only after playback starts.
@@ -1059,13 +1067,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (_gracePaused || _playback == null || !Scheduler.IsPlaying) return;
             // WPF StartSafetyTimer (VideoService.cs:6838-6870): once the length is known, length + 5 s of
             // wall clock; the timer keeps running through a voice pause, so a held clip still ends.
+            // WPF VideoService.cs:6953-6957: a loop or fill run is every pass or planned clip, or the guillotine cuts it.
+            var runLength = _browser?.PlannedSeconds ?? VideoMinLoop.SafetySeconds(_playback.Length / 1000.0, LoopPasses);
             if (_playback.Length > 0)
             {
-                var lenSec = _playback.Length / 1000.0;
-                Volatile.Write(ref _primaryDurationSeconds, lenSec);
-                if (!_safetyLengthArmed)
+                Volatile.Write(ref _primaryDurationSeconds, _playback.Length / 1000.0);
+                if (!_safetyLengthArmed && runLength > 0)
                 {
-                    SafetyDeadline.Arm(Now, lenSec);
+                    SafetyDeadline.Arm(Now, runLength);
                     _safetyLengthArmed = true;
                 }
             }
@@ -1098,7 +1107,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var remote = VideoSelectionRules.IsRemoteMediaPath(_source);
             // The played-time "overran" guard is the same length guillotine: the deadline above owns it then.
             var why = MandatoryVideoScheduler.Guard(Elapsed, played, framed,
-                _playback.HasVideo, enhanced ? double.PositiveInfinity : _playback.Length / 1000.0,
+                _playback.HasVideo, enhanced ? double.PositiveInfinity : runLength,
                 Stopwatch.GetElapsedTime(FrameTs).TotalSeconds, CoreSettings.Current.VideoMaxDurationSeconds, _capSpent,
                 _browser != null ? _browser.PlayedMs / 1000.0 + PlayedSkew : _cutClock == null ? null : _cutClock.PlayedMs / 1000.0 + PlayedSkew, remote);
             if (why == null) return;

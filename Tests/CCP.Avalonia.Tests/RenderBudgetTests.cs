@@ -131,6 +131,19 @@ public sealed class RenderBudgetTests
     }
 
     [Fact]
+    public void Linux_rendering_switch_picks_software_and_unset_keeps_the_default()
+    {
+        static X11PlatformOptions Startup(string? rendering) => global::ConditioningControlPanel.Avalonia.Program.X11Options(
+            name => name == "CCP_X11_RENDERING" ? rendering : null);
+        var avaloniaDefault = new X11PlatformOptions().RenderingMode;
+        Assert.Equal(avaloniaDefault, Startup(null).RenderingMode);
+        Assert.Equal(avaloniaDefault, Startup("vulkan, junk").RenderingMode);
+        Assert.Equal(new[] { X11RenderingMode.Software }, Startup("software").RenderingMode);
+        Assert.Equal(new[] { X11RenderingMode.Egl, X11RenderingMode.Software }, Startup(" EGL ,software,egl").RenderingMode);
+        Assert.Equal("io.github.CodeBambi.ConditioningControlPanel", Startup("software").WmClass);
+    }
+
+    [Fact]
     public void Windows_reads_real_adapters_and_a_warp_only_machine_renders_in_software()
     {
         if (!OperatingSystem.IsWindows()) { Assert.Skip("DXGI exists only on Windows."); return; }   // return: CA1416 flow

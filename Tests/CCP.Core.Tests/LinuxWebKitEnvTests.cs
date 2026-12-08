@@ -23,4 +23,11 @@ public sealed class LinuxWebKitEnvTests
     [InlineData("")]
     public void AValueTheUserSetWins(string current) =>
         Assert.Null(LinuxWebKitEnv.DmabufDefault(current, _ => true));
+
+    [Fact]
+    public void WebViewStreamsSkipWirePlumberRestoreUnlessTheUserSetPulseProp()
+    {
+        Assert.Equal("state.restore-props=false", LinuxWebKitEnv.PulsePropDefault(null));
+        Assert.Null(LinuxWebKitEnv.PulsePropDefault("media.role=game"));
+    }
 }

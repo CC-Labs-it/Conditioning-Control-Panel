@@ -47,6 +47,9 @@ fi
 rm -rf "$pub"
 dotnet publish "$root/CCP.Avalonia/CCP.Avalonia.csproj" -c Release -p:PublishProfile=linux-x64 >&2
 test -f "$pub/libvosk.so"
+# sherpa-onnx with its own ONNX Runtime 1.24.4, apart from OCR's 1.32.0 in the root (CCP.Avalonia.csproj).
+test -f "$pub/runtimes/linux-x64/native/sherpa/libsherpa-onnx-c-api.so"
+test -f "$pub/runtimes/linux-x64/native/sherpa/libonnxruntime.so"
 # The small model (~40 MB, sha256-pinned), where SpeechEngine.DefaultModelRoots looks first.
 model=$(bash "$root/.github/scripts/fetch-vosk-model.sh")
 mkdir -p "$pub/Resources/Models/vosk"
@@ -81,11 +84,13 @@ if HOST not in pkgs and RUNTIME in pkgs:
 LISTED = ["microsoft.netcore.app.runtime.linux-x64", "microsoft.netcore.app.host.linux-x64", "skiasharp",
           "skiasharp.nativeassets.linux", "harfbuzzsharp", "harfbuzzsharp.nativeassets.linux", "microsoft.ml.onnxruntime",
           "opencvsharp4", "opencvsharp4.official.runtime.linux-x64", "vosk", "libvlcsharp", "avalonia",
-          "avalonia.controls.webview", "org.k2fsa.sherpa.onnx", "org.k2fsa.sherpa.onnx.runtime.linux-x64"]
+          "avalonia.controls.webview", "org.k2fsa.sherpa.onnx", "org.k2fsa.sherpa.onnx.runtime.linux-x64",
+          "rapidocrnet", "clipper2"]
 FILES = [("microsoft.netcore.app.runtime.linux-x64", ["LICENSE.TXT", "THIRD-PARTY-NOTICES.TXT"]),
          ("skiasharp.nativeassets.linux", ["LICENSE.txt", "THIRD-PARTY-NOTICES.txt"]),
          ("harfbuzzsharp.nativeassets.linux", ["LICENSE.txt", "THIRD-PARTY-NOTICES.txt"]),
-         ("microsoft.ml.onnxruntime", ["LICENSE", "ThirdPartyNotices.txt"])]
+         ("microsoft.ml.onnxruntime", ["LICENSE", "ThirdPartyNotices.txt"]),
+         ("clipper2", ["License.txt"])]
 def find(pkg, name):
     for r in roots:
         f = os.path.join(r, pkg, pkgs[pkg], name)

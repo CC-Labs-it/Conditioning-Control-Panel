@@ -45,7 +45,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         // WPF SubliminalService.cs:609-629: notify only after the delayed show is admitted.
         internal static event Action? Displayed;
         private static bool _warnedUnavailable;
-        private static readonly Dictionary<PixelRect, SharedOverlayHost.Lease> Hosts = new();
+        private static readonly Dictionary<PixelRect, (SharedOverlayHost.Lease Lease, int Cards)> Hosts = new();
         private static readonly List<Action> RetireHosted = new();
         private static readonly List<Grid> HostedCards = new();
         // Test seams for the native checks Show makes.
@@ -62,11 +62,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             Action<Action, TimeSpan>? schedule = null, TimeSpan? fadeIn = null, TimeSpan? fadeOut = null)
         {
             schedule ??= (action, delay) => DispatcherTimer.RunOnce(action, delay);
-            if (!Hosts.TryGetValue(bounds, out var lease))
+            SharedOverlayHost.Lease lease;
+            if (Hosts.TryGetValue(bounds, out var entry))
             {
-                lease = SharedOverlayHost.Acquire(bounds, syncTint: false);
-                if (lease == null) return false;
-                Hosts.Add(bounds, lease);
+                lease = entry.Lease;
+                Hosts[bounds] = (lease, entry.Cards + 1);
+            }
+            else
+            {
+                var acquired = SharedOverlayHost.Acquire(bounds, syncTint: false);
+                if (acquired == null) return false;
+                lease = acquired;
+                Hosts.Add(bounds, (lease, 1));
             }
             var card = SubliminalOverlayWindow.Build(text, CoreSettings.Current);
             card.Opacity = 0;
@@ -82,6 +89,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 retired = true;
                 lease.Canvas.Children.Remove(card);
                 HostedCards.Remove(card);
+                if (Hosts.TryGetValue(bounds, out var cur))
+                    Hosts[bounds] = (cur.Lease, Math.Max(0, cur.Cards - 1));
             };
             RetireHosted.Add(retire);
             void Finish()
@@ -89,7 +98,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (retired) return;
                 retire();
                 RetireHosted.Remove(retire);
-                if (!CoreSubliminal.IsRunning && RetireHosted.Count == 0) ReleaseHosts();
+                // Free this monitor's stage lease as soon as its last card finishes instead of holding
+                // full-screen surfaces open during idle gaps between subliminal flashes.
+                ReleaseEmptyHost(bounds);
             }
             // Gentle Visuals scales the fade here as on the classic path (FadeDuration/Ramp) and WPF
             // SubliminalService.cs:636-637, which scales it before choosing host or classic.
@@ -130,7 +141,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (HostedCards.Count == 0 || VideoWindowCount() > 0) return;
             // PinkFilterUnderEffects puts the tint at PinkTintUnder (35): over a flash (30), under the stage (40).
             if (CoreSettings.Current.PinkFilterUnderEffects) RaiseAll(PinkFilterOverlay.Shown);
-            foreach (var lease in Hosts.Values) lease.Raise(syncTint: false);
+            foreach (var entry in Hosts.Values) entry.Lease.Raise(syncTint: false);
             IEnumerable<Window> above = PinkFilterOverlay.EffectWindows()
                 .Where(w => w is BubbleOverlayWindow or BouncingTextOverlayWindow or SpiralOverlayWindow)
                 .OrderBy(w => w is BubbleOverlayWindow ? 0 : w is BouncingTextOverlayWindow ? 1 : 2);
@@ -155,9 +166,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             foreach (var w in Active.ToList()) w.Close();
         }
 
+        private static void ReleaseEmptyHost(PixelRect bounds)
+        {
+            if (Hosts.TryGetValue(bounds, out var cur) && cur.Cards <= 0)
+            {
+                Hosts.Remove(bounds);
+                cur.Lease.Dispose();
+            }
+        }
+
+        private static void ReleaseEmptyHosts()
+        {
+            foreach (var bounds in Hosts.Where(kv => kv.Value.Cards <= 0).Select(kv => kv.Key).ToArray())
+                ReleaseEmptyHost(bounds);
+        }
+
         private static void ReleaseHosts()
         {
-            foreach (var lease in Hosts.Values) lease.Dispose();
+            foreach (var entry in Hosts.Values) entry.Lease.Dispose();
             Hosts.Clear();
         }
 
@@ -241,8 +267,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 barkRaised = true;
                 w.Run(alpha, hold, fadeIn, fadeOut);
             }
-            // WPF SubliminalService.cs:865-871: a one-shot never strands an idle stage after a classic fallback or refusal.
-            if (!CoreSubliminal.IsRunning && RetireHosted.Count == 0) ReleaseHosts();
+            // Release any monitor whose previous card was cleared without a replacement on this Show().
+            ReleaseEmptyHosts();
         }
 
         internal static TimeSpan Hold(int frames, int? durationMs) => TimeSpan.FromMilliseconds(SubliminalCard.HoldMs(frames, durationMs));

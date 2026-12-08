@@ -9660,5 +9660,7 @@
   "label_mind_wipe_custom_audio": "カスタム音声",
   "label_spiral_library": "スパイラルライブラリ",
   "btn_subliminal_messages": "メッセージ",
-  "setting_lockcard_solve_by_voice": "音声で解除"
+  "setting_lockcard_solve_by_voice": "音声で解除",
+  "title_home_profile_signed_out": "ホームのサイトからログアウトしました",
+  "msg_home_profile_signed_out": "ホームに専用のブラウザープロファイルができたため、ホームで使っているサイトからログアウトしました。ホームでもう一度ログインしてください。CCP のアカウント、設定、進行状況はそのままです。"
 }

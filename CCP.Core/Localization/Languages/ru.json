@@ -9660,5 +9660,7 @@
   "label_mind_wipe_custom_audio": "СВОЁ АУДИО",
   "label_spiral_library": "БИБЛИОТЕКА СПИРАЛЕЙ",
   "btn_subliminal_messages": "Сообщения",
-  "setting_lockcard_solve_by_voice": "Решать голосом"
+  "setting_lockcard_solve_by_voice": "Решать голосом",
+  "title_home_profile_signed_out": "Выполнен выход с сайтов на Главной",
+  "msg_home_profile_signed_out": "У Главной теперь свой профиль браузера, поэтому вы вышли с сайтов, которыми пользуетесь там. Войдите на них снова на Главной. Аккаунт CCP, настройки и прогресс не затронуты."
 }

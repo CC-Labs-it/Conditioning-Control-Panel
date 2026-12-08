@@ -378,13 +378,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private List<string> SelectedNiches() =>
             _nicheChips.Where(c => c.IsChecked == true && c.Tag is string).Select(c => (string)c.Tag!).ToList();
 
-        /// <summary>WPF Commit: rotation state was built for the old choice, so it is dropped. WPF's
-        /// InvalidateAssetPoolsAfterSelectionChange has no pool here (AssetsTabView.MediaPicker.cs:34).</summary>
+        /// <summary>WPF Commit (LauncherMediaDialog.xaml.cs:265-272): rotation state and the asset pools were
+        /// built for the old choice, so both are dropped; the pool invalidation also saves.</summary>
         private void Commit(AppSettings s, string source, bool resetChannels)
         {
             LauncherMediaSettings.Apply(s, source, (int)Math.Round(_ratioSlider.Value), SelectedNiches());
             if (resetChannels) FypOnlineCoordinator.ResetAllChannels();
-            CoreSettings.Save();
+            Tabs.AssetsTabView.InvalidateAssetPoolsAfterSelectionChange();
         }
 
         /// <summary>WPF AskRemoteMediaConsent: the Assets page's one-time ask, word for word.</summary>

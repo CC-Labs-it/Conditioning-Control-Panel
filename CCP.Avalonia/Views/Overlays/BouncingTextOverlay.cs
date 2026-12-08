@@ -40,14 +40,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static Action CornerHit = () => App.Achievements?.TrackCornerHit();
 
         /// <summary>WPF ReassertTopmost: a later overlay maps above ours, so every ~0.5 s the windows go back on top.</summary>
-        internal static Action RaiseAll = () => { foreach (var w in Windows) X11Overlay.Raise(w); };
+        internal static Action RaiseAll = () =>
+        {
+            foreach (var w in Windows)
+            {
+                // Through the lease: a raise must keep the shared stage under a playing mandatory video.
+                if (w.HostedOnDemand) w.RaiseStage();
+                else X11Overlay.Raise(w);
+            }
+        };
         private static readonly List<BouncingTextOverlayWindow> Windows = new();
-        private static bool _running, _paused;
+        private static bool _running, _paused, _hostedMode, _wantHosted;
         private static double _screenScale = 1;
         private static int _chain;   // bumped by PauseForVideo: a frame requested before it is dropped
         private static TimeSpan? _last;
         private static Visual? _host;
         private static TopLevel? _screenOwner;
+        private static Action<TimeSpan>? _hostedFrameCallback;
+        private static int _hostedFrameChain = -1;
 
         // CCP_FRAME_STATS=1: one stdout line per 10 s of animation (frame count and dt spread).
         private static readonly bool Stats = Environment.GetEnvironmentVariable("CCP_FRAME_STATS") == "1";
@@ -115,9 +125,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             Engine.Measure = Measure;
             Engine.Start(s, pool);
 
+            _hostedMode = _wantHosted = WantsHosted(s);
+            var hostedOk = true;
             foreach (var screen in targets)
             {
-                var w = new BouncingTextOverlayWindow(screen.Bounds, k, Engine.FontSize, s.BouncingTextOpacity, Engine.Logos.Count, s.BouncingTextOutline);
+                var targetScale = screen.Scaling > 0 ? screen.Scaling : 1.0;
+                var w = new BouncingTextOverlayWindow(screen.Bounds, k, targetScale, Engine.FontSize, s.BouncingTextOpacity, Engine.Logos.Count, s.BouncingTextOutline);
+                w.Canvas.RenderTransform = new ScaleTransform(k / targetScale, k / targetScale);
+                if (_hostedMode)
+                {
+                    w.HostedOnDemand = true;
+                    Windows.Add(w);
+                    continue;
+                }
                 if (!SkipPlatformChecksForTests && (!X11Overlay.SetClickThrough(w, true) || !X11Overlay.SetOpacity(w, 0) || !X11Overlay.SetOverrideRedirect(w, screen.Bounds)))
                 {
                     Log.Warning("Bouncing text: the platform refused a click-through topmost overlay window; skipped");
@@ -125,10 +145,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     Stop();
                     return;
                 }
-                // The canvas works in engine DIPs; a screen at another scaling than the primary
-                // gets them converted to its own DIPs so the text keeps its physical size.
-                var targetScale = screen.Scaling > 0 ? screen.Scaling : 1.0;
-                w.Canvas.RenderTransform = new ScaleTransform(k / targetScale, k / targetScale);
                 w.Show();
                 Windows.Add(w);
             }
@@ -143,12 +159,40 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             {
                 UpdateText(i);
                 var l = Engine.Logos[i];
-                foreach (var w in Windows) w.Move(i, l.PosX, l.PosY, 1, 1, 0);   // placed before the first paint
+                // Width 0 places every copy (an unplaced one would sit at the screen's 0,0); the second call tracks nearness.
+                foreach (var w in Windows) { w.Move(i, l.PosX, l.PosY, 1, 1, 0); w.Move(i, l.PosX, l.PosY, 1, 1, 0, l.TextWidth, l.TextHeight); }
+            }
+            if (_hostedMode)
+            {
+                foreach (var w in Windows)
+                    if (w.HasVisibleContent && !w.SyncHost(true)) { hostedOk = false; break; }
+                if (!hostedOk)
+                {
+                    // Stage refused (e.g. test override returning false): fall back to classic windows cleanly.
+                    _hostedMode = false;
+                    foreach (var w in Windows)
+                    {
+                        w.ReleaseStage();
+                        w.HostedOnDemand = false;
+                        w.RestoreContent();
+                        if (!SkipPlatformChecksForTests && (!X11Overlay.SetClickThrough(w, true) || !X11Overlay.SetOpacity(w, 0) || !X11Overlay.SetOverrideRedirect(w, w.ScreenBounds)))
+                        {
+                            Log.Warning("Bouncing text: the platform refused a click-through topmost overlay window; skipped");
+                            Stop();
+                            return;
+                        }
+                        w.Show();
+                    }
+                }
             }
             if (!ManualFramesForTests) NextFrame();
             if (Stats) { FrameMs.Clear(); Cpu.Restart(); _cpuAtStart = Process.GetCurrentProcess().TotalProcessorTime; }
             Log.Information("Bouncing text started - Logos: {Count}", Engine.Logos.Count);
         }
+
+        /// <summary>Show Over Videos keeps classic windows: the shared stage holds the spiral, tint and cards,
+        /// which stay under a mandatory video (WPF BouncingTextService.cs:444-469 has its own windows).</summary>
+        private static bool WantsHosted(AppSettings s) => s.UnifiedOverlayHost && SharedOverlayHost.CanUseHost && !s.BouncingTextAlwaysOnTop;
 
         private static Window? _hostWindow;
         private static void OnHostClosed(object? sender, EventArgs e) => Stop();
@@ -158,6 +202,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private static void Stop(bool rebuilding)
         {
             _running = false;
+            _hostedMode = false;
+            _chain++;   // a frame a Restart's old run still has requested must not become a second chain
             if (_screenOwner != null) _screenOwner.Screens.Changed -= OnScreensChanged;
             _screenOwner = null;
             _paused = false;
@@ -165,7 +211,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (_hostWindow != null) { _hostWindow.Closed -= OnHostClosed; _hostWindow = null; }
             _host = null;
             StopScrawl();
-            foreach (var w in Windows) w.Close();
+            foreach (var w in Windows) { w.ReleaseStage(); w.Close(); }
             Windows.Clear();
             Engine.Stop();
             if (!rebuilding) Stopped?.Invoke();
@@ -195,6 +241,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             if (!_running) return;
             var s = CoreSettings.Current;
+            if (_wantHosted != WantsHosted(s)) { OnScreensChanged(null, EventArgs.Empty); return; }   // Show Over Videos moved: rebuild, keep a pause
             Engine.RefreshSpeed(s);
             Engine.RefreshFontSize(s);   // both re-measure the logos when their setting moved
             Engine.RefreshFont(s);
@@ -230,8 +277,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// must not keep a second loop going next to the new one.</summary>
         private static void NextFrame()
         {
-            var w = Windows[0];
             var chain = _chain;
+            if (_hostedMode)
+            {
+                var driver = Windows.FirstOrDefault(x => x.StageWindow is { IsVisible: true })?.StageWindow ?? _screenOwner;
+                if (driver == null) return;
+                if (_hostedFrameChain != chain || _hostedFrameCallback == null)
+                    (_hostedFrameChain, _hostedFrameCallback) = (chain, now => { if (_running && chain == _chain) OnFrame(now); });
+                driver.RequestAnimationFrame(_hostedFrameCallback);
+                return;
+            }
+            var w = Windows[0];
             if (w.FrameChain != chain || w.FrameCallback == null)
                 (w.FrameChain, w.FrameCallback) = (chain, now => { if (_running && chain == _chain && Windows.Count > 0 && Windows[0] == w) OnFrame(now); });
             w.RequestAnimationFrame(w.FrameCallback);
@@ -246,7 +302,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _paused = pause;
             _chain++;
             Log.Information("Bouncing text {State} for a mandatory video", pause ? "paused" : "resumed");
-            if (pause) { foreach (var w in Windows) X11Overlay.SetOpacity(w, 0); return; }
+            if (pause)
+            {
+                foreach (var w in Windows)
+                    if (w.HostedOnDemand) w.SyncHost(false);
+                    else X11Overlay.SetOpacity(w, 0);
+                return;
+            }
             _last = null;
             NextFrame();
         }
@@ -260,7 +322,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             // WPF Animate: baseline on the first frame, skip duplicates, clamp a stall at 0.1 s,
             // and freeze while a display change settles.
             // Mapped at alpha 0 (the flash ordering); visible from the first painted frame on.
-            if (_last is not { } last) { _last = now; foreach (var w in Windows) X11Overlay.SetOpacity(w, 1); return; }
+            if (_last is not { } last)
+            {
+                _last = now;
+                foreach (var w in Windows)
+                    if (w.HostedOnDemand) w.SyncHost(!_paused && w.HasVisibleContent);
+                    else X11Overlay.SetOpacity(w, 1);
+                return;
+            }
             var dt = (now - last).TotalSeconds;
             _last = now;
             if (dt <= 0 || DisplayChangeCoordinator.SpawnsSuppressed) return;
@@ -313,6 +382,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }
             foreach (var w in Windows) w.AgeBursts(dt);
             TickScrawl(dt);   // WPF ticks the stamps after the words moved
+            if (_hostedMode)
+                foreach (var w in Windows) w.SyncHost(!_paused && w.HasVisibleContent);
         }
 
         private static void Sample(double dt)
@@ -343,12 +414,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private readonly List<(Ellipse Ring, ScaleTransform Scale, double Age)> _bursts = new();
         private readonly PixelRect _screen;
         private readonly double _k;
+        private readonly double _targetScale;
         internal readonly Canvas Canvas = new();
         internal int FrameChain = -1;
         internal Action<TimeSpan>? FrameCallback;
+        internal bool HostedOnDemand;
+        private SharedOverlayHost.Lease? _stage;
+        internal Window? StageWindow { get; private set; }
+        internal PixelRect ScreenBounds => _screen;
+        internal bool HasVisibleContent => _near.Count > 0 || _bursts.Count > 0 || _scrawlWasLive;
 
         /// <summary>--render-all only: both styles side by side at the user's size.</summary>
-        internal BouncingTextOverlayWindow() : this(new PixelRect(0, 0, 1280, 720), 1, 72, 100, 2, false)
+        internal BouncingTextOverlayWindow() : this(new PixelRect(0, 0, 1280, 720), 1, 1, 72, 100, 2, false)
         {
             Width = 1280;
             Height = 720;
@@ -365,9 +442,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         }
 
         public BouncingTextOverlayWindow(PixelRect screen, double k, int fontSize, int opacity, int logoCount, bool outline)
+            : this(screen, k, k, fontSize, opacity, logoCount, outline) { }
+
+        public BouncingTextOverlayWindow(PixelRect screen, double k, double targetScale, int fontSize, int opacity, int logoCount, bool outline)
         {
             _screen = screen;
             _k = k;
+            _targetScale = targetScale > 0 ? targetScale : 1;
             WindowDecorations = WindowDecorations.None;
             TransparencyLevelHint = new[] { WindowTransparencyLevel.Transparent };
             Background = Brushes.Transparent;
@@ -427,6 +508,45 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         }
 
         private readonly HashSet<int> _near = new();
+
+        internal bool SyncHost(bool visible)
+        {
+            if (!HostedOnDemand) return true;
+            if (visible)
+            {
+                if (_stage != null) return true;
+                var lease = SharedOverlayHost.Acquire(_screen, syncTint: false);
+                if (lease == null) return false;
+                if (ReferenceEquals(Content, Canvas)) Content = null;
+                Canvas.ZIndex = ConditioningControlPanel.Services.Compositor.CompositorLayers.BouncingText;
+                Canvas.IsHitTestVisible = false;
+                lease.Canvas.Children.Add(Canvas);
+                _stage = lease;
+                StageWindow = TopLevel.GetTopLevel(lease.Canvas) as Window;
+                if (StageWindow != null) StageWindow.Closed += OnStageClosed;
+                return true;
+            }
+            ReleaseStage();
+            return true;
+        }
+
+        private void OnStageClosed(object? sender, EventArgs e) => ReleaseStage();
+
+        internal void RaiseStage() => _stage?.Raise(syncTint: false);
+
+        internal void ReleaseStage()
+        {
+            if (_stage is not { } lease) return;
+            if (StageWindow != null) StageWindow.Closed -= OnStageClosed;
+            (_stage, StageWindow) = (null, null);
+            lease.Canvas.Children.Remove(Canvas);
+            lease.Dispose();
+        }
+
+        internal void RestoreContent()
+        {
+            if (!ReferenceEquals(Content, Canvas)) Content = Canvas;
+        }
 
         /// <summary>Only a screen the logo is on, or just left, is touched: writing a position
         /// into every screen's canvas each frame re-renders every full-screen window.

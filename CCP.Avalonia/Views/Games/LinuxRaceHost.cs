@@ -34,15 +34,53 @@ internal sealed class LinuxRaceHost : IDisposable
     internal static string? EnginePath => RuntimeInformation.ProcessArchitecture is Architecture.X64 or Architecture.Arm64
         ? Path.Combine(RaceEngineFetcher.DefaultRoot, RaceEngineManifest.For(RuntimeInformation.ProcessArchitecture).DirectoryName, "electron") : null;
     internal static string ShellPath => Path.Combine(AppContext.BaseDirectory, "Resources", "web", "glassroad-shell", "main.js");
-    private const string LaunchBackend = "x11"; internal static LinuxRaceHost? TryLaunch(GameWindow window, Uri url) => TryLaunch(window, url, EnginePath, ShellPath);
-    /// <summary>Null when the engine or shell is not installed; throws when they are and the shell did not start.</summary>
-    internal static LinuxRaceHost? TryLaunch(GameWindow window, Uri url, string? enginePath, string shellPath)
+    internal static string ProbeScriptPath => Path.Combine(AppContext.BaseDirectory, "packaging", "linux", "rt-engine-check.sh");
+    internal static Func<string, string, CancellationToken, Task<string?>> ProbeEngine = ProbeEngineAsync;
+    // The helper owns the namespace decision and licence gate. Only its documented argument is accepted.
+    internal static async Task<string?> ProbeEngineAsync(string script, string engineDirectory, CancellationToken cancellationToken)
+    {
+        var start = new ProcessStartInfo("/bin/bash") { UseShellExecute = false, RedirectStandardOutput = true,
+            RedirectStandardError = true, CreateNoWindow = true };
+        start.ArgumentList.Add(script);
+        start.ArgumentList.Add(engineDirectory);
+        using var process = new Process { StartInfo = start };
+        if (!process.Start()) throw new IOException("Race engine check did not start");
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        // Above the script's own 3s unshare timeout plus 1s kill grace, so a slow probe still yields its decision.
+        deadline.CancelAfter(TimeSpan.FromSeconds(6));
+        string decision, argument;
+        try
+        {
+            await process.WaitForExitAsync(deadline.Token);
+            decision = await stderr.WaitAsync(deadline.Token);
+            argument = (await stdout.WaitAsync(deadline.Token)).Trim();
+        }
+        catch (OperationCanceledException)
+        {
+            try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+            throw;
+        }
+        Serilog.Log.Information("Glassroad: engine check: {Decision}", decision.Trim());
+        if (process.ExitCode != 0) throw new IOException("Race engine check failed");
+        if (argument.Length == 0) return null;
+        if (argument == "--no-sandbox") return argument;
+        throw new IOException("Race engine check returned an invalid argument");
+    }
+    private const string LaunchBackend = "x11";
+    internal static Task<LinuxRaceHost?> TryLaunchAsync(GameWindow window, Uri url, CancellationToken cancellationToken = default)
+        => TryLaunchAsync(window, url, EnginePath, ShellPath, cancellationToken);
+    /// <summary>Null when the engine or shell is not installed; throws when they are and the probe or shell did not start.</summary>
+    internal static async Task<LinuxRaceHost?> TryLaunchAsync(GameWindow window, Uri url, string? enginePath, string shellPath, CancellationToken cancellationToken = default)
     {
         if (!OperatingSystem.IsLinux() || enginePath == null || !File.Exists(enginePath) || !File.Exists(shellPath)) return null;
+        var probeArg = await ProbeEngine(ProbeScriptPath, Path.GetDirectoryName(enginePath)!, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
         var start = new ProcessStartInfo("/usr/bin/setsid") { UseShellExecute = false, RedirectStandardInput = true,
             RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
         // setsid execs without forking: this child's pid is its process group, never CCP's group.
-        foreach (var arg in new[] { enginePath, "--ozone-platform=" + LaunchBackend, shellPath }) start.ArgumentList.Add(arg);
+        foreach (var arg in new[] { enginePath, "--ozone-platform=" + LaunchBackend, probeArg, shellPath }) if (arg != null) start.ArgumentList.Add(arg);
         var process = new Process { StartInfo = start };
         LinuxRaceHost? host = null;
         try
