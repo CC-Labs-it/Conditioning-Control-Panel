@@ -233,13 +233,20 @@ public sealed class AvatarTubeArtMirrorTests
         double offX = (frame.Bounds.Width - 100 * sc) / 2;
         double offY = (frame.Bounds.Height - 100 * sc) / 2;
         var renderedBandCenter = frame.TranslatePoint(new Point(offX + 15 * sc, offY + 15 * sc), tube)!.Value;
-        // Also project where the UNFLIPPED band used to sit (symmetric counterpart in transparent space [75, 15]).
-        var emptyMirrorCounterpart = frame.TranslatePoint(new Point(offX + 85 * sc, offY + 15 * sc), tube)!.Value;
+        // Probe transparent mod-art pixels [40, 15] and [15, 50] whose reflected coordinates still land
+        // inside the right-dock clip rect, proving masked click-through rather than dock-rect clipping.
+        var transparentSameRow = frame.TranslatePoint(new Point(offX + 40 * sc, offY + 15 * sc), tube)!.Value;
+        var transparentBelowBand = frame.TranslatePoint(new Point(offX + 15 * sc, offY + 50 * sc), tube)!.Value;
 
         Assert.True(TubeInputShape.Hits(rects, (int)Math.Round(renderedBandCenter.X), (int)Math.Round(renderedBandCenter.Y)),
             $"Mirrored painted art at {renderedBandCenter} must take input");
-        Assert.False(TubeInputShape.Hits(rects, (int)Math.Round(emptyMirrorCounterpart.X), (int)Math.Round(emptyMirrorCounterpart.Y)),
-            $"Transparent counterpart at {emptyMirrorCounterpart} must remain click-through");
+        foreach (var probe in new[] { transparentSameRow, transparentBelowBand })
+        {
+            var pt = new PixelPoint((int)Math.Round(probe.X), (int)Math.Round(probe.Y));
+            Assert.True(clip.Contains(pt), $"Transparent probe {pt} must land inside clip {clip}");
+            Assert.False(TubeInputShape.Hits(rects, pt.X, pt.Y),
+                $"Transparent mod art at {pt} inside clip {clip} must remain click-through");
+        }
     });
 
     [Fact]
@@ -266,6 +273,96 @@ public sealed class AvatarTubeArtMirrorTests
         tube.UpdateLayout();
         Assert.True(layouts > 0);
         Assert.Equal(sentinel, tube.Position);
+    });
+
+    [Fact]
+    public Task ClosingOrHidingBeforeDeferredOpenLayoutLeavesDockingCleanWithoutLeaking() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        EnsureApp();
+        var (settingsDir, prevSettings) = InstallPrivateSettings();
+        var main = new Window { Width = 1000, Height = 700, Position = new PixelPoint(2000, 200) };
+        AvatarTubeWindow? closedEarly = null;
+        AvatarTubeWindow? hiddenEarly = null;
+        try
+        {
+            main.Show();
+
+            // Close before the DispatcherPriority.Loaded open callback runs.
+            closedEarly = new AvatarTubeWindow(main);
+            closedEarly.Show();
+            Assert.False(closedEarly.IsDockingReady);
+            closedEarly.Close();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(closedEarly.IsDockingReady);
+            Assert.False(closedEarly.IsArtLayoutSubscribed);
+            Assert.False(closedEarly.HasCachedArtLayout);
+
+            // Hide before the posted callback runs: stale open callback must be ignored by _openGeneration.
+            hiddenEarly = new AvatarTubeWindow(main);
+            hiddenEarly.Show();
+            hiddenEarly.Hide();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(hiddenEarly.IsDockingReady);
+            Assert.False(hiddenEarly.IsArtLayoutSubscribed);
+            Assert.False(hiddenEarly.HasCachedArtLayout);
+
+            // Re-show -> hide -> show before draining: only the latest open generation activates docking,
+            // and hiding again clears cached art layout and unsubscribes LayoutUpdated.
+            hiddenEarly.Show();
+            hiddenEarly.Hide();
+            hiddenEarly.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(hiddenEarly.IsDockingReady);
+            Assert.True(hiddenEarly.IsArtLayoutSubscribed);
+            Assert.True(hiddenEarly.HasCachedArtLayout);
+
+            hiddenEarly.Hide();
+            Assert.False(hiddenEarly.IsDockingReady);
+            Assert.False(hiddenEarly.IsArtLayoutSubscribed);
+            Assert.False(hiddenEarly.HasCachedArtLayout);
+        }
+        finally
+        {
+            hiddenEarly?.Close();
+            closedEarly?.Close();
+            main.Close();
+            Dispatcher.UIThread.RunJobs();
+            CleanupPrivateSettings(settingsDir, prevSettings);
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task TubeArtColumnBoundsRejectsInvalidAndOversizedDimensions() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        EnsureApp();
+
+        Assert.False(TubeArtColumnBounds.IsWithinPixelLimit(0, 10));
+        Assert.False(TubeArtColumnBounds.IsWithinPixelLimit(10, 0));
+        Assert.False(TubeArtColumnBounds.IsWithinPixelLimit(-1, 10));
+        Assert.True(TubeArtColumnBounds.IsWithinPixelLimit(8000, 8000));
+        Assert.False(TubeArtColumnBounds.IsWithinPixelLimit(8001, 8000));
+        Assert.False(TubeArtColumnBounds.IsWithinPixelLimit(int.MaxValue, 2));
+
+        Assert.False(TubeArtColumnBounds.HasValidFramebuffer(IntPtr.Zero, 40, new PixelSize(10, 10), 10, 10, 40));
+        Assert.False(TubeArtColumnBounds.HasValidFramebuffer((IntPtr)1, 36, new PixelSize(10, 10), 10, 10, 40));
+        Assert.False(TubeArtColumnBounds.HasValidFramebuffer((IntPtr)1, 40, new PixelSize(9, 10), 10, 10, 40));
+        Assert.False(TubeArtColumnBounds.HasValidFramebuffer((IntPtr)1, 40, new PixelSize(10, 9), 10, 10, 40));
+        Assert.True(TubeArtColumnBounds.HasValidFramebuffer((IntPtr)1, 40, new PixelSize(10, 10), 10, 10, 40));
+
+        // Pixel-cap rejection returns false without poisoning the weak cache for a valid measurement.
+        using var sample = MakeArt(20, 20, minCol: 3, maxCol: 14);
+        Assert.False(TubeArtColumnBounds.TryMeasure(sample, maxPixels: 100, out var capMin, out var capMax, out var capHit));
+        Assert.Equal(-1, capMin);
+        Assert.Equal(-1, capMax);
+        Assert.False(capHit);
+
+        Assert.True(TubeArtColumnBounds.TryMeasure(sample, out var okMin, out var okMax, out var okHit));
+        Assert.Equal(3, okMin);
+        Assert.Equal(14, okMax);
+        Assert.False(okHit);
+
+        return Task.CompletedTask;
     });
 
     private static Bitmap MakeArt(int width, int height, int minCol, int maxCol)
@@ -313,19 +410,41 @@ public sealed class AvatarTubeArtMirrorTests
         typeof(TopLevel).GetField("_screens", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(window, screens);
     }
 
-    private static Task Run(Action<Window, AvatarTubeWindow> body, bool cramped = false) => AvaloniaTestDispatcher.RunAsync(() =>
+    private static void EnsureApp()
     {
         if (Application.Current is null)
             AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>().WithInterFont()
                 .With(AppFonts.Options()).ConfigureFonts(AppFonts.Register)
                 .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                 .SetupWithoutStarting();
+    }
+
+    private static (string SettingsDir, Func<SettingsService?>? PrevSettings) InstallPrivateSettings()
+    {
         var settingsDir = Path.Combine(Path.GetTempPath(), "ccp-tube-mirror-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(settingsDir);
-        var service = new SettingsService(Path.Combine(settingsDir, "settings.json"));
+        var service = new SettingsService(Path.Combine(settingsDir, "settings.json"))
+        {
+            SaveDebounceDueTimeMilliseconds = System.Threading.Timeout.Infinite,
+        };
+        var prevSettings = CoreSettings.ServiceProvider;
         CoreSettings.ServiceProvider = () => service;
         CoreSettings.Current.AvatarTubeDetached = false;
         CoreSettings.Current.AvatarTubeScale = 1.0;
+        return (settingsDir, prevSettings);
+    }
+
+    private static void CleanupPrivateSettings(string settingsDir, Func<SettingsService?>? prevSettings)
+    {
+        SettingsService.DisarmAllPendingSaves();
+        CoreSettings.ServiceProvider = prevSettings;
+        try { Directory.Delete(settingsDir, recursive: true); } catch { }
+    }
+
+    private static Task Run(Action<Window, AvatarTubeWindow> body, bool cramped = false) => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        EnsureApp();
+        var (settingsDir, prevSettings) = InstallPrivateSettings();
         var main = new Window { Width = 1000, Height = 700, Position = new PixelPoint(2000, 200) };
         AvatarTubeWindow? tube = null;
         try
@@ -343,8 +462,7 @@ public sealed class AvatarTubeArtMirrorTests
             tube?.Close();
             main.Close();
             Dispatcher.UIThread.RunJobs();
-            CoreSettings.ServiceProvider = null;
-            try { Directory.Delete(settingsDir, recursive: true); } catch { }
+            CleanupPrivateSettings(settingsDir, prevSettings);
         }
         return Task.CompletedTask;
     });

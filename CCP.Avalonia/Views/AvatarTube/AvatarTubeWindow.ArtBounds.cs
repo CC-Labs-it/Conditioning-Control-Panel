@@ -18,6 +18,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
     internal sealed class TubeArtColumnBounds
     {
         internal const byte AlphaThreshold = 12;
+        internal const long MaxMeasuredPixels = 64_000_000L;
 
         public int MinCol { get; }
         public int MaxCol { get; }
@@ -31,7 +32,16 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
 
         private static readonly ConditionalWeakTable<Bitmap, TubeArtColumnBounds> Cache = new();
 
-        internal static bool TryMeasure(Bitmap bitmap, out int minCol, out int maxCol, out bool cacheHit)
+        internal static bool IsWithinPixelLimit(int width, int height, long maxPixels = MaxMeasuredPixels) =>
+            width > 0 && height > 0 && (long)width * height <= maxPixels;
+
+        internal static bool HasValidFramebuffer(IntPtr address, int rowBytes, PixelSize size, int width, int height, int rowByteLength) =>
+            address != IntPtr.Zero && rowBytes >= rowByteLength && size.Width >= width && size.Height >= height;
+
+        internal static bool TryMeasure(Bitmap bitmap, out int minCol, out int maxCol, out bool cacheHit) =>
+            TryMeasure(bitmap, MaxMeasuredPixels, out minCol, out maxCol, out cacheHit);
+
+        internal static bool TryMeasure(Bitmap bitmap, long maxPixels, out int minCol, out int maxCol, out bool cacheHit)
         {
             minCol = maxCol = -1;
             cacheHit = false;
@@ -46,19 +56,22 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             try
             {
                 var ps = bitmap.PixelSize;
-                if (ps.Width <= 0 || ps.Height <= 0) return false;
+                int pw = ps.Width, ph = ps.Height;
+                if (!IsWithinPixelLimit(pw, ph, maxPixels)) return false;
 
                 // Bgra8888 staging transcodes any decoder pixel format and disposes immediately.
                 using var staging = new WriteableBitmap(ps, new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
                 using var fb = staging.Lock();
+                int rowByteLength = checked(pw * 4);
+                if (!HasValidFramebuffer(fb.Address, fb.RowBytes, fb.Size, pw, ph, rowByteLength))
+                    return false;
                 bitmap.CopyPixels(fb);
 
-                int pw = ps.Width, ph = ps.Height;
-                var row = new byte[pw * 4];
+                var row = new byte[rowByteLength];
                 int min = int.MaxValue, max = -1;
                 for (int y = 0; y < ph; y++)
                 {
-                    Marshal.Copy(fb.Address + y * fb.RowBytes, row, 0, row.Length);
+                    Marshal.Copy(fb.Address + (nint)y * fb.RowBytes, row, 0, row.Length);
                     for (int x = 0; x < pw; x++)
                     {
                         if (row[x * 4 + 3] <= AlphaThreshold) continue;
@@ -95,6 +108,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
 
         private void OnTubeArtLayoutUpdated(object? sender, EventArgs e)
         {
+            if (_avatarSetsClosed || PlatformImpl == null || !IsVisible) return;
             var layout = CaptureArtLayout();
             if (_lastArtLayout == layout) return;
             _lastArtLayout = layout;

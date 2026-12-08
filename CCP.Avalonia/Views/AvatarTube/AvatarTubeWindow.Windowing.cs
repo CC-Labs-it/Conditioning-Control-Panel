@@ -36,6 +36,31 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         private bool _restoringPlacement;
         private bool _restorePending = true;
         private bool _dockingReady;
+        private int _openGeneration;
+        private bool _artLayoutSubscribed;
+        internal bool IsDockingReady => _dockingReady;
+        internal bool IsArtLayoutSubscribed => _artLayoutSubscribed;
+        internal bool HasCachedArtLayout => _lastArtLayout.HasValue;
+
+        private void SetArtLayoutSubscription(bool subscribed)
+        {
+            if (_artLayoutSubscribed == subscribed) return;
+            _artLayoutSubscribed = subscribed;
+            if (subscribed) LayoutUpdated += OnTubeArtLayoutUpdated;
+            else LayoutUpdated -= OnTubeArtLayoutUpdated;
+        }
+
+        private void FlushArtLayout()
+        {
+            if (_avatarSetsClosed || PlatformImpl == null || !IsVisible) return;
+            SetArtLayoutSubscription(false);
+            UpdateLayout();
+            if (_dockingReady && !_avatarSetsClosed && PlatformImpl != null && IsVisible)
+            {
+                _lastArtLayout = CaptureArtLayout();
+                SetArtLayoutSubscription(true);
+            }
+        }
 
         public bool IsDetached => !_isAttached;
 
@@ -62,7 +87,13 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             PointerEntered += (_, _) => PersistTubePlacement();
             // A window mapped on a scaled screen first reports DesktopScaling 1 (seen live on KWin);
             // the placement is redone once the real scaling arrives.
-            ScalingChanged += (_, _) => { FitToScreen(); UpdatePosition(); RestoreSavedPlacement(); };
+            ScalingChanged += (_, _) =>
+            {
+                FitToScreen();
+                FlushArtLayout();
+                UpdatePosition();
+                RestoreSavedPlacement();
+            };
             if (_parentWindow != null)
             {
                 _parentWindow.PositionChanged += OnParentPositionChanged;
@@ -86,8 +117,10 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             {
                 if (e.Property == IsVisibleProperty && !IsVisible)
                 {
+                    _openGeneration++;
                     _dockingReady = false;
-                    LayoutUpdated -= OnTubeArtLayoutUpdated;
+                    _lastArtLayout = null;
+                    SetArtLayoutSubscription(false);
                     RestoreMadeRoom();
                 }
             };
@@ -97,7 +130,10 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
 
         private void ReleaseWindowing()
         {
-            LayoutUpdated -= OnTubeArtLayoutUpdated;
+            _openGeneration++;
+            _dockingReady = false;
+            _lastArtLayout = null;
+            SetArtLayoutSubscription(false);
             RestoreMadeRoom();
             ReleaseInputShape();
             if (ToggleDetachedSink == (Action)ToggleDetached) ToggleDetachedSink = null;
@@ -110,21 +146,32 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
 
         private void OnWindowingOpened()
         {
-            LayoutUpdated -= OnTubeArtLayoutUpdated;
+            var openGen = ++_openGeneration;
+            SetArtLayoutSubscription(false);
             _dockingReady = false;
+            _lastArtLayout = null;
             _makeRoom.Rearm();
             FitToScreen();
             // Width/Height settle on layout and RefreshTubeLayout runs later in OnOpened; wait for
             // the fitted layout before measuring art insets and claiming MakeRoom (WPF xaml.cs:606-614).
             Dispatcher.UIThread.Post(() =>
             {
-                if (!IsVisible) return;
-                UpdateLayout();
-                _dockingReady = true;
-                _lastArtLayout = null;
-                OnTubeArtLayoutUpdated(this, EventArgs.Empty);
-                LayoutUpdated -= OnTubeArtLayoutUpdated;
-                LayoutUpdated += OnTubeArtLayoutUpdated;
+                if (openGen != _openGeneration || _avatarSetsClosed || PlatformImpl == null || !IsVisible) return;
+                try
+                {
+                    UpdateLayout();
+                    if (openGen != _openGeneration || _avatarSetsClosed || PlatformImpl == null || !IsVisible) return;
+                    _dockingReady = true;
+                    _lastArtLayout = null;
+                    if (_parentWindow == null || _parentWindow.PlatformImpl != null)
+                        OnTubeArtLayoutUpdated(this, EventArgs.Empty);
+                    if (openGen == _openGeneration && !_avatarSetsClosed && PlatformImpl != null && IsVisible)
+                        SetArtLayoutSubscription(true);
+                }
+                catch (Exception ex)
+                {
+                    Log.Warning(ex, "AvatarTubeWindow: deferred open layout failed");
+                }
             }, DispatcherPriority.Loaded);
         }
 
@@ -210,14 +257,11 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             RefreshTubeGlass();
             RefreshTubeLayout();
             ApplyModeChrome();
-            if (attached && IsVisible)
+            if (attached)
             {
                 // Flush the attached margins and glass before measuring insets, without firing a
                 // duplicate UpdatePosition mid-UpdateLayout (which would see stale parent ClientSize).
-                LayoutUpdated -= OnTubeArtLayoutUpdated;
-                UpdateLayout();
-                _lastArtLayout = CaptureArtLayout();
-                if (_dockingReady) LayoutUpdated += OnTubeArtLayoutUpdated;
+                FlushArtLayout();
             }
             UpdatePosition();
             if (!attached) InputRect = null;   // free: no shell under her margin to protect
@@ -326,7 +370,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// <summary>WPF CalculateScaleFactor: size the canvas to the work area she opens on.</summary>
         private void FitToScreen()
         {
-            var screen = Screens.ScreenFromWindow(_parentWindow ?? this) ?? Screens.Primary;
+            var screen = Screens.ScreenFromWindow(_parentWindow?.PlatformImpl != null ? _parentWindow : this) ?? Screens.Primary;
             if (screen == null) return;
             var wa = screen.WorkingArea;
             _scaleFactor = TubeWindowMath.FitScale(wa.Width / screen.Scaling, wa.Height / screen.Scaling);
@@ -345,7 +389,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// PositionChanged as before.</param>
         internal void UpdatePosition(PixelPoint? parentAt = null)
         {
-            if (!_dockingReady || _possessionHome != null || _eggHome != null || _applyingRoom || !_isAttached || _parentWindow is not { } p || p.WindowState == WindowState.Minimized) return;
+            if (!_dockingReady || _possessionHome != null || _eggHome != null || _applyingRoom || !_isAttached
+                || _parentWindow is not { } p || p.PlatformImpl == null || p.WindowState == WindowState.Minimized) return;
             var pr = new PixelRect(parentAt ?? p.Position, PixelSize.FromSize(p.ClientSize, p.DesktopScaling));
             if (pr.Width <= 0 || pr.Height <= 0) return;
             var screen = parentAt != null ? p.Screens.ScreenFromBounds(pr) : p.Screens.ScreenFromWindow(p);
