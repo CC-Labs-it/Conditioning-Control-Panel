@@ -682,7 +682,8 @@ namespace ConditioningControlPanel.Avalonia
                 }
                 return;
             }
-            if (payload is Services.Chaos.SubliminalPayload)
+            // WPF EffectPayload.cs:297-307: the audio payload reuses the subliminal whisper.
+            if (payload is Services.Chaos.SubliminalPayload or Services.Chaos.AudioPayload)
             {
                 if (CoreSubliminal.PickPhrase() is { } phrase) CoreSubliminal.ShowProvider?.Invoke(phrase);
                 return;

@@ -30,12 +30,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
     /// </summary>
     internal sealed partial class MandatoryVideoOverlay
     {
-        private volatile bool _userMuted;
+        private volatile bool _userMuted, _externalMuted;
         private bool _revealAudioHeld, _volumeHeld;
         private bool _mutedAtClose;
         private object? _lockWatchOwner;
 
         internal bool UserMuted => _userMuted;
+        internal bool ExternalMuted => _externalMuted;
+
+        /// <summary>WPF VideoService.SetExternalMute (:1657): DtRH's in-page mute holds every video silent. UI thread;
+        /// the host releases it on teardown.</summary>
+        internal void SetExternalMute(bool on)
+        {
+            if (_externalMuted == on) return;
+            _externalMuted = on;
+            Log.Information("VideoService external mute: {On}", on);
+            UpdateVolume();
+        }
+
         /// <summary>The volume last handed to the player (LibVLC's own getter is -1 without an audio output).</summary>
         internal int PlayerVolume { get; private set; }
 
@@ -45,7 +57,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private bool CloseAllowed => MandatoryVideoControls.ShowClose(_strict, LockdownActive, LockedRun);
         private bool ControlsAllowed => MandatoryVideoControls.ShowMute(_strict, LockdownActive, LockedRun);
 
-        internal int EffectivePlayerVolume => (_userMuted || (_revealAudioHeld && !Floating)) ? 0 :
+        internal int EffectivePlayerVolume => (_userMuted || _externalMuted || (_revealAudioHeld && !Floating)) ? 0 :
             MandatoryVideoScheduler.EffectiveVolume(CoreSettings.Current.MasterVolume, CoreSettings.Current.VideoVolume);
 
         internal void HoldRevealAudio(bool held)
