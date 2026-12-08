@@ -1,7 +1,9 @@
-// X11 click-through and stacking for the tube. See TubeInputShape.cs for why the input shape exists.
+// Click-through and stacking for the tube. See TubeInputShape.cs for why the input shape exists.
 //
-// Windows is untouched on purpose: there the Avalonia window keeps whatever hit-testing it had, and
-// every native call below is X11-only (the X11Overlay entry points used here return false off X11).
+// X11 gets the shape as an XFixes input region. Windows gets the same rects through a WM_NCHITTEST
+// hook (Win32Overlay.PassClicksOutside): outside them the tube answers HTTRANSPARENT, so a click on
+// her clear margin reaches the shell's rail underneath (owner, 2026-12-08), as WPF's layered tube
+// let it through. The other native calls below are X11-only (they return false off X11).
 
 using System;
 using System.Collections.Generic;
@@ -45,6 +47,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             // (AvatarTubeWindow.SpeechWindow.cs), so it never appears in this one.
             LayoutUpdated += (_, _) => RequestInputShape();
             Opened += (_, _) => { ApplyStacking(); RequestInputShape(); };
+            Win32Overlay.PassClicksOutside(this, () => IsVisible ? InputRects : null);
             if (_parentWindow != null) _parentWindow.Activated += OnParentActivated;
             GameActivity.HostActiveChanged += OnHostActiveChanged;
             // Before the first map: Avalonia's X11 backend creates the XID in the constructor, and a
@@ -75,6 +78,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             if (owner == null || !IsVisible) return;
             if (SuppressSelfRaiseForGameHost) { SinkToMainZOrder(); return; }
             RestackAboveOwner(owner);
+            KeepBubbleAboveTube();
         }
 
         /// <summary>Main came to the front: the attached tube comes with it (WPF's owned window is
@@ -84,6 +88,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             if (!_isAttached || !IsVisible || _parentWindow == null) return;
             if (SuppressSelfRaiseForGameHost) { SinkToMainZOrder(); return; }
             RestackAboveOwner(_parentWindow);
+            KeepBubbleAboveTube();
         }
 
         private void RestackAboveOwner(Window owner)
@@ -101,10 +106,11 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             {
                 if (!_isAttached || !IsVisible || _parentWindow is not { } main) return;
                 if (Topmost) Topmost = false;
-                if (SinkToMainForTests is { } test) { test(this, main); return; }
+                if (SinkToMainForTests is { } test) { test(this, main); KeepBubbleAboveTube(); return; }
                 if (NativeWindowOwner.HandleOf(this) is { HandleDescriptor: "HWND", Handle: var tube } && tube != IntPtr.Zero &&
                     NativeWindowOwner.HandleOf(main) is { HandleDescriptor: "HWND", Handle: var parent } && parent != IntPtr.Zero)
                     Win32Overlay.RestackAbove(tube, parent);
+                KeepBubbleAboveTube();
             }
             catch (Exception ex) { Log.Debug(ex, "AvatarTube: sink to main z-order failed"); }
         }
@@ -124,9 +130,9 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             {
                 if (!IsVisible) return;
                 var backend = X11Overlay.BackendOf(TryGetPlatformHandle());
-                if (backend == OverlayBackend.Win32 && InputShapeWriter is null) return;   // Windows: unchanged
                 var shape = ComputeInputShape();
-                InputRects = shape;
+                InputRects = shape;   // Windows reads it in its hit-test hook; nothing is sent there
+                if (backend == OverlayBackend.Win32 && InputShapeWriter is null) return;
                 if (TubeInputShape.SameRects(shape, _appliedShape)) return;
                 if (InputShapeWriter is { } write) write(shape);
                 else if (backend != OverlayBackend.X11 || !X11Overlay.SetInputRects(this, shape, shape.Length)) return;

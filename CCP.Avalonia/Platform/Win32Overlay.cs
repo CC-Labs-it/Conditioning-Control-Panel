@@ -313,6 +313,68 @@ internal static class Win32Overlay
         return SetClickThrough(window, hwnd, through);
     }
 
+    private const uint WmNcHitTest = 0x0084, WmWindowPosChanged = 0x0047;
+    internal static readonly IntPtr HtTransparent = new(-1);
+
+    /// <summary>The screen point packed in a WM_NCHITTEST lParam: two SIGNED 16-bit halves, so a
+    /// monitor left of or above the primary gives negative coordinates (GET_X_LPARAM / GET_Y_LPARAM).</summary>
+    internal static (int X, int Y) ScreenPointOf(IntPtr lParam)
+    {
+        long v = lParam.ToInt64();
+        return ((short)(v & 0xFFFF), (short)((v >> 16) & 0xFFFF));
+    }
+
+    /// <summary>The hit-test rule: a window-px point outside every input rect passes through. No rects
+    /// yet (not laid out) keeps the window's input, so a click is never lost to a missing shape.</summary>
+    internal static bool PassesThrough(global::Avalonia.PixelRect[]? rects, int x, int y)
+        => rects is not null && !Hits(rects, rects.Length, x, y);
+
+    /// <summary>The Windows form of the tube's X11 input shape. WPF's layered tube took the mouse only
+    /// on painted pixels; a DirectComposition window takes it on its whole rectangle, so the clear
+    /// margin of an attached tube sat over the shell's rail and swallowed its clicks. Answering
+    /// HTTRANSPARENT outside <paramref name="rects"/> hands the click to the next window of the same
+    /// thread underneath, which is every window of this app (the shell, the bubble, the overlays).
+    /// Another program's window under the margin still does not get it: Windows passes HTTRANSPARENT
+    /// on only within one thread.</summary>
+    internal static void PassClicksOutside(TopLevel window, Func<global::Avalonia.PixelRect[]?> rects)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        IntPtr Hook(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            if (msg != WmNcHitTest) return IntPtr.Zero;
+            try
+            {
+                var shape = rects();
+                if (shape is null || !GetWindowRect(hwnd, out var r)) return IntPtr.Zero;
+                var (x, y) = ScreenPointOf(lParam);
+                if (!PassesThrough(shape, x - r.Left, y - r.Top)) return IntPtr.Zero;
+                handled = true;
+                return HtTransparent;
+            }
+            catch { return IntPtr.Zero; }   // never let a hook throw; the window keeps the click
+        }
+        Win32Properties.AddWndProcHookCallback(window, Hook);
+    }
+
+    /// <summary>True for a WM_WINDOWPOSCHANGED whose move changed the window's place in the z-order.</summary>
+    internal static bool ZOrderMoved(uint msg, uint flags) => msg == WmWindowPosChanged && (flags & SwpNoZOrder) == 0;
+
+    /// <summary>Runs <paramref name="moved"/> after every z-order move of <paramref name="window"/>. The
+    /// tube's speech bubble is natively owned by the tube, but a restack with SWP_NOOWNERZORDER (how the
+    /// tube is slotted above main) moves the tube alone and leaves the bubble under it.</summary>
+    internal static void AfterZOrderMoves(TopLevel window, Action moved)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        IntPtr Hook(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            if (msg != WmWindowPosChanged || lParam == IntPtr.Zero) return IntPtr.Zero;
+            try { if (ZOrderMoved(msg, Marshal.PtrToStructure<WindowPos>(lParam).Flags)) moved(); }
+            catch { /* never let a hook throw */ }
+            return IntPtr.Zero;
+        }
+        Win32Properties.AddWndProcHookCallback(window, Hook);
+    }
+
     [DllImport("user32.dll")] private static extern int SetWindowRgn(IntPtr hwnd, IntPtr region, bool redraw);
     [DllImport("gdi32.dll")] private static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
     [DllImport("gdi32.dll")] private static extern int CombineRgn(IntPtr destination, IntPtr first, IntPtr second, int mode);
