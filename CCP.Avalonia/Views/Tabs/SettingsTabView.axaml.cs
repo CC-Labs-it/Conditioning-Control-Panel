@@ -31,9 +31,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
     /// </summary>
     public partial class SettingsTabView : UserControl
     {
-        /// <summary>Width of the marquee's edge fade, in the banner's own units.</summary>
-        private const double MarqueeFadePx = 40;
-
         /// <summary>
         /// Ambient density behind the mosaic. Twin of <c>MainWindow.DashboardFx.cs</c>'s private
         /// <c>MosaicFxIntensity</c> / <c>MosaicFogPuffs</c>, kept to the digit so the wall looks
@@ -48,7 +45,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         {
             InitializeComponent(); // generated: loads the XAML and fills the x:Name fields
 
-            MarqueeFadeHost.SizeChanged += MarqueeFadeHost_SizeChanged;
             HomeBtnAudioAdvanced.IsCheckedChanged += HomeBtnAudioAdvanced_Changed;
 
             // Composed on first ATTACH rather than in the constructor: the canvas needs a live
@@ -111,49 +107,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             catch (Exception)
             {
                 // A missing ambient layer must never take the Dashboard down with it.
-            }
-        }
-
-        /// <summary>
-        /// Rebuilds the marquee's edge-fade mask whenever the banner is resized.
-        ///
-        /// Self-contained on purpose (no MainWindow hop): it needs nothing but its own width, and
-        /// the banner resizes with every window resize. The brush uses ABSOLUTE relative units so
-        /// its start/end points are this element's own coordinates rather than a bounding box -
-        /// the shipped relative-mapped version was stretched across the marquee text's full
-        /// (thousands of pixels wide) bounds, which put its 6% fade entirely off-screen and made
-        /// the effect invisible. Absolute mapping also means the fade stays a constant ~40px
-        /// instead of growing with the window.
-        ///
-        /// WPF's <c>BrushMappingMode.Absolute</c> is Avalonia's <c>RelativeUnit.Absolute</c> on
-        /// the point itself; there is no Freeze() to call.
-        /// </summary>
-        private void MarqueeFadeHost_SizeChanged(object? sender, SizeChangedEventArgs e)
-        {
-            try
-            {
-                if (sender is not Visual host) return;
-                double w = e.NewSize.Width;
-                if (double.IsNaN(w) || w <= 16) { host.OpacityMask = null; return; }
-
-                // Never eat more than a quarter of the banner from each side on a narrow window.
-                double fade = Math.Min(MarqueeFadePx, w / 4.0);
-                double stop = fade / w;
-
-                var brush = new LinearGradientBrush
-                {
-                    StartPoint = new RelativePoint(0, 0, RelativeUnit.Absolute),
-                    EndPoint = new RelativePoint(w, 0, RelativeUnit.Absolute),
-                };
-                brush.GradientStops.Add(new GradientStop(Colors.Transparent, 0.0));
-                brush.GradientStops.Add(new GradientStop(Colors.Black, stop));
-                brush.GradientStops.Add(new GradientStop(Colors.Black, 1.0 - stop));
-                brush.GradientStops.Add(new GradientStop(Colors.Transparent, 1.0));
-                host.OpacityMask = brush;
-            }
-            catch (Exception)
-            {
-                // Cosmetic. A mask that cannot be built leaves the banner un-faded, not broken.
             }
         }
 

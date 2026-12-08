@@ -45,6 +45,10 @@ public class RainPlaybackTests
             using var player = new RainClipPlayer(image) { ManualClock = true, Now = () => 0 };
             await player.LoadStrip(path, 2, 10);
             Assert.True(player.IsReady); Assert.Equal(2, player.FrameCount);
+            Assert.Equal(TimeSpan.FromMilliseconds(99), player.TimerInterval);
+            Assert.Equal(TimeSpan.FromMilliseconds(33), RainClipPlayer.PaceInterval(new[] { 20, 33 }));
+            Assert.Equal(TimeSpan.FromMilliseconds(66), RainClipPlayer.PaceInterval(new[] { 100, 67, 200 }));
+            Assert.Equal(TimeSpan.FromMilliseconds(99), RainClipPlayer.PaceInterval(new[] { 100, 120 }));
             using (var frame = Assert.IsType<WriteableBitmap>(image.Source).Lock()) Assert.Equal(255, Marshal.ReadByte(frame.Address, 2));
             player.Tick(99); Assert.Equal(0, player.FrameIndex);
             player.Tick(100); Assert.Equal(1, player.FrameIndex);
@@ -82,9 +86,11 @@ public class RainPlaybackTests
             // The V1 clips are GIFs (WPF ResolveEmoteClipUri, CirceEmotes.cs:1238): the tube swaps to them once decoded.
             for (var i = 0; i < 100 && tube.RainActivePlayer?.IsReady != true; i++) await Task.Delay(50);
             Assert.True(tube.RainActivePlayer!.IsReady); Assert.True(tube.RainActivePlayer.FrameCount > 1); Assert.False(tube.FindControl<Image>("ImgAvatar")!.IsVisible);
+            Assert.False(tube.IsFloating);
             // A mod row whose clips this head does not embed keeps the static poses.
             CoreMods.ActiveModIdProvider = () => "builtin-locked"; await tube.RefreshRainPlayback();
             Assert.Null(tube.RainFolder); Assert.True(tube.FindControl<Image>("ImgAvatar")!.IsVisible);
+            Assert.True(tube.IsFloating);
             CoreMods.ActiveModIdProvider = () => "builtin-bambisleep";
             service.Current.AvatarGeneration = "v2"; await tube.RefreshRainPlayback();
             Assert.Equal(folder, tube.RainFolder);

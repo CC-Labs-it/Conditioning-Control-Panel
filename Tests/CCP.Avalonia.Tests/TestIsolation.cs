@@ -112,6 +112,8 @@ internal sealed class IsolateProcessStateAttribute : BeforeAfterTestAttribute
             ConditioningControlPanel.Services.EmiDesk.EmiLineEngine.Instance.ResetForTests();
             // A Ctrl+K a test pressed and never released would swallow the next test's press (P02).
             ConditioningControlPanel.Avalonia.Views.Windows.SettingsPaletteWindow.ChordReleased();
+            // Stop any process-wide shared FrameClock beat timers left behind by plain test windows.
+            ConditioningControlPanel.Avalonia.Controls.Fx.TopLevelFrameSource.ResetSharedBeatsForTests();
             // A browser media session a test left open would hold every later bubble count and video.
             ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared.OnMediaStopped("test-isolation");
             // The shell paints the section ink into the app resources (PaintSectionInk); drop the

@@ -59,14 +59,17 @@ public sealed class LabLockdownThemeTests
         shell.ShowTab("lockdown");
         var tab = shell.Named<LockdownTabView>("LockdownTab")!;
         var card = tab.FindControl<Border>("LockdownCardBorder")!;
-        var glow = Assert.IsType<DropShadowEffect>(shell.Named<Border>("LevelChip")!.Effect);
-        var (background, border, color) = (card.Background, card.BorderBrush, glow.Color);
+        var chip = shell.Named<Border>("LevelChip")!;
+        Assert.Null(chip.Effect);
+        var (background, border, color) = (card.Background, card.BorderBrush,
+            ConditioningControlPanel.Avalonia.Controls.InputFx.GetGlowColor(chip));
         ld.Activate(TimeSpan.FromMinutes(30));
         Dispatcher.UIThread.RunJobs();
         Assert.True(shell.LockdownThemed);
         Assert.Equal(Color.Parse("#1A0A0A"), Assert.IsType<SolidColorBrush>(card.Background).Color);
         Assert.Equal(Color.Parse("#DC143C"), Assert.IsType<SolidColorBrush>(card.BorderBrush).Color);
-        Assert.Equal(Color.Parse("#DC143C"), glow.Color);
+        Assert.Equal(Color.Parse("#DC143C"), ConditioningControlPanel.Avalonia.Controls.InputFx.GetGlowColor(chip));
+        Assert.Equal(Color.FromArgb(115, 0xDC, 0x14, 0x3C), chip.BoxShadow[0].Color);
         shell.PaintLockdownFlash(600);
         if (Environment.GetEnvironmentVariable("CCP_LAB_THEME_FRAMES") is { Length: > 0 } dir)
         {
@@ -80,20 +83,21 @@ public sealed class LabLockdownThemeTests
         try
         {
             resources["PinkColor"] = nextAccent;
-            Assert.Equal(Color.Parse("#DC143C"), glow.Color); // held while the theme is active
+            Assert.Equal(Color.Parse("#DC143C"), ConditioningControlPanel.Avalonia.Controls.InputFx.GetGlowColor(chip)); // held while the theme is active
             ld.Deactivate();
             Dispatcher.UIThread.RunJobs();
             Assert.False(shell.LockdownThemed);
             Assert.Same(background, card.Background);
             Assert.Same(border, card.BorderBrush);
-            Assert.Equal(nextAccent, glow.Color); // the binding, rather than an old colour, comes back
+            Assert.Equal(nextAccent, ConditioningControlPanel.Avalonia.Controls.InputFx.GetGlowColor(chip)); // the binding, rather than an old colour, comes back
+            Assert.Equal(Color.FromArgb(115, nextAccent.R, nextAccent.G, nextAccent.B), chip.BoxShadow[0].Color);
         }
         finally
         {
             if (originalAccent != null) resources["PinkColor"] = originalAccent;
             else resources.Remove("PinkColor");
         }
-        Assert.Equal(color, glow.Color);
+        Assert.Equal(color, ConditioningControlPanel.Avalonia.Controls.InputFx.GetGlowColor(chip));
     });
 
     [Fact]

@@ -900,13 +900,10 @@
                     <Viewbox Grid.Column="1" MaxWidth="200" Margin="0,0,12,0"
                              HorizontalAlignment="Left" VerticalAlignment="Center"
                              Stretch="Uniform" StretchDirection="DownOnly">
-                        <TextBlock poss:PossessionTree.Role="Title" poss:PossessionTree.Name="the title" x:Name="TxtPlayerTitle" Text="{loc:Str label_basic_subject}" Foreground="{DynamicResource PinkBrush}"
-                                   FontSize="18" FontWeight="Bold"
-                                   ToolTip.Tip="{Binding #TxtPlayerTitle.Text}">
-                            <TextBlock.Effect>
-                                <DropShadowEffect Color="{DynamicResource PinkColor}" BlurRadius="8" OffsetX="0" OffsetY="0" Opacity="0.6"/>
-                            </TextBlock.Effect>
-                        </TextBlock>
+                        <fx:GlowTextBlock poss:PossessionTree.Role="Title" poss:PossessionTree.Name="the title" x:Name="TxtPlayerTitle" Text="{loc:Str label_basic_subject}" Foreground="{DynamicResource PinkBrush}"
+                                          FontSize="18" FontWeight="Bold"
+                                          GlowColor="{DynamicResource PinkColor}" GlowRadius="8" GlowOpacity="0.6"
+                                          ToolTip.Tip="{Binding #TxtPlayerTitle.Text}"/>
                     </Viewbox>
                     <!-- Streak Fire Icon (unlocked by Good Girl Streak skill) -->
                     <Border Grid.Column="2" x:Name="StreakFirePill" VerticalAlignment="Center"
@@ -1727,10 +1724,9 @@
                          Background through PaintLevelChip. -->
                     <Border x:Name="LevelChip" Grid.Column="1" Background="{DynamicResource PinkBrush}"
                             CornerRadius="12" Padding="10,2" Height="24" Margin="0,0,10,0"
-                            VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
-                        <Border.Effect>
-                            <DropShadowEffect Color="{DynamicResource PinkColor}" BlurRadius="12" OffsetX="0" OffsetY="0" Opacity="0.45"/>
-                        </Border.Effect>
+                            VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5"
+                            fx:InputFx.GlowColor="{DynamicResource PinkColor}"
+                            fx:InputFx.GlowBlur="12" fx:InputFx.GlowOpacity="0.45">
                         <Border.RenderTransform>
                             <TransformGroup>
                                 <ScaleTransform/>
@@ -1877,16 +1873,16 @@
              changed. -->
         <!-- THE SECTION WASH (WPF MainWindow.xaml:2013, nav polish wave 2): a soft gradient in the
              section hue behind the tab canvas plus a 1px hue line along its top, painted by
-             MainShellWindow.SectionChrome.cs PaintSectionWash. The gradient is a solid hue under an
-             opacity mask, so the colour change can be a BrushTransition. Never hit-testable. -->
+             MainShellWindow.SectionChrome.cs PaintSectionWash. Direct LinearGradientBrush Background
+             (no OpacityMask) so the compositor needs no per-frame SaveLayer. Never hit-testable. -->
         <Panel x:Name="SectionPageWash" Grid.Row="4" Grid.Column="1" IsHitTestVisible="False">
-            <Border x:Name="SectionWashFill" Background="#24B79CFF">
-                <Border.OpacityMask>
+            <Border x:Name="SectionWashFill">
+                <Border.Background>
                     <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
-                        <GradientStop Color="#FF000000" Offset="0"/>
-                        <GradientStop Color="#00000000" Offset="0.66"/>
+                        <GradientStop Color="#24B79CFF" Offset="0"/>
+                        <GradientStop Color="#00B79CFF" Offset="0.66"/>
                     </LinearGradientBrush>
-                </Border.OpacityMask>
+                </Border.Background>
             </Border>
             <Border x:Name="SectionWashLine" Height="1" VerticalAlignment="Top" Background="#59B79CFF"/>
         </Panel>
@@ -2953,37 +2949,38 @@
     <!-- Nav polish wave 9 (WPF MainWindow.xaml:3018, 8f4bb7814): the frame wears the SECTION hue,
          not the mod accent, and a faint band of that hue fades 28 px into the window. Authored in
          Home's Lilac; MainShellWindow.SectionChrome.cs PaintSectionEdge repaints it with the page
-         wash. Each band is a solid hue under a fade mask (WPF's three stops A / 0.42 A / 0), so
-         the retint is a BrushTransition. The lift travels at Full, rests at Reduced and hides at Off. -->
+         wash. Each band is a direct LinearGradientBrush (WPF's three stops A / 0.42 A / 0) with no
+         OpacityMask so the compositor avoids 4 per-frame SaveLayers. The lift travels at Full, rests
+         at Reduced and hides at Off. -->
     <Panel x:Name="SectionEdgeHost" Grid.RowSpan="6" Grid.ColumnSpan="2" ZIndex="9997" IsHitTestVisible="False">
         <Panel x:Name="SectionEdgeGlow">
-            <Border Height="28" VerticalAlignment="Top" Background="#32B79CFF">
-                <Border.OpacityMask>
+            <Border Height="28" VerticalAlignment="Top">
+                <Border.Background>
                     <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
-                        <GradientStop Offset="0" Color="#FF000000"/><GradientStop Offset="0.45" Color="#6B000000"/><GradientStop Offset="1" Color="#00000000"/>
+                        <GradientStop Offset="0" Color="#32B79CFF"/><GradientStop Offset="0.45" Color="#15B79CFF"/><GradientStop Offset="1" Color="#00B79CFF"/>
                     </LinearGradientBrush>
-                </Border.OpacityMask>
+                </Border.Background>
             </Border>
-            <Border Height="28" VerticalAlignment="Bottom" Background="#32B79CFF">
-                <Border.OpacityMask>
+            <Border Height="28" VerticalAlignment="Bottom">
+                <Border.Background>
                     <LinearGradientBrush StartPoint="0%,100%" EndPoint="0%,0%">
-                        <GradientStop Offset="0" Color="#FF000000"/><GradientStop Offset="0.45" Color="#6B000000"/><GradientStop Offset="1" Color="#00000000"/>
+                        <GradientStop Offset="0" Color="#32B79CFF"/><GradientStop Offset="0.45" Color="#15B79CFF"/><GradientStop Offset="1" Color="#00B79CFF"/>
                     </LinearGradientBrush>
-                </Border.OpacityMask>
+                </Border.Background>
             </Border>
-            <Border Width="28" HorizontalAlignment="Left" Background="#32B79CFF">
-                <Border.OpacityMask>
+            <Border Width="28" HorizontalAlignment="Left">
+                <Border.Background>
                     <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
-                        <GradientStop Offset="0" Color="#FF000000"/><GradientStop Offset="0.45" Color="#6B000000"/><GradientStop Offset="1" Color="#00000000"/>
+                        <GradientStop Offset="0" Color="#32B79CFF"/><GradientStop Offset="0.45" Color="#15B79CFF"/><GradientStop Offset="1" Color="#00B79CFF"/>
                     </LinearGradientBrush>
-                </Border.OpacityMask>
+                </Border.Background>
             </Border>
-            <Border Width="28" HorizontalAlignment="Right" Background="#32B79CFF">
-                <Border.OpacityMask>
+            <Border Width="28" HorizontalAlignment="Right">
+                <Border.Background>
                     <LinearGradientBrush StartPoint="100%,0%" EndPoint="0%,0%">
-                        <GradientStop Offset="0" Color="#FF000000"/><GradientStop Offset="0.45" Color="#6B000000"/><GradientStop Offset="1" Color="#00000000"/>
+                        <GradientStop Offset="0" Color="#32B79CFF"/><GradientStop Offset="0.45" Color="#15B79CFF"/><GradientStop Offset="1" Color="#00B79CFF"/>
                     </LinearGradientBrush>
-                </Border.OpacityMask>
+                </Border.Background>
             </Border>
         </Panel>
         <fx:EdgeParticles x:Name="SectionEdgeParticles"/>

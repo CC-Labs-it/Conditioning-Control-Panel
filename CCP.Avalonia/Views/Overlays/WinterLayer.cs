@@ -27,6 +27,9 @@ public enum WinterWindowKind { Panel, Launcher, Card }
 public sealed class WinterLayer : Control
 {
     private const double PanicCooldownSecs = 20.0; private const int MaxTries = 10;
+    private const int GpuDotSize = 32;
+    private static readonly SKRect GpuDotRect = SKRect.Create(0, 0, GpuDotSize, GpuDotSize);
+    private static readonly SKSamplingOptions GpuDotSampling = new(SKFilterMode.Linear, SKMipmapMode.None);
     private static readonly SKColor DustTint = new(214, 228, 255), PlaneTint = new(250, 252, 255);
     private readonly Window _win; private readonly Panel _root; private readonly WinterWindowKind _kind;
     private readonly object _gate = new(); private readonly Stopwatch _sw = Stopwatch.StartNew(); private readonly SnowFall _fall = new(new Random(), 0);
@@ -34,10 +37,11 @@ public sealed class WinterLayer : Control
     private readonly List<SnowLedge> _ledges = new(); private readonly Dictionary<object, SnowLedge> _byKey = new(); private readonly Dictionary<string, float[]> _mem = new();
     private readonly List<SnowEdges.Found> _found = new(); private readonly Dictionary<Control, (double W, double H, float[] G)> _ground = new();
     private readonly Dictionary<Control, (int Tries, double At)> _retry = new(); private readonly Dictionary<Control, string> _ids = new();
-    private readonly SKPath _cp = new(), _ct = new(); private readonly SKPaint _cf = new() { IsAntialias = true }, _cl = new() { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeCap = SKStrokeCap.Round }, _ci = new() { IsAntialias = true };
+    private readonly SKPath _cp = new(), _ct = new(); private readonly SKPaint _cf = new() { IsAntialias = true }, _cl = new() { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeCap = SKStrokeCap.Round }, _ci = new() { IsAntialias = true }, _gpuPaint = new() { IsAntialias = false };
     private readonly BeatLoop _timer; private readonly DispatcherTimer _idle; private DispatcherTimer? _panicTimer; // the fast clock rides the window's shared 30 fps beat (WPF FrameClock 33 ms); _idle is the 250/1000 ms idle clock
     private double _last, _panicUntil, _lastWalk = -100, _settleUntil; private int _stopGen, _nextSeed = 1;
-    private SKSurface? _off; private int _offW, _offH; // CPU surface for the fine-snow splat when the lease surface is GPU-backed, rebuilt only on size change
+    private SKSurface? _off; private int _offW, _offH; // CPU surface for the fine-snow splat when the lease is raster/non-readable, rebuilt only on size change
+    private SKImage? _gpuDot; private SKRect[]? _gpuTex; private SKRotationScaleMatrix[]? _gpuXf; private SKColor[]? _gpuCol; // pre-baked fine-snow dot sprite + reusable DrawAtlas batch for GPU leases
     private float _w, _h, _fallA, _capsA, _mx = -999, _my = -999; private bool _seeded, _snapIn, _detached, _mouseIn, _walkSoon, _capsOn, _falling;
     internal Func<double> Clock { get; set; }
     internal bool TimerRunning => _timer.IsRunning;
@@ -46,6 +50,9 @@ public sealed class WinterLayer : Control
     internal int WalkCount { get; private set; }
     internal int FlakeCount { get { lock (_gate) return _fall.Count; } }
     internal int SplatDots { get { lock (_gate) return _splat.Drawn; } }
+    internal int GpuAtlasDots { get; private set; }
+    internal bool HasCpuOffscreen { get { lock (_gate) return _off != null; } }
+    internal bool HasGpuDot { get { lock (_gate) return _gpuDot != null; } }
     internal float Density { get { lock (_gate) return _fall.Density; } }
     internal int LedgeCount { get { lock (_gate) return _ledges.Count; } }
     internal IReadOnlyList<SnowLedge> Ledges { get { lock (_gate) return _ledges.ToArray(); } }
@@ -137,7 +144,7 @@ public sealed class WinterLayer : Control
         _win.PointerMoved -= OnPtrMove; _win.PointerExited -= OnPtrExit;
         _win.RemoveHandler(InputElement.PointerPressedEvent, OnPtrPress);
         StopPanicTimer(); StopAndClear(); IsVisible = false; _root.Children.Remove(this);
-        lock (_gate) { _off?.Dispose(); _off = null; _cp.Dispose(); _ct.Dispose(); _cf.Dispose(); _cl.Dispose(); _ci.Dispose(); }
+        lock (_gate) { _off?.Dispose(); _off = null; _gpuDot?.Dispose(); _gpuDot = null; _gpuPaint.Dispose(); _cp.Dispose(); _ct.Dispose(); _cf.Dispose(); _cl.Dispose(); _ci.Dispose(); }
     }
     internal void Tick(float? fixedDt = null)
     {
@@ -223,8 +230,10 @@ public sealed class WinterLayer : Control
             if (hasCaps) PaintCaps(cv, _last);
             if (hasJuice) { _batch.Begin(cv); _knock.Paint(_batch, _capsA, DustTint); _batch.Flush(); }
             if (!hasFall) return;
+            // GPU-backed lease: draw flakes directly onto GPU cv via DrawAtlas (avoids clearing/uploading an 11 MiB CPU surface every frame).
+            if (surface?.Context != null) { DrawFlakesGpuLocked(cv); return; }
             var m = cv.TotalMatrix;
-            // PeekPixels only works on a raster surface; a GPU lease (ANGLE) gets the fine snow through the reusable CPU surface
+            // PeekPixels only works on a raster surface; a null/translated CPU surface gets the fine snow through the reusable CPU surface.
             if (surface != null && surface.Context == null && m.TransX == 0 && m.TransY == 0 && _splat.Begin(surface, cv)) { DrawFlakes(cv, splat: true); return; }
             float s = m.ScaleX > 0 ? m.ScaleX : 1f;
             int pw = (int)MathF.Ceiling(_w * s), ph = (int)MathF.Ceiling(_h * s);
@@ -291,6 +300,95 @@ public sealed class WinterLayer : Control
             }
             _batch.Flush();
         }
+    }
+
+    private static SKImage BakeGpuDot()
+    {
+        using var surface = SKSurface.Create(new SKImageInfo(GpuDotSize, GpuDotSize, SKColorType.Bgra8888, SKAlphaType.Premul));
+        surface.Canvas.Clear(SKColors.Transparent);
+        float c = GpuDotSize * 0.5f;
+        using var shader = SKShader.CreateRadialGradient(new SKPoint(c, c), c - 1f,
+            new[] { SKColors.White, SKColors.White.WithAlpha(180), SKColors.White.WithAlpha(55), SKColors.White.WithAlpha(0) },
+            new[] { 0f, 0.35f, 0.7f, 1f }, SKShaderTileMode.Clamp);
+        using var paint = new SKPaint { IsAntialias = true, Shader = shader };
+        surface.Canvas.DrawCircle(c, c, c - 1f, paint);
+        return surface.Snapshot();
+    }
+
+    /// <summary>Direct GPU flake render path (SKCanvas.DrawAtlas with pre-baked radial dot + SnowSprites atlas). Exposed for tests.</summary>
+    internal void DrawFlakesGpu(SKCanvas cv)
+    {
+        lock (_gate)
+        {
+            if (_detached || _fallA <= 0 || _fall.Count == 0) return;
+            DrawFlakesGpuLocked(cv);
+        }
+    }
+
+    private void DrawFlakesGpuLocked(SKCanvas cv)
+    {
+        _gpuDot ??= BakeGpuDot();
+        if (_gpuTex == null)
+        {
+            _gpuTex = new SKRect[SpriteBatch.Size];
+            Array.Fill(_gpuTex, GpuDotRect);
+            _gpuXf = new SKRotationScaleMatrix[SpriteBatch.Size];
+            _gpuCol = new SKColor[SpriteBatch.Size];
+        }
+        var xf = _gpuXf!;
+        var col = _gpuCol!;
+        float ppd = Math.Max(0.05f, cv.TotalMatrix.ScaleX);
+        float half = GpuDotSize * 0.5f;
+        int k = 0;
+
+        void FlushDots()
+        {
+            if (k == 0) return;
+            for (int i = k; i < SpriteBatch.Size; i++) { xf[i] = default; col[i] = SKColors.Transparent; }
+            cv.DrawAtlas(_gpuDot, _gpuTex, xf, col, SKBlendMode.Modulate, GpuDotSampling, SKRect.Create(_w, _h), _gpuPaint);
+            k = 0;
+        }
+
+        void QueueDot(float x, float y, float diamDip, float alpha, SKColor tint)
+        {
+            if (alpha <= 0.004f || diamDip <= 0f) return;
+            float px = Math.Max(0.6f, diamDip * ppd);
+            // Keep dots >= 2.2 device px wide and scale alpha on tiny flakes to avoid sub-pixel shimmer on GPU.
+            float drawPx = Math.Max(2.2f, px * 1.4f);
+            float a = px < 2.2f ? alpha * (px / 2.2f) : alpha;
+            byte ab = A(a);
+            if (ab == 0) return;
+            float scale = (drawPx / GpuDotSize) / ppd;
+            xf[k] = SKRotationScaleMatrix.Create(scale, 0f, x, y, half, half);
+            col[k] = tint.WithAlpha(ab);
+            GpuAtlasDots++;
+            if (++k == SpriteBatch.Size) FlushDots();
+        }
+
+        var fl = _fall.Flakes;
+        int n = _fall.Count;
+        for (int i = 0; i < n; i++)
+        {
+            ref var f = ref fl[i];
+            if (f.Band == 0) QueueDot(f.X, f.Y, f.Size, f.A * _fallA, DustTint);
+            else if (f.Band == 1 && f.Sprite == SnowSprites.Flake)
+                QueueDot(f.X, f.Y, f.Size, f.A * (0.85f + 0.15f * MathF.Abs(MathF.Cos(f.Rot * 0.5f))) * _fallA, PlaneTint);
+        }
+        FlushDots();
+
+        _batch.Begin(cv);
+        for (int i = 0; i < n; i++)
+        {
+            ref var f = ref fl[i];
+            if (f.Band == 1)
+            {
+                float face = 0.78f + 0.22f * MathF.Abs(MathF.Cos(f.Rot * 0.8f));
+                if (f.Sprite != SnowSprites.Flake) _batch.Add(f.Sprite, f.X, f.Y, f.Size * 1.35f, f.Rot, PlaneTint.WithAlpha(A(f.A * face * _fallA)));
+                if (f.Spark > 0) { float s = MathF.Sin(f.Spark / 0.5f * MathF.PI); _batch.Add(SnowSprites.Sparkle, f.X, f.Y, f.Size * (2.2f + 1.6f * s), 0.3f, SKColors.White.WithAlpha(A(s * 0.9f * _fallA))); }
+            }
+            else if (f.Band != 0) _batch.Add(SnowSprites.Bokeh, f.X, f.Y, f.Size, 0, SKColors.White.WithAlpha(A(f.A * _fallA)));
+        }
+        _batch.Flush();
     }
 
     private sealed class Op(WinterLayer owner, Rect bounds) : ICustomDrawOperation

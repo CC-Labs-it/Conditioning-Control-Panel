@@ -284,6 +284,63 @@ public sealed class FrameClockTests
     });
 
     [Fact]
+    public Task TwoWindowsShareOneBeatEpochAndParkTimer() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        EnsureApp();
+        var a = new Border();
+        var b = new Border();
+        var wa = new Window { Width = 100, Height = 100, Content = a };
+        var wb = new Window { Width = 100, Height = 100, Content = b };
+        wa.Show();
+        wb.Show();
+        var ca = new FrameClock(a) { Interval = TimeSpan.FromMilliseconds(150) };
+        var cb = new FrameClock(b) { Interval = TimeSpan.FromMilliseconds(150) };
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            int ta = 0, tb = 0;
+            ca.Tick += (_, _) => { ta++; a.InvalidateVisual(); };
+            cb.Tick += (_, _) => { tb++; b.InvalidateVisual(); };
+            ca.Start();
+            Pump();
+            Assert.Equal(1, ta);
+            var srcA = TopLevelFrameSource.For(wa);
+            Assert.True(srcA.IsParked);
+            var sharedTimer = srcA.ParkTimer;
+            Assert.NotNull(sharedTimer);
+
+            // Second window starts mid-beat: joins the same shared timer rather than creating an out-of-phase one.
+            cb.Start();
+            Pump();
+            var srcB = TopLevelFrameSource.For(wb);
+            Assert.True(srcB.IsParked);
+            Assert.Same(sharedTimer, srcB.ParkTimer);
+
+            Thread.Sleep(160);
+            typeof(DispatcherTimer).GetMethod("Promote", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                .Invoke(sharedTimer, null);
+            Dispatcher.UIThread.RunJobs();
+            if (ta == 1 || tb == 0) Pump();
+            Assert.Equal(2, ta);
+            Assert.True(tb >= 1, $"second window did not wake in phase (tb={tb})");
+
+            ca.Stop();
+            cb.Stop();
+            Assert.False(srcA.IsParked);
+            Assert.False(srcB.IsParked);
+            Assert.False(sharedTimer!.IsEnabled);
+        }
+        finally
+        {
+            ca.Stop();
+            cb.Stop();
+            wa.Close();
+            wb.Close();
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public Task DetachedOwnerFallsBackToTheDispatcherPump() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         var clock = new FrameClock(new Border());

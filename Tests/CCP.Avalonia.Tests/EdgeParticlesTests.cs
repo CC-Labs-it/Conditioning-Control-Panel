@@ -193,12 +193,13 @@ public class EdgeParticlesTests
             Assert.True(edge.FogLive);
             Assert.Equal(16, band[0].Height);
             Assert.Equal(16, band[2].Width);
-            Assert.Equal(NavStripRules.WithAlpha(hue, System.Math.Round(full * 0.7) / 255.0), ((ISolidColorBrush)band[0].Background!).Color);
+            Assert.Null(band[0].OpacityMask);
+            Assert.Equal(NavStripRules.WithAlpha(hue, System.Math.Round(full * 0.7) / 255.0), Assert.IsType<LinearGradientBrush>(band[0].Background).GradientStops[0].Color);
             CoreSettings.Current.MotionLevel = MotionLevel.Off; w.OnMotionChrome();
             Assert.Empty(edge.Strips);
             Assert.Equal(28, band[0].Height);
             Assert.Equal(28, band[2].Width);
-            Assert.Equal(NavStripRules.WithAlpha(hue, full / 255.0), ((ISolidColorBrush)band[0].Background!).Color);
+            Assert.Equal(NavStripRules.WithAlpha(hue, full / 255.0), Assert.IsType<LinearGradientBrush>(band[0].Background).GradientStops[0].Color);
             CoreSettings.Current.MotionLevel = MotionLevel.Full; w.OnMotionChrome();
             Assert.Equal(4, edge.Strips.Count);
         }

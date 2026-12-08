@@ -57,6 +57,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     // so connected and failed statuses immediately stop the progress cue.
                     if (tab.FindControl<TextBlock>("TxtBrowserStatus") is { } status)
                         status.PropertyChanged += (_, e) => { if (e.Property == TextBlock.TextProperty) ApplyBrowserFx(); };
+                    if (tab.FindControl<Control>("BrowserWebHost") is { } host)
+                        host.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) ApplyBrowserFx(); };
                 }
                 // A static event: subscribe while open, never root a closed shell (P41).
                 Opened += (_, _) => { Env.MotionGateChanged -= ApplyDashboardFxLoops; Env.MotionGateChanged += ApplyDashboardFxLoops; ApplyDashboardFxLoops(); };
@@ -162,20 +164,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     }
                     else if (_browserFrameSweep == null)
                     {
+                        double lastTravel = double.NaN;
                         _browserFrameSweep = new BeatLoop(frame, t =>
                         {
                             double phase = t % 14.0;
                             // WPF holds the end position until the discrete reset at 2.45 s,
-                            // then rests until 14 s. Interpolating that reset causes a flash.
+                            // then rests until 14 s. Skip mutating stops while resting (11.55 s/cycle).
                             double travel = phase < 2.45 ? 1.35 * Math.Min(phase / 2.4, 1) : 0;
+                            if (travel == lastTravel) return;
+                            lastTravel = travel;
                             for (int i = 0; i < 3; i++) brush.GradientStops[i].Offset = -0.30 + i * 0.15 + travel;
                         });
                         _browserFrameSweep.Start();
                     }
                 }
                 if (status == null) return;
+                bool hostVisible = tab?.FindControl<Control>("BrowserWebHost")?.IsVisible == true;
                 bool loading = string.Equals(IconText.Bare(status.Text).Trim(), IconText.BareLoc("label_loading").Trim(), StringComparison.OrdinalIgnoreCase);
-                bool pulse = loading && ambient && Env.AllowTransitions;
+                bool pulse = loading && !BrowserFolded && hostVisible && ambient && Env.AllowTransitions;
                 if (!pulse)
                 {
                     _browserStatusPulse?.Stop();

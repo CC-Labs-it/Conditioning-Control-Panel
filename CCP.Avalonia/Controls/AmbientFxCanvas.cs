@@ -719,7 +719,6 @@ namespace ConditioningControlPanel.Avalonia.Controls
                 StopClock();
                 UnhookWindow();
                 if (_modHooked) { CoreMods.ModChanged -= OnModChanged; Env.MotionGateChanged -= OnMotionGate; _modHooked = false; }
-                DisposeFogDots();
             }
             catch (Exception ex) { Log.Debug("AmbientFxCanvas.OnDetachedFromVisualTree: {E}", ex.Message); }
             base.OnDetachedFromVisualTree(e);
@@ -1190,7 +1189,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
                 if (!_fogOnly && (layers & AmbientFxLayers.GlowBreath) != 0) CollectGlowBreath(plusSprites, w, h, min, intensity);
                 if (!_fogOnly && (layers & AmbientFxLayers.DustField) != 0) CollectDust(plusSprites, w, h, min, intensity);
                 if (!_fogOnly && (layers & AmbientFxLayers.Embers) != 0) CollectEmbers(plusSprites, w, h, min, intensity);
-                if ((layers & AmbientFxLayers.EdgeFog) != 0) DrawEdgeFog(context);
+                if ((layers & AmbientFxLayers.EdgeFog) != 0) CollectEdgeFog(plusSprites, w, h);
                 if (!_fogOnly && (layers & AmbientFxLayers.EdgeDrift) != 0) CollectEdge(plusSprites, w, h, intensity);
                 if (!_fogOnly && (layers & AmbientFxLayers.SheenSweep) != 0) CollectSheen(plusSprites, w, h, intensity);
                 CollectBurst(plusSprites, w, h, min);

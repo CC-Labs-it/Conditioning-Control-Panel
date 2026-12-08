@@ -127,12 +127,15 @@ public sealed class SectionPaintShellTests
 
                 // The page wash and ink follow the section.
                 var wash = w.Named<Border>("SectionWashFill")!;
-                Assert.Equal(NavStripRules.WithAlpha(hue, 0x24 / 255.0), Solid(wash.Background));
+                Assert.Null(wash.OpacityMask);
+                Assert.Equal(NavStripRules.WithAlpha(hue, 0x24 / 255.0), Assert.IsType<LinearGradientBrush>(wash.Background).GradientStops[0].Color);
                 w.ShowTab("playeyes");
                 Dispatcher.UIThread.RunJobs();
                 var play = NavStripRules.Accent(NavSections.SectionForTab("play"));
                 Assert.NotEqual(hue, play);
-                Assert.Equal(NavStripRules.WithAlpha(play, 0x24 / 255.0), Solid(wash.Background));
+                var playWash = Assert.IsType<LinearGradientBrush>(wash.Background);
+                Assert.Equal(NavStripRules.WithAlpha(play, 0x24 / 255.0), playWash.GradientStops[0].Color);
+                Assert.Equal(0, playWash.GradientStops[1].Color.A);
                 Assert.Equal(NavStripRules.WithAlpha(play, 0x59 / 255.0), Solid(w.Named<Border>("SectionWashLine")!.Background));
                 Assert.True(Application.Current!.TryFindResource("SectionInkBrush", out var ink));
                 Assert.Equal(NavStripRules.Ink(NavSections.SectionForTab("play")), Solid((IBrush)ink!));
@@ -141,7 +144,13 @@ public sealed class SectionPaintShellTests
                 Assert.Equal(NavStripRules.WithAlpha(play, 0xE6 / 255.0), Solid(w.Named<Border>("GlassWindowEdge")!.BorderBrush));
                 var band = w.Named<Panel>("SectionEdgeGlow")!.Children.OfType<Border>().ToList();
                 Assert.Equal(4, band.Count);
-                Assert.All(band, b => Assert.Equal(NavStripRules.WithAlpha(play, NavStripRules.EdgeGlowAlpha(play) / 255.0), Solid(b.Background)));
+                Assert.All(band, b =>
+                {
+                    Assert.Null(b.OpacityMask);
+                    var grad = Assert.IsType<LinearGradientBrush>(b.Background);
+                    Assert.Equal(NavStripRules.WithAlpha(play, NavStripRules.EdgeGlowAlpha(play) / 255.0), grad.GradientStops[0].Color);
+                    Assert.Equal(0, grad.GradientStops[^1].Color.A);
+                });
                 Assert.False(w.Named<SectionEdgeLift>("SectionEdgeLift")!.IsVisible);
 
                 // Motion on: the lit pill glows in the section hue.
