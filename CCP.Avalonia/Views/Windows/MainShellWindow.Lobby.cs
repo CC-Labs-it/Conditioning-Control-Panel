@@ -73,6 +73,7 @@ public partial class MainShellWindow
     private void PaintLobbyBadge(LobbySnapshot snapshot)
     {
         if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(() => PaintLobbyBadge(snapshot)); return; }
+        if (CoreSettings.HasProvider && CoreSettings.Current.OfflineMode) snapshot = LobbySnapshot.Empty;
         NavBadges.Set(NavSections.Social, snapshot.OpenCount);
     }
 }

@@ -158,6 +158,8 @@ public static class PbpFeaturedFeed
         if (!active)
         {
             _active = false;
+            _generation++;
+            _inflight = false;
             StopAndReleaseTimer();
             CancelInflight();
             if (offline) ClearForOffline();
@@ -237,7 +239,6 @@ public static class PbpFeaturedFeed
         int gen = _generation;
         var timer = _timer;
         var activeToken = _activeCts?.Token ?? CancellationToken.None;
-        _lastAskUtc = UtcNow();
 
         PbpFeaturedOutcome outcome;
         PbpFeaturedReply fresh;
@@ -273,6 +274,7 @@ public static class PbpFeaturedFeed
                 if (!_active) return;
 
                 var now = UtcNow();
+                _lastAskUtc = now;
                 var next = PbpFeaturedPoll.After(Current, outcome, fresh, now - _lastOkUtc);
                 if (outcome == PbpFeaturedOutcome.Ok) _lastOkUtc = now;
                 _interval = PbpFeaturedPoll.Next(_interval, outcome);

@@ -247,4 +247,50 @@ public sealed class LobbyPollTests {
         timer.Fire();
         Assert.False(timer.Running); Assert.Equal(0, calls);
     }
+
+    private sealed class QueuedTimer : IUiTimer {
+        public TimeSpan Interval { get; set; }
+        public event EventHandler? Tick;
+        public readonly Queue<Action> Pending = new();
+        public TaskCompletionSource Enqueued = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public void Start() { }
+        public void Stop() { }
+        public void OnUiThread(Action action) { Pending.Enqueue(action); Enqueued.TrySetResult(); }
+        public void Fire() => Tick?.Invoke(this, EventArgs.Empty);
+    }
+
+    [Fact]
+    public async Task SignOutBeforeUiCommitClearsSnapshotAndRefreshDoesNotHoldGate() {
+        var timer = new QueuedTimer();
+        var signedIn = true;
+        var gateFreeDuringSignedIn = false;
+        LobbySnapshot? observed = null;
+        LobbyPoll? lobbyRef = null;
+        using var lobby = new LobbyPoll(timer,
+            () => {
+                // If RefreshAsync held _gate across RunAsync, reading IsWatched on another thread would deadlock.
+                if (lobbyRef != null)
+                    gateFreeDuringSignedIn = Task.Run(() => { _ = lobbyRef.IsWatched; return true; }).Wait(TimeSpan.FromSeconds(5));
+                return signedIn;
+            },
+            () => Array.Empty<Friend>(),
+            () => Task.FromResult(new PbpLobbyReply(new[] { new PbpOpenSeat("p_race1", "Chess", 300000, 0, 0) }, Array.Empty<PbpPlayingGame>(), true)),
+            () => Task.FromResult(OpenTablesReply.Empty),
+            () => Task.FromResult(((IReadOnlyList<RemoteSeat>)Array.Empty<RemoteSeat>(), true)));
+        lobbyRef = lobby;
+        lobby.Changed += snap => observed = snap;
+
+        var round = lobby.RefreshAsync();
+        await timer.Enqueued.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(gateFreeDuringSignedIn);
+
+        // Signed-in flips false after RunAsync built a non-empty snapshot, before OnUiThread commits it.
+        signedIn = false;
+        while (timer.Pending.Count > 0) timer.Pending.Dequeue()();
+        await round;
+
+        Assert.Equal(LobbySnapshot.Empty, lobby.Snapshot);
+        Assert.Equal(0, lobby.Snapshot.OpenCount);
+        Assert.Equal(LobbySnapshot.Empty, observed);
+    }
 }

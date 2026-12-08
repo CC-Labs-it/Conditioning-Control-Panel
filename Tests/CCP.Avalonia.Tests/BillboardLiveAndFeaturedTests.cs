@@ -24,6 +24,8 @@ using ConditioningControlPanel.Services.Billboard.Providers;
 using ConditioningControlPanel.Services.Friends;
 using ConditioningControlPanel.Services.GoonGame;
 using ConditioningControlPanel.Services.Lobby;
+using ConditioningControlPanel.Services.Safety;
+using ConditioningControlPanel.Services.UI;
 using Newtonsoft.Json.Linq;
 using Xunit;
 using AvApp = ConditioningControlPanel.Avalonia.App;
@@ -174,7 +176,8 @@ public sealed class BillboardLiveAndFeaturedTests
         var s = CoreSettings.Current;
         (s.DashboardBrowserCollapsed, s.MotionLevel, s.PerformanceMode, s.OfflineMode, s.UnifiedId) = (true, MotionLevel.Off, false, false, "u_me");
         s.BillboardSnoozedUntil.Clear();
-        (BillboardCardHost.Time, BillboardCardHost.Schedule) = (new FrozenClock(), (_, run) => run());
+        BillboardCardHost.Time = new FrozenClock();
+        BillboardCardHost.Schedule = (_, run) => run();
 
         var chessJoins = new List<string>();
         var goonJoins = new List<string>();
@@ -356,7 +359,8 @@ public sealed class BillboardLiveAndFeaturedTests
         var s = CoreSettings.Current;
         (s.DashboardBrowserCollapsed, s.MotionLevel, s.PerformanceMode, s.OfflineMode, s.UnifiedId) = (true, MotionLevel.Off, false, false, "u_me");
         s.BillboardSnoozedUntil.Clear();
-        (BillboardCardHost.Time, BillboardCardHost.Schedule) = (new FrozenClock(), (_, run) => run());
+        BillboardCardHost.Time = new FrozenClock();
+        BillboardCardHost.Schedule = (_, run) => run();
 
         var spectated = new List<string>();
         int loginOpens = 0;
@@ -526,7 +530,8 @@ public sealed class BillboardLiveAndFeaturedTests
         var s = CoreSettings.Current;
         (s.DashboardBrowserCollapsed, s.MotionLevel, s.PerformanceMode, s.OfflineMode, s.UnifiedId) = (true, MotionLevel.Off, false, true, "u_me");
         s.BillboardSnoozedUntil.Clear();
-        (BillboardCardHost.Time, BillboardCardHost.Schedule) = (new FrozenClock(), (_, run) => run());
+        BillboardCardHost.Time = new FrozenClock();
+        BillboardCardHost.Schedule = (_, run) => run();
 
         PbpFeaturedFeed.ResetForTests();
         var featuredTimer = new FakeTimer();
@@ -554,6 +559,335 @@ public sealed class BillboardLiveAndFeaturedTests
             Assert.False(lobbyTimer.Running);
             Assert.False(PbpFeaturedFeed.IsActive);
             Assert.DoesNotContain(shell.BillboardHost!.Deck.Cards, c => c.Spec.Kind == BillboardCardKind.Live);
+        }
+        finally
+        {
+            shell.Close();
+            PbpFeaturedFeed.ResetForTests();
+        }
+    });
+
+    // ---- Regression tests for review findings ------------------------------------------------
+
+    [Fact]
+    public Task FeaturedFeedDeactivateReactivateInflightDoesNotBackoffOrThrottle() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        EnsureHeadlessApp();
+        var service = new SettingsService();
+        CoreSettings.ServiceProvider = () => service;
+        CoreSettings.Current.OfflineMode = false;
+
+        PbpFeaturedFeed.ResetForTests();
+        var nowUtc = new DateTime(2026, 12, 8, 18, 0, 0, DateTimeKind.Utc);
+        PbpFeaturedFeed.UtcNow = () => nowUtc;
+        var timers = new List<FakeTimer>();
+        PbpFeaturedFeed.CreateTimer = () => { var t = new FakeTimer(); timers.Add(t); return t; };
+
+        var tcsList = new List<TaskCompletionSource<(int, string?)>>();
+        var tokens = new List<CancellationToken>();
+        PbpFeaturedFeed.Fetch = ct =>
+        {
+            var tcs = new TaskCompletionSource<(int, string?)>(TaskCreationOptions.RunContinuationsAsynchronously);
+            tcsList.Add(tcs);
+            tokens.Add(ct);
+            return tcs.Task;
+        };
+
+        try
+        {
+            // 1. Initial in-flight fetch cancelled by a quick tab hop must not consume _lastAskUtc (no 20 s blank board).
+            PbpFeaturedFeed.SetActive(true);
+            var firstRound = PbpFeaturedFeed.Pending;
+            Assert.Single(tcsList);
+
+            PbpFeaturedFeed.SetActive(false);
+            Assert.True(tokens[0].IsCancellationRequested);
+
+            // Immediately return to Home at the exact same timestamp: must fetch again right away.
+            PbpFeaturedFeed.SetActive(true);
+            var secondRound = PbpFeaturedFeed.Pending;
+            Assert.Equal(2, tcsList.Count);
+
+            // Complete the stale cancelled fetch AFTER the second fetch is already running.
+            tcsList[0].TrySetCanceled(tokens[0]);
+            await firstRound;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(PbpFeaturedPoll.Base, PbpFeaturedFeed.CurrentInterval);
+
+            // Second fetch succeeds with match 1.
+            tcsList[1].TrySetResult((200, FeaturedBody(FeaturedMatchJson(id: SampleMatchId, moves: 10, watchers: 2))));
+            await secondRound;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(SampleMatchId, PbpFeaturedFeed.Current.Match?.Id);
+            Assert.Equal(PbpFeaturedPoll.Base, PbpFeaturedFeed.CurrentInterval);
+
+            // 2. Subsequent in-flight fetch cancelled by SetActive(false) -> SetActive(true) must preserve Current,
+            // keep Base interval (even past KeepOnError), and not block immediate retry.
+            nowUtc = nowUtc.AddSeconds(25);
+            timers.Last().Fire();
+            var thirdRound = PbpFeaturedFeed.Pending;
+            Assert.Equal(3, tcsList.Count);
+
+            PbpFeaturedFeed.SetActive(false);
+            Assert.True(tokens[2].IsCancellationRequested);
+
+            // Move past KeepOnError so an erroneously applied Error would wipe Current as well as double _interval.
+            nowUtc = nowUtc.AddMinutes(5);
+            PbpFeaturedFeed.SetActive(true);
+            var fourthRound = PbpFeaturedFeed.Pending;
+            Assert.Equal(4, tcsList.Count);
+
+            tcsList[2].TrySetCanceled(tokens[2]);
+            await thirdRound;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(PbpFeaturedPoll.Base, PbpFeaturedFeed.CurrentInterval);
+            Assert.Equal(SampleMatchId, PbpFeaturedFeed.Current.Match?.Id);
+
+            const string nextMatchId = "m_fedcba9876543210";
+            tcsList[3].TrySetResult((200, FeaturedBody(FeaturedMatchJson(id: nextMatchId, moves: 22, watchers: 5))));
+            await fourthRound;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(nextMatchId, PbpFeaturedFeed.Current.Match?.Id);
+            Assert.Equal(PbpFeaturedPoll.Base, PbpFeaturedFeed.CurrentInterval);
+        }
+        finally
+        {
+            PbpFeaturedFeed.ResetForTests();
+        }
+    });
+
+    [Fact]
+    public Task LiveAndFeaturedRespectLockdownLeashAndMidFlightPanicPressGuard() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        EnsureHeadlessApp();
+        LocalizationManager.Instance.SetLanguage("en");
+        var service = new SettingsService();
+        CoreSettings.ServiceProvider = () => service;
+        string? token = "tok";
+        CoreSecrets.RetrieveProvider = k => k == CoreSecrets.AuthToken ? token : null;
+        var s = CoreSettings.Current;
+        (s.DashboardBrowserCollapsed, s.MotionLevel, s.PerformanceMode, s.OfflineMode, s.UnifiedId) = (true, MotionLevel.Off, false, false, "u_me");
+        s.BillboardSnoozedUntil.Clear();
+
+        Action? pendingPress = null;
+        BillboardCardHost.Time = new FrozenClock();
+        BillboardCardHost.Schedule = (_, run) => pendingPress = run;
+
+        var chessJoins = new List<string>();
+        var goonJoins = new List<string>();
+        var spectated = new List<string>();
+        int loginOpens = 0;
+        int leashGateCalls = 0;
+        MainShellWindow.BillboardJoinChess = chessJoins.Add;
+        MainShellWindow.BillboardJoinGoon = goonJoins.Add;
+        MainShellWindow.BillboardSpectateChess = spectated.Add;
+        MainShellWindow.BillboardOpenLogin = _ => loginOpens++;
+
+        var oldLockdown = LockdownService.Current;
+        var oldLeashDue = MainShellWindow.LeashGateDueProvider;
+        var oldLeashPresent = MainShellWindow.PresentLeashGateProvider;
+        bool leashDue = false;
+        MainShellWindow.LeashGateDueProvider = () => leashDue;
+        MainShellWindow.PresentLeashGateProvider = _ => leashGateCalls++;
+
+        PbpFeaturedFeed.ResetForTests();
+        var featuredTimer = new FakeTimer();
+        PbpFeaturedFeed.CreateTimer = () => featuredTimer;
+        PbpFeaturedFeed.Fetch = _ => Task.FromResult((200, (string?)FeaturedBody(FeaturedMatchJson())));
+
+        var lobbyTimer = new FakeTimer();
+        var chessReply = new PbpLobbyReply(new[] { new PbpOpenSeat("p_gate1", "Alice", 300000, 0, 0) }, Array.Empty<PbpPlayingGame>(), true);
+        var goonReply = OpenTablesReply.Empty;
+        using var lobby = new LobbyPoll(lobbyTimer, () => token != null && !CoreSettings.Current.OfflineMode, () => Array.Empty<Friend>(),
+            () => Task.FromResult(chessReply),
+            () => Task.FromResult(goonReply),
+            () => Task.FromResult(((IReadOnlyList<RemoteSeat>)Array.Empty<RemoteSeat>(), true)));
+
+        using var lockdown = new LockdownService();
+        var shell = new MainShellWindow { GetLobby = () => lobby };
+        try
+        {
+            shell.Show();
+            await PbpFeaturedFeed.Pending;
+            Dispatcher.UIThread.RunJobs();
+            var board = shell.BillboardHost!;
+
+            void ClickCard(string id)
+            {
+                int idx = board.Deck.Cards.ToList().FindIndex(c => c.Spec.Id == id);
+                Assert.True(idx >= 0, "expected card " + id);
+                pendingPress = null;
+                Click((Button)board.ChipButtons[idx]);
+                Click(board.Cta);
+                Assert.NotNull(pendingPress);
+                pendingPress!();
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            // Lockdown refuses LIVE Chess, FEATURED Watch, LIVE Goon, and even signed-out Login clicks.
+            LockdownService.Current = lockdown;
+            lockdown.Activate(TimeSpan.FromMinutes(30));
+            ClickCard(LiveCards.CardTables);
+            ClickCard(FeaturedCards.CardId);
+            token = null;
+            ClickCard(LiveCards.CardTables);
+            ClickCard(FeaturedCards.CardId);
+            token = "tok";
+            chessReply = new PbpLobbyReply(Array.Empty<PbpOpenSeat>(), Array.Empty<PbpPlayingGame>(), true);
+            goonReply = new OpenTablesReply(false, true, new[] { new OpenTable("G123", "Bob", 1, null, false, null, false, 0, false, 0) }, null);
+            await lobby.RefreshAsync();
+            Dispatcher.UIThread.RunJobs();
+            board.Advance();
+            Dispatcher.UIThread.RunJobs();
+            ClickCard(LiveCards.CardTables);
+            Assert.Empty(chessJoins);
+            Assert.Empty(goonJoins);
+            Assert.Empty(spectated);
+            Assert.Equal(0, loginOpens);
+            Assert.Equal(0, leashGateCalls);
+            lockdown.Deactivate();
+            LockdownService.Current = null;
+
+            // LeashBlocksGames presents the leash gate and refuses Chess, Goon, and Featured Watch.
+            leashDue = true;
+            ClickCard(LiveCards.CardTables); // Goon
+            ClickCard(FeaturedCards.CardId); // Featured Chess Watch
+            chessReply = new PbpLobbyReply(new[] { new PbpOpenSeat("p_gate1", "Alice", 300000, 0, 0) }, Array.Empty<PbpPlayingGame>(), true);
+            goonReply = OpenTablesReply.Empty;
+            await lobby.RefreshAsync();
+            Dispatcher.UIThread.RunJobs();
+            board.Advance();
+            Dispatcher.UIThread.RunJobs();
+            ClickCard(LiveCards.CardTables); // Chess
+            Assert.Empty(chessJoins);
+            Assert.Empty(goonJoins);
+            Assert.Empty(spectated);
+            Assert.Equal(3, leashGateCalls);
+
+            // Signed out still prompts login before the leash gate when Lockdown is off.
+            token = null;
+            ClickCard(LiveCards.CardTables);
+            Assert.Equal(1, loginOpens);
+            Assert.Equal(3, leashGateCalls);
+            token = "tok";
+            leashDue = false;
+
+            // Mid-flight panic during the 120 ms Press delay aborts the action.
+            int featIdx = board.Deck.Cards.ToList().FindIndex(c => c.Spec.Id == FeaturedCards.CardId);
+            pendingPress = null;
+            Click((Button)board.ChipButtons[featIdx]);
+            Click(board.Cta);
+            Assert.NotNull(pendingPress);
+            PanicAftermath.ArmQuiet();
+            pendingPress!();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(spectated);
+
+            // A fresh click during the 5-min post-panic quiet window still works (PanicCount only, not TriggersSilenced).
+            Assert.True(PanicAftermath.TriggersSilenced());
+            ClickCard(FeaturedCards.CardId);
+            Assert.Equal(new[] { SampleMatchId }, spectated);
+
+            // Leaving the screen during the 120 ms Press delay also aborts the action.
+            pendingPress = null;
+            Click(board.Cta);
+            Assert.NotNull(pendingPress);
+            shell.ShowTab("presets");
+            Dispatcher.UIThread.RunJobs();
+            pendingPress!();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Single(spectated);
+        }
+        finally
+        {
+            lockdown.Deactivate();
+            LockdownService.Current = oldLockdown;
+            MainShellWindow.LeashGateDueProvider = oldLeashDue;
+            MainShellWindow.PresentLeashGateProvider = oldLeashPresent;
+            PanicAftermath.EndQuiet();
+            shell.Close();
+            PbpFeaturedFeed.ResetForTests();
+        }
+    });
+
+    [Fact]
+    public Task ClosedWindowAndDetachedProvidersNeverRestartTimersOrResubscribe() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        EnsureHeadlessApp();
+        LocalizationManager.Instance.SetLanguage("en");
+        var service = new SettingsService();
+        CoreSettings.ServiceProvider = () => service;
+        CoreSecrets.RetrieveProvider = k => k == CoreSecrets.AuthToken ? "tok" : null;
+        var s = CoreSettings.Current;
+        (s.DashboardBrowserCollapsed, s.MotionLevel, s.PerformanceMode, s.OfflineMode, s.UnifiedId) = (true, MotionLevel.Full, false, false, "u_me");
+        s.BillboardSnoozedUntil.Clear();
+        BillboardCardHost.Time = new FrozenClock();
+        BillboardCardHost.Schedule = (_, run) => run();
+
+        PbpFeaturedFeed.ResetForTests();
+        var featuredTimer = new FakeTimer();
+        PbpFeaturedFeed.CreateTimer = () => featuredTimer;
+        PbpFeaturedFeed.Fetch = _ => Task.FromResult((200, (string?)FeaturedBody(FeaturedMatchJson())));
+
+        var lobbyTimer = new FakeTimer();
+        using var lobby = new LobbyPoll(lobbyTimer, () => true, () => Array.Empty<Friend>(),
+            () => Task.FromResult(new PbpLobbyReply(new[] { new PbpOpenSeat("p_closed1", "Alice", 300000, 0, 0) }, Array.Empty<PbpPlayingGame>(), true)),
+            () => Task.FromResult(OpenTablesReply.Empty),
+            () => Task.FromResult(((IReadOnlyList<RemoteSeat>)Array.Empty<RemoteSeat>(), true)));
+
+        var shell = new MainShellWindow { GetLobby = () => lobby };
+        try
+        {
+            shell.Show();
+            await PbpFeaturedFeed.Pending;
+            Dispatcher.UIThread.RunJobs();
+            var board = shell.BillboardHost!;
+            Assert.True(board.IsOnScreen);
+            Assert.True(board.HoldRunning);
+            Assert.True(PbpFeaturedFeed.HasSubscribers);
+
+            // OfflineMode guard on PaintLobbyBadge keeps Social badge at 0 even if a non-empty snapshot arrives.
+            s.OfflineMode = true;
+            typeof(MainShellWindow).GetMethod("PaintLobbyBadge", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .Invoke(shell, new object[] { lobby.Snapshot });
+            Assert.Equal(0, NavBadges.Get(NavSections.Social));
+            s.OfflineMode = false;
+
+            var providers = (IBillboardProvider[])typeof(MainShellWindow)
+                .GetField("_billboardProviders", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(shell)!;
+
+            shell.Close();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.False(board.IsOnScreen);
+            Assert.False(board.HoldRunning);
+            Assert.False(board.HoldMayRun);
+            Assert.False(PbpFeaturedFeed.HasSubscribers);
+            Assert.Null(typeof(LobbyPoll).GetField("Changed", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(lobby));
+
+            // Stale MarkDirty / RefreshMotion after Window.Close() must never restart timers or re-subscribe.
+            board.MarkDirty();
+            board.RefreshMotion();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(board.HoldRunning);
+            Assert.False(board.HoldMayRun);
+            Assert.False(PbpFeaturedFeed.HasSubscribers);
+            Assert.Null(typeof(LobbyPoll).GetField("Changed", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(lobby));
+
+            // Calling Current() directly on detached FeaturedProvider / LiveCardsProvider never re-subscribes.
+            var ctx = new BillboardContext(BillboardTier.Free, DateTime.UtcNow, DateTime.Now);
+            foreach (var p in providers)
+            {
+                if (p.Id is "featured" or "live") Assert.Empty(p.Current(ctx));
+            }
+            Assert.False(PbpFeaturedFeed.HasSubscribers);
+            Assert.Null(typeof(LobbyPoll).GetField("Changed", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(lobby));
+
+            // Even a FeaturedProvider detached before Current() was ever called never subscribes afterwards.
+            var neverRead = new FeaturedProvider(new WeakReference<MainShellWindow>(shell));
+            neverRead.Detach();
+            Assert.Empty(neverRead.Current(ctx));
+            Assert.False(PbpFeaturedFeed.HasSubscribers);
         }
         finally
         {

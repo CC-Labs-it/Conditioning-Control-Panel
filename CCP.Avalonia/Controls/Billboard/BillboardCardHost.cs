@@ -31,6 +31,7 @@ using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Billboard;
+using ConditioningControlPanel.Services.Safety;
 using ConditioningControlPanel.Services.UI;
 using Serilog;
 using Env = ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env;
@@ -94,7 +95,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
         internal Button SnoozeButton => _snooze;
         internal string ToastText => _toastText.Text ?? string.Empty;
         internal bool HoldRunning => _holdTimer != null;
-        internal bool IsOnScreen => _topLevel != null && IsEffectivelyVisible && this.IsAttachedToVisualTree();
+        internal bool IsOnScreen => _topLevel is { IsVisible: true, PlatformImpl: not null } && IsEffectivelyVisible && this.IsAttachedToVisualTree();
         internal double HoldProgress => Math.Clamp(_holdBase + (HoldRunning ? Elapsed() : 0), 0, 1);
 
         public BillboardCardHost(BillboardDeck deck)
@@ -159,6 +160,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
             base.OnAttachedToVisualTree(e);
             _visibilityWatch?.Dispose();
             _visibilityWatch = EffectiveVisibility.Watch(this, OnEffectiveVisibilityChanged);
+            if (_topLevel != null) _topLevel.Closed -= OnTopLevelClosed;
             _topLevel = TopLevel.GetTopLevel(this);
             if (_topLevel != null) _topLevel.Closed += OnTopLevelClosed;
             UpdateRunning();
@@ -224,7 +226,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
         private void ApplyDirty()
         {
             if (!_begun || _folding || !IsEffectivelyVisible ||
-                TopLevel.GetTopLevel(this) is not { IsVisible: true } || _card == null || !_deck.IsDirty) return;
+                _topLevel is not { IsVisible: true, PlatformImpl: not null } || _card == null || !_deck.IsDirty) return;
             double progress = HoldProgress;
             string ids = DeckIds();
             bool arrived = _deck.Refresh();
@@ -250,7 +252,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
         public void RefreshMotion() { UpdateRunning(); ApplyDirty(); }
 
         internal bool HoldMayRun =>
-            !_folding && _card != null && _fill != null && IsEffectivelyVisible && TopLevel.GetTopLevel(this) is { IsVisible: true } &&
+            !_folding && _card != null && _fill != null && IsEffectivelyVisible && _topLevel is { IsVisible: true, PlatformImpl: not null } &&
             DashboardBillboard.ShouldAdvance(_pointerOver, onScreen: true, Env.Level != MotionLevel.Off, IsKeyboardFocusWithin);
 
         private void Show(DeckCard? card, bool animate)
@@ -312,7 +314,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
         private void UpdateRunning()
         {
             var art = _current?.Tag as IBillboardArtView;
-            bool onScreen = IsEffectivelyVisible && TopLevel.GetTopLevel(this) is { IsVisible: true };
+            bool onScreen = IsEffectivelyVisible && _topLevel is { IsVisible: true, PlatformImpl: not null };
             try
             {
                 if (DashboardBillboard.ArtShouldPlay(onScreen, _folding)) art?.Run();
@@ -423,9 +425,11 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
         {
             var card = _card;
             if (card == null) return;
+            var panicBefore = PanicAftermath.PanicCount;
             Burst(at, HueOf(card), 26, 1.0);
             After(DashboardBillboard.PressActionDelayMs, () =>
             {
+                if (PanicAftermath.PanicCount != panicBefore || !IsOnScreen) return;
                 try { ActionRequested?.Invoke(card); }
                 catch (Exception ex) { Log.Warning(ex, "Billboard action failed"); }
             });

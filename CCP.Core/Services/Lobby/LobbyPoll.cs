@@ -93,16 +93,17 @@ public sealed class LobbyPoll : IDisposable
     }
     public Task RefreshAsync()
     {
+        TaskCompletionSource completion;
         lock (_gate)
         {
             if (_disposed) return Task.CompletedTask;
             if (_inflight != null) return _inflight;
             // Set before running: synchronous fake wires and Changed callbacks may re-enter.
-            var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             _inflight = completion.Task;
-            _ = RunAsync(completion);
-            return completion.Task;
         }
+        _ = RunAsync(completion);
+        return completion.Task;
     }
     private static async Task<T> Safe<T>(Func<Task<T>> fetch, T empty)
     {
@@ -161,6 +162,7 @@ public sealed class LobbyPoll : IDisposable
             try
             {
                 lock (_gate) { if (_disposed) return; _lastRoundMs = NowMs(); }
+                if (!_signedIn()) result = LobbySnapshot.Empty;
                 Snapshot = result; LastRoundOk = success;
                 _timer.Interval = LobbyPollPlan.Next(_timer.Interval, success, BadgeOnly);
                 try { Changed?.Invoke(result); } catch { /* WPF isolates subscriber failures. */ }

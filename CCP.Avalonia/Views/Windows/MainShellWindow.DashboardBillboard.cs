@@ -130,7 +130,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 new HouseProvider(), new BoardProvider(), MakeShowcase(), new LiveCardsProvider(weak), new FeaturedProvider(weak), new WaitingProvider(head), new ResumeProvider(head), new EventProvider(head), new TipCardsProvider(),
             };
             foreach (var p in providers)
-                p.Changed += (_, _) => Dispatcher.UIThread.Post(() => Shell()?._billboardHost?.MarkDirty());
+                p.Changed += (_, _) => Dispatcher.UIThread.Post(() =>
+                {
+                    if (Shell() is { PlatformImpl: not null, _billboardHost: { } host }) host.MarkDirty();
+                });
             return providers;
         }
 
@@ -251,25 +254,39 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal static Func<MainShellWindow, string, bool> BillboardLaunchGame = LauncherWindow.LaunchGame;
 
         /// <summary>Live and Featured card action seams (tests observe joins/spectate/login without opening windows).</summary>
-        internal static Action<MainShellWindow> BillboardOpenLogin = shell => _ = shell.OpenUnifiedLoginDialog();
+        internal static Action<MainShellWindow> BillboardOpenLogin = shell => _ = OpenBillboardLoginAsync(shell);
         internal static Action<string> BillboardJoinChess = key => Views.Games.GameWindow.OpenChessLobby("join", key);
         internal static Action<string>? BillboardJoinGoon;
         internal static Action<string> BillboardSpectateChess = matchId => Views.Games.GameWindow.OpenChessLobby("spectate", matchId);
 
+        private static async Task OpenBillboardLoginAsync(MainShellWindow shell)
+        {
+            try { await shell.OpenUnifiedLoginDialog(); }
+            catch (Exception ex) { Log.Warning(ex, "Dashboard billboard: login dialog failed"); }
+        }
+
         /// <summary>WPF LiveProvider (LiveProvider.cs:113-139): reads the shared lobby poll snapshot
         /// and joins through each game's door, failing closed in OfflineMode.</summary>
-        private sealed class LiveCardsProvider(WeakReference<MainShellWindow> weak) : BillboardProviderBase
+        private sealed class LiveCardsProvider : BillboardProviderBase
         {
+            private readonly WeakReference<MainShellWindow> _weak;
             private LobbyPoll? _hooked;
             private Action<LobbySnapshot>? _onChanged;
+            private bool _detached;
+
+            public LiveCardsProvider(WeakReference<MainShellWindow> weak)
+            {
+                _weak = weak;
+                OnDetach(() => _detached = true);
+            }
 
             public override string Id => "live";
 
             public override IEnumerable<BillboardCardSpec> Current(BillboardContext context) => Safe(() =>
             {
-                if (CoreSettings.HasProvider && CoreSettings.Current.OfflineMode)
+                if (_detached || (CoreSettings.HasProvider && CoreSettings.Current.OfflineMode))
                     return Array.Empty<BillboardCardSpec>();
-                var lobby = weak.TryGetTarget(out var shell) ? shell.BillboardLobby : null;
+                var lobby = _weak.TryGetTarget(out var shell) ? shell.BillboardLobby : null;
                 if (lobby == null) return Array.Empty<BillboardCardSpec>();
                 if (!ReferenceEquals(_hooked, lobby))
                 {
@@ -290,19 +307,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             public override void Invoke(string actionTarget)
             {
-                if (!LiveCards.TryParseTarget(actionTarget, out var game, out var key)) return;
+                if (_detached || !LiveCards.TryParseTarget(actionTarget, out var game, out var key)) return;
+                if (LockdownActive) return;
                 if (CoreSettings.HasProvider && CoreSettings.Current.OfflineMode) return;
                 try
                 {
                     if (Platform.FriendsHead.Identity() == null)
                     {
-                        if (weak.TryGetTarget(out var shell)) BillboardOpenLogin(shell);
+                        if (_weak.TryGetTarget(out var shell)) BillboardOpenLogin(shell);
+                        return;
+                    }
+                    if (LeashBlocksGames)
+                    {
+                        if (_weak.TryGetTarget(out var shell)) shell.PresentLeashGateFromLauncher();
                         return;
                     }
                     if (game == LobbyGame.Chess) BillboardJoinChess(key);
                     else if ((BillboardJoinGoon ?? Views.Tabs.AvailableSubjectsTabView.JoinGoonTable) is { } joinGoon) joinGoon(key);
                     // No Goon join-code host registered yet: open Lobby tab where Goon Join shows its state.
-                    else if (weak.TryGetTarget(out var s)) s.ShowTab("availablesubjects");
+                    else if (_weak.TryGetTarget(out var s)) s.ShowTab("availablesubjects");
                 }
                 catch (Exception ex) { Log.Warning(ex, "[Billboard] live join {Game} failed", game); }
             }

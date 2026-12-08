@@ -61,14 +61,19 @@ public sealed class FeaturedProvider : BillboardProviderBase
 {
     private readonly WeakReference<MainShellWindow> _shell;
     private bool _hooked;
+    private bool _detached;
 
-    public FeaturedProvider(WeakReference<MainShellWindow> shell) => _shell = shell;
+    public FeaturedProvider(WeakReference<MainShellWindow> shell)
+    {
+        _shell = shell;
+        OnDetach(() => _detached = true);
+    }
 
     public override string Id => "featured";
 
     public override IEnumerable<BillboardCardSpec> Current(BillboardContext context) => Safe(() =>
     {
-        if (CoreSettings.HasProvider && CoreSettings.Current.OfflineMode)
+        if (_detached || (CoreSettings.HasProvider && CoreSettings.Current.OfflineMode))
             return Array.Empty<BillboardCardSpec>();
         if (!_hooked)
         {
@@ -85,10 +90,11 @@ public sealed class FeaturedProvider : BillboardProviderBase
         return card == null ? Array.Empty<BillboardCardSpec>() : new[] { card };
     });
 
-    /// <summary>Same gate as the Lobby's Watch: offline is refused, signed out asks to sign in.</summary>
+    /// <summary>Same gate as the Lobby's Watch: Lockdown/offline are refused, signed out asks to sign in, leash blocks games.</summary>
     public override void Invoke(string actionTarget)
     {
-        if (!FeaturedCards.TryParseTarget(actionTarget, out var matchId)) return;
+        if (_detached || !FeaturedCards.TryParseTarget(actionTarget, out var matchId)) return;
+        if (MainShellWindow.LockdownActive) return;
         if (CoreSettings.HasProvider && CoreSettings.Current.OfflineMode) return;
         try
         {
@@ -96,6 +102,11 @@ public sealed class FeaturedProvider : BillboardProviderBase
             if (!gates.SignedIn || !gates.CanJoin(LobbyGame.Chess))
             {
                 if (_shell.TryGetTarget(out var shell)) MainShellWindow.BillboardOpenLogin(shell);
+                return;
+            }
+            if (MainShellWindow.LeashBlocksGames)
+            {
+                if (_shell.TryGetTarget(out var shell)) shell.PresentLeashGateFromLauncher();
                 return;
             }
             MainShellWindow.BillboardSpectateChess(matchId);
