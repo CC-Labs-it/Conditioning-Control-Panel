@@ -218,12 +218,18 @@ public sealed class AwarenessPortalNoticeTests
     {
         var notice = view.FindControl<Border>("AwarenessOcrPortalNotice")!;
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var closeCalled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var pending = new TaskCompletionSource<(uint, Dictionary<string, VariantValue>)>(TaskCreationOptions.RunContinuationsAsynchronously);
         var closed = 0;
         var cancellable = new PortalScreenFrames(ct =>
         {
             started.TrySetResult();
-            return PortalPanicShortcut.AwaitOrCloseAsync(pending.Task, ct, () => { Interlocked.Increment(ref closed); return Task.CompletedTask; });
+            return PortalPanicShortcut.AwaitOrCloseAsync(pending.Task, ct, () =>
+            {
+                Interlocked.Increment(ref closed);
+                closeCalled.TrySetResult();
+                return Task.CompletedTask;
+            });
         }, OneMonitor);
 
         using (var cancelledSvc = new ScreenOcrService(
@@ -238,6 +244,8 @@ public sealed class AwarenessPortalNoticeTests
             await tick.WaitAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
         }
 
+        await closeCalled.Task.WaitAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
+        pending.TrySetCanceled();
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(1, Volatile.Read(ref closed));
         Assert.False(PortalScreenFrames.Refused);

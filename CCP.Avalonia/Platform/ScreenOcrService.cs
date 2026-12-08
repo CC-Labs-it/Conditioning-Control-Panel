@@ -42,8 +42,12 @@ internal sealed class ScreenOcrService : IDisposable
             {
                 try { App.Notifications.Show(Loc.Get("awareness_ocr_portal_refused"), NotificationType.Warning, TimeSpan.FromSeconds(10)); }
                 catch (Exception ex) { Log.Debug(ex, "Screen OCR portal refusal toast failed"); }
-                try { PortalRefused?.Invoke(); }
-                catch (Exception ex) { Log.Debug(ex, "Screen OCR portal refusal listener failed"); }
+                if (PortalRefused is { } handlers)
+                    foreach (Action handler in handlers.GetInvocationList())
+                    {
+                        try { handler(); }
+                        catch (Exception ex) { Log.Debug(ex, "Screen OCR portal refusal listener failed"); }
+                    }
             });
         }
         catch (Exception ex) { Log.Debug(ex, "Screen OCR portal refusal notice failed"); }
@@ -79,7 +83,7 @@ internal sealed class ScreenOcrService : IDisposable
             var result = await frames.CaptureAsync(token).ConfigureAwait(false);
             if (result.Status != ScreenFrameStatus.Available)
             {
-                if (frames is PortalScreenFrames && PortalScreenFrames.Refused) NotifyPortalRefused();
+                if (!token.IsCancellationRequested && frames is PortalScreenFrames && PortalScreenFrames.Refused) NotifyPortalRefused();
                 return [];
             }
             return await Task.Run<IReadOnlyList<Word>>(() =>
