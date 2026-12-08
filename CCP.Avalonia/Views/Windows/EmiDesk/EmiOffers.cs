@@ -176,7 +176,8 @@ internal static class EmiOffers
                 return;
             }
             win.OpenBook();
-            FireMoment("effectFired", new { channel = "book", fromAsk });
+            if (win.Book is { PlatformImpl: not null })
+                FireMoment("effectFired", new { channel = "book", fromAsk });
         }
         catch (Exception ex) { Log.Warning(ex, "[EmiDesk] book effect {Verb} failed", verb); }
     }

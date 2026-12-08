@@ -40,6 +40,7 @@ public sealed class EmiOffersParityTests
         var settings = new SettingsService(Path.Combine(dir, "settings.json"));
         settings.Current.HasAcceptedAgeVerification = true;
         settings.Current.MotionLevel = MotionLevel.Off;
+        settings.Current.SeenFeatureIntros.AddRange(FeatureIntros.All.Keys);
         return (dir, settings);
     }
 
@@ -150,6 +151,7 @@ public sealed class EmiOffersParityTests
         }
         finally
         {
+            EmiBookOffer.Stop();
             EmiLineEngine.AskSituationProbe = oldAskSit;
             desk.Window?.ShutDown();
             Dispatcher.UIThread.RunJobs();
@@ -168,7 +170,7 @@ public sealed class EmiOffersParityTests
         var oldShell = ExternalOpener.Shell;
         var oldFire = EmiOffers.FireMoment;
         var oldLockdown = LockdownService.Current;
-        var ld = new LockdownService();
+        using var ld = new LockdownService();
         var moments = new List<string>();
         var openedUrls = new List<string>();
         try
@@ -213,6 +215,7 @@ public sealed class EmiOffersParityTests
             EmiOffers.OpenExternalUrl = oldOpen;
             ExternalOpener.Shell = oldShell;
             EmiOffers.FireMoment = oldFire;
+            Dispatcher.UIThread.RunJobs();
             CoreSettings.ServiceProvider = oldSettings;
             CleanupDir(dir);
         }
@@ -227,7 +230,7 @@ public sealed class EmiOffersParityTests
         var oldSettings = CoreSettings.ServiceProvider;
         var oldShellProvider = EmiTargets.ShellProvider;
         var oldLockdown = LockdownService.Current;
-        var ld = new LockdownService();
+        using var ld = new LockdownService();
         MainShellWindow? shell = null;
         try
         {
@@ -293,6 +296,7 @@ public sealed class EmiOffersParityTests
                 shell.MarkExitRequestedForTest();
                 try { shell.Close(); } catch { }
             }
+            FeatureIntroPopup.ResetForTests();
             Dispatcher.UIThread.RunJobs();
             CoreSettings.ServiceProvider = oldSettings;
             CleanupDir(dir);
@@ -309,22 +313,32 @@ public sealed class EmiOffersParityTests
         var oldSettings = CoreSettings.ServiceProvider;
         var oldAskSit = EmiLineEngine.AskSituationProbe;
         var oldShellProvider = EmiTargets.ShellProvider;
+        var oldOpen = EmiOffers.OpenExternalUrl;
         var desk = EmiDeskService.Instance;
         try
         {
             CoreSettings.ServiceProvider = () => settings;
             settings.Current.EmiDeskEnabled = true;
+            settings.Current.EmiDeskOffers = true;
             settings.Current.EmiDeskMuteAvatar = false;
+            EmiState.NoteSummon();
+            EmiState.NoteSummon();
             await desk.Summon("test");
             var win = desk.Window!;
+            Assert.True(EmiState.Current.SummonCount >= 3);
 
             // Panic arms the engine hold and silences both bookOffer and noMediaYet asks.
             EmiLineEngine.AskSituationProbe = () => true;
             PanicAftermath.ArmQuiet();
             desk.PanicSilence();
-            Assert.True(EmiLineEngine.Instance.HoldActive);
-            Assert.Null(EmiLineEngine.Instance.DrawAsk("bookOffer", EmiLineEngine.ToCtx(new { why = "tourFinished" })));
-            Assert.Null(EmiLineEngine.Instance.DrawAsk("noMediaYet", null));
+            var engine = EmiLineEngine.Instance;
+            Assert.True(engine.HoldActive);
+            var bookCtx = EmiLineEngine.ToCtx(new { why = "tourFinished" });
+            Assert.Null(engine.Draw("bookOffer", bookCtx));
+            Assert.Null(engine.DrawAsk("bookOffer", bookCtx));
+            Assert.False(engine.EverSpent("bookOffer"));
+            Assert.Null(engine.Draw("noMediaYet", null));
+            Assert.Null(engine.DrawAsk("noMediaYet", null));
 
             // Direct OpenBook on a closed EmiDeskWindow is a safe no-op.
             win.ShutDown();
@@ -335,14 +349,20 @@ public sealed class EmiOffersParityTests
 
             // Running all three offers with no desk and no shell never throws.
             EmiTargets.ShellProvider = () => null;
+            var opened = new List<string>();
+            EmiOffers.OpenExternalUrl = url => opened.Add(url);
             EmiOffers.Run("book:open", true);
+            EmiOffers.Run("packs", true);
             EmiOffers.Run("assets", true);
+            Assert.Equal(new[] { DiscordLinks.PackCatalogue }, opened);
         }
         finally
         {
+            EmiBookOffer.Stop();
             PanicAftermath.EndQuiet();
             EmiLineEngine.AskSituationProbe = oldAskSit;
             EmiTargets.ShellProvider = oldShellProvider;
+            EmiOffers.OpenExternalUrl = oldOpen;
             desk.Window?.ShutDown();
             Dispatcher.UIThread.RunJobs();
             CoreSettings.ServiceProvider = oldSettings;
