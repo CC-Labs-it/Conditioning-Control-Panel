@@ -63,13 +63,20 @@ public partial class ChasterTabView
             _fxVis?.Dispose(); _numVis?.Dispose(); _preVis?.Dispose(); _fxVis = _numVis = _preVis = null;
             Env.MotionGateChanged -= OnFxMotionGateChanged;
             CoreMods.ModChanged -= OnFxModChanged;
-            StopFxForPanic();
+            StopTransientFx();
         };
     }
 
-    internal void StopFxForPanic() { Interlocked.Increment(ref _fxBurstGeneration); StopLinkComet(); StopTagTug(); StopBursts(); StopCalendarSheetSwing(); foreach (var row in _rowPops.Keys.ToArray()) CancelRowPop(row); StopInteractionFx(resetBase: true); StopClockCountUp(snap: true); StopCalendarDraw(); }
-    private void OnFxVisibilityChanged() { if (!IsEffectivelyVisible) StopFxForPanic(); else { GlowDigits(); SyncHoverStates(); } }
-    private void OnFxMotionGateChanged() { GlowDigits(); if (!Env.AllowTransitions) { StopInteractionFx(resetBase: false); StopClockCountUp(snap: true); } }
+    internal void StopFxForPanic() { _linkCometPanicked = true; StopTransientFx(); }
+    private void StopTransientFx() { Interlocked.Increment(ref _fxBurstGeneration); StopLinkComet(); StopTagTug(); StopBursts(); StopCalendarSheetSwing(); HeroTitle.StopSwings(); foreach (var row in _rowPops.Keys.ToArray()) CancelRowPop(row); StopInteractionFx(resetBase: true); StopClockCountUp(snap: true); StopCalendarDraw(); }
+    private void OnFxVisibilityChanged() { if (!IsEffectivelyVisible) StopTransientFx(); else { GlowDigits(); SyncHoverStates(); } }
+    private void OnFxMotionGateChanged()
+    {
+        GlowDigits();
+        if (!Env.AllowFeedbackParticles || Env.PanelQuiet) BurstLayer.Stop();
+        if (Env.Level != MotionLevel.Full) HeroTitle.StopSwings();
+        if (!Env.AllowTransitions) { StopBursts(); StopInteractionFx(resetBase: false); StopClockCountUp(snap: true); }
+    }
     private void OnFxModChanged(object? sender, ModPackage mod) => Dispatcher.UIThread.Post(GlowDigits);
     private bool IsScalePopActive(Control el) => _scales.TryGetValue(el, out var s) && s.PopActive;
 
@@ -91,7 +98,7 @@ public partial class ChasterTabView
     }
 
     /// <summary>WPF ChasterTabView.Fx.cs:756: a comet laps the hero rim while the link wait is open.</summary>
-    private void FxLinking(bool on) { _linking = on; RefreshLinkComet(); }
+    private void FxLinking(bool on) { _linking = on; _linkCometPanicked = false; RefreshLinkComet(); }
 
     /// <summary>WPF ChasterTabView.Fx.cs:769: the link landed, so the hero throws a shower.</summary>
     private void FxLinked() { BurstAt(HeroCard, JackpotColour, 70); Shockwave(HeroCard, JackpotColour); }

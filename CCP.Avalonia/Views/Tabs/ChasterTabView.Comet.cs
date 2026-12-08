@@ -8,12 +8,13 @@ public partial class ChasterTabView
 {
     private PerimeterCometAdorner? _linkComet;
     private bool _linking;
+    private bool _linkCometPanicked;
 
     // WPF ChasterTabView.Fx :756: the wait laps the hero at six seconds, ambient-only.
     private void RefreshLinkComet()
     {
         StopLinkComet();
-        if (_linking && IsEffectivelyVisible && AmbientFxCanvas.Env.AllowAmbientLoops)
+        if (_linking && !_linkCometPanicked && IsEffectivelyVisible && AmbientFxCanvas.Env.AllowAmbientLoops)
             _linkComet = PerimeterCometAdorner.Attach(HeroCard, HeroCard.CornerRadius.TopLeft, 6);
     }
 

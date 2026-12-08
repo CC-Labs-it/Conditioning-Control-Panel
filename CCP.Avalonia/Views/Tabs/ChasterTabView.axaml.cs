@@ -137,7 +137,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             var generation = Volatile.Read(ref _fxBurstGeneration);
             Dispatcher.UIThread.Post(() =>
             {
-                if (generation != Volatile.Read(ref _fxBurstGeneration) || !_attached) return;
+                if (!_attached) return;
+                if (generation != Volatile.Read(ref _fxBurstGeneration)) { var panicked = _linkCometPanicked; Refresh(); if (panicked) StopFxForPanic(); else StopTransientFx(); return; }
                 OnTabShown();
                 if (ChasterHead.Service?.IsLinked == true) FxLinked(); // WPF :169
             });
@@ -154,9 +155,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             var generation = Volatile.Read(ref _fxBurstGeneration);
             Dispatcher.UIThread.Post(() =>
             {
-                if (generation != Volatile.Read(ref _fxBurstGeneration) || !_attached) return;
-                RefreshHero(); RefreshAdded(); RefreshNumbers();
-                if (booking.AppliedSeconds != 0) FxBooked(booking.AppliedSeconds, eventId); // WPF :163
+                if (!_attached) return;
+                var stale = generation != Volatile.Read(ref _fxBurstGeneration);
+                RefreshHero(); RefreshAdded(); RefreshNumbers(animate: !stale);
+                if (!stale && booking.AppliedSeconds != 0) FxBooked(booking.AppliedSeconds, eventId); // WPF :163
             });
         }
 

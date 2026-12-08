@@ -62,7 +62,7 @@ public partial class ChasterTabView
 
     private void RefreshCalendarLoops()
     {
-        if (_calendarRing != null) _scales.Remove(_calendarRing);
+        if (_calendarRing != null) { _scales.Remove(_calendarRing); MaybeStopFxBeat(); }
         StopCalendarFx();
         _calendarTonight = _calendarCells.FirstOrDefault(c => c.Day.Today && !c.Day.IsKey).Square;
         _calendarKeyCell = _calendarCells.FirstOrDefault(c => c.Day.IsKey).Square;
@@ -78,6 +78,7 @@ public partial class ChasterTabView
     {
         _swingStart = -1;
         if (Sheet.RenderTransform is RotateTransform tilt) tilt.Angle = -1.5;
+        if (_calendarRing == null || !AmbientFxCanvas.Env.AllowAmbientLoops) _calendarBeat?.Stop();
     }
 
     private void StopCalendarFx()
