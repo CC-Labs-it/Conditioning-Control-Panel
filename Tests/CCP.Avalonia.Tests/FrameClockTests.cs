@@ -1224,6 +1224,28 @@ public sealed class FrameClockTests
             Step(33);
             Assert.Equal(1, finiteTicks);
 
+            // Hiding the finite clock's owner while parked on SharedBeat on an inactive window must
+            // sleep on wake (not strand) and wake cleanly when shown again while still unfocused.
+            Assert.True(src.IsParked);
+            var parkTimer = src.ParkTimer!;
+            hiddenVisual.IsVisible = false;
+            var promote = typeof(DispatcherTimer).GetMethod("Promote", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+            promote.Invoke(parkTimer, null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(src.IsAsleep);
+            Assert.False(src.IsParked);
+            Assert.False(src.IsRequesting);
+            Assert.Null(pending);
+
+            hiddenVisual.IsVisible = true;
+            Pump();
+            Assert.True(src.IsUnfocusedPaused);
+            Assert.False(src.IsAsleep);
+            Assert.True(src.IsRequesting);
+            Assert.NotNull(pending);
+            Step(66);
+            Assert.Equal(2, finiteTicks);
+
             // Waking across an already in-flight frame must clear IsAsleep without duplicating the frame request.
             finiteClock.Stop();
             src.SetWindowActive(true);
@@ -1238,8 +1260,8 @@ public sealed class FrameClockTests
             Assert.False(src.IsAsleep);
             Assert.True(src.IsRequesting);
             Assert.Equal(requestsBefore, requestCalls);
-            Step(66);
-            Assert.Equal(2, finiteTicks);
+            Step(99);
+            Assert.Equal(3, finiteTicks);
             Assert.Equal(0, ambientTicks);
         }
         finally

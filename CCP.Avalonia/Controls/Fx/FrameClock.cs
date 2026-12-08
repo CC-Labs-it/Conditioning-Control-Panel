@@ -735,7 +735,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
         private void OnSharedBeatWake(SharedBeat beat)
         {
             if (_parkedOn == beat) _parkedOn = null;
-            if (_closed || (_windowInactive && !HasActiveSubscriberWhileInactive())) return;
+            if (_closed) return;
             Request();
         }
 
