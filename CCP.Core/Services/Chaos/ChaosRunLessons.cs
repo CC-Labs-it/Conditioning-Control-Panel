@@ -73,7 +73,8 @@ public static class ChaosRunLessons
                 _ => 0,
             };
             if (sec <= 0) return;
-            long until = now.AddSeconds(sec).Ticks;
+            long addTicks = (long)(sec * TimeSpan.TicksPerSecond);
+            long until = now.Ticks >= DateTime.MaxValue.Ticks - addTicks ? DateTime.MaxValue.Ticks : now.Ticks + addTicks;
             long prev;
             do
             {

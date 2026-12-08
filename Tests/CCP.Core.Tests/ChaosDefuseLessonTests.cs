@@ -156,8 +156,12 @@ public class ChaosDefuseLessonTests
             ChaosRunLessons.OnDefuseWhileBusy(now, heavyLive: true);
             Assert.Equal(2, ChaosLessons.Progress("blindfold"));
 
-            // DateTime overflow is swallowed (lesson glue must never hurt a run).
+            // Near DateTime.MaxValue, the window clamps to DateTime.MaxValue.Ticks instead of overflowing.
+            var nearMax = System.DateTime.MaxValue.AddSeconds(-0.5);
+            ChaosRunLessons.OnPayloadFired(EffectBubblePayloadKind.Video, nearMax);
+            Assert.True(ChaosRunLessons.IsScreenBusy(nearMax));
             ChaosRunLessons.OnPayloadFired(EffectBubblePayloadKind.Video, System.DateTime.MaxValue);
+            Assert.False(ChaosRunLessons.IsScreenBusy(System.DateTime.MaxValue));
 
             // Once blindfold is complete, OnPayloadFired does not arm a new window.
             (ChaosMeta.State.LessonsComplete ??= new()).Add("blindfold");

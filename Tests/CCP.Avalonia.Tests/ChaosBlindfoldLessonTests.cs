@@ -1,5 +1,7 @@
 using System;
 using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Headless;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Views.Chaos;
@@ -15,6 +17,20 @@ namespace CCP.Avalonia.Tests;
 /// inside that window (or while video, GIF rain or DVD logos are up) teaches blindfold.</summary>
 public class ChaosBlindfoldLessonTests
 {
+    private static void Setup()
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+    }
+
+    private static void FreshMeta()
+    {
+        for (int s = 1; s <= 3; s++) ChaosMetaStore.Delete(s);
+        ChaosMeta.Init();
+    }
+
     private static long Progress() => ChaosLessons.Progress("blindfold");
 
     [Fact]
@@ -22,19 +38,21 @@ public class ChaosBlindfoldLessonTests
     {
         await AvaloniaTestDispatcher.RunAsync(() =>
         {
+            Setup();
+            FreshMeta();
             var oldFirer = EffectPayload.Firer;
             var oldClock = BubbleOverlay.Field.Clock;
+            var oldCursor = ChaosRunHost.ReadCursor;
             var now = new DateTime(2026, 12, 8, 12, 0, 0, DateTimeKind.Utc);
             try
             {
+                ChaosRunHost.ReadCursor = () => null;
                 ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3, BoonDraftEnabled = false, EnabledVariants = new() { "flash" } });
                 ChaosRunHost.Overlay!.FinishCountdown();
                 ChaosRunHost.StopTimerForTests();
                 BubbleOverlay.Field.Bubbles.Clear();
                 EffectPayload.Firer = _ => { };
                 BubbleOverlay.Field.Clock = () => now;
-                ChaosMeta.State.LessonsComplete.Remove("blindfold");
-                ChaosMeta.State.LessonProgress.Remove("blindfold");
                 void Snap() => ChaosRunHost.OnDefused(new AmbientBubble { Spec = new EffectBubbleSpec { IsLive = true, FuseMs = 5000, Payload = new FlashPayload() } });
 
                 Snap();
@@ -84,10 +102,10 @@ public class ChaosBlindfoldLessonTests
             finally
             {
                 ChaosRunHost.ForceShutdown();
+                ChaosRunHost.ReadCursor = oldCursor;
                 EffectPayload.Firer = oldFirer;
                 BubbleOverlay.Field.Clock = oldClock;
-                ChaosMeta.State.LessonsComplete.Remove("blindfold");
-                ChaosMeta.State.LessonProgress.Remove("blindfold");
+                FreshMeta();
             }
             return Task.CompletedTask;
         });
