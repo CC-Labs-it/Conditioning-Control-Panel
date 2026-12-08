@@ -872,27 +872,32 @@ namespace ConditioningControlPanel.Avalonia
 
         internal static void OnEnhancementCompleted(object? sender, Services.Deeper.EnhancementCompletedEventArgs e)
         {
-            try
+            void Credit()
             {
-                var achievements = Achievements;
-                if (achievements == null) return;
-                var p = achievements.Progress;
-                p.EnhancementsPlayed++;
-                achievements.IsDirty = true;
+                try
+                {
+                    var achievements = Achievements;
+                    if (achievements == null) return;
+                    var p = achievements.Progress;
+                    p.EnhancementsPlayed++;
+                    achievements.IsDirty = true;
 
-                achievements.TryUnlock("going_deeper");
-                if (p.EnhancementsPlayed >= AchievementRules.DownTheRabbitHolePlays)
-                    achievements.TryUnlock("down_the_rabbit_hole");
-                if (e.DistinctTriggerTypes >= AchievementRules.OnRailsTriggerTypes)
-                    achievements.TryUnlock("on_rails");
-                if (e.WebcamTriggerUsed)
-                    achievements.TryUnlock("wired_in");
-                if (e.GazeHeldFull)
-                    achievements.TryUnlock("dont_look_away");
-                if (e.Featured)
-                    achievements.TryUnlock("directors_cut");
+                    achievements.TryUnlock("going_deeper");
+                    if (p.EnhancementsPlayed >= AchievementRules.DownTheRabbitHolePlays)
+                        achievements.TryUnlock("down_the_rabbit_hole");
+                    if (e.DistinctTriggerTypes >= AchievementRules.OnRailsTriggerTypes)
+                        achievements.TryUnlock("on_rails");
+                    if (e.WebcamTriggerUsed)
+                        achievements.TryUnlock("wired_in");
+                    if (e.GazeHeldFull)
+                        achievements.TryUnlock("dont_look_away");
+                    if (e.Featured)
+                        achievements.TryUnlock("directors_cut");
+                }
+                catch (Exception ex) { Serilog.Log.Warning(ex, "Enhancement completed achievement handler failed"); }
             }
-            catch (Exception ex) { Serilog.Log.Warning(ex, "Enhancement completed achievement handler failed"); }
+            if (global::Avalonia.Threading.Dispatcher.UIThread.CheckAccess()) Credit();
+            else global::Avalonia.Threading.Dispatcher.UIThread.Post(Credit);
         }
 
         /// <summary>WPF FlashDisplayed / SubliminalDisplayed / OnBubblePopped, as a MemorySignalWriter feature id.</summary>

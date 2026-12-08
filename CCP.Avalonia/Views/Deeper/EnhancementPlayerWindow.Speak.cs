@@ -51,21 +51,33 @@ public partial class EnhancementPlayerWindow
     private void OnDeeperDiagnostic(string line) =>
         global::Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (!_closing) IngestDiagnosticLine(line); });
 
-    private void StopDeeper()
+    private void StopDeeper(bool suppressCompletion = false)
     {
         // Invalidate before cancellation: a held prompt must not resume playback after panic or replacement.
         _deeperSource?.Invalidate();
         var host = _deeperHost;
         var achievements = _deeperAchievements;
         (_deeperHost, _deeperSource, _deeperAchievements) = (null, null, null);
-        if (host != null)
+        // Panic and error aborts must unsubscribe before Dispose so duration-less Stop fallback never credits.
+        if (suppressCompletion)
         {
-            // Dispose stops the engine before unsubscribing PlaybackCompleted, so keep achievements attached until after.
-            host.Dispose();
-            host.ActionLogged -= OnDeeperActionLogged;
-            host.Diagnostic -= OnDeeperDiagnostic;
+            achievements?.Dispose();
+            achievements = null;
         }
-        achievements?.Dispose();
+        try
+        {
+            if (host != null)
+            {
+                // Dispose stops the engine before unsubscribing PlaybackCompleted, so normal stop/close keeps achievements attached until after.
+                host.Dispose();
+                host.ActionLogged -= OnDeeperActionLogged;
+                host.Diagnostic -= OnDeeperDiagnostic;
+            }
+        }
+        finally
+        {
+            achievements?.Dispose();
+        }
     }
 
     private sealed class PlayerTimeSource : IPlaybackTimeSource

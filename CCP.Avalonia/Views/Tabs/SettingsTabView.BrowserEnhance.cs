@@ -1,6 +1,7 @@
 using System;
 using System.Text.Json;
 using System.Threading;
+using Avalonia.Controls;
 using Avalonia.Interactivity;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Platform.Deeper;
@@ -21,6 +22,7 @@ public partial class SettingsTabView
     private WebHostVideoTimeSource? _browserEnhanceSource;
     private int _browserPanicGeneration;
     private Uri? _browserResumeUrl;
+    private TopLevel? _browserEnhanceTopLevel;
     internal string? BrowserEnhanceResumeToken { get; private set; }
     internal EnhancementHostService BrowserEnhanceHost => _browserEnhanceHost;
 
@@ -30,9 +32,40 @@ public partial class SettingsTabView
         BrowserWebHost.WebMessage += OnBrowserEnhanceResume;
         BrowserWebHost.NavigationCompleted += url => EvaluateBrowserEnhancement(url.ToString());
         BrowserWebHost.NavigationFinished += (url, success) => { if (success) _ = DiscoverBrowserEnhancementAsync(url); };
-        AttachedToVisualTree += (_, _) => { if (BrowserEnhanceResumeToken == null) EvaluateBrowserEnhancement(BrowserWebHost.CurrentUrl?.ToString()); };
-        DetachedFromVisualTree += (_, _) => { ResetBrowserDiscoveryOnDetach(); StopBrowserEnhancement(); };
+        AttachedToVisualTree += (_, _) =>
+        {
+            HookBrowserEnhanceTopLevel();
+            if (BrowserEnhanceResumeToken == null) EvaluateBrowserEnhancement(BrowserWebHost.CurrentUrl?.ToString());
+        };
+        DetachedFromVisualTree += (_, _) => TeardownBrowserEnhance();
+        if (TopLevel.GetTopLevel(this) != null) HookBrowserEnhanceTopLevel();
         UpdateBrowserEnhanceStatus(null);
+    }
+
+    private void HookBrowserEnhanceTopLevel()
+    {
+        var top = TopLevel.GetTopLevel(this);
+        if (ReferenceEquals(_browserEnhanceTopLevel, top)) return;
+        UnhookBrowserEnhanceTopLevel();
+        _browserEnhanceTopLevel = top;
+        if (_browserEnhanceTopLevel != null) _browserEnhanceTopLevel.Closed += OnBrowserEnhanceTopLevelClosed;
+    }
+
+    private void UnhookBrowserEnhanceTopLevel()
+    {
+        if (_browserEnhanceTopLevel == null) return;
+        _browserEnhanceTopLevel.Closed -= OnBrowserEnhanceTopLevelClosed;
+        _browserEnhanceTopLevel = null;
+    }
+
+    // Avalonia 12 Window.Close() does not fire DetachedFromVisualTree on child controls.
+    private void OnBrowserEnhanceTopLevelClosed(object? sender, EventArgs e) => TeardownBrowserEnhance();
+
+    private void TeardownBrowserEnhance()
+    {
+        UnhookBrowserEnhanceTopLevel();
+        ResetBrowserDiscoveryOnDetach();
+        StopBrowserEnhancement();
     }
 
     private void ToggleEnhanceIfPossible_Changed(object? sender, RoutedEventArgs e)

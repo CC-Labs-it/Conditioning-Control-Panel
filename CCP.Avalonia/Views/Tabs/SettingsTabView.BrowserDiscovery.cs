@@ -38,7 +38,7 @@ public partial class SettingsTabView
         Interlocked.Increment(ref _browserPanicGeneration);
         _browserDiscoverySource?.RetirePlayback();
         _browserWebcamPromptShownForUrl = null;
-        StopBrowserDiscovery();
+        StopBrowserDiscovery(suppressCompletion: true);
         StopBrowserEnhancement();
     }
 
@@ -49,19 +49,33 @@ public partial class SettingsTabView
     }
 
     /// <summary>Navigation start, panic, detach and engine stop: cancel and unbind the discovered enhancement.</summary>
-    internal void StopBrowserDiscovery()
+    internal void StopBrowserDiscovery(bool suppressCompletion = false)
     {
         CancelBrowserDiscovery();
-        UnloadBrowserDiscovery();
+        UnloadBrowserDiscovery(suppressCompletion);
     }
 
-    private void UnloadBrowserDiscovery()
+    private void UnloadBrowserDiscovery(bool suppressCompletion = false)
     {
-        _browserDiscoveryHost.Unload();
-        _browserDiscoveryAchievements?.Dispose();
+        var achievements = _browserDiscoveryAchievements;
         _browserDiscoveryAchievements = null;
-        _browserDiscoverySource?.Dispose();
+        var source = _browserDiscoverySource;
         _browserDiscoverySource = null;
+        // Panic, Six-Blink Stop and Bind failures must unsubscribe before Unload so duration-less Stop fallback never credits.
+        if (suppressCompletion)
+        {
+            achievements?.Dispose();
+            achievements = null;
+        }
+        try
+        {
+            _browserDiscoveryHost.Unload();
+        }
+        finally
+        {
+            achievements?.Dispose();
+            source?.Dispose();
+        }
     }
     internal Func<string, CancellationToken, Task<Enhancement?>>? BrowserDiscoveryFetch;
     internal Func<CancellationToken, Task>? BrowserDiscoveryDelay;
@@ -140,7 +154,7 @@ public partial class SettingsTabView
             if (!_browserDiscoveryHost.Bind(source, source.Attach, source.Detach, dispatcher, webcam))
             {
                 webcam.Dispose();
-                StopBrowserDiscovery();
+                StopBrowserDiscovery(suppressCompletion: true);
                 return;
             }
             var name = string.IsNullOrEmpty(enhancement.Metadata?.Name) ? "(untitled)" : enhancement.Metadata.Name;

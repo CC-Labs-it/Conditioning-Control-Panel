@@ -1,13 +1,17 @@
 using System;
 using System.IO;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia.Controls;
 using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia;
 using ConditioningControlPanel.Avalonia.Platform.Deeper;
+using ConditioningControlPanel.Avalonia.Views.Controls;
 using ConditioningControlPanel.Avalonia.Views.Deeper;
+using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Models.Deeper;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Deeper;
@@ -186,7 +190,12 @@ public sealed class EnhancementCompletionAchievementsTests
 
         var player = new EnhancementPlayerWindow(null, null) { PlayerDispatcherFactory = () => new NoopDispatcher() };
         var tick = typeof(EnhancementPlayerWindow).GetMethod("UiTimer_Tick",
-            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+            BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var hostField = typeof(EnhancementPlayerWindow).GetField("_deeperHost",
+            BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var subField = typeof(EnhancementPlayerWindow).GetField("_deeperAchievements",
+            BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var closed = false;
         try
         {
             player.Show();
@@ -194,16 +203,55 @@ public sealed class EnhancementCompletionAchievementsTests
             for (int i = 0; i < 500 && !audio.Playing; i++) { await Task.Delay(10); Dispatcher.UIThread.RunJobs(); }
             Assert.True(audio.Playing);
 
-            player.LoadEnhancementFromMemory(new Enhancement
+            var enh = new Enhancement
             {
                 MediaType = MediaTypes.Audio,
                 MediaSource = "*",
                 Metadata = new EnhancementMetadata { Name = "Player Complete", Featured = true },
-            }, "test");
+            };
+            player.LoadEnhancementFromMemory(enh, "test");
 
             tick.Invoke(player, new object?[] { null, EventArgs.Empty });
+            var host = Assert.IsType<EnhancementHostService>(hostField.GetValue(player));
             audio.PositionSeconds = 19.5;
             tick.Invoke(player, new object?[] { null, EventArgs.Empty });
+
+            Assert.Equal(1, engine.Progress.EnhancementsPlayed);
+            Assert.Contains("going_deeper", engine.Progress.UnlockedAchievements);
+            Assert.Contains("directors_cut", engine.Progress.UnlockedAchievements);
+
+            // Closing the player must dispose the host and unsubscribe EnhancementCompleted.
+            player.Close();
+            closed = true;
+            Assert.Null(hostField.GetValue(player));
+            Assert.Null(subField.GetValue(player));
+
+            var postCloseSource = new FakeTimeSource(duration: 20);
+            Assert.True(host.LoadFromMemory(enh, "after-close"));
+            Assert.True(host.Bind(postCloseSource, dispatcher: new NoopDispatcher()));
+            postCloseSource.Advance(19.5);
+            Assert.Equal(1, engine.Progress.EnhancementsPlayed);
+        }
+        finally
+        {
+            if (!closed) player.Close();
+            DeeperLocalAudio.Open = oldOpen;
+            App.Achievements = oldAchievements;
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    });
+
+    [Fact]
+    public Task OnEnhancementCompleted_MarshalsBackgroundThreadToUiDispatcher() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var (engine, dir) = TempAchievements();
+        var oldAchievements = App.Achievements;
+        App.Achievements = engine;
+        try
+        {
+            await Task.Run(() => App.OnEnhancementCompleted(null, new EnhancementCompletedEventArgs(
+                id: "bg", featured: true, distinctTriggerTypes: 1, webcamTriggerUsed: false, gazeHeldFull: false)));
+            Dispatcher.UIThread.RunJobs();
 
             Assert.Equal(1, engine.Progress.EnhancementsPlayed);
             Assert.Contains("going_deeper", engine.Progress.UnlockedAchievements);
@@ -211,8 +259,215 @@ public sealed class EnhancementCompletionAchievementsTests
         }
         finally
         {
-            player.Close();
+            App.Achievements = oldAchievements;
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    });
+
+    [Fact]
+    public Task PlayerWindow_DurationlessPanicSuppressesCreditWhileNormalCloseCredits() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var (engine, dir) = TempAchievements();
+        var oldAchievements = App.Achievements;
+        var oldOpen = DeeperLocalAudio.Open;
+        var mediaPath = Path.Combine(dir, "stream.mp3");
+        File.WriteAllBytes(mediaPath, new byte[16]);
+        var tick = typeof(EnhancementPlayerWindow).GetMethod("UiTimer_Tick",
+            BindingFlags.NonPublic | BindingFlags.Instance)!;
+        App.Achievements = engine;
+
+        var panicAudio = new FakeAudio(duration: 0);
+        var normalAudio = new FakeAudio(duration: 0);
+        var panicPlayer = new EnhancementPlayerWindow(null, null) { PlayerDispatcherFactory = () => new NoopDispatcher() };
+        var normalPlayer = new EnhancementPlayerWindow(null, null) { PlayerDispatcherFactory = () => new NoopDispatcher() };
+        var normalClosed = false;
+        try
+        {
+            // 1. Panic on duration-less media (>= 60 s) must NOT credit achievements.
+            DeeperLocalAudio.Open = _ => Task.FromResult<IDeeperLocalAudio?>(panicAudio);
+            panicPlayer.Show();
+            panicPlayer.OpenLocalMediaFile(mediaPath);
+            for (int i = 0; i < 500 && !panicAudio.Playing; i++) { await Task.Delay(10); Dispatcher.UIThread.RunJobs(); }
+            Assert.True(panicAudio.Playing);
+
+            panicPlayer.LoadEnhancementFromMemory(new Enhancement
+            {
+                MediaType = MediaTypes.Audio,
+                MediaSource = "*",
+                Metadata = new EnhancementMetadata { Name = "Panic Stream", Featured = true },
+            }, "panic-test");
+
+            tick.Invoke(panicPlayer, new object?[] { null, EventArgs.Empty });
+            panicAudio.PositionSeconds = 65;
+            tick.Invoke(panicPlayer, new object?[] { null, EventArgs.Empty });
+
+            EnhancementPlayerWindow.PanicPauseAll();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(0, engine.Progress.EnhancementsPlayed);
+            Assert.DoesNotContain("going_deeper", engine.Progress.UnlockedAchievements);
+            Assert.DoesNotContain("directors_cut", engine.Progress.UnlockedAchievements);
+
+            // 2. Intentional normal Close on duration-less media (>= 60 s) MUST still credit.
+            DeeperLocalAudio.Open = _ => Task.FromResult<IDeeperLocalAudio?>(normalAudio);
+            normalPlayer.Show();
+            normalPlayer.OpenLocalMediaFile(mediaPath);
+            for (int i = 0; i < 500 && !normalAudio.Playing; i++) { await Task.Delay(10); Dispatcher.UIThread.RunJobs(); }
+            Assert.True(normalAudio.Playing);
+
+            normalPlayer.LoadEnhancementFromMemory(new Enhancement
+            {
+                MediaType = MediaTypes.Audio,
+                MediaSource = "*",
+                Metadata = new EnhancementMetadata { Name = "Normal Stream", Featured = true },
+            }, "normal-test");
+
+            tick.Invoke(normalPlayer, new object?[] { null, EventArgs.Empty });
+            normalAudio.PositionSeconds = 65;
+            tick.Invoke(normalPlayer, new object?[] { null, EventArgs.Empty });
+
+            normalPlayer.Close();
+            normalClosed = true;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(1, engine.Progress.EnhancementsPlayed);
+            Assert.Contains("going_deeper", engine.Progress.UnlockedAchievements);
+            Assert.Contains("directors_cut", engine.Progress.UnlockedAchievements);
+        }
+        finally
+        {
+            panicPlayer.Close();
+            if (!normalClosed) normalPlayer.Close();
             DeeperLocalAudio.Open = oldOpen;
+            App.Achievements = oldAchievements;
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    });
+
+    [Fact]
+    public Task BrowserDiscovery_DurationlessPanicSuppressesCreditWhileNormalStopCredits() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var (engine, dir) = TempAchievements();
+        var oldAchievements = App.Achievements;
+        App.Achievements = engine;
+        Window? host = null;
+        try
+        {
+            var tab = new SettingsTabView { BrowserAutomaticPolling = false };
+            var web = tab.FindControl<WebHost>("BrowserWebHost")!;
+            host = new Window { Content = tab };
+            host.Show();
+
+            async Task BindAndAdvanceAsync(string name)
+            {
+                web.ScriptInvoker = script => Task.FromResult<string?>(
+                    script.Contains("video-description")
+                        ? "[\"ccp:https://example.org/stream.json\"]"
+                        : "{\"t\":65,\"d\":0,\"paused\":false,\"rx\":0,\"ry\":0,\"rw\":1,\"rh\":1}");
+                tab.BrowserDiscoveryDelay = _ => Task.CompletedTask;
+                tab.BrowserDiscoveryFetch = (_, _) => Task.FromResult<Enhancement?>(new Enhancement
+                {
+                    MediaType = MediaTypes.Video,
+                    MediaSource = "https://hypnotube.com/video/123",
+                    Metadata = new EnhancementMetadata { Name = name, Creator = "test", Featured = true },
+                });
+                await tab.DiscoverBrowserEnhancementAsync(new Uri("https://hypnotube.com/video/123"));
+                Assert.True(tab.BrowserDiscoveryHost.IsRunning);
+                Assert.NotNull(tab.BrowserDiscoverySource);
+                await tab.BrowserDiscoverySource!.PollAsync();
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            // 1. Panic path suppresses duration-less completion credit.
+            await BindAndAdvanceAsync("Panic Discovery");
+            tab.StopBrowserDiscoveryForPanic();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0, engine.Progress.EnhancementsPlayed);
+            Assert.DoesNotContain("going_deeper", engine.Progress.UnlockedAchievements);
+
+            // 2. Engine-stop / Six-Blink Stop path (suppressCompletion: true) also suppresses credit.
+            web.OnNavigationStarted(null, new WebViewNavigationStartingEventArgs { Request = new Uri("https://hypnotube.com/video/123") });
+            await BindAndAdvanceAsync("Six-Blink Discovery");
+            tab.StopBrowserDiscovery(suppressCompletion: true);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0, engine.Progress.EnhancementsPlayed);
+            Assert.DoesNotContain("going_deeper", engine.Progress.UnlockedAchievements);
+
+            // 3. Normal stop (navigation away / close) credits duration-less completion (>= 60 s).
+            await BindAndAdvanceAsync("Normal Discovery");
+            tab.StopBrowserDiscovery();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(1, engine.Progress.EnhancementsPlayed);
+            Assert.Contains("going_deeper", engine.Progress.UnlockedAchievements);
+            Assert.Contains("directors_cut", engine.Progress.UnlockedAchievements);
+        }
+        finally
+        {
+            host?.Close();
+            App.Achievements = oldAchievements;
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    });
+
+    [Fact]
+    public Task BrowserDiscovery_WindowCloseTearsDownTimerHostAndSubscription() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var (engine, dir) = TempAchievements();
+        var oldAchievements = App.Achievements;
+        App.Achievements = engine;
+        var timerField = typeof(WebHostVideoTimeSource).GetField("_timer",
+            BindingFlags.NonPublic | BindingFlags.Instance)!;
+        Window? host = null;
+        var closed = false;
+        try
+        {
+            var tab = new SettingsTabView { BrowserAutomaticPolling = true };
+            var web = tab.FindControl<WebHost>("BrowserWebHost")!;
+            web.ScriptInvoker = script => Task.FromResult<string?>(
+                script.Contains("video-description") ? "[\"ccp:https://example.org/close.json\"]" : "null");
+            tab.BrowserDiscoveryDelay = _ => Task.CompletedTask;
+            var enh = new Enhancement
+            {
+                MediaType = MediaTypes.Video,
+                MediaSource = "https://hypnotube.com/video/456",
+                Metadata = new EnhancementMetadata { Name = "Close Teardown", Creator = "test", Featured = true },
+            };
+            tab.BrowserDiscoveryFetch = (_, _) => Task.FromResult<Enhancement?>(enh);
+
+            host = new Window { Content = tab };
+            host.Show();
+            await tab.DiscoverBrowserEnhancementAsync(new Uri("https://hypnotube.com/video/456"));
+
+            var source = tab.BrowserDiscoverySource;
+            var discoveryHost = tab.BrowserDiscoveryHost;
+            Assert.NotNull(source);
+            Assert.True(discoveryHost.IsRunning);
+            var timer = Assert.IsType<DispatcherTimer>(timerField.GetValue(source));
+            Assert.True(timer.IsEnabled);
+
+            // Avalonia 12 Window.Close() does not fire DetachedFromVisualTree on child controls;
+            // TopLevel.Closed must still stop the 100 ms timer, unload the host, and dispose achievements.
+            host.Close();
+            closed = true;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Null(tab.BrowserDiscoverySource);
+            Assert.False(timer.IsEnabled);
+            Assert.False(discoveryHost.IsRunning);
+            Assert.Null(discoveryHost.LoadedEnhancement);
+
+            var postCloseSource = new FakeTimeSource(duration: 20);
+            Assert.True(discoveryHost.LoadFromMemory(enh, "after-window-close"));
+            Assert.True(discoveryHost.Bind(postCloseSource, dispatcher: new NoopDispatcher()));
+            postCloseSource.Advance(19.5);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(0, engine.Progress.EnhancementsPlayed);
+            Assert.DoesNotContain("going_deeper", engine.Progress.UnlockedAchievements);
+        }
+        finally
+        {
+            if (!closed) host?.Close();
             App.Achievements = oldAchievements;
             try { Directory.Delete(dir, recursive: true); } catch { }
         }

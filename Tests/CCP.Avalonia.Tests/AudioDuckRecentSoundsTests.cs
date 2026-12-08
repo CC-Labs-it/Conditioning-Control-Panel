@@ -125,16 +125,17 @@ public sealed class AudioDuckRecentSoundsTests
     [Fact]
     public async Task DuckDiagnostics_ThreadSafeAndRespectsRingCap()
     {
-        var saved = (CoreAudio.DuckProvider, CoreSettings.Current.MasterVolume);
+        var saved = (CoreAudio.DuckProvider, CoreSettings.Current.MasterVolume, CoreSession.IsSessionRunningProvider);
         var audio = new LibVlcAudio(_ => "[]");
         RecentSounds.Shared.Clear();
         try
         {
             CoreSettings.Current.MasterVolume = 80;
+            CoreSession.IsSessionRunningProvider = () => false;
             CoreAudio.DuckProvider = audio.Duck;
 
-            // Concurrent ducks and snapshots must never throw.
-            var workers = Enumerable.Range(0, 8).Select(i => Task.Run(() =>
+            // 1. Concurrent same-player ducks must never throw and fold within FoldGap.
+            var foldWorkers = Enumerable.Range(0, 8).Select(i => Task.Run(() =>
             {
                 for (int n = 0; n < 20; n++)
                 {
@@ -143,19 +144,38 @@ public sealed class AudioDuckRecentSoundsTests
                     audio.ForceUnduck();
                 }
             })).ToArray();
-            await Task.WhenAll(workers);
+            await Task.WhenAll(foldWorkers);
+            audio.Drain();
+
+            var folded = RecentSounds.Shared.Snapshot();
+            Assert.NotEmpty(folded);
+            Assert.True(folded.Count <= RecentSounds.Capacity);
+            Assert.All(folded, e => Assert.Equal("duck", e.Player));
+            Assert.True(folded.Sum(e => e.Count) >= 1);
+
+            // 2. Concurrent distinct players interleaved with ducks genuinely overflow and enforce the 30-entry ring cap.
+            RecentSounds.Shared.Clear();
+            var capWorkers = Enumerable.Range(0, 8).Select(i => Task.Run(() =>
+            {
+                for (int n = 0; n < 20; n++)
+                {
+                    CoreAudio.Duck(80, $"/src/Caller{i}.cs", $"Call{n}");
+                    RecentSounds.Shared.Note($"worker-{i}-{n}", $"clip-{i}-{n}.mp3", false, false, DateTime.Now);
+                    _ = RecentSounds.Shared.Snapshot();
+                    audio.ForceUnduck();
+                }
+            })).ToArray();
+            await Task.WhenAll(capWorkers);
             audio.Drain();
 
             var snap = RecentSounds.Shared.Snapshot();
-            Assert.NotEmpty(snap);
-            Assert.True(snap.Count <= RecentSounds.Capacity);
-            Assert.All(snap, e => Assert.Equal("duck", e.Player));
+            Assert.Equal(RecentSounds.Capacity, snap.Count);
         }
         finally
         {
             audio.Shutdown();
             RecentSounds.Shared.Clear();
-            (CoreAudio.DuckProvider, CoreSettings.Current.MasterVolume) = saved;
+            (CoreAudio.DuckProvider, CoreSettings.Current.MasterVolume, CoreSession.IsSessionRunningProvider) = saved;
         }
     }
 
@@ -170,21 +190,23 @@ public sealed class AudioDuckRecentSoundsTests
     {
         var root = Path.Combine(Path.GetTempPath(), "ccp-n18-drone-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
-        var dronePath = Path.Combine(root, "quiz_drone.mp3");
-        File.WriteAllBytes(dronePath, new byte[] { 0 });
         var saved = (QuizWindow.PlayDrone, QuizWindow.ResolveDrone, CoreSettings.Current.MasterVolume, CoreAi.IsAvailableProvider);
-        RecentSounds.Shared.Clear();
-        QuizWindow.PlayDrone = (_, _, _, _) => new DummyVoice();
-        QuizWindow.ResolveDrone = n => Path.Combine(root, n);
-        CoreSettings.Current.MasterVolume = 60;
-        CoreAi.IsAvailableProvider = () => true;
-        var host = new Window { Content = new GradedIntakeTabView() };
-        host.Show();
-        var tab = (GradedIntakeTabView)host.Content!;
+        Window? host = null;
         QuizWindow? window = null;
-        using var sub = Window.WindowOpenedEvent.AddClassHandler(typeof(QuizWindow), (s, _) => window = (QuizWindow?)s);
+        IDisposable? sub = null;
         try
         {
+            var dronePath = Path.Combine(root, "quiz_drone.mp3");
+            File.WriteAllBytes(dronePath, new byte[] { 0 });
+            RecentSounds.Shared.Clear();
+            QuizWindow.PlayDrone = (_, _, _, _) => new DummyVoice();
+            QuizWindow.ResolveDrone = n => Path.Combine(root, n);
+            CoreSettings.Current.MasterVolume = 60;
+            CoreAi.IsAvailableProvider = () => true;
+            var tab = new GradedIntakeTabView();
+            host = new Window { Content = tab };
+            host.Show();
+            sub = Window.WindowOpenedEvent.AddClassHandler(typeof(QuizWindow), (s, _) => window = (QuizWindow?)s);
             tab.ChkQuizDrone.IsChecked = true;
             tab.BtnStartQuiz_Click(null, new RoutedEventArgs());
             Assert.NotNull(window);
@@ -197,8 +219,9 @@ public sealed class AudioDuckRecentSoundsTests
         }
         finally
         {
+            sub?.Dispose();
             window?.Close();
-            host.Close();
+            host?.Close();
             RecentSounds.Shared.Clear();
             (QuizWindow.PlayDrone, QuizWindow.ResolveDrone, CoreSettings.Current.MasterVolume, CoreAi.IsAvailableProvider) = saved;
             try { Directory.Delete(root, recursive: true); } catch { }

@@ -870,7 +870,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             foreach (var p in OpenPlayers.ToArray())
             {
                 p.StopPlayNow();
-                p.StopDeeper();
+                p.StopDeeper(suppressCompletion: true);
                 ++p._audioLoad; ++p._videoLoad; p._localAudio?.Pause(); p._isPlaying = false;
                 p._txtPlayPauseGlyph.Kind = IconKind.Play;
                 // port/7.2's reach (review 2026-11-06): every video/audio, same-origin iframes and page fullscreen,
@@ -887,11 +887,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             _videoBrowser.AllowNavigation = u => u.Scheme == "about";
             _videoBrowser.Navigate(new Uri("about:blank"));
         }
-        private void AudioFailed() { StopAudio(); _txtStatus.Text = Loc.Get("deeper_player_status_audio_failed"); UpdateStatusPill(); }
+        private void AudioFailed() { StopAudio(suppressCompletion: true); _txtStatus.Text = Loc.Get("deeper_player_status_audio_failed"); UpdateStatusPill(); }
 
-        private void StopAudio()
+        private void StopAudio(bool suppressCompletion = false)
         {
-            StopDeeper();
+            StopDeeper(suppressCompletion);
             ++_audioLoad; // Invalidate an asynchronous open before it can start sound.
             UpdateAudioWaveform(); // Keep a verified duration before disposing the transport.
             var audio = _localAudio;
@@ -967,7 +967,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             }
             catch (Exception ex)
             {
-                StopDeeper();
+                StopDeeper(suppressCompletion: true);
                 Log.Warning(ex, "EnhancementPlayer: local video load failed");
                 _txtVideoStatus.Text = Loc.Get("deeper_player_video_no_video");
             }
@@ -1026,7 +1026,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             }
             catch (Exception ex)
             {
-                StopDeeper();
+                StopDeeper(suppressCompletion: true);
                 Log.Warning(ex, "EnhancementPlayer: video load failed");
                 _txtVideoStatus.Text = Loc.Get("deeper_player_video_no_video");
             }
