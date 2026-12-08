@@ -389,8 +389,18 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// PositionChanged as before.</param>
         internal void UpdatePosition(PixelPoint? parentAt = null)
         {
-            if (!_dockingReady || _possessionHome != null || _eggHome != null || _applyingRoom || !_isAttached
-                || _parentWindow is not { } p || p.PlatformImpl == null || p.WindowState == WindowState.Minimized) return;
+            if (_avatarSetsClosed || !IsVisible || PlatformImpl == null || _possessionHome != null || _eggHome != null
+                || _applyingRoom || !_isAttached || _parentWindow is not { } p || p.PlatformImpl == null
+                || p.WindowState == WindowState.Minimized) return;
+            // Explicit callers (panic redock, possession capture, fullscreen exit) can run after Show()
+            // before DispatcherPriority.Loaded settles; flush layout so measured insets match post-Loaded.
+            if (!_dockingReady)
+            {
+                FlushArtLayout();
+                if (_avatarSetsClosed || !IsVisible || PlatformImpl == null || _possessionHome != null || _eggHome != null
+                    || _applyingRoom || !_isAttached || p.PlatformImpl == null
+                    || p.WindowState == WindowState.Minimized) return;
+            }
             var pr = new PixelRect(parentAt ?? p.Position, PixelSize.FromSize(p.ClientSize, p.DesktopScaling));
             if (pr.Width <= 0 || pr.Height <= 0) return;
             var screen = parentAt != null ? p.Screens.ScreenFromBounds(pr) : p.Screens.ScreenFromWindow(p);

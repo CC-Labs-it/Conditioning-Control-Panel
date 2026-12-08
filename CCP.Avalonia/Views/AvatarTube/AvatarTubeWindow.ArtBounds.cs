@@ -5,6 +5,7 @@ using System;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Avalonia;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
@@ -193,20 +194,47 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                     : null;
                 double UnflipX(double x) => appliedFlipAxis is { } c ? 2 * c - x : x;
 
-                var a = _imgTubeFrame.TranslatePoint(new Point(UnflipX(offX + minCol * sc), ah / 2), this);
-                var b = _imgTubeFrame.TranslatePoint(new Point(UnflipX(offX + (maxCol + 1) * sc), ah / 2), this);
+                // Right after Show()/FitToScreen(), PlatformImpl.Resize is posted asynchronously so
+                // ClientSize and ContentViewbox still hold the XAML size (780x1080). Project through
+                // the unscaled design grid into the target (Width, Height) until ClientSize catches up.
+                Visual? designGrid = _imgTubeFrame.Parent as Visual;
+                bool pendingResize = designGrid != null
+                    && designGrid.Bounds.Width > 0 && designGrid.Bounds.Height > 0
+                    && !double.IsNaN(Width) && !double.IsNaN(Height) && Width > 0 && Height > 0
+                    && (Math.Abs(ClientSize.Width - Width) > 0.5 || Math.Abs(ClientSize.Height - Height) > 0.5);
+                Visual coordRoot = pendingResize ? designGrid! : this;
+                double viewScale = 1.0, viewOffX = 0.0;
+                if (pendingResize)
+                {
+                    var gridSize = coordRoot.Bounds.Size;
+                    double layoutScale = LayoutHelper.GetLayoutScale(this);
+                    var target = UseLayoutRounding
+                        ? LayoutHelper.RoundLayoutSizeUp(new Size(Width, Height), layoutScale)
+                        : new Size(Width, Height);
+                    viewScale = Math.Min(target.Width / gridSize.Width, target.Height / gridSize.Height);
+                    var arranged = new Size(gridSize.Width * viewScale, gridSize.Height * viewScale);
+                    if (UseLayoutRounding) arranged = LayoutHelper.RoundLayoutSizeUp(arranged, layoutScale);
+                    viewOffX = (target.Width - arranged.Width) / 2.0;
+                    if (UseLayoutRounding) viewOffX = LayoutHelper.RoundLayoutValue(viewOffX, layoutScale);
+                }
+                double ToWindowX(double x) => pendingResize ? viewOffX + x * viewScale : x;
+
+                var a = _imgTubeFrame.TranslatePoint(new Point(UnflipX(offX + minCol * sc), ah / 2), coordRoot);
+                var b = _imgTubeFrame.TranslatePoint(new Point(UnflipX(offX + (maxCol + 1) * sc), ah / 2), coordRoot);
                 if (a == null || b == null) return false;
 
-                double artL = Math.Min(a.Value.X, b.Value.X), artR = Math.Max(a.Value.X, b.Value.X);
+                double ax = ToWindowX(a.Value.X), bx = ToWindowX(b.Value.X);
+                double artL = Math.Min(ax, bx), artR = Math.Max(ax, bx);
 
                 // Her own layer (drop shadow, emote art) can reach past the glass.
                 if (_avatarBorder.Bounds.Width > 0
-                    && _avatarBorder.TranslatePoint(default, this) is { } al
-                    && _avatarBorder.TranslatePoint(new Point(_avatarBorder.Bounds.Width, 0), this) is { } ar)
+                    && _avatarBorder.TranslatePoint(default, coordRoot) is { } al
+                    && _avatarBorder.TranslatePoint(new Point(_avatarBorder.Bounds.Width, 0), coordRoot) is { } ar)
                 {
-                    artL = Math.Min(artL, Math.Min(al.X, ar.X));
-                    artR = Math.Max(artR, Math.Max(al.X, ar.X));
-                    axisPx = (al.X + ar.X) / 2.0 * DesktopScaling;
+                    double alX = ToWindowX(al.X), arX = ToWindowX(ar.X);
+                    artL = Math.Min(artL, Math.Min(alX, arX));
+                    artR = Math.Max(artR, Math.Max(alX, arX));
+                    axisPx = (alX + arX) / 2.0 * DesktopScaling;
                 }
 
                 leftInset = Math.Max(0, (int)Math.Floor(artL * DesktopScaling));
