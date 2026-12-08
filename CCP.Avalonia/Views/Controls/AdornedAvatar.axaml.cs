@@ -1,10 +1,16 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Animation;
+using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
+using Avalonia.Styling;
 using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Services;
 using Serilog;
 
 namespace ConditioningControlPanel.Avalonia.Views.Controls
@@ -35,6 +41,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             AvaloniaProperty.Register<AdornedAvatar, string?>(nameof(FrameId));
         public string? FrameId { get => GetValue(FrameIdProperty); set => SetValue(FrameIdProperty, value); }
         private readonly Ellipse _presenceDot;
+        private Ellipse? _pulse;
+        private CancellationTokenSource? _pulseCts;
+        private TopLevel? _pulseTopLevel;
+        internal int PulseStartCount { get; private set; }
+        internal bool IsPulsing => _pulse != null;
 
         public AdornedAvatar()
         {
@@ -46,6 +57,163 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             _presenceDot = this.FindControl<Ellipse>("PresenceDotShape")!;
             ApplySize();
             ApplyDecoration();
+        }
+
+        /// <summary>
+        /// One highlight ring (OwnAvatarPulse): a gold ring the size of the frame rises in, holds, then grows out and
+        /// fades, and is removed. Opacity and scale on one small ellipse only (no Effect, the HoverPop transform is not
+        /// touched). A second pulse replaces a running one.
+        /// </summary>
+        internal void Pulse(AvatarPulsePlan plan)
+        {
+            try
+            {
+                StopPulse();
+                var size = AvatarSize;
+                if (double.IsNaN(size) || double.IsInfinity(size) || size <= 0) size = 104d;
+                var d = size / ShopCosmeticsRegistry.FrameWindowRatio;
+                var ring = new Ellipse
+                {
+                    Width = d,
+                    Height = d,
+                    Margin = new Thickness(-(d - size) / 2d),
+                    Stroke = new SolidColorBrush(Color.FromRgb(0xFF, 0xCF, 0x6B)),
+                    StrokeThickness = Math.Max(2, size * 0.035),
+                    IsHitTestVisible = false,
+                    Opacity = 0,
+                    RenderTransformOrigin = RelativePoint.Center,
+                    RenderTransform = new ScaleTransform(1, 1),
+                    Tag = "avatar-pulse",
+                };
+                _pulse = ring;
+                PulseStartCount++;
+                _root.Children.Add(ring);
+                var cts = _pulseCts = new CancellationTokenSource();
+                HookPulseTopLevel();
+                _ = RunPulseAsync(ring, plan, cts);
+            }
+            catch (Exception ex) { Log.Debug("AdornedAvatar: pulse failed: {E}", ex.Message); }
+        }
+
+        internal void StopPulse()
+        {
+            var cts = _pulseCts;
+            _pulseCts = null;
+            if (cts != null)
+            {
+                try { cts.Cancel(); } catch { }
+                cts.Dispose();
+            }
+            if (_pulse != null)
+            {
+                _root.Children.Remove(_pulse);
+                _pulse = null;
+            }
+            UnhookPulseTopLevel();
+        }
+
+        protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+        {
+            base.OnDetachedFromVisualTree(e);
+            StopPulse();
+        }
+
+        private void HookPulseTopLevel()
+        {
+            UnhookPulseTopLevel();
+            if (TopLevel.GetTopLevel(this) is { PlatformImpl: not null } top)
+            {
+                _pulseTopLevel = top;
+                top.Closed += OnPulseTopLevelClosed;
+            }
+        }
+
+        private void UnhookPulseTopLevel()
+        {
+            if (_pulseTopLevel != null)
+            {
+                _pulseTopLevel.Closed -= OnPulseTopLevelClosed;
+                _pulseTopLevel = null;
+            }
+        }
+
+        private void OnPulseTopLevelClosed(object? sender, EventArgs e) => StopPulse();
+
+        private async Task RunPulseAsync(Ellipse ring, AvatarPulsePlan plan, CancellationTokenSource cts)
+        {
+            var token = cts.Token;
+            try
+            {
+                // Animate the Visual (ring), never the Transform: Avalonia casts Animation.RunAsync's target to Visual.
+                var rise = new Animation
+                {
+                    Duration = TimeSpan.FromMilliseconds(plan.RiseMs),
+                    Easing = new QuadraticEaseOut(),
+                    Children =
+                    {
+                        new KeyFrame { Cue = new Cue(0), Setters = { new Setter(OpacityProperty, 0d) } },
+                        new KeyFrame { Cue = new Cue(1), Setters = { new Setter(OpacityProperty, plan.Peak) } },
+                    },
+                };
+                ring.Opacity = plan.Peak;
+                await rise.RunAsync(ring, token);
+                if (plan.HoldMs > 0)
+                    await Task.Delay(TimeSpan.FromMilliseconds(plan.HoldMs), token);
+                var fall = new Animation
+                {
+                    Duration = TimeSpan.FromMilliseconds(plan.FallMs),
+                    Easing = new QuadraticEaseIn(),
+                    Children =
+                    {
+                        new KeyFrame { Cue = new Cue(0), Setters = { new Setter(OpacityProperty, plan.Peak) } },
+                        new KeyFrame { Cue = new Cue(1), Setters = { new Setter(OpacityProperty, 0d) } },
+                    },
+                };
+                var grow = new Animation
+                {
+                    Duration = TimeSpan.FromMilliseconds(plan.FallMs),
+                    Easing = new CubicEaseOut(),
+                    Children =
+                    {
+                        new KeyFrame
+                        {
+                            Cue = new Cue(0),
+                            Setters =
+                            {
+                                new Setter(ScaleTransform.ScaleXProperty, 1d),
+                                new Setter(ScaleTransform.ScaleYProperty, 1d),
+                            },
+                        },
+                        new KeyFrame
+                        {
+                            Cue = new Cue(1),
+                            Setters =
+                            {
+                                new Setter(ScaleTransform.ScaleXProperty, plan.GrowTo),
+                                new Setter(ScaleTransform.ScaleYProperty, plan.GrowTo),
+                            },
+                        },
+                    },
+                };
+                ring.Opacity = 0;
+                await Task.WhenAll(fall.RunAsync(ring, token), grow.RunAsync(ring, token));
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { Log.Debug("AdornedAvatar: pulse failed: {E}", ex.Message); }
+            finally
+            {
+                if (ReferenceEquals(_pulse, ring))
+                {
+                    _root.Children.Remove(ring);
+                    _pulse = null;
+                }
+                if (ReferenceEquals(_pulseCts, cts))
+                {
+                    _pulseCts = null;
+                    UnhookPulseTopLevel();
+                    cts.Dispose();
+                }
+            }
         }
 
         // ---- the avatar picture ---------------------------------------------------------

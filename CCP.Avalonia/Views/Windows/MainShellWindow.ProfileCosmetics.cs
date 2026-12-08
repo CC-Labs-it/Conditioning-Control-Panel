@@ -209,6 +209,50 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         internal DispatcherTimer? _pinCapNoticeTimer;
+        private DispatcherTimer? _avatarPulseTimer;
+        private bool _avatarPulseCloseHooked;
+        internal TimeSpan AvatarPulseDelay = TimeSpan.FromMilliseconds(ConditioningControlPanel.Services.OwnAvatarPulse.DelayMs);
+        internal bool AvatarPulsePending => _avatarPulseTimer?.IsEnabled == true;
+
+        /// <summary>The Prize Counter's "See it on your profile": once the page has settled, one highlight ring round
+        /// your avatar (OwnAvatarPulse: none with motion Off, softer with Gentle visuals). WPF MainWindow.ProfileCosmetics.cs:496.</summary>
+        internal void PulseOwnAvatarSoon()
+        {
+            if (PlatformImpl == null) return;
+            var plan = ConditioningControlPanel.Services.OwnAvatarPulse.For(
+                ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.Level,
+                ConditioningControlPanel.Services.Safety.GentleVisuals.On);
+            if (plan is not { } p) return;
+            if (!_avatarPulseCloseHooked)
+            {
+                _avatarPulseCloseHooked = true;
+                Closed += (_, _) => StopOwnAvatarPulse();
+            }
+            _avatarPulseTimer?.Stop();
+            var panicBefore = ConditioningControlPanel.Services.Safety.PanicAftermath.PanicCount;
+            var timer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = AvatarPulseDelay };
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                if (ReferenceEquals(_avatarPulseTimer, timer)) _avatarPulseTimer = null;
+                try
+                {
+                    if (PlatformImpl == null || ConditioningControlPanel.Services.Safety.PanicAftermath.PanicCount != panicBefore || !IsVisible) return;
+                    if (_profileViewingSelf && ProfilePage?.IsVisible == true)
+                        ProfilePage.ProfileHeroAvatar?.Pulse(p);
+                }
+                catch (Exception ex) { Log.Debug("PulseOwnAvatarSoon: {E}", ex.Message); }
+            };
+            _avatarPulseTimer = timer;
+            timer.Start();
+        }
+
+        internal void StopOwnAvatarPulse()
+        {
+            _avatarPulseTimer?.Stop();
+            _avatarPulseTimer = null;
+            ProfilePage?.ProfileHeroAvatar?.StopPulse();
+        }
 
         /// <summary>A dead click at the cap reads as a broken tile, so the unlock summary says why for 2.5 s.</summary>
         private void FlashPinCapNotice()

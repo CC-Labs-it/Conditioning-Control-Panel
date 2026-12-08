@@ -185,9 +185,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 {
                     var rack = ShownPlaces.RackKey(place);
                     if (rack != null) panel.OpenStudioModule(rack);
-                    else panel.ShowTab(ShownPlaces.ProfileTab);
+                    else { panel.ShowTab(ShownPlaces.ProfileTab); panel.PulseOwnAvatarSoon(); }
                 }
-                if (Windows.MainShellWindow.Current is { } panel)
+                if (Windows.MainShellWindow.Current is { PlatformImpl: not null } panel)
                 {
                     // WPF PrizeCounterHostService.GoTo: straight there only when the panel is up and the launcher is not.
                     var launcher = Windows.LauncherWindow.Instance;
