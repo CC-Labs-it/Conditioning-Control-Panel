@@ -1,0 +1,518 @@
+// Material upgrades: skin, hair, eyes, lashes, mouth and cloth. Works from the material names the manifest gives,
+// with name patterns as a fallback, so a new glb from lane MODEL is picked up without code changes.
+// Round 2 (beauty pass): soft skin (diffuse lit by a blurred normal, weak specular detail, even fair tone, lip gloss),
+// soft hair (gentle roots and strand variation, a depth cue from the distance to the head centre, broad low highlight),
+// eyes with a lid shadow, softer whites and a small catchlight, fuller lashes.
+// Every number lives in TUNE and can be overridden for look-dev with ?tune=key:value,key:value.
+import * as THREE from 'three';
+
+export const TUNE = {
+  // skin
+  skinSat: 0.58,          // saturation of the skin maps (1 = as painted)
+  skinBright: 1.06,      // overall skin brightness
+  skinSpec: 0.32,        // specular intensity (default 1 would be 0.04 F0)
+  skinRough: 1.18,       // multiplier on the roughness map
+  skinSheen: 0.12,
+  skinLift: 0.9,         // softens the darkest painted texels (brows) toward a lighter brown
+  skinDetail: 0.22,      // normal map strength for the specular (fine pores)
+  skinDiffNrm: 0.85,     // normal map strength for the diffuse, read from a blurred mip
+  skinDiffBias: 3.5,     // mip bias of that blurred read
+  sssWrap: 0.4,          // how far light wraps past the terminator (red channel; green and blue less)
+  sssTint: 0.28,         // strength of the warm glow there
+  lipSat: 1.05, lipRough: 0.3, lipSpec: 0.75,
+  // hair
+  hairRoot: 0.9, hairRootA: 0.12, hairRootB: 0.7, hairVar: 0.18,
+  hairAO: 0.8, hairAOr0: 0.09, hairAOr1: 0.14, hairSphere: 0.5,   // darker where cards sit near the scalp (metres from head centre)
+  hairRough: 0.5, hairSpec: 0.25, hairAniso: 0.5, hairSheen: 0.1, hairLift: 1.0,
+  // eyes
+  lidShadow: 0.55, scleraTone: 0.88, catchK: 6.0, catchF: 0.3, eyeAO: 0.3, eyeEnv: 0.45, eyeFilm: 0.35, eyeSpec: 0.35,
+  lashBoost: 1.35, lashDark: 0.7,
+};
+
+export function applyTune(str) {
+  if (!str) return;
+  for (const pair of str.split(',')) {
+    const [k, v] = pair.split(':');
+    if (k in TUNE && Number.isFinite(parseFloat(v))) TUNE[k] = parseFloat(v);
+  }
+}
+
+const STD_KEYS = ['name', 'color', 'map', 'normalMap', 'normalMapType', 'normalScale', 'roughness', 'roughnessMap',
+  'metalness', 'metalnessMap', 'aoMap', 'aoMapIntensity', 'emissive', 'emissiveMap', 'emissiveIntensity', 'alphaMap',
+  'transparent', 'opacity', 'alphaTest', 'side', 'vertexColors', 'bumpMap', 'bumpScale', 'lightMap',
+  'lightMapIntensity', 'envMapIntensity', 'flatShading', 'alphaHash', 'depthWrite', 'depthTest', 'blending'];
+
+function toPhysical(src) {
+  if (src.isMeshPhysicalMaterial) return src.clone();
+  const m = new THREE.MeshPhysicalMaterial();
+  for (const k of STD_KEYS) {
+    if (src[k] === undefined) continue;
+    if (src[k] && typeof src[k].clone === 'function' && !src[k].isTexture) m[k] = src[k].clone();
+    else m[k] = src[k];
+  }
+  m.userData = { ...src.userData };
+  return m;
+}
+
+const LUMA = 'vec3( 0.2126, 0.7152, 0.0722 )';
+
+// ---------- skin ----------
+function skinPatch(mat, u, isFace) {
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, u);
+    let lights = THREE.ShaderChunk.lights_physical_pars_fragment;
+    const line = 'reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );';
+    if (!lights.includes(line)) { console.warn('[stage] skin patch point not found'); return; }
+    // Diffuse uses the blurred normal; only a soft warm glow wraps past the terminator.
+    lights = lights.replace(line, `
+      float sNL = dot( skinDiffN, directLight.direction );
+      float sPlain = saturate( sNL );
+      vec3 sW = skinWrap;
+      vec3 sWrapNL = saturate( ( vec3( sNL ) + sW ) / ( 1.0 + sW ) );
+      vec3 sBleed = max( sWrapNL - vec3( sPlain ), 0.0 ) * skinTint * pow( 1.0 - sPlain, 1.5 );
+      reflectedLight.directDiffuse += ( vec3( sPlain ) + sBleed ) * directLight.color * diffuseBRDF * ( 1.0 - F );`);
+    const head = `uniform vec3 skinWrap;\nuniform vec3 skinTint;\nuniform float skinSat;\nuniform vec3 skinTone;
+uniform float skinDiffNrm;\nuniform float skinDiffBias;\nuniform float skinRoughMul;
+uniform float lipSat;\nuniform float skinLift;\nuniform float lipRough;\nuniform float lipOn;\nvec3 skinDiffN;\nfloat lipM = 0.0;\n`;
+    let maps = THREE.ShaderChunk.lights_fragment_maps.replace('getIBLIrradiance( geometryNormal )', 'getIBLIrradiance( skinDiffN )');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <lights_physical_pars_fragment>', head + lights)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        {
+          vec3 sc = diffuseColor.rgb;
+          #ifdef USE_MAP
+            // Lips: an ellipse in the face UVs, gated by how red the texel is.
+            vec2 lq = ( vMapUv - vec2( 0.5, 0.742 ) ) / vec2( 0.082, 0.042 );
+            float lred = smoothstep( 0.015, 0.07, sc.r - sc.g * 1.08 );
+            lipM = lipOn * ( 1.0 - smoothstep( 0.7, 1.05, length( lq ) ) ) * lred;
+          #endif
+          float sl = dot( sc, ${LUMA} );
+          vec3 graded = mix( vec3( sl ), sc, skinSat ) * skinTone;
+          graded = mix( graded, graded * 0.6 + vec3( 0.09, 0.066, 0.046 ), skinLift * ( 1.0 - smoothstep( 0.03, 0.22, sl ) ) );
+          vec3 lips = mix( vec3( sl ), sc, lipSat ) * skinTone;
+          diffuseColor.rgb = mix( graded, lips, lipM );
+        }`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor = mix( min( roughnessFactor * skinRoughMul, 1.0 ), lipRough, lipM );`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        #ifdef USE_NORMALMAP_TANGENTSPACE
+          vec3 sbN = texture( normalMap, vNormalMapUv, skinDiffBias ).xyz * 2.0 - 1.0;
+          sbN.xy *= skinDiffNrm;
+          skinDiffN = normalize( tbn * sbN );
+        #else
+          skinDiffN = normal;
+        #endif`)
+      .replace('#include <lights_fragment_maps>', maps);
+    // More specular on the lips: scale the specular colour after it is set up.
+    shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>',
+      '#include <lights_fragment_begin>\n        material.specularColor *= mix( 1.0, 2.2, lipM );\n        material.specularColorBlended *= mix( 1.0, 2.2, lipM );');
+  };
+  mat.customProgramCacheKey = () => 'skin-v4' + (isFace ? 'f' : 'b');
+}
+
+// ---------- hair ----------
+// fringeBelow > 0: this is the blended fringe pass, it draws only what the cut-out core pass left (alpha below it).
+function hairPatch(mat, u, fringeBelow = 0) {
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, u);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vHairW;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\n  vHairW = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
+    let fs = shader.fragmentShader;
+    if (fringeBelow > 0) fs = fs.replace('#include <alphatest_fragment>',
+      `#include <alphatest_fragment>\n      if ( diffuseColor.a >= ${fringeBelow.toFixed(3)} ) discard;\n      diffuseColor.a = diffuseColor.a / ${fringeBelow.toFixed(3)} * 0.6;`);
+    fs = fs
+      .replace('#include <map_pars_fragment>', `#include <map_pars_fragment>
+uniform float hairRoot;\nuniform float hairVar;\nuniform float hairDebug;\nuniform float hairRootA;\nuniform float hairRootB;
+uniform vec3 hairHeadC;\nuniform float hairAO;\nuniform float hairAOr0;\nuniform float hairAOr1;\nvarying vec3 vHairW;\nfloat hAOk = 1.0;`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+      #ifdef USE_MAP
+        float hStrand = sampledDiffuseColor.a;
+        float hRoot = smoothstep( hairRootA, hairRootB, vMapUv.y );
+        diffuseColor.rgb *= mix( hairRoot, 1.0, hRoot ) * mix( 1.0 - hairVar, 1.0 + 0.2 * hairVar, hStrand );
+        hAOk = mix( hairAO, 1.0, smoothstep( hairAOr0, hairAOr1, length( vHairW - hairHeadC ) ) );
+        if ( hairDebug > 1.5 ) diffuseColor.rgb = vec3( hAOk );
+        else if ( hairDebug > 0.5 ) diffuseColor.rgb = vec3( vMapUv.y, hStrand, 0.0 );
+      #endif`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      {
+        // Shade the cards like one soft volume: bend each card's normal toward the outward direction from the
+        // head centre, so flipped or tilted cards stop reading as dark painted streaks.
+        vec3 hOut = normalize( ( viewMatrix * vec4( normalize( vHairW - hairHeadC ), 0.0 ) ).xyz );
+        normal = normalize( mix( normal, hOut, hairSphere ) );
+      }`)
+      .replace('#include <opaque_fragment>', 'outgoingLight *= hAOk;\n      #include <opaque_fragment>');
+    fs = fs.replace('uniform float hairAOr1;', 'uniform float hairAOr1;\nuniform float hairSphere;');
+    shader.fragmentShader = fs;
+  };
+  mat.customProgramCacheKey = () => 'hair-v4-' + fringeBelow;
+}
+
+// ---------- eyes ----------
+// Iris tint inside the iris disc of the eye texture, softer whites, a shadow from the upper lid (from the world height
+// above the eyeball centre), a little darkening toward the corners, and a small catchlight fixed in view space.
+function eyePatch(mat, u) {
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, u);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vEyeW;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\n  vEyeW = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <map_pars_fragment>', `#include <map_pars_fragment>
+uniform vec3 irisTint;\nuniform float irisMix;\nuniform float scleraTone;\nuniform vec3 eyeC0;\nuniform vec3 eyeC1;\nuniform float eyeR;
+uniform float lidShadow;\nuniform float eyeDebug;\nuniform float eyeAO;\nuniform float catchK;\nuniform float catchF;\nvarying vec3 vEyeW;`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+      #ifdef USE_MAP
+        float irisD = length( vMapUv - vec2( 0.5 ) );
+        float irisDisc = 1.0 - smoothstep( 0.118, 0.14, irisD );
+        float irisM = irisDisc * smoothstep( 0.052, 0.07, irisD ) * irisMix;
+        float irisL = dot( diffuseColor.rgb, ${LUMA} );
+        diffuseColor.rgb = mix( diffuseColor.rgb, irisTint * irisL * 2.6, irisM );
+        diffuseColor.rgb *= mix( vec3( scleraTone, scleraTone * 0.985, scleraTone * 0.975 ), vec3( 1.0 ), irisDisc );
+      #endif`)
+      .replace('#include <opaque_fragment>', `{
+        vec3 ec = ( distance( vEyeW, eyeC0 ) < distance( vEyeW, eyeC1 ) ) ? eyeC0 : eyeC1;
+        vec3 ed = ( vEyeW - ec ) / eyeR;
+        float lid = smoothstep( -0.45, 0.3, ed.y );
+        float corner = smoothstep( 0.45, 1.0, abs( ed.x ) );
+        outgoingLight *= ( 1.0 - lidShadow * lid ) * ( 1.0 - eyeAO * corner );
+        vec3 cV = normalize( vViewPosition );
+        vec3 cR = reflect( - cV, normalize( normal ) );
+        float cK = pow( max( dot( cR, normalize( vec3( 0.16, 0.2, 0.97 ) ) ), 0.0 ), 900.0 );
+        float cF = pow( max( dot( cR, normalize( vec3( -0.05, -0.3, 0.95 ) ) ), 0.0 ), 200.0 );
+        outgoingLight += vec3( 1.0, 0.98, 0.96 ) * ( cK * catchK + cF * catchF ) * ( 1.0 - lid * 0.8 );
+        if ( eyeDebug > 0.5 ) outgoingLight = eyeDebug > 1.5 ? fract( ed * 2.0 ) : vec3( lid, corner, 0.0 );
+      }
+      #include <opaque_fragment>`);
+  };
+  mat.customProgramCacheKey = () => 'eye-v4';
+}
+
+// ---------- lashes ----------
+function lashPatch(mat, u) {
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, u);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\nuniform float lashBoost;')
+      .replace('#include <alphatest_fragment>', 'diffuseColor.a = min( 1.0, diffuseColor.a * lashBoost );\n#include <alphatest_fragment>');
+  };
+  mat.customProgramCacheKey = () => 'lash-v1';
+}
+
+export function createLook(model, manifest, opts = {}) {
+  applyTune(opts.tune);
+  const T = TUNE;
+  const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
+  const skinU = {
+    skinWrap: { value: v3(T.sssWrap, T.sssWrap * 0.5, T.sssWrap * 0.35) },
+    skinTint: { value: v3(T.sssTint, T.sssTint * 0.4, T.sssTint * 0.3) },
+    skinSat: { value: T.skinSat }, skinDiffNrm: { value: T.skinDiffNrm }, skinDiffBias: { value: T.skinDiffBias },
+    skinRoughMul: { value: T.skinRough }, skinLift: { value: T.skinLift }, lipSat: { value: T.lipSat }, lipRough: { value: T.lipRough },
+  };
+  const hairU = {
+    hairRoot: { value: T.hairRoot }, hairVar: { value: T.hairVar }, hairDebug: { value: 0 },
+    hairRootA: { value: T.hairRootA }, hairRootB: { value: T.hairRootB },
+    hairHeadC: { value: v3(0, 1.7, 0) }, hairAO: { value: T.hairAO }, hairAOr0: { value: T.hairAOr0 }, hairAOr1: { value: T.hairAOr1 }, hairSphere: { value: T.hairSphere },
+  };
+  const eyeU = {
+    irisTint: { value: new THREE.Color(0.4, 0.6, 0.8) }, irisMix: { value: 0 }, scleraTone: { value: T.scleraTone },
+    eyeC0: { value: v3(0.03, 1.69, 0.08) }, eyeC1: { value: v3(-0.03, 1.69, 0.08) }, eyeR: { value: 0.012 },
+    lidShadow: { value: T.lidShadow }, eyeDebug: { value: 0 }, eyeAO: { value: T.eyeAO }, catchK: { value: T.catchK }, catchF: { value: T.catchF },
+  };
+  const lashU = { lashBoost: { value: T.lashBoost } };
+
+  const names = manifest.materials || {};
+  const hairMats = [];
+  const hairBases = new Map();
+  const eyeMats = [];
+  const skinMats = [];
+  const report = [];
+  const seen = new Map(); // source material -> replacement, so shared materials stay shared
+  const eyeMeshes = [];
+
+  const is = (mat, key, re) => {
+    const n = (mat.name || '');
+    const want = names[key];
+    if (want && (n === want || n.startsWith(want + '.') || n.startsWith(want + '_'))) return true;
+    return re ? re.test(n) : false;
+  };
+  const kindOf = (mat, mesh) => {
+    const n = mat.name || '';
+    if (is(mat, 'hair', /hair/i)) return 'hair';
+    if (is(mat, 'lashes', /lash/i)) return 'lashes';
+    if (/brow/i.test(n)) return 'brows';
+    if (/occlu|tear|shadow|meniscus|fluid/i.test(n)) return 'eyeFx';
+    if (is(mat, 'eyes', /eye/i) || /cornea|iris/i.test(n)) return 'eyes';
+    if (/teeth|tooth|tongue|mouth/i.test(n)) return 'mouth';
+    if (is(mat, 'skinFace', /skin.*face|face.*skin/i) || is(mat, 'skinBody', /skin/i)) return 'skin';
+    if (mesh && /hair/i.test(mesh.name)) return 'hair';
+    return 'cloth';
+  };
+
+  const hairPasses = [];
+
+  model.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = true;
+    o.receiveShadow = true;
+    o.frustumCulled = false; // skinned bounds do not follow morphs or poses
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    const out = mats.map((src) => {
+      const kind = kindOf(src, o);
+      const key = src.uuid;
+      if (seen.has(key)) return seen.get(key).mat;
+      const mat = upgrade(src, kind);
+      seen.set(key, { mat, kind });
+      report.push(`${src.name || '(unnamed)'} -> ${kind}${src.map ? ' map' : ''}${src.normalMap ? ' nrm' : ''}${src.transparent ? ' transparent' : ''}${src.alphaTest ? ' alphaTest=' + src.alphaTest : ''}`);
+      return mat;
+    });
+    o.material = Array.isArray(o.material) ? out : out[0];
+    const kinds = mats.map((m) => seen.get(m.uuid)?.kind);
+    if (kinds.includes('hair') && !Array.isArray(o.material)) hairPasses.push(o);
+    if (kinds.includes('eyes')) eyeMeshes.push(o);
+    if (kinds.includes('lashes')) o.renderOrder = 3;
+    if (kinds.includes('eyeFx')) o.renderOrder = 2;
+    if (kinds.every((k) => k === 'eyeFx' || k === 'lashes' || k === 'brows' || k === 'hair' || k === 'eyes')) o.castShadow = false;
+  });
+
+  // Hair: alpha-to-coverage cut-out that writes depth, then a blended pass for the fringe the cut left.
+  for (const mesh of hairPasses) {
+    const core = mesh.material;
+    const soft = core.clone();
+    const cut = opts.hairCut ?? 0.3;
+    core.alphaTest = cut;
+    core.transparent = false;
+    core.depthWrite = true;
+    core.side = THREE.DoubleSide;
+    core.alphaToCoverage = true;
+    soft.alphaTest = 0.04;
+    soft.transparent = true;
+    soft.depthWrite = false;
+    soft.side = THREE.DoubleSide;
+    soft.alphaToCoverage = false;
+    hairPatch(core, hairU);
+    hairPatch(soft, hairU, cut);
+    if (opts.quality === 'low' || opts.hairPasses === 1) continue;
+    hairMats.push(soft);
+    const second = mesh.clone(false);
+    second.material = soft;
+    second.name = mesh.name + '__soft';
+    second.castShadow = false;
+    second.renderOrder = 2;
+    second.userData.stageHelper = true;
+    mesh.parent.add(second);
+    if (mesh.isSkinnedMesh) second.bind(mesh.skeleton, mesh.bindMatrix);
+    let vis = mesh.visible;
+    Object.defineProperty(mesh, 'visible', { get: () => vis, set: (v) => { vis = v; second.visible = v; }, configurable: true });
+  }
+
+  function upgrade(src, kind) {
+    let m;
+    switch (kind) {
+      case 'skin': {
+        m = toPhysical(src);
+        const isFace = is(src, 'skinFace');
+        m.side = THREE.FrontSide; // the glb marks the face double-sided; back faces inside the nostrils drew a dark ring
+        m.roughness = src.roughnessMap ? 1.0 : 0.6;
+        m.metalness = 0;
+        m.metalnessMap = null;
+        m.specularIntensity = T.skinSpec;
+        m.sheen = T.skinSheen;
+        m.sheenColor = new THREE.Color(1.0, 0.9, 0.9);
+        m.sheenRoughness = 0.6;
+        m.envMapIntensity = 0.8;
+        if (m.normalScale) m.normalScale.set(T.skinDetail, T.skinDetail);
+        if (opts.dev?.skinNormals === false) m.normalMap = null;
+        const u = { ...skinU, skinTone: { value: v3(T.skinBright, T.skinBright, T.skinBright) }, lipOn: { value: isFace ? 1 : 0 } };
+        m.userData.skinU = u;
+        m.userData.isFace = isFace;
+        skinMats.push(m);
+        if (opts.dev?.skinPlain !== true) skinPatch(m, u, isFace);
+        break;
+      }
+      case 'hair': {
+        m = toPhysical(src);
+        m.metalness = 0;
+        m.roughness = T.hairRough;
+        m.roughnessMap = null;
+        m.specularIntensity = T.hairSpec;
+        m.anisotropy = T.hairAniso;
+        m.anisotropyRotation = Math.PI / 2;
+        m.sheen = T.hairSheen;
+        m.sheenRoughness = 0.5;
+        m.sheenColor = new THREE.Color(1.0, 0.92, 0.8);
+        m.envMapIntensity = 0.55;
+        m.side = THREE.DoubleSide;
+        hairMats.push(m);
+        if (m.map && !hairBases.has(m.map)) hairBases.set(m.map, meanColor(m.map));
+        break;
+      }
+      case 'eyes': {
+        m = toPhysical(src);
+        m.metalness = 0;
+        // A rough base with a sharp clear coat: a rough glossy base reflected the room as a milky haze over the pupil.
+        m.roughness = 0.55;
+        m.specularIntensity = T.eyeSpec;
+        m.clearcoat = 0.8;
+        m.clearcoatRoughness = 0.0;
+        m.envMapIntensity = T.eyeEnv;
+        m.side = THREE.FrontSide;
+        eyePatch(m, eyeU);
+        eyeMats.push(m);
+        break;
+      }
+      case 'eyeFx': {
+        m = src.clone();
+        m.depthWrite = false;
+        if (!m.transparent && !m.alphaTest) m.transparent = true;
+        // The wet film over the eye reflected the whole room and greyed the whites; keep only a faint sheen.
+        m.envMapIntensity = T.eyeFilm;
+        break;
+      }
+      case 'lashes':
+      case 'brows': {
+        m = src.clone();
+        m.side = THREE.DoubleSide;
+        m.transparent = true;
+        m.alphaTest = 0.02;
+        m.alphaToCoverage = false;
+        m.depthWrite = false;
+        m.roughness = 0.7;
+        m.metalness = 0;
+        m.color.multiplyScalar(T.lashDark);
+        lashPatch(m, lashU);
+        break;
+      }
+      case 'mouth': {
+        m = src.clone();
+        m.envMapIntensity = 0.5;
+        break;
+      }
+      default: {
+        m = src.clone();
+        if (m.metalness !== undefined && m.metalness > 0.9 && !m.metalnessMap) m.metalness = 0.85;
+        m.envMapIntensity = 1.0;
+      }
+    }
+    m.name = src.name;
+    m.userData.stageKind = kind;
+    return m;
+  }
+
+  // One skin tone: the body maps are scaled so their average colour matches the face map's.
+  {
+    const face = skinMats.find((m) => m.userData.isFace && m.map);
+    const faceMean = face ? meanColor(face.map, true) : null;
+    for (const m of skinMats) {
+      const tone = m.userData.skinU.skinTone.value;
+      tone.set(T.skinBright, T.skinBright, T.skinBright);
+      if (!faceMean || m === face || !m.map) continue;
+      const mean = meanColor(m.map, true);
+      if (!mean) continue;
+      const c = (a, b) => Math.min(1.35, Math.max(0.75, a / Math.max(0.01, b)));
+      tone.set(T.skinBright * c(faceMean.r, mean.r), T.skinBright * c(faceMean.g, mean.g), T.skinBright * c(faceMean.b, mean.b));
+    }
+  }
+
+  // Rig hooks: the hair depth cue follows the head; the lid shadow follows the two eyeball centres.
+  let headBone = null; const headLocal = new THREE.Vector3();
+  const eyeLocal = [new THREE.Vector3(), new THREE.Vector3()];
+  function attachRig(bones, sk = {}) {
+    headBone = bones[sk.head || 'head'] || null;
+    if (!headBone) return;
+    model.updateMatrixWorld(true);
+    const s = (manifest.height || 1.82) / 1.82;
+    const hp = headBone.getWorldPosition(new THREE.Vector3());
+    headLocal.copy(headBone.worldToLocal(hp.clone().add(v3(0, 0.085 * s, 0.005 * s))));
+    // Eyeball centres from the skinned eye vertices.
+    const pts = [[], []];
+    const p = new THREE.Vector3();
+    for (const mesh of eyeMeshes) {
+      const n = mesh.geometry.attributes.position.count;
+      for (let i = 0; i < n; i++) {
+        mesh.getVertexPosition(i, p);
+        mesh.localToWorld(p);
+        pts[p.x >= hp.x ? 0 : 1].push(p.clone());
+      }
+    }
+    let r = 0;
+    pts.forEach((arr, k) => {
+      if (!arr.length) return;
+      const c = arr.reduce((a, b) => a.add(b), new THREE.Vector3()).multiplyScalar(1 / arr.length);
+      // The mesh is the visible front cap of the eyeball, so the centroid sits forward: use the bounding box centre
+      // in x and y and push z back by the half height.
+      const box = new THREE.Box3().setFromPoints(arr);
+      const ctr = box.getCenter(new THREE.Vector3());
+      const half = (box.max.y - box.min.y) / 2;
+      r = Math.max(r, half);
+      ctr.z = box.max.z - half;
+      void c;
+      eyeLocal[k].copy(headBone.worldToLocal(ctr));
+    });
+    if (r > 0.004) eyeU.eyeR.value = r;
+    update();
+  }
+  const tmp = new THREE.Vector3();
+  function update() {
+    if (!headBone) return;
+    hairU.hairHeadC.value.copy(headBone.localToWorld(tmp.copy(headLocal)));
+    eyeU.eyeC0.value.copy(headBone.localToWorld(tmp.copy(eyeLocal[0])));
+    eyeU.eyeC1.value.copy(headBone.localToWorld(tmp.copy(eyeLocal[1])));
+  }
+
+  let hairHex = null;
+  function setHairColor(hex) {
+    hairHex = hex;
+    const target = new THREE.Color(hex); // linear working colour
+    for (const m of hairMats) {
+      if (m.map) {
+        const base = hairBases.get(m.map) || null;
+        const luma = base ? Math.max(0.03, 0.2126 * base.r + 0.7152 * base.g + 0.0722 * base.b) : 0.5;
+        m.color.setRGB(target.r / luma, target.g / luma, target.b / luma).multiplyScalar(T.hairLift);
+        if (base) {
+          const avg = (base.r + base.g + base.b) / 3 || 1;
+          m.color.r *= avg / Math.max(0.02, base.r);
+          m.color.g *= avg / Math.max(0.02, base.g);
+          m.color.b *= avg / Math.max(0.02, base.b);
+        }
+      } else {
+        m.color.copy(target);
+      }
+      const l = 0.2126 * target.r + 0.7152 * target.g + 0.0722 * target.b;
+      m.sheenColor.setRGB(1.0, 0.94, 0.85).multiplyScalar(0.3 + 0.7 * l);
+    }
+  }
+
+  function setEyeColor(hex) { eyeU.irisTint.value.set(hex); eyeU.irisMix.value = 1; }
+  function resetEyes() { eyeU.irisMix.value = 0; }
+
+  return {
+    report, setHairColor, hairColor: () => hairHex, setEyeColor, resetEyes, attachRig, update,
+    skinUniforms: skinU, hairUniforms: hairU, eyeUniforms: eyeU, irisUniforms: eyeU, hairMats, eyeMats, skinMats,
+  };
+}
+
+// Average colour of a texture (linear), read from a small copy of its image.
+function meanColor(tex, opaqueOnly = false) {
+  try {
+    const img = tex.image;
+    if (!img || !img.width) return null;
+    const c = document.createElement('canvas');
+    c.width = c.height = 32;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(img, 0, 0, 32, 32);
+    const d = g.getImageData(0, 0, 32, 32).data;
+    let r = 0, gg = 0, b = 0, w = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      const a = opaqueOnly ? 1 : d[i + 3] / 255;
+      if (a < 0.4) continue;
+      r += srgbToLin(d[i] / 255) * a; gg += srgbToLin(d[i + 1] / 255) * a; b += srgbToLin(d[i + 2] / 255) * a; w += a;
+    }
+    if (!w) return null;
+    return new THREE.Color(r / w, gg / w, b / w);
+  } catch (e) {
+    console.warn('[stage] texture average failed', e);
+    return null;
+  }
+}
+const srgbToLin = (c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));

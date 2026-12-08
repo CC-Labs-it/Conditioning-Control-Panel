@@ -1,0 +1,66 @@
+{
+  "_about": "Lane ACT: which mocap clip plays for a mood, an emote or a named act, and what her face and eyes do while a clip plays. Ids are build/anims ids. A clip lane CLEAN marks quality 'bad' is skipped; a list means 'the first good one'. Times are clip seconds. gaze: you | head | down | up | closed | [yaw, pitch] degrees from where her head points.",
+
+  "emotions": {
+    "neutral":   { "entry": null, "fidgets": ["as_adjustclothes_idle_f", "as_adjusthair_idle_f", "as_checknails_idle_f", "as_crossedarms_idle_f", "as_hairtuckbehindear_idle_f", "as_handsonhips_idle_f", "as_headtiltcurious_idle_f", "as_look_up_idle_f", "as_lookaround_idle_f", "as_shiftarms_idle_f", "as_sigh_idle_f", "as_stepbackrelax_idle_f", "as_weightshift_left_idle_f", "as_weightshift_right_idle_f", "as_wriststretch_idle_f"] },
+    "softSmile": { "entry": null, "fidgets": ["as_hairtuckbehindear_idle_f", "as_adjusthair_idle_f", "as_headtiltcurious_idle_f", "as_weightshift_left_idle_f", "as_weightshift_right_idle_f", "as_lookaround_idle_f"] },
+    "happy":     { "entry": ["as_excited_f_gesture"], "from": 1.6, "to": 4.5, "fidgets": ["as_weightshift_left_idle_f", "as_weightshift_right_idle_f", "as_adjusthair_idle_f", "as_lookaround_idle_f", "as_headtiltcurious_idle_f"] },
+    "flirty":    { "entry": ["as_hairtuckbehindear_idle_f"], "fidgets": ["as_hairtuckbehindear_idle_f", "as_adjusthair_idle_f", "as_headtiltcurious_idle_f", "as_weightshift_right_idle_f", "as_handsonhips_idle_f"] },
+    "pout":      { "entry": ["as_crossedarms_idle_f"], "fidgets": ["as_crossedarms_idle_f", "as_sigh_idle_f", "as_shiftarms_idle_f", "as_look_left_idle_f"] },
+    "surprised": { "entry": ["as_surprised_f_gesture"], "from": 3.1, "to": 6.9, "fidgets": ["as_lookaround_idle_f", "as_look_up_idle_f", "as_shiftarms_idle_f"] },
+    "shy":       { "entry": ["as_hairtuckbehindear_idle_f"], "fidgets": ["as_hairtuckbehindear_idle_f", "as_adjustclothes_idle_f", "as_shiftarms_idle_f", "as_look_left_idle_f", "as_look_right_idle_f"] },
+    "blissed":   { "entry": ["as_sigh_idle_f"], "fidgets": ["as_sigh_idle_f", "as_stepbackrelax_idle_f", "as_wriststretch_idle_f"], "idles": ["as_breathdeep_idle_f", "as_neutral_a_idle_f"] },
+    "smug":      { "entry": ["as_confidentpose_f_gesture", "as_handsonhips_idle_f"], "fidgets": ["as_handsonhips_idle_f", "as_checknails_idle_f", "as_crossedarms_idle_f", "as_adjusthair_idle_f"] }
+  },
+
+  "emotes": {
+    "giggle": { "body": ["as_laugh_light_f_gesture"], "from": 2.2, "to": 5.6, "faceAt": 0.1, "hold": true, "headCut": 0.6, "face": "happy" },
+    "gasp":   { "body": ["as_surprised_f_gesture"], "from": 3.1, "to": 6.9, "faceAt": 0.35, "hold": true, "headCut": 0.7, "face": "surprised" },
+    "nod":      { "body": null },
+    "headTilt": { "body": null },
+    "wink":     { "body": null },
+    "blowKiss": { "body": null },
+    "eyeRoll":  { "body": null }
+  },
+
+  "acts": {
+    "greeting": { "label": "Greeting", "clips": ["as_wave_hello_f_action", "as_friendlywave_f_reaction"], "face": "happy", "gaze": "you" },
+    "goodbye":  { "label": "Goodbye", "clips": ["as_wave_goodbye_f_action", "as_friendlywave_f_reaction"], "face": "softSmile", "gaze": "you" },
+    "yes":      { "label": "Yes", "clips": ["as_nod_yes_f_gesture"], "from": 1.9, "to": 5.0, "face": "softSmile", "gaze": "you", "fallback": "nod" },
+    "no":       { "label": "No", "clips": ["as_shake_no_f_gesture"], "face": "pout", "faceK": 0.6, "gaze": "you" },
+    "thinking": { "label": "Thinking", "clips": ["as_thinking_f_reaction", "as_pensive_f_gesture"], "face": { "mouthPressLeft": 0.25, "mouthPressRight": 0.25, "browDownLeft": 0.2, "browInnerUp": 0.3, "mouthLeft": 0.15 }, "gaze": [-5, 14], "span": [1.2, 6.2] },
+    "cheer":    { "label": "Cheer", "clips": ["as_cheering_f_reaction", "as_excited_f_gesture"], "face": "happy", "gaze": "you" },
+    "thumbsUp": { "label": "Thumbs up", "clips": ["as_thumbsup_f_reaction"], "face": "happy", "faceK": 0.8, "gaze": "you" },
+    "shrug":    { "label": "Shrug", "clips": ["as_shrug_shoulders_f_gesture"], "face": { "browInnerUp": 0.55, "browOuterUpLeft": 0.35, "browOuterUpRight": 0.35, "mouthShrugLower": 0.35, "mouthPressLeft": 0.15, "mouthPressRight": 0.15 }, "gaze": "you" },
+    "shy":      { "label": "Shy", "clips": ["as_embarrassed_facecover_f_reaction", "as_hairtuckbehindear_idle_f"], "from": 2.0, "to": 6.9, "face": "shy" },
+    "laugh":    { "label": "Laugh", "clips": ["as_laugh_big_f_gesture", "as_laugh_light_f_gesture"], "face": "happy", "gaze": "you", "emote": "giggle", "emoteAt": 1.1 }
+  },
+
+  "clips": {
+    "as_look_left_idle_f":   { "gaze": "head" },
+    "as_look_right_idle_f":  { "gaze": "head" },
+    "as_look_up_idle_f":     { "gaze": "head" },
+    "as_lookaround_idle_f":  { "gaze": "head" },
+    "as_lookbehind_left_f_action":  { "gaze": "head" },
+    "as_lookbehind_right_f_action": { "gaze": "head" },
+    "as_checknails_idle_f":  { "gaze": "down", "face": "smug", "faceK": 0.5 },
+    "as_checkphone_a_f_action": { "gaze": "down" },
+    "as_checkphone_b_f_action": { "gaze": "down" },
+    "as_lookatwatch_f_action":  { "gaze": "down" },
+    "as_hairtuckbehindear_idle_f": { "face": "shy", "faceK": 0.7 },
+    "as_embarrassed_facecover_f_reaction": { "face": "shy", "gaze": "closed", "span": [2.8, 5.3] },
+    "as_crossedarms_idle_f": { "face": "pout", "faceK": 0.5 },
+    "as_sigh_idle_f":        { "face": "blissed", "faceK": 0.5 },
+    "as_yawn_stretch_f_action": { "gaze": "closed" },
+    "as_sneeze_short_f_action": { "gaze": "closed" },
+    "as_laugh_light_f_gesture": { "face": "happy" },
+    "as_laugh_big_f_gesture":   { "face": "happy" },
+    "as_surprised_f_gesture":   { "face": "surprised" },
+    "as_handsonface_shock_f_reaction": { "face": "surprised" },
+    "as_excited_f_gesture":     { "face": "happy" },
+    "as_cheering_f_reaction":   { "face": "happy" },
+    "as_sad_tearwipe_f_reaction": { "face": "pout", "gaze": "down" },
+    "as_disappointed_f_gesture":  { "face": "pout", "faceK": 0.6 },
+    "as_annoyed_f_gesture":       { "face": "pout", "faceK": 0.6 }
+  }
+}
