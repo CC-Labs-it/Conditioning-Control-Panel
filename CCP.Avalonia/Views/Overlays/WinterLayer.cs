@@ -130,6 +130,7 @@ public sealed partial class WinterLayer : Control
     internal void HandlePointerMove(float x, float y)
     {
         if (_detached || !IsVisible) return;
+        if (!float.IsFinite(x) || !float.IsFinite(y)) return;
         if (Quiet) { _mouseIn = false; return; }
         _mx = x; _my = y; _mouseIn = true;
         bool wake = _aFrost > 0.5f && WipeFrost(_mx, _my);
@@ -157,7 +158,7 @@ public sealed partial class WinterLayer : Control
         if (_detached) return;
         _panicUntil = Clock() + PanicCooldownSecs; _snapIn = false; _layoutSoon = false; _mouseIn = false; _mx = _my = -999;
         // WPF WinterLayer.cs:128-139 + SnowScene.cs:468-472: the air empties and the caps vanish, the ledges keep their snow
-        StopPanicTimer(); StopClocks(); ClearFall(); ClearJuice(); ClearDress(dispose: false); _capsA = 0; IsVisible = false; InvalidateVisual();
+        StopPanicTimer(); StopClocks(); ClearFall(); ClearJuice(); ClearDress(dispose: false); lock (_gate) _capsA = 0; IsVisible = false; InvalidateVisual();
         _panicTimer = new DispatcherTimer(TimeSpan.FromSeconds(Math.Max(0.2, _panicUntil - Clock() + 0.1)), DispatcherPriority.Background, (_, _) => { StopPanicTimer(); Wake(); });
         _panicTimer.Start();
     }

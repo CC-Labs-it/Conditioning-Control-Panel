@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using ConditioningControlPanel.Services.Season;
 using SkiaSharp;
 using Xunit;
@@ -182,6 +183,68 @@ public sealed class SnowKnockTests
         Assert.Equal(0, SnowKnock.PaintGlints(batch, new[] { thick }, 1f, tPeak));
         batch.Flush();
         Assert.Equal(0, AlphaSum(surf));
+    }
+
+    [Fact]
+    public void NonFinitePointerCoordsDoNotCorrupt_AndForgetAndClearDropReferences()
+    {
+        var l = Ledge(100f, 51, fill: 0.7f);
+        var ledges = new[] { l };
+        var knock = new SnowKnock(new Random(7));
+        var wind = new SnowWind(new Random(9), 0);
+
+        Assert.Null(SnowKnock.CapNear(ledges, float.NaN, 96f));
+        Assert.Null(SnowKnock.CapNear(ledges, 100f, float.NaN));
+        Assert.Null(SnowKnock.CapNear(ledges, float.PositiveInfinity, 96f));
+
+        float h0Before = l.H[0];
+        wind.Pointer(true, float.NaN, 96f, 1f / 30f, 1.0);
+        knock.Plow(ledges, wind, 1f / 30f, calm: false, 1.0);
+        wind.Pointer(true, float.PositiveInfinity, 96f, 1f / 30f, 1.033);
+        knock.Plow(ledges, wind, 1f / 30f, calm: false, 1.033);
+        Assert.Equal(h0Before, l.H[0]);
+        Assert.All(l.H, h => Assert.True(float.IsFinite(h)));
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static WeakReference ExerciseForget(SnowKnock target)
+        {
+            var ledge = Ledge(100f, 52, fill: 0.7f);
+            var list = new[] { ledge };
+            var w = new SnowWind(new Random(1), 0);
+            target.Bucket(list, 400f);
+            w.Pointer(true, 100f, 96f, 1f / 30f, 2.0);
+            target.Plow(list, w, 1f / 30f, calm: false, 2.0);
+            target.Knock(ledge, 1f, calm: false, now: 2.0, cx: 100f, halfWidth: 40f);
+            var fall = new SnowFall(new Random(2), 0);
+            fall.Step(2.0, 1f / 30f, 400f, 400f, spawn: true, start: true, false, -999, -999, null);
+            fall.Flakes[0].X = 120f; fall.Flakes[0].Y = 98f;
+            Assert.True(target.Land(fall, 120f, 90f, 102f, 0));
+            target.Forget(ledge);
+            return new WeakReference(ledge);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static WeakReference ExerciseClear(SnowKnock target)
+        {
+            var ledge = Ledge(100f, 53, fill: 0.7f);
+            var list = new[] { ledge };
+            target.Bucket(list, 400f);
+            target.Knock(ledge, 1f, calm: false, now: 3.0, cx: 100f, halfWidth: 40f);
+            target.Clear();
+            return new WeakReference(ledge);
+        }
+
+        var weakForgotten = ExerciseForget(knock);
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        Assert.False(weakForgotten.IsAlive);
+
+        var weakCleared = ExerciseClear(knock);
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        Assert.False(weakCleared.IsAlive);
     }
 
     private static double AlphaSum(SKSurface s)

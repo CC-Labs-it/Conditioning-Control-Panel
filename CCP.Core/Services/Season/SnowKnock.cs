@@ -62,6 +62,7 @@ namespace ConditioningControlPanel.Services.Season
         /// <summary>WPF SnowScene.CapNear: the live cap the pointer is over or just above (its snow band, a little below the edge).</summary>
         public static SnowLedge? CapNear(IReadOnlyList<SnowLedge> ledges, float x, float y)
         {
+            if (!float.IsFinite(x) || !float.IsFinite(y)) return null;
             SnowLedge? best = null; float bd = float.MaxValue;
             foreach (var l in ledges)
             {
@@ -207,7 +208,7 @@ namespace ConditioningControlPanel.Services.Season
                         }
                     }
                 }
-                if (gone) _chunks[i] = _chunks[--_nChunks];
+                if (gone) { _chunks[i] = _chunks[--_nChunks]; _chunks[_nChunks] = default; }
             }
 
             for (int i = _nPuffs - 1; i >= 0; i--)
@@ -242,7 +243,7 @@ namespace ConditioningControlPanel.Services.Season
             {
                 ref var m = ref _melts[i];
                 m.Age += dt;
-                if (m.Age >= m.Life || !m.L.Shown) _melts[i] = _melts[--_nMelts];
+                if (m.Age >= m.Life || !m.L.Shown) { _melts[i] = _melts[--_nMelts]; _melts[_nMelts] = default; }
             }
         }
 
@@ -390,13 +391,19 @@ namespace ConditioningControlPanel.Services.Season
         public void Forget(SnowLedge l)
         {
             if (ReferenceEquals(_plowLedge, l)) _plowLedge = null;
+            for (int i = 0; i < _nChunks; i++)
+                if (ReferenceEquals(_chunks[i].From, l)) _chunks[i].From = null;
+            foreach (var b in _buckets) b.Remove(l);
             for (int i = _nMelts - 1; i >= 0; i--)
-                if (ReferenceEquals(_melts[i].L, l)) _melts[i] = _melts[--_nMelts];
+                if (ReferenceEquals(_melts[i].L, l)) { _melts[i] = _melts[--_nMelts]; _melts[_nMelts] = default; }
         }
 
         /// <summary>Everything in the air, melting, or plowing goes (panic, stand-down, parking).</summary>
         public void Clear()
         {
+            Array.Clear(_chunks, 0, _nChunks);
+            Array.Clear(_melts, 0, _nMelts);
+            foreach (var b in _buckets) b.Clear();
             _nChunks = _nPuffs = _nMotes = _nMelts = 0;
             _plowUntil = 0; _plowLedge = null; _sprayAcc = 0;
         }

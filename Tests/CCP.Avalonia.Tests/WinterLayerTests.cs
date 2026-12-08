@@ -305,10 +305,10 @@ public sealed class WinterLayerTests
         using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20));
         var s = CoreSettings.Current; (s.WinterLook, s.WinterSnowfall, s.WinterHeavySnow, s.GentleVisuals) = (true, false, false, false);
         WinterSeason.AllowAmbientLoopsProvider = () => true;
-        var card = new Border { Name = "FeatureCard", Width = 200, Height = 80, CornerRadius = new(12), Background = global::Avalonia.Media.Brushes.SlateBlue, HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Left, VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Top, Margin = new(40, 60, 0, 0) };
+        var card = new Border { Name = "FeatureCard", Width = 200, Height = 80, CornerRadius = new(12), Background = global::Avalonia.Media.Brushes.SlateBlue, HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Left, VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Top, Margin = new(340, 348, 0, 0) };
         int childMoves = 0;
         card.PointerMoved += (_, e) => { childMoves++; e.Handled = true; };
-        var root = new Grid { Width = 640, Height = 360, Children = { card } }; var win = scope.Show(root); double now = 10;
+        var root = new Grid { Width = 900, Height = 700, Children = { card } }; var win = scope.Show(root); double now = 10;
         var layer = WinterLayer.Attach(win, root, WinterWindowKind.Panel)!; Dispatcher.UIThread.RunJobs(); layer.Clock = () => now; layer.Wake(); Settle(layer, ref now);
         Assert.False(layer.IsHitTestVisible || layer.Focusable);
         Assert.True(layer.IdleRunning && !layer.TimerRunning);
@@ -317,6 +317,13 @@ public sealed class WinterLayerTests
         for (int i = 0; i < l.H.Length; i++) l.H[i] = l.MaxH * 0.75f;
         int midCell = l.CellAt(l.X0 + 100f);
         float before = l.H[midCell];
+
+        // non-finite pointer coordinates are ignored before CapNear/Plow can corrupt l.H[0]
+        layer.HandlePointerMove(float.NaN, l.Y - 2f);
+        layer.HandlePointerMove(float.PositiveInfinity, l.Y - 2f);
+        layer.Tick(0.033f);
+        Assert.Equal(l.MaxH * 0.75f, l.H[0]);
+        Assert.False(layer.Plowing || layer.TimerRunning);
 
         // sweep pointer via real Avalonia PointerMoved event on the child (handled by child, still seen by window handler)
         var ptr = new global::Avalonia.Input.Pointer(1, global::Avalonia.Input.PointerType.Mouse, true);
@@ -460,11 +467,12 @@ public sealed class WinterLayerTests
         var root2 = new Grid { Width = 640, Height = 360, Children = { card2 } }; var win2 = new Window { Content = root2 }; win2.Show();
         try
         {
-            var cardLayer = WinterLayer.Attach(win2, root2, WinterWindowKind.Card)!; cardLayer.Clock = () => now; cardLayer.Wake(show: true);
+            double cardNow = now;
+            var cardLayer = WinterLayer.Attach(win2, root2, WinterWindowKind.Card)!; cardLayer.Clock = () => cardNow; cardLayer.Wake(show: true);
             var cl = cardLayer.Ledges.Single(x => ReferenceEquals(x.Key, card2));
             for (int i = 0; i < cl.H.Length; i++) cl.H[i] = cl.MaxH * 0.8f;
             var cg = cl.Glints[0];
-            now = (MathF.PI * 0.5f + 2 * MathF.PI - cg.Ph) / cg.Sp;
+            cardNow = (MathF.PI * 0.5f + 2 * MathF.PI - cg.Ph) / cg.Sp;
             cardLayer.Tick(0f);
             using var surf = SKSurface.Create(new SKImageInfo(640, 360, SKColorType.Bgra8888, SKAlphaType.Premul));
             cardLayer.Draw(surf, surf.Canvas);
