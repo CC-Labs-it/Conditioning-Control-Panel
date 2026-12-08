@@ -1,8 +1,6 @@
 // PORTED from ConditioningControlPanel/Controls/Friends/FriendsDrawer.Tables.cs: a friend with a listed Goon
 // Game table floats to the top with a pink "hosting a table" row and a Join button (signed in) or a lock
 // (signed out). The list is Core GoonOpenTables, asked on open and every TablesPoll while the drawer is open.
-// ponytail: this head has no Goon Game host (GoonHostService is WPF-only), so a Join press words
-// "exclusives_not_on_this_build" in the row instead of launching; set JoinTable when a Goon host lands.
 using System;
 using Avalonia;
 using Avalonia.Controls;
@@ -27,15 +25,15 @@ public sealed partial class FriendsDrawer
     /// <summary>Test seam: the open tables the drawer draws from.</summary>
     internal Func<OpenTablesReply> Tables { get; set; } = () => GoonOpenTables.Latest;
 
-    /// <summary>Test seam: "may this account sit down" (WPF GoonHostService.JoiningAllowed: signed in). Fails closed.</summary>
+    /// <summary>Test seam: "may this account sit down" (WPF GoonHostService.JoiningAllowed: signed in, online). Fails closed.</summary>
     internal Func<bool> CanJoinTables { get; set; } = () =>
     {
-        try { return !string.IsNullOrEmpty(CoreAccount.UnifiedUserId); } catch { return false; }
+        try { return Games.GameWindow.GoonJoiningAllowed; } catch { return false; }
     };
 
-    /// <summary>What a Join press does once the bar is cleared (WPF GoonHostService.Launch with the code).
-    /// Null on this head: there is no Goon Game host to sit down in.</summary>
-    internal Action<string>? JoinTable { get; set; }
+    /// <summary>Test seam: what a Join press does once the bar is cleared (WPF GoonHostService.Launch with the code).</summary>
+    internal Action<string>? JoinTable { get; set; } = code =>
+        Games.GameWindow.LaunchGoon(duckMainWindow: true, joinCode: code);
 
     private void StartTables()
     {

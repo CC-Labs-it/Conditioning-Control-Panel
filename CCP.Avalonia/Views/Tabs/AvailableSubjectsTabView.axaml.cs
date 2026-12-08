@@ -33,9 +33,10 @@ public partial class AvailableSubjectsTabView : UserControl
     internal Func<LobbyPoll> GetLobby = Platform.LobbyHead.Get;
     // Prime gate and the Linux race card live behind GameWindow.LaunchFriendRace (owner B2).
     internal Action<string> OpenRace = room => GameWindow.LaunchFriendRace(room);
-    // WPF MainWindow.Lobby.cs:265-267 calls GoonHostService.Launch(duckMainWindow: true, joinCode: row.Key).
-    // Null on this base: no Goon launch takes a join code, and a plain "goon" launch would start a different game than the table.
-    internal static Action<string>? JoinGoonTable;
+    // WPF MainWindow.Lobby.cs:265-267: launch Goon straight into joining the table code.
+    internal static Action<string>? JoinGoonTable = code => GameWindow.LaunchGoon(duckMainWindow: true, joinCode: code);
+    // WPF MainWindow.Lobby.cs:300-303: open Goon on the host screen (auto-host / host-now).
+    internal static Action HostGoonTable = () => GameWindow.LaunchGoonToHost();
     private LobbyPoll? _lobby;
     private bool _ownsLobby;
     private IDisposable? _lease;
@@ -198,8 +199,7 @@ public partial class AvailableSubjectsTabView : UserControl
         if (TopLevel.GetTopLevel(this) is not MainShellWindow shell) return;
         if (!ReadGates().SignedIn) { _ = shell.OpenUnifiedLoginDialog(); return; }
         if (!TierGate.DemandPremium(Loc.Get("lobby_game_goon"))) return;
-        // shortcut: GoonHostService.LaunchToHost (auto-host / host-now) is not on base yet; swap when GameWindow.Goon registers.
-        try { PlayTabView.LaunchGame("goon"); }
+        try { HostGoonTable(); }
         catch (Exception ex) { Serilog.Log.Warning(ex, "[Lobby] host {Game} failed", LobbyGame.Goon); }
     }
 

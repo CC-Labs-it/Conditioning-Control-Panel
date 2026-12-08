@@ -27,8 +27,12 @@ public partial class LauncherWindow
     internal Func<LobbyPoll> CreateLobby = AvailableSubjectsTabView.BuildLobby;
     internal Func<LobbyGates> ReadLobbyGates = () => LobbyGates.From(Platform.FriendsHead.Identity() != null,
         TierGate.HasPremium, TierGate.RequiresPremium(Loc.Get("tab_remote_control"), "remote").Allowed);
-    internal Func<LobbyRow, Window?> OpenLobbyGame = row => row.Game == LobbyGame.Chess
-        ? GameWindow.OpenChessLobby("join", row.Key) : GameWindow.LaunchFriendRace(row.Key);
+    internal Func<LobbyRow, Window?> OpenLobbyGame = row => row.Game switch
+    {
+        LobbyGame.Chess => GameWindow.OpenChessLobby("join", row.Key),
+        LobbyGame.Goon => GameWindow.LaunchGoon(duckMainWindow: false, joinCode: row.Key),
+        _ => GameWindow.LaunchFriendRace(row.Key),
+    };
     // One claim path: the Subjects page client (honest user agent, merged-account recovery). The url holds the PIN.
     internal Func<string, System.Threading.CancellationToken, System.Threading.Tasks.Task<string?>> ClaimLobbySubject =
         async (key, ct) => await new RemoteDirectoryClaimClient().ClaimAsync(key, ct) is { Status: RemoteClaimStatus.Success } r
@@ -172,7 +176,7 @@ public partial class LauncherWindow
                 Foreground = new SolidColorBrush(Color.Parse("#2A0618")) }, Opacity = card.ButtonOpacity,
                 Background = new SolidColorBrush(Color.Parse("#FF8CC0")), CornerRadius = new CornerRadius(12),
                 Padding = new Thickness(14, 4, 14, 5),
-                IsEnabled = row.Game is LobbyGame.Chess or LobbyGame.Race or LobbyGame.Remote,
+                IsEnabled = row.Game is LobbyGame.Chess or LobbyGame.Goon or LobbyGame.Race or LobbyGame.Remote,
                 VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
             var travel = new TranslateTransform();
             join.RenderTransform = travel;
@@ -212,19 +216,20 @@ public partial class LauncherWindow
     }
     private void JoinLobbyRow(LobbyRow row)
     {
-        if (MainShellWindow.LockdownActive || !row.CanJoin) return;
+        if (MainShellWindow.LockdownActive || !row.CanJoin || string.IsNullOrEmpty(row.Key)) return;
         var gates = ReadLobbyGates();
         if (!gates.SignedIn || !gates.CanJoin(row.Game))
         {
             OpenSignIn();
             return;
         }
-        if (row.Game == LobbyGame.Chess && MainShellWindow.LeashBlocksGames)
+        if ((row.Game == LobbyGame.Chess || row.Game == LobbyGame.Goon) && MainShellWindow.LeashBlocksGames)
         {
             OpenPanel(p => p.PresentLeashGateFromLauncher());
             return;
         }
         if (row.Game == LobbyGame.Chess) HandoffGame(OpenLobbyGame(row), row.Game.ToString());
+        else if (row.Game == LobbyGame.Goon && GoonJoinCode.Normalize(row.Key) != null) HandoffGame(OpenLobbyGame(row), row.Game.ToString());
         else if (row.Game == LobbyGame.Race && RaceJoinLink.IsRoomId(row.Key)) _ = OpenLobbyGame(row);
         else if (row.Game == LobbyGame.Remote) _ = ClaimRemoteLobby(row.Key!);
     }

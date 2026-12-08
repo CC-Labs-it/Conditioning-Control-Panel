@@ -700,18 +700,140 @@ public sealed partial class FriendsDrawerTests
         Assert.Null(Tagged<TextBlock>(row, "friends-activity"));
         Assert.IsType<global::Avalonia.Media.LinearGradientBrush>(row.Background);
         Assert.Null(Tagged<Button>(Tagged<Border>(d, "friends-row:u_on")!, "friends-table-join"));
-        // No Goon host on this head: Join words it in the row and the drawer stays open.
+        // Default JoinTable is wired to the Goon host.
+        Assert.NotNull(d.JoinTable);
+        // When JoinTable is explicitly cleared, Join words it in the row and the drawer stays open.
         int closed = 0;
         d.CloseRequested += () => closed++;
+        d.JoinTable = null;
         Click(row, "friends-table-join");
         Assert.Equal(Loc.Get("exclusives_not_on_this_build"), Tagged<TextBlock>(d, "friends-result")!.Text);
         Assert.Equal(0, closed);
-        // With a host, Join sits down with the table's code and folds the drawer (WPF PressJoin).
+        // With a host seam, Join sits down with the table's code and folds the drawer (WPF PressJoin).
         var joined = new List<string>();
         d.JoinTable = joined.Add;
         Click(Tagged<Border>(d, "friends-row:u_off")!, "friends-table-join");
         Assert.Equal(new[] { "ZEDD42" }, joined);
         Assert.Equal(1, closed);
+    });
+
+    [Fact]
+    public Task DefaultJoinTableLaunchesGoonWithFriendsCodeAndFailsClosedOffline() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var root = System.IO.Directory.CreateTempSubdirectory("friends-goon-table-").FullName;
+        using var server = new ConditioningControlPanel.Avalonia.Platform.WebAssetServer(root);
+        var oldServer = ConditioningControlPanel.Avalonia.Views.Games.GameWindow.Server;
+        var oldUid = ConditioningControlPanel.CoreAccount.UnifiedUserId;
+        var oldOffline = ConditioningControlPanel.CoreSettings.Current.OfflineMode;
+        ConditioningControlPanel.Avalonia.Views.Games.GameWindow.Server = () => server;
+        var (svc, _) = Service();
+        try
+        {
+            await svc.RefreshAsync();
+            var d = new FriendsDrawer(svc) { Tables = ZedHosting };
+            var closed = 0;
+            d.CloseRequested += () => closed++;
+
+            // Signed out or offline: CanJoinTables fails closed and Join never launches.
+            ConditioningControlPanel.CoreAccount.UnifiedUserId = null;
+            ConditioningControlPanel.CoreSettings.Current.OfflineMode = false;
+            Assert.False(d.CanJoinTables());
+
+            ConditioningControlPanel.CoreAccount.UnifiedUserId = "u_self";
+            ConditioningControlPanel.CoreSettings.Current.OfflineMode = true;
+            Assert.False(d.CanJoinTables());
+            d.Render();
+            Click(Tagged<Border>(d, "friends-row:u_off")!, "friends-table-locked");
+            Assert.Null(ConditioningControlPanel.Avalonia.Views.Games.GameWindow.OpenForTests(ConditioningControlPanel.Avalonia.Views.Games.GameWindow.GoonId));
+            Assert.Equal(0, closed);
+
+            // Signed in and online: default JoinTable launches Goon with Zed's table code and folds the drawer.
+            ConditioningControlPanel.CoreSettings.Current.OfflineMode = false;
+            Assert.True(d.CanJoinTables());
+            d.Render();
+            Click(Tagged<Border>(d, "friends-row:u_off")!, "friends-table-join");
+            Assert.Equal(1, closed);
+            var goon = ConditioningControlPanel.Avalonia.Views.Games.GameWindow.OpenForTests(ConditioningControlPanel.Avalonia.Views.Games.GameWindow.GoonId);
+            Assert.NotNull(goon);
+            var frames = new List<Newtonsoft.Json.Linq.JObject>();
+            goon!.Posted += json => frames.Add(Newtonsoft.Json.Linq.JObject.Parse(json));
+            goon.HandleMessage("{\"type\":\"ready\"}");
+            var init = Assert.Single(frames, f => (string?)f["type"] == "init");
+            Assert.Equal("ZEDD42", (string?)init["joinCode"]);
+            goon.Close();
+        }
+        finally
+        {
+            ConditioningControlPanel.Avalonia.Views.Games.GameWindow.CloseAllForPanic();
+            ConditioningControlPanel.CoreAccount.UnifiedUserId = oldUid;
+            ConditioningControlPanel.CoreSettings.Current.OfflineMode = oldOffline;
+            ConditioningControlPanel.Avalonia.Views.Games.GameWindow.Server = oldServer;
+            svc.Dispose();
+            try { System.IO.Directory.Delete(root, true); } catch { }
+        }
+    });
+
+    [Fact]
+    public Task GoonInvitePickerOpensRoomForPatronReusesLiveCodeAndHandlesBusyOrPrime() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var oldCode = FriendsInviteCodes.GoonCode;
+        var oldCanHost = FriendsInviteCodes.CanHostGoon;
+        var oldOpen = FriendsInviteCodes.OpenGoonRoom;
+        var (svc, wire) = Service();
+        try
+        {
+            await svc.RefreshAsync();
+            var d = new FriendsDrawer(svc);
+            d.Toggle("u_on");
+
+            // Free user without a live room: Goon tile is locked with the Prime tooltip.
+            FriendsInviteCodes.GoonCode = () => null;
+            FriendsInviteCodes.CanHostGoon = () => false;
+            Click(d, "friends-action:invite");
+            var lockedTile = Tagged<Button>(d, "friends-invite:" + InviteDestination.Goon)!;
+            Assert.False(lockedTile.IsEnabled);
+            Assert.Equal(Loc.Get("friends_invite_goon_prime"), ToolTip.GetTip(lockedTile));
+            Assert.Null(await d.InviteToGoonAsync("u_on"));
+            Assert.Equal(Loc.Get("friends_invite_goon_prime"), Tagged<TextBlock>(d, "friends-result")?.Text);
+
+            // Patron without a live room: tile is enabled, waits on OpenGoonRoom, then sends the code.
+            FriendsInviteCodes.CanHostGoon = () => true;
+            var opened = new TaskCompletionSource<(string?, bool)>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var openCalls = 0;
+            FriendsInviteCodes.OpenGoonRoom = timeout => { openCalls++; Assert.Equal(TimeSpan.FromSeconds(45), timeout); return opened.Task; };
+            d.Render();
+            var openTile = Tagged<Button>(d, "friends-invite:" + InviteDestination.Goon)!;
+            Assert.True(openTile.IsEnabled);
+            Assert.Equal(Loc.Get("friends_invite_goon_tip"), ToolTip.GetTip(openTile));
+            var pending = d.InviteToGoonAsync("u_on");
+            Assert.Equal(Loc.Get("friends_invite_goon_opening"), Tagged<TextBlock>(d, "friends-result")?.Text);
+            Assert.Null(await d.InviteToGoonAsync("u_on")); // reentrancy guard
+            Assert.Equal(1, openCalls);
+            opened.SetResult(("GOON42", false));
+            Assert.Equal(SendResult.Sent, await pending);
+            Assert.Contains("\"destination\":\"goon\"", wire.Sends.Single());
+            Assert.Contains("GOON42", wire.Sends.Single());
+
+            // Busy room reports friends_invite_goon_busy without sending an invite.
+            FriendsInviteCodes.OpenGoonRoom = _ => Task.FromResult<(string?, bool)>((null, true));
+            Assert.Null(await d.InviteToGoonAsync("u_on"));
+            Assert.Equal(Loc.Get("friends_invite_goon_busy"), Tagged<TextBlock>(d, "friends-result")?.Text);
+            Assert.Single(wire.Sends);
+
+            // Live room code skips OpenGoonRoom and sends straight away.
+            FriendsInviteCodes.GoonCode = () => "LIVE99";
+            FriendsInviteCodes.OpenGoonRoom = _ => throw new InvalidOperationException("should reuse live code");
+            Assert.Equal(SendResult.Sent, await d.InviteToGoonAsync("u_on"));
+            Assert.Equal(2, wire.Sends.Count);
+            Assert.Contains("LIVE99", wire.Sends[1]);
+        }
+        finally
+        {
+            FriendsInviteCodes.GoonCode = oldCode;
+            FriendsInviteCodes.CanHostGoon = oldCanHost;
+            FriendsInviteCodes.OpenGoonRoom = oldOpen;
+            svc.Dispose();
+        }
     });
 
     [Fact]
