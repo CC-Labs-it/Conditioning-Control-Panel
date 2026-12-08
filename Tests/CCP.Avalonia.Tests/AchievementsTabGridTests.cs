@@ -110,11 +110,16 @@ public sealed class AchievementsTabGridTests
                 Assert.Equal(before, view.Cards.ToArray());
 
                 // Showing the tab refreshes every tile in place (WPF TabNavigation.cs:374), no rebuild.
+                // Locked tiles reuse their existing BlurEffect instead of allocating a fresh one every visit.
+                var stillLocked = view.Cards.First(c => !engine.Progress.IsUnlocked((string)c.Tag!));
+                var stillLockedBadge = stillLocked.GetVisualDescendants().OfType<Image>().First();
+                var blurBefore = Assert.IsType<global::Avalonia.Media.BlurEffect>(stillLockedBadge.Effect);
                 view.IsVisible = false;
                 applies = view.TileApplies;
                 view.IsVisible = true;
                 Assert.Equal(visible.Length, view.TileApplies - applies);
                 Assert.Equal(before, view.Cards.ToArray());
+                Assert.Same(blurBefore, stillLockedBadge.Effect);
             }
             finally
             {

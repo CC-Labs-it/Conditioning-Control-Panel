@@ -10,8 +10,10 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Helpers;
+using ConditioningControlPanel.Avalonia.Views.Games;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
 
@@ -33,16 +35,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             var reads = strip.Reads = new MarqueeInterlude(strip, MarqueeCanvas, MarqueeRead);
             EventHandler onLanguage = (_, _) => strip.Start();
             Action onGate = strip.Start;
+            Action onGameOpen = () => { if (Dispatcher.UIThread.CheckAccess()) strip.Start(); else Dispatcher.UIThread.Post(strip.Start); };
             MarqueeText.AttachedToVisualTree += (_, _) =>
             {
                 LocalizationManager.Instance.LanguageChanged += onLanguage;
                 AmbientFxCanvas.Env.MotionGateChanged += onGate;
+                GameWindow.OpenStateChanged += onGameOpen;
                 strip.Start();
             };
             MarqueeText.DetachedFromVisualTree += (_, _) =>
             {
                 LocalizationManager.Instance.LanguageChanged -= onLanguage;
                 AmbientFxCanvas.Env.MotionGateChanged -= onGate;
+                GameWindow.OpenStateChanged -= onGameOpen;
                 reads.Cancel();
                 strip.Stop();
                 reads.Disarm();
@@ -151,7 +156,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 SegmentWidth = probe.DesiredSize.Width;
 
                 Transform.X = 0;
-                if (!AmbientFxCanvas.Env.AllowMarqueeScroll)   // lane perf: not parked by the CPU-render floor
+                if (!AmbientFxCanvas.Env.AllowMarqueeScroll || GameWindow.IsAnyOpen())   // lane perf: not parked by the CPU-render floor; paused while a game window is open
                 {
                     _text.Text = segment;   // parked: one segment at the origin
                     Reads?.Arm(0);

@@ -209,6 +209,44 @@ public sealed class HomeMarqueeTests
         return Task.CompletedTask;
     });
 
+    /// <summary>Marquee pauses while a GameWindow is open and resumes when it closes, while plain shell
+    /// deactivation keeps scrolling (preserving WPF focus-loss parity).</summary>
+    [Fact]
+    public Task MarqueePausesWhileAGameWindowIsOpenAndResumesOnClose() => WithShell((w, dash) =>
+    {
+        var s = CoreSettings.Current;
+        (s.MotionLevel, s.PerformanceMode, s.MarqueeMessage) = (MotionLevel.Full, false, "Good night");
+        dash.StartMarqueeAnimation();
+        Assert.True(dash.Marquee.IsScrolling);
+        Assert.True(dash.Marquee.IsTicking);
+
+        // Plain deactivation (another desktop app) keeps scrolling, matching WPF.
+        var deactivated = typeof(global::Avalonia.Platform.IWindowBaseImpl).GetProperty("Deactivated",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)!;
+        Assert.IsType<Action>(deactivated.GetValue(w.PlatformImpl))();
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(dash.Marquee.IsScrolling);
+        w.Activate();
+        Dispatcher.UIThread.RunJobs();
+
+        var game = new ConditioningControlPanel.Avalonia.Views.Games.GameWindow();
+        try
+        {
+            game.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(dash.Marquee.IsScrolling);
+            Assert.False(dash.Marquee.IsTicking);
+        }
+        finally
+        {
+            game.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
+        Assert.True(dash.Marquee.IsScrolling);
+        Assert.True(dash.Marquee.IsTicking);
+        return Task.CompletedTask;
+    });
+
     // WPF MainWindow.Marquee.cs:454-458 and BannerFx.cs:240-247: support arrival forces a sheen.
     [Fact]
     public Task SupportArrivalSweepsInsideThrottle() => WithShell((w, _) =>

@@ -180,14 +180,28 @@ public sealed class WelcomeBackLogoTests
 
             var phase = typeof(AnimatedLogoImage).GetField("_phase", BindingFlags.Instance | BindingFlags.NonPublic)!;
             var frame = typeof(AnimatedLogoImage).GetField("_frame", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            Assert.NotNull(logo.PendingFrame);                       // first frame queued off the UI thread on Start
+            // Park the real FrameClock before draining the dispatcher so any off-beat UI post would still run,
+            // while a real animation frame cannot.
+            logo.IsVisible = false;
+            Assert.True(logo.PendingFrame!.Wait(TimeSpan.FromSeconds(30)));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(frame.GetValue(logo));                       // held until the next beat, never posted between beats
+            Assert.NotNull(logo.PendingFrame);
+
+            logo.IsVisible = true;
             time.Advance(TimeSpan.FromSeconds(0.1));
             BeatLoop.StepAll();
             Assert.Equal(AnimatedLogoImage.PhaseRate(0) * 0.1, (double)phase.GetValue(logo)!, 6);   // rest clock
-            Assert.NotNull(logo.PendingFrame);                       // drawn off the UI thread
+            Assert.NotNull(frame.GetValue(logo));                    // published on the beat
+            Assert.NotNull(logo.PendingFrame);                       // next frame queued off the UI thread
+            logo.IsVisible = false;
             Assert.True(logo.PendingFrame!.Wait(TimeSpan.FromSeconds(30)));
-            Dispatcher.UIThread.RunJobs();                           // the finished frame lands on the UI thread
+            Dispatcher.UIThread.RunJobs();
+            Assert.NotNull(logo.PendingFrame);                       // still held until the next beat
+            logo.IsVisible = true;
+            BeatLoop.StepAll();                                      // dt == 0: publishes and stays idle
             Assert.Null(logo.PendingFrame);
-            Assert.NotNull(frame.GetValue(logo));
 
             w.WindowState = WindowState.Minimized;
             Dispatcher.UIThread.RunJobs();

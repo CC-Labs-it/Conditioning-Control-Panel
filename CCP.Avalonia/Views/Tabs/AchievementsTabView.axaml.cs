@@ -281,7 +281,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             var unlocked = IsUnlocked(a.Id);
             var art = Art(a.ImageName);
             if (art != null) t.Badge.Source = art; // missing art leaves the old source (WPF contract)
-            t.Badge.Effect = unlocked ? null : new BlurEffect { Radius = 15 };
+            if (unlocked) t.Badge.Effect = null;
+            else if (t.Badge.Effect is not BlurEffect { Radius: 15 }) t.Badge.Effect = new BlurEffect { Radius = 15 };
             if (!unlocked) { Cancel(t.BadgeTilt); t.BadgeTilt.Angle = 0; } // WPF SetAchievementTileUnlocked
             t.Name.Text = unlocked ? Name(a) : Loc.Get("achv_card_locked_name");
 
