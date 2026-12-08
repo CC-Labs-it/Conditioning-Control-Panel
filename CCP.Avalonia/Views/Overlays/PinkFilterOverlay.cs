@@ -285,6 +285,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     _hostedFade.Dispose();
                     _hostedFade = null;
                     foreach (var h in Hosted) h.Root.Opacity = 1;
+                    QuestMinutes.Follow(true);
                 }
                 SyncSuper();
                 return;
@@ -398,6 +399,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (Hosted.Count > 0 && Windows.Count == 0 && GentleVisuals.On)
             {
                 if (_hostedFade != null) return;
+                QuestMinutes.Follow(false);   // WPF BaseLayer.SetActive: a fading-out tint is already hidden for the services
                 var fade = TimeSpan.FromSeconds(GentleVisuals.FadeSeconds);
                 foreach (var h in Hosted)
                 {

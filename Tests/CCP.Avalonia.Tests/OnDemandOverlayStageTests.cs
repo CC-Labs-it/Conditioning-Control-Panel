@@ -114,6 +114,56 @@ public sealed class OnDemandOverlayStageTests
         }
     });
 
+    // WPF AchievementService:226-238: the tint earns minutes from show to hide, on the shared stage or its own window.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PinkFilter_minutes_run_exactly_while_the_tint_is_shown(bool unified) => AvaloniaTestDispatcher.Run(() =>
+    {
+        SubliminalSilentHintTests.EnsureAvalonia();
+        var dir = Directory.CreateTempSubdirectory("ccp-pink-minutes-");
+        var provider = CoreSettings.ServiceProvider;
+        var settings = new SettingsService(Path.Combine(dir.FullName, "settings.json"));
+        CoreSettings.ServiceProvider = () => settings;
+        var s = settings.Current;
+        var saved = (SharedOverlayHost.Configure, ScreenList.QueryOverride, CoreSession.IsEngineRunningProvider, PinkFilterOverlay.SkipPlatformChecksForTests);
+        var host = new Window();
+        try
+        {
+            SharedOverlayHost.Configure = (_, _) => true;
+            ScreenList.QueryOverride = _ => new[] { MakeScreen(0, 0, 800, 600, true) };
+            CoreSession.IsEngineRunningProvider = () => true;
+            PinkFilterOverlay.SkipPlatformChecksForTests = true;
+            host.Show();
+            PinkFilterOverlay.CloseAll();
+            (s.UnifiedOverlayHost, s.PinkFilterEnabled, s.GentleVisuals) = (unified, true, true);
+
+            PinkFilterOverlay.Refresh(host);
+            Assert.Equal(unified ? (1, 0) : (0, 1), (PinkFilterOverlay.HostedShown.Count, PinkFilterOverlay.Shown.Count));
+            Assert.True(PinkFilterOverlay.QuestMinutes.TickRunning);
+
+            s.PinkFilterEnabled = false;
+            PinkFilterOverlay.Refresh(host);   // gentle fade-out: still painting, no longer earning
+            Assert.Equal(unified ? 1 : 0, PinkFilterOverlay.HostedShown.Count);
+            Assert.False(PinkFilterOverlay.QuestMinutes.TickRunning);
+
+            s.PinkFilterEnabled = true;
+            PinkFilterOverlay.Refresh(host);   // shown again mid-fade
+            Assert.True(PinkFilterOverlay.QuestMinutes.TickRunning);
+
+            PinkFilterOverlay.CloseAll();
+            Assert.False(PinkFilterOverlay.QuestMinutes.TickRunning);
+        }
+        finally
+        {
+            PinkFilterOverlay.CloseAll();
+            host.Close();
+            (SharedOverlayHost.Configure, ScreenList.QueryOverride, CoreSession.IsEngineRunningProvider, PinkFilterOverlay.SkipPlatformChecksForTests) = saved;
+            CoreSettings.ServiceProvider = provider;
+            dir.Delete(true);
+        }
+    });
+
     [Fact]
     public void Subliminal_releases_its_stage_lease_when_card_finishes_even_while_service_runs() => AvaloniaTestDispatcher.Run(() =>
     {
