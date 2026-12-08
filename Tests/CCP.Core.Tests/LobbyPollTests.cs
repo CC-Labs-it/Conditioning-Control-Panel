@@ -157,4 +157,94 @@ public sealed class LobbyPollTests {
         var signedOut = new RemoteLobbyApi(http, () => null, () => "https://example.invalid");
         Assert.Empty((await signedOut.FetchAsync()).Seats);
     }
+    [Fact]
+    public async Task RaceTierRefusalHoldsForTierLockHoldThenReasks() {
+        // WPF LobbyPaceTests.cs:40-59 (TierLockHold): a tier refusal is remembered for 30 min.
+        long now = 1_000_000; var calls = 0;
+        using var lobby = new LobbyPoll(new Timer(), () => true, () => Array.Empty<Friend>(),
+            () => Task.FromResult(PbpLobbyReply.Empty), () => Task.FromResult(OpenTablesReply.Empty),
+            () => Task.FromResult(((IReadOnlyList<RemoteSeat>)Array.Empty<RemoteSeat>(), false)),
+            () => { calls++; return Task.FromResult(new RaceOpenReply(Array.Empty<RaceOpenRoom>(), true, "tier")); }) { NowMs = () => now };
+        await lobby.RefreshAsync();
+        Assert.Equal(1, calls);
+        Assert.True(lobby.LastRoundOk);
+        now += (long)LobbyPollPlan.TierLockHold.TotalMilliseconds - 1;
+        await lobby.RefreshAsync();
+        Assert.Equal(1, calls);
+        now += 1;
+        await lobby.RefreshAsync();
+        Assert.Equal(2, calls);
+    }
+    [Fact]
+    public async Task OpenRaceListIsAskedEveryRound() {
+        long now = 1_000_000; var calls = 0;
+        using var lobby = new LobbyPoll(new Timer(), () => true, () => Array.Empty<Friend>(),
+            () => Task.FromResult(PbpLobbyReply.Empty), () => Task.FromResult(OpenTablesReply.Empty),
+            () => Task.FromResult(((IReadOnlyList<RemoteSeat>)Array.Empty<RemoteSeat>(), true)),
+            () => { calls++; return Task.FromResult(new RaceOpenReply(Array.Empty<RaceOpenRoom>(), true)); }) { NowMs = () => now };
+        await lobby.RefreshAsync();
+        await lobby.RefreshAsync();
+        Assert.Equal(2, calls);
+    }
+    [Fact]
+    public async Task OpeningFullWatchClearsRaceTierLockHold() {
+        long now = 1_000_000; var calls = 0;
+        using var lobby = new LobbyPoll(new Timer(), () => true, () => Array.Empty<Friend>(),
+            () => Task.FromResult(PbpLobbyReply.Empty), () => Task.FromResult(OpenTablesReply.Empty),
+            () => Task.FromResult(((IReadOnlyList<RemoteSeat>)Array.Empty<RemoteSeat>(), true)),
+            () => { calls++; return Task.FromResult(new RaceOpenReply(Array.Empty<RaceOpenRoom>(), true, "tier")); }) { NowMs = () => now };
+        await lobby.RefreshAsync();
+        Assert.Equal(1, calls);
+        using (var first = lobby.Watch()) {
+            await lobby.RefreshAsync();
+            Assert.Equal(2, calls);
+            // Second full watcher beside an active one does not re-clear the hold.
+            using var second = lobby.Watch();
+            await lobby.RefreshAsync();
+            Assert.Equal(2, calls);
+        }
+        // Re-opening after all full watchers left clears the hold again.
+        using var reopened = lobby.Watch();
+        await lobby.RefreshAsync();
+        Assert.Equal(3, calls);
+    }
+    [Fact]
+    public async Task WatchBadgeStaysSlowAcrossFailuresAndReasksOnceStale() {
+        var timer = new Timer(); var calls = 0; long now = 1_000_000; var ok = false;
+        using var lobby = new LobbyPoll(timer, () => true, () => Array.Empty<Friend>(),
+            () => { calls++; return Task.FromResult(ok ? new PbpLobbyReply(Array.Empty<PbpOpenSeat>(), Array.Empty<PbpPlayingGame>(), true) : PbpLobbyReply.Empty); },
+            () => Task.FromResult(OpenTablesReply.Empty),
+            () => Task.FromResult(((IReadOnlyList<RemoteSeat>)Array.Empty<RemoteSeat>(), ok))) { NowMs = () => now };
+        var badge = lobby.WatchBadge();
+        await lobby.RefreshAsync();
+        Assert.True(lobby.IsWatched); Assert.True(lobby.BadgeOnly); Assert.Equal(LobbyPollPlan.Badge, lobby.CurrentInterval); Assert.False(lobby.LastRoundOk);
+        ok = true;
+        var page = lobby.Watch();
+        await lobby.RefreshAsync();
+        Assert.False(lobby.BadgeOnly); Assert.Equal(LobbyPollPlan.Base, lobby.CurrentInterval);
+        int callsBeforeExtraBadge = calls;
+        var extraBadge = lobby.WatchBadge();
+        Assert.Equal(LobbyPollPlan.Base, lobby.CurrentInterval); Assert.Equal(callsBeforeExtraBadge, calls);
+        extraBadge.Dispose();
+        page.Dispose();
+        Assert.True(lobby.BadgeOnly); Assert.Equal(LobbyPollPlan.Badge, lobby.CurrentInterval);
+        badge.Dispose();
+        Assert.False(timer.Running); Assert.False(lobby.IsWatched); Assert.False(lobby.BadgeOnly);
+        int callsAfterStop = calls;
+        now += (long)LobbyPollPlan.Badge.TotalMilliseconds - 1;
+        using (lobby.WatchBadge()) Assert.Equal(callsAfterStop, calls);
+        now += 1;
+        using (lobby.WatchBadge()) Assert.Equal(callsAfterStop + 1, calls);
+    }
+    [Fact]
+    public void TickWithNoLeaseStopsTimerWithoutRound() {
+        var timer = new Timer(); var calls = 0;
+        using var lobby = new LobbyPoll(timer, () => true, () => Array.Empty<Friend>(),
+            () => { calls++; return Task.FromResult(PbpLobbyReply.Empty); },
+            () => Task.FromResult(OpenTablesReply.Empty),
+            () => Task.FromResult(((IReadOnlyList<RemoteSeat>)Array.Empty<RemoteSeat>(), true)));
+        timer.Start();
+        timer.Fire();
+        Assert.False(timer.Running); Assert.Equal(0, calls);
+    }
 }

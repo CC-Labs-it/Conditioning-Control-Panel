@@ -79,9 +79,13 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
         private long _holdSince;
         private Helpers.BeatLoop? _holdTimer;
         private IDisposable? _visibilityWatch;
+        private TopLevel? _topLevel;
 
         /// <summary>The button (or a click on the card) asks for this card's action.</summary>
         public event Action<DeckCard>? ActionRequested;
+
+        /// <summary>Raised when effective visibility, visual-tree attachment, or top-level window close changes.</summary>
+        internal event Action? EffectiveVisibilityChanged;
 
         internal DeckCard? CurrentCard => _card;
         internal BillboardDeck Deck => _deck;
@@ -90,6 +94,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
         internal Button SnoozeButton => _snooze;
         internal string ToastText => _toastText.Text ?? string.Empty;
         internal bool HoldRunning => _holdTimer != null;
+        internal bool IsOnScreen => _topLevel != null && IsEffectivelyVisible && this.IsAttachedToVisualTree();
         internal double HoldProgress => Math.Clamp(_holdBase + (HoldRunning ? Elapsed() : 0), 0, 1);
 
         public BillboardCardHost(BillboardDeck deck)
@@ -152,12 +157,38 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
         protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
         {
             base.OnAttachedToVisualTree(e);
-            _visibilityWatch = EffectiveVisibility.Watch(this, () => { UpdateRunning(); ApplyDirty(); });
+            _visibilityWatch?.Dispose();
+            _visibilityWatch = EffectiveVisibility.Watch(this, OnEffectiveVisibilityChanged);
+            _topLevel = TopLevel.GetTopLevel(this);
+            if (_topLevel != null) _topLevel.Closed += OnTopLevelClosed;
             UpdateRunning();
+            ApplyDirty();
+            EffectiveVisibilityChanged?.Invoke();
         }
 
         protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
         {
+            TeardownLifecycle();
+            EffectiveVisibilityChanged?.Invoke();
+            base.OnDetachedFromVisualTree(e);
+        }
+
+        private void OnEffectiveVisibilityChanged()
+        {
+            UpdateRunning();
+            ApplyDirty();
+            EffectiveVisibilityChanged?.Invoke();
+        }
+
+        private void OnTopLevelClosed(object? sender, EventArgs e)
+        {
+            TeardownLifecycle();
+            EffectiveVisibilityChanged?.Invoke();
+        }
+
+        private void TeardownLifecycle()
+        {
+            if (_topLevel != null) { _topLevel.Closed -= OnTopLevelClosed; _topLevel = null; }
             _visibilityWatch?.Dispose();
             _visibilityWatch = null;
             (_current?.Tag as IBillboardArtView)?.Hold();
@@ -165,7 +196,6 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
             StopCtaFx();
             PauseHold();
             _sparks.Clear();
-            base.OnDetachedFromVisualTree(e);
         }
 
         // ---- the walk (WPF :149-258) -------------------------------------------------------------
@@ -212,8 +242,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
         /// <summary>The shell closed: every art view frees its player and bitmaps (P68).</summary>
         public void ReleaseArt()
         {
-            _ctaOnScreen = false;
-            StopCtaFx();
+            TeardownLifecycle();
             foreach (var slide in _slides.Children) (slide.Tag as IBillboardArtView)?.Release();
         }
 

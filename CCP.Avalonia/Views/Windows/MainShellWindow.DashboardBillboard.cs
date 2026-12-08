@@ -1,21 +1,23 @@
 // PORTED from ConditioningControlPanel/MainWindow/MainWindow.DashboardBillboard.cs (the Tonight Board
 // on Home). This file only hosts the deck: it makes the deck and the card host once, keeps the snoozes
 // in AppSettings and runs a card's button. The rules are Core DashboardBillboard/BillboardDeck, the
-// drawing is Controls/Billboard/BillboardCardHost. Providers so far: the house cards and the Prime
-// tips, Core's Waiting/Resume/Event adapters over this head's services, and the premium showcase.
-// Live waits on a Lobby service (none on this head); Board uses the marquee feed.
+// drawing is Controls/Billboard/BillboardCardHost. Providers: House, Board, Showcase, Live, Featured,
+// Waiting, Resume, Event and Tip.
 
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using ConditioningControlPanel.Avalonia.BillboardServices;
 using ConditioningControlPanel.Avalonia.Controls.Billboard;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Billboard;
 using ConditioningControlPanel.Services.Billboard.Providers;
 using ConditioningControlPanel.Services.Billboard.Showcase;
+using ConditioningControlPanel.Services.Lobby;
 using Serilog;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows
@@ -62,19 +64,44 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var deck = new BillboardDeck(() => providers, BillboardContextNow, snoozes, SaveBillboardSnoozes);
             var cardHost = new BillboardCardHost(deck);
             cardHost.ActionRequested += RunBillboardAction;
+            cardHost.EffectiveVisibilityChanged += SyncFeaturedPoll;
+            PropertyChanged += OnBillboardWindowPropertyChanged;
             slot.Children.Clear();
             slot.Children.Add(cardHost);
             _billboardHost = cardHost;
+            SyncFeaturedPoll();
             cardHost.Begin();
         }
 
         private IBillboardProvider[] _billboardProviders = Array.Empty<IBillboardProvider>();
 
+        private void OnBillboardWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+        {
+            if (e.Property == IsVisibleProperty || e.Property == WindowStateProperty) SyncFeaturedPoll();
+        }
+
+        /// <summary>WPF MainWindow.DashboardBillboard.cs:93-97: poll featured chess only while
+        /// the board is on screen, window is not minimized, and OfflineMode is off.</summary>
+        internal void SyncFeaturedPoll()
+        {
+            try
+            {
+                bool visible = PlatformImpl != null && _billboardHost is { IsOnScreen: true } && IsVisible;
+                bool minimized = WindowState == WindowState.Minimized;
+                bool offline = CoreSettings.HasProvider && CoreSettings.Current.OfflineMode;
+                PbpFeaturedFeed.SetActive(PbpFeaturedPoll.ShouldRun(visible, minimized, offline));
+            }
+            catch (Exception ex) { Log.Debug("Billboard featured poll gate failed: {E}", ex.Message); }
+        }
+
         /// <summary>A set per shell (WPF has one per process): a closed shell unhooks its providers from
-        /// the long-lived services (P41/P68) and its art frees its player.</summary>
+        /// the long-lived services (P41/P68), stops the featured feed and its art frees its player.</summary>
         private void ReleaseBillboard(object? sender, EventArgs e)
         {
+            PropertyChanged -= OnBillboardWindowPropertyChanged;
+            if (_billboardHost != null) _billboardHost.EffectiveVisibilityChanged -= SyncFeaturedPoll;
             foreach (var p in _billboardProviders) (p as BillboardProviderBase)?.Detach();
+            PbpFeaturedFeed.SetActive(false);
             _billboardHost?.ReleaseArt();
         }
 
@@ -100,7 +127,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _ = ShowcaseArt.Value;
             var providers = new IBillboardProvider[]
             {
-                new HouseProvider(), new ConditioningControlPanel.Avalonia.BillboardServices.BoardProvider(), MakeShowcase(), new WaitingProvider(head), new ResumeProvider(head), new EventProvider(head), new TipCardsProvider(),
+                new HouseProvider(), new BoardProvider(), MakeShowcase(), new LiveCardsProvider(weak), new FeaturedProvider(weak), new WaitingProvider(head), new ResumeProvider(head), new EventProvider(head), new TipCardsProvider(),
             };
             foreach (var p in providers)
                 p.Changed += (_, _) => Dispatcher.UIThread.Post(() => Shell()?._billboardHost?.MarkDirty());
@@ -222,6 +249,64 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         /// <summary>WPF LauncherHost.LaunchGame (seam: tests never open the launcher).</summary>
         internal static Func<MainShellWindow, string, bool> BillboardLaunchGame = LauncherWindow.LaunchGame;
+
+        /// <summary>Live and Featured card action seams (tests observe joins/spectate/login without opening windows).</summary>
+        internal static Action<MainShellWindow> BillboardOpenLogin = shell => _ = shell.OpenUnifiedLoginDialog();
+        internal static Action<string> BillboardJoinChess = key => Views.Games.GameWindow.OpenChessLobby("join", key);
+        internal static Action<string>? BillboardJoinGoon;
+        internal static Action<string> BillboardSpectateChess = matchId => Views.Games.GameWindow.OpenChessLobby("spectate", matchId);
+
+        /// <summary>WPF LiveProvider (LiveProvider.cs:113-139): reads the shared lobby poll snapshot
+        /// and joins through each game's door, failing closed in OfflineMode.</summary>
+        private sealed class LiveCardsProvider(WeakReference<MainShellWindow> weak) : BillboardProviderBase
+        {
+            private LobbyPoll? _hooked;
+            private Action<LobbySnapshot>? _onChanged;
+
+            public override string Id => "live";
+
+            public override IEnumerable<BillboardCardSpec> Current(BillboardContext context) => Safe(() =>
+            {
+                if (CoreSettings.HasProvider && CoreSettings.Current.OfflineMode)
+                    return Array.Empty<BillboardCardSpec>();
+                var lobby = weak.TryGetTarget(out var shell) ? shell.BillboardLobby : null;
+                if (lobby == null) return Array.Empty<BillboardCardSpec>();
+                if (!ReferenceEquals(_hooked, lobby))
+                {
+                    if (_hooked != null && _onChanged != null) _hooked.Changed -= _onChanged;
+                    Action<LobbySnapshot> changed = _ => RaiseChanged();
+                    lobby.Changed += changed;
+                    _hooked = lobby;
+                    _onChanged = changed;
+                    OnDetach(() =>
+                    {
+                        lobby.Changed -= changed;
+                        if (ReferenceEquals(_hooked, lobby)) { _hooked = null; _onChanged = null; }
+                    });
+                }
+                var card = LiveCards.Decide(lobby.Snapshot, Loc);
+                return card == null ? Array.Empty<BillboardCardSpec>() : new[] { card };
+            });
+
+            public override void Invoke(string actionTarget)
+            {
+                if (!LiveCards.TryParseTarget(actionTarget, out var game, out var key)) return;
+                if (CoreSettings.HasProvider && CoreSettings.Current.OfflineMode) return;
+                try
+                {
+                    if (Platform.FriendsHead.Identity() == null)
+                    {
+                        if (weak.TryGetTarget(out var shell)) BillboardOpenLogin(shell);
+                        return;
+                    }
+                    if (game == LobbyGame.Chess) BillboardJoinChess(key);
+                    else if ((BillboardJoinGoon ?? Views.Tabs.AvailableSubjectsTabView.JoinGoonTable) is { } joinGoon) joinGoon(key);
+                    // No Goon join-code host registered yet: open Lobby tab where Goon Join shows its state.
+                    else if (weak.TryGetTarget(out var s)) s.ShowTab("availablesubjects");
+                }
+                catch (Exception ex) { Log.Warning(ex, "[Billboard] live join {Game} failed", game); }
+            }
+        }
 
         /// <summary>WPF TipProvider: the tier is all it reads.</summary>
         private sealed class TipCardsProvider : IBillboardProvider
