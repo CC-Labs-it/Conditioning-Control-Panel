@@ -107,6 +107,7 @@ internal sealed class IsolateProcessStateAttribute : BeforeAfterTestAttribute
             // A paid streak bonus posts its popup at ApplicationIdle, after this hook; drop it (generation guard).
             ConditioningControlPanel.Avalonia.App.StopPerfectWeekBonus();
             ConditioningControlPanel.Avalonia.Platform.StartupLadder.ResetForTests();
+            ConditioningControlPanel.Avalonia.Platform.WebProcessMemoryGuard.Stop();
             // Panic now arms EMI's panic silence on the shared line engine (WPF EmiDeskService.cs:677-689);
             // left running it holds HoldActive for the next tests and mutes e.g. the Friends drawer cues.
             ConditioningControlPanel.Services.EmiDesk.EmiLineEngine.Instance.ResetForTests();

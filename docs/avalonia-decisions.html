@@ -1370,18 +1370,20 @@ around GTK init. NVIDIA (live-safety S18, RTX 4080, WebKitGTK 2.54.2): blank vie
 set it when <code>/proc/driver/nvidia/version</code> or <code>/sys/module/nvidia</code> exists and the user has not set it (<code>LinuxWebKitEnv</code>).
 Not unconditional: with it WebKit turns off GPU acceleration for every web view, which the WebGL pages would pay for on Mesa. Fractional/HiDPI scale between GTK and Avalonia is not measured.</li>
 <li>Web process memory guard (2026-12-07, Linux only, no WPF counterpart: WebView2 is not watched): a Breakout page drove its
-WebKitWebProcess to 12 GB RSS plus 24 GB swap in 90 s. <code>WebProcessMemoryGuard</code> (started by the first game window) polls this
-app's WebKit web processes every 2 s and kills one whose RSS plus swap passes 6 GB, with a warning in the log; WebKit then reports the
-view's process as terminated and Breakout, like FYP, Loom, Piece by Piece, the races, Glassroad and T&amp;C, closes its window.
-Pages without a failure handler stay open on a dead view. The limit is a constant (normal pages: DtRH about 1.4 GB, Breakout with eight
-1080p clips about 2.7 GB).</li>
+WebKitWebProcess to 12 GB RSS plus 24 GB swap in 90 s. <code>WebProcessMemoryGuard</code> (ref-counted across open game windows and
+stopped on desktop exit) polls this app's direct children every 2 s with a non-overlapping one-shot timer, pins an over-limit target
+via <code>pidfd_open</code>, verifies <code>Name</code>, <code>PPid</code>, live state and RSS plus swap over 6 GB from
+<code>/proc/&lt;pid&gt;/status</code>, and signals <code>SIGKILL</code> via <code>pidfd_send_signal</code> (with a verified
+<code>ENOSYS</code> fallback). WebKit then reports the view's process as terminated and Breakout and Back Room, like FYP, Loom,
+Piece by Piece, the races, Glassroad and T&amp;C, close their windows. Pages without a failure handler stay open on a dead view.
+The limit is a constant (normal pages: DtRH about 1.4 GB, Breakout with eight 1080p clips about 2.7 GB).</li>
 <li>2026-12-07, stream mute: WebKitGTK puts a page's <code>&lt;video muted&gt;</code> and element volume on the PulseAudio stream (playbin to pulsesink),
 and WirePlumber stores and restores it per <code>application.name</code>, the same "CCP.Avalonia" for every web view, so one muted clip left
 Terms and Conditioning's Web Audio stream muted. WebView2 never touches the system mixer. <code>Program.Main</code> sets <code>PULSE_PROP=state.restore-props=false</code>
 (libc <code>setenv</code>, inherited by WebKitWebProcess and libVLC) unless the user set <code>PULSE_PROP</code>. Cost: a per-app volume set in the desktop mixer
 is not remembered for CCP streams. Not chosen: <code>WEBKIT_GST_ENABLE_AUDIO_MIXER=1</code>, which keeps element mute off the stream but still restores a stored mute.</li>
-<li>Residuals: airspace (Avalonia popups under the X11 child), a shutdown-only SIGABRT seen once, and Avalonia 12.1 surfaces no
-web-process-terminated event, so a future web-process crash would again freeze a page silently.</li>
+<li>Residuals: airspace (Avalonia popups under the X11 child) and a shutdown-only SIGABRT seen once. (WebKitGTK's
+<code>web-process-terminated</code> is wired to <code>WebHost.BrowserProcessFailed</code> via <code>TrailerBrowserPolicy</code>.)</li>
 <li>Follow-up: drop the WPE <code>LinuxDependencies</code> entry, <code>linux_dep_wpe_unavailable</code> and the Flatpak WPE line once WPEPlatform lands or WPE is retired.</li>
 <li>Tests: <code>Tests/CCP.Avalonia.Tests/WebHostProbeTests.cs</code>, <code>Tests/CCP.Core.Tests/LinuxDependenciesTests.cs</code>
 (GstAudioSinkDependencyTests), each new row fail-proven by mutation.</li>
