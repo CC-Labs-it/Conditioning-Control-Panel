@@ -144,10 +144,22 @@ public partial class AvatarTubeWindow
             return;
         }
         _rainFailures = 0; _rainClip = clip; _rainClipStarted = RainClock(); _rainLayer = next; image.Tag = clip; ApplyTubeLayoutOffsets(); _poseTimer.Stop(); _imgAvatar.IsVisible = false;
+        // Gentle Visuals only lengthens: for those players a set's 0 becomes their gentle fade length.
         int fade = ConditioningControlPanel.Services.Safety.GentleVisuals.FadeMs(Math.Max(0, (int?)_rainMap["fadeMs"] ?? 1000));
+        _rainFade?.Dispose(); _rainFade = null;
+        if (fade <= 0)
+        {
+            // A straight cut, for a set whose clips start and end on one shared pose (owner 2026-12-08).
+            // The new layer already shows its first frame (the player put it up while the layer sat at
+            // opacity 0), so both layers swap in this one dispatcher turn: no empty frame, no static
+            // pose, no transition to wait for, and the old clip stops now instead of on a timer.
+            image.Transitions = outgoing.Transitions = null;
+            image.IsVisible = true; image.Opacity = 1; outgoing.Opacity = 0;
+            _rainPlayers[1 - next]?.Stop();
+            return;
+        }
         image.Transitions = outgoing.Transitions = new Transitions { new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(fade) } };
         image.IsVisible = true; image.Opacity = 1; outgoing.Opacity = 0;
-        _rainFade?.Dispose();
         _rainFade = DispatcherTimer.RunOnce(() => { if (version == _rainVersion) _rainPlayers[1 - next]?.Stop(); }, TimeSpan.FromMilliseconds(fade));
     }
     // WPF CirceClickEmote (CirceEmotes.cs:866): a click plays one click emote per 3 s, then idle resumes.

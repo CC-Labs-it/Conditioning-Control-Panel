@@ -195,6 +195,43 @@ public class AvatarTubeEmoteLineTests
         finally { tube.Close(); }
     });
 
+    /// <summary>Owner 2026-12-08: the new set's clips share one pose, so a change of clip is a straight
+    /// cut ("fadeMs": 0). Both layers swap in one turn with the new first frame already up, no transition
+    /// is left on them and the old clip stops at once; Gentle Visuals still lengthens it to its own fade.</summary>
+    [Fact]
+    public Task AZeroFadeIsAStraightCutOnTheTwoLayers() => WithEnv(async (service, root) =>
+    {
+        var set = WriteSet(root);
+        var tube = new AvatarTubeWindow(null) { V2FolderFor = _ => set, RainGateOn = () => true };
+        try
+        {
+            tube.Show(); await tube.RefreshRainPlayback();
+            await Until(() => tube.RainActivePlayer?.IsReady == true);
+            var a = tube.FindControl<Image>("ImgAvatarAnimated")!; var b = tube.FindControl<Image>("ImgAvatarAnimatedB")!;
+            (Image incoming, Image outgoing) Layers(string clip) => Equals(a.Tag, clip) ? (a, b) : (b, a);
+
+            await tube.PlayRainClip("joy");
+            var (shown, hidden) = Layers("joy");
+            Assert.Equal("joy", shown.Tag); Assert.True(shown.IsVisible);
+            Assert.Equal(1, shown.Opacity); Assert.Equal(0, hidden.Opacity);   // no clock has run: the cut is already done
+            Assert.NotNull(shown.Source);                                       // her first frame, never an empty layer
+            Assert.Null(shown.Transitions); Assert.Null(hidden.Transitions);
+            Assert.Null(hidden.Source);                                         // the old clip stopped now, no timer left over
+            Assert.False(tube.FindControl<Image>("ImgAvatar")!.IsVisible);      // and the static pose never came back
+
+            await tube.PlayRainClip("giggle");
+            (shown, hidden) = Layers("giggle");
+            Assert.Equal(1, shown.Opacity); Assert.Equal(0, hidden.Opacity); Assert.Null(hidden.Source);
+
+            service.Current.GentleVisuals = true; service.Current.GentleFadeSeconds = 0.75;
+            await tube.PlayRainClip("joy");
+            (shown, _) = Layers("joy");
+            var fade = Assert.IsType<global::Avalonia.Animation.DoubleTransition>(Assert.Single(shown.Transitions!));
+            Assert.Equal(TimeSpan.FromMilliseconds(750), fade.Duration);   // gentle players get their own fade instead of the cut
+        }
+        finally { tube.Close(); }
+    });
+
     [Fact]
     public Task RainsPackAndDressingRoomStayShutWhileTheV2SetIsNotHers() => WithEnv(async (service, root) =>
     {
