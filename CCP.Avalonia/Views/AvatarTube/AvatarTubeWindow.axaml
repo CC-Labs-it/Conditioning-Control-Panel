@@ -691,20 +691,21 @@
                         </Grid>
                     </Border>
 
-                    <!-- V1 | V2 pill (WPF AvatarTubeWindow.xaml:832-853), painted by AvatarTubeWindow.GenerationPill.cs. -->
+                    <!-- Classic | 3D pill (WPF AvatarTubeWindow.xaml:832-853, owner's wording 2026-12-08), painted by
+                         AvatarTubeWindow.GenerationPill.cs. Its width follows the words, which vary by language. -->
                     <Border x:Name="BtnAvatarGeneration" Grid.Column="3"
-                            Width="46" Height="18" CornerRadius="9"
+                            MinWidth="60" Height="18" CornerRadius="9"
                             Margin="10,0,0,0" VerticalAlignment="Center"
                             Background="{DynamicResource DepthWellFloorBrush}"
                             BorderBrush="{DynamicResource DepthPressedBevel}" BorderThickness="1"
                             Cursor="Hand" IsVisible="False" Opacity="0" IsHitTestVisible="False">
-                        <Grid ColumnDefinitions="*,*">
-                            <Border x:Name="PillSegV1" Grid.Column="0" CornerRadius="8,0,0,8" Margin="1,1,0,1">
-                                <TextBlock x:Name="PillTxtV1" Text="V1" FontSize="9" FontWeight="Bold"
+                        <Grid ColumnDefinitions="Auto,Auto">
+                            <Border x:Name="PillSegV1" Grid.Column="0" CornerRadius="8,0,0,8" Margin="1,1,0,1" Padding="6,0,5,0" MinWidth="29">
+                                <TextBlock x:Name="PillTxtV1" Text="{loc:Str tube_pill_classic}" FontSize="9" FontWeight="Bold"
                                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
-                            <Border x:Name="PillSegV2" Grid.Column="1" CornerRadius="0,8,8,0" Margin="0,1,1,1">
-                                <TextBlock x:Name="PillTxtV2" Text="V2" FontSize="9" FontWeight="Bold"
+                            <Border x:Name="PillSegV2" Grid.Column="1" CornerRadius="0,8,8,0" Margin="0,1,1,1" Padding="5,0,6,0" MinWidth="29">
+                                <TextBlock x:Name="PillTxtV2" Text="{loc:Str tube_pill_3d}" FontSize="9" FontWeight="Bold"
                                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                         </Grid>

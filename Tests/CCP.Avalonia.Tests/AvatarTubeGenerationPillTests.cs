@@ -95,14 +95,16 @@ public class AvatarTubeGenerationPillTests
             var pill = tube.FindControl<Border>("BtnAvatarGeneration")!;
             var (segV1, segV2, txtV1, txtV2) = (tube.FindControl<Border>("PillSegV1")!, tube.FindControl<Border>("PillSegV2")!, tube.FindControl<TextBlock>("PillTxtV1")!, tube.FindControl<TextBlock>("PillTxtV2")!);
             Assert.True(pill.IsVisible); Assert.True(pill.IsHitTestVisible); Assert.Equal(1, BaseOpacity(pill));
-            Assert.Equal(TimeSpan.FromMilliseconds(180), OpacityMs(pill)); Assert.Equal(Loc.Get("tube_pill_v1_tip"), ToolTip.GetTip(pill));
+            Assert.Equal(TimeSpan.FromMilliseconds(180), OpacityMs(pill)); Assert.Equal(Loc.Get("tube_pill_classic_tip"), ToolTip.GetTip(pill));
+            Assert.Equal(("Classic", "3D"), (txtV1.Text, txtV2.Text));   // owner 2026-12-08: never "V1 | V2"
+            Assert.DoesNotContain("V2", Loc.Get("tube_pill_classic_tip") + Loc.Get("tube_pill_3d_tip"));
             Assert.NotEqual(segV1.Background, segV2.Background);
             Assert.Equal(MutedLilac, Assert.IsAssignableFrom<ISolidColorBrush>(txtV2.Foreground).Color);
             Assert.NotEqual(MutedLilac, Assert.IsAssignableFrom<ISolidColorBrush>(txtV1.Foreground).Color);
 
             var click = LeftPress(pill); pill.RaiseEvent(click);
             Assert.True(click.Handled); Assert.Equal("v2", service.Current.AvatarGeneration); Assert.Equal(packDir, tube.RainFolder);
-            Assert.Equal(Loc.Get("tube_pill_v2_tip"), ToolTip.GetTip(pill));
+            Assert.Equal(Loc.Get("tube_pill_3d_tip"), ToolTip.GetTip(pill));
             Assert.Equal(MutedLilac, Assert.IsAssignableFrom<ISolidColorBrush>(txtV1.Foreground).Color);
             Assert.NotEqual(MutedLilac, Assert.IsAssignableFrom<ISolidColorBrush>(txtV2.Foreground).Color);
             for (var i = 0; i < 60 && tube.RainClip != "greeting"; i++) { Dispatcher.UIThread.RunJobs(); await Task.Delay(25); }
