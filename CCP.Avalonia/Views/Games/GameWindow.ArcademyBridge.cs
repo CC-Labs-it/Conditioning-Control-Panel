@@ -10,6 +10,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Services.Chaos;
 using ConditioningControlPanel.Services.Fyp;
 using ConditioningControlPanel.Services.Fyp.Online;
 using ConditioningControlPanel.Services.Quiz;
@@ -49,20 +50,42 @@ internal sealed partial class GameWindow
         });
     }
 
-    // WPF ArcademyHostService.cs:1498-1511: SORT's setup door (games/sort/setup.js:174) offers local piles
-    // only from the folders and presets init.settings carries; each list is wrapped on its own.
+    // WPF ArcademyHostService.cs:1503-1564, 5462-5471, 5651-5655: init.settings carries the resolved
+    // local/remote media bag and saved Loom spirals; each projection is wrapped on its own.
     private static JObject ArcademySettingsBag(JObject bag)
     {
-        try { bag["localAssets"] = ConditioningControlPanel.Services.Arcademy.ArcademyLocalAssets.Build(CorePaths.EffectiveAssets, CoreSettings.Current.DisabledAssetPaths, WebAssetServer.AssetPath); }
+        var s = CoreSettings.Current;
+        try { bag["localAssets"] = ConditioningControlPanel.Services.Arcademy.ArcademyLocalAssets.Build(CorePaths.EffectiveAssets, s.DisabledAssetPaths, WebAssetServer.AssetPath); }
         catch (Exception ex) { Log.Debug("[Arcademy] local assets manifest failed: {E}", ex.Message); }
+        try { bag["loomSpirals"] = new JArray(DtrhLoomStore.List().Select(sp => (object)$"https://ccp.spirals/loom_{sp.Slug}.gif").ToArray()); }
+        catch (Exception ex) { Log.Debug("[Arcademy] loom spirals unavailable: {E}", ex.Message); }
+        try
+        {
+            bag["remoteCatalog"] = new JArray(FypOnlineCoordinator.Catalog.Select(n => new JObject
+            {
+                ["id"] = n.Id,
+                ["label"] = n.Label,
+                ["subs"] = new JArray(n.Subs ?? Array.Empty<string>()),
+            }));
+        }
+        catch (Exception ex) { Log.Debug("[Arcademy] remote catalog unavailable: {E}", ex.Message); }
+        try { bag["subLibrary"] = JArray.FromObject(FypRules.BuildLibraryPayload(s)); }
+        catch (Exception ex) { Log.Debug("[Arcademy] sub library unavailable: {E}", ex.Message); }
         try { bag["localFolders"] = ArcademyLocalFolders(); }
         catch (Exception ex) { Log.Debug("[Arcademy] local folders unavailable: {E}", ex.Message); }
         try
         {
-            bag["assetPresets"] = new JArray((CoreSettings.Current.AssetPresets ?? new()).Where(p => p != null && !string.IsNullOrWhiteSpace(p.Id))
+            bag["assetPresets"] = new JArray((s.AssetPresets ?? new()).Where(p => p != null && !string.IsNullOrWhiteSpace(p.Id))
                 .Select(p => new JObject { ["id"] = p.Id, ["name"] = p.Name ?? "" }));
         }
         catch (Exception ex) { Log.Debug("[Arcademy] asset presets unavailable: {E}", ex.Message); }
+        try
+        {
+            bag["remoteMediaEnabled"] = IntakeRun.RemoteMediaEnabled(s);
+            bag["remoteConsent"] = s?.HasRemoteMediaConsent ?? false;
+            bag["mediaSource"] = s?.MediaSource ?? "local";
+        }
+        catch (Exception ex) { Log.Debug("[Arcademy] media source unavailable: {E}", ex.Message); }
         return bag;
     }
 
