@@ -14,24 +14,39 @@ internal sealed class FirstShowCapture
 {
     private readonly PixelRect _bounds;
     private readonly bool _melt;
+    private readonly Func<PixelRect, byte[]?>? _readX11;
     private volatile bool _stop;
     private byte[]? _pending;
 
-    internal FirstShowCapture(PixelRect bounds, bool melt)
+    internal static Func<string, string?> GetEnv = Environment.GetEnvironmentVariable;
+    internal static Func<PixelRect, byte[]?> ReadX11 = bounds =>
+        X11ScreenCapture.Read(new CaptureMonitor("", new System.Drawing.Rectangle(bounds.X, bounds.Y, bounds.Width, bounds.Height), 1));
+    // Wayland keeps the milky veil: an XWayland root grab is black over native windows (ScreenFrameSource.cs:26-30).
+    internal static bool IsWaylandSession() =>
+        !string.IsNullOrEmpty(GetEnv("WAYLAND_DISPLAY")) ||
+        string.Equals(GetEnv("XDG_SESSION_TYPE"), "wayland", StringComparison.OrdinalIgnoreCase);
+    internal static bool IsX11Session() =>
+        OperatingSystem.IsLinux() && !IsWaylandSession() && !string.IsNullOrEmpty(GetEnv("DISPLAY"));
+    internal static bool CanCaptureX11(string? handleDescriptor, IntPtr handle) =>
+        IsX11Session() && handleDescriptor == "XID" && handle != IntPtr.Zero;
+
+    internal FirstShowCapture(PixelRect bounds, bool melt, Func<PixelRect, byte[]?>? readX11 = null)
     {
-        _bounds = bounds; _melt = melt;
+        _bounds = bounds; _melt = melt; _readX11 = readX11;
         new Thread(Run) { IsBackground = true, Name = "FirstShow-Capture", Priority = ThreadPriority.BelowNormal }.Start();
     }
     internal byte[]? Take() => Interlocked.Exchange(ref _pending, null);
     internal void Stop() { _stop = true; Interlocked.Exchange(ref _pending, null); }
 
     // WPF BrainDrainCapturePump.cs:106-112: exclude every show window from the blit.
+    // Linux X11 grabs one snapshot per beat (no WDA_EXCLUDEFROMCAPTURE); Wayland keeps the veil.
     internal static bool CanCapture(Window stage)
     {
-        if (!OperatingSystem.IsWindows()) return false;
         var handle = stage.TryGetPlatformHandle();
-        return handle?.HandleDescriptor == "HWND" && handle.Handle != IntPtr.Zero &&
-            Win32Overlay.CaptureExcluded(stage, handle.Handle);
+        if (OperatingSystem.IsWindows())
+            return handle?.HandleDescriptor == "HWND" && handle.Handle != IntPtr.Zero &&
+                Win32Overlay.CaptureExcluded(stage, handle.Handle);
+        return CanCaptureX11(handle?.HandleDescriptor, handle?.Handle ?? IntPtr.Zero);
     }
     internal static bool CanCapture(Window? stage, Window? emi, Window? speech, Func<Window, bool>? excluded = null)
     {
@@ -40,7 +55,11 @@ internal sealed class FirstShowCapture
     }
     internal static bool CanCaptureAffinity(uint affinity) => affinity == Win32Overlay.ExcludeFromCapture;
 
-    private void Run() => Retry(RunOnce, () => _stop, () => Thread.Sleep(1000));
+    private void Run()
+    {
+        if (!OperatingSystem.IsWindows() && !IsX11Session()) return;
+        Retry(RunOnce, () => _stop, () => Thread.Sleep(1000));
+    }
     internal static void Retry(Action attempt, Func<bool> stopped, Action delay)
     {
         while (!stopped())
@@ -51,6 +70,56 @@ internal sealed class FirstShowCapture
     }
 
     private void RunOnce()
+    {
+        if (OperatingSystem.IsWindows()) { RunOnceWin32(); return; }
+        if (IsX11Session()) RunOnceX11();
+    }
+
+    internal static SKImage? GrabX11(PixelRect bounds, Func<PixelRect, byte[]?>? read = null)
+    {
+        if (!IsX11Session() || bounds.Width <= 0 || bounds.Height <= 0) return null;
+        var bytes = (read ?? ReadX11)(bounds);
+        long expected = (long)bounds.Width * bounds.Height * 4;
+        if (bytes == null || bytes.LongLength != expected) return null;
+        int w = Math.Max(2, (bounds.Width / 4) & ~1), h = Math.Max(2, (bounds.Height / 4) & ~1);
+        // Rgb888x ignores the 4th byte as GDI does; RenderFrame swaps R/B back.
+        using var full = SKImage.FromPixelCopy(new SKImageInfo(bounds.Width, bounds.Height, SKColorType.Rgb888x, SKAlphaType.Opaque), bytes, checked(bounds.Width * 4));
+        if (full == null) return null;
+        using var surface = SKSurface.Create(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Opaque));
+        if (surface == null) return null;
+        surface.Canvas.DrawImage(full, new SKRect(0, 0, w, h), new SKSamplingOptions(SKFilterMode.Linear));
+        return surface.Snapshot();
+    }
+
+    private void RunOnceX11()
+    {
+        try
+        {
+            using var raw = GrabX11(_bounds, _readX11);
+            if (raw == null) return;
+            using var tile = _melt ? MakeNoise() : null;
+            var clock = Stopwatch.StartNew();
+            if (!_melt)
+            {
+                var png = RenderFrame(raw, null, 0);
+                if (!_stop && png != null) Interlocked.Exchange(ref _pending, png);
+                while (!_stop) Thread.Sleep(40);
+                return;
+            }
+            while (!_stop)
+            {
+                long start = clock.ElapsedMilliseconds;
+                var png = RenderFrame(raw, tile, (float)clock.Elapsed.TotalSeconds);
+                if (!_stop && png != null) Interlocked.Exchange(ref _pending, png);
+                int wait = (int)Math.Clamp(40 - (clock.ElapsedMilliseconds - start), 0, 40);
+                if (wait > 0) Thread.Sleep(wait);
+            }
+        }
+        catch (Exception ex) { Serilog.Log.Debug(ex, "First show X11 capture unavailable"); }
+        finally { Interlocked.Exchange(ref _pending, null); }
+    }
+
+    private void RunOnceWin32()
     {
         IntPtr dc = IntPtr.Zero, bitmap = IntPtr.Zero, old = IntPtr.Zero;
         try
