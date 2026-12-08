@@ -4,7 +4,8 @@
 //   createLife({ THREE, scene, model, manifest, mixer, getMorph, setMorph, bones })
 //     -> { update(dt), setEmotion(name), playEmote(name, audioUrl?), say(clipUrl, visemeTrackUrl), stopSpeaking(), list() }
 // Extras (additive, optional): camera, options in the argument; lookAt(), setCamera(), setLayer(), layers, preload(),
-// time, state(). Call update(dt) every frame AFTER mixer.update(dt).
+// time, state(), act(name, {sound}), giggle({sound, soft, big, hand}), laugh({sound}), sounds(), tracksReady.
+// Call update(dt) every frame AFTER mixer.update(dt).
 //
 // How it layers on top of everything else:
 // - Morphs: LIFE only writes ARKit shapes and visemes. Each frame it reads the current value; if somebody else
@@ -124,8 +125,32 @@ const bump = (t, c, w) => { const x = (t - c) / w; return Math.abs(x) >= 1 ? 0 :
 
 export const EMOTES = {
   giggle: {
-    label: 'Giggle', dur: 1.9, mouth: 0.75, noBlink: true, sfx: ['giggle1.mp3', 'giggle2.mp3', 'giggle3.mp3', 'giggle4.mp3', 'giggle7.mp3', 'giggle8.mp3', 'giggle_soft.mp3'],
+    label: 'Giggle', dur: 1.9, mouth: 0.75, noBlink: true, track: true, sfx: ['giggle1.mp3', 'giggle2.mp3', 'giggle3.mp3', 'giggle4.mp3', 'giggle7.mp3', 'giggle8.mp3', 'giggle_soft.mp3'],
     run(t, d, k) {
+      const s = k.snd;
+      if (s) {
+        // a known sound (build/sfx/giggles.json): t is the sound's own clock. She starts as the sound starts, each "ha"
+        // opens the mouth and lifts the shoulders while it sounds, a silence inside the sound lets her sink back with
+        // the smile held, and she settles as the sound ends (d = sound end + release). size: a quiet clip moves softly.
+        const e = smooth((t - s.onset + 0.14) / 0.14) * smooth((d - t) / s.release);
+        const mo = s.at(t + 0.03) * s.size; // the mouth opens a moment before the sound it makes
+        const bo = (0.65 * s.at(t + 0.01) + 0.35 * s.pulse(t)) * s.size;
+        const dip = smooth((t - s.onset + 0.1) / 0.35) * smooth((d - t) / 0.6) * (0.45 + 0.55 * s.slow(t)) * (0.6 + 0.4 * s.size);
+        k.m('mouthSmileLeft', 0.7 * e); k.m('mouthSmileRight', 0.68 * e);
+        k.m('cheekSquintLeft', 0.55 * e); k.m('cheekSquintRight', 0.55 * e);
+        k.m('eyeSquintLeft', 0.3 * e); k.m('eyeSquintRight', 0.3 * e);
+        k.m('jawOpen', (0.1 + 0.34 * mo) * e);
+        k.m('mouthUpperUpLeft', 0.3 * e); k.m('mouthUpperUpRight', 0.3 * e);
+        k.m('mouthLowerDownLeft', (0.12 + 0.2 * mo) * e); k.m('mouthLowerDownRight', (0.12 + 0.2 * mo) * e);
+        k.m('browInnerUp', 0.25 * e);
+        k.lid(0.06 * e);
+        k.head(7 * dip + 2.6 * bo, -3 * dip, 7 * dip);
+        k.shoulders(3.8 * bo + 1.2 * dip, 2 * dip);
+        k.spine(2.5 * dip + 1.0 * bo, 0, 1.2 * dip);
+        k.breath(0.7 * bo);
+        k.eyes(0, 2 * dip);
+        return;
+      }
       const e = env(t, d, 0.1, 0.45);
       // bounce: with a clip, the shoulders ride the clip's own "ha" pulses (a fast-attack follower of its loudness);
       // without one, a 5.6 Hz train that fades out
@@ -238,6 +263,41 @@ export function createLife({ THREE, scene, model, manifest = {}, mixer, getMorph
   const sfxBase = opts.sfxBase || new URL('../../build/sfx/', import.meta.url).href;
   const linesBase = opts.linesBase || new URL('../../build/lines/', import.meta.url).href;
   const testLinesBase = new URL('./test-lines/', import.meta.url).href;
+
+  // --- giggle tracks (build/sfx/giggles.json, measured once by capture/measure_giggles.py). A giggle or laugh with a
+  // known sound plays from its track instead of a live analyser, so sound and motion share one clock on every machine
+  // and a bake gets the same motion. options.giggles (the parsed file) replaces the fetch.
+  let sfxTracks = null;
+  const tracksReady = (async () => {
+    try {
+      if (options.giggles && typeof options.giggles === 'object') sfxTracks = options.giggles.clips || options.giggles;
+      else {
+        const r = await fetch(opts.gigglesUrl || sfxBase + 'giggles.json', { cache: 'no-store' });
+        sfxTracks = r.ok ? ((await r.json()).clips || {}) : {};
+      }
+    } catch { sfxTracks = {}; }
+    return sfxTracks;
+  })();
+  const sndName = (url) => String(url || '').split('#')[0].split('?')[0].split('/').pop();
+  const sndCache = new Map();
+  function sndTrack(url) {
+    const f = sndName(url);
+    if (!f || !sfxTracks || !sfxTracks[f]) return null;
+    if (sndCache.has(f)) return sndCache.get(f);
+    const j = sfxTracks[f], ev = j.env || [], rate = j.rate || 60;
+    const sample = (arr, t) => { const x = t * rate, i = Math.floor(x), fr = x - i; if (i < 0 || i >= arr.length - 1) return 0; return arr[i] * (1 - fr) + arr[i + 1] * fr; };
+    // slow loudness (0.6 s wide, peak 1): the head sinks back in a silence inside the sound
+    const W = Math.round(0.3 * rate), slowA = new Float32Array(ev.length);
+    let mx = 0;
+    for (let i = 0; i < ev.length; i++) { let sm = 0, c = 0; for (let q = i - W; q <= i + W; q++) if (q >= 0 && q < ev.length) { sm += ev[q]; c++; } slowA[i] = sm / c; mx = Math.max(mx, slowA[i]); }
+    if (mx > 0) for (let i = 0; i < ev.length; i++) slowA[i] /= mx;
+    const pulses = j.pulses || [];
+    const s = { file: f, onset: j.onset || 0, end: j.end || j.duration || 1, duration: j.duration || 1, size: j.size != null ? j.size : 1, maxGap: j.maxGap || 0, release: 0.35, pulses,
+      at: (t) => sample(ev, t), slow: (t) => sample(slowA, t),
+      pulse: (t) => { let p = 0; for (const [pt, a] of pulses) p = Math.max(p, a * bump(t, pt - 0.02, 0.09)); return p; } };
+    sndCache.set(f, s);
+    return s;
+  }
 
   const layers = { blink: true, gaze: true, breath: true, idle: true, fingers: true, emotion: true, emote: true, speech: true, body: true };
 
@@ -628,8 +688,13 @@ export function createLife({ THREE, scene, model, manifest = {}, mixer, getMorph
     if (emote) {
       emote.t += dt;
       // a face that waits for its body clip (acting.json faceAt) starts its sound with it
-      if (emote.t >= 0 && emote.audio && !emote.audioStarted) { emote.audioStarted = true; emote.audio.play().catch(() => {}); }
-      if (emote.audio && emote.audioStarted && !emote.audio.paused && !opts.manualClock) emote.t = Math.max(emote.t, emote.audio.currentTime);
+      if (emote.t >= 0 && emote.audio && !emote.audioStarted) { emote.audioStarted = true; startAudio(emote); }
+      if (emote.snd && emote.audio && emote.audioStarted && !emote.free && !opts.manualClock) {
+        // a known sound: her clock is the sound's clock. Until it really plays she waits just before her first move
+        // (at most half a second; a refused or broken sound lets her run on her own clock)
+        if (emote.playing && !emote.audio.paused) emote.t = emote.audio.currentTime;
+        else { emote.wait += dt; if (emote.wait > 0.5) emote.free = true; else emote.t = Math.min(emote.t, emote.snd.onset - 0.14); }
+      } else if (!emote.snd && emote.audio && emote.audioStarted && !emote.audio.paused && !opts.manualClock) emote.t = Math.max(emote.t, emote.audio.currentTime);
       if (emote.t >= emote.dur) { endEmote(); }
       else if (emote.t < 0) { emoteNoBlink = !!emote.def.noBlink; }
       else if (layers.emote) {
@@ -638,8 +703,10 @@ export function createLife({ THREE, scene, model, manifest = {}, mixer, getMorph
         const hc = emote.bodyId ? 1 - (emote.headCut || 0) * cut : 1 - 0.5 * director.overlayWeight();
         const k = { m, head: (p, y, r) => head(p * hc, y * hc, r * hc), spine, shoulders, breath: breathK, eyes, lid, loud: -1 };
         bodyK = 1 - 0.7 * cut; // its own body clip does the shoulders and chest
+        k.snd = emote.snd;
         let raw = -1;
-        if (emote.analyser && !opts.manualClock && !emote.audio.paused) { const lv = analyserLevel(emote.analyser); if (lv >= 0) raw = clamp01(lv * 6); }
+        if (emote.snd) raw = -1; // the track drives her, never the live level
+        else if (emote.analyser && !opts.manualClock && !emote.audio.paused) { const lv = analyserLevel(emote.analyser); if (lv >= 0) raw = clamp01(lv * 6); }
         else if (emote.env) raw = envAt(emote.env, emote.t);
         if (raw >= 0) { emote.follow = expApproach(emote.follow || 0, raw, dt, raw > (emote.follow || 0) ? 0.025 : 0.09); k.loud = emote.follow; }
         emote.def.run(emote.t, emote.dur, k);
@@ -929,8 +996,10 @@ export function createLife({ THREE, scene, model, manifest = {}, mixer, getMorph
   }
   const isFidget = (id) => director.list().some((c) => c.id === id && c.fidget);
 
-  // a named act (greeting, yes, laugh...): a body clip, the face and eyes it wants, maybe an emote timed into it
-  function act(name) {
+  // a named act (greeting, yes, laugh...): a body clip, the face and eyes it wants, maybe an emote timed into it.
+  // how.sound: true plays the sound paired with the clip that plays (acting.json sounds.acts.<act>.<clip>), false plays
+  // it silent; left out, it follows options.defaultSfx. An act with no pairing for its clip is always silent.
+  function act(name, how = {}) {
     const a = acting && acting.acts[name];
     if (!a) { console.warn('[life] unknown act', name); return 0; }
     for (let i = pending.length - 1; i >= 0; i--) if (pending[i].act) pending.splice(i, 1);
@@ -942,27 +1011,30 @@ export function createLife({ THREE, scene, model, manifest = {}, mixer, getMorph
       if (!dur) {
         // not loaded yet: play it as soon as it is (only if nothing else started meanwhile)
         const ask = time;
-        director.load(id).then(() => { if (lastAsk === ask) startAct(a, id); }).catch(() => {});
+        director.load(id).then(() => { if (lastAsk === ask) startAct(a, id, name, how); }).catch(() => {});
         lastAsk = ask;
         return 0.01;
       }
       noteAct(a, id);
-    } else if (a.fallback && EMOTES[a.fallback]) { playEmote(a.fallback); return EMOTES[a.fallback].dur; }
-    if (a.emote && EMOTES[a.emote]) {
-      const go = () => playEmote(a.emote, undefined, { noBody: true });
-      if (a.emoteAt > 0) pending.push({ at: time + a.emoteAt, fn: go, act: true }); else go();
-    }
+    } else if (a.fallback && EMOTES[a.fallback]) { playEmote(a.fallback, null); return EMOTES[a.fallback].dur; }
+    actEmote(a, id, name, how);
     return dur;
   }
   let lastAsk = -1;
-  function startAct(a, id) {
+  function startAct(a, id, name, how) {
     const dur = director.playBody(id, { from: a.from, to: a.to, fade: a.fade != null ? a.fade : 0.3, out: a.out });
     if (!dur) return;
     noteAct(a, id);
-    if (a.emote && EMOTES[a.emote]) {
-      const go = () => playEmote(a.emote, undefined, { noBody: true });
-      if (a.emoteAt > 0) pending.push({ at: time + a.emoteAt, fn: go, act: true }); else go();
-    }
+    actEmote(a, id, name, how);
+  }
+  function actEmote(a, id, name, how) {
+    if (!a.emote || !EMOTES[a.emote]) return;
+    const wantSound = how.sound === true || (how.sound === undefined && opts.defaultSfx);
+    const pair = id && acting.sounds && acting.sounds.acts && acting.sounds.acts[name] ? acting.sounds.acts[name][id] : null;
+    const f = wantSound && pair ? pickFrom(pair.sounds || []) : null;
+    const at = f && pair.at != null ? pair.at : a.emoteAt;
+    const go = () => playEmote(a.emote, f ? sfxBase + f : null, { noBody: true });
+    if (at > 0) pending.push({ at: time + at, fn: go, act: true }); else go();
   }
   function noteAct(a, id) {
     const o = director.overlays().find((x) => x.id === id && x.live);
@@ -974,23 +1046,87 @@ export function createLife({ THREE, scene, model, manifest = {}, mixer, getMorph
     if (emote.audio) { try { emote.audio.pause(); } catch {} }
     emote = null;
   }
+  function startAudio(e) {
+    if (!e.audio) return;
+    e.audio.play().catch(() => { e.free = true; });
+  }
+
+  // --- giggle and laugh sounds: which recorded clip goes with which motion (acting.json "sounds" + emotes.giggle.sound)
+  // A giggle with the hand at the mouth (the light laugh clip) only for a sound long and steady enough to fill it;
+  // every other giggle sound plays with the face, head and shoulders alone.
+  function handFits(name, snd) {
+    const ae = acting && !acting.failed ? acting.emotes[name] : null;
+    const sc = ae && ae.sound;
+    if (!snd || !sc) return true;
+    return snd.end - snd.onset >= (sc.handMin || 0) && snd.maxGap <= (sc.handMaxGap != null ? sc.handMaxGap : 99);
+  }
+  let lastSnd = null;
+  function pickFrom(list) {
+    let c = list.filter((f) => !sfxTracks || sfxTracks[f]);
+    if (c.length > 1 && lastSnd) c = c.filter((f) => f !== lastSnd);
+    if (!c.length) return null;
+    const f = c[Math.floor(rand() * c.length)];
+    lastSnd = f;
+    return f;
+  }
+  // how: { soft: true } a quiet one, { big: true } a loud one, { hand: true|false } with or without the hand at her mouth
+  function pickSound(name, how = {}) {
+    const S = acting && acting.sounds && acting.sounds[name];
+    let c = ((S && S.pool) || (EMOTES[name] && EMOTES[name].sfx) || []).slice();
+    if (sfxTracks) {
+      c = c.filter((f) => sfxTracks[f]);
+      const size = (f) => (sfxTracks[f].size != null ? sfxTracks[f].size : 1);
+      if (how.soft) c = c.filter((f) => size(f) <= 0.7);
+      if (how.big) c = c.filter((f) => size(f) > 0.7);
+      if (how.hand === true || how.hand === false) c = c.filter((f) => handFits(name, sndTrack(f)) === how.hand);
+    }
+    return pickFrom(c);
+  }
+  // the matched calls: LIFE picks the sound and the motion together. how.sound: true (default) picks a matching
+  // recorded clip, false is silent, a file name or url plays that one.
+  function giggle(how = {}) {
+    let url = null;
+    if (typeof how.sound === 'string') url = how.sound.includes('/') ? how.sound : sfxBase + how.sound;
+    else if (how.sound !== false) { const f = pickSound('giggle', how); if (f) url = sfxBase + f; }
+    playEmote('giggle', url);
+    return { sound: url ? sndName(url) : null, dur: emote ? emote.dur : 0, hand: !!(emote && emote.bodyId) };
+  }
+  function laugh(how = {}) { return act('laugh', { sound: how.sound !== false }); }
+  // what goes with what, for a page or a bake: every giggle sound with its length, size and whether the hand comes
+  // up, and the act pairings
+  function sounds() {
+    const S = (acting && acting.sounds) || {};
+    const giggles = [];
+    for (const f of (S.giggle && S.giggle.pool) || []) {
+      const s = sndTrack(f);
+      if (s) giggles.push({ file: f, url: sfxBase + f, length: +(s.end - s.onset).toFixed(2), onset: s.onset, end: s.end, size: s.size, hand: handFits('giggle', s) });
+    }
+    return { giggle: giggles, acts: S.acts || {} };
+  }
+
   function playEmote(name, audioUrl, how = {}) {
     const def = EMOTES[name];
     if (!def) { console.warn('[life] unknown emote', name); return false; }
     endEmote();
     let url = audioUrl;
-    if (url === undefined && opts.defaultSfx && def.sfx && def.sfx.length) url = sfxBase + def.sfx[Math.floor(rand() * def.sfx.length)];
-    const e = { name, def, t: 0, dur: def.dur, audio: null, env: null, analyser: null, clipDur: 0, bodyId: null, headCut: 0, audioStarted: false };
+    if (url === undefined && opts.defaultSfx && def.sfx && def.sfx.length) { const f = pickSound(name); if (f) url = sfxBase + f; }
+    // a sound measured in giggles.json drives the emote from its track (only for emotes that read one: the giggle)
+    const snd = url && def.track ? sndTrack(url) : null;
+    const e = { name, def, t: 0, dur: def.dur, audio: null, env: null, analyser: null, clipDur: 0, bodyId: null, headCut: 0, audioStarted: false, snd, playing: false, free: false, wait: 0 };
     emote = e;
     // the body clip comes from acting.json (emotes.<name>.body); the index aliases (giggle, gasp) only while
     // acting.json is missing. faceAt holds the face and the sound until the clip reaches its moment.
     const ae = acting && !acting.failed ? acting.emotes[name] : null;
+    const sc = ae && ae.sound;
     let delay = 0;
-    if (layers.body && !how.noBody) {
+    if (layers.body && !how.noBody && handFits(name, snd)) {
       if (ae && ae.body) {
         const id = pickClip(ae.body);
         if (id) {
-          e.clipDur = director.playBody(id, { from: ae.from, to: ae.to, fade: ae.fade != null ? ae.fade : 0.25, out: ae.out });
+          // a known sound trims the clip, so the hand leaves her mouth as the sound ends
+          const to = snd && sc ? Math.min(ae.to != null ? ae.to : 1e9, (ae.from || 0) + (ae.faceAt || 0) + snd.end + (sc.tail != null ? sc.tail : 0.4)) : ae.to;
+          const out = snd && sc && sc.out != null ? sc.out : ae.out;
+          e.clipDur = director.playBody(id, { from: ae.from, to, fade: ae.fade != null ? ae.fade : 0.25, out });
           if (e.clipDur) {
             e.bodyId = id; e.headCut = ae.headCut || 0; delay = Math.min(ae.faceAt || 0, e.clipDur * 0.8);
             const o = director.overlays().find((x) => x.id === id && x.live);
@@ -1004,14 +1140,25 @@ export function createLife({ THREE, scene, model, manifest = {}, mixer, getMorph
     }
     e.t = -delay;
     const faceDur = (x) => (ae && ae.hold ? Math.max(x, e.clipDur - delay - 0.3) : x);
-    e.dur = faceDur(def.dur);
+    // a known sound sets the length: from the sound's start to its last audible moment, then a short release
+    e.dur = snd ? snd.end + snd.release : faceDur(def.dur);
     if (url) {
-      // the envelope drives the bounce; with a known clip the emote lasts as long as the sound
-      const cached = envDone.get(url);
-      if (cached) { e.env = cached; e.dur = faceDur(Math.max(def.dur * 0.7, cached.duration + 0.35)); }
-      decodeEnvelope(url).then((x) => { if (emote === e) { e.env = x; e.dur = faceDur(Math.max(def.dur * 0.7, x.duration + 0.35)); } }).catch(() => {});
+      if (!snd) {
+        // an unmeasured sound: its decoded envelope drives the bounce and the emote lasts as long as the sound
+        const cached = envDone.get(url);
+        if (cached) { e.env = cached; e.dur = faceDur(Math.max(def.dur * 0.7, cached.duration + 0.35)); }
+        decodeEnvelope(url).then((x) => { if (emote === e) { e.env = x; e.dur = faceDur(Math.max(def.dur * 0.7, x.duration + 0.35)); } }).catch(() => {});
+      }
       const a = makeAudio(url);
-      if (a) { e.audio = a; e.analyser = attachAnalyser(a); if (delay <= 0) { e.audioStarted = true; a.play().catch(() => {}); } }
+      if (a) {
+        e.audio = a;
+        if (snd) {
+          a.addEventListener('playing', () => { e.playing = true; });
+          a.addEventListener('ended', () => { e.free = true; });
+          a.addEventListener('error', () => { e.free = true; });
+        } else e.analyser = attachAnalyser(a);
+        if (delay <= 0) { e.audioStarted = true; startAudio(e); }
+      }
     }
     return true;
   }
@@ -1099,8 +1246,8 @@ export function createLife({ THREE, scene, model, manifest = {}, mixer, getMorph
     };
   }
 
-  return {
-    update, setEmotion, playEmote, say, stopSpeaking, list, act, actingReady,
+  const api = {
+    update, setEmotion, playEmote, say, stopSpeaking, list, act, actingReady, giggle, laugh, sounds, tracksReady,
     // extras
     layers,
     setLayer(name, on) { if (name in layers) layers[name] = !!on; return layers; },
@@ -1117,10 +1264,14 @@ export function createLife({ THREE, scene, model, manifest = {}, mixer, getMorph
     preload, linesReady,
     get time() { return time; },
     get emotion() { return emotion; },
-    state() { const sp = speech && !speech.pending ? speechInfo() : null; return { time, emotion, speech: sp, bodyAct: bodyAct && bodyAct.id, emote: emote && emote.name, emoteT: emote && emote.t, emoteEnv: !!(emote && emote.env), speaking: !!(speech && !speech.pending), blink: blink.v, gaze: { ...gaze }, head: headAcc.slice(), shoulders: shoulderAcc.slice(), spine: spineAcc.slice(), body: director.info(), bodyWeight: director.bodyWeight() }; },
+    state() { const sp = speech && !speech.pending ? speechInfo() : null; return { time, emotion, speech: sp, bodyAct: bodyAct && bodyAct.id, emote: emote && emote.name, emoteT: emote && emote.t, emoteLoud: emote ? (emote.follow == null ? -1 : emote.follow) : null, emoteAnalyser: !!(emote && emote.analyser), emoteAudioT: emote && emote.audio && !emote.audio.paused ? emote.audio.currentTime : null, emoteSound: emote && emote.snd ? emote.snd.file : null, emoteDur: emote ? emote.dur : null, emoteEnv: !!(emote && emote.env), speaking: !!(speech && !speech.pending), blink: blink.v, gaze: { ...gaze }, head: headAcc.slice(), shoulders: shoulderAcc.slice(), spine: spineAcc.slice(), body: director.info(), bodyWeight: director.bodyWeight() }; },
     dispose() {
       stopSpeaking(); endEmote(); director.dispose();
       if (wake) { window.removeEventListener('pointerdown', wake, { capture: true }); window.removeEventListener('keydown', wake, { capture: true }); }
+      if (typeof window !== 'undefined' && window.__lifeInstances) { const i = window.__lifeInstances.indexOf(api); if (i >= 0) window.__lifeInstances.splice(i, 1); }
     },
   };
+  // every live LIFE on the page, so a check can watch a page's own instance without that page exposing it
+  if (typeof window !== 'undefined') (window.__lifeInstances = window.__lifeInstances || []).push(api);
+  return api;
 }

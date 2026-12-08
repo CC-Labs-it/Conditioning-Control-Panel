@@ -199,8 +199,117 @@ function lashPatch(mat, u) {
   mat.customProgramCacheKey = () => 'lash-v1';
 }
 
+// Proportions from data, manifest.proportions, applied at load on every page that calls createLook (/viewer/, the tube
+// bake, the dressing room), so nothing is refit and with no entry nothing changes.
+//   "<bone>": f        a uniform scale on that bone (round 4: head 1.07, hand_l and hand_r 0.91). Everything bound to
+//                      it follows: face, eyes, lashes and their morphs, hair and its strands, earrings, gloves.
+//   "arm": k, "leg": k  the LENGTH of the upper arm and forearm (or thigh and calf) times k, thickness kept: each
+//                      segment's child joints move along the bone, and every skin bound to the segment and its twist
+//                      bones is squeezed along the bone axis toward its joint by the same k (the inverse bind matrix
+//                      gets an axial scale, for her own meshes and for any bought piece bound later, so sleeves,
+//                      gloves, jeans and boots follow). Shoulders, clavicles, hips and feet keep their size. With
+//                      shorter legs the skeleton root comes down by what the feet rose at rest, so she still stands.
+// The scale and position tracks of the bones touched are taken out of her clips so nothing resets them, and update()
+// puts them back if anything else writes them.
+const LENGTH_GROUPS = { arm: ['upperarm_l', 'lowerarm_l', 'upperarm_r', 'lowerarm_r'], leg: ['thigh_l', 'calf_l', 'thigh_r', 'calf_r'] };
+const propOk = (f) => Number.isFinite(f) && f > 0.5 && f < 1.5 && f !== 1;
+function axialScale(a, k) {
+  const d = k - 1;
+  return new THREE.Matrix4().set(
+    1 + d * a.x * a.x, d * a.x * a.y, d * a.x * a.z, 0,
+    d * a.y * a.x, 1 + d * a.y * a.y, d * a.y * a.z, 0,
+    d * a.z * a.x, d * a.z * a.y, 1 + d * a.z * a.z, 0,
+    0, 0, 0, 1);
+}
+function createProportions(model, manifest) {
+  const P = manifest && manifest.proportions;
+  if (!P || typeof P !== 'object') return null;
+  const bones = new Map();
+  model.traverse((o) => { if (o.isBone && !bones.has(o.name)) bones.set(o.name, o); });
+  const factors = {};
+  const scales = [];
+  for (const [name, v] of Object.entries(P)) {
+    const b = bones.get(name), f = Number(v);
+    if (LENGTH_GROUPS[name] || !b || !propOk(f)) continue;
+    scales.push({ bone: b, f, written: null }); factors[name] = f;
+  }
+  const moves = [];            // { bone, target } local positions held every frame
+  const squeeze = new Map();   // bone -> axial scale in that bone's own frame, for its inverse bind matrix
+  for (const [group, list] of Object.entries(LENGTH_GROUPS)) {
+    const k = Number(P[group]);
+    if (!propOk(k)) continue;
+    factors[group] = k;
+    for (const name of list) {
+      const b = bones.get(name);
+      const kids = b ? b.children.filter((c) => c.isBone) : [];
+      if (!kids.length) continue;
+      const main = kids.reduce((a, c) => (c.position.lengthSq() > a.position.lengthSq() ? c : a));
+      const axis = main.position.clone().normalize();
+      squeeze.set(b, axialScale(axis, k));
+      for (const c of kids) {
+        moves.push({ bone: c, target: c.position.clone().multiplyScalar(k) });
+        if (/twist/i.test(c.name)) squeeze.set(c, axialScale(axis.clone().applyQuaternion(c.quaternion.clone().invert()), k));
+      }
+    }
+  }
+  if (!scales.length && !moves.length) return null;
+  const touched = new Set([...scales.map((s) => s.bone.name)]);
+  const moved = new Set(moves.map((m) => m.bone.name));
+  // the feet at rest, before the legs change, to bring the root down by what they rise
+  const feet = ['foot_l', 'foot_r'].map((n) => bones.get(n)).filter(Boolean);
+  model.updateMatrixWorld(true);
+  const feetY0 = feet.map((f) => f.getWorldPosition(new THREE.Vector3()).y);
+  for (const m of moves) m.bone.position.copy(m.target);
+  const pelvis = bones.get('pelvis');
+  // the node above the pelvis (the glTF 'root'): no clip, page or look moves it (looks and shoes lift `model` itself)
+  const rootBone = pelvis && pelvis.parent && pelvis.parent !== model ? pelvis.parent : null;
+  if (factors.leg && feet.length && rootBone) {
+    model.updateMatrixWorld(true);
+    let rise = 0;
+    feet.forEach((f, i) => { rise += f.getWorldPosition(new THREE.Vector3()).y - feetY0[i]; });
+    rise /= feet.length;
+    const wp = rootBone.getWorldPosition(new THREE.Vector3());
+    wp.y -= rise;
+    const target = rootBone.parent ? rootBone.parent.worldToLocal(wp) : wp;
+    moves.push({ bone: rootBone, target });
+    moved.add(rootBone.name);
+    factors.lowered = +rise.toFixed(4);
+  }
+  for (const clip of model.animations || []) {
+    clip.tracks = clip.tracks.filter((t) => {
+      const p = THREE.PropertyBinding.parseTrackName(t.name);
+      return !((p.propertyName === 'scale' && touched.has(p.nodeName)) || (p.propertyName === 'position' && moved.has(p.nodeName)));
+    });
+  }
+  const done = new WeakSet();  // inverse bind matrices already squeezed (skeletons can share them)
+  function squeezeSkins() {
+    if (!squeeze.size) return;
+    model.traverse((o) => {
+      if (!o.isSkinnedMesh || !o.skeleton) return;
+      const sk = o.skeleton;
+      for (let i = 0; i < sk.bones.length; i++) {
+        const S = squeeze.get(sk.bones[i]), ib = sk.boneInverses[i];
+        if (S && ib && !done.has(ib)) { ib.premultiply(S); done.add(ib); }
+      }
+    });
+  }
+  function apply() {
+    for (const it of scales) {
+      if (it.written && it.bone.scale.equals(it.written)) continue;
+      it.bone.scale.multiplyScalar(it.f);
+      it.written = it.bone.scale.clone();
+    }
+    for (const m of moves) if (!m.bone.position.equals(m.target)) m.bone.position.copy(m.target);
+    squeezeSkins();
+  }
+  apply();
+  model.updateMatrixWorld(true);
+  return { apply, factors };
+}
+
 export function createLook(model, manifest, opts = {}) {
   applyTune(opts.tune);
+  const proportions = createProportions(model, manifest);
   const T = TUNE;
   const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
   const skinU = {
@@ -454,6 +563,7 @@ export function createLook(model, manifest, opts = {}) {
   }
   const tmp = new THREE.Vector3();
   function update() {
+    proportions?.apply();
     if (!headBone) return;
     hairU.hairHeadC.value.copy(headBone.localToWorld(tmp.copy(headLocal)));
     eyeU.eyeC0.value.copy(headBone.localToWorld(tmp.copy(eyeLocal[0])));
@@ -488,6 +598,7 @@ export function createLook(model, manifest, opts = {}) {
 
   return {
     report, setHairColor, hairColor: () => hairHex, setEyeColor, resetEyes, attachRig, update,
+    proportions: proportions ? proportions.factors : null,
     skinUniforms: skinU, hairUniforms: hairU, eyeUniforms: eyeU, irisUniforms: eyeU, hairMats, eyeMats, skinMats,
   };
 }

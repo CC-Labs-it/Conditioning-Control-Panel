@@ -223,6 +223,23 @@ export function createAddons(ctx) {
   const panelLifts = typeof document !== 'undefined' && !!document.querySelector('#panel-root .panel-body');
   const lift = { baseY: model.position.y - (panelLifts ? outfitLift(false) : 0), owned: false, morphs: new Set() };
   let lastHideKey = '';
+  // ----- what can be worn together (lane CLOTHES round 2, build/wear/index.json `layer`, `zones`, `excludes`, `builtIn`).
+  // Every piece covers body zones at one layer (under, legwear, main, over, footwear, accessory). Two pieces on the
+  // same layer that share a zone replace each other, and so do two that list each other in `excludes` (pairs the
+  // collision measure found crossing). Between bought pieces the one put on last stays. A bought piece never takes a
+  // built-in piece off (the panel owns those): it hides it, unless the bought piece is the inner one, which then hides.
+  const layerRank = (l) => { const order = index.wear?.rules?.layers || []; const k = order.indexOf(l); return k < 0 ? 99 : k; };
+  function ruleOf(id) {
+    const e = loaded.wear.get(id)?.entry || (index.wear?.items || []).find((x) => x.id === id);
+    if (e) return e;
+    const b = index.wear?.builtIn?.[id];
+    return b ? { id, ...b } : null;
+  }
+  function clashes(a, b) {
+    if (!a || !b || a.id === b.id) return false;
+    if ((a.excludes || []).includes(b.id) || (b.excludes || []).includes(a.id)) return true;
+    return !!a.layer && a.layer === b.layer && (a.zones || []).some((z) => (b.zones || []).includes(z));
+  }
   function setPieces() {
     const s = state.set && (index.wear?.sets || []).find((x) => x.id === state.set);
     return new Set(s ? s.pieces : []);
@@ -237,6 +254,16 @@ export function createAddons(ctx) {
       let vis = state.wear.has(id);
       const repl = rec.entry.hides || [];
       if (vis && !inSet.has(id) && repl.length && repl.every((r) => base.has(r))) vis = repl.some((r) => parts.isWorn(r) && !covered(r));
+      // a worn built-in piece that clashes with it: the inner of the two stays out of sight
+      if (vis) {
+        for (const p of parts.list()) {
+          if (p.kind !== 'outfit' || !parts.isWorn(p.id) || hide.has(p.id) || covered(p.id)) continue;
+          const b = ruleOf(p.id);
+          if (!clashes(rec.entry, b)) continue;
+          if (layerRank(rec.entry.layer) < layerRank(b.layer)) { vis = false; break; }
+          hide.add(p.id);
+        }
+      }
       rec.group.visible = vis;
       if (vis) shown.push(rec);
     }
@@ -320,8 +347,15 @@ export function createAddons(ctx) {
     for (const id of want) { const rec = await load('wear', id); if (!rec) want.delete(id); }
     // one piece per slot: a later piece in the list replaces an earlier one in the same slot
     const bySlot = new Map();
-    for (const id of want) { const k = slotKey(loaded.wear.get(id)?.entry) || 'piece:' + id; bySlot.set(k, id); }
-    state.wear = new Set(bySlot.values());
+    for (const id of want) { const k = slotKey(loaded.wear.get(id)?.entry) || 'piece:' + id; bySlot.delete(k); bySlot.set(k, id); }
+    // and one piece per layer and zone (or per `excludes` pair): a later piece replaces an earlier one it clashes with
+    const kept = [];
+    for (const id of bySlot.values()) {
+      const e = ruleOf(id);
+      for (let i = kept.length - 1; i >= 0; i--) if (clashes(ruleOf(kept[i]), e)) kept.splice(i, 1);
+      kept.push(id);
+    }
+    state.wear = new Set(kept);
     refreshWear();
     emit();
   }

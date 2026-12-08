@@ -14,7 +14,8 @@
   },
 
   "emotes": {
-    "giggle": { "body": ["as_laugh_light_f_gesture"], "from": 2.2, "to": 5.6, "faceAt": 0.1, "hold": true, "headCut": 0.6, "face": "happy" },
+    "giggle": { "body": ["as_laugh_light_f_gesture"], "from": 2.2, "to": 5.6, "faceAt": 0.1, "hold": true, "headCut": 0.6, "face": "happy",
+                "sound": { "handMin": 1.4, "handMaxGap": 0.7, "tail": 0.4, "out": 0.6 } },
     "gasp":   { "body": ["as_surprised_f_gesture"], "from": 3.1, "to": 6.9, "faceAt": 0.35, "hold": true, "headCut": 0.7, "face": "surprised" },
     "nod":      { "body": null },
     "headTilt": { "body": null },
@@ -62,5 +63,15 @@
     "as_sad_tearwipe_f_reaction": { "face": "pout", "gaze": "down" },
     "as_disappointed_f_gesture":  { "face": "pout", "faceK": 0.6 },
     "as_annoyed_f_gesture":       { "face": "pout", "faceK": 0.6 }
+  },
+  "sounds": {
+    "_about": "Giggle sync (lane LIFE): which recorded clip in build/sfx goes with which motion. Lengths and loudness come from build/sfx/giggles.json. giggle.pool: every giggle sound; LIFE plays each from its own track, with the hand at her mouth only when the sound is long and steady enough (emotes.giggle.sound: at least handMin seconds audible, no silence longer than handMaxGap; the hand clip is cut to end tail seconds after the sound). acts.<act>.<clip>: the sounds allowed with that clip and when the sound starts (seconds into the act); a clip with no entry plays its act silent.",
+    "giggle": { "pool": ["giggle1.mp3", "giggle2.mp3", "giggle3.mp3", "giggle4.mp3", "giggle5.mp3", "giggle7.mp3", "giggle8.mp3", "giggle_soft.mp3", "hehehe.mp3"] },
+    "acts": {
+      "laugh": {
+        "as_laugh_big_f_gesture":   { "sounds": ["giggle5.mp3"], "at": 0.75 },
+        "as_laugh_light_f_gesture": { "sounds": ["giggle5.mp3", "giggle4.mp3"], "at": 1.0 }
+      }
+    }
   }
 }
