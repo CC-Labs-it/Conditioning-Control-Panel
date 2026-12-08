@@ -73,11 +73,14 @@ public partial class AvatarTubeWindow
             // A baked look is Rain's: it plays only while the V2 slot holds her clips.
             _rainFolder = RainPackPlayback.ResolveTubeFolder(generation, v2, RainV2Gate.IsRainFolder(v2) ? CoreSettings.Current.RainPackHash : null,
                 hash => (_rainPack = RainPackReader.TryRead(RainPackRoot, hash))?.Folder, ResolveV1EmoteFolder);
+            // Talking and emotion clips run on the V2 set only, so V1 (every user while the gate is off) is unchanged.
+            _emoteLinesOn = AvatarGenerationRule.IsV2(generation) && !string.IsNullOrEmpty(v2) && _rainFolder != null;
             UpdateGenerationPill();
             if (_rainFolder == null) { if (!IsPortraitMode) await LoadLegacyGifAsync(_currentAvatarSet); return; }
             using var stream = OpenRainFile("emotes.json");
             using var map = new StreamReader(stream);
             _rainMap = JObject.Parse(map.ReadToEnd());
+            _emotes = _emoteLinesOn ? LoadEmoteMap(_rainMap) : null;
             if (IsVisible) await PlayRainClip(PickRainIdle());
         }
         catch (Exception ex) { Serilog.Log.Warning(ex, "Rain emote playback could not start"); StopRainPlayback(); UpdateGenerationPill(); }
@@ -129,7 +132,7 @@ public partial class AvatarTubeWindow
         var outgoing = this.FindControl<Image>(_rainLayer == 0 ? "ImgAvatarAnimated" : "ImgAvatarAnimatedB")!;
         _rainPlayers[next]?.Dispose();
         var player = _rainPlayers[next] = new RainClipPlayer(image);
-        player.Completed += sender => { if (ReferenceEquals(sender, RainActivePlayer) && !_rainLoading && IsVisible && _rainPending == null) _ = PlayRainClip(PickRainIdle()); };
+        player.Completed += sender => { if (ReferenceEquals(sender, RainActivePlayer) && !_rainLoading && IsVisible && _rainPending == null && !_emoteTalking) _ = PlayRainClip(PickRainIdle()); };
         if (_rainPack != null && _rainPack.Clips.TryGetValue(clip, out var entry))
             await player.LoadStrip(Path.Combine(_rainFolder, entry.File), entry.Frames, entry.Fps);
         else
@@ -154,6 +157,7 @@ public partial class AvatarTubeWindow
         if (!IsVisible || pool == null || pool.Count == 0 || now - _rainClickTick < 3000) return false;
         if (pool.Count > 1) pool.Remove(_rainClip);
         _rainClickTick = now;
+        StopEmoteLine();   // WPF CirceClickEmote: a click interrupts a spoken line
         RequestRainClip(pool[_random.Next(pool.Count)]!);
         return true;
     }
@@ -168,7 +172,7 @@ public partial class AvatarTubeWindow
     }
     private void UpdateRainVisibility(bool visible) {
         if (!visible) {
-            ++_rainVersion; ++_rainHoldVersion; _rainLoading = false; _rainFade?.Dispose(); _rainHold?.Dispose(); _rainFade = _rainHold = null; _rainPending = null;
+            ++_rainVersion; ++_rainHoldVersion; _rainLoading = false; _rainFade?.Dispose(); _rainHold?.Dispose(); _rainFade = _rainHold = null; _rainPending = null; StopEmoteLine();
             foreach (var player in _rainPlayers) player?.Pause();
             for (int i = 0; i < _rainPlayers.Length; i++) if (i != _rainLayer || _rainClip == null) { _rainPlayers[i]?.Dispose(); _rainPlayers[i] = null; }
         } else {
@@ -177,11 +181,11 @@ public partial class AvatarTubeWindow
         }
     }
     private void StopRainPlayback() {
-        ++_rainVersion; ++_rainHoldVersion; _rainLoading = false; _rainFade?.Dispose(); _rainHold?.Dispose(); _rainFade = _rainHold = null; _rainPending = null; _rainFailures = 0;
+        ++_rainVersion; ++_rainHoldVersion; _rainLoading = false; _rainFade?.Dispose(); _rainHold?.Dispose(); _rainFade = _rainHold = null; _rainPending = null; _rainFailures = 0; StopEmoteLine();
         foreach (var player in _rainPlayers) player?.Dispose();
         Array.Clear(_rainPlayers);
         foreach (var name in new[] { "ImgAvatarAnimated", "ImgAvatarAnimatedB" }) this.FindControl<Image>(name)!.IsVisible = false;
-        _imgAvatar.IsVisible = true; _rainPack = null; _rainMap = null; _rainFolder = _rainClip = null;
+        _imgAvatar.IsVisible = true; _rainPack = null; _rainMap = null; _emotes = null; _emoteLinesOn = false; _rainFolder = _rainClip = null;
         ApplyTubeLayoutOffsets();
         if (!_avatarSetsClosed && !IsPortraitMode && !_useAnimatedAvatar && _avatarPoses.Count(p => p != null) > 1) _poseTimer.Start();
     }
