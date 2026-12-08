@@ -45,7 +45,8 @@ public sealed class WebAssetServer : IDisposable
                 if (_shared != null) return _shared;
                 _shared = new WebAssetServer(Path.Combine(AppContext.BaseDirectory, "Resources", "web"),
                     Path.Combine(CorePaths.UserData, "web-asset-port.txt"))
-                    { AssetsRoot = () => CorePaths.EffectiveAssets, ContentRoot = () => ContentLocator.ContentWebRoot };
+                    { AssetsRoot = () => CorePaths.EffectiveAssets, ContentRoot = () => ContentLocator.ContentWebRoot,
+                      Avatar3dRoot = ConditioningControlPanel.Services.Companion.DressingRoom.FilesFolder };
                 // Every host's frames point Scrolller media at this server's relay origin (Core ScrolllerRelay.RewriteJson).
                 ScrolllerRelay.Relay = (_shared.RelayOrigin, _shared.Token);
                 return _shared;
@@ -451,6 +452,12 @@ public sealed class WebAssetServer : IDisposable
 
     /// <summary>Downloaded audio-web mirror; read on every request so a pack installed during a run is available.</summary>
     public string? RainAssetsRoot { get; init; }
+
+    /// <summary>Her files for the dressing room (DressingRoom.FilesFolder), read per request; null = not served.</summary>
+    public Func<string?>? Avatar3dRoot { get; init; }
+
+    /// <summary>URL prefix of the dressing room's files (DressingRoom.FilesPrefix).</summary>
+    public const string DressingFilesPrefix = ConditioningControlPanel.Services.Companion.DressingRoom.FilesPrefix;
     public Func<string?>? ContentRoot { get; init; }
 
     /// <summary>Creator mod dtrh root behind <c>ccp.mod/</c>, captured when the race page opens (WPF CaucusHostService.cs:177-179
@@ -504,6 +511,17 @@ public sealed class WebAssetServer : IDisposable
             if (RainAssetsRoot == null || rel is not ("avatar.glb" or "pelvis-data.js")) return null;
             root = Path.GetFullPath(RainAssetsRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
             if (HoldsUserData(root)) return null;
+        }
+        // The dressing room's ../build/: her files from the private folder DressingRoom names, read-only, and only the
+        // files DressingRoom.Serves lists (no listing, no tube renders, no work files). Not set: never served.
+        if (rel.StartsWith(DressingFilesPrefix, StringComparison.Ordinal))
+        {
+            rel = rel[DressingFilesPrefix.Length..];
+            if (Avatar3dRoot?.Invoke() is not { Length: > 0 } files || !ConditioningControlPanel.Services.Companion.DressingRoom.Serves(rel)) return null;
+            root = Path.GetFullPath(files).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            if (HoldsUserData(root)) return null;
+            var file = Path.GetFullPath(Path.Combine(root, rel));
+            return Inside(file, root) && File.Exists(file) && LinksStayInside(file, root) ? file : null;
         }
         bool raceMod = rel.StartsWith("ccp.mod/", StringComparison.Ordinal);
         if (raceMod)
