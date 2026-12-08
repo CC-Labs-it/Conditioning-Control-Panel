@@ -14,7 +14,6 @@ internal sealed class FirstShowCapture
 {
     private readonly PixelRect _bounds;
     private readonly bool _melt;
-    private readonly Func<PixelRect, byte[]?>? _readX11;
     private volatile bool _stop;
     private byte[]? _pending;
 
@@ -30,9 +29,9 @@ internal sealed class FirstShowCapture
     internal static bool CanCaptureX11(string? handleDescriptor, IntPtr handle) =>
         IsX11Session() && handleDescriptor == "XID" && handle != IntPtr.Zero;
 
-    internal FirstShowCapture(PixelRect bounds, bool melt, Func<PixelRect, byte[]?>? readX11 = null)
+    internal FirstShowCapture(PixelRect bounds, bool melt)
     {
-        _bounds = bounds; _melt = melt; _readX11 = readX11;
+        _bounds = bounds; _melt = melt;
         new Thread(Run) { IsBackground = true, Name = "FirstShow-Capture", Priority = ThreadPriority.BelowNormal }.Start();
     }
     internal byte[]? Take() => Interlocked.Exchange(ref _pending, null);
@@ -75,10 +74,10 @@ internal sealed class FirstShowCapture
         if (IsX11Session()) RunOnceX11();
     }
 
-    internal static SKImage? GrabX11(PixelRect bounds, Func<PixelRect, byte[]?>? read = null)
+    internal static SKImage? GrabX11(PixelRect bounds)
     {
         if (!IsX11Session() || bounds.Width <= 0 || bounds.Height <= 0) return null;
-        var bytes = (read ?? ReadX11)(bounds);
+        var bytes = ReadX11(bounds);
         long expected = (long)bounds.Width * bounds.Height * 4;
         if (bytes == null || bytes.LongLength != expected) return null;
         int w = Math.Max(2, (bounds.Width / 4) & ~1), h = Math.Max(2, (bounds.Height / 4) & ~1);
@@ -95,7 +94,7 @@ internal sealed class FirstShowCapture
     {
         try
         {
-            using var raw = GrabX11(_bounds, _readX11);
+            using var raw = GrabX11(_bounds);
             if (raw == null) return;
             using var tile = _melt ? MakeNoise() : null;
             var clock = Stopwatch.StartNew();

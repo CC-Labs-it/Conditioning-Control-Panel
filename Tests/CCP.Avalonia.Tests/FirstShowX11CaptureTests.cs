@@ -57,31 +57,35 @@ public sealed class FirstShowX11CaptureTests
     }
 
     private static Task WithSession(string? display, string? wayland, string? sessionType,
-        Func<PixelRect, byte[]?> read, Func<Task> body) => AvaloniaTestDispatcher.RunAsync(async () =>
+        Func<PixelRect, byte[]?> read, Func<Task> body)
     {
-        AmbientBeatLoopsTests.Setup();
-        var service = new SettingsService();
-        var oldSettings = CoreSettings.ServiceProvider;
-        var oldEnv = FirstShowCapture.GetEnv;
-        var oldRead = FirstShowCapture.ReadX11;
-        CoreSettings.ServiceProvider = () => service;
-        FirstShowCapture.GetEnv = name => name switch
+        if (!OperatingSystem.IsLinux()) { Assert.Skip("X11/Wayland session capture runs on Linux only."); return Task.CompletedTask; }
+        return AvaloniaTestDispatcher.RunAsync(async () =>
         {
-            "DISPLAY" => display,
-            "WAYLAND_DISPLAY" => wayland,
-            "XDG_SESSION_TYPE" => sessionType,
-            _ => null,
-        };
-        FirstShowCapture.ReadX11 = read;
-        try { await body(); }
-        finally
-        {
-            FirstShowCapture.ReadX11 = oldRead;
-            FirstShowCapture.GetEnv = oldEnv;
-            service.SaveImmediate();
-            CoreSettings.ServiceProvider = oldSettings;
-        }
-    });
+            AmbientBeatLoopsTests.Setup();
+            var service = new SettingsService();
+            var oldSettings = CoreSettings.ServiceProvider;
+            var oldEnv = FirstShowCapture.GetEnv;
+            var oldRead = FirstShowCapture.ReadX11;
+            CoreSettings.ServiceProvider = () => service;
+            FirstShowCapture.GetEnv = name => name switch
+            {
+                "DISPLAY" => display,
+                "WAYLAND_DISPLAY" => wayland,
+                "XDG_SESSION_TYPE" => sessionType,
+                _ => null,
+            };
+            FirstShowCapture.ReadX11 = read;
+            try { await body(); }
+            finally
+            {
+                FirstShowCapture.ReadX11 = oldRead;
+                FirstShowCapture.GetEnv = oldEnv;
+                service.SaveImmediate();
+                CoreSettings.ServiceProvider = oldSettings;
+            }
+        });
+    }
 
     [Fact]
     public Task X11CaptureBlursDesktopBackdropIntoFirstShow()
