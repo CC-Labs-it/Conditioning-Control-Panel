@@ -114,6 +114,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 return false;
             }
             // WPF App.AiEffects.cs:98-101 (owner 2026-10-13): a video asked for in chat plays whole.
+            ++_browserMediaClaimGeneration;
             ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared.ReplaceSession(
                 ConditioningControlPanel.Services.Browser.BrowserMediaSession.MediaOwner.Autonomy,
                 takeover: true, playerAskedFor: true);

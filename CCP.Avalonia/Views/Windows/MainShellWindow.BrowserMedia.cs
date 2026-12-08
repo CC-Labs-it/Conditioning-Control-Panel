@@ -139,13 +139,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         {
                             case "playing": media.OnMediaPlaying(Num("dur")); break;
                             case "progress": media.OnMediaProgress(Num("pos"), Num("dur"), Num("played")); break;
-                            case "stopped": media.OnMediaStopped(Str("reason") ?? "page"); break;
+                            case "stopped":
+                                media.OnMediaStopped(Str("reason") ?? "page");
+                                if (!media.HoldsScreen) LockCardWindow.EndWebVideo();
+                                break;
                         }
                         break;
                     case "videoStarted": media.OnMediaPlaying(0); break;
                     case "videoEnded":
                         CancelTakeoverGestureRetry();
                         media.OnMediaStopped("takeover-injection");
+                        LockCardWindow.EndWebVideo();
                         ExitBrowserPopoutFullscreen();
                         break;
                     case "videoDuration": media.OnMediaPlaying(Num("seconds")); break;
