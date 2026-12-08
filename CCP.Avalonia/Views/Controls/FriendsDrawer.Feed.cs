@@ -105,6 +105,7 @@ public sealed partial class FriendsDrawer
         FriendsFold.Update(s => s.FeedOpen = !s.FeedOpen);
         _feedExtra = 0;
         SafeFillFeed();
+        if (FeedOpen) RiseIn(FeedRows());
     }
 
     /// <summary>The header's x: the preview empties now (the open list still has every line).</summary>

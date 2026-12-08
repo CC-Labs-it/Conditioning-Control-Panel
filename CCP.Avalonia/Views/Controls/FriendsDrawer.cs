@@ -67,6 +67,7 @@ public sealed partial class FriendsDrawer : Border
     private readonly Func<IFriendsService?> _resolve;
     private IFriendsService? _svc;
     private bool _subscribed, _isOpen, _showBlocked;
+    private TopLevel? _watchedTop;
     private string? _openId;
     private (string Id, string What)? _confirm;
     private readonly Dictionary<string, (string Text, bool Good)> _results = new();
@@ -198,7 +199,21 @@ public sealed partial class FriendsDrawer : Border
             else CloseRequested?.Invoke();
             e.Handled = true;
         }, RoutingStrategies.Tunnel);
+        AttachedToVisualTree += (_, _) => WatchTopLevel(TopLevel.GetTopLevel(this));
+        DetachedFromVisualTree += (_, _) => { WatchTopLevel(null); StopLoops(); StopAmbient(); };
         Render();
+    }
+    private void WatchTopLevel(TopLevel? top)
+    {
+        if (ReferenceEquals(_watchedTop, top)) return;
+        if (_watchedTop != null) _watchedTop.Closed -= OnTopLevelClosed;
+        _watchedTop = top;
+        if (_watchedTop != null) _watchedTop.Closed += OnTopLevelClosed;
+    }
+    private void OnTopLevelClosed(object? sender, EventArgs e)
+    {
+        WatchTopLevel(null);
+        OnClosed();
     }
     internal IFriendsService? Service => _svc;
 
@@ -232,12 +247,17 @@ public sealed partial class FriendsDrawer : Border
     }
     public void OnClosed()
     {
+        (_isOpen, _openId, _confirm, _picker, _addBox.IsVisible, _foldTurned) = (false, null, null, null, false, null);
         try { _svc?.SetDrawerOpen(false); } catch { }
         Unsubscribe(); // a folded drawer redraws nothing (OnOpened re-subscribes); also stops the tables poll
         FeedFolded();
+        StopLoops();
         StopAmbient();
+        StopLinkNoteTimer();
+        _copyReset?.Dispose();
+        _copyReset = null;
+        _linkFx.Children.Clear();
         LeashSection?.SetDrawerOpen(false);
-        (_isOpen, _openId, _confirm, _picker, _addBox.IsVisible) = (false, null, null, null, false);
     }
     private void Rebind()
     {

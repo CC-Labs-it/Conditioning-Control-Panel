@@ -1,6 +1,8 @@
-// PORTED from WPF 583d5e464d Controls/Friends/FriendsDrawer.Dares.cs: the Dares strip under the feed. Answer and Pay
-// open the offer and debt cards (panic closes both via PanicSurfaces "dares-cards"); Tick, I did it, Cancel act in place.
-// The menu's Dare door opens the slip (WPF :40-64); panic closes it with the cards.
+// PORTED from WPF Controls/Friends/FriendsDrawer.Dares.cs: the Dares strip under the feed. Folded it shows
+// the one row on top (the most pressing open bet, else the newest settled one); open it lists every bet,
+// newest first. A settled row with nothing left to press wears an x that dismisses it. Answer and Pay open
+// the offer and debt cards (panic closes both via PanicSurfaces "dares-cards"); Tick, I did it, Cancel act
+// in place. The menu's Dare door opens the slip (WPF :40-64); panic closes it with the cards.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -9,6 +11,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Controls.Dares;
@@ -19,6 +22,7 @@ using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Dares;
 using ConditioningControlPanel.Services.Friends;
+using ConditioningControlPanel.Services.Safety;
 
 namespace ConditioningControlPanel.Avalonia.Views.Controls;
 
@@ -81,6 +85,8 @@ public sealed partial class FriendsDrawer
 
     private void OnDaresChanged()
     {
+        if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(OnDaresChanged); return; }
+        if (_daresLive == null) return;
         try { if (IsVisible || AsPage) FillDares(); }
         catch (Exception ex) { Serilog.Log.Debug("[Dares] strip repaint failed: {E}", ex.Message); }
     }
@@ -92,24 +98,48 @@ public sealed partial class FriendsDrawer
 
     internal Control DaresStrip => _daresBox;
 
+    /// <summary>The strip folded (one row) or open (every bet, newest first). Internal for the suite (WPF :93).</summary>
+    internal bool DaresListOpen => FriendsFold.State.DaresOpen;
+
+    /// <summary>Opens or folds the strip (the header, and "N more" under the folded row, WPF :96-102).</summary>
+    internal void ToggleDares()
+    {
+        FriendsFold.Update(s => s.DaresOpen = !s.DaresOpen);
+        FillDares();
+        if (DaresListOpen)
+            RiseIn(_daresBox.Children.OfType<Control>().Where(e => e.Tag is string t && t.StartsWith("dares-row:", StringComparison.Ordinal)));
+    }
+
+    /// <summary>A settled bet leaves the strip for good on this PC. Internal for the suite (WPF :105-114).</summary>
+    internal void DismissDare(string betId, Control? row = null)
+    {
+        void Go()
+        {
+            FriendsFold.Update(s => { if (!s.DaresDismissed.Contains(betId)) s.DaresDismissed.Add(betId); });
+            FillDares();
+        }
+        if (row == null) Go();
+        else FadeAway(new[] { row }, Go);
+    }
+
     private void FillDares()
     {
         _daresBox.Children.Clear();
         var snap = DaresSnap();
-        var bets = DareCardRules.StripOrder(snap);
+        var fold = FriendsFold.State;
+        var dismissed = new HashSet<string>(fold.DaresDismissed, StringComparer.Ordinal);
+        var all = FriendsFold.DaresChrono(snap, dismissed);
         bool banned = snap.Me.BannedUntil is DateTimeOffset until && until > ServerClock.UtcNow;
-        _daresBox.IsVisible = snap.Available && (bets.Count > 0 || banned);
-        if (!_daresBox.IsVisible) return;
+        if (!snap.Available || (all.Count == 0 && !banned)) { _daresBox.IsVisible = false; return; }
+        _daresBox.IsVisible = true;
 
-        int open = bets.Count(b => DareCardRules.RowState(b) is DareRowState.Offer or DareRowState.IOwe or DareRowState.TheyOwe
-            or DareRowState.Running or DareRowState.Writing or DareRowState.Waiting);
-        var head = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Margin = new Thickness(8, 10, 8, 4) };
-        var n = Label(open.ToString(), 10.5, Dim, Mono);
-        n.Margin = new Thickness(6, 0, 0, 0);
-        Grid.SetColumn(n, 1);
-        head.Children.Add(Label(Loc.Get("dares_section").ToUpperInvariant(), 10.5, Dim, Mono, FontWeight.SemiBold));
-        head.Children.Add(n);
-        _daresBox.Children.Add(head);
+        bool listOpen = fold.DaresOpen;
+        IReadOnlyList<DareBet> bets = listOpen
+            ? all
+            : FriendsFold.DareFolded(snap, dismissed) is { } top ? new[] { top } : Array.Empty<DareBet>();
+        int open = all.Count(b => !FriendsFold.CanDismiss(b));
+        var count = Label(open.ToString(), 10, Dim, Mono);
+        _daresBox.Children.Add(FoldHead("dares", Loc.Get("dares_section"), "friends-section", listOpen, ToggleDares, right: count));
         if (banned)
         {
             var b = Wrap(Label(Loc.GetF("dares_banned_until", snap.Me.BannedUntil!.Value.ToLocalTime().ToString("ddd d MMM HH:mm")), 11.5, Gold, Display));   // WPF :136-137
@@ -118,6 +148,16 @@ public sealed partial class FriendsDrawer
         }
         bool preview = DaresSvc()?.IsPreview == true;
         foreach (var bet in bets) _daresBox.Children.Add(DareRow(bet, preview));
+
+        var rest = all.Count - bets.Count;
+        if (!listOpen && rest > 0)
+        {
+            var more = FeedLink(Loc.GetF("friends_feed_more", rest), "dares-more");
+            more.Margin = new Thickness(8, 0, 0, 2);
+            more.HorizontalAlignment = HorizontalAlignment.Left;
+            more.Click += (_, _) => { FriendsSfx.Click(); ToggleDares(); };
+            _daresBox.Children.Add(more);
+        }
     }
 
     private Control DareRow(DareBet bet, bool preview)
@@ -186,6 +226,13 @@ public sealed partial class FriendsDrawer
             Add("dares_cancel", Raised, Text, () => _ = DareActAsync(bet.Id, DareOp.Cancel), "dares-cancel");
         if (DareCardRules.ShowsSettleNow(bet, preview))
             Add("dares_settle_now", Gold, new SolidColorBrush(Color.FromRgb(0x2A, 0x1C, 0x04)), () => _ = SettleNowAsync(bet.Id), "dares-settle-now", "dares_settle_now_tip");
+        if (buttons.Children.Count == 0 && FriendsFold.CanDismiss(bet))
+        {
+            var x = XButton("dares-dismiss", Loc.Get("dares_dismiss"));
+            x.Click += (_, _) => { FriendsSfx.Click(); DismissDare(bet.Id, row); };
+            buttons.Children.Add(x);
+            buttons.VerticalAlignment = VerticalAlignment.Top;
+        }
         Grid.SetColumn(buttons, 2);
         g.Children.Add(buttons);
         row.Child = g;
@@ -291,9 +338,11 @@ public sealed partial class FriendsDrawer
     internal async Task<DareActResult> DareActAsync(string betId, DareOp op)
     {
         if (DaresSvc() is not { } svc) return DareActResult.Off;
+        var panicBefore = PanicAftermath.PanicCount;
         DareActResult r;
         try { r = await svc.ActAsync(betId, op); }
         catch { r = DareActResult.TryLater; }
+        if (PanicAftermath.PanicCount != panicBefore) return r;
         if (r == DareActResult.Done) Platform.FriendsSfx.Accepted();
         else
         {
@@ -307,8 +356,10 @@ public sealed partial class FriendsDrawer
     private async Task SettleNowAsync(string betId)
     {
         if (DaresSvc() is not { IsPreview: true } svc) return;
+        var panicBefore = PanicAftermath.PanicCount;
         try { await svc.SettleNowAsync(betId); }
         catch (Exception ex) { Serilog.Log.Debug("[Dares] settle now: {E}", ex.Message); }
+        if (PanicAftermath.PanicCount != panicBefore) return;
         FillDares();
     }
 }

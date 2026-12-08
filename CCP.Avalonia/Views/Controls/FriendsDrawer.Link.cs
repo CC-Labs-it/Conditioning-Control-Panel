@@ -131,6 +131,12 @@ public sealed partial class FriendsDrawer
         };
     }
 
+    private void StopLinkNoteTimer()
+    {
+        _linkNoteTimer?.Stop();
+        _linkNoteTimer = null;
+    }
+
     private void SetLinkNote(string text, bool good)
     {
         (_linkNoteText, _linkNoteGood, _linkNoteFresh) = (text, good, true);

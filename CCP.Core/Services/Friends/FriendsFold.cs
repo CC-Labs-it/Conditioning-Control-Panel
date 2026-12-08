@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using ConditioningControlPanel.Controls.Dares;
+using ConditioningControlPanel.Services.Dares;
 using ConditioningControlPanel.Services.Leash;
 
 namespace ConditioningControlPanel.Services.Friends;
@@ -80,6 +82,13 @@ public static class FriendsFold
         Save = _ => { };
     }
 
+    /// <summary>Drops the cached state so the next read reloads from <see cref="Load"/> (tests).</summary>
+    internal static void ClearCache()
+    {
+        _state = null;
+        OffersFoldedOver.Clear();
+    }
+
     private static void Trim(List<string> list)
     {
         if (list.Count > KeepMax) list.RemoveRange(0, list.Count - KeepMax);
@@ -94,7 +103,12 @@ public static class FriendsFold
         return JsonSerializer.Deserialize<FriendsFoldState>(File.ReadAllText(p)) ?? new FriendsFoldState();
     }
 
-    private static void SaveFile(FriendsFoldState s) => File.WriteAllText(PathOf, JsonSerializer.Serialize(s));
+    private static void SaveFile(FriendsFoldState s)
+    {
+        var p = PathOf;
+        Directory.CreateDirectory(Path.GetDirectoryName(p)!);
+        File.WriteAllText(p, JsonSerializer.Serialize(s));
+    }
 
     // ---- what happened --------------------------------------------------------------------
 
@@ -107,7 +121,22 @@ public static class FriendsFold
             .Take(FeedPreview)
             .ToList();
 
-    // shortcut: the dare fold rules (CanDismiss, DareFolded, DaresChrono) wait for the dares port in Core.
+    // ---- dares ----------------------------------------------------------------------------
+
+    /// <summary>A settled bet with nothing left to do can be dismissed; an open one cannot.</summary>
+    public static bool CanDismiss(DareBet b) => DareCardRules.RowState(b) is not (DareRowState.Offer or DareRowState.IOwe
+        or DareRowState.TheyOwe or DareRowState.Running or DareRowState.Writing or DareRowState.Waiting);
+
+    /// <summary>Folded: the one row on top of the strip (the most pressing open bet, else the newest settled one).</summary>
+    public static DareBet? DareFolded(DaresSnapshot s, ICollection<string> dismissed)
+        => DareCardRules.StripOrder(s).FirstOrDefault(b => !dismissed.Contains(b.Id));
+
+    /// <summary>Open: every bet not dismissed, newest activity first.</summary>
+    public static IReadOnlyList<DareBet> DaresChrono(DaresSnapshot s, ICollection<string> dismissed)
+        => !s.Available ? Array.Empty<DareBet>()
+            : s.Bets.Where(b => !dismissed.Contains(b.Id))
+                .OrderByDescending(b => b.SettledAt ?? b.AcceptedAt ?? b.At)
+                .ToList();
 
     // ---- leash ----------------------------------------------------------------------------
 
@@ -168,4 +197,11 @@ public static class FriendsFold
         }
         return parts;
     }
+
+    /// <summary>Every loc key the folds draw, for the ten-languages check.</summary>
+    public static IReadOnlyList<string> AllKeys { get; } = new[]
+    {
+        "friends_leash_section", "friends_leash_held_by", "friends_leash_holding", "friends_fold_open", "friends_fold_close",
+        "friends_feed_clear", "dares_dismiss",
+    };
 }

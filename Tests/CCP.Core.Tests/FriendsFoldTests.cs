@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using ConditioningControlPanel.Services.Dares;
 using ConditioningControlPanel.Services.Friends;
 using ConditioningControlPanel.Services.Leash;
 using Xunit;
@@ -68,5 +69,35 @@ public class FriendsFoldTests
         FriendsFold.Update(s => s.FeedOpen = true);
         Assert.True(FriendsFold.State.FeedOpen);
         FriendsFold.UseMemory();
+    }
+
+    private static DareBet Bet(string id, DareSide me = DareSide.From, DareState state = DareState.Running,
+        DateTimeOffset? at = null, DateTimeOffset? settledAt = null)
+    {
+        var when = at ?? N0;
+        return new DareBet(id, me, new DareFriend("f", "Fen", null), DareType.Cant,
+            new DareWhat(DareKind.Pics, "100"), DareDeadline.ThreeHours, when.AddHours(3), false,
+            new DareStake(DareStakeKind.Sp, 50), new DareStake(DareStakeKind.Sp, 50),
+            Array.Empty<DareSeal>(), state, null, 0, 0, null, null, null, when, when, settledAt, null);
+    }
+
+    [Fact]
+    public void Dare_fold_rules_pick_top_row_chrono_open_and_only_settled_dismiss()
+    {
+        var bets = new[]
+        {
+            Bet("off", me: DareSide.To, state: DareState.Sent, at: N0.AddMinutes(-10)),
+            Bet("run", at: N0.AddHours(-2)),
+            Bet("s0", state: DareState.Passed, at: N0.AddHours(-5), settledAt: N0.AddHours(-1)),
+            Bet("s1", state: DareState.Passed, at: N0.AddHours(-6), settledAt: N0.AddHours(-3)),
+        };
+        var snap = new DaresSnapshot(true, new DaresMe(null, true, true, 0), bets);
+        var none = new HashSet<string>();
+        Assert.Equal("off", FriendsFold.DareFolded(snap, none)!.Id);
+        Assert.Equal(new[] { "off", "s0", "run", "s1" }, FriendsFold.DaresChrono(snap, none).Select(b => b.Id));
+        Assert.Equal(new[] { "off", "run", "s1" }, FriendsFold.DaresChrono(snap, new HashSet<string> { "s0" }).Select(b => b.Id));
+        Assert.False(FriendsFold.CanDismiss(bets[0]));
+        Assert.False(FriendsFold.CanDismiss(bets[1]));
+        Assert.True(FriendsFold.CanDismiss(bets[2]));
     }
 }
