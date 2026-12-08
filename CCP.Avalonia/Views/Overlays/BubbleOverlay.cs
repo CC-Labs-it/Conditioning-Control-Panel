@@ -124,7 +124,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (effect != SuperEffect.InnerBloom) return;
             if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(() => FrothChanged(effect)); return; }
             RefreshFroth();
-            foreach (var w in Windows) w.Sync();
+            SyncAll();
         }
         private static void RefreshFroth()
         {
@@ -145,6 +145,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         private static bool _running, _oneShotWindows;
         internal static bool SkipPlatformChecksForTests;
+        internal static Func<BubbleOverlayWindow, PixelRect[], int, PixelRect, bool, bool>? ConfigureWindowForTests;
+        internal static bool ConfigureWindow(BubbleOverlayWindow w, int rectCount) =>
+            ConfigureWindowForTests?.Invoke(w, w.Rects, rectCount, w.Bounds, w.Topmost)
+            ?? (SkipPlatformChecksForTests || (X11Overlay.SetInputRects(w, w.Rects, rectCount) && X11Overlay.SetOverrideRedirect(w, w.Bounds, topmost: w.Topmost)));
         private static TimeSpan? _lastStep;
         private static bool _pending;   // a frame is requested; the loop idles while the field is empty
         internal static Bitmap? Image;
@@ -433,19 +437,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 var sc = screens[i];
                 var topmost = !ChaosRunHost.IsActive || s.ChaosPinOnTop;
                 var w = new BubbleOverlayWindow(Targets.Count, sc.Bounds, sc.Scaling > 0 ? sc.Scaling : 1, topmost);
+                if (!ConfigureWindow(w, 0))
+                {
+                    Log.Warning("Bubbles: the platform refused a click-through topmost overlay window; skipped");
+                    w.Close();
+                    Stop(force: true);
+                    return;
+                }
                 if (_hostedOnDemand)
                 {
                     w.HostedOnDemand = true;
                     Windows.Add(w);
                     Targets.Add(sc);
                     continue;
-                }
-                if (!SkipPlatformChecksForTests && (!X11Overlay.SetInputRects(w, w.Rects, 0) || !X11Overlay.SetOverrideRedirect(w, sc.Bounds, topmost: topmost)))
-                {
-                    Log.Warning("Bubbles: the platform refused a click-through topmost overlay window; skipped");
-                    w.Close();
-                    Stop();
-                    return;
                 }
                 w.Show();
                 w.TryHost(s.UnifiedOverlayHost, sc.Bounds);
@@ -466,18 +470,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _spawnTimer.Tick += (_, _) => Spawn();
             _spawnTimer.Start();
             Spawn();   // WPF: first bubble immediately (and wakes the frame loop)
+            if (!_running) return;
             if (Stats) StatClock.Restart();
             App.DiscordRpc?.SetBubbleActivity();   // WPF BubbleService.cs:244
             Log.Information("BubbleService started - {Freq} bubbles/min", frequency ?? s.BubblesFrequency);
         }
 
-        public static void Stop()
+        public static void Stop() => Stop(force: false);
+
+        private static void Stop(bool force)
         {
             Egg.Cancel();
             BubblePayloadHost.Stop();
             // WPF Stop returns early when the ambient game is idle, so a chaos-only teardown keeps presence.
             var wasRunning = IsRunning;
-            if (_chaosPopped != null && _running)
+            if (!force && _chaosPopped != null && _running)
             {
                 // The ambient game stops mid-run: its bubbles go, the run keeps the windows.
                 _spawnTimer?.Stop();
@@ -485,7 +492,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 Field.Bubbles.RemoveAll(b => b.Spec == null || b.AmbientTrigger);
                 ClearSkinFx();
                 _chaosOpenedWindows = true;
-                foreach (var w in Windows) w.Sync();
+                SyncAll();
                 if (wasRunning) App.DiscordRpc?.SetIdleActivity();   // WPF BubbleService.cs:853
                 return;
             }
@@ -545,7 +552,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var bubble = CreateAmbient(i, a, Windows[i].Scaling, s, mod, clickable);
             Field.Bubbles.Add(bubble);
             if (bubble.AmbientTrigger && bubble.Spec?.VariantId == "flash") LoadFlashFace(bubble);
-            if (_hostedOnDemand && i < Windows.Count) Windows[i].Sync();
+            if (_hostedOnDemand && i < Windows.Count && !Windows[i].Sync()) { Stop(force: true); return; }
             RequestFrame();
         }
 
@@ -1004,7 +1011,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _hoverScreen = -1;
             Field.CursorX = double.PositiveInfinity;
             Field.CursorY = double.PositiveInfinity;
-            foreach (var w in Windows) w.Sync();
+            SyncAll();
             RequestFrame();
         }
 
@@ -1041,7 +1048,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             PruneTeaseFaces();
             // WPF BubbleService.cs:2031, :1388: ending Chaos also retires an idle one-shot driver.
             if (_chaosOpenedWindows || (_oneShotWindows && Field.Bubbles.Count == 0)) { Stop(); return; }
-            foreach (var w in Windows) w.Sync();
+            SyncAll();
         }
 
         // ---- E-Stim charged pops (hand-ported from #4356; WPF BubbleService.cs:352-440) ----
@@ -1419,7 +1426,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 StepPlayerRipples();
                 TickChaosResidues();
                 ChaosRunHost.RefreshRippleInput();
-                foreach (var w in Windows) w.Sync();
+                SyncAll();
+                if (!_running) return;
                 if (Stats) Sample(Stopwatch.GetElapsedTime(t0).TotalMilliseconds);
                 if (Field.Bubbles.Count == 0 && ChaosRipples.Count == 0 && PlayerRipples.Count == 0
                     && ChaosResidues.Count == 0 && SkinBursts.Count == 0)
@@ -1513,6 +1521,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             {
                 if (!Field.Bubbles.Contains(b)) continue;
                 if (b.AmbientTrigger) Pop(b); else PopChaos(b);
+            }
+        }
+
+        private static void SyncAll()
+        {
+            for (var i = 0; i < Windows.Count; i++)
+            {
+                if (!Windows[i].Sync())
+                {
+                    Stop(force: true);
+                    return;
+                }
             }
         }
 
@@ -1791,8 +1811,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             BubbleOverlay.PointerHold(held, (Bounds.X + p.X * rs) / Scaling, (Bounds.Y + p.Y * rs) / Scaling);
         }
 
-        /// <summary>After a step: input region = live clickable bubbles here; repaint if any were drawn.</summary>
-        internal void Sync()
+        /// <summary>After a step: input region = live clickable bubbles here; repaint if any were drawn.
+        /// Returns false if the platform refused a fallback click-through window so the caller can stop cleanly.</summary>
+        internal bool Sync()
         {
             var n = 0;
             var bubbles = BubbleOverlay.Field.Bubbles;
@@ -1842,26 +1863,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 {
                     if (_stage != null) ReleaseStage(restore: false);
                     _lastCount = 0;
-                    return;
+                    return true;
                 }
                 if (_stage == null && !AcquireOnDemandStage())
                 {
-                    // Stage refused mid-run: fall back to showing this classic window.
+                    // Stage refused mid-run: fall back to showing this classic window only if click-through is accepted.
+                    if (!IsVisible && !BubbleOverlay.ConfigureWindow(this, InputRectCount))
+                    {
+                        Log.Warning("Bubbles: the platform refused a click-through topmost overlay window; skipped");
+                        return false;
+                    }
                     HostedOnDemand = false;
                     if (!ReferenceEquals(Content, _layer)) Content = _layer;
-                    if (!IsVisible)
-                    {
-                        if (!BubbleOverlay.SkipPlatformChecksForTests)
-                        {
-                            X11Overlay.SetInputRects(this, Rects, InputRectCount);
-                            X11Overlay.SetOverrideRedirect(this, Bounds, topmost: Topmost);
-                        }
-                        Show();
-                    }
+                    if (!IsVisible) Show();
                     X11Overlay.SetInputRects(this, Rects, InputRectCount);
                     _layer.InvalidateVisual();
                     _lastCount = 1;
-                    return;
+                    return true;
                 }
                 if (StageWindow is { } sw)
                 {
@@ -1870,12 +1888,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 }
                 _layer.InvalidateVisual();
                 _lastCount = 1;
-                return;
+                return true;
             }
-            if (!drawn && _lastCount == 0) return;   // stayed empty: region already empty, nothing to repaint
+            if (!drawn && _lastCount == 0) return true;   // stayed empty: region already empty, nothing to repaint
             X11Overlay.SetInputRects(this, Rects, InputRectCount);
             _layer.InvalidateVisual();
             _lastCount = drawn ? 1 : 0;
+            return true;
         }
 
         private bool HasBubbles()

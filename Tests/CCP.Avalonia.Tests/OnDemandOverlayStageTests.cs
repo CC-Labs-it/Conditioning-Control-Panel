@@ -755,6 +755,127 @@ public sealed class OnDemandOverlayStageTests
     });
 
     [Fact]
+    public void BubbleOverlay_refuses_to_show_fallback_window_when_stage_and_click_through_are_refused() => AvaloniaTestDispatcher.Run(() =>
+    {
+        SubliminalSilentHintTests.EnsureAvalonia();
+        var dir = Directory.CreateTempSubdirectory("ccp-bubble-refusal-");
+        var provider = CoreSettings.ServiceProvider;
+        var settings = new SettingsService(Path.Combine(dir.FullName, "settings.json"));
+        CoreSettings.ServiceProvider = () => settings;
+        var s = settings.Current;
+        var saved = (SharedOverlayHost.Configure, ScreenList.QueryOverride, BubbleOverlay.SkipPlatformChecksForTests,
+            BubbleOverlay.ConfigureWindowForTests, CoreAudio.PlayOneShotProvider);
+        var sc = MakeScreen(0, 0, 800, 600, true);
+        var host = new Window();
+        var standalone = new BubbleOverlayWindow(0, sc.Bounds, 1) { HostedOnDemand = true };
+        try
+        {
+            ScreenList.QueryOverride = _ => new[] { sc };
+            CoreAudio.PlayOneShotProvider = (_, _, _, _, _) => { };
+            (s.UnifiedOverlayHost, s.DualMonitorEnabled, s.ChaosPinOnTop) = (true, false, true);
+            host.Show();
+
+            // 1. Direct fallback in Sync: stage refused and real headless platform refuses SetInputRects/SetOverrideRedirect.
+            BubbleOverlay.Field.Bubbles.Clear();
+            BubbleOverlay.Field.Bubbles.Add(new AmbientBubble { Screen = 0, X = 100, Y = 100, Size = 40, Clickable = true });
+            SharedOverlayHost.Configure = (_, _) => false;
+            BubbleOverlay.SkipPlatformChecksForTests = false;
+            BubbleOverlay.ConfigureWindowForTests = null;
+            Assert.False(standalone.Sync());
+            Assert.False(standalone.IsVisible);
+
+            // 2. Start path: even with UnifiedOverlayHost on, platform click-through refusal stops Start cleanly.
+            BubbleOverlay.Field.Bubbles.Clear();
+            BubbleOverlay.SkipPlatformChecksForTests = true;
+            BubbleOverlay.ConfigureWindowForTests = (_, _, _, _, _) => false;
+            SharedOverlayHost.Configure = (_, _) => false;
+            BubbleOverlay.Start(host);
+            Assert.False(BubbleOverlay.IsRunning);
+            Assert.Equal(0, BubbleOverlay.WindowCount);
+
+            // 3. Mid-run fallback: started on-demand, then both the stage and classic click-through are refused.
+            BubbleOverlay.ConfigureWindowForTests = (_, _, _, _, _) => true;
+            SharedOverlayHost.Configure = (w, b) => { w.Width = b.Width; w.Height = b.Height; return true; };
+            BubbleOverlay.BeginChaos(host, _ => { });
+            var open = Assert.Single(BubbleOverlay.OpenWindows);
+            Assert.True(open.HostedOnDemand);
+            Assert.False(open.IsVisible);
+
+            SharedOverlayHost.Configure = (_, _) => false;
+            BubbleOverlay.SkipPlatformChecksForTests = false;
+            BubbleOverlay.ConfigureWindowForTests = null;
+            BubbleOverlay.Field.Bubbles.Add(new AmbientBubble { Screen = 0, X = 100, Y = 100, Size = 40, Clickable = true, Spec = new EffectBubbleSpec() });
+            BubbleOverlay.OnFrame(TimeSpan.FromSeconds(1));
+            Assert.False(open.IsVisible);
+            Assert.Equal(0, BubbleOverlay.WindowCount);
+        }
+        finally
+        {
+            BubbleOverlay.EndChaos();
+            BubbleOverlay.Stop();
+            BubbleOverlay.Field.Bubbles.Clear();
+            standalone.Close();
+            host.Close();
+            (SharedOverlayHost.Configure, ScreenList.QueryOverride, BubbleOverlay.SkipPlatformChecksForTests,
+                BubbleOverlay.ConfigureWindowForTests, CoreAudio.PlayOneShotProvider) = saved;
+            CoreSettings.ServiceProvider = provider;
+            settings.TrySaveImmediate(suppressCloudBackup: true);
+            dir.Delete(true);
+        }
+    });
+
+    [Fact]
+    public void PinkFilterOverlay_RefreshForChaosRun_swallows_refresh_exception_during_chaos_cleanup() => AvaloniaTestDispatcher.Run(() =>
+    {
+        SubliminalSilentHintTests.EnsureAvalonia();
+        var dir = Directory.CreateTempSubdirectory("ccp-pink-chaos-cleanup-");
+        var provider = CoreSettings.ServiceProvider;
+        var settings = new SettingsService(Path.Combine(dir.FullName, "settings.json"));
+        CoreSettings.ServiceProvider = () => settings;
+        var s = settings.Current;
+        var saved = (SharedOverlayHost.Configure, ScreenList.QueryOverride, CoreSession.IsEngineRunningProvider,
+            PinkFilterOverlay.SkipPlatformChecksForTests);
+        var host = new Window();
+        try
+        {
+            var sc = MakeScreen(0, 0, 800, 600, true);
+            ScreenList.QueryOverride = _ => new[] { sc };
+            SharedOverlayHost.Configure = (w, b) => { w.Width = b.Width; w.Height = b.Height; return true; };
+            CoreSession.IsEngineRunningProvider = () => true;
+            PinkFilterOverlay.SkipPlatformChecksForTests = true;
+            (s.UnifiedOverlayHost, s.PinkFilterEnabled, s.GentleVisuals) = (true, true, false);
+            host.Show();
+
+            PinkFilterOverlay.Refresh(host);
+            Assert.True(PinkFilterOverlay.IsShowing);
+
+            ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3, BoonDraftEnabled = false });
+            ChaosRunHost.Overlay!.FinishCountdown();
+            ChaosRunHost.StopTimerForTests();
+            Assert.True(ChaosRunHost.IsActive);
+            Assert.True(ChaosRunHost.IsDescending);
+
+            ScreenList.QueryOverride = _ => throw new InvalidOperationException("screen query failed");
+            var ex = Record.Exception(() => ChaosRunHost.ForceShutdown());
+            Assert.Null(ex);
+            Assert.False(ChaosRunHost.IsActive);
+            Assert.False(ChaosRunHost.IsDescending);
+        }
+        finally
+        {
+            ScreenList.QueryOverride = saved.QueryOverride;
+            ChaosRunHost.ForceShutdown();
+            PinkFilterOverlay.CloseAll();
+            host.Close();
+            (SharedOverlayHost.Configure, ScreenList.QueryOverride, CoreSession.IsEngineRunningProvider,
+                PinkFilterOverlay.SkipPlatformChecksForTests) = saved;
+            CoreSettings.ServiceProvider = provider;
+            settings.TrySaveImmediate(suppressCloudBackup: true);
+            dir.Delete(true);
+        }
+    });
+
+    [Fact]
     public void WinterHats_Dress_and_BrainDrain_preflight_and_InviteTicket_wobble_never_throw() => AvaloniaTestDispatcher.Run(() =>
     {
         SubliminalSilentHintTests.EnsureAvalonia();

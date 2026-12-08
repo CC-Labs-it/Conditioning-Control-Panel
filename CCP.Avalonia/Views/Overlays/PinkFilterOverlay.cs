@@ -553,7 +553,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <summary>A Chaos run started or ended: move a live tint between the shared stage and its own window.</summary>
         internal static void RefreshForChaosRun()
         {
-            if (IsShowing && _hookedOwner is { } owner) Refresh(owner);
+            // Called from run cleanup (panic too): a failed move must not stop the rest of it.
+            try { if (IsShowing && _hookedOwner is { } owner) Refresh(owner); }
+            catch (Exception ex) { Log.Warning(ex, "Pink filter: Chaos run refresh failed"); }
         }
 
         private static void OnScreensChanged(object? sender, EventArgs e)
