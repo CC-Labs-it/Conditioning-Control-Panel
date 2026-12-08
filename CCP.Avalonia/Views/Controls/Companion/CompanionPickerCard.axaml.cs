@@ -163,31 +163,51 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
             ShowPortrait(EmoteStill(mod.Id, 1, mod.InstalledPath) ?? PortraitInFolder(mod.InstalledPath));
         }
 
-        // WPF EmoteIdleClipUri: a registered mod-local set wins over the bundled registry.
+        /// <summary>The release gate as the still reads it (Core RainV2Gate, off); tests open it.</summary>
+        internal static Func<bool> V2GateOn = static () => RainV2Gate.On;
+
+        // WPF EmoteIdleClipUri: a registered mod-local set wins over the bundled registry. While the tube
+        // plays the V2 avatar (the same Effective rule), its idle is the still; an idle may be .webp or .gif.
         private static global::Avalonia.Media.Imaging.Bitmap? EmoteStill(string? modId, int set, string? installedPath)
         {
             if (string.IsNullOrEmpty(modId)) return null;
             try
             {
+                using var registry = global::Avalonia.Platform.AssetLoader.Open(new Uri("avares://CCP.Avalonia/Resources/avatar_emotes_registry.json"));
+                using var reader = new System.IO.StreamReader(registry);
+                var (sets, generations) = AvatarGenerationRule.ParseRegistry(reader.ReadToEnd());
+                if (AvatarGenerationRule.IsV2(AvatarGenerationRule.Effective(CoreSettings.Current.AvatarGeneration, V2GateOn()))
+                    && EmbeddedIdle(generations.FirstOrDefault(g => string.Equals(g.modId, modId, StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(g.generation, AvatarGenerationRule.V2, StringComparison.OrdinalIgnoreCase)).folder) is { } v2)
+                    return v2;
                 if (!string.IsNullOrEmpty(installedPath))
                 {
                     var dir = System.IO.Path.Combine(installedPath, "resources", "emotes", $"set{set}");
-                    var clip = System.IO.Path.Combine(dir, "idle.gif");
-                    if (System.IO.File.Exists(System.IO.Path.Combine(dir, "emotes.json")) && System.IO.File.Exists(clip))
-                    {
-                        using var stream = System.IO.File.OpenRead(clip);
-                        return global::Avalonia.Media.Imaging.Bitmap.DecodeToWidth(stream, 240);
-                    }
+                    if (System.IO.File.Exists(System.IO.Path.Combine(dir, "emotes.json")))
+                        foreach (var name in new[] { "idle.webp", "idle.gif" })
+                        {
+                            var clip = System.IO.Path.Combine(dir, name);
+                            if (!System.IO.File.Exists(clip)) continue;
+                            using var stream = System.IO.File.OpenRead(clip);
+                            return global::Avalonia.Media.Imaging.Bitmap.DecodeToWidth(stream, 240);
+                        }
                 }
-                using var registry = global::Avalonia.Platform.AssetLoader.Open(new Uri("avares://CCP.Avalonia/Resources/avatar_emotes_registry.json"));
-                using var reader = new System.IO.StreamReader(registry);
-                var folder = AvatarGenerationRule.ParseRegistry(reader.ReadToEnd()).sets
-                    .FirstOrDefault(e => string.Equals(e.modId, modId, StringComparison.OrdinalIgnoreCase) && e.set == set).folder;
-                if (string.IsNullOrEmpty(folder)) return null;
-                using var asset = global::Avalonia.Platform.AssetLoader.Open(new Uri($"avares://CCP.Avalonia/Resources/{folder}/idle.gif"));
-                return global::Avalonia.Media.Imaging.Bitmap.DecodeToWidth(asset, 240);
+                return EmbeddedIdle(sets.FirstOrDefault(e => string.Equals(e.modId, modId, StringComparison.OrdinalIgnoreCase) && e.set == set).folder);
             }
             catch { return null; }
+        }
+
+        private static global::Avalonia.Media.Imaging.Bitmap? EmbeddedIdle(string? folder)
+        {
+            if (string.IsNullOrEmpty(folder)) return null;
+            foreach (var name in new[] { "idle.webp", "idle.gif" })
+            {
+                var uri = new Uri($"avares://CCP.Avalonia/Resources/{folder}/{name}");
+                if (!global::Avalonia.Platform.AssetLoader.Exists(uri)) continue;
+                using var asset = global::Avalonia.Platform.AssetLoader.Open(uri);
+                return global::Avalonia.Media.Imaging.Bitmap.DecodeToWidth(asset, 240);
+            }
+            return null;
         }
 
         /// <summary>Pose 1 from a mod's own folder, never through the resolver (which answers

@@ -108,7 +108,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     var idem = o["idem"]?.Type == JTokenType.String ? (string?)o["idem"] : null;
                     _ = Task.Run(async () =>
                     {
-                        var rainOn = RainV2Gate.On;
+                        var rainOn = RainV2Gate.RainDoorsOn;   // Rain wear and prices: the gate on and Rain in the V2 slot
                         var reply = PrizeCounterRules.RefusesBuy(op, body, rainOn) ? PrizeCounterRelay.Refusal("unavailable")
                             : PrizeCounterRules.HideRain(await relay.RelayAsync(op, body, idem).ConfigureAwait(false), rainOn);
                         Dispatcher.UIThread.Post(() => { if (generation == Generation && !_gone()) _post(new { type = "reply", reqId, body = reply }); });
@@ -225,9 +225,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     .ToDictionary(k => k, k => Loc.Get(k), StringComparer.Ordinal),
                 motion = PrizeCounterRules.MotionWire(s.MotionLevel, GentleVisuals.On),
                 gentle = GentleVisuals.On, reducedMotion = !UiMotionPreference.AnimationsEnabled,   // WPF :535 ClientAreaAnimation
-                tab = !RainV2Gate.On && PrizeCounterRules.IsRainId(Tab) ? null : Tab,
+                tab = !RainV2Gate.RainDoorsOn && PrizeCounterRules.IsRainId(Tab) ? null : Tab,
                 from = From, wears = GameWindow.CounterWearsFor(From), goes = ShownPlaces.Goes(From, s.EmiDeskEnabled), platform = "desktop",
-                companion = CompanionName.ForActiveMod(), rainV2 = RainV2Gate.On,
+                companion = CompanionName.ForActiveMod(), rainV2 = RainV2Gate.RainDoorsOn,
             });
             DecorateInit?.Invoke(init);
             return init;

@@ -19,6 +19,8 @@ namespace CCP.Avalonia.Tests;
 
 public class RainPlaybackTests
 {
+    // Owner 2026-12-08: the registry's V2 slot holds the new avatar; these tests drive Rain's own path, so the slot is hers here.
+    internal static string? RainSlot(string? mod) => AvatarTubeWindow.EmoteGenerationFolder(mod, "v2") == null ? null : "rain_emotes";
     private static Task Run(Func<Task> action) => AvaloniaTestDispatcher.RunAsync(() => {
         if (Application.Current == null) AppBuilder.Configure<ConditioningControlPanel.Avalonia.App>().WithInterFont()
             .With(AppFonts.Options()).ConfigureFonts(AppFonts.Register)
@@ -66,7 +68,7 @@ public class RainPlaybackTests
         var savedSettings = CoreSettings.ServiceProvider; var savedMod = CoreMods.ActiveModIdProvider; AvatarTubeWindow? tube = null;
         try {
             CoreSettings.ServiceProvider = () => service; CoreMods.ActiveModIdProvider = () => "builtin-bambisleep";
-            tube = new AvatarTubeWindow(null) { RainPackRoot = root };
+            tube = new AvatarTubeWindow(null) { RainPackRoot = root, V2FolderFor = RainSlot };
             // The release switch is off: a saved "v2" plays V1 and stays saved (WPF CirceEmotes.cs:169).
             // V1 is the mod's embedded avatar0 emote set (WPF ResolveV1EmoteFolder, CirceEmotes.cs:178-188).
             tube.Show(); await tube.RefreshRainPlayback(); Assert.Equal("avatar0_emotes", tube.RainFolder); Assert.Equal("v2", service.Current.AvatarGeneration); tube.Hide();
@@ -109,7 +111,7 @@ public class RainPlaybackTests
         var savedSettings = CoreSettings.ServiceProvider; var savedMod = CoreMods.ActiveModIdProvider; AvatarTubeWindow? tube = null; long clock = 10_000; Hold? hold = null;
         try {
             CoreSettings.ServiceProvider = () => service; CoreMods.ActiveModIdProvider = () => "builtin-bambisleep";
-            tube = new AvatarTubeWindow(null) { RainPackRoot = root, RainRetryDelay = TimeSpan.FromMilliseconds(25), RainGateOn = () => true };
+            tube = new AvatarTubeWindow(null) { RainPackRoot = root, RainRetryDelay = TimeSpan.FromMilliseconds(25), RainGateOn = () => true, V2FolderFor = RainSlot };
             tube.RainClock = () => clock; tube.RainHoldScheduler = (fire, delay) => hold = new Hold(fire, delay);
             tube.Show(); await tube.RefreshRainPlayback();
             Assert.Null(tube.RainActivePlayer); Assert.True(tube.FindControl<Image>("ImgAvatar")!.IsVisible);

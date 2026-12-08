@@ -82,11 +82,12 @@ public class AvatarGenerationRuleTests
         foreach (var mod in new[] { BuiltInMods.BambiSleepId, BuiltInMods.SissyHypnoId, BuiltInMods.CCPDefaultId })
         {
             Assert.Equal(new[] { (mod, 1, "avatar0_emotes") }, sets.Where(s => s.modId == mod).ToArray());
-            Assert.Equal(new[] { (mod, "v2", "rain_emotes") }, generations.Where(g => g.modId == mod).ToArray());
+            // Owner 2026-12-08: the new 3D avatar takes the V2 slot; Rain's clips stay in the tree, unregistered.
+            Assert.Equal(new[] { (mod, "v2", "avatar3d_emotes") }, generations.Where(g => g.modId == mod).ToArray());
         }
         // Locked's Circe has no V2; a generation row is never an avatar set.
         Assert.DoesNotContain(generations, g => g.modId == BuiltInMods.LockedId);
-        Assert.DoesNotContain(sets, s => s.folder == "rain_emotes");
+        Assert.DoesNotContain(sets, s => s.folder == "rain_emotes" || s.folder == "avatar3d_emotes");
     }
 
     [Fact]

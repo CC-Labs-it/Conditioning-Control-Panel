@@ -29,7 +29,7 @@ public partial class AvatarTubeWindow
         {
             var pill = this.FindControl<Border>("BtnAvatarGeneration");
             if (pill == null) return;
-            bool gateOn = RainGateOn(), hasRow = gateOn && EmoteGenerationFolder(CoreMods.ActiveModId, AvatarGenerationRule.V2) != null;
+            bool gateOn = RainGateOn(), hasRow = gateOn && V2FolderFor(CoreMods.ActiveModId) != null;
             bool glitchUp = _possessionGlitchLayer?.IsVisible == true;
             bool show = AvatarGenerationRule.PillVisible(gateOn, hasRow, IsPortraitMode, glitchUp);
             // The glitch is a blink: keep the pill's layout slot (Hidden) so the plate does not jump.

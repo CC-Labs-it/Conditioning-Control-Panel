@@ -88,7 +88,7 @@ public class AvatarTubeGenerationPillTests
         var hash = new string('c', 64); var packDir = Path.Combine(root, hash); WritePack(packDir, hash, withGreeting: true);
         service.Current.AvatarGeneration = "v1"; service.Current.RainPackHash = hash;
         Action? pendingCollapse = null;
-        var tube = new AvatarTubeWindow(null) { RainPackRoot = root, RainGateOn = () => true, GenPillFadeScheduler = (a, _) => { pendingCollapse = a; return Noop.Instance; } };
+        var tube = new AvatarTubeWindow(null) { RainPackRoot = root, RainGateOn = () => true, V2FolderFor = RainPlaybackTests.RainSlot, GenPillFadeScheduler = (a, _) => { pendingCollapse = a; return Noop.Instance; } };
         try
         {
             tube.Show(); await tube.RefreshRainPlayback();
@@ -130,7 +130,7 @@ public class AvatarTubeGenerationPillTests
     public Task ClickOnSwappedSettingsStillRefreshesTheFolder() => WithEnv(async (_, root) =>
     {
         var hash = new string('e', 64); var packDir = Path.Combine(root, hash); WritePack(packDir, hash, withGreeting: false);
-        var tube = new AvatarTubeWindow(null) { RainPackRoot = root, RainGateOn = () => true };
+        var tube = new AvatarTubeWindow(null) { RainPackRoot = root, RainGateOn = () => true, V2FolderFor = RainPlaybackTests.RainSlot };
         var saved = CoreSettings.ServiceProvider;
         try
         {
@@ -153,7 +153,7 @@ public class AvatarTubeGenerationPillTests
     {
         var hash = new string('d', 64); var packDir = Path.Combine(root, hash);
         service.Current.AvatarGeneration = "v2"; service.Current.RainPackHash = hash;
-        var tube = new AvatarTubeWindow(null) { RainPackRoot = root, RainGateOn = () => true };
+        var tube = new AvatarTubeWindow(null) { RainPackRoot = root, RainGateOn = () => true, V2FolderFor = RainPlaybackTests.RainSlot };
         try
         {
             tube.Show(); await tube.RefreshRainPlayback(); Assert.Equal("rain_emotes", tube.RainFolder);

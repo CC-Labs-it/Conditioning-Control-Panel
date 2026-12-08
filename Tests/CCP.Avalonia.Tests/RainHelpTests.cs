@@ -30,7 +30,7 @@ public sealed class RainHelpTests
         var shell = XDocument.Load(Path.Combine(Root(), "CCP.Avalonia/Views/Windows/MainShellWindow.axaml"));
         XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
         var row = shell.Descendants().Single(e => (string?)e.Attribute(x + "Name") == "HelpRainRow");
-        Assert.Equal("{x:Static companion:RainV2Gate.On}", (string?)row.Attribute("IsVisible"));
+        Assert.Equal("{x:Static companion:RainV2Gate.RainDoorsOn}", (string?)row.Attribute("IsVisible"));   // Rain's own row: gate on and Rain in the V2 slot
         Assert.Equal("clr-namespace:ConditioningControlPanel.Services.Companion;assembly=CCP.Core",
             shell.Root!.GetNamespaceOfPrefix("companion")!.NamespaceName);
         var button = row.Descendants().Single(e => (string?)e.Attribute(x + "Name") == "BtnHelpRain");

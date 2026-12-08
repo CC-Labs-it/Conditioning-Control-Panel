@@ -34,6 +34,8 @@ public partial class AvatarTubeWindow
     internal string RainPackRoot { get; set; } = Path.Combine(CorePaths.UserData, "rain-packs");
     /// <summary>The release switch (Core RainV2Gate, off in this release); tests open it to drive the V2 path.</summary>
     internal Func<bool> RainGateOn { get; set; } = static () => RainV2Gate.On;
+    /// <summary>The active mod's V2 folder from the registry; tests point it at Rain's folder to drive her packs.</summary>
+    internal Func<string?, string?> V2FolderFor { get; set; } = static mod => EmoteGenerationFolder(mod, AvatarGenerationRule.V2);
     internal string? RainFolder => _rainFolder;
     internal string? RainClip => _rainClip;
     internal RainClipPlayer? RainActivePlayer => _rainPlayers[_rainLayer];
@@ -65,9 +67,11 @@ public partial class AvatarTubeWindow
         StopLegacyGif();
         if (_avatarSetsClosed) return;
         try {
-            var v2 = EmoteGenerationFolder(CoreMods.ActiveModId, AvatarGenerationRule.V2);
+            var v2 = V2FolderFor(CoreMods.ActiveModId);
+            var generation = AvatarGenerationRule.Effective(CoreSettings.Current.AvatarGeneration, RainGateOn());
             // WPF CirceEmotes.cs:169: RainV2Gate off, a saved "v2" plays V1 and stays saved.
-            _rainFolder = RainPackPlayback.ResolveTubeFolder(AvatarGenerationRule.Effective(CoreSettings.Current.AvatarGeneration, RainGateOn()), v2, CoreSettings.Current.RainPackHash,
+            // A baked look is Rain's: it plays only while the V2 slot holds her clips.
+            _rainFolder = RainPackPlayback.ResolveTubeFolder(generation, v2, RainV2Gate.IsRainFolder(v2) ? CoreSettings.Current.RainPackHash : null,
                 hash => (_rainPack = RainPackReader.TryRead(RainPackRoot, hash))?.Folder, ResolveV1EmoteFolder);
             UpdateGenerationPill();
             if (_rainFolder == null) { if (!IsPortraitMode) await LoadLegacyGifAsync(_currentAvatarSet); return; }
