@@ -75,14 +75,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _txtDraftStrip = this.FindControl<TextBlock>("TxtDraftStrip")!;
             _btnDraftRestore = this.FindControl<Button>("BtnDraftRestore")!;
             _btnDraftDiscard = this.FindControl<Button>("BtnDraftDiscard")!;
-            _btnDraftRestore.Click += BtnDraftRestore_Click;
-            _btnDraftDiscard.Click += BtnDraftDiscard_Click;
 
             try
             {
                 _draftStore = DraftStoreFactory != null
                     ? DraftStoreFactory()
-                    : new ModCreatorDraftStore(DefaultDraftStoreRoot);
+                    : RenderProof.Rendering ? null : new ModCreatorDraftStore(DefaultDraftStoreRoot);
                 if (_draftStore != null)
                 {
                     _draftStore.PruneIfNoDraft();
@@ -91,6 +89,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
             catch (Exception ex) { Log.Warning(ex, "Mod Creator: draft store unavailable"); }
 
+            if (_draftStore == null)
+            {
+                _draftSuppress = false;
+                return;
+            }
+
+            _btnDraftRestore.Click += BtnDraftRestore_Click;
+            _btnDraftDiscard.Click += BtnDraftDiscard_Click;
+
             _draftTimer = new DispatcherTimer { Interval = DraftDebounce };
             _draftTimer.Tick += OnDraftTimerTick;
 
@@ -98,11 +105,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // restore writes done under _draftSuppress would fire after _draftSuppress clears.
             // Observing TextProperty.Changed runs synchronously and is disposed cleanly on close.
             _draftTextSub = TextBox.TextProperty.Changed.AddClassHandler<TextBox>(OnTextBoxTextChanged);
-            AddHandler(ToggleButton.IsCheckedChangedEvent, (_, e) => OnFormEdited(e), RoutingStrategies.Bubble, true);
-            AddHandler(SelectingItemsControl.SelectionChangedEvent, (_, e) =>
-                OnFormEdited(e, e.AddedItems.Count + e.RemovedItems.Count), RoutingStrategies.Bubble, true);
+            _contentPanel.AddHandler(ToggleButton.IsCheckedChangedEvent, OnContentCheckedChanged, RoutingStrategies.Bubble, true);
+            _contentPanel.AddHandler(SelectingItemsControl.SelectionChangedEvent, OnContentSelectionChanged, RoutingStrategies.Bubble, true);
             // Pick-file, add-row and remove-row buttons in the side panels; previews are skipped (ModCreatorEditSignal).
-            AddHandler(Button.ClickEvent, (_, e) => OnFormEdited(e), RoutingStrategies.Bubble, true);
+            _contentPanel.AddHandler(Button.ClickEvent, OnContentButtonClick, RoutingStrategies.Bubble, true);
 
             Opened += OnDraftWindowOpened;
 
@@ -134,27 +140,36 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         internal void TriggerDraftAutosaveForTest() => OnDraftTimerTick(this, EventArgs.Empty);
 
-        internal async Task WaitPendingDraftSaveForTestAsync()
+        private async Task AwaitPendingDraftSaveAsync()
         {
-            var task = _draftSaveTask;
-            if (task != null)
+            while (_draftSaveTask is { } task)
             {
                 try { await task; } catch { }
+                if (ReferenceEquals(_draftSaveTask, task)) break;
             }
         }
+
+        internal Task WaitPendingDraftSaveForTestAsync() => AwaitPendingDraftSaveAsync();
+
+        private void OnContentCheckedChanged(object? sender, RoutedEventArgs e) => OnFormEdited(e);
+
+        private void OnContentSelectionChanged(object? sender, SelectionChangedEventArgs e) =>
+            OnFormEdited(e, e.AddedItems.Count + e.RemovedItems.Count);
+
+        private void OnContentButtonClick(object? sender, RoutedEventArgs e) => OnFormEdited(e);
 
         private void OnTextBoxTextChanged(TextBox tb, AvaloniaPropertyChangedEventArgs e)
         {
             if (_draftSuppress || _draftClosed || _draftStore == null) return;
             if (string.Equals(e.OldValue as string ?? "", e.NewValue as string ?? "", StringComparison.Ordinal)) return;
             if (!IsInsideContentScroll(tb)) return;
+            if (ModCreatorEditSignal.IsPassive(tb)) return;
             if (!ModCreatorEditSignal.IsEdit(TextBox.TextChangedEvent, tb)) return;
             NoteDraftEdit();
         }
 
         private void OnFormEdited(RoutedEventArgs e, int changedItems = 1)
         {
-            if (!IsInsideContentScroll(e.Source)) return;
             if (!ModCreatorEditSignal.IsEdit(e.RoutedEvent, e.Source, changedItems)) return;
             NoteDraftEdit();
         }
@@ -187,6 +202,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             _draftClosed = true;
             Opened -= OnDraftWindowOpened;
+            _contentPanel.RemoveHandler(ToggleButton.IsCheckedChangedEvent, OnContentCheckedChanged);
+            _contentPanel.RemoveHandler(SelectingItemsControl.SelectionChangedEvent, OnContentSelectionChanged);
+            _contentPanel.RemoveHandler(Button.ClickEvent, OnContentButtonClick);
             _draftTextSub?.Dispose();
             _draftTextSub = null;
             StopDraftTimer(dispose: true);
@@ -200,6 +218,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             StopDraftTimer(dispose: false);
             CancelDraftStripAnimation();
+            var show = _pendingDraft != null;
+            _draftStripSlidePending = false;
+            _draftStrip.IsVisible = show;
+            _draftStrip.IsHitTestVisible = show;
+            _draftStrip.Opacity = show ? 1 : 0;
+            _draftStripShift.Y = show ? 0 : -8;
         }
 
         private void StopDraftTimer(bool dispose)
@@ -271,12 +295,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             catch (Exception ex) { Log.Warning(ex, "Mod Creator: draft save failed"); }
         }
 
-        private void OnDraftExported()
+        private async Task OnDraftExportedAsync()
         {
+            StopDraftTimer(dispose: false);
+            await AwaitPendingDraftSaveAsync();
             StopDraftTimer(dispose: false);
             _draftGate.Exported();
             try { _draftStore?.MarkExported(DateTime.UtcNow); } catch (Exception ex) { Log.Warning(ex, "Mod Creator: draft clear failed"); }
-            if (_pendingDraft != null) { _pendingDraft = null; HideDraftStrip(); }
+            if (_pendingDraft != null)
+            {
+                _pendingDraft = null;
+                if (!_draftClosed) HideDraftStrip();
+            }
         }
 
         /// <summary>Fills the form from a draft. Throws on failure; the caller decides what happens to the offer.</summary>
@@ -293,14 +323,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     SetAudioSlot(key, path);
             foreach (var path in draft.VoiceLines.Where(File.Exists))
                 AddVoiceLineRow(path);
+            _draftSideDir = null;
             if (!string.IsNullOrEmpty(draft.SideDir)
                 && draft.SideDir.StartsWith("side-", StringComparison.OrdinalIgnoreCase)
                 && draft.SideDir.IndexOfAny(new[] { '/', '\\' }) < 0)
             {
+                _draftSideDir = draft.SideDir;
                 var resources = Path.Combine(store.Root, draft.SideDir, "resources");
                 if (Directory.Exists(resources)) LoadSideFilesFrom(resources);
             }
-            _draftSideDir = draft.SideDir;
         }
 
         private void BtnDraftRestore_Click(object? sender, RoutedEventArgs e)
@@ -440,6 +471,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     _draftStrip.IsVisible = false;
             }
             catch (OperationCanceledException) { }
+            catch (Exception ex) { Log.Warning(ex, "Mod Creator: draft strip animation failed"); }
             finally
             {
                 if (ReferenceEquals(_draftStripCts, cts))
@@ -454,24 +486,26 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     /// preview button are not.</summary>
     internal static class ModCreatorEditSignal
     {
-        private static readonly ConditionalWeakTable<Button, object> Passive = new();
+        private static readonly ConditionalWeakTable<Control, object> Passive = new();
 
-        /// <summary>A button that never changes the mod (preview, export a list).</summary>
-        public static void MarkPassive(Button button) => Passive.AddOrUpdate(button, Passive);
+        /// <summary>A control that never changes the mod (preview, export a list, catalog search).</summary>
+        public static void MarkPassive(Control control) => Passive.AddOrUpdate(control, Passive);
+
+        public static bool IsPassive(Control control) =>
+            Passive.TryGetValue(control, out _)
+            || control is Button b && (
+                b.Content is string s && (s == "▶" || s == "⏹")
+                || b.Content is IconGlyph { Kind: IconKind.Play or IconKind.Stop });
 
         public static bool IsEdit(RoutedEvent? evt, object? source, int changedItems = 1)
         {
-            if (evt == TextBox.TextChangedEvent) return source is TextBox { IsReadOnly: false };
+            if (evt == TextBox.TextChangedEvent) return source is TextBox { IsReadOnly: false } tb && !IsPassive(tb);
             if (evt == ToggleButton.IsCheckedChangedEvent) return source is CheckBox or RadioButton;
             if (evt == SelectingItemsControl.SelectionChangedEvent) return source is ComboBox && changedItems > 0;
-            // In Avalonia, RepeatButton and ToggleButton both inherit from Button; exclude them explicitly.
-            if (evt == Button.ClickEvent) return source is Button b and not RepeatButton and not ToggleButton && !IsPassive(b);
+            // In Avalonia, RepeatButton, ToggleButton, and HyperlinkButton all inherit from Button; exclude them explicitly.
+            if (evt == Button.ClickEvent)
+                return source is Button b and not RepeatButton and not ToggleButton and not HyperlinkButton && !IsPassive(b);
             return false;
         }
-
-        private static bool IsPassive(Button b) =>
-            Passive.TryGetValue(b, out _)
-            || b.Content is string s && (s == "▶" || s == "⏹")
-            || b.Content is IconGlyph { Kind: IconKind.Play or IconKind.Stop };
     }
 }

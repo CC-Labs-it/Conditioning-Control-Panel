@@ -37,6 +37,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 browser.Children.Add(new TextBlock { Text = Loc.Get("mod_text_browser_help"), FontSize = 11,
                     Foreground = Brush.Parse("#9A9AB8"), TextWrapping = TextWrapping.Wrap });
                 var search = new TextBox { PlaceholderText = Loc.Get("mod_text_search") };
+                ModCreatorEditSignal.MarkPassive(search);
                 var rows = new ListBox { Height = 220 };
                 rows.AddHandler(KeyDownEvent, (_, e) =>
                 {

@@ -429,6 +429,8 @@ public sealed class ModCreatorDraftTests
         Assert.False(ModCreatorEditSignal.IsEdit(Button.ClickEvent, new RepeatButton()));
         Assert.False(ModCreatorEditSignal.IsEdit(Button.ClickEvent, new ToggleButton()));
         Assert.False(ModCreatorEditSignal.IsEdit(Button.ClickEvent, new CheckBox()));
+        Assert.False(ModCreatorEditSignal.IsEdit(Button.ClickEvent, new HyperlinkButton()));
+        Assert.False(ModCreatorEditSignal.IsEdit(Button.ClickEvent, new SafeHyperlinkButton()));
         Assert.False(ModCreatorEditSignal.IsEdit(Button.ClickEvent, new Button { Content = "▶" }));
         Assert.False(ModCreatorEditSignal.IsEdit(Button.ClickEvent, new Button { Content = "⏹" }));
         Assert.False(ModCreatorEditSignal.IsEdit(Button.ClickEvent, new Button { Content = new IconGlyph { Kind = IconKind.Play } }));
@@ -437,6 +439,10 @@ public sealed class ModCreatorDraftTests
         var passive = new Button { Content = "Export list" };
         ModCreatorEditSignal.MarkPassive(passive);
         Assert.False(ModCreatorEditSignal.IsEdit(Button.ClickEvent, passive));
+
+        var passiveSearch = new TextBox();
+        ModCreatorEditSignal.MarkPassive(passiveSearch);
+        Assert.False(ModCreatorEditSignal.IsEdit(TextBox.TextChangedEvent, passiveSearch));
 
         // Live window check: clicking an IconGlyph play preview button inside ContentScroll never marks dirty.
         var w = new ModCreatorWindow();
@@ -480,17 +486,23 @@ public sealed class ModCreatorDraftTests
         try
         {
             w.Show();
-            // Dismiss offer so edits arm the debounce timer.
+            // Dismiss offer so edits arm the debounce timer; under Full motion the hide animation is active.
+            var strip = w.FindControl<Border>("DraftStrip")!;
             Click(w.FindControl<Button>("BtnDraftDiscard")!);
             Assert.True(w.HasDraftTimer);
+            Assert.True(w.HasDraftStripAnimation);
+            Assert.True(strip.IsVisible);
 
             Field<TextBox>(w, "_txtModName").Text = "Before Panic";
             Assert.True(w.IsDraftTimerActive);
 
-            // Panic stops the pending autosave timer and cancels any active strip animation.
+            // Panic stops the pending autosave timer, cancels any active strip animation, and snaps the strip hidden.
             ModCreatorWindow.StopPreviewsForPanic();
             Assert.False(w.IsDraftTimerActive);
             Assert.False(w.HasDraftStripAnimation);
+            Assert.False(strip.IsVisible);
+            Assert.False(strip.IsHitTestVisible);
+            Assert.Equal(0, strip.Opacity);
 
             // Re-arm timer, then close: OnClosing flushes once, OnClosed disposes timer cleanly.
             Field<TextBox>(w, "_txtModName").Text = "Final Before Close";
@@ -536,4 +548,213 @@ public sealed class ModCreatorDraftTests
         Assert.False(File.Exists(store.DraftPath));
         return Task.CompletedTask;
     });
+
+    [Fact]
+    public Task RemoveRowButton_MarksDraftDirtyAndPersistsDeletionAcrossReopen() => RunAsync((_, _, _) =>
+    {
+        var first = new ModCreatorWindow();
+        try
+        {
+            first.Show();
+            Field<TextBox>(first, "_txtModName").Text = "Trimmed Mod";
+            Call(first, "AddReplacementRow", "Flash Images", "Neon Flashes");
+            Call(first, "AddReplacementRow", "Keep Me", "Kept");
+        }
+        finally
+        {
+            first.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
+
+        var second = new ModCreatorWindow();
+        try
+        {
+            second.Show();
+            Click(second.FindControl<Button>("BtnDraftRestore")!);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(second.DraftGate.Dirty);
+            Assert.Equal(2, second.BuildManifestFromForm().TextReplacements!.Count);
+
+            var replacementsPanel = Field<StackPanel>(second, "_replacementsPanel");
+            var firstRow = (Grid)replacementsPanel.Children[0];
+            var delBtn = firstRow.Children.OfType<Button>().Single();
+            Click(delBtn);
+
+            Assert.True(second.DraftGate.Dirty);
+            Assert.True(second.IsDraftTimerActive);
+            var afterDelete = second.BuildManifestFromForm().TextReplacements!;
+            Assert.Single(afterDelete);
+            Assert.Equal("Kept", afterDelete["Keep Me"]);
+        }
+        finally
+        {
+            second.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
+
+        var third = new ModCreatorWindow();
+        try
+        {
+            third.Show();
+            Click(third.FindControl<Button>("BtnDraftRestore")!);
+            Dispatcher.UIThread.RunJobs();
+            var persisted = third.BuildManifestFromForm().TextReplacements!;
+            Assert.Single(persisted);
+            Assert.False(persisted.ContainsKey("Flash Images"));
+            Assert.Equal("Kept", persisted["Keep Me"]);
+        }
+        finally
+        {
+            third.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
+
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task PassiveControls_GuideLinkCancelledArtFramingAndCatalogSearch_DoNotMarkDirty() => RunAsync(async (_, _, _) =>
+    {
+        var framingAsset = Path.Combine(AppContext.BaseDirectory, "Assets", "framing-adam7.png");
+        var w = new ModCreatorWindow();
+        try
+        {
+            w.Show();
+            await (Task)Call(w, "SetImageSlot", "features/fyp.png", framingAsset, false)!;
+            w.TriggerDraftAutosaveForTest();
+            await w.WaitPendingDraftSaveForTestAsync();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(w.DraftGate.Dirty);
+            Assert.False(w.IsDraftTimerActive);
+
+            // ModdingGuideLink (SafeHyperlinkButton) is passive.
+            var guideLink = w.GetLogicalDescendants().OfType<SafeHyperlinkButton>()
+                .Single(b => b.Name == "ModdingGuideLink");
+            guideLink.LaunchLink = (_, _) => Task.FromResult(true);
+            Click(guideLink);
+            Assert.False(w.DraftGate.Dirty);
+            Assert.False(w.IsDraftTimerActive);
+
+            // Clicking an Art Framing button and cancelling the dialog stays passive.
+            var frameBtn = Field<Dictionary<string, Button>>(w, "_frameButtons")["features/fyp.png"];
+            Assert.True(frameBtn.IsVisible);
+            Click(frameBtn);
+            var dialog = Assert.Single(w.OwnedWindows);
+            Dispatcher.UIThread.RunJobs();
+            Click(dialog.GetLogicalDescendants().OfType<Button>().Single(b => Equals(b.Content, Loc.Get("btn_cancel"))));
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(w.DraftGate.Dirty);
+            Assert.False(w.IsDraftTimerActive);
+
+            // Typing into the Original Texts catalog search box stays passive.
+            var searchBox = w.GetLogicalDescendants().OfType<TextBox>()
+                .Single(tb => tb.PlaceholderText == Loc.Get("mod_text_search"));
+            searchBox.Text = "Flash";
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(w.DraftGate.Dirty);
+            Assert.False(w.IsDraftTimerActive);
+        }
+        finally
+        {
+            w.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
+    });
+
+    [Fact]
+    public Task ApplyDraft_IgnoresTraversalSideDir_AndResetFormClearsSideDir() => RunAsync((root, storeDir, volatileDir) =>
+    {
+        var escapeClip = Path.Combine(root, "escape", "resources", "sounds", "event_audio", "greeting.mp3");
+        Directory.CreateDirectory(Path.GetDirectoryName(escapeClip)!);
+        File.WriteAllText(escapeClip, "escape-bytes");
+
+        var store = new ModCreatorDraftStore(storeDir, volatileDir);
+        var w = new ModCreatorWindow();
+        try
+        {
+            w.Show();
+
+            Call(w, "ApplyDraft", new ModCreatorDraft
+            {
+                Manifest = new ModManifest { Name = "Traversal" },
+                SideDir = "../escape",
+            }, store);
+            Assert.Null(Field<string?>(w, "_draftSideDir"));
+            var verifyOut = Path.Combine(root, "verify-escape");
+            Call(w, "WriteEventAudioTo", verifyOut);
+            Assert.False(File.Exists(Path.Combine(verifyOut, "sounds", "event_audio", "greeting.mp3")));
+
+            Call(w, "ApplyDraft", new ModCreatorDraft
+            {
+                Manifest = new ModManifest { Name = "NestedSlash" },
+                SideDir = "side-a/b",
+            }, store);
+            Assert.Null(Field<string?>(w, "_draftSideDir"));
+
+            Call(w, "ApplyDraft", new ModCreatorDraft
+            {
+                Manifest = new ModManifest { Name = "NestedBackslash" },
+                SideDir = @"side-a\b",
+            }, store);
+            Assert.Null(Field<string?>(w, "_draftSideDir"));
+
+            Call(w, "ApplyDraft", new ModCreatorDraft
+            {
+                Manifest = new ModManifest { Name = "ValidSide" },
+                SideDir = "side-valid123",
+            }, store);
+            Assert.Equal("side-valid123", Field<string?>(w, "_draftSideDir"));
+
+            Call(w, "ResetForm");
+            Assert.Null(Field<string?>(w, "_draftSideDir"));
+        }
+        finally
+        {
+            w.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
+
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public void RenderProofRendering_SkipsDefaultDraftStoreAndSubscriptions()
+    {
+        AvaloniaTestDispatcher.Run(() =>
+        {
+            var prevFactory = ModCreatorWindow.DraftStoreFactory;
+            var prevRendering = global::ConditioningControlPanel.Avalonia.RenderProof.Rendering;
+            var defaultRoot = ModCreatorWindow.DefaultDraftStoreRoot;
+            var rootExisted = Directory.Exists(defaultRoot);
+            var sentinelDir = Path.Combine(defaultRoot, "files");
+            var sentinelFile = Path.Combine(sentinelDir, "renderproof-sentinel.txt");
+            Directory.CreateDirectory(sentinelDir);
+            File.WriteAllText(sentinelFile, "keep");
+
+            ModCreatorWindow? w = null;
+            try
+            {
+                ModCreatorWindow.DraftStoreFactory = null;
+                global::ConditioningControlPanel.Avalonia.RenderProof.Rendering = true;
+                w = new ModCreatorWindow();
+                w.Show();
+
+                Assert.Null(Field<object?>(w, "_draftStore"));
+                Assert.Null(Field<IDisposable?>(w, "_draftTextSub"));
+                Assert.False(w.HasDraftTimer);
+                Assert.False(w.FindControl<Border>("DraftStrip")!.IsVisible);
+                Assert.True(File.Exists(sentinelFile));
+            }
+            finally
+            {
+                w?.Close();
+                Dispatcher.UIThread.RunJobs();
+                global::ConditioningControlPanel.Avalonia.RenderProof.Rendering = prevRendering;
+                ModCreatorWindow.DraftStoreFactory = prevFactory;
+                if (File.Exists(sentinelFile)) File.Delete(sentinelFile);
+                if (!rootExisted && Directory.Exists(defaultRoot))
+                    Directory.Delete(defaultRoot, recursive: true);
+            }
+        });
+    }
 }

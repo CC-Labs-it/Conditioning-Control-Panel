@@ -396,7 +396,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         protected override void OnClosed(EventArgs e)
         {
             if (ReferenceEquals(_openWindow, this)) _openWindow = null;
-            base.OnClosed(e);
             StopAudioPreview();
             // Null the field BEFORE closing, and do not Skip here. TutorialOverlay.OnClosed already
             // skips a still-running tour, and it also subscribes to CoreTutorial.Finished and closes
@@ -407,6 +406,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             overlay?.Close();
             DisposeDraftOnClose();
             CleanupTempDir();
+            base.OnClosed(e);
         }
 
         // ─── Sidebar ────────────────────────────────────────────
@@ -2613,7 +2613,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 // Cleanup temp
                 try { Directory.Delete(tempDir, recursive: true); } catch { }
 
-                OnDraftExported();
+                await OnDraftExportedAsync();
                 _txtStatus.Text = BarkExportStatus(Loc.GetF("mod_exported_filename", Path.GetFileName(savePath)));
                 if (showDialogs)
                     await MessageDialog.ShowAsync(this, Loc.Get("title_export_complete"),
@@ -2644,6 +2644,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             try
             {
+                await AwaitPendingDraftSaveAsync();
+                if (_draftClosed) return;
                 CleanupTempDir();
                 _loadedTempDir = Path.Combine(Path.GetTempPath(), $"ccpmod_load_{Guid.NewGuid():N}");
                 CcpmodArchive.Extract(picked[0], _loadedTempDir);
@@ -2669,6 +2671,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 foreach (var key in _imageSlots.Keys.ToList())
                     ClearImageSlot(key);
                 ClearSideFileState();
+                _draftSideDir = null;
 
                 PopulateFromManifest(manifest);
                 LoadResourcesFrom(Path.Combine(_loadedTempDir, "resources"));
@@ -2761,6 +2764,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             SetTextBoxValue(_txtRankSubject, "");
             ClearPanelSections();
             ClearSideFileState();
+            _draftSideDir = null;
 
             // Messages, browser, custom avatar sets: a restored draft must not inherit these from the active mod.
             foreach (var tb in new[] { _txtAttentionFail, _txtAttentionMercy, _txtBubbleRetry, _txtBrowserUrl, _txtBrowserSiteName })
