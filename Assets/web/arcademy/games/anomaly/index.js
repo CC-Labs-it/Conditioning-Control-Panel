@@ -572,6 +572,7 @@ export default {
 
     function releaseVideo(node) {
       if (!node || String(node.tagName || '').toUpperCase() !== 'VIDEO') return;
+      try { node.onerror = null; } catch (e) { /* noop */ }
       try { node.pause?.(); } catch (e) { /* noop */ }
       try { node.removeAttribute?.('src'); node.load?.(); } catch (e) { /* noop */ }
     }

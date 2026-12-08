@@ -757,6 +757,12 @@ export function createDeck(o = {}) {
 
   function hideReveal() {
     if (!card) return;
+    try {
+      const vids = typeof card.querySelectorAll === 'function'
+        ? card.querySelectorAll('video')
+        : Array.from(card.children || []).filter((n) => n && String(n.tagName || '').toUpperCase() === 'VIDEO');
+      for (const v of vids) releaseMediaEl(v);
+    } catch (e) { /* noop */ }
     try { card.remove(); } catch (e) { /* noop */ }
     card = null;
   }

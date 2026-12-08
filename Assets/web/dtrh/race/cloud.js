@@ -146,7 +146,7 @@ export function createCloud({ settings = {}, hooks = {}, log = null, ui = null, 
   const blip = (n) => { try { if (ui) ui(n); } catch (e) { /* audio gone */ } };
   const call = (n, ...a) => { try { return typeof hooks[n] === 'function' ? hooks[n](...a) : undefined; } catch (e) { say(n + ': ' + e); return undefined; } };
 
-  let list = [], at = -1, el = null, timer = 0, tries = 0, retry = 0, gen = 0;
+  let list = [], at = -1, el = null, pendingEl = null, abortMeta = null, timer = 0, tries = 0, retry = 0, gen = 0;
   let played = false;                 // a run has actually played this element, so `pause` means something
   let rolled = false;                 // this element has already handed the lap on
   let view = 'paste', busy = false, disposed = false, inner = false;
@@ -162,7 +162,14 @@ export function createCloud({ settings = {}, hooks = {}, log = null, ui = null, 
   }
   function dropEl() {
     stopTick();
+    if (abortMeta) { const fn = abortMeta; abortMeta = null; fn(); }
+    if (pendingEl) {
+      const p = pendingEl;
+      pendingEl = null;
+      releaseAudio(p);
+    }
     if (!el) return;
+    try { el.removeEventListener?.('ended', onEnded); } catch (e) { /* stub element */ }
     releaseAudio(el);
     el = null;
   }
@@ -178,13 +185,27 @@ export function createCloud({ settings = {}, hooks = {}, log = null, ui = null, 
   /** Resolve the element's real duration, or throw. The one wait in the whole file. */
   function metadata(a) {
     return new Promise((res, rej) => {
+      const d0 = Number(a.duration);
+      if (d0 > 0 && isFinite(d0)) { res(d0); return; }
       let done = false;
-      const end = (fn, v) => { if (done) return; done = true; clearTimeout(t); fn(v); };
-      const t = setTimeout(() => end(rej, new Error('timed out')), LOAD_TIMEOUT_MS);
       const ready = () => { const d = Number(a.duration); end(d > 0 && isFinite(d) ? res : rej, d > 0 && isFinite(d) ? d : new Error('no duration')); };
-      if (Number(a.duration) > 0 && isFinite(a.duration)) return ready();
+      const onErr = () => end(rej, new Error('would not load'));
+      const end = (fn, v) => {
+        if (done) return;
+        done = true;
+        clearTimeout(t);
+        if (abortMeta === abort) abortMeta = null;
+        try {
+          a.removeEventListener?.('loadedmetadata', ready);
+          a.removeEventListener?.('error', onErr);
+        } catch (e) { /* stub element */ }
+        fn(v);
+      };
+      const abort = () => end(rej, new Error('aborted'));
+      const t = setTimeout(() => end(rej, new Error('timed out')), LOAD_TIMEOUT_MS);
+      abortMeta = abort;
       a.addEventListener('loadedmetadata', ready, { once: true });
-      a.addEventListener('error', () => end(rej, new Error('would not load')), { once: true });
+      a.addEventListener('error', onErr, { once: true });
     });
   }
 
@@ -214,21 +235,24 @@ export function createCloud({ settings = {}, hooks = {}, log = null, ui = null, 
     dropEl();
     at = i; busy = true; played = false; rolled = false; paint();
     let a = null;
+    const dropPending = () => { if (a && pendingEl === a) { pendingEl = null; releaseAudio(a); } };
     try {
       a = makeAudio ? makeAudio(e.url) : new Audio();
+      pendingEl = a;
       a.crossOrigin = 'anonymous';       // a no-cookie request: no credential ever reaches them
       a.preload = 'auto';
       a.src = e.url;
       if (typeof a.load === 'function') a.load();
-    } catch (err) { releaseAudio(a); return bail(i, err, mine); }
+    } catch (err) { dropPending(); return bail(i, err, mine); }
     let dur = 0;
-    try { dur = await metadata(a); } catch (err) { releaseAudio(a); return bail(i, err, mine); }
-    if (disposed || mine !== gen) { releaseAudio(a); return false; }
+    try { dur = await metadata(a); } catch (err) { dropPending(); return bail(i, err, mine); }
+    if (disposed || mine !== gen) { dropPending(); return false; }
     let chart = null;
     try { chart = await call('chart', { id: e.id, url: e.url, title: e.title, durationSec: dur, bytes: e.bytes || 0, el: a }); }
-    catch (err) { releaseAudio(a); return bail(i, err, mine); }
-    if (disposed || mine !== gen) { releaseAudio(a); return false; }
-    if (!chart) { releaseAudio(a); return bail(i, new Error('no chart'), mine); }
+    catch (err) { dropPending(); return bail(i, err, mine); }
+    if (disposed || mine !== gen) { dropPending(); return false; }
+    if (!chart) { dropPending(); return bail(i, new Error('no chart'), mine); }
+    pendingEl = null;
     el = a;
     el.addEventListener('ended', onEnded);
     tries = 0; busy = false;
@@ -272,7 +296,7 @@ export function createCloud({ settings = {}, hooks = {}, log = null, ui = null, 
 
   /** The file ran out: end this lap, then walk to the next playable track. Once per element. */
   function onEnded() {
-    if (rolled) return;                 // the run ended AND the element ended: one rollover, not two
+    if (disposed || rolled) return;     // disposed, or the run ended AND the element ended: one rollover, not two
     rolled = true;
     stopTick();
     call('clock', el ? Number(el.duration) || 0 : 0, false);

@@ -688,6 +688,7 @@ export default {
     }
     function releaseVideo(node) {
       if (!node || String(node.tagName || '').toUpperCase() !== 'VIDEO') return;
+      try { node.onerror = null; } catch (e) { /* noop */ }
       try { node.pause?.(); } catch (e) { /* noop */ }
       try { node.removeAttribute?.('src'); node.load?.(); } catch (e) { /* noop */ }
     }
@@ -731,9 +732,13 @@ export default {
       try {
         for (const k of Array.from(face.children || [])) {
           if (k.classList && k.classList.contains('g-md-media')) {
-            if (String(k.tagName || '').toUpperCase() === 'VIDEO') releaseVideo(k);
-            else k.removeAttribute('src');
-            try { k.style.setProperty('filter', 'none'); k.style.setProperty('transform', 'none'); } catch (e) { /* noop */ }
+            if (String(k.tagName || '').toUpperCase() === 'VIDEO') {
+              releaseVideo(k);
+              try { k.remove?.(); } catch (e) { /* noop */ }
+            } else {
+              k.removeAttribute('src');
+              try { k.style.setProperty('filter', 'none'); k.style.setProperty('transform', 'none'); } catch (e) { /* noop */ }
+            }
           }
         }
         face.setAttribute('data-dressed', '0');

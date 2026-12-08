@@ -222,6 +222,8 @@ function el(tag, cls) {
 
 export function releaseVideo(node) {
   if (!node || String(node.tagName || '').toUpperCase() !== 'VIDEO') return;
+  if (node._irReleasing) return;
+  try { node._irReleasing = true; } catch (e) { /* ignore */ }
   try { node.pause?.(); } catch (e) { /* ignore */ }
   try { node.removeAttribute?.('src'); node.load?.(); } catch (e) { /* ignore */ }
 }
@@ -244,6 +246,7 @@ export function mediaElFor(url) {
     try { v.disableRemotePlayback = true; } catch (e) { /* not everywhere */ }
     if (typeof v.addEventListener === 'function') {
       v.addEventListener('error', () => {
+        if (v._irReleasing) return;
         releaseVideo(v);
         try { if (v.parentNode) v.remove(); } catch (e) { /* ignore */ }
       });
@@ -943,7 +946,6 @@ export function createMontage(o = {}) {
       tile.faces = [null, null];
     }
     for (const c of containers) {
-      try { if (c && typeof c.querySelectorAll === 'function') { for (const v of c.querySelectorAll('video')) releaseVideo(v); } } catch (e) { /* ignore */ }
       try { c.remove(); } catch (e) { /* ignore */ }
     }
     containers = [];
