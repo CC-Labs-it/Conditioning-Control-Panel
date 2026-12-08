@@ -53,7 +53,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         public MandatoryVideoScheduler Scheduler   // tests swap in a fixed library
         {
             get => _scheduler;
-            internal set { if (_scheduler != null) _scheduler.NoVideos -= ShowNoVideos; _scheduler = value; value.NoVideos += ShowNoVideos; }
+            internal set
+            {
+                if (_scheduler != null)
+                {
+                    _scheduler.NoVideos -= ShowNoVideos;
+                    _scheduler.VideoCancelled -= CancelPendingCreditLinks;
+                }
+                _scheduler = value;
+                value.NoVideos += ShowNoVideos;
+                value.VideoCancelled += CancelPendingCreditLinks;
+            }
         }
 
         private Action? _refreshFloating;
@@ -407,6 +417,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _userMuted = muted;   // the output heal replays the same clip: its mute button state stays
             (_path, _strict) = (path, strict);
             ResetCreditBadges();
+            WatchForLocks();
             _sinceShow.Restart();
             _sinceReady.Reset();
             _sinceFrame.Reset();
@@ -697,6 +708,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var creditClip = inst?.Clip ?? _source;
             var creditButton = CreditButton(creditClip, inst, out var creditBadge);
             var outroCard = BuildCreditOutro(creditClip, creditBadge, creditButton, inst);
+            WatchForLocks();
             var root = new Panel { ClipToBounds = true, Children = { picture } };
             if (outroCard != null) root.Children.Add(outroCard);
             root.Children.Add(layer);
@@ -953,7 +965,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         private bool GracePause(bool fromPanicKey)
         {
-            if (!OnScreen || _creditOutroHolding) return false;
+            var primaryHoldingOrGone = (_playback == null && _surfaces.Count == 0) || _creditOutroHolding;
+            if (!OnScreen || (primaryHoldingOrGone && _floaters.All(f => f.OutroHolding))) return false;
             if (!ConditioningControlPanel.Services.Safety.PanicPolicy.AllowGracePause(fromPanicKey,
                     ConditioningControlPanel.Services.Safety.PanicPolicy.OverrideEnabled(CoreSettings.Current))) return false;
             var now = Now;
@@ -1686,6 +1699,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <summary>Every window of the run, joined floating windows first (WPF CloseFloatingInstances), then the run's clip.</summary>
         public double CloseAll() => Dispatcher.UIThread.Invoke(() =>
         {
+            if (!Scheduler.CleanEnd && !Scheduler.NaturalEnding) CancelPendingCreditLinks();
             // WPF OnVideoTeardown (VideoService.cs:7616), before decoder teardown: a full-screen dim goes now,
             // a floating one fades; the panic key's own lights-down surface closes it at once.
             LightsDownOverlay.EndOfVideo();

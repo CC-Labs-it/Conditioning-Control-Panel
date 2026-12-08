@@ -16,6 +16,7 @@ using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Fyp.Online;
+using ConditioningControlPanel.Services.Safety;
 using ConditioningControlPanel.Services.Video;
 using Xunit;
 
@@ -405,6 +406,326 @@ public sealed class MandatoryVideoCreditOutroTests
         return Task.CompletedTask;
     });
 
+    [Fact]
+    public Task PostCreditLinkAbortsOnInFlightPanicOrForceCleanupAndPreventsPrePostDoubleOpen() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        // 1. PanicCount incremented before the posted UI callback runs aborts the link open.
+        await RunClip(sub: "gifs", durationMs: 0, body: ctx =>
+        {
+            ctx.Overlay.CreditPressed(ctx.Path);
+            ctx.Overlay.OnPrimaryPictureEnded();
+            PanicAftermath.ArmQuiet();
+            try
+            {
+                Dispatcher.UIThread.RunJobs();
+                Assert.Empty(ctx.OpenedLinks);
+            }
+            finally { PanicAftermath.EndQuiet(); }
+        });
+
+        // 2. ForceCleanup before the posted UI callback runs aborts the link open.
+        await RunClip(sub: "gifs", durationMs: 0, body: ctx =>
+        {
+            ctx.Overlay.CreditPressed(ctx.Path);
+            ctx.Overlay.OnPrimaryPictureEnded();
+            ctx.Scheduler.ForceCleanup();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(ctx.OpenedLinks);
+        });
+
+        // 3. Direct CloseAll before a floating primary click's posted callback runs aborts it.
+        await RunClip(sub: "gifs", durationMs: 10_000, floating: true, body: ctx =>
+        {
+            ctx.Overlay.CreditPressed(ctx.Path);
+            ctx.Overlay.CloseAll();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(ctx.OpenedLinks);
+        });
+
+        // 4. Double-click before the posted callback runs cannot re-queue or open a second tab.
+        await RunClip(sub: "gifs", durationMs: 0, body: ctx =>
+        {
+            ctx.Overlay.CreditPressed(ctx.Path);
+            ctx.Overlay.OnPrimaryPictureEnded();
+            var hold = Assert.Single(ctx.OutroTimers);
+
+            // Second press happens synchronously before the posted open executes.
+            ctx.Overlay.CreditPressed(ctx.Path);
+            hold.Fire();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(new[] { "https://scrolller.com/r/gifs" }, ctx.OpenedLinks);
+        });
+    });
+
+    [Fact]
+    public Task GracePauseRefusedWhenPrimaryRetiredAndRemainingFloatersHoldOutro() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        var s = CoreSettings.Current;
+        var saved = (s.MandatoryVideoFloating, s.MandatoryVideoFloatingCount, s.MandatoryVideoFloatingTogether,
+            s.VideoMaxDurationSeconds, s.VideoCutRandomStart, s.StrictLockEnabled, s.OfflineMode, s.GentleVisuals,
+            s.PanicOverridesAll);
+        var post = CoreDispatch.PostProvider;
+        var localPrimary = "/local/primary-uncredited.mp4";
+        var url2 = $"https://v.scrolller.com/float-grace-{Guid.NewGuid():N}.mp4";
+        ScrolllerItemIndex.Remember(url2, new ScrolllerCacheMeta("clip", "sub_grace"));
+
+        var timers = new List<FakeTimer>();
+        var clock = new FakeClock();
+        var overlay = new MandatoryVideoOverlay(() => new FakePlayback { Length = 10_000 })
+        {
+            Time = clock,
+            ArmCreditOutroTimer = (fire, delay) => { var t = new FakeTimer(fire, delay); timers.Add(t); return t; },
+        };
+        var scheduler = new MandatoryVideoScheduler(overlay, clock, () => new[] { url2 })
+        {
+            CachedScrolllerPath = u => u == url2 ? CachedClip : null,
+        };
+        overlay.Scheduler = scheduler;
+
+        try
+        {
+            (s.MandatoryVideoFloating, s.MandatoryVideoFloatingCount, s.MandatoryVideoFloatingTogether,
+                s.VideoMaxDurationSeconds, s.VideoCutRandomStart, s.StrictLockEnabled, s.OfflineMode, s.GentleVisuals,
+                s.PanicOverridesAll) =
+                (true, 3, false, 0, false, false, false, false, false);
+            CoreDispatch.PostProvider = a => a();
+
+            Assert.True(scheduler.Trigger(strictOverride: false, path: localPrimary));
+            clock.Fire();
+            Assert.True(overlay.TryFloatingTrigger(userInitiated: true));
+            var joined = Assert.Single(overlay.Floaters);
+
+            // Retire primary so only the joined floating window remains.
+            overlay.OnPrimaryPictureEnded();
+            Assert.Empty(overlay.Surfaces);
+            Assert.True(overlay.OnScreen);
+
+            // Joined floater enters outro hold: every remaining surface is holding an outro.
+            overlay.OnFloatingPictureEnded(joined);
+            Assert.True(joined.OutroHolding);
+            Assert.Single(timers);
+
+            Assert.False(overlay.TryGracePause(fromPanicKey: false));
+            Assert.False(overlay.TryGracePause(fromPanicKey: true));
+            Assert.False(overlay.GracePaused);
+        }
+        finally
+        {
+            scheduler.ForceCleanup();
+            Dispatcher.UIThread.RunJobs();
+            CoreDispatch.PostProvider = post;
+            (s.MandatoryVideoFloating, s.MandatoryVideoFloatingCount, s.MandatoryVideoFloatingTogether,
+                s.VideoMaxDurationSeconds, s.VideoCutRandomStart, s.StrictLockEnabled, s.OfflineMode, s.GentleVisuals,
+                s.PanicOverridesAll) = saved;
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task MidClipLockdownBeforeControlsDisablesCreditLinksAndClearsQueuedTicks() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var prevLockdown = LockdownService.Current;
+        var lockdown = LockdownService.Current = new LockdownService();
+        try
+        {
+            await RunClip(sub: "gifs", durationMs: 20_000, body: ctx =>
+            {
+                var surface = Assert.Single(ctx.Overlay.Surfaces);
+                var card = Assert.Single(ctx.Overlay.CreditOutros);
+                var root = Assert.IsType<Panel>(surface.Window.Content);
+                var badgeButton = Assert.Single(root.Children.OfType<Button>());
+                var badge = Assert.IsType<ScrolllerCreditBadge>(badgeButton.Content);
+                var badgeTick = Assert.IsType<IconGlyph>(Assert.IsType<StackPanel>(badge.Child).Children[1]);
+
+                // Controls have not been shown yet (before ShowVideoControls runs).
+                Assert.False(surface.Buttons.Row.IsVisible);
+                Assert.True(badgeButton.IsHitTestVisible);
+
+                // Queue the credit link before Lockdown starts.
+                ctx.Overlay.CreditPressed(ctx.Path);
+                Assert.True(badgeTick.IsVisible);
+                Assert.True(card.Tick.IsVisible);
+
+                // Mid-clip Lockdown must immediately disable links and clear queued state and ticks.
+                lockdown.Activate(TimeSpan.FromMinutes(15));
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.False(badgeButton.IsHitTestVisible);
+                Assert.Null(badgeButton.Cursor);
+                Assert.False(badgeTick.IsVisible);
+                Assert.False(card.Clickable);
+                Assert.False(card.Card.IsHitTestVisible);
+                Assert.False(card.Tick.IsVisible);
+
+                // Even if Lockdown ends before the clip finishes, the previously queued path stays cleared.
+                lockdown.Deactivate();
+                ctx.Overlay.OnPrimaryPictureEnded();
+                Dispatcher.UIThread.RunJobs();
+                Assert.Empty(ctx.OpenedLinks);
+            });
+        }
+        finally
+        {
+            lockdown.Deactivate();
+            LockdownService.Current = prevLockdown;
+        }
+    });
+
+    [Fact]
+    public Task StaleCreditOutroTimerCallbackDoesNotClearReplacementClipTimer() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        var s = CoreSettings.Current;
+        var saved = (s.VideoMaxDurationSeconds, s.VideoCutRandomStart, s.StrictLockEnabled,
+            s.MandatoryVideoFloating, s.OfflineMode, s.AttentionChecksEnabled, s.GentleVisuals);
+        var post = CoreDispatch.PostProvider;
+        var path1 = $"https://v.scrolller.com/stale1-{Guid.NewGuid():N}.mp4";
+        var path2 = $"https://v.scrolller.com/stale2-{Guid.NewGuid():N}.mp4";
+        ScrolllerItemIndex.Remember(path1, new ScrolllerCacheMeta("clip", "gifs"));
+        ScrolllerItemIndex.Remember(path2, new ScrolllerCacheMeta("clip", "gifs"));
+
+        var timers = new List<FakeTimer>();
+        var clock = new FakeClock();
+        var overlay = new MandatoryVideoOverlay(null)
+        {
+            Time = clock,
+            RoutedPlaybackForTests = () => new FakePlayback { Length = 0 },
+            ArmCreditOutroTimer = (fire, delay) => { var t = new FakeTimer(fire, delay); timers.Add(t); return t; },
+        };
+        var scheduler = new MandatoryVideoScheduler(overlay, clock, Array.Empty<string>)
+        {
+            CachedScrolllerPath = u => u == path1 || u == path2 ? CachedClip : null,
+        };
+        overlay.Scheduler = scheduler;
+
+        try
+        {
+            (s.VideoMaxDurationSeconds, s.VideoCutRandomStart, s.StrictLockEnabled,
+                s.MandatoryVideoFloating, s.OfflineMode, s.AttentionChecksEnabled, s.GentleVisuals) =
+                (0, false, false, false, false, false, false);
+            CoreDispatch.PostProvider = a => a();
+
+            Assert.True(scheduler.Trigger(strictOverride: false, path: path1));
+            clock.Fire();
+            overlay.OnPrimaryPictureEnded();
+            var hold1 = Assert.Single(timers);
+
+            // Clip 1 is replaced by clip 2, which starts its own outro hold timer.
+            scheduler.ForceCleanup();
+            Assert.True(hold1.Disposed);
+            Assert.True(scheduler.Trigger(strictOverride: false, path: path2));
+            clock.Fire();
+            overlay.OnPrimaryPictureEnded();
+            Assert.Equal(2, timers.Count);
+            var hold2 = timers[1];
+            Assert.False(hold2.Disposed);
+
+            // Stale clip 1 callback fires: must NOT clear clip 2's live timer reference.
+            hold1.Fire();
+            Assert.True(scheduler.IsPlaying);
+            Assert.True(overlay.CreditOutroHolding);
+            Assert.False(hold2.Disposed);
+
+            scheduler.ForceCleanup();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(hold2.Disposed);
+        }
+        finally
+        {
+            scheduler.ForceCleanup();
+            Dispatcher.UIThread.RunJobs();
+            CoreDispatch.PostProvider = post;
+            (s.VideoMaxDurationSeconds, s.VideoCutRandomStart, s.StrictLockEnabled,
+                s.MandatoryVideoFloating, s.OfflineMode, s.AttentionChecksEnabled, s.GentleVisuals) = saved;
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task WatchInstanceMaxDurationCapClosesWithoutFlashingOutro() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        var s = CoreSettings.Current;
+        var saved = (s.MandatoryVideoFloating, s.MandatoryVideoFloatingCount, s.MandatoryVideoFloatingTogether,
+            s.VideoMaxDurationSeconds, s.VideoCutRandomStart, s.StrictLockEnabled, s.OfflineMode, s.GentleVisuals);
+        var post = CoreDispatch.PostProvider;
+        var url1 = $"https://v.scrolller.com/cap1-{Guid.NewGuid():N}.mp4";
+        var url2 = $"https://v.scrolller.com/cap2-{Guid.NewGuid():N}.mp4";
+        ScrolllerItemIndex.Remember(url1, new ScrolllerCacheMeta("clip", "sub_one"));
+        ScrolllerItemIndex.Remember(url2, new ScrolllerCacheMeta("clip", "sub_two"));
+
+        var clock = new FakeClock();
+        var overlay = new MandatoryVideoOverlay(() => new FakePlayback { Length = 60_000 }) { Time = clock };
+        var scheduler = new MandatoryVideoScheduler(overlay, clock, () => new[] { url1, url2 })
+        {
+            CachedScrolllerPath = u => u == url1 || u == url2 ? CachedClip : null,
+        };
+        overlay.Scheduler = scheduler;
+
+        try
+        {
+            (s.MandatoryVideoFloating, s.MandatoryVideoFloatingCount, s.MandatoryVideoFloatingTogether,
+                s.VideoMaxDurationSeconds, s.VideoCutRandomStart, s.StrictLockEnabled, s.OfflineMode, s.GentleVisuals) =
+                (true, 3, false, 10, false, false, false, false);
+            CoreDispatch.PostProvider = a => a();
+
+            Assert.True(scheduler.Trigger(strictOverride: false, path: url1));
+            clock.Fire();
+            Assert.True(overlay.TryFloatingTrigger(userInitiated: true));
+            var joined = Assert.Single(overlay.Floaters);
+            Assert.NotNull(joined.OutroCard);
+
+            // Hitting the 10 s cap directly closes the instance without flashing the outro card.
+            ((FakePlayback)joined.Playback!).Time = 10_000;
+            overlay.WatchInstance(joined);
+            Assert.True(joined.Closed);
+            Assert.False(joined.OutroShown);
+            Assert.False(joined.OutroCard!.IsVisible);
+        }
+        finally
+        {
+            scheduler.ForceCleanup();
+            Dispatcher.UIThread.RunJobs();
+            CoreDispatch.PostProvider = post;
+            (s.MandatoryVideoFloating, s.MandatoryVideoFloatingCount, s.MandatoryVideoFloatingTogether,
+                s.VideoMaxDurationSeconds, s.VideoCutRandomStart, s.StrictLockEnabled, s.OfflineMode, s.GentleVisuals) = saved;
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task GentleVisualsLengthensOutroFadeAndGracePauseSubtractsFromHoldDuration() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var prevProvider = CoreSettings.ServiceProvider;
+        var settings = new SettingsService();
+        settings.Current.GentleFadeSeconds = 1.5;
+        CoreSettings.ServiceProvider = () => settings;
+        try
+        {
+            await RunClip(sub: "gifs", durationMs: 20_000, gentleVisuals: true, body: ctx =>
+            {
+                var card = Assert.Single(ctx.Overlay.CreditOutros);
+                ctx.SetProgress(17_500);
+                ctx.Overlay.GuardTick();
+                Assert.True(ctx.Overlay.CreditOutroShown);
+
+                // GentleVisuals lengthens the 500 ms card fade to 1500 ms.
+                var fadeDuration = Assert.IsType<global::Avalonia.Animation.DoubleTransition>(Assert.Single(card.Transitions!)).Duration;
+                Assert.Equal(TimeSpan.FromMilliseconds(1500), fadeDuration);
+
+                // 500 ms shown, then 5000 ms spent in grace pause, then 500 ms more shown = 1000 ms net shown -> 1500 ms hold left.
+                ctx.Clock.AdvanceMs(500);
+                Assert.True(ctx.Overlay.TryGracePause(fromPanicKey: false));
+                ctx.Clock.AdvanceMs(5000);
+                ctx.Overlay.ResumeFromGrace("resume button");
+                ctx.Clock.AdvanceMs(500);
+
+                ctx.Overlay.OnPrimaryPictureEnded();
+                var hold = Assert.Single(ctx.OutroTimers);
+                Assert.Equal(TimeSpan.FromMilliseconds(1500), hold.Delay);
+            });
+        }
+        finally { CoreSettings.ServiceProvider = prevProvider; }
+    });
+
     private sealed record RunContext(
         MandatoryVideoOverlay Overlay,
         MandatoryVideoScheduler Scheduler,
@@ -431,6 +752,7 @@ public sealed class MandatoryVideoCreditOutroTests
         bool strict = false,
         bool floating = false,
         bool offlineMode = false,
+        bool gentleVisuals = false,
         bool useSharedInstance = false)
         => AvaloniaTestDispatcher.RunAsync(() =>
     {
@@ -463,7 +785,7 @@ public sealed class MandatoryVideoCreditOutroTests
         {
             (s.VideoMaxDurationSeconds, s.VideoCutRandomStart, s.StrictLockEnabled,
                 s.MandatoryVideoFloating, s.OfflineMode, s.AttentionChecksEnabled, s.GentleVisuals) =
-                (0, false, false, floating, offlineMode, false, false);
+                (0, false, false, floating, offlineMode, false, gentleVisuals);
             CoreDispatch.PostProvider = a => a();
             MandatoryVideoOverlay.CreditOpener = link => { opened.Add(link); return true; };
             overlay.Time = clock;

@@ -242,11 +242,14 @@ internal sealed partial class MandatoryVideoOverlay
             if (start > 0) { p.Time = f.StartMs = start; return; }
         }
         SampleInstance(f);
+        if (s.VideoMaxDurationSeconds > 0 && f.PlayedMs >= s.VideoMaxDurationSeconds * 1000L)
+        {
+            CloseInstance(f, "longest-video limit reached", animate: true);
+            return;
+        }
         if (!f.OutroShown && f.OutroCard != null && p.IsPlaying
             && CreditOutroTimingRules.ShouldStart(p.Time, f.PlayedMs, p.Length, s.VideoMaxDurationSeconds * 1000L, CreditOutroTimingRules.OutroMs))
             ShowFloatingCreditOutro(f);
-        if (s.VideoMaxDurationSeconds > 0 && f.PlayedMs >= s.VideoMaxDurationSeconds * 1000L)
-            CloseInstance(f, "longest-video limit reached", animate: true);
     }
 
     private static void SampleInstance(FloatingInstance f)

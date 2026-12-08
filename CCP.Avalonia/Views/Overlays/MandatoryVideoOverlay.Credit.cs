@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Automation;
@@ -43,7 +44,10 @@ internal sealed partial class MandatoryVideoOverlay
     private bool _creditOutroShown, _creditOutroHolding, _creditLinkOpened;
     private long? _creditOutroShownTs;
     private long _creditOutroPausedMs;
+    private long _creditLinkCancelGeneration;
     private IDisposable? _creditOutroTimer;
+
+    private void CancelPendingCreditLinks() => Interlocked.Increment(ref _creditLinkCancelGeneration);
     /// <summary>The picked source of the clip on screen (see <see cref="Services.MandatoryVideoScheduler.ShowingPath"/>).</summary>
     private string _source = "";
 
@@ -216,8 +220,9 @@ internal sealed partial class MandatoryVideoOverlay
         _creditOutroTimer?.Dispose();
         _creditOutroTimer = ArmCreditOutroTimer(() =>
         {
+            if (generation != EscapeGeneration) return;
             _creditOutroTimer = null;
-            if (generation == EscapeGeneration && Scheduler.IsPlaying && !_closing)
+            if (Scheduler.IsPlaying && !_closing)
             {
                 _creditOutroHolding = false;
                 OnNaturalVideoEnd();
@@ -260,8 +265,9 @@ internal sealed partial class MandatoryVideoOverlay
         f.OutroTimer?.Dispose();
         f.OutroTimer = ArmCreditOutroTimer(() =>
         {
+            if (f.Closed) return;
             f.OutroTimer = null;
-            if (!f.Closed && !_closing && Scheduler.IsPlaying)
+            if (!_closing && Scheduler.IsPlaying)
             {
                 f.OutroHolding = false;
                 CloseInstance(f, "clip ended", watchedToEnd: true, animate: true);
@@ -271,12 +277,23 @@ internal sealed partial class MandatoryVideoOverlay
 
     private void DisableCreditLinksOnLock()
     {
+        _queuedCreditPath = null;
+        foreach (var badge in _creditBadges) SetCreditQueued(badge, false);
         foreach (var button in _creditButtons) { button.IsHitTestVisible = false; button.Cursor = null; }
-        foreach (var outro in _creditOutros) outro.Card.SetClickable(false);
+        foreach (var outro in _creditOutros)
+        {
+            outro.Card.SetClickable(false);
+            outro.Card.SetQueued(false);
+        }
         foreach (var f in _floaters)
         {
+            if (f.CreditBadge != null) SetCreditQueued(f.CreditBadge, false);
             if (f.CreditButton != null) { f.CreditButton.IsHitTestVisible = false; f.CreditButton.Cursor = null; }
-            f.OutroCard?.SetClickable(false);
+            if (f.OutroCard != null)
+            {
+                f.OutroCard.SetClickable(false);
+                f.OutroCard.SetQueued(false);
+            }
         }
     }
 
@@ -311,16 +328,29 @@ internal sealed partial class MandatoryVideoOverlay
         var path = _queuedCreditPath;
         _queuedCreditPath = null;
         if (!Scheduler.IsPlaying || path == null || path != _source || !CreditLinkAllowed()) return;
-        if (CreditLink(path) is { } link) PostCreditLink(link);
+        if (CreditLink(path) is { } link)
+        {
+            if (!Floating) _creditLinkOpened = true;
+            PostCreditLink(link);
+        }
     }
 
-    private void PostCreditLink(string link, FloatingInstance? instance = null) => Dispatcher.UIThread.Post(() =>
+    private void PostCreditLink(string link, FloatingInstance? instance = null)
     {
-        if (instance != null && (instance.Closed || !_floaters.Contains(instance) || !Scheduler.IsPlaying)) return;
-        if (!CreditLinkAllowed()) return;
-        if (instance == null && !Floating) _creditLinkOpened = true;
-        CreditOpener(link);
-    });
+        var panicBefore = PanicAftermath.PanicCount;
+        var cancelBefore = Volatile.Read(ref _creditLinkCancelGeneration);
+        var primaryFloating = instance == null && Floating;
+        var generation = EscapeGeneration;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (PanicAftermath.PanicCount != panicBefore
+                || Volatile.Read(ref _creditLinkCancelGeneration) != cancelBefore) return;
+            if (instance != null && (instance.Closed || !_floaters.Contains(instance) || !Scheduler.IsPlaying)) return;
+            if (primaryFloating && (generation != EscapeGeneration || !Scheduler.IsPlaying || _closing)) return;
+            if (!CreditLinkAllowed()) return;
+            CreditOpener(link);
+        });
+    }
 
     /// <summary>
     /// WPF Resources/web/player/index.html:33-40 + player.css:179-203: dimmed scrim (click-through) with
