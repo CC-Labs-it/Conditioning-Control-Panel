@@ -182,7 +182,7 @@ internal static class YearOneCardHead
     {
         try
         {
-            if (Disabled || !ReferenceEquals(_panel, panel) || !WinterGiftHead.YearOneCardOwed || WinterGiftHead.YearOne is not { } present || ReferenceEquals(_offeredFor, present)) return;
+            if (Disabled || !ReferenceEquals(_panel, panel) || !WinterGiftHead.YearOneCardOwed || WinterGiftHead.YearOne is not { } present || Equals(_offeredFor, present) || StartupLadder.Inbox.Contains(YearOneRules.StampKey)) return;
             if (!panel.IsVisible || panel is MainShellWindow { BuildingHiddenForBoot: true } || panel.WindowState == WindowState.Minimized) return;
             _offeredFor = present;
             var item = new InboxItem { Key = YearOneRules.StampKey, IconKey = "Gift", Title = Loc.Get("year_one_card_title"), Summary = Loc.Get("year_one_card_summary"), Open = Show, Dismiss = WinterGiftHead.YearOneShown };

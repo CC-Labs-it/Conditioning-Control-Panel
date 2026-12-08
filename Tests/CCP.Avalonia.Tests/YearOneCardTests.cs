@@ -35,14 +35,14 @@ public sealed class YearOneCardTests
         (CoreSettings.ServiceProvider, CoreSecrets.RetrieveProvider, PrizeOwnership.IsGranted) = (() => settings, k => k == CoreSecrets.AuthToken ? "test-token" : null, _ => true);
         (CoreSettings.Current.OfflineMode, CoreSettings.Current.UnifiedId, CoreSettings.Current.WinterLook) = (false, "u_me", true);
         WinterSeason.Clock = () => new DateTime(2026, 12, 22, 12, 0, 0); WinterSeason.SetServer(true, null, null);
-        WinterGiftHead.Reset(); WinterGiftHead.UseApi(new WinterGiftApi(new HttpClient(new Fake()), () => ("u_me", "test-token"), "https://gift.test"));
+        WinterGiftHead.Stop(); WinterGiftHead.Reset(); WinterGiftHead.UseApi(new WinterGiftApi(new HttpClient(new Fake()), () => ("u_me", "test-token"), "https://gift.test"));
         StartupLadder.ResetForTests(); YearOneCardHead.ResetForTests(); YearOneCardHead.Disabled = false; PanicAftermath.EndQuiet();
         var panel = new Window(); YearOneCardHead.Watch(panel);
         try { await body(panel); }
         finally
         {
             panel.Close(); PromoCardWindow.CloseForPanic(); YearOneCardHead.Disabled = true; YearOneCardHead.ResetForTests();
-            WinterGiftHead.Reset(); WinterGiftHead.UseApi(new WinterGiftApi(identity: () => null));
+            WinterGiftHead.Stop(); WinterGiftHead.Reset(); WinterGiftHead.UseApi(new WinterGiftApi(identity: () => null));
             (PrizeOwnership.IsGranted, WinterSeason.Clock, CoreSettings.ServiceProvider, CoreSecrets.RetrieveProvider) = (granted, clock, provider, secrets);
             PanicAftermath.EndQuiet(); StartupLadder.ResetForTests(); settings.TrySaveImmediate(suppressCloudBackup: true);
             try { System.IO.Directory.Delete(dir, true); } catch { }
@@ -54,7 +54,7 @@ public sealed class YearOneCardTests
     [Fact]
     public Task YearOneOfferOpensCardStampsShownAndClosesOnPanic() => AvaloniaTestDispatcher.RunAsync(() => Run(async panel =>
     {
-        panel.Show(); await WinterGiftHead.RefreshAsync(); await Until(() => PromoCardWindow.OpenForTests.Count > 0);
+        panel.Show(); await Until(() => PromoCardWindow.OpenForTests.Count > 0);
         var card = Assert.Single(PromoCardWindow.OpenForTests);
         Assert.Equal(PromoCardWindow.HolidayFace.YearOne, card.HolidayState);
         Assert.Equal(Loc.Get("year_one_card_tag"), card.FindControl<TextBlock>("TagText")!.Text);
@@ -67,15 +67,20 @@ public sealed class YearOneCardTests
     [Fact]
     public Task PanicFilesPendingYearOneOfferToInboxWithoutOpeningCard() => AvaloniaTestDispatcher.RunAsync(() => Run(async panel =>
     {
-        panel.Show(); await WinterGiftHead.RefreshAsync();
-        // Trunk's safe panic/close seam (MainShellWindow.PanicKey.cs:134,162) before the queued offer runs.
-        StartupLadder.CancelDeferred(); PromoCardWindow.CloseForPanic(); PanicAftermath.ArmQuiet();
-        await Until(() => StartupLadder.Inbox.Contains(YearOneRules.StampKey) || PromoCardWindow.OpenForTests.Count > 0, tries: 30);
-        Assert.Empty(PromoCardWindow.OpenForTests);
-        var row = Assert.Single(StartupLadder.Inbox.Items, i => i.Key == YearOneRules.StampKey);
-        Assert.True(WinterGiftHead.YearOneCardOwed);
-        PanicAftermath.EndQuiet(); row.Open(); Dispatcher.UIThread.RunJobs();
-        Assert.Equal(PromoCardWindow.HolidayFace.YearOne, Assert.Single(PromoCardWindow.OpenForTests).HolidayState);
-        Assert.False(WinterGiftHead.YearOneCardOwed);
+        // Fires trunk's safe panic/close seam right after Watch queues the Background offer, before Background runs.
+        void PanicOnQueue() { if (!WinterGiftHead.YearOneCardOwed) return; WinterGiftHead.Changed -= PanicOnQueue; StartupLadder.CancelDeferred(); PromoCardWindow.CloseForPanic(); PanicAftermath.ArmQuiet(); }
+        WinterGiftHead.Changed += PanicOnQueue;
+        try
+        {
+            panel.Show();
+            await Until(() => StartupLadder.Inbox.Contains(YearOneRules.StampKey) || PromoCardWindow.OpenForTests.Count > 0);
+            Assert.Empty(PromoCardWindow.OpenForTests);
+            var row = Assert.Single(StartupLadder.Inbox.Items, i => i.Key == YearOneRules.StampKey);
+            Assert.True(WinterGiftHead.YearOneCardOwed);
+            PanicAftermath.EndQuiet(); row.Open(); Dispatcher.UIThread.RunJobs();
+            Assert.Equal(PromoCardWindow.HolidayFace.YearOne, Assert.Single(PromoCardWindow.OpenForTests).HolidayState);
+            Assert.False(WinterGiftHead.YearOneCardOwed);
+        }
+        finally { WinterGiftHead.Changed -= PanicOnQueue; }
     }));
 }

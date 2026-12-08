@@ -37,7 +37,7 @@ public partial class PromoCardWindow
         (HookText.Text, HookText.FontSize, HookText.LineHeight, HookText.Margin) = (Loc.Get("year_one_card_dates"), 25, 30, new Thickness(8, 4, 8, 0));
         MessageText.Text = string.Empty;
         MessageText.Inlines = new InlineCollection { new Run(Loc.Get("year_one_card_line1")), new LineBreak(), new Run(Loc.Get("year_one_card_line2")), new LineBreak(), new Run(Loc.Get("year_one_card_signed")) { FontStyle = FontStyle.Italic } };
-        if (_emi != null) (HeroBox.Width, HeroBox.Height, _emi.RenderTransformOrigin, _emi.RenderTransform) = (EmiWidth * 0.58, EmiWidth * 869 / 859 * 0.58, RelativePoint.TopLeft, new ScaleTransform(0.58, 0.58));
+        if (_emi != null && _emi.Parent == HeroBox) { HeroBox.Children.Remove(_emi); HeroBox.Children.Add(new LayoutTransformControl { LayoutTransform = new ScaleTransform(0.58, 0.58), Child = _emi }); (HeroBox.Width, HeroBox.Height) = (EmiWidth * 0.58, EmiWidth * 869 / 859 * 0.58); }
         HeroRow.Margin = new Thickness(0, 2, 0, 0);
         MenuStack.Children.Clear();
         MenuStack.Children.Add(WrappedLine());
