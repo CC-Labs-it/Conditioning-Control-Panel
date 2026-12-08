@@ -128,7 +128,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var lockdown = LockdownService.Current;
             if (lockdown == null || ReferenceEquals(_lockWatchOwner, lockdown)) return;
             _lockWatchOwner = lockdown;
-            lockdown.LockdownActivated += () => Dispatcher.UIThread.Post(HideCloseButtons);
+            lockdown.LockdownActivated += () => Dispatcher.UIThread.Post(() => { HideCloseButtons(); DisableCreditLinksOnLock(); });
         }
 
         /// <summary>WPF VideoControlsOverlay: two 24 DIP black rounds with a light ring and a white glyph,
