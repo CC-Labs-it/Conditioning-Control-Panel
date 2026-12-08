@@ -90,6 +90,7 @@ public sealed partial class GameWindowTests
         try
         {
             var w = OpenTestGoonWindow();
+            w.HandleMessage("{\"type\":\"ready\"}");
             var sent = new List<JObject>();
             w.Posted += json => sent.Add(JObject.Parse(json));
 

@@ -389,8 +389,20 @@ public sealed class LauncherWindowTests
             Assert.Equal(1, presented);
             Assert.Null(ConditioningControlPanel.Avalonia.Views.Games.GameWindow.OpenForTests(ConditioningControlPanel.Avalonia.Views.Games.GameWindow.GoonId));
 
-            // Invalid or empty key refuses without launching.
+            // Signing out after the drop opens routes the Goon Join click to sign-in instead of launching.
             due = false;
+            shell.Hide(); launcher.Show();
+            var chip = launcher.FindControl<Button>("LobbyChip")!;
+            chip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var join = JoinButton((MenuItem)chip.ContextMenu!.Items[0]!);
+            signedIn = false;
+            join.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Null(ConditioningControlPanel.Avalonia.Views.Games.GameWindow.OpenForTests(ConditioningControlPanel.Avalonia.Views.Games.GameWindow.GoonId));
+            Assert.True(LoginOpen(launcher));
+            foreach (var dialog in launcher.OwnedWindows.Concat(shell.OwnedWindows).ToArray()) dialog.Close();
+            signedIn = true;
+
+            // Invalid or empty key refuses without launching.
             var joinMethod = typeof(LauncherWindow).GetMethod("JoinLobbyRow", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
             joinMethod.Invoke(launcher, new object[] { new LobbyRow { Game = LobbyGame.Goon, State = LobbyRowState.Open, Key = "" } });
             joinMethod.Invoke(launcher, new object[] { new LobbyRow { Game = LobbyGame.Goon, State = LobbyRowState.Open, Key = "bad@code" } });
@@ -418,6 +430,7 @@ public sealed class LauncherWindowTests
         }
         finally
         {
+            foreach (var dialog in launcher.OwnedWindows.Concat(shell.OwnedWindows).ToArray()) dialog.Close();
             ConditioningControlPanel.Avalonia.Views.Games.GameWindow.CloseAllForPanic();
             MainShellWindow.LeashGateDueProvider = oldDue;
             MainShellWindow.PresentLeashGateProvider = oldPresent;

@@ -837,6 +837,182 @@ public sealed partial class FriendsDrawerTests
     });
 
     [Fact]
+    public Task PanicDuringOpenGoonRoomSuppressesFloatingWordTimerAndInvite() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var oldCode = FriendsInviteCodes.GoonCode;
+        var oldCanHost = FriendsInviteCodes.CanHostGoon;
+        var oldOpen = FriendsInviteCodes.OpenGoonRoom;
+        var (svc, wire) = Service();
+        var host = new Window { Width = 900, Height = 600 };
+        var scheduledTimers = 0;
+        ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+        try
+        {
+            host.Show();
+            await svc.RefreshAsync();
+            var d = new FriendsDrawer(svc)
+            {
+                OwnerWindow = () => host,
+                After = (_, _) => { scheduledTimers++; return new TimerStub(); },
+            };
+            d.Toggle("u_on");
+            FriendsInviteCodes.GoonCode = () => null;
+            FriendsInviteCodes.CanHostGoon = () => true;
+
+            // Case 1: panic fires while OpenGoonRoom is pending and it resolves empty -> no FloatingWord, no timer, note cleared.
+            var first = new TaskCompletionSource<(string?, bool)>(TaskCreationOptions.RunContinuationsAsynchronously);
+            FriendsInviteCodes.OpenGoonRoom = _ => first.Task;
+            var pending = d.InviteToGoonAsync("u_on");
+            Assert.Equal(Loc.Get("friends_invite_goon_opening"), Tagged<TextBlock>(d, "friends-result")?.Text);
+
+            ConditioningControlPanel.Services.Safety.PanicAftermath.ArmQuiet();
+            first.SetResult((null, false));
+            Assert.Null(await pending);
+            Assert.Empty(wire.Sends);
+            Assert.Empty(host.OwnedWindows.OfType<FloatingWord>());
+            Assert.Null(Tagged<TextBlock>(d, "friends-result"));
+            Assert.Equal(0, scheduledTimers);
+
+            // Case 2: panic fires and a racing room code still arrives -> invite is suppressed too.
+            ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+            var racing = new TaskCompletionSource<(string?, bool)>(TaskCreationOptions.RunContinuationsAsynchronously);
+            FriendsInviteCodes.OpenGoonRoom = _ => racing.Task;
+            var pendingRace = d.InviteToGoonAsync("u_on");
+            ConditioningControlPanel.Services.Safety.PanicAftermath.ArmQuiet();
+            racing.SetResult(("RACE42", false));
+            Assert.Null(await pendingRace);
+            Assert.Empty(wire.Sends);
+            Assert.Empty(host.OwnedWindows.OfType<FloatingWord>());
+            Assert.Equal(0, scheduledTimers);
+        }
+        finally
+        {
+            ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+            foreach (var w in host.OwnedWindows.ToArray()) w.Close();
+            host.Close();
+            FriendsInviteCodes.GoonCode = oldCode;
+            FriendsInviteCodes.CanHostGoon = oldCanHost;
+            FriendsInviteCodes.OpenGoonRoom = oldOpen;
+            svc.Dispose();
+        }
+    });
+
+    [Fact]
+    public Task GoonInviteFailedShowsMessageThrowsFloatingWordWhenFoldedAndUnsubscribeStopsTimers() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var oldCode = FriendsInviteCodes.GoonCode;
+        var oldCanHost = FriendsInviteCodes.CanHostGoon;
+        var oldOpen = FriendsInviteCodes.OpenGoonRoom;
+        var (svc, wire) = Service();
+        var host = new Window { Width = 900, Height = 600 };
+        var timers = new List<TimerStub>();
+        ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+        try
+        {
+            host.Show();
+            await svc.RefreshAsync();
+            var d = new FriendsDrawer(svc)
+            {
+                OwnerWindow = () => host,
+                After = (_, _) => { var t = new TimerStub(); timers.Add(t); return t; },
+            };
+            FriendsInviteCodes.GoonCode = () => null;
+            FriendsInviteCodes.CanHostGoon = () => true;
+
+            // Open drawer: failed room open shows friends_invite_goon_failed in the card and schedules a result timer.
+            d.OnOpened();
+            d.Toggle("u_on");
+            FriendsInviteCodes.OpenGoonRoom = _ => Task.FromResult<(string?, bool)>((null, false));
+            Assert.Null(await d.InviteToGoonAsync("u_on"));
+            Assert.Equal(Loc.Get("friends_invite_goon_failed"), Tagged<TextBlock>(d, "friends-result")?.Text);
+            Assert.Single(timers);
+            Assert.False(timers[0].Disposed);
+            Assert.Empty(host.OwnedWindows.OfType<FloatingWord>());
+
+            // Unsubscribe (called on OnClosed / teardown) disposes active _resultTimers immediately.
+            d.OnClosed();
+            Assert.True(timers[0].Disposed);
+
+            // Re-opening, starting a room open, then folding before it finishes allocates no new timer post-Unsubscribe,
+            // while still throwing the FloatingWord fallback outside the folded drawer.
+            d.OnOpened();
+            d.Toggle("u_on");
+            var waiting = new TaskCompletionSource<(string?, bool)>(TaskCreationOptions.RunContinuationsAsynchronously);
+            FriendsInviteCodes.OpenGoonRoom = _ => waiting.Task;
+            var pending = d.InviteToGoonAsync("u_on");
+            d.OnClosed();
+            waiting.SetResult((null, false));
+            Assert.Null(await pending);
+            Assert.Empty(wire.Sends);
+            Assert.Single(timers); // no new timer allocated after Unsubscribe
+            var word = Assert.Single(host.OwnedWindows.OfType<FloatingWord>());
+            Assert.Equal(Loc.Get("friends_invite_goon_failed"), word.GetLogicalDescendants().OfType<TextBlock>().Single().Text);
+        }
+        finally
+        {
+            ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+            foreach (var w in host.OwnedWindows.ToArray()) w.Close();
+            host.Close();
+            FriendsInviteCodes.GoonCode = oldCode;
+            FriendsInviteCodes.CanHostGoon = oldCanHost;
+            FriendsInviteCodes.OpenGoonRoom = oldOpen;
+            svc.Dispose();
+        }
+    });
+
+    [Fact]
+    public Task ThrowingGoonInviteCodeDelegatesFailClosedWithoutCrashingTileClick() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var oldCode = FriendsInviteCodes.GoonCode;
+        var oldCanHost = FriendsInviteCodes.CanHostGoon;
+        var oldOpen = FriendsInviteCodes.OpenGoonRoom;
+        var (svc, wire) = Service();
+        ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+        try
+        {
+            await svc.RefreshAsync();
+            var d = new FriendsDrawer(svc);
+            d.Toggle("u_on");
+
+            // Throwing GoonCode/CanHostGoon fail closed in BlockedKey, InvitePicker, and InviteToGoonAsync.
+            FriendsInviteCodes.GoonCode = () => throw new InvalidOperationException("code boom");
+            FriendsInviteCodes.CanHostGoon = () => throw new InvalidOperationException("host boom");
+            Assert.Equal("friends_invite_goon_prime", FriendsInviteCodes.BlockedKey(InviteDestination.Goon));
+            Click(d, "friends-action:invite");
+            var locked = Tagged<Button>(d, "friends-invite:" + InviteDestination.Goon)!;
+            Assert.False(locked.IsEnabled);
+            Assert.Null(await d.InviteToGoonAsync("u_on"));
+            Assert.Equal(Loc.Get("friends_invite_goon_prime"), Tagged<TextBlock>(d, "friends-result")?.Text);
+
+            // If a tile is rendered enabled and delegates later throw during tile.Click, click stays guarded.
+            FriendsInviteCodes.GoonCode = () => null;
+            FriendsInviteCodes.CanHostGoon = () => true;
+            d.Render();
+            var enabledTile = Tagged<Button>(d, "friends-invite:" + InviteDestination.Goon)!;
+            Assert.True(enabledTile.IsEnabled);
+            FriendsInviteCodes.GoonCode = () => throw new InvalidOperationException("click boom");
+            FriendsInviteCodes.CanHostGoon = () => throw new InvalidOperationException("click boom");
+            enabledTile.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Until(() => Tagged<TextBlock>(d, "friends-result")?.Text == Loc.Get("friends_invite_goon_prime"));
+            Assert.Empty(wire.Sends);
+        }
+        finally
+        {
+            ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+            FriendsInviteCodes.GoonCode = oldCode;
+            FriendsInviteCodes.CanHostGoon = oldCanHost;
+            FriendsInviteCodes.OpenGoonRoom = oldOpen;
+            svc.Dispose();
+        }
+    });
+
+    private sealed class TimerStub : IDisposable
+    {
+        public bool Disposed { get; private set; }
+        public void Dispose() => Disposed = true;
+    }
+
+    [Fact]
     public Task ASignedOutDrawerSeesALockThatNeverLaunches() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         var (svc, _) = Service();

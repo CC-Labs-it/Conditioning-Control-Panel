@@ -127,7 +127,7 @@ internal sealed partial class GameWindow
     private static string? _goonPendingJoinCode;
     private static bool _goonPendingAutoHost;
     private static event Action? GoonWindowClosed;
-    internal static string? GoonRoomCode => _goonRoomCode;
+    internal static string? GoonRoomCode => CoreSettings.Current.OfflineMode ? null : _goonRoomCode;
     internal static event Action? GoonRoomCodeChanged;
     internal static event Action? GoonHostBusy;
     internal static bool GoonCanHost => !CoreSettings.Current.OfflineMode && GoonHostRules.HostingAllowed();
@@ -155,8 +155,16 @@ internal sealed partial class GameWindow
         {
             if (code != null)
             {
-                try { live.Post(new { type = "join-code", code }); }
-                catch (Exception ex) { Log.Debug("GoonHostService: join-code post: {E}", ex.Message); }
+                if (live.IsReady)
+                {
+                    try { live.Post(new { type = "join-code", code }); }
+                    catch (Exception ex) { Log.Debug("GoonHostService: join-code post: {E}", ex.Message); }
+                }
+                else
+                {
+                    _goonPendingJoinCode = code;
+                    _goonPendingAutoHost = false;
+                }
             }
             if (live.WindowState == WindowState.Minimized) live.WindowState = WindowState.Normal;
             ActivateAndFocusWeb(live, live.Web);
@@ -177,7 +185,15 @@ internal sealed partial class GameWindow
         if (CoreSettings.Current.OfflineMode) return false;
         if (LiveGoonWindow() is { } live)
         {
-            try { live.Post(new { type = "host-now" }); } catch (Exception ex) { Diag.Swallowed(ex); }
+            if (live.IsReady)
+            {
+                try { live.Post(new { type = "host-now" }); } catch (Exception ex) { Diag.Swallowed(ex); }
+            }
+            else
+            {
+                _goonPendingJoinCode = null;
+                _goonPendingAutoHost = true;
+            }
             if (live.WindowState == WindowState.Minimized) live.WindowState = WindowState.Normal;
             ActivateAndFocusWeb(live, live.Web);
             return true;
@@ -198,20 +214,26 @@ internal sealed partial class GameWindow
     // WPF GoonHostService.cs:179-200: reuse a waiting room code, else ask the page and wait for room-code or host-busy.
     internal static async Task<(string? Code, bool Busy)> OpenGoonRoomForInviteAsync(TimeSpan timeout)
     {
-        if (!string.IsNullOrEmpty(_goonRoomCode)) return (_goonRoomCode, false);
+        if (CoreSettings.Current.OfflineMode) return (null, false);
+        if (GoonRoomCode is { Length: > 0 } existing) return (existing, false);
         var tcs = new TaskCompletionSource<(string?, bool)>(TaskCreationOptions.RunContinuationsAsynchronously);
-        void OnCode() { var c = _goonRoomCode; if (!string.IsNullOrEmpty(c)) tcs.TrySetResult((c, false)); }
+        void OnCode()
+        {
+            if (CoreSettings.Current.OfflineMode) { tcs.TrySetResult((null, false)); return; }
+            var c = _goonRoomCode;
+            if (!string.IsNullOrEmpty(c)) tcs.TrySetResult((c, false));
+        }
         void OnBusy() => tcs.TrySetResult((null, true));
         void OnClosed() => tcs.TrySetResult((null, false));
         GoonRoomCodeChanged += OnCode; GoonHostBusy += OnBusy; GoonWindowClosed += OnClosed;
         try
         {
             if (!LaunchGoonToHost()) return (null, false);
-            if (tcs.Task.IsCompleted) return tcs.Task.Result;
+            if (tcs.Task.IsCompleted) return CoreSettings.Current.OfflineMode ? (null, false) : tcs.Task.Result;
             using var delayCts = new CancellationTokenSource();
             var done = await Task.WhenAny(tcs.Task, Task.Delay(timeout < TimeSpan.Zero ? TimeSpan.Zero : timeout, delayCts.Token)).ConfigureAwait(false);
             delayCts.Cancel();
-            return done == tcs.Task ? tcs.Task.Result : (null, false);
+            return done == tcs.Task && !CoreSettings.Current.OfflineMode ? tcs.Task.Result : (null, false);
         }
         finally { GoonRoomCodeChanged -= OnCode; GoonHostBusy -= OnBusy; GoonWindowClosed -= OnClosed; }
     }
@@ -219,6 +241,7 @@ internal sealed partial class GameWindow
     // WPF GoonHostService.cs:202-216: update room code, friends hosting activity, and listeners.
     private static void SetGoonRoomCode(string? code, bool again)
     {
+        if (CoreSettings.Current.OfflineMode) code = null;
         if (code == _goonRoomCode && !again) return;
         _goonRoomCode = code;
         try
@@ -228,6 +251,14 @@ internal sealed partial class GameWindow
         }
         catch (Exception ex) { Diag.Swallowed(ex); }
         RaiseSafe(GoonRoomCodeChanged);
+    }
+
+    private static void ClearGoonPendingForPanic()
+    {
+        _goonPendingJoinCode = null;
+        _goonPendingAutoHost = false;
+        SetGoonRoomCode(null, again: false);
+        RaiseSafe(GoonWindowClosed);
     }
     private Windows.MainShellWindow? _goonDuckPanel;
     private WindowState? _goonDuckedFrom;
@@ -322,9 +353,16 @@ internal sealed partial class GameWindow
             case "room-code": // WPF GoonHostService.cs:834-840: waiting room code for friends invite
                 if (!_closing)
                 {
-                    var raw = message["code"]?.Type == JTokenType.String ? (string?)message["code"] : null;
-                    var code = string.IsNullOrEmpty(raw) ? null : GoonJoinCode.Normalize(raw);
-                    SetGoonRoomCode(code, again: code != null);
+                    if (CoreSettings.Current.OfflineMode)
+                    {
+                        SetGoonRoomCode(null, again: true);
+                    }
+                    else
+                    {
+                        var raw = message["code"]?.Type == JTokenType.String ? (string?)message["code"] : null;
+                        var code = string.IsNullOrEmpty(raw) ? null : GoonJoinCode.Normalize(raw);
+                        SetGoonRoomCode(code, again: code != null);
+                    }
                 }
                 handled = true;
                 break;
