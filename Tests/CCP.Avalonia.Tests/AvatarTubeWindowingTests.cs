@@ -718,6 +718,79 @@ public sealed partial class AvatarTubeWindowingTests
         Assert.False(tube.FindControl<Border>("SpeechBubble")!.IsVisible);
     });
 
+    /// <summary>WPF Windowing.cs:215, 277-305: on Windows the 500 ms tick restacks an attached visible
+    /// tube above main, sheds stray Topmost, respects quiescence and minimized parent, sinks to main
+    /// while a game host is active, and stops cleanly on close.</summary>
+    [Fact]
+    public Task AttachedTubePeriodicTickRestacksShedsStrayTopmostSinksForGameHostAndStopsOnClose() => Run(detached: false, (main, tube) =>
+    {
+        var prevPeriodic = AvatarTubeWindow.PeriodicRestackEnabled;
+        var prevFullscreen = AvatarTubeWindow.OtherAppFullscreen;
+        ConditioningControlPanel.Avalonia.Views.Games.GameWindow? host = null;
+        try
+        {
+            AvatarTubeWindow.PeriodicRestackEnabled = () => true;
+            AvatarTubeWindow.OtherAppFullscreen = () => false;
+            int restacks = 0, sinks = 0;
+            tube.RestackAboveForTests = (_, _) => restacks++;
+            tube.SinkToMainForTests = (_, _) => sinks++;
+
+            Assert.True(tube.FullscreenCheckTimerRunning);
+
+            // Periodic tick restacks attached tube above main and clears stray Topmost.
+            tube.Topmost = true;
+            tube.FullscreenCheckTick();
+            Assert.False(tube.Topmost);
+            Assert.Equal(1, restacks);
+            Assert.Equal(0, sinks);
+
+            // Display/move quiescence suppresses periodic restack cleanly.
+            ConditioningControlPanel.Services.UI.DisplayChangeCoordinator.BeginInteractiveMove();
+            tube.FullscreenCheckTick();
+            Assert.Equal(1, restacks);
+            ConditioningControlPanel.Services.UI.DisplayChangeCoordinator.EndInteractiveMove();
+            ConditioningControlPanel.Services.UI.DisplayChangeCoordinator.ResetForTests();
+
+            // Minimized parent suppresses periodic restack.
+            main.WindowState = WindowState.Minimized;
+            tube.FullscreenCheckTick();
+            Assert.Equal(1, restacks);
+            main.WindowState = WindowState.Normal;
+
+            // Active game host switches the 500 ms tick to SinkToMainZOrder instead of RestackAboveOwner.
+            host = new ConditioningControlPanel.Avalonia.Views.Games.GameWindow(
+                ConditioningControlPanel.Avalonia.Views.Games.GameWindow.Games["fyp"]);
+            host.Show();
+            int sinksAfterOpen = sinks;
+            tube.Topmost = true;
+            tube.FullscreenCheckTick();
+            Assert.False(tube.Topmost);
+            Assert.Equal(1, restacks);
+            Assert.Equal(sinksAfterOpen + 1, sinks);
+            host.Close();
+            host = null;
+
+            // After the host closes, normal periodic restacking resumes.
+            tube.FullscreenCheckTick();
+            Assert.Equal(2, restacks);
+
+            // Closing the tube stops the 500 ms timer and makes late ticks a safe no-op.
+            tube.Close();
+            Assert.False(tube.FullscreenCheckTimerRunning);
+            tube.FullscreenCheckTick();
+            Assert.Equal(2, restacks);
+            Assert.Equal(sinksAfterOpen + 1, sinks);
+        }
+        finally
+        {
+            host?.Close();
+            ConditioningControlPanel.Services.UI.DisplayChangeCoordinator.EndInteractiveMove();
+            ConditioningControlPanel.Services.UI.DisplayChangeCoordinator.ResetForTests();
+            AvatarTubeWindow.PeriodicRestackEnabled = prevPeriodic;
+            AvatarTubeWindow.OtherAppFullscreen = prevFullscreen;
+        }
+    });
+
     private static Task Run(bool detached, Action<Window, AvatarTubeWindow> body, double scale = 1.0) => AvaloniaTestDispatcher.RunAsync(() =>
     {
         if (Application.Current is null)

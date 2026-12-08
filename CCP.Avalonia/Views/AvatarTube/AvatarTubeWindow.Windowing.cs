@@ -444,6 +444,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         private DispatcherTimer? _fullscreenCheckTimer;
         private bool _hiddenForFullscreen;
         internal bool HiddenForFullscreen => _hiddenForFullscreen;
+        internal bool FullscreenCheckTimerRunning => _fullscreenCheckTimer?.IsEnabled == true;
 
         /// <summary>Seam: another app's window is the active one and covers its monitor (WPF IsOtherAppFullscreen,
         /// Windowing.cs:367). Routes to the native platform probe.</summary>
@@ -454,6 +455,10 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
 
         /// <summary>Seam: WPF ReassertTopmost's raise (HWND_TOPMOST, no activation).</summary>
         internal static Func<TopLevel, bool> RaiseTopmost = Platform.X11Overlay.RaiseManaged;
+
+        /// <summary>Seam: periodic Windows restack of an attached visible tube directly above main
+        /// (WPF Windowing.cs:215, 277-284). Off on X11, where WM_TRANSIENT_FOR holds ownership.</summary>
+        internal static Func<bool> PeriodicRestackEnabled = OperatingSystem.IsWindows;
 
         private static bool IsOwnWindow(IntPtr handle) =>
             (global::Avalonia.Application.Current?.ApplicationLifetime as global::Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)
@@ -482,8 +487,14 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         {
             try
             {
+                if (_avatarSetsClosed || PlatformImpl == null) return;
+                // WPF Windowing.cs:297: stand down during interactive move or display-change settle.
+                if (ConditioningControlPanel.Services.UI.DisplayChangeCoordinator.RenderQuiesced) return;
                 // Avalonia twin of SuppressSelfRaiseForGameHost: a chaos run owns her placement.
                 if (_chaosRunActive) return;
+                // WPF Windowing.cs:305: while a game host owns the screen, sink an attached tube back to
+                // main's Z-order on every 500 ms tick instead of running the hide/restore dance.
+                if (SuppressSelfRaiseForGameHost) { SinkToMainZOrder(); return; }
                 bool enabled = CoreSettings.Current.AvatarEnabled;
                 if (_isAttached)
                 {
@@ -502,6 +513,15 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                         Show();
                         UpdatePosition();
                         Log.Information("[AVATAR-BLINK] restored, fullscreen app closed");
+                    }
+                    // WPF Windowing.cs:215, 277-284: on Windows keep an attached tube directly above main
+                    // and shed stray WS_EX_TOPMOST on the 500 ms tick. Win32Overlay.RestackAbove skips
+                    // SetWindowPos when already adjacent in the same band.
+                    if (PeriodicRestackEnabled() && IsVisible && _possessionHome == null && _eggHome == null
+                        && _parentWindow is { IsVisible: true } parent && parent.WindowState != WindowState.Minimized)
+                    {
+                        if (Topmost) Topmost = false;
+                        RestackAboveOwner(parent);
                     }
                     return;
                 }

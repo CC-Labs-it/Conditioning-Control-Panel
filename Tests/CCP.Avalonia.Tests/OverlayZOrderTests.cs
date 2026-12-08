@@ -172,4 +172,113 @@ public class OverlayZOrderTests
         Run(none, none, false, false); Assert.Equal(new[] { "sink" }, events);
         return Task.CompletedTask;
     });
+
+    [Fact]
+    public void Win32LostTopmostDetectsClearedFlagOnVisibleLiveWindowOnly()
+    {
+        var hwnd = new System.IntPtr(42);
+        const uint overlayNoTopmost = Win32Overlay.OverlayBits | Win32Overlay.WsExTransparent | Win32Overlay.WsExNoActivate;
+        const uint overlayTopmost = overlayNoTopmost | Win32Overlay.WsExTopmost;
+
+        Assert.True(Win32Overlay.LostTopmost(hwnd, _ => true, _ => true, _ => overlayNoTopmost));
+        Assert.False(Win32Overlay.LostTopmost(hwnd, _ => true, _ => true, _ => overlayTopmost));
+        Assert.False(Win32Overlay.LostTopmost(hwnd, _ => true, _ => false, _ => overlayNoTopmost));
+        Assert.False(Win32Overlay.LostTopmost(hwnd, _ => false, _ => true, _ => overlayNoTopmost));
+        Assert.False(Win32Overlay.LostTopmost(System.IntPtr.Zero, _ => true, _ => true, _ => overlayNoTopmost));
+    }
+
+    // WPF OverlayService.cs:3541, 3551: an unanchored classic effect that lost WS_EX_TOPMOST re-pins on tick.
+    [Fact]
+    public Task UnanchoredEffectThatLostTopmostRePinsOnNextTickAndStopsOnPanic() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+
+        var tint = new Window(); var spiral = new Window(); var video = new Window();
+        var effects = new[] { tint, spiral };
+        var none = System.Array.Empty<Window>();
+        var lost = new HashSet<Window> { tint };
+        var events = new List<string>();
+        var raised = new List<Window>();
+        var pinned = new List<(Window, Window)>();
+        bool hadAnchor = false;
+
+        void Run(Window[] videos, bool quiesced) =>
+            OverlayZOrder.Reconcile(effects, videos, none, false, quiesced, _ => 0, _ => true,
+                (w, a) => { events.Add("pin"); pinned.Add((w, a)); },
+                w => { events.Add("raise"); raised.Add(w); lost.Remove(w); },
+                () => events.Add("sink"), ref hadAnchor, lost.Contains);
+
+        // Quiesced tick stands down completely.
+        Run(none, quiesced: true);
+        Assert.Empty(events);
+        Assert.Contains(tint, lost);
+
+        // Next unanchored tick re-pins only the effect that lost TOPMOST, then runs keep-clear.
+        Run(none, quiesced: false);
+        Assert.Equal(new[] { tint }, raised);
+        Assert.Equal(new[] { "raise", "sink" }, events);
+
+        // Steady-state next tick does not churn when TOPMOST is intact.
+        events.Clear(); raised.Clear();
+        Run(none, quiesced: false);
+        Assert.Empty(raised);
+        Assert.Equal(new[] { "sink" }, events);
+
+        // With an active video anchor, even a lost-topmost effect pins below the video instead of raising above it.
+        lost.Add(tint);
+        events.Clear(); pinned.Clear();
+        Run(new[] { video }, quiesced: false);
+        Assert.Empty(raised);
+        Assert.Equal(new[] { (tint, video), (spiral, video) }, pinned);
+
+        // End-to-end Tick() through NeedsTopmostPin + RaiseEffect, and panic stops the sweep timer cleanly.
+        var prevNeedsPin = OverlayZOrder.NeedsTopmostPin;
+        var prevRaise = OverlayZOrder.RaiseEffect;
+        var prevConfigure = ConditioningControlPanel.Avalonia.Views.Overlays.PinkFilterOverlay.ConfigureWindowForTests;
+        var prevSkip = ConditioningControlPanel.Avalonia.Views.Overlays.PinkFilterOverlay.SkipPlatformChecksForTests;
+        var prevUnified = CoreSettings.Current.UnifiedOverlayHost;
+        var host = new Window();
+        var tickRaised = new List<Window>();
+        try
+        {
+            CoreSettings.Current.UnifiedOverlayHost = false;
+            ConditioningControlPanel.Avalonia.Views.Overlays.PinkFilterOverlay.SkipPlatformChecksForTests = true;
+            ConditioningControlPanel.Avalonia.Views.Overlays.PinkFilterOverlay.ConfigureWindowForTests = (_, _) => true;
+            host.Show();
+            ConditioningControlPanel.Avalonia.Views.Overlays.PinkFilterOverlay.SetSustained(host, 0.4);
+            Assert.NotEmpty(ConditioningControlPanel.Avalonia.Views.Overlays.PinkFilterOverlay.Shown);
+
+            var lostViaTick = new HashSet<Window>(ConditioningControlPanel.Avalonia.Views.Overlays.PinkFilterOverlay.Shown);
+            OverlayZOrder.NeedsTopmostPin = lostViaTick.Contains;
+            OverlayZOrder.RaiseEffect = w => { tickRaised.Add(w); lostViaTick.Remove(w); };
+
+            OverlayZOrder.Start();
+            Assert.True(OverlayZOrder.Running);
+            OverlayZOrder.Tick();
+            Assert.Equal(ConditioningControlPanel.Avalonia.Views.Overlays.PinkFilterOverlay.Shown, tickRaised);
+
+            tickRaised.Clear();
+            OverlayZOrder.Tick();
+            Assert.Empty(tickRaised);
+
+            PanicSurfaces.StopAll("test");
+            Assert.False(OverlayZOrder.Running);
+            Assert.Empty(ConditioningControlPanel.Avalonia.Views.Overlays.PinkFilterOverlay.Shown);
+        }
+        finally
+        {
+            OverlayZOrder.Stop();
+            ConditioningControlPanel.Avalonia.Views.Overlays.PinkFilterOverlay.Stop();
+            ConditioningControlPanel.Avalonia.Views.Overlays.PinkFilterOverlay.CloseAll();
+            OverlayZOrder.NeedsTopmostPin = prevNeedsPin;
+            OverlayZOrder.RaiseEffect = prevRaise;
+            ConditioningControlPanel.Avalonia.Views.Overlays.PinkFilterOverlay.ConfigureWindowForTests = prevConfigure;
+            ConditioningControlPanel.Avalonia.Views.Overlays.PinkFilterOverlay.SkipPlatformChecksForTests = prevSkip;
+            CoreSettings.Current.UnifiedOverlayHost = prevUnified;
+            host.Close();
+        }
+        return Task.CompletedTask;
+    });
 }
