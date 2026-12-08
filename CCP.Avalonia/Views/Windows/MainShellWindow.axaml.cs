@@ -154,6 +154,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             InitializeDailyGiftRows();
             InitializeLapseRows();   // MainShellWindow.LapseRows.cs (WPF MainWindow.Inbox.cs MaybePostLapseRow)
             InitializeInboxBadge(); // MainShellWindow.Inbox.cs (WPF MainWindow.Inbox.cs:27)
+            WireNotificationHistory(); // MainShellWindow.NotificationHistory.cs (WPF MainWindow.xaml.cs:3767)
             InitializeIntakePassNudge();
             InitializeServerAnnouncement(); // MainShellWindow.Announcement.cs (WPF MainWindow.Marquee.cs:688)
             InitializeServerBanners(); // MainShellWindow.ServerBanners.cs (WPF MainWindow.Marquee.cs:649-826)

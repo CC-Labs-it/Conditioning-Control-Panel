@@ -112,6 +112,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("scrolller-web", _ => Controls.WebHost.StopScrolllerForPanic()),
             new("browser-discovery", sh => sh?.Named<Tabs.SettingsTabView>("SettingsTab")?.StopBrowserDiscoveryForPanic()),
             new("help-popover", _ => global::ConditioningControlPanel.Avalonia.Controls.HelpPopover.CloseActive()), // WPF MainWindow.xaml.cs:2169
+            new("notification-history", sh => sh?.CloseNotificationHistoryPopup()),
             new("settings-palette", _ => SettingsPaletteWindow.CloseIfOpen()),
             new("perfect-week-bonus", _ => App.StopPerfectWeekBonus()), // WPF SkillTreeService.cs:535-563; close every new popup on panic.
             // WPF PanicStopEverySurface (:2003): the toys go to zero, bypassing throttles and gates.
