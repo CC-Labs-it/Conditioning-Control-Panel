@@ -505,6 +505,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 bool running = CoreEngine.IsRunning;
                 RefreshPanelComet();
+                SyncRunningDot();
                 StatusText.Text = running
                     ? Loc.GetF("launcher_panel_running", (CoreEngine.StartedUtc ?? DateTime.UtcNow).ToLocalTime().ToString("HH:mm"))
                     : Loc.Get("launcher_panel_idle");

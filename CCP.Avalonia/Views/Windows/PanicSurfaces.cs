@@ -222,6 +222,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("help-tooltips", _ => global::ConditioningControlPanel.Avalonia.Controls.ToolTipLifetime.CloseAll()), // WPF help lifetime :750; stricter panic cleanup
             new("launcher-update-press", _ => LauncherWindow.StopUpdateChipPressForPanic()),
             new("launcher-wordmark-sheen", _ => LauncherWindow.StopWordmarkSheenForPanic()),
+            new("launcher-running-dot", _ => LauncherWindow.StopRunningDotForPanic(), After: ["engine"]),
             new("launcher-notes", _ => LauncherWindow.CloseNotesForPanic()),
             new("launcher-friends", _ => LauncherWindow.CloseFriendsForPanic()),
             new("launcher-lobby-claim", _ => LauncherWindow.CancelLobbyClaimForPanic()),
