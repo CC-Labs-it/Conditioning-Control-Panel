@@ -121,7 +121,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             if (_grOpen && !_closing) Post(new { type = "toys", connected = GlassroadToysConnected });
         });
 
-        /// <summary>The init frame, straight out (this head has no ready queue).</summary>
+        /// <summary>The init frame, straight past the ready queue (WPF GlassroadHostService.cs:185-199).</summary>
         internal void PostGlassroadInit()
         {
             try
@@ -133,7 +133,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     GentleVisuals.On, s.GentleFadeSeconds, s.GentleSpeed, GlassroadPicturesOn(), PrizeOwnership.Grants, GlassroadToysConnected);
                 if (_server != null && PageUrl != null)
                     init["caps"]!["ownMedia"] = GlassroadOwnMediaSelection.Cap(PageUrl.GetLeftPart(UriPartial.Authority));
-                Post(init);
+                PostNow(init);
             }
             catch (Exception ex) { Log.Debug("Glassroad: init post failed: {E}", ex.Message); }
         }
