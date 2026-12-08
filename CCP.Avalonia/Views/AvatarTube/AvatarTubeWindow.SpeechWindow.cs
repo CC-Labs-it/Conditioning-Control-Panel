@@ -132,6 +132,9 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             X11Overlay.SetPassive(w);
             Win32Overlay.KeepShowsAboveOwner(w, () =>
                 TryGetPlatformHandle() is { HandleDescriptor: "HWND" } h ? h.Handle : IntPtr.Zero);
+            // ...and every later move of the tube in the z-order takes the bubble with it (owner, 2026-12-08:
+            // the bubble was seen behind the tube). KeepShowsAboveOwner only covers the bubble's own shows.
+            Win32Overlay.AfterZOrderMoves(this, KeepBubbleAboveTube);
             ApplyBubbleStacking();
             w.LayoutUpdated += (_, _) => RequestBubbleShape();
             w.Opened += (_, _) => { ApplyBubbleStacking(); RequestBubbleShape(); };
@@ -153,6 +156,25 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         internal bool ShouldShowBubble() => !GameActivity.AnyGameActive && SpeechBubbleVisibility.ShouldShow(
             _speechBubble.IsVisible, IsVisible, WindowState == WindowState.Minimized,
             _isAttached, _parentWindow?.IsVisible ?? true, _parentWindow?.WindowState == WindowState.Minimized);
+
+        /// <summary>Test seam: observes the bubble's restack above the tube instead of sending it.</summary>
+        internal Action<Window, Window>? RestackBubbleForTests { get; set; }
+
+        /// <summary>The z-order rule for the bubble: directly above the tube, whatever just moved the tube.
+        /// Windows only: the tube is slotted above main with SWP_NOOWNERZORDER, which moves it alone and
+        /// leaves its owned bubble underneath, where WPF's owner chain (main, tube, bubble) never let that
+        /// happen. On X11, WM_TRANSIENT_FOR already keeps the bubble above the tube.</summary>
+        internal void KeepBubbleAboveTube()
+        {
+            try
+            {
+                if (_bubbleWindow is not { IsVisible: true } bubble || !IsVisible) return;
+                if (RestackBubbleForTests is { } test) { test(bubble, this); return; }
+                if (X11Overlay.BackendOf(TryGetPlatformHandle()) != OverlayBackend.Win32) return;
+                X11Overlay.RestackAbove(bubble, this);
+            }
+            catch (Exception ex) { Log.Debug(ex, "AvatarTube: bubble restack failed"); }
+        }
 
         /// <summary>WPF SyncSpeechPopupOpen (Speech.cs:1036-1058).</summary>
         private void SyncSpeechPopupOpen()
