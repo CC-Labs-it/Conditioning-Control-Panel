@@ -6,6 +6,7 @@ using Avalonia.Threading;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Games;
+using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.GoonGame;
@@ -128,7 +129,7 @@ public sealed partial class GameWindowTests
             shell.HandlePanicKeyPress(t0);
             Dispatcher.UIThread.RunJobs();
             Assert.Contains(w, GameWindow.OpenWindowsForTests());
-            Assert.Equal("kept-escape", (string?)Assert.Single(sent)["type"]);
+            Assert.Equal("kept-escape", (string?)Assert.Single(sent, f => (string?)f["type"] != "cache-state")["type"]);   // the cache bridge ticks on its own timer
 
             shell.HandlePanicKeyPress(t0.AddSeconds(1));
             Dispatcher.UIThread.RunJobs();
@@ -293,7 +294,71 @@ public sealed partial class GameWindowTests
     /// <summary>WPF GoonHostService.cs:469,749-756,2074-2099 and :361: a connected toy is advertised, its state is
     /// pushed, cues play on it, and once the window closes the cue stops and later cues are refused.</summary>
     [Fact]
-    public void Goon_ToyCuesPlayOnAConnectedToyAndStopWithTheWindow() => Run((_, _) =>
+    public void Goon_ToyCuesPlayOnAConnectedToyAndStopWithTheWindow() => Run((_, _) => WithGoonToy((haptics, toasts, Wait) =>
+    {
+        var goon = GameWindow.Launch(GameWindow.GoonId)!;
+        var frames = new System.Collections.Generic.List<JObject>();
+        goon.Posted += json => frames.Add(JObject.Parse(json));
+        goon.HandleMessage("{\"type\":\"ready\"}");
+        Assert.True((bool)frames.First(f => (string?)f["type"] == "init")["caps"]!["haptics"]!);
+
+        haptics.DisconnectAsync().Wait();
+        Assert.True(Wait(() => frames.Any(f => (string?)f["type"] == "haptics-state" && !(bool)f["connected"]!)));
+        Assert.True(haptics.ConnectAsync().Result);
+        Assert.True(Wait(() => frames.Any(f => (string?)f["type"] == "haptics-state" && (bool)f["connected"]!)));
+
+        goon.HandleMessage("{\"type\":\"toy-pattern\",\"intensity\":0.3,\"durationMs\":0,\"pattern\":\"steady\"}");
+        Assert.True(Wait(() => toasts.Any(t => t.Contains('%'))), string.Join(" | ", toasts));
+        goon.Close();
+        goon.HandleMessage("{\"type\":\"ready\"}");   // a late frame from the closed page must not open the cues again
+        System.Threading.Thread.Sleep(400);
+        toasts.Clear();
+        GoonToyCues.OnPattern(JObject.Parse("{\"intensity\":0.9,\"durationMs\":0}"));
+        System.Threading.Thread.Sleep(600);
+        Assert.DoesNotContain(toasts, t => t.Contains('%'));
+    }));
+
+    /// <summary>The stops that leave the Goon window up. WPF MainWindow.Haptics.cs:747 and MainWindow.xaml.cs:1170
+    /// refuse later cues as well; KillAllAudio (App.xaml.cs:1310: remote stop, blink stop) ends only the running one.</summary>
+    [Theory]
+    [InlineData("haptics-button", true)]
+    [InlineData("watchdog", true)]
+    [InlineData("remote", false)]
+    [InlineData("blink", false)]
+    public void Goon_EveryStopEndsTheToyCue(string route, bool refusesLater) => Run((shell, _) => WithGoonToy((_, toasts, Wait) =>
+    {
+        const string cue = "{\"type\":\"toy-pattern\",\"intensity\":0.5,\"durationMs\":0,\"pattern\":\"wave\"}";
+        bool Buzz() => toasts.Any(t => t.Contains('%'));
+        var goon = GameWindow.Launch(GameWindow.GoonId)!;
+        goon.HandleMessage("{\"type\":\"ready\"}");
+        goon.HandleMessage(cue);
+        Assert.True(Wait(Buzz));
+        switch (route)
+        {
+            case "haptics-button":
+                new HapticsTabView().FindControl<Button>("BtnHapticPanic")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                break;
+            case "watchdog":
+                System.Threading.Tasks.Task.Run(PanicWatchdog.Teardown).Wait();
+                PanicAftermath.EndQuiet();
+                break;
+            case "remote": RemoteStopPass.Post(); Dispatcher.UIThread.RunJobs(); break;
+            case "blink":
+                Assert.Contains("goon-toys", MainShellWindow.BlinkStopIds);
+                PanicSurfaces.All.Single(x => x.Id == "goon-toys").Stop(shell);
+                break;
+        }
+        System.Threading.Thread.Sleep(600);   // past PanicStop's own 400 ms mute
+        toasts.Clear();
+        System.Threading.Thread.Sleep(1500);
+        Assert.False(Buzz(), string.Join(" | ", toasts));
+        goon.HandleMessage(cue);
+        if (refusesLater) { System.Threading.Thread.Sleep(800); Assert.False(Buzz(), string.Join(" | ", toasts)); }
+        else Assert.True(Wait(Buzz));
+        Assert.Contains(goon, GameWindow.OpenWindowsForTests());
+    }));
+
+    private static void WithGoonToy(Action<HapticService, System.Collections.Concurrent.ConcurrentQueue<string>, Func<Func<bool>, bool>> body)
     {
         var s = CoreSettings.Current.Haptics;
         s.EnsureV2Migrated();
@@ -316,25 +381,7 @@ public sealed partial class GameWindowTests
         {
             Assert.True(haptics.ConnectAsync().Result);
             CoreAccount.IsLoggedInProvider = () => true;
-            var goon = GameWindow.Launch(GameWindow.GoonId)!;
-            var frames = new System.Collections.Generic.List<JObject>();
-            goon.Posted += json => frames.Add(JObject.Parse(json));
-            goon.HandleMessage("{\"type\":\"ready\"}");
-            Assert.True((bool)frames.First(f => (string?)f["type"] == "init")["caps"]!["haptics"]!);
-
-            haptics.DisconnectAsync().Wait();
-            Assert.True(Wait(() => frames.Any(f => (string?)f["type"] == "haptics-state" && !(bool)f["connected"]!)));
-            Assert.True(haptics.ConnectAsync().Result);
-            Assert.True(Wait(() => frames.Any(f => (string?)f["type"] == "haptics-state" && (bool)f["connected"]!)));
-
-            goon.HandleMessage("{\"type\":\"toy-pattern\",\"intensity\":0.3,\"durationMs\":0,\"pattern\":\"steady\"}");
-            Assert.True(Wait(() => toasts.Any(t => t.Contains('%'))), string.Join(" | ", toasts));
-            goon.Close();
-            System.Threading.Thread.Sleep(400);
-            toasts.Clear();
-            GoonToyCues.OnPattern(JObject.Parse("{\"intensity\":0.9,\"durationMs\":0}"));
-            System.Threading.Thread.Sleep(600);
-            Assert.DoesNotContain(toasts, t => t.Contains('%'));
+            body(haptics, toasts, Wait);
         }
         finally
         {
@@ -342,5 +389,20 @@ public sealed partial class GameWindowTests
             haptics.Dispose();
             (CoreHaptics.Service, CoreEntitlement.HasPremiumProvider, MockProviderV2.Toast) = old;
         }
+    }
+
+    /// <summary>WPF GoonHostService.cs:258 NoteOpen("goon"): every open counts for Emi's ring, a refocus does not.</summary>
+    [Fact]
+    public void Goon_OpenNotesUsageOnce() => Run((_, _) =>
+    {
+        var (old, usage) = (GameWindow.RaceNoteUsage, new System.Collections.Generic.List<string>());
+        GameWindow.RaceNoteUsage = usage.Add;
+        try
+        {
+            GameWindow.Launch(GameWindow.GoonId);
+            GameWindow.Launch(GameWindow.GoonId);
+            Assert.Equal(new[] { GameWindow.GoonId }, usage);
+        }
+        finally { GameWindow.RaceNoteUsage = old; }
     });
 }

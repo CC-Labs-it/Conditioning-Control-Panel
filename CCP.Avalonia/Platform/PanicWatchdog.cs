@@ -144,6 +144,7 @@ internal static class PanicWatchdog
         Step("audio layers", () => { if (!CoreSettings.Current.AudioLayersEnabled) LayeredAudio.Instance?.Stop(); });
         Step("brain drain", () => BrainDrainPlayer.Instance?.Stop());
         Step("audio playlist", App.StopAudioPlaylist); // WPF MainWindow.xaml.cs:1117
+        Step("goon toys", ConditioningControlPanel.Services.GoonGame.GoonToyCues.Close); // WPF MainWindow.xaml.cs:1170
         Step("mantra chant", () => App.MantraChant.StopEmergency()); // WPF MainWindow.xaml.cs:1112
         Step("mind wipe", () => CoreMindWipe.StopProvider?.Invoke());
         Step("unduck", () => LibVlcAudio.Instance?.ForceUnduck());

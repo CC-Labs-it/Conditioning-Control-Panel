@@ -42,19 +42,15 @@ internal sealed partial class GameWindow
         switch (type)
         {
             case "media-flavour":
-                _goonMediaGeneration++;
                 var flavour = GoonOnlineMediaRules.CleanFlavour((string?)o["flavour"]);
-                var subs = CleanGoonSubs(o);
                 s.GoonMediaFlavour = flavour;
                 if (o["custom"] is JObject) s.GoonMediaCustom = GoonOnlineMediaRules.CleanCustom(o["custom"]);
-                s.GoonMediaSubs = GoonOnlineMediaRules.JoinSubs(subs);
+                s.GoonMediaSubs = GoonOnlineMediaRules.JoinSubs(CleanGoonSubs(o));
                 if (o["online"]?.Type == JTokenType.Boolean) s.GoonMediaOnline = (bool)o["online"]!;
                 _goonOptIn = GoonOnlineMediaRules.IsSessionOptIn(s.GoonMediaOnline, flavour);
                 try { CoreSettings.Save(); } catch { }
-                if (!_goonOptIn) { _goonMedia?.Off(); return true; }
-                EnsureGoonMedia();
-                if (GoonStartForTests is { } start) start("online", subs);
-                else _goonMedia!.Start(subs);
+                if (_goonOptIn) StartGoonMedia();
+                else { _goonMediaGeneration++; _goonMedia?.Off(); }
                 return true;
             case "media-more":
                 if (_goonOptIn && GoonOnlineMediaRules.ShouldFetch(s.GoonMediaOnline,
@@ -102,6 +98,15 @@ internal sealed partial class GameWindow
 
     private static System.Collections.Generic.List<string> CleanGoonSubs(JObject o) => GoonOnlineMediaRules.CleanSubs(
         (o["subs"] as JArray)?.Select(t => t.Type == JTokenType.String ? (string?)t : null));
+
+    private void StartGoonMedia()
+    {
+        _goonMediaGeneration++;
+        var subs = GoonOnlineMediaRules.SplitSubs(CoreSettings.Current.GoonMediaSubs);
+        EnsureGoonMedia();
+        if (GoonStartForTests is { } start) start("online", subs);
+        else _goonMedia!.Start(subs);
+    }
 
     private void EnsureGoonMedia()
     {

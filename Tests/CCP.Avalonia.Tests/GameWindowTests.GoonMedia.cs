@@ -56,6 +56,24 @@ public sealed partial class GameWindowTests
         Assert.DoesNotContain(w, GameWindow.OpenWindowsForTests());
     });
 
+    /// <summary>WPF GoonHostService.StartOnlineMediaFromSettings: a fresh window never fetches from the saved pick,
+    /// a page reload inside the window does.</summary>
+    [Fact]
+    public void GoonMedia_ReloadRestartsOnlyThisWindowsPick() => RunGoonMedia((shell, launcher) =>
+    {
+        var w = new GameWindow(new GameWindow.Game("goon", "launcher_game_goon_title", "goon/index.html"));
+        w.Load(GameWindow.Server()); w.Show();
+        var starts = new List<string>();
+        w.GoonStartForTests = (kind, subs) => starts.Add(kind + ":" + string.Join(",", subs));
+        (CoreSettings.Current.GoonMediaOnline, CoreSettings.Current.GoonMediaFlavour, CoreSettings.Current.GoonMediaSubs) = (true, "pink", "good");
+        w.HandleMessage("{\"type\":\"ready\"}");
+        Assert.Empty(starts);
+        w.HandleMessage("{\"type\":\"media-flavour\",\"flavour\":\"pink\",\"subs\":[\"good\"]}");
+        w.HandleMessage("{\"type\":\"ready\"}");
+        Assert.Equal(new[] { "online:good", "online:good" }, starts);
+        w.Close();
+    });
+
     [Fact]
     public void GoonMedia_RunnerRestoresProcessWideMediaDelegates()
     {

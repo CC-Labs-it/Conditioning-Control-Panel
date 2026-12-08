@@ -208,6 +208,8 @@ internal sealed partial class GameWindow
                 handled = true;
                 break;
             case "ready":
+                handled = true;
+                if (_closing) break;   // a late ready must not open the toy cues again (WPF: _host is gone)
                 BootGoonInbox();
                 // WPF GoonHostService.cs:448: a fresh document hosts nothing until it says so.
                 SetGoonRoomCode(null, again: false);
@@ -219,7 +221,7 @@ internal sealed partial class GameWindow
                 try { Web.FocusPage(); } catch (Exception ex) { Log.Debug("[Game] goon focus: {E}", ex.Message); }
                 Post(InitMessage());   // BootGoonInbox posts the manifest with the inbox once its walk ends (WPF :519)
                 Post(new { type = "fullscreen", on = WindowState == WindowState.FullScreen });
-                handled = true;
+                if (_goonOptIn) StartGoonMedia();   // WPF StartOnlineMediaFromSettings: a page reload keeps this window's pick
                 break;
             case "fullscreen-set":
                 SetGoonFullscreen(message["on"]?.Type == JTokenType.Boolean && (bool)message["on"]!);
