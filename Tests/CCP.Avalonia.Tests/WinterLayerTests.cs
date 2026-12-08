@@ -299,6 +299,220 @@ public sealed class WinterLayerTests
         finally { win2.Close(); }
     });
 
+    [Fact]
+    public void PointerPlow_FurrowsCapPreservesClickThrough_AndStandDownPanicWinterOffClearCleanly() => AvaloniaTestDispatcher.Run(() =>
+    {
+        using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20));
+        var s = CoreSettings.Current; (s.WinterLook, s.WinterSnowfall, s.WinterHeavySnow, s.GentleVisuals) = (true, false, false, false);
+        WinterSeason.AllowAmbientLoopsProvider = () => true;
+        var card = new Border { Name = "FeatureCard", Width = 200, Height = 80, CornerRadius = new(12), Background = global::Avalonia.Media.Brushes.SlateBlue, HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Left, VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Top, Margin = new(40, 60, 0, 0) };
+        int childMoves = 0;
+        card.PointerMoved += (_, e) => { childMoves++; e.Handled = true; };
+        var root = new Grid { Width = 640, Height = 360, Children = { card } }; var win = scope.Show(root); double now = 10;
+        var layer = WinterLayer.Attach(win, root, WinterWindowKind.Panel)!; Dispatcher.UIThread.RunJobs(); layer.Clock = () => now; layer.Wake(); Settle(layer, ref now);
+        Assert.False(layer.IsHitTestVisible || layer.Focusable);
+        Assert.True(layer.IdleRunning && !layer.TimerRunning);
+
+        var l = layer.Ledges.Single(x => ReferenceEquals(x.Key, card));
+        for (int i = 0; i < l.H.Length; i++) l.H[i] = l.MaxH * 0.75f;
+        int midCell = l.CellAt(l.X0 + 100f);
+        float before = l.H[midCell];
+
+        // sweep pointer via real Avalonia PointerMoved event on the child (handled by child, still seen by window handler)
+        var ptr = new global::Avalonia.Input.Pointer(1, global::Avalonia.Input.PointerType.Mouse, true);
+        var props = new global::Avalonia.Input.PointerPointProperties(global::Avalonia.Input.RawInputModifiers.LeftMouseButton, global::Avalonia.Input.PointerUpdateKind.Other);
+        for (int step = 0; step < 8; step++)
+        {
+            float lx = l.X0 + 50f + step * 12f;
+            var winPos = global::Avalonia.VisualExtensions.TranslatePoint(layer, new global::Avalonia.Point(lx, l.Y - 2f), win)!.Value;
+            var ev = new global::Avalonia.Input.PointerEventArgs(global::Avalonia.Input.InputElement.PointerMovedEvent, card, ptr, win, winPos, (ulong)(step + 1), props, global::Avalonia.Input.KeyModifiers.None);
+            card.RaiseEvent(ev);
+            now += 0.033;
+            layer.Tick(0.033f);
+        }
+
+        Assert.Equal(8, childMoves); // overlay handler never swallowed child pointer events
+        Assert.True(l.H[midCell] < before * 0.75f);
+        Assert.True(layer.Plowing && layer.TimerRunning);
+        Assert.False(layer.Airborne); // calm mode plows without powder spray
+
+        // exit pointer and advance past the 0.35 s plow hold: fast clock drops back to idle
+        layer.HandlePointerExit();
+        for (int i = 0; i < 20; i++) { now += 0.033; layer.Tick(0.033f); }
+        Assert.False(layer.Plowing || layer.TimerRunning);
+        Assert.True(layer.IdleRunning);
+
+        // snowfall on: plowing lifts powder spray motes into the air
+        s.WinterSnowfall = true; WinterSeason.RaiseChanged(); layer.Tick(0.033f);
+        for (int i = 0; i < l.H.Length; i++) l.H[i] = l.MaxH * 0.75f;
+        for (int step = 0; step < 8; step++)
+        {
+            layer.HandlePointerMove(l.X0 + 50f + step * 12f, l.Y - 2f);
+            now += 0.033; layer.Tick(0.033f);
+        }
+        Assert.True(layer.Plowing && layer.Airborne);
+
+        // stand-down clears plowing and spray immediately and ignores pointer moves (caps may only grow slowly, never plow down)
+        WinterSeason.AllowAmbientLoopsProvider = () => false; WinterSeason.RaiseChanged();
+        Assert.False(layer.Plowing || layer.Airborne || layer.TimerRunning);
+        int stoodCell = l.CellAt(l.X0 + 90f);
+        float stoodBefore = l.H[stoodCell];
+        layer.HandlePointerMove(l.X0 + 90f, l.Y - 2f);
+        now += 0.033; layer.Tick(0.033f);
+        Assert.False(layer.TimerRunning || layer.Plowing);
+        Assert.True(l.H[stoodCell] >= stoodBefore);
+
+        // resume, trigger plow again, verify panic clears cleanly
+        WinterSeason.AllowAmbientLoopsProvider = () => true; WinterSeason.RaiseChanged(); layer.Tick(0.033f);
+        for (int i = 0; i < l.H.Length; i++) l.H[i] = l.MaxH * 0.75f;
+        for (int step = 0; step < 4; step++) { layer.HandlePointerMove(l.X0 + 60f + step * 14f, l.Y - 2f); now += 0.033; layer.Tick(0.033f); }
+        Assert.True(layer.Plowing);
+        WinterSeason.RaisePanic();
+        Assert.False(layer.Plowing || layer.Airborne || layer.TimerRunning || layer.IdleRunning || layer.IsVisible);
+
+        // recover past panic hold (caps ease back in over 0.6 s; plow activates once capsA > 0.5), then verify minimize and WinterLook = false clear cleanly
+        now += 21; layer.Wake();
+        for (int i = 0; i < 12; i++) { now += 0.033; layer.Tick(0.033f); }
+        for (int i = 0; i < l.H.Length; i++) l.H[i] = l.MaxH * 0.75f;
+        for (int step = 0; step < 3; step++) { layer.HandlePointerMove(l.X0 + 70f + step * 14f, l.Y - 2f); now += 0.033; layer.Tick(0.033f); }
+        Assert.True(layer.Plowing);
+        win.WindowState = WindowState.Minimized; Dispatcher.UIThread.RunJobs();
+        Assert.False(layer.Plowing || layer.Airborne || layer.TimerRunning || layer.IdleRunning || layer.IsVisible);
+        win.WindowState = WindowState.Normal; Dispatcher.UIThread.RunJobs();
+        layer.HandlePointerMove(l.X0 + 80f, l.Y - 2f); now += 0.033; layer.Tick(0.033f);
+        s.WinterLook = false; WinterSeason.RaiseChanged();
+        for (int i = 0; i < 60; i++) { now += 0.033; layer.Tick(0.033f); }
+        Assert.False(layer.Plowing || layer.Airborne || layer.TimerRunning || layer.IdleRunning || layer.IsVisible);
+    });
+
+    [Fact]
+    public void FlakesLandOnCapsAndMelt_GlintsAndPackedGrainRender_CardAndCalmSkipGlints() => AvaloniaTestDispatcher.Run(() =>
+    {
+        using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20));
+        var s = CoreSettings.Current; (s.WinterLook, s.WinterSnowfall, s.WinterHeavySnow, s.GentleVisuals) = (true, true, true, false);
+        WinterSeason.AllowAmbientLoopsProvider = () => true;
+        var card = new Border { Name = "FeatureCard", Width = 280, Height = 80, CornerRadius = new(12), Background = global::Avalonia.Media.Brushes.SlateBlue, HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Left, VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Top, Margin = new(60, 140, 0, 0) };
+        var root = new Grid { Width = 640, Height = 360, Children = { card } }; var win = scope.Show(root); double now = 10;
+        var layer = WinterLayer.Attach(win, root, WinterWindowKind.Panel)!; layer.Clock = () => now; layer.Wake(show: true);
+
+        int maxMelts = 0;
+        for (int i = 0; i < 120; i++)
+        {
+            now += 1.0 / 30.0;
+            layer.Tick(1f / 30f);
+            if (layer.MeltCount > maxMelts) maxMelts = layer.MeltCount;
+        }
+        Assert.True(maxMelts > 0); // falling flakes landed on the cap and spawned melts
+
+        // verify GPU fast-path draw still renders without creating CPU offscreen surface while caps/melts/glints are active
+        var l = layer.Ledges.Single(x => ReferenceEquals(x.Key, card));
+        for (int i = 0; i < l.H.Length; i++) l.H[i] = l.MaxH * 0.8f;
+        l.Version++; l.Urgent = true;
+        var g = l.Glints[0];
+        double k = Math.Ceiling((now * g.Sp + g.Ph - MathF.PI * 0.5f) / (2 * MathF.PI));
+        now = (MathF.PI * 0.5f + k * 2 * MathF.PI - g.Ph) / g.Sp;
+        layer.Tick(0f);
+
+        using (var surf = SKSurface.Create(new SKImageInfo(640, 360, SKColorType.Bgra8888, SKAlphaType.Premul)))
+        {
+            surf.Canvas.Clear(SKColors.Transparent);
+            int glintsBefore = layer.GlintsDrawn;
+            layer.Draw(null, surf.Canvas, gpuLease: true);
+            Assert.True(layer.GlintsDrawn > glintsBefore);
+            Assert.True(layer.GpuAtlasDots > 0);
+            Assert.False(layer.HasCpuOffscreen);
+            Assert.True(AlphaSum(surf) > 0);
+        }
+
+        // packed-snow grain: interior horizontal scanline of the cached cap image is textured (not horizontally uniform)
+        Assert.NotNull(l.Cap);
+        using (var bmp = SKBitmap.FromImage(l.Cap!))
+        {
+            int y = (int)MathF.Round(-l.CapTop - l.MaxH * 0.35f);
+            int x0 = (int)MathF.Round(-l.CapLeft + 30f), x1 = (int)MathF.Round(-l.CapLeft + l.Width - 30f);
+            var rowColors = new System.Collections.Generic.HashSet<uint>();
+            for (int x = x0; x <= x1; x++)
+            {
+                var px = bmp.GetPixel(x, y);
+                if (px.Alpha > 200) rowColors.Add((uint)px);
+            }
+            Assert.True(rowColors.Count > 3);
+        }
+
+        // calm (snowfall off): glints stop drawing and active melts age out cleanly
+        s.WinterSnowfall = false; WinterSeason.RaiseChanged();
+        int glintsCalmBefore = layer.GlintsDrawn;
+        using (var surf = SKSurface.Create(new SKImageInfo(640, 360, SKColorType.Bgra8888, SKAlphaType.Premul)))
+        {
+            surf.Canvas.Clear(SKColors.Transparent);
+            layer.Draw(surf, surf.Canvas);
+        }
+        Assert.Equal(glintsCalmBefore, layer.GlintsDrawn);
+
+        // 1.4 s snowfall fade-out + up to 1.1 s melt lifetime = 2.5 s max before all melts finish
+        for (int i = 0; i < 85; i++) { now += 0.033; layer.Tick(0.033f); }
+        Assert.Equal(0, layer.MeltCount);
+        Assert.False(layer.TimerRunning);
+
+        // Card window never draws glints even when snowfall is enabled
+        s.WinterSnowfall = true; WinterSeason.RaiseChanged();
+        var card2 = new Border { Name = "FeatureCard", Width = 200, Height = 80, CornerRadius = new(12), Background = global::Avalonia.Media.Brushes.SlateBlue, HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Left, VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Top, Margin = new(40, 60, 0, 0) };
+        var root2 = new Grid { Width = 640, Height = 360, Children = { card2 } }; var win2 = new Window { Content = root2 }; win2.Show();
+        try
+        {
+            var cardLayer = WinterLayer.Attach(win2, root2, WinterWindowKind.Card)!; cardLayer.Clock = () => now; cardLayer.Wake(show: true);
+            var cl = cardLayer.Ledges.Single(x => ReferenceEquals(x.Key, card2));
+            for (int i = 0; i < cl.H.Length; i++) cl.H[i] = cl.MaxH * 0.8f;
+            var cg = cl.Glints[0];
+            now = (MathF.PI * 0.5f + 2 * MathF.PI - cg.Ph) / cg.Sp;
+            cardLayer.Tick(0f);
+            using var surf = SKSurface.Create(new SKImageInfo(640, 360, SKColorType.Bgra8888, SKAlphaType.Premul));
+            cardLayer.Draw(surf, surf.Canvas);
+            Assert.Equal(0, cardLayer.GlintsDrawn);
+        }
+        finally { win2.Close(); }
+    });
+
+    [Fact]
+    public void LayoutPassWalkHint_DiscoversNewTileWithinLayoutWalkEvery_IgnoredWhenStoodDown() => AvaloniaTestDispatcher.Run(() =>
+    {
+        using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20));
+        var s = CoreSettings.Current; (s.WinterLook, s.WinterSnowfall, s.WinterHeavySnow, s.GentleVisuals) = (true, false, false, false);
+        WinterSeason.AllowAmbientLoopsProvider = () => true;
+        Border MakeCard(string name, double left) => new() { Name = name, Width = 120, Height = 70, CornerRadius = new(12), Background = global::Avalonia.Media.Brushes.SlateBlue, HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Left, VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Top, Margin = new(left, 60, 0, 0) };
+        var root = new Grid { Width = 640, Height = 360, Children = { MakeCard("CardA", 20) } };
+        var win = scope.Show(root); double now = 10;
+        var layer = WinterLayer.Attach(win, root, WinterWindowKind.Panel)!; Dispatcher.UIThread.RunJobs(); layer.Clock = () => now; layer.Wake(); Settle(layer, ref now);
+        // align to a fresh regular walk
+        now += 1.3; layer.Tick(0.1f);
+        int walksBefore = layer.WalkCount;
+        Assert.Equal(1, layer.LedgeCount);
+
+        // without a layout pass, 0.5 s (< WalkEvery 1.2 s) does not trigger a walk
+        now += 0.5; layer.Tick(0.1f);
+        Assert.Equal(walksBefore, layer.WalkCount);
+
+        // adding a tile triggers root.LayoutUpdated (walk hint): discovered within LayoutWalkEvery (0.4 s), well before 1.2 s
+        root.Children.Add(MakeCard("CardB", 180));
+        Dispatcher.UIThread.RunJobs();
+        now += 0.1; layer.Tick(0.1f); // 0.6 s since last walk (>= 0.4 s, < 1.2 s)
+        Assert.Equal(walksBefore + 1, layer.WalkCount);
+        Assert.Equal(2, layer.LedgeCount);
+
+        // stood down: layout hint is ignored until QuietWalkEvery (4.0 s)
+        WinterSeason.AllowAmbientLoopsProvider = () => false; WinterSeason.RaiseChanged();
+        now += 4.1; layer.Tick(0.1f);
+        int quietWalks = layer.WalkCount;
+        root.Children.Add(MakeCard("CardC", 340));
+        Dispatcher.UIThread.RunJobs();
+        now += 0.6; layer.Tick(0.1f);
+        Assert.Equal(quietWalks, layer.WalkCount);
+        Assert.Equal(2, layer.LedgeCount);
+        now += 3.6; layer.Tick(0.1f); // past 4.0 s quiet walk interval
+        Assert.Equal(quietWalks + 1, layer.WalkCount);
+        Assert.Equal(3, layer.LedgeCount);
+    });
+
     private static void Settle(WinterLayer layer, ref double now) { for (int i = 0; i < 100 && (layer.TimerRunning || !layer.IdleRunning); i++) { now += 0.1; layer.Tick(0.1f); } }
 
     private static double AlphaSum(SKSurface s) { using var img = s.Snapshot(); using var pm = img.PeekPixels(); var sp = pm.GetPixelSpan(); double sum = 0; for (int i = 3; i < sp.Length; i += 4) sum += sp[i]; return sum; }

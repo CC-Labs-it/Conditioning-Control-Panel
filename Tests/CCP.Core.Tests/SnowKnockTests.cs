@@ -41,4 +41,156 @@ public sealed class SnowKnockTests
         knock.Knock(calm, 1f, calm: true, now: 5, cx: 120f, halfWidth: 45f);
         Assert.True(knock.Airborne && knock.Chunks == 0 && calm.WobbleAt < 0);
     }
+
+    [Fact]
+    public void PointerPlow_CarvesFurrowPushesBermAndSprays_CalmSkipsSprayAndClearResets()
+    {
+        var l = Ledge(100f, 21, fill: 0.7f);
+        var ledges = new[] { l };
+        var knock = new SnowKnock(new Random(7));
+        var wind = new SnowWind(new Random(9), 0);
+
+        Assert.Same(l, SnowKnock.CapNear(ledges, 100f, 96f));
+        Assert.Null(SnowKnock.CapNear(ledges, 100f, 200f));
+        Assert.Null(SnowKnock.CapNear(ledges, 5f, 96f));
+
+        int furrowCell = l.CellAt(100f);
+        int bermCell = l.CellAt(150f);
+        float furrowBefore = l.H[furrowCell];
+        float bermBefore = l.H[bermCell];
+        int verBefore = l.Version;
+
+        double now = 1.0;
+        const float dt = 1f / 30f;
+        for (int step = 0; step < 8; step++)
+        {
+            float px = 60f + step * 11f; // 60 -> 137 DIP
+            now += dt;
+            wind.Pointer(true, px, 96f, dt, now);
+            knock.Plow(ledges, wind, dt, calm: false, now);
+        }
+
+        Assert.True(l.H[furrowCell] < furrowBefore * 0.7f);
+        Assert.True(l.H[bermCell] > bermBefore);
+        Assert.True(l.Version > verBefore && l.Urgent);
+        Assert.True(knock.Plowing(now) && knock.Busy(now));
+        Assert.True(knock.Motes > 0 && knock.Airborne);
+        Assert.False(knock.Plowing(now + 0.4));
+
+        // calm plow carves furrow and pushes berm without spawning airborne spray
+        var calmLedge = Ledge(100f, 22, fill: 0.7f);
+        var calmLedges = new[] { calmLedge };
+        var calmKnock = new SnowKnock(new Random(7));
+        var calmWind = new SnowWind(new Random(9), 0);
+        float calmBefore = calmLedge.H[calmLedge.CellAt(100f)];
+        for (int step = 0; step < 8; step++)
+        {
+            float px = 60f + step * 11f;
+            now += dt;
+            calmWind.Pointer(true, px, 96f, dt, now);
+            calmKnock.Plow(calmLedges, calmWind, dt, calm: true, now);
+        }
+        Assert.True(calmLedge.H[calmLedge.CellAt(100f)] < calmBefore * 0.7f);
+        Assert.True(calmKnock.Plowing(now));
+        Assert.False(calmKnock.Airborne);
+        Assert.Equal(0, calmKnock.Motes);
+        Assert.Equal(0, calmKnock.Puffs);
+        Assert.Equal(0, calmKnock.Chunks);
+
+        calmKnock.Clear();
+        Assert.False(calmKnock.Plowing(now) || calmKnock.Busy(now));
+    }
+
+    [Fact]
+    public void FlakeLanding_DepositsSnowCreatesMeltPaintsAndExpires()
+    {
+        var l = Ledge(100f, 31, fill: 0.2f);
+        var ledges = new[] { l };
+        var knock = new SnowKnock(new Random(11));
+        var fall = new SnowFall(new Random(13), 0);
+        fall.Flakes[0] = new SnowFlake { X = 120f, Y = 99f, Size = 3f, A = 0.9f, Rot = 0.5f, Band = 1, Sprite = (byte)SnowSprites.Flake, Land = true };
+        fall.Count = 1;
+
+        int cell = l.CellAt(120f);
+        float before = l.H[cell];
+        float surfY = l.SurfaceY(120f);
+
+        knock.Bucket(ledges, 400f);
+        Assert.True(knock.Land(fall, 120f, surfY - 3f, surfY + 1f, 0));
+        Assert.True(l.H[cell] > before);
+        Assert.True(knock.HasMelts && knock.Melts == 1 && knock.HasVisuals && knock.Busy(0));
+
+        using (var surf = SKSurface.Create(new SKImageInfo(300, 200, SKColorType.Bgra8888, SKAlphaType.Premul)))
+        {
+            surf.Canvas.Clear(SKColors.Transparent);
+            var batch = new SpriteBatch();
+            batch.Begin(surf.Canvas);
+            knock.Paint(batch, 1f, new SKColor(214, 228, 255), new SKColor(250, 252, 255));
+            batch.Flush();
+            Assert.True(AlphaSum(surf) > 0);
+        }
+
+        // step past max melt lifetime (0.6..1.1 s)
+        for (int i = 0; i < 40; i++) knock.Step(fall.Wind, i / 30.0, 1f / 30f, 400f);
+        Assert.False(knock.HasMelts);
+        Assert.Equal(0, knock.Melts);
+
+        // hiding or forgetting the ledge drops active melts immediately
+        knock.Bucket(ledges, 400f);
+        surfY = l.SurfaceY(120f);
+        Assert.True(knock.Land(fall, 120f, surfY - 3f, surfY + 1f, 0));
+        Assert.Equal(1, knock.Melts);
+        l.Shown = false;
+        knock.Step(fall.Wind, 2.0, 1f / 30f, 400f);
+        Assert.Equal(0, knock.Melts);
+
+        l.Shown = true;
+        knock.Bucket(ledges, 400f);
+        surfY = l.SurfaceY(120f);
+        Assert.True(knock.Land(fall, 120f, surfY - 3f, surfY + 1f, 0));
+        Assert.Equal(1, knock.Melts);
+        knock.Forget(l);
+        Assert.Equal(0, knock.Melts);
+    }
+
+    [Fact]
+    public void PaintGlints_DrawsOnlyThickVisibleCapsAtSinePeak()
+    {
+        var thick = Ledge(100f, 41, fill: 0.7f);
+        var shallow = Ledge(180f, 42, fill: 0.05f);
+        Assert.True(thick.Mean() >= 2f && shallow.Mean() < 2f);
+        Assert.NotEmpty(thick.Glints);
+
+        var g = thick.Glints[0];
+        double tPeak = (MathF.PI * 0.5f - g.Ph) / g.Sp;
+
+        using var surf = SKSurface.Create(new SKImageInfo(300, 240, SKColorType.Bgra8888, SKAlphaType.Premul));
+        var batch = new SpriteBatch();
+
+        surf.Canvas.Clear(SKColors.Transparent);
+        batch.Begin(surf.Canvas);
+        int drawn = SnowKnock.PaintGlints(batch, new[] { thick }, 1f, tPeak);
+        batch.Flush();
+        Assert.True(drawn >= 1);
+        Assert.True(AlphaSum(surf) > 0);
+
+        // shallow cap and zero-alpha cap never glint
+        surf.Canvas.Clear(SKColors.Transparent);
+        batch.Begin(surf.Canvas);
+        Assert.Equal(0, SnowKnock.PaintGlints(batch, new[] { shallow }, 1f, tPeak));
+        thick.Alpha = 0f;
+        Assert.Equal(0, SnowKnock.PaintGlints(batch, new[] { thick }, 1f, tPeak));
+        batch.Flush();
+        Assert.Equal(0, AlphaSum(surf));
+    }
+
+    private static double AlphaSum(SKSurface s)
+    {
+        using var img = s.Snapshot();
+        using var pm = img.PeekPixels();
+        var sp = pm.GetPixelSpan();
+        double sum = 0;
+        for (int i = 3; i < sp.Length; i += 4) sum += sp[i];
+        return sum;
+    }
 }

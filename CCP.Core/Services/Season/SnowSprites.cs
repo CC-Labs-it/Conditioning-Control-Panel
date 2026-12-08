@@ -37,6 +37,7 @@ namespace ConditioningControlPanel.Services.Season
         /// and the scale to draw it with (0.5 to 1, or below 0.5 only under the 8 px level).</summary>
         public static SKRect Pick(int row, float px, out float scale)
         {
+            if (_atlas == null) _ = Atlas;
             int l = 0;
             while (l < 3 && Level[l] < px) l++;
             scale = px / Level[l];
