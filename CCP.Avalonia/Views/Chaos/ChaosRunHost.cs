@@ -185,7 +185,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         internal static double PendulumMultiplier =>
             _pendulumSlowActive && _state?.PendulumPayMult > 1 ? _state.PendulumPayMult : 1.0;
         private static double SpawnSlowFactor => _slowMoRemainingSec > 0 ? SlowMoFactor : 1.0;
-        private static DateTime _lessonBusyUntilUtc;
         private static bool _active, _spawning, _manualPaused, _endingSoonFired, _lessonCardPaused, _draftPaused;
         private static int _pendingWave, _runsAtStart, _draftsThisRun;
         private static bool _scriptThreat, _scriptSnapped, _scriptDraft, _sinRigged, _sinPending, _rippleTeachOffered, _secondRunGolden;
@@ -313,7 +312,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             _lastRevealToastUtc = DateTime.MinValue;   // the reveal debounce is per run feed: a stamp from the last run must not swallow this run's first line
             _invulnUntilUtc = DateTime.MinValue;
             _regenPopCount = 0;
-            _lessonBusyUntilUtc = DateTime.MinValue;
             ChaosRunLessons.OnRunStarted();   // WPF :399
             if (!ChaosMeta.State.SeenDefuseTutorial && !_state.Config.ScriptedFirstRun)
             {
@@ -707,7 +705,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 CheckComboMilestone();
                 return;
             }
-            RegisterLessonPayload(spec.Payload.Kind);
+            ChaosRunLessons.OnPayloadFired(spec.Payload.Kind, BubbleOverlay.Field.Clock());   // WPF OnTreatPopped :86
             spec.Payload.Fire();   // benign pop = a treat
             FirstTime(ChaosFirstTimes.Taste);   // WPF ChaosModeService :1844
             if (spec.VariantId == "subliminal") ChaosLessons.Tick("intrusive_thoughts");   // WPF OnTreatPopped
@@ -808,8 +806,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             ChaosRunLessons.OnDefuseCompleted(fuseSecLeft, b.DefusedViaChannel);
             var (pts, lastBreath, slowburn) = ChaosFieldMath.ApplyDefuse(_state, spec, fuseSecLeft,
                 b.DefusedViaChannel, free: _freezeRemainingSec > 0, pendulum: PendulumMultiplier, ChaosFieldMath.ChanceFlip(_state, Rng));
-            // WPF ChaosLessonHooks.cs:161, 250: live rain remains busy after its spawn window.
-            if (LessonScreenBusy()) ChaosLessons.Tick("blindfold");
+            // WPF ChaosLessonHooks.cs:163, :261-265: a recent payload, or video, rain or DVD logos still up.
+            if (!ChaosLessons.IsComplete("blindfold"))
+                ChaosRunLessons.OnDefuseWhileBusy(BubbleOverlay.Field.Clock(),
+                    CoreEngine.Video?.IsPlaying == true || ChaosGifCascadeOverlay.IsRaining || ChaosDvdOverlay.AnyActive);
             ShowPopScore(pts);
             CreditPop();   // WPF ChaosModeService.cs:2025
             RollCamGirlTip();
@@ -1194,30 +1194,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             FireScaledPayload(payload);
         }
 
-        // WPF ChaosLessonHooks.cs:228-255: retain the longest visible payload window.
-        internal static void RegisterLessonPayload(EffectBubblePayloadKind kind)
-        {
-            if (ChaosLessons.IsComplete("blindfold")) return;
-            double seconds = kind switch
-            {
-                EffectBubblePayloadKind.Flash => 1.5,
-                EffectBubblePayloadKind.Subliminal => 1.2,
-                EffectBubblePayloadKind.Overlay or EffectBubblePayloadKind.BambiFreeze or EffectBubblePayloadKind.BouncingText => 3,
-                EffectBubblePayloadKind.Video => 15,
-                EffectBubblePayloadKind.GifCascade or EffectBubblePayloadKind.HtLink => 8,
-                _ => 0
-            };
-            var until = BubbleOverlay.Field.Clock().AddSeconds(seconds);
-            if (seconds > 0 && until > _lessonBusyUntilUtc) _lessonBusyUntilUtc = until;
-        }
+        // WPF ChaosLessonHooks.cs:239-265: delegate screen-busy state to Core ChaosRunLessons.
+        internal static void RegisterLessonPayload(EffectBubblePayloadKind kind) =>
+            ChaosRunLessons.OnPayloadFired(kind, BubbleOverlay.Field.Clock());
 
-        internal static bool LessonScreenBusy() => BubbleOverlay.Field.Clock() < _lessonBusyUntilUtc
-            || CoreEngine.Video?.IsPlaying == true || ChaosGifCascadeOverlay.IsRaining || ChaosDvdOverlay.AnyActive;
+        internal static bool LessonScreenBusy() => ChaosRunLessons.IsScreenBusy(
+            BubbleOverlay.Field.Clock(),
+            CoreEngine.Video?.IsPlaying == true || ChaosGifCascadeOverlay.IsRaining || ChaosDvdOverlay.AnyActive);
 
         /// <summary>WPF FireScaledPayload (:2267).</summary>
         private static void FireScaledPayload(EffectPayload payload)
         {
-            RegisterLessonPayload(payload.Kind);
+            ChaosRunLessons.OnPayloadFired(payload.Kind, BubbleOverlay.Field.Clock());   // WPF :2274 blindfold
             double m = _state?.DetonationDurationMult ?? 1.0;
             if (m == 1.0) { payload.Fire(); return; }
             EffectPayload.GlobalDurationMult *= m;
@@ -1754,6 +1742,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             Games.GameWindow.CancelPendingDtrhFallbacks();   // #3984: panic and app exit cancel a queued DtRH boot-error handoff
             UnhookRunVideo("force shutdown");   // WPF origin/main:ConditioningControlPanel/Services/Chaos/ChaosModeService.cs:3173
             _heavyUntilUtc = DateTime.MinValue;
+            ChaosRunLessons.OnRunStarted();   // panic: clear per-run lesson windows even if no new run starts
             ChaosGifCascadeOverlay.CloseActive(); // also cancel a pending pick before the idle return
             if (!_active && _hud == null && _overlay == null && _fx == null) return;
             _spawning = false;
@@ -2134,6 +2123,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             _state = null;
             UnhookRunVideo();   // WPF CleanupAfterRun :3318
             _heavyUntilUtc = DateTime.MinValue;
+            ChaosRunLessons.OnRunStarted();
             _active = false;
             Overlays.PinkFilterOverlay.RefreshForChaosRun();
             Overlays.SpiralOverlay.RefreshForChaosRun();
