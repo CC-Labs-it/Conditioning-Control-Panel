@@ -55,9 +55,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// verdict card; needs a sequence-end event on MandatoryVideoScheduler.</summary>
         private void PostDtrhVideoState(bool on) => Dispatcher.UIThread.Post(() =>
         {
-            if (_closing || _dtrhExiting) return;
-            Post(new { type = "payload-state", kind = "video", on });
-            if (!on) Web.FocusPage();
+            try
+            {
+                if (_closing || _dtrhExiting) return;
+                Post(new { type = "payload-state", kind = "video", on });
+                if (!on) ActivateAndFocusWeb(this, Web);
+            }
+            catch (Exception ex) { Log.Debug("DtrhHost: payload-state: {E}", ex.Message); }
         });
     }
 }

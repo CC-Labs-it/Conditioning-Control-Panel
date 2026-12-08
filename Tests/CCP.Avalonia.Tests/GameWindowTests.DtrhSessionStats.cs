@@ -56,6 +56,7 @@ public sealed partial class GameWindowTests
             Assert.Equal(before.VideoWatchSec + 3.5, totals.VideoWatchSec);
             Assert.Equal(before.VideosShown + 1, totals.VideosShown);
             Assert.Equal(before.VoicelinesHeard + 1, totals.VoicelinesHeard);
+            Assert.Equal(before.SubliminalsHeard + 1, totals.SubliminalsHeard);
             w.Close();
         }
         finally { (CoreEngine.Video, EffectPayload.Firer) = (oldVideo, oldFirer); }

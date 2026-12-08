@@ -175,14 +175,32 @@ public sealed partial class GameWindowTests
         finally { overlay.SetExternalMute(false); (s.MasterVolume, s.VideoVolume) = volumes; overlay.UpdateVolume(); }
     });
 
+    [Fact]
+    public void Dtrh_PanicSettleReleasesMuteWithoutRemuting() => RunPayloadGame("dtrh", w =>
+    {
+        var overlay = MandatoryVideoOverlay.Instance;
+        try
+        {
+            w.HandleMessage("{type:'mute-state',on:true}");
+            Assert.True(overlay.ExternalMuted);
+            GameWindow.CloseAllForPanic();
+            w.HandleMessage("{type:'mute-state',on:false}");
+            Assert.False(overlay.ExternalMuted);
+            w.HandleMessage("{type:'mute-state',on:true}");
+            Assert.False(overlay.ExternalMuted);
+        }
+        finally { overlay.SetExternalMute(false); }
+    });
+
     // WPF DtrhHostService.cs:959-1009.
     [Fact]
     public void Dtrh_NativeVideoHoldsThePageUntilPanic()
     {
         var old = CoreEngine.Video;
         var video = new MandatoryVideoScheduler(null!);
-        void Raise(string name) => ((Action?)typeof(MandatoryVideoScheduler)
-            .GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(video))!.Invoke();
+        FieldInfo VideoEvent(string name) => typeof(MandatoryVideoScheduler)
+            .GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!;
+        void Raise(string name) => ((Action?)VideoEvent(name).GetValue(video))!.Invoke();
         try
         {
             RunDtrh(lab: true, (_, _, _, _) =>
@@ -198,9 +216,12 @@ public sealed partial class GameWindowTests
                 try
                 {
                     w.HandleMessage("{type:'ready'}");
-                    Raise("VideoStarted"); Raise("VideoEnded");
+                    Raise("VideoStarted");
+                    MoveFocusOffWeb(w, w.Web);
+                    Raise("VideoEnded");
                     Dispatcher.UIThread.RunJobs();
                     Assert.Equal(new[] { true, false }, states);
+                    Assert.True(w.Web.IsFocused);
                     Raise("VideoStarted");   // queued before the panic, dropped by it
                     GameWindow.CloseAllForPanic();
                     Raise("VideoEnded");
@@ -208,14 +229,18 @@ public sealed partial class GameWindowTests
                     Assert.Equal(new[] { true, false }, states);
                 }
                 finally { w.Close(); }
+                Assert.Null(VideoEvent("VideoStarted").GetValue(video));
+                Assert.Null(VideoEvent("VideoEnded").GetValue(video));
             });
         }
         finally { CoreEngine.Video = old; }
     }
 
-    // WPF CaucusHostService.cs:347,529; a settling page opens no dialog.
-    [Fact]
-    public void Race_ReportBugOpensOwnedDialogButNotAfterPanic() => RunPayloadGame("raceclassic", w =>
+    // WPF DtrhHostService.cs, CaucusHostService.cs:347,529; a settling page opens no dialog.
+    [Theory]
+    [InlineData("dtrh")]
+    [InlineData("raceclassic")]
+    public void Payload_ReportBugOpensOwnedDialogButNotAfterPanic(string game) => RunPayloadGame(game, w =>
     {
         w.HandleMessage("{type:'report-bug'}");
         Dispatcher.UIThread.RunJobs();

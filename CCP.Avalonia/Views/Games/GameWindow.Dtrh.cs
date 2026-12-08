@@ -154,7 +154,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     return true;
                 case "mute-state":
                     // WPF ApplyDiveMute (:889): the page's mute also silences a native video. Held until teardown.
-                    Overlays.MandatoryVideoOverlay.Instance.SetExternalMute((bool?)o["on"] ?? false);
+                    // Stricter than WPF: a page settling after panic can release mute, not re-mute.
+                    var mute = (bool?)o["on"] ?? false;
+                    if (!mute || !_dtrhExiting) Overlays.MandatoryVideoOverlay.Instance.SetExternalMute(mute);
                     return true;
                 case "boot-error":
                     // WPF DtrhHostService.cs:1014-1025: close the failed web host, then fall back on the
@@ -229,6 +231,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     OnDtrhRunEnded(o, fromTeardown: false);
                     return true;
                 case "report-bug":
+                    if (_dtrhExiting) return true;
                     try { _ = new BugReportWindow().ShowDialogSafe(this); }
                     catch (Exception ex) { Log.Warning("DtrhHost.report-bug: {E}", ex.Message); }
                     return true;
