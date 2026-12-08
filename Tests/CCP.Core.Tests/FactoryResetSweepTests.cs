@@ -25,7 +25,7 @@ public sealed class FactoryResetSweepTests
             {
                 "settings.json.0a1b.tmp", "settings.json.tmp", "settings.json.restored",
                 "session_restore.json", "ramp_restore.json",
-                ConditioningControlPanel.Services.Remote.RemoteHoldings.FileName, "lockdown_recovery.json",
+                ConditioningControlPanel.Services.Remote.RemoteHoldings.FileName, "lockdown_recovery.json", "lockdown-dose.json",
             };
             string[] kept = { "settings.pre-reset-20261022_010101.json", "settings.bak-1.json", "achievements.json" };
             foreach (var name in gone.Concat(kept)) File.WriteAllText(Path.Combine(dir, name), "{}");

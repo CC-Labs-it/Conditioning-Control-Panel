@@ -14,8 +14,43 @@ public static class LockdownDoseRecovery
     {
         // Never consume a recovery record into CoreSettings' unsaved fallback model.
         if (CoreSettings.Service is not { } settings) return;
-        Recover(Path.Combine(CorePaths.UserData, "lockdown-dose.json"), settings.Current,
-            () => settings.TrySaveImmediate());
+        Recover(RecordPath, settings.Current, () => settings.TrySaveImmediate());
+    }
+
+    internal const string FileName = "lockdown-dose.json";
+    private static string RecordPath => Path.Combine(CorePaths.UserData, FileName);
+
+    /// <summary>WPF WriteRecoveryFile. Call BEFORE switching the features on, and switch nothing on when it
+    /// answers false: a feature is never borrowed without a record that gives it back after a kill.</summary>
+    internal static bool Write(IEnumerable<string> flipped)
+    {
+        try
+        {
+            Directory.CreateDirectory(CorePaths.UserData);
+            var tmp = RecordPath + ".tmp";
+            File.WriteAllText(tmp, JsonConvert.SerializeObject(new RecoveryState { Flipped = new(flipped) }));
+            File.Move(tmp, RecordPath, overwrite: true);
+            return true;
+        }
+        catch (Exception ex) { Serilog.Log.Warning(ex, "Lockdown dose: recovery record not written"); return false; }
+    }
+
+    /// <summary>The live flags are the user's own again: drop the record once they reached disk. True when no
+    /// record is left; false keeps it for the next launch.</summary>
+    internal static bool Settle()
+    {
+        try
+        {
+            if (!File.Exists(RecordPath)) return true;
+            if (CoreSettings.TrySaveImmediate())
+            {
+                File.Delete(RecordPath);
+                return true;
+            }
+            Serilog.Log.Warning("Lockdown dose: settings save failed; recovery record kept");
+        }
+        catch (Exception ex) { Serilog.Log.Warning(ex, "Lockdown dose: recovery record not settled"); }
+        return false;
     }
 
     private sealed class RecoveryState
