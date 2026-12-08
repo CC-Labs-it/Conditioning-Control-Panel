@@ -69,6 +69,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             try
             {
                 StopPulse();
+                if (TopLevel.GetTopLevel(this) is { PlatformImpl: null }) return;
                 var size = AvatarSize;
                 if (double.IsNaN(size) || double.IsInfinity(size) || size <= 0) size = 104d;
                 var d = size / ShopCosmeticsRegistry.FrameWindowRatio;
@@ -110,6 +111,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                 _pulse = null;
             }
             UnhookPulseTopLevel();
+        }
+
+        protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+        {
+            base.OnAttachedToVisualTree(e);
+            if (_pulse != null) HookPulseTopLevel();
         }
 
         protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)

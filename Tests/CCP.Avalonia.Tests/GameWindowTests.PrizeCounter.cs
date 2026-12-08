@@ -554,23 +554,33 @@ public sealed partial class GameWindowTests
                     .SetupWithoutStarting();
             var root = System.IO.Directory.CreateTempSubdirectory("prize-pulse-").FullName;
             var oldProvider = CoreSettings.ServiceProvider;
-            var service = new ConditioningControlPanel.Services.SettingsService(System.IO.Path.Combine(root, "settings.json"));
-            CoreSettings.ServiceProvider = () => service;
-            var s = service.Current;
-            s.Welcomed = true;
-            s.HasAcceptedAgeVerification = true;
-            s.WhatMovedCardShown = 1;
-            s.LauncherSoundEnabled = false;
-            s.GentleVisuals = false;
-            s.MotionLevel = ConditioningControlPanel.Models.MotionLevel.Full;
-            var server = new WebAssetServer(root);
             var (oldServer, oldHttp, oldBase, oldSignIn, oldSecret, oldProbe) =
                 (GameWindow.Server, GameWindow.CounterHttp, GameWindow.CounterServerBase, GameWindow.CounterSignIn, CoreSecrets.RetrieveProvider, UiMotionPreference.OsProbe);
             var lifetimeField = typeof(global::Avalonia.Application).GetField("_applicationLifetime", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
             var oldLifetime = lifetimeField.GetValue(global::Avalonia.Application.Current);
-            var shell = new ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow();
+            ConditioningControlPanel.Services.SettingsService? service = null;
+            WebAssetServer? server = null;
+            ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow? shell = null;
             try
             {
+                service = new ConditioningControlPanel.Services.SettingsService(System.IO.Path.Combine(root, "settings.json"));
+                CoreSettings.ServiceProvider = () => service;
+                var s = service.Current;
+                s.Welcomed = true;
+                s.FirstRunAssetsPromptShown = true;
+                s.HasAcceptedAgeVerification = true;
+                s.LastSeenVersion = CoreReleaseContent.AppVersion;
+                s.WhatMovedCardShown = 1;
+                s.LauncherSoundEnabled = false;
+                s.GentleVisuals = false;
+                s.MotionLevel = ConditioningControlPanel.Models.MotionLevel.Full;
+                s.SeenFeatureIntros.Clear();
+                s.SeenFeatureIntros.AddRange(ConditioningControlPanel.Avalonia.Views.Windows.FeatureIntros.All.Keys);
+                StartupLadder.ResetForTests();
+                ConditioningControlPanel.Avalonia.Views.Windows.FeatureIntroPopup.ResetForTests();
+                server = new WebAssetServer(root);
+                shell = new ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow();
+                shell.Opened -= shell.OnUpgradeShellOpened;
                 lifetimeField.SetValue(global::Avalonia.Application.Current,
                     new global::Avalonia.Controls.ApplicationLifetimes.ClassicDesktopStyleApplicationLifetime { MainWindow = shell, ShutdownMode = ShutdownMode.OnExplicitShutdown });
                 GameWindow.Server = () => server;
@@ -586,17 +596,24 @@ public sealed partial class GameWindowTests
             }
             finally
             {
-                shell.StopOwnAvatarPulse();
+                if (shell != null)
+                {
+                    foreach (var w in shell.OwnedWindows.ToArray()) w.Close();
+                    shell.StopOwnAvatarPulse();
+                    shell.Close();
+                }
                 GameWindow.CloseAllForPanic();
                 ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
-                shell.Close();
                 lifetimeField.SetValue(global::Avalonia.Application.Current, oldLifetime);
                 (GameWindow.Server, GameWindow.CounterHttp, GameWindow.CounterServerBase, GameWindow.CounterSignIn, CoreSecrets.RetrieveProvider, UiMotionPreference.OsProbe) =
                     (oldServer, oldHttp, oldBase, oldSignIn, oldSecret, oldProbe);
                 UiMotionPreference.CacheStamp = long.MinValue;
-                service.TrySaveImmediate(suppressCloudBackup: true);
+                service?.TrySaveImmediate(suppressCloudBackup: true);
+                service?.SealForReset();
                 CoreSettings.ServiceProvider = oldProvider;
-                server.Dispose();
+                StartupLadder.ResetForTests();
+                ConditioningControlPanel.Avalonia.Views.Windows.FeatureIntroPopup.ResetForTests();
+                server?.Dispose();
                 Dispatcher.UIThread.RunJobs();
                 try { System.IO.Directory.Delete(root, true); } catch { }
             }
@@ -647,13 +664,17 @@ public sealed partial class GameWindowTests
         shell.AvatarPulseDelay = TimeSpan.FromMilliseconds(20);
         var avatar = shell.ProfilePage!.ProfileHeroAvatar;
 
-        // Motion Off: no pulse timer is armed at all.
+        // Motion Off: no pulse timer is armed at all, and an already-armed timer is cancelled.
+        shell.AvatarPulseDelay = TimeSpan.FromSeconds(5);
+        shell.PulseOwnAvatarSoon();
+        Assert.True(shell.AvatarPulsePending);
         s.MotionLevel = ConditioningControlPanel.Models.MotionLevel.Off;
         GameWindow.CounterGoTo("profile");
         Dispatcher.UIThread.RunJobs();
         Assert.True(shell.ProfilePage.IsVisible);
         Assert.False(shell.AvatarPulsePending);
         Assert.Equal(0, avatar.PulseStartCount);
+        shell.AvatarPulseDelay = TimeSpan.FromMilliseconds(20);
 
         // Mid-flight Panic cancels the pending pulse before it fires.
         s.MotionLevel = ConditioningControlPanel.Models.MotionLevel.Full;
@@ -673,19 +694,48 @@ public sealed partial class GameWindowTests
         Assert.False(shell.AvatarPulsePending);
         Assert.Equal(0, avatar.PulseStartCount);
 
-        // Window.Close() stops any pending timer and active pulse; CounterGoTo on a closed shell does not crash.
+        // Calling Pulse twice replaces cleanly, leaving one active ring.
         shell.Show();
         shell.ShowTab("discord");
+        Dispatcher.UIThread.RunJobs();
+        var plan = ConditioningControlPanel.Services.OwnAvatarPulse.For(ConditioningControlPanel.Models.MotionLevel.Full, false)!.Value;
+        avatar.Pulse(plan);
+        Assert.True(avatar.IsPulsing);
+        var startsBeforeReplace = avatar.PulseStartCount;
+        avatar.Pulse(plan);
+        Assert.True(avatar.IsPulsing);
+        Assert.Equal(startsBeforeReplace + 1, avatar.PulseStartCount);
+        Assert.Single(
+            global::Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(avatar).OfType<global::Avalonia.Controls.Shapes.Ellipse>(),
+            e => Equals(e.Tag, "avatar-pulse"));
+
+        // PanicSurfaces.StopAll immediately cancels both active pulse and any pending delay timer.
+        shell.AvatarPulseDelay = TimeSpan.FromSeconds(5);
+        shell.PulseOwnAvatarSoon();
+        Assert.True(shell.AvatarPulsePending);
+        Assert.True(avatar.IsPulsing);
+        ConditioningControlPanel.Avalonia.Views.Windows.PanicSurfaces.StopAll("prize-counter-pulse-test", shell);
+        Assert.False(avatar.IsPulsing);
+        Assert.False(shell.AvatarPulsePending);
+        ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+
+        // Window.Close() immediately stops any active pulse and pending timer; Pulse/CounterGoTo on a closed shell bail cleanly.
+        avatar.Pulse(plan);
+        Assert.True(avatar.IsPulsing);
         shell.AvatarPulseDelay = TimeSpan.FromSeconds(5);
         shell.PulseOwnAvatarSoon();
         Assert.True(shell.AvatarPulsePending);
         shell.Close();
-        Dispatcher.UIThread.RunJobs();
-        Assert.False(shell.AvatarPulsePending);
         Assert.False(avatar.IsPulsing);
+        Assert.False(shell.AvatarPulsePending);
+        Dispatcher.UIThread.RunJobs();
+        var startsAfterClose = avatar.PulseStartCount;
+        avatar.Pulse(plan);
+        Assert.False(avatar.IsPulsing);
+        Assert.Equal(startsAfterClose, avatar.PulseStartCount);
         GameWindow.CounterGoTo("profile");
         shell.PulseOwnAvatarSoon();
         Assert.False(shell.AvatarPulsePending);
-        Assert.Equal(0, avatar.PulseStartCount);
+        Assert.Equal(startsAfterClose, avatar.PulseStartCount);
     });
 }

@@ -29,14 +29,15 @@ public partial class MainShellWindow
     internal void OfferOnlineLicenceCard(OnlineMeterState st)
     {
         if (!st.ShowOfficialNote || _onlineLicenceCardQueued || FriendsLanding.World().Holding) return;
-        if (_onlineLicenceCancelled || PlatformImpl == null) return;
+        if (_onlineLicenceCancelled || PlatformImpl == null || _windowClosed || CoreSettings.Current.OfflineMode) return;
         _onlineLicenceCardQueued = true;
         if (!_onlineLicenceCloseHooked)
         {
             _onlineLicenceCloseHooked = true;
+            Closing += (_, e) => { if (!e.Cancel) _onlineLicenceCancelled = true; };
             Closed += (_, _) => CloseOnlineLicenceCardForPanic(this);
         }
-        var turn = _onlineLicenceTurn = new TaskCompletionSource();
+        var turn = _onlineLicenceTurn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         // WPF MainWindow.OnlineMeter.cs:468: priority 40, after What's New (30).
         // An abandoned turn (five busy minutes) stays unspent, owed next launch.
         StartupLadder.EnqueueModal(OnlineLicenceModalKey, 40, ShowOnlineLicenceCardAsync, () => turn.TrySetResult());
@@ -47,7 +48,8 @@ public partial class MainShellWindow
         try
         {
             // Stricter than WPF (same guard as UpgradeIntro): never over an unaccepted age gate or closed/panicked shell.
-            if (_onlineLicenceCancelled || PlatformImpl == null || !CoreSettings.Current.HasAcceptedAgeVerification) return;
+            if (_onlineLicenceCancelled || PlatformImpl == null || _windowClosed || !CoreSettings.Current.HasAcceptedAgeVerification) return;
+            if (CoreSettings.Current.OfflineMode) { _onlineLicenceCardQueued = false; return; }
 
             // The flag or the source may have changed while it waited for its turn.
             var now = OnlineMeterHead.Now();
@@ -56,7 +58,7 @@ public partial class MainShellWindow
 
             _onlineLicenceCard = new OnlineLicenceCard(now.Plan);
             await _onlineLicenceCard.ShowDialogSafe(this);
-            if (_onlineLicenceCancelled) return;   // a panic closed it: offered again next launch
+            if (_onlineLicenceCancelled || PlatformImpl == null || _windowClosed) return; // panic or teardown closed it: offered again next launch
             OnlineOfficialNice();
         }
         catch (Exception ex) { Log.Warning(ex, "Online licence card failed"); }
@@ -85,7 +87,7 @@ public partial class MainShellWindow
         var owner = shell ?? Current;
         if (owner != null) owner._onlineLicenceCancelled = true;
         StartupLadder.CancelModal(OnlineLicenceModalKey);
-        owner?._onlineLicenceTurn?.TrySetResult();
-        owner?._onlineLicenceCard?.Close();
+        try { owner?._onlineLicenceCard?.Close(); }
+        finally { owner?._onlineLicenceTurn?.TrySetResult(); }
     }
 }

@@ -222,13 +222,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var plan = ConditioningControlPanel.Services.OwnAvatarPulse.For(
                 ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.Level,
                 ConditioningControlPanel.Services.Safety.GentleVisuals.On);
+            _avatarPulseTimer?.Stop();
+            _avatarPulseTimer = null;
             if (plan is not { } p) return;
             if (!_avatarPulseCloseHooked)
             {
                 _avatarPulseCloseHooked = true;
                 Closed += (_, _) => StopOwnAvatarPulse();
             }
-            _avatarPulseTimer?.Stop();
             var panicBefore = ConditioningControlPanel.Services.Safety.PanicAftermath.PanicCount;
             var timer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = AvatarPulseDelay };
             timer.Tick += (_, _) =>

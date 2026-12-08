@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -39,9 +41,16 @@ public sealed class VaultCompareShotTests
         var oldOsProbe = UiMotionPreference.OsProbe;
         var oldProxy = InviteApi.DefaultBaseUrl;
         var oldSale = VaultGateDialog.Sale;
+        var dir = Path.Combine(Path.GetTempPath(), "ccp-vault-compare-shot-" + Guid.NewGuid().ToString("N"));
+        SettingsService? service = null;
         try
         {
-            var service = new SettingsService();
+            Directory.CreateDirectory(dir);
+            service = new SettingsService(Path.Combine(dir, "settings.json"))
+            {
+                SaveDebounceDueTimeMilliseconds = Timeout.Infinite,
+            };
+            service.Current.OfflineMode = true;
             service.Current.MotionLevel = MotionLevel.Off;
             CoreSettings.ServiceProvider = () => service;
             UiMotionPreference.OsProbe = () => true;
@@ -98,6 +107,8 @@ public sealed class VaultCompareShotTests
             UiMotionPreference.OsProbe = oldOsProbe;
             UiMotionPreference.CacheStamp = long.MinValue;
             loc.SetLanguage(previousLanguage);
+            service?.SealForReset();
+            try { Directory.Delete(dir, true); } catch { }
         }
         return Task.CompletedTask;
     });
