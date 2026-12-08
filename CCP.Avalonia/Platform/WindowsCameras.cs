@@ -55,7 +55,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         public static IReadOnlyList<WebcamDevice> Enumerate()
         {
             if (!OperatingSystem.IsWindows()) return Array.Empty<WebcamDevice>();
-            return EnumerateWithFallback(EnumerateStrict, EnumerateMediaFoundationStrict);
+            return EnumerateWithFallback(EnumerateStrict, EnumerateWinRtStrict, EnumerateMediaFoundationStrict);
         }
 
         internal static IReadOnlyList<WebcamDevice> EnumerateOrEmpty(Func<IReadOnlyList<WebcamDevice>> enumerate)
@@ -76,6 +76,55 @@ namespace ConditioningControlPanel.Avalonia.Platform
         {
             var devices = EnumerateOrEmpty(directShow);
             return devices.Count > 0 ? devices : EnumerateOrEmpty(mediaFoundation);
+        }
+
+        internal static IReadOnlyList<WebcamDevice> EnumerateWithFallback(
+            Func<IReadOnlyList<WebcamDevice>> directShow,
+            Func<IReadOnlyList<WebcamDevice>> winRt,
+            Func<IReadOnlyList<WebcamDevice>> mediaFoundation)
+        {
+            var devices = EnumerateOrEmpty(directShow);
+            if (devices.Count > 0) return devices;
+            devices = EnumerateOrEmpty(winRt);
+            return devices.Count > 0 ? devices : EnumerateOrEmpty(mediaFoundation);
+        }
+
+        // WPF WebcamWinRtEnumerator.cs:49-73: WinRT DeviceInformation fallback with 5 s timeout.
+        internal static IReadOnlyList<WebcamDevice> EnumerateWinRtStrict()
+        {
+            if (!OperatingSystem.IsWindows()) return Array.Empty<WebcamDevice>();
+            if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041))
+                return EnumerateMediaFoundationStrict();
+            return EnumerateWinRtStrict(FindWinRtVideoCaptureNamesAsync, TimeSpan.FromSeconds(5));
+        }
+
+        internal static IReadOnlyList<WebcamDevice> EnumerateWinRtStrict(
+            Func<Task<IReadOnlyList<string?>>> findNames, TimeSpan timeout)
+        {
+            IReadOnlyList<string?> names;
+            try
+            {
+                names = Task.Run(findNames).WaitAsync(timeout).GetAwaiter().GetResult();
+            }
+            catch (TimeoutException)
+            {
+                throw new TimeoutException("WebcamWinRtEnumerator: FindAllAsync timed out");
+            }
+            var devices = new List<WebcamDevice>(names.Count);
+            for (int i = 0; i < names.Count; i++)
+                devices.Add(new WebcamDevice(i, DeviceName(names[i])));
+            Log.Information("WebcamWinRtEnumerator: {Count} video-capture device(s) via WinRT", devices.Count);
+            return devices;
+        }
+
+        [SupportedOSPlatform("windows10.0.19041.0")]
+        private static async Task<IReadOnlyList<string?>> FindWinRtVideoCaptureNamesAsync()
+        {
+            var collection = await Windows.Devices.Enumeration.DeviceInformation.FindAllAsync(
+                Windows.Devices.Enumeration.DeviceClass.VideoCapture);
+            var names = new List<string?>(collection.Count);
+            foreach (var di in collection) names.Add(di.Name);
+            return names;
         }
 
         internal static bool CameraPresent(bool windows, Func<IReadOnlyList<WebcamDevice>> directShow,

@@ -90,11 +90,12 @@ namespace ConditioningControlPanel.Avalonia.Platform
         /// <summary>WPF WebcamTrackingService.cs:1512-1516: each attempt after the first reports (attempt, total).</summary>
         internal Action<int, int>? Retrying;
 
-        // WPF WebcamTrackingService.cs:239. Keep the default format first for each backend.
+        // WPF WebcamTrackingService.cs:260-266. Keep the default format first for each backend.
         internal static (VideoCaptureAPIs Api, string? Fourcc)[] Attempts(bool linux, bool windows) =>
             windows ? new[] { (VideoCaptureAPIs.DSHOW, (string?)null), (VideoCaptureAPIs.DSHOW, "MJPG"),
                 (VideoCaptureAPIs.MSMF, (string?)null), (VideoCaptureAPIs.MSMF, "MJPG") }
-            : new[] { (linux ? VideoCaptureAPIs.V4L2 : VideoCaptureAPIs.ANY, (string?)null) };
+            : linux ? new[] { (VideoCaptureAPIs.V4L2, (string?)null), (VideoCaptureAPIs.V4L2, "MJPG") }
+            : new[] { (VideoCaptureAPIs.ANY, (string?)null) };
 
         public bool Open()
         {
@@ -127,8 +128,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     candidate.Set(VideoCaptureProperties.FrameWidth, 640);
                     candidate.Set(VideoCaptureProperties.FrameHeight, 480);
                     candidate.Set(VideoCaptureProperties.Fps, 30);
-                    if (windows) candidate.Set(VideoCaptureProperties.BufferSize, 1);
-                    if (windows && !Probe(candidate)) continue;
+                    candidate.Set(VideoCaptureProperties.BufferSize, 1);
+                    if (!Probe(candidate)) continue;
                     if (Abandoned()) return false;
                     _cap = candidate;
                     candidate = null; // The source owns only the adopted handle.
@@ -353,7 +354,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         /// <summary>A Start is between its consent check and publishing (camera open / model load).</summary>
         internal bool IsStarting => Volatile.Read(ref _busy) != 0 || Volatile.Read(ref _queued) != 0;
 
-        public bool Start() { StartHopForTest?.Invoke(); return Start(Volatile.Read(ref _gen)); }
+        public bool Start() { int gen = Volatile.Read(ref _gen); StartHopForTest?.Invoke(); return Start(gen); }
 
         /// <summary>Set for the session once ONNX Runtime failed on ETW (WPF _modelInitPermanentlyFailed); internal: tests.</summary>
         internal volatile bool ModelInitPermanentlyFailed;
@@ -374,7 +375,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             if (IsRunning) return true;
             if (Interlocked.Exchange(ref _busy, 1) != 0) return false;
             var run = new Run();
-            bool began = false;
+            bool began = false, published = false;
             var failureState = WebcamTrackingState.Error;
             try
             {
@@ -504,7 +505,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 lock (_gate)
                 {
                     stale = _disposed || gen != _gen;
-                    if (!stale) { _run = run; run.Thread.Start(); }
+                    if (!stale) { _run = run; published = true; run.Thread.Start(); }
                 }
                 if (stale)
                 {
@@ -522,7 +523,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             finally
             {
                 Interlocked.Exchange(ref _busy, 0);
-                if (began && !IsRunning) SetTrackingState(StartWasStopped ? WebcamTrackingState.Stopped : failureState);
+                if (began && !published && !IsRunning) SetTrackingState(StartWasStopped ? WebcamTrackingState.Stopped : failureState);
                 Dispatcher.UIThread.Post(() => StateChanged?.Invoke());
             }
         }
