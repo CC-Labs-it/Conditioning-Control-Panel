@@ -18,6 +18,54 @@ namespace ConditioningControlPanel.Avalonia.Controls
         // WPF _paint FilterQuality.Medium (ConditioningControlPanel/Controls/AmbientFxCanvas.cs:363), as SkiaSharp maps it.
         private static readonly SKSamplingOptions SpriteSampling = new(SKFilterMode.Linear, SKMipmapMode.Linear);
 
+        // Bounded RGB color-filter cache so steady palette colors never allocate/dispose native SKColorFilter per frame.
+        private const int ColorFilterCacheLimit = 64;
+        private const int MaxDisjointCheck = 24;
+        private static readonly object ColorFilterCacheLock = new();
+        private static readonly Dictionary<uint, SKColorFilter> ColorFilterCache = new();
+
+        [ThreadStatic] private static bool _lastPaintUsedSaveLayer;
+        [ThreadStatic] private static SKRect _lastSaveLayerRect;
+
+        internal static bool LastPaintUsedSaveLayer => _lastPaintUsedSaveLayer;
+        internal static SKRect LastSaveLayerRect => _lastSaveLayerRect;
+        internal static int ColorFilterCacheCount { get { lock (ColorFilterCacheLock) return ColorFilterCache.Count; } }
+
+        private static SKColorFilter GetOrCreateColorFilter(Color c, out bool ownsFilter)
+        {
+            uint key = ((uint)c.R << 16) | ((uint)c.G << 8) | c.B;
+            lock (ColorFilterCacheLock)
+            {
+                if (ColorFilterCache.TryGetValue(key, out var cached))
+                {
+                    ownsFilter = false;
+                    return cached;
+                }
+                if (ColorFilterCache.Count < ColorFilterCacheLimit)
+                {
+                    var created = SKColorFilter.CreateBlendMode(new SKColor(c.R, c.G, c.B), SKBlendMode.Modulate);
+                    ColorFilterCache[key] = created;
+                    ownsFilter = false;
+                    return created;
+                }
+            }
+            ownsFilter = true;
+            return SKColorFilter.CreateBlendMode(new SKColor(c.R, c.G, c.B), SKBlendMode.Modulate);
+        }
+
+        private static SKRect SpriteBounds(in PlusSprite sprite)
+        {
+            float hw = sprite.Width * 0.5f, hh = sprite.Height * 0.5f;
+            if (sprite.Angle == 0f)
+                return new SKRect(sprite.X - hw, sprite.Y - hh, sprite.X + hw, sprite.Y + hh);
+            float rad = sprite.Angle * (MathF.PI / 180f);
+            float c = MathF.Abs(MathF.Cos(rad));
+            float s = MathF.Abs(MathF.Sin(rad));
+            float ex = hw * c + hh * s;
+            float ey = hw * s + hh * c;
+            return new SKRect(sprite.X - ex, sprite.Y - ey, sprite.X + ex, sprite.Y + ey);
+        }
+
         private static SKImage BakeRadial(int size, float coreStop)
         {
             using var surface = SKSurface.Create(new SKImageInfo(size, size, SKColorType.Rgba8888, SKAlphaType.Premul));
@@ -53,37 +101,116 @@ namespace ConditioningControlPanel.Avalonia.Controls
 
         internal static void PaintPlusSprites(SKCanvas canvas, PlusSprite[] sprites, SKRect bounds)
         {
-            if (sprites.Length == 0) return;
-            canvas.SaveLayer(bounds, null);
+            _lastPaintUsedSaveLayer = false;
+            _lastSaveLayerRect = SKRect.Empty;
+            if (sprites.Length == 0 || bounds.IsEmpty) return;
+
+            Span<SKRect> clippedRects = stackalloc SKRect[MaxDisjointCheck];
+            int visibleCount = 0;
+            bool hasOverlap = false;
+            bool needsClip = false;
+            SKRect tightRect = SKRect.Empty;
+
+            for (int i = 0; i < sprites.Length; i++)
+            {
+                ref readonly var sprite = ref sprites[i];
+                byte alpha = (byte)Math.Clamp(sprite.Alpha * 255f, 0f, 255f);
+                if (alpha == 0 || sprite.Width <= 0f || sprite.Height <= 0f) continue;
+
+                var raw = SpriteBounds(sprite);
+                var clipped = SKRect.Intersect(raw, bounds);
+                if (clipped.IsEmpty) continue;
+
+                if (raw.Left < bounds.Left || raw.Top < bounds.Top || raw.Right > bounds.Right || raw.Bottom > bounds.Bottom)
+                    needsClip = true;
+
+                tightRect = visibleCount == 0 ? clipped : SKRect.Union(tightRect, clipped);
+
+                if (!hasOverlap)
+                {
+                    if (visibleCount >= MaxDisjointCheck)
+                    {
+                        hasOverlap = true;
+                    }
+                    else
+                    {
+                        for (int j = 0; j < visibleCount; j++)
+                        {
+                            if (clipped.IntersectsWith(clippedRects[j])) { hasOverlap = true; break; }
+                        }
+                        if (!hasOverlap) clippedRects[visibleCount] = clipped;
+                    }
+                }
+                visibleCount++;
+            }
+
+            if (visibleCount == 0 || tightRect.IsEmpty) return;
+
+            int outerSave = -1;
+            SKBlendMode blendMode;
+            if (hasOverlap)
+            {
+                _lastPaintUsedSaveLayer = true;
+                _lastSaveLayerRect = tightRect;
+                outerSave = canvas.SaveLayer(tightRect, null);
+                blendMode = SKBlendMode.Plus;
+            }
+            else
+            {
+                // Pairwise disjoint sprites composite identically with SrcOver directly on the framebuffer,
+                // avoiding offscreen GPU FBO switches. Clip to bounds only if any sprite straddles an edge.
+                if (needsClip)
+                {
+                    outerSave = canvas.Save();
+                    canvas.ClipRect(bounds);
+                }
+                blendMode = SKBlendMode.SrcOver;
+            }
+
             SKColorFilter? filter = null;
-            Color? lastColor = null;
+            bool ownsFilter = false;
+            uint lastKey = uint.MaxValue;
             try
             {
-                using var paint = new SKPaint { IsAntialias = true, BlendMode = SKBlendMode.Plus };
-                foreach (var sprite in sprites)
+                using var paint = new SKPaint { IsAntialias = true, BlendMode = blendMode };
+                for (int i = 0; i < sprites.Length; i++)
                 {
+                    ref readonly var sprite = ref sprites[i];
                     byte alpha = (byte)Math.Clamp(sprite.Alpha * 255f, 0f, 255f);
-                    if (alpha == 0) continue;
-                    if (filter == null || lastColor != sprite.Color)
+                    if (alpha == 0 || sprite.Width <= 0f || sprite.Height <= 0f) continue;
+                    if (SKRect.Intersect(SpriteBounds(sprite), bounds).IsEmpty) continue;
+
+                    uint key = ((uint)sprite.Color.R << 16) | ((uint)sprite.Color.G << 8) | sprite.Color.B;
+                    if (filter == null || lastKey != key)
                     {
-                        filter?.Dispose();
-                        filter = SKColorFilter.CreateBlendMode(new SKColor(sprite.Color.R, sprite.Color.G, sprite.Color.B), SKBlendMode.Modulate);
+                        var prevFilter = ownsFilter ? filter : null;
+                        filter = GetOrCreateColorFilter(sprite.Color, out ownsFilter);
                         paint.ColorFilter = filter;
-                        lastColor = sprite.Color;
+                        prevFilter?.Dispose();
+                        lastKey = key;
                     }
                     paint.Color = SKColors.White.WithAlpha(alpha);
                     var img = sprite.SoftGlow ? GlowDotSprite.Value : DotSprite.Value;
-                    float hw = sprite.Width / 2f, hh = sprite.Height / 2f;
+                    float hw = sprite.Width * 0.5f, hh = sprite.Height * 0.5f;
                     if (sprite.Angle != 0f)
                     {
-                        canvas.Save(); canvas.Translate(sprite.X, sprite.Y); canvas.RotateDegrees(sprite.Angle);
-                        canvas.DrawImage(img, new SKRect(-hw, -hh, hw, hh), SpriteSampling, paint);
-                        canvas.Restore();
+                        int save = canvas.Save();
+                        try
+                        {
+                            canvas.Translate(sprite.X, sprite.Y);
+                            canvas.RotateDegrees(sprite.Angle);
+                            canvas.DrawImage(img, new SKRect(-hw, -hh, hw, hh), SpriteSampling, paint);
+                        }
+                        finally { canvas.RestoreToCount(save); }
                     }
                     else canvas.DrawImage(img, new SKRect(sprite.X - hw, sprite.Y - hh, sprite.X + hw, sprite.Y + hh), SpriteSampling, paint);
                 }
             }
-            finally { filter?.Dispose(); canvas.Restore(); }
+            finally
+            {
+                if (ownsFilter) filter?.Dispose();
+                if (outerSave >= 0) canvas.RestoreToCount(outerSave);
+            }
         }
 
         private sealed class PlusDrawOp : ICustomDrawOperation

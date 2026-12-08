@@ -114,6 +114,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             HookLauncherPanelFade();
             WirePanelDoorLink();   // declutter wave 2: Core PanelDoorLink's Lockdown check + fallback
             HookWindowChromeState();
+            // Wave 3: pause decorative shell clocks when unfocused (after first activation) and step down to 15 Hz during calm idle.
+            ConditioningControlPanel.Avalonia.Controls.Fx.TopLevelFrameSource.For(this).EnableWindowCadenceControl();
             // handledEventsToo: a drop the Sessions tab already imported must still clear the overlay.
             AddHandler(DragDrop.DropEvent, Window_Drop, RoutingStrategies.Bubble, handledEventsToo: true);
             AddHandler(DragDrop.DragEnterEvent, Window_DragEnter);

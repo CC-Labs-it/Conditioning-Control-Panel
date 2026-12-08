@@ -172,7 +172,7 @@ public sealed class FrameClockTests
     {
         EnsureApp();
         var a = new Border();
-        var w = new Window { Width = 100, Height = 100, Content = a };
+        var w = new Window { Width = 100, Height = 100, Content = a, ShowActivated = false };
         w.Show();
         var clock = new FrameClock(a) { Interval = TimeSpan.FromMilliseconds(150) };
         try
@@ -346,7 +346,7 @@ public sealed class FrameClockTests
         EnsureApp();
         TopLevelFrameSource.ResetSharedBeatsForTests();
         var a = new Border();
-        var w = new Window { Width = 100, Height = 100, Content = a };
+        var w = new Window { Width = 100, Height = 100, Content = a, ShowActivated = false };
         w.Show();
         var clock = new FrameClock(a) { Interval = TimeSpan.FromMilliseconds(150) };
         try
@@ -502,6 +502,276 @@ public sealed class FrameClockTests
             Assert.False(clock.IsFrameLocked);
         }
         finally { clock.Stop(); }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task Harmonic66MsClockCoalescesOntoActive33MsSharedBeat() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        EnsureApp();
+        TopLevelFrameSource.ResetSharedBeatsForTests();
+        var a = new Border();
+        var b = new Border();
+        var wa = new Window { Width = 100, Height = 100, Content = a };
+        var wb = new Window { Width = 100, Height = 100, Content = b };
+        wa.Show();
+        wb.Show();
+        var ca = new FrameClock(a) { Interval = TimeSpan.FromMilliseconds(33) };
+        var cb = new FrameClock(b) { Interval = TimeSpan.FromSeconds(1.0 / 15) };
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            var srcA = TopLevelFrameSource.For(wa);
+            var srcB = TopLevelFrameSource.For(wb);
+            Action<TimeSpan>? pendingA = null;
+            Action<TimeSpan>? pendingB = null;
+            int reqA = 0, reqB = 0, ta = 0, tb = 0;
+            srcA.RequestFrameOverride = (_, f) => { reqA++; pendingA = f; };
+            srcB.RequestFrameOverride = (_, f) => { reqB++; pendingB = f; };
+            ca.Tick += (_, _) => ta++;
+            cb.Tick += (_, _) => tb++;
+
+            void StepFrame(ref Action<TimeSpan>? pending, double ms)
+            {
+                var fn = pending;
+                pending = null;
+                fn?.Invoke(TimeSpan.FromMilliseconds(ms));
+            }
+            var promote = typeof(DispatcherTimer).GetMethod("Promote", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+
+            ca.Start();
+            StepFrame(ref pendingA, 0);
+            Assert.Equal(1, ta);
+            Assert.True(srcA.IsParked);
+
+            // Second window at 66.7 ms coalesces onto the active 33 ms SharedBeat rather than spawning a second beat.
+            cb.Start();
+            StepFrame(ref pendingB, 0);
+            Assert.Equal(1, tb);
+            Assert.True(srcB.IsParked);
+            Assert.Equal(1, TopLevelFrameSource.SharedBeatCountForTests);
+            Assert.Same(srcA.ParkTimer, srcB.ParkTimer);
+            var sharedTimer = srcA.ParkTimer!;
+
+            // Beat 1 (+33 ms): only the 33 ms window wakes; the 66.7 ms window stays parked with zero frame request.
+            int reqBBefore = reqB;
+            promote.Invoke(sharedTimer, null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.NotNull(pendingA);
+            Assert.Null(pendingB);
+            Assert.Equal(reqBBefore, reqB);
+            Assert.True(srcB.IsParked);
+            StepFrame(ref pendingA, 33);
+            Assert.Equal(2, ta);
+            Assert.Equal(1, tb);
+
+            // Beat 2 (+66 ms): both windows wake in lockstep on the exact same shared timer tick.
+            promote.Invoke(sharedTimer, null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.NotNull(pendingA);
+            Assert.NotNull(pendingB);
+            StepFrame(ref pendingA, 66);
+            StepFrame(ref pendingB, 66);
+            Assert.Equal(3, ta);
+            Assert.Equal(2, tb);
+
+            // Stopping the 33 ms window leaves the 66.7 ms window ticking cleanly at 15 Hz (never stranded).
+            ca.Stop();
+            Assert.True(srcB.IsParked);
+            promote.Invoke(sharedTimer, null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.NotNull(pendingB);
+            StepFrame(ref pendingB, 132);
+            Assert.Equal(3, tb);
+        }
+        finally
+        {
+            ca.Stop();
+            cb.Stop();
+            wa.Close();
+            wb.Close();
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task WindowCadenceControlStepsDownTo15HzOnCalmIdleAndWakesOnInput() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        EnsureApp();
+        TopLevelFrameSource.ResetSharedBeatsForTests();
+        var clockTime = new SteppedTime();
+        TopLevelFrameSource.CadenceTime = clockTime;
+        TopLevelFrameSource.CalmIdleAfter = TimeSpan.FromSeconds(5);
+
+        var a = new Border();
+        var w = new Window { Width = 100, Height = 100, Content = a, ShowActivated = false };
+        w.Show();
+        var clock = new FrameClock(a) { Interval = TimeSpan.FromSeconds(1.0 / 30) };
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            var src = TopLevelFrameSource.For(w);
+            src.EnableWindowCadenceControl();
+            Assert.True(src.IsCadenceControlEnabled);
+
+            Action<TimeSpan>? pending = null;
+            int ticks = 0;
+            src.RequestFrameOverride = (_, f) => pending = f;
+            clock.Tick += (_, _) => ticks++;
+
+            void Step(double ms)
+            {
+                var fn = pending;
+                pending = null;
+                fn?.Invoke(TimeSpan.FromMilliseconds(ms));
+            }
+
+            clock.Start();
+            Step(0);
+            Assert.Equal(1, ticks);
+            Assert.False(src.IsCalmIdle);
+            Assert.True(src.IsParked);
+            Assert.InRange(src.ParkTimer!.Interval.TotalMilliseconds, 25, 35);
+
+            // After 5 s without input, effective cadence steps down from 33 ms (30 Hz) to 66.7 ms (15 Hz).
+            clockTime.Advance(TimeSpan.FromSeconds(5));
+            Assert.True(src.IsCalmIdle);
+            var promote = typeof(DispatcherTimer).GetMethod("Promote", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+            promote.Invoke(src.ParkTimer!, null);
+            Dispatcher.UIThread.RunJobs();
+            Step(33);
+            Assert.Equal(2, ticks);
+            Assert.True(src.IsParked);
+            Assert.InRange(src.ParkTimer!.Interval.TotalMilliseconds, 58, 70);
+
+            // Next user input instantly leaves calm idle, unparks, and restores 30 Hz cadence.
+            w.RaiseEvent(new global::Avalonia.Input.KeyEventArgs { RoutedEvent = global::Avalonia.Input.InputElement.KeyDownEvent, Key = global::Avalonia.Input.Key.A });
+            Assert.False(src.IsCalmIdle);
+            Assert.False(src.IsParked);
+            Assert.True(src.IsRequesting);
+            Assert.NotNull(pending);
+            Step(66);
+            Assert.Equal(3, ticks);
+            Assert.True(src.IsParked);
+            Assert.InRange(src.ParkTimer!.Interval.TotalMilliseconds, 25, 35);
+        }
+        finally
+        {
+            clock.Stop();
+            w.Close();
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task WindowCadenceControlPausesUnfocusedAfterActivationAndIgnoresNeverActivatedHeadlessWindow() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        EnsureApp();
+        TopLevelFrameSource.ResetSharedBeatsForTests();
+        var a = new Border();
+        var w = new Window { Width = 100, Height = 100, Content = a, ShowActivated = false };
+        w.Show();
+        var clock = new FrameClock(a) { Interval = TimeSpan.FromMilliseconds(33) };
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            var src = TopLevelFrameSource.For(w);
+            src.EnableWindowCadenceControl();
+
+            Action<TimeSpan>? pending = null;
+            int ticks = 0;
+            src.RequestFrameOverride = (_, f) => pending = f;
+            clock.Tick += (_, _) => ticks++;
+
+            void Step(double ms)
+            {
+                var fn = pending;
+                pending = null;
+                fn?.Invoke(TimeSpan.FromMilliseconds(ms));
+            }
+
+            // Headless windows that are never activated stay unaffected even if deactivated is reported.
+            src.SetWindowActive(false);
+            Assert.False(src.IsUnfocusedPaused);
+            clock.Start();
+            Step(0);
+            Assert.Equal(1, ticks);
+
+            // Once activated, losing focus pauses the window source until reactivated.
+            src.SetWindowActive(true);
+            Assert.False(src.IsUnfocusedPaused);
+            src.SetWindowActive(false);
+            Assert.True(src.IsUnfocusedPaused);
+            Assert.False(src.IsParked);
+            Assert.False(src.IsRequesting);
+            Assert.True(src.Gated(clock));
+            Assert.Equal(TimeSpan.MaxValue, src.UntilNextBeat(TimeSpan.FromMilliseconds(100)));
+
+            // Reactivation resumes immediately.
+            src.SetWindowActive(true);
+            Assert.False(src.IsUnfocusedPaused);
+            Assert.True(src.IsRequesting);
+            Assert.NotNull(pending);
+            Step(100);
+            Assert.Equal(2, ticks);
+        }
+        finally
+        {
+            clock.Stop();
+            w.Close();
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task TopLevelClosedUnhooksWindowCadenceControlAndShellOptsIn() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        EnsureApp();
+        TopLevelFrameSource.ResetSharedBeatsForTests();
+        var plain = new Window { Width = 100, Height = 100 };
+        plain.Show();
+        try
+        {
+            var plainSrc = TopLevelFrameSource.For(plain);
+            Assert.False(plainSrc.IsCadenceControlEnabled);
+
+            int EventCount(string name) =>
+                (typeof(WindowBase).GetField(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)?.GetValue(plain) as Delegate)?.GetInvocationList().Length ?? 0;
+            int activatedBefore = EventCount("Activated");
+            int deactivatedBefore = EventCount("Deactivated");
+
+            plainSrc.EnableWindowCadenceControl();
+            Assert.True(plainSrc.IsCadenceControlEnabled);
+            Assert.Equal(activatedBefore + 1, EventCount("Activated"));
+            Assert.Equal(deactivatedBefore + 1, EventCount("Deactivated"));
+
+            plain.Close();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(plainSrc.IsCadenceControlEnabled);
+            Assert.False(plainSrc.IsUnfocusedPaused);
+            Assert.Equal(activatedBefore, EventCount("Activated"));
+            Assert.Equal(deactivatedBefore, EventCount("Deactivated"));
+            Assert.Equal(0, TopLevelFrameSource.ActiveSourceCountForTests);
+        }
+        finally { plain.Close(); }
+
+        // MainShellWindow opts into window cadence control by default and cleans up on Close.
+        var shell = new global::ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow();
+        try
+        {
+            var shellSrc = TopLevelFrameSource.For(shell);
+            Assert.True(shellSrc.IsCadenceControlEnabled);
+            shell.MarkExitRequestedForTest();
+            shell.Close();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(shellSrc.IsCadenceControlEnabled);
+        }
+        finally
+        {
+            shell.MarkExitRequestedForTest();
+            shell.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
         return Task.CompletedTask;
     });
 }
