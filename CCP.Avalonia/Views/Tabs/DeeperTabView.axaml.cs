@@ -47,14 +47,27 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty && IsVisible) RefreshWebcamColumn(); };
         }
 
+        private TopLevel? _hookedTopLevel;
+        private bool _subscriptionsHooked;
+
         protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
         {
             base.OnAttachedToVisualTree(e);
-            Platform.WebcamTracker.Instance.StateChanged += RefreshWebcamStatus;
+            if (!_subscriptionsHooked)
+            {
+                Platform.WebcamTracker.Instance.StateChanged += RefreshWebcamStatus;
+                CoreMods.ModChanged += OnModChanged;
+                CoreSettings.Current.PropertyChanged += OnWebcamSettingsChanged;
+                Platform.WebcamTracker.Instance.StateChanged += RefreshWebcamColumn;
+                _subscriptionsHooked = true;
+            }
+            if (TopLevel.GetTopLevel(this) is { } top && !ReferenceEquals(_hookedTopLevel, top))
+            {
+                if (_hookedTopLevel != null) _hookedTopLevel.Closed -= OnHostTopLevelClosed;
+                _hookedTopLevel = top;
+                _hookedTopLevel.Closed += OnHostTopLevelClosed;
+            }
             RefreshWebcamStatus();
-            CoreMods.ModChanged += OnModChanged;
-            CoreSettings.Current.PropertyChanged += OnWebcamSettingsChanged;
-            Platform.WebcamTracker.Instance.StateChanged += RefreshWebcamColumn;
             RefreshWebcamColumn();
             ApplyFeatureArt();
             if (Owner is { } shell) shell.InitializeDeeperHub();
@@ -63,21 +76,45 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
         {
-            FinishImportReveal();
-            _searchDebounce?.Stop();
-            Platform.WebcamTracker.Instance.StateChanged -= RefreshWebcamStatus;
-            CoreMods.ModChanged -= OnModChanged;
-            CoreSettings.Current.PropertyChanged -= OnWebcamSettingsChanged;
-            Platform.WebcamTracker.Instance.StateChanged -= RefreshWebcamColumn;
+            CleanupSubscriptionsAndTimers();
             base.OnDetachedFromVisualTree(e);
         }
 
-        internal void RefreshWebcamStatus() => Helpers.WebcamStatusPresentation.Paint(this,
-            "WebcamStatusChipDeeperDot", "TxtWebcamStatusChipDeeper", Platform.WebcamTracker.Instance.State);
+        private void OnHostTopLevelClosed(object? sender, EventArgs e) => CleanupSubscriptionsAndTimers();
+
+        private void CleanupSubscriptionsAndTimers()
+        {
+            FinishImportReveal();
+            _searchDebounce?.Stop();
+            if (_hookedTopLevel != null)
+            {
+                _hookedTopLevel.Closed -= OnHostTopLevelClosed;
+                _hookedTopLevel = null;
+            }
+            if (_subscriptionsHooked)
+            {
+                Platform.WebcamTracker.Instance.StateChanged -= RefreshWebcamStatus;
+                CoreMods.ModChanged -= OnModChanged;
+                CoreSettings.Current.PropertyChanged -= OnWebcamSettingsChanged;
+                Platform.WebcamTracker.Instance.StateChanged -= RefreshWebcamColumn;
+                _subscriptionsHooked = false;
+            }
+        }
+
+        internal void RefreshWebcamStatus()
+        {
+            if (_hookedTopLevel is { PlatformImpl: null }) return;
+            Helpers.WebcamStatusPresentation.Paint(this,
+                "WebcamStatusChipDeeperDot", "TxtWebcamStatusChipDeeper", Platform.WebcamTracker.Instance.State);
+        }
 
         /// <summary>ModChanged can be raised off the UI thread, so the repaint is marshalled.</summary>
         private void OnModChanged(object? sender, ModPackage mod) =>
-            Dispatcher.UIThread.Post(ApplyFeatureArt);
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_subscriptionsHooked || _hookedTopLevel is { PlatformImpl: null }) return;
+                ApplyFeatureArt();
+            });
 
         /// <summary>
         /// The two deeper.png plates, mod override first - the split of WPF's ModResourceResolver
@@ -109,7 +146,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         internal void RefreshWebcamColumn()
         {
             if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(RefreshWebcamColumn); return; }
-            if (ViewModel == null) return;
+            if (ViewModel == null || _hookedTopLevel is { PlatformImpl: null }) return;
             ViewModel.RefreshWebcamColumn();
             bool consented = WebcamConsent.IsCurrent(CoreSettings.Current);
             DeeperWebcamConsentCard.Background = new SolidColorBrush(consented
@@ -193,7 +230,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// <summary>WPF DeeperTab_PreviewKeyDown: Ctrl+F anywhere on the tab focuses the search box.</summary>
         private void DeeperTab_KeyDown(object? sender, KeyEventArgs e)
         {
-            if (e.Key != Key.F || !e.KeyModifiers.HasFlag(KeyModifiers.Control) || TxtDeeperSearch is not { } box) return;
+            if (e.Key != Key.F || !e.KeyModifiers.HasFlag(KeyModifiers.Control)
+                || !DeeperFullBody.IsVisible || TxtDeeperSearch is not { } box) return;
             box.Focus();
             box.SelectAll();
             e.Handled = true;
@@ -206,6 +244,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             => Owner?.BtnDeeperNewEnhancement_Click(sender, e);
         private void BtnDeeperOpenLibraryFolder_Click(object? sender, RoutedEventArgs e) => Owner?.OpenDeeperLibraryFolder();
         private void BtnDeeperOpenPlayer_Click(object? sender, RoutedEventArgs e) => Owner?.BtnDeeperOpenPlayer_Click();
+        // ---- Play-only view (MainShellWindow.DeeperPlayView.cs) ----
+        private void CmbDeeperPlayFile_SelectionChanged(object? sender, SelectionChangedEventArgs e) => Owner?.CmbDeeperPlayFile_SelectionChanged(sender, e);
+        private void BtnDeeperPlayBrowse_Click(object? sender, RoutedEventArgs e) => Owner?.BtnDeeperPlayBrowse_Click(sender, e);
+        private void BtnDeeperPlayStart_Click(object? sender, RoutedEventArgs e) => Owner?.BtnDeeperPlayStart_Click(sender, e);
+        private void BtnDeeperOpenFullLayout_Click(object? sender, RoutedEventArgs e) => Owner?.BtnDeeperOpenFullLayout_Click(sender, e);
+        private void BtnDeeperBackToPlayView_Click(object? sender, RoutedEventArgs e) => Owner?.BtnDeeperBackToPlayView_Click(sender, e);
         private void BtnDeeperTutorial_Click(object? sender, RoutedEventArgs e) => Owner?.StartDeeperTabTutorial();
         // WPF MainWindow.BlinkTrainer.cs:1410: both setup cards use the same handlers.
         private BlinkTrainerTabView? WebcamActions => Owner?.Named<BlinkTrainerTabView>("BlinkTrainerTab");
@@ -364,6 +408,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         public DeeperTabViewModel() { }
 
         public event PropertyChangedEventHandler? PropertyChanged;
+        internal IReadOnlyList<EnhancementLibraryEntry> AllEntries => _allEntries;
         public ObservableCollection<DeeperLibraryRowVm> FilteredEntries { get; } = new();
         public DeeperFilter.MediaTypeFilter MediaType => _mediaType;
         public bool Haptics => _haptics;

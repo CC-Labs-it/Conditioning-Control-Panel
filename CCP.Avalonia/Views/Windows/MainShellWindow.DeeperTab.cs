@@ -218,7 +218,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 case DownloadResult.OpenError oe:
                     n.Show(string.Format(Loc.Get("catalogue_lookup_toast_open_failed_fmt"), oe.LocalFilename),
                         Helpers.NotificationType.Warning, TimeSpan.FromSeconds(10),
-                        Loc.Get("catalogue_lookup_action_open_library"), () => ShowTab("deeper"));
+                        Loc.Get("catalogue_lookup_action_open_library"), () => ShowDeeperEditorLayout());
                     break;
             }
         }

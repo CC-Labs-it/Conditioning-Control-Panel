@@ -427,7 +427,7 @@ public sealed class DeeperHubTests
 
             w = new MainShellWindow();
             w.Show();
-            w.ShowTab("deeper");                     // every door rescans (WPF TabNavigation.cs:358)
+            w.ShowDeeperEditorLayout();              // full library layout (every door rescans)
             Dispatcher.UIThread.RunJobs();
             var view = w.Named<DeeperTabView>("DeeperTab")!;
             var vm = (DeeperTabViewModel)view.DataContext!;
@@ -588,7 +588,7 @@ public sealed class DeeperHubTests
 
             w = new MainShellWindow();
             w.Show();
-            w.ShowTab("deeper");
+            w.ShowDeeperEditorLayout();
             Dispatcher.UIThread.RunJobs();
             var view = w.Named<DeeperTabView>("DeeperTab")!;
             var vm = (DeeperTabViewModel)view.DataContext!;

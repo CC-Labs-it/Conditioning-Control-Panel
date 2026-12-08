@@ -80,7 +80,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private void ReloadDeeperLibraryFromDisk()
         {
             if (Named<DeeperTabView>("DeeperTab") is { DataContext: DeeperTabViewModel model } view)
+            {
                 model.ReloadLibrary(probeDurations: view.IsVisible);
+                RefreshDeeperPlayView();
+            }
         }
 
         /// <summary>WPF ApplyDeeperFilterAndSort after a submission record changed: repaint badges.</summary>
@@ -231,7 +234,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         internal void StartDeeperTabTutorial()
         {
-            ShowTab("deeper");
+            ShowDeeperEditorLayout();
             UpdateDeeperWelcomeCardVisibility();
             CoreTutorial.Start("Deeper");
         }
