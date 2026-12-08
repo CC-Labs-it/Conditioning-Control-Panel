@@ -70,10 +70,10 @@ internal sealed class FirstShowEffects : Control, IDisposable
     internal readonly ChaosFxLayer Fx;
     /// <summary>Test seam: MotionFx.ParticlesAllowedByLevel (spawn sparks, trails, gather and reveal bursts).</summary>
     internal Func<bool> Particles = () => global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.ParticlesAllowedByLevel;
-    /// <summary>Test seam: the gate of the pop burst, a user's own click (WPF Pop :313 asks MotionFx.AllowParticles).
-    /// <see cref="global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.AllowFeedbackParticles"/>:
-    /// WPF's gate at the user's own settings; the CPU path's lighter tier does not remove it.</summary>
-    internal Func<bool> PopParticles = () => global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.AllowFeedbackParticles;
+    /// <summary>Test seam: the gate of the pop burst, a user's own click (WPF Pop :313 asks MotionFx.ParticlesAllowedByLevel).
+    /// <see cref="global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.FeedbackParticlesAllowedByLevel"/>:
+    /// WPF's level gate at the user's own settings; the CPU path's lighter tier and PanelQuiet do not remove it.</summary>
+    internal Func<bool> PopParticles = () => global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.FeedbackParticlesAllowedByLevel;
     internal int SparkCount => Fx.ParticleCount + Fx.RippleCount;
     /// <summary>Tests: render the frame without the spark field, to diff the burst out of an otherwise identical frame.</summary>
     internal bool DrawSparks = true;

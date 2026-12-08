@@ -21,6 +21,7 @@ public partial class SettingsTabView
     // WPF binds discovery on App.DeeperHost (App.xaml.cs:3520), apart from the library bridge's own host
     // (BrowserEnhancementBridge.cs:21), so a library re-evaluation never touches a discovered enhancement.
     private readonly EnhancementHostService _browserDiscoveryHost = new();
+    private IDisposable? _browserDiscoveryAchievements;
     private WebHostVideoTimeSource? _browserDiscoverySource;
     private CancellationTokenSource? _browserDiscoveryCancellation;
     private bool _browserDiscoveryPanicStopped;
@@ -57,6 +58,8 @@ public partial class SettingsTabView
     private void UnloadBrowserDiscovery()
     {
         _browserDiscoveryHost.Unload();
+        _browserDiscoveryAchievements?.Dispose();
+        _browserDiscoveryAchievements = null;
         _browserDiscoverySource?.Dispose();
         _browserDiscoverySource = null;
     }
@@ -132,6 +135,8 @@ public partial class SettingsTabView
             var webcam = new BrowserEnhancementWebcam();
             // WPF BrowserAutoDiscovery.cs:167 binds on the real dispatcher, which runs Speak (IActionDispatcher.cs:374).
             var dispatcher = new SpeakActionDispatcher(BrowserSpeakSessionFactory ?? BrowserSpeakRuntime.CreateSession, new BrowserEnhancementDispatcher());
+            _browserDiscoveryAchievements?.Dispose();
+            _browserDiscoveryAchievements = App.WatchEnhancementCompletions(_browserDiscoveryHost);
             if (!_browserDiscoveryHost.Bind(source, source.Attach, source.Detach, dispatcher, webcam))
             {
                 webcam.Dispose();

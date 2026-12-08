@@ -63,7 +63,23 @@ namespace ConditioningControlPanel
 
         private static void Noop() { }
 
-        public static void Duck(int strength = 80) { try { DuckProvider?.Invoke(strength); } catch { } }
+        [ThreadStatic]
+        private static (string? File, string? Member) _currentDuckCaller;
+
+        /// <summary>WPF AudioService.cs:976: the active Duck call's formatted caller ("File.Member" or "unknown").</summary>
+        internal static string CurrentDuckCaller =>
+            Services.Audio.RecentSounds.DuckCaller(_currentDuckCaller.File, _currentDuckCaller.Member);
+
+        public static void Duck(int strength = 80,
+            [System.Runtime.CompilerServices.CallerFilePath] string callerFile = "",
+            [System.Runtime.CompilerServices.CallerMemberName] string callerMember = "")
+        {
+            var prev = _currentDuckCaller;
+            _currentDuckCaller = (callerFile, callerMember);
+            try { DuckProvider?.Invoke(strength); }
+            catch { }
+            finally { _currentDuckCaller = prev; }
+        }
         public static void ForceUnduck() { try { ForceUnduckProvider?.Invoke(); } catch { } }
         public static void Unduck(long generation = -1) { try { UnduckProvider?.Invoke(generation); } catch { } }
         public static long DuckGeneration { get { try { return DuckGenerationProvider?.Invoke() ?? 0; } catch { return 0; } } }

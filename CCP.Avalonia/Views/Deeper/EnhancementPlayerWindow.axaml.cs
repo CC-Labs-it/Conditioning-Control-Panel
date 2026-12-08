@@ -139,7 +139,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         // Largest video's page rect as viewport fractions (WPF BrowserVideoTimeSource.cs:36,109), for gaze rules.
         private double[] _videoRect = { 0, 0, 1, 1 };
         private static readonly List<EnhancementPlayerWindow> OpenPlayers = new();
-        internal static bool IsAnyEnhancementRunning => OpenPlayers.Any(p => p._deeperEngine?.IsRunning == true);
+        internal static bool IsAnyEnhancementRunning => OpenPlayers.Any(p => p._deeperHost?.IsRunning == true);
         private string? _audioPath;
         private int _audioLoad;
         private bool _audioDurationRemembered;
@@ -1188,7 +1188,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         private void UiTimer_Tick(object? sender, EventArgs e)
         {
             TickPlayerInput();
-            _deeperMinutes.Follow(_deeperEngine?.IsRunning == true && _deeperSource?.IsPlaying == true);
+            _deeperMinutes.Follow(_deeperHost?.IsActivelyPlaying == true);
             if (_miniScrubbing) return;
 
             if (_isVideoMode) _ = PollVideoTimeAsync();

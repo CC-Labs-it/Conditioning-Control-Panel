@@ -848,6 +848,53 @@ namespace ConditioningControlPanel.Avalonia
             else global::Avalonia.Threading.Dispatcher.UIThread.Post(Credit);
         }
 
+        // WPF Services/GamificationBridge.cs:82-83,190-191,658-679: subscribe to EnhancementHostService
+        // completions with an explicit unsubscribe handle so neither player teardown nor tests leak.
+        internal static IDisposable WatchEnhancementCompletions(Services.Deeper.EnhancementHostService host)
+        {
+            host.EnhancementCompleted -= OnEnhancementCompleted;
+            host.EnhancementCompleted += OnEnhancementCompleted;
+            return new EnhancementCompletionSubscription(host);
+        }
+
+        internal static void UnwatchEnhancementCompletions(Services.Deeper.EnhancementHostService host) =>
+            host.EnhancementCompleted -= OnEnhancementCompleted;
+
+        private sealed class EnhancementCompletionSubscription(Services.Deeper.EnhancementHostService host) : IDisposable
+        {
+            private Services.Deeper.EnhancementHostService? _host = host;
+            public void Dispose()
+            {
+                if (Interlocked.Exchange(ref _host, null) is { } h)
+                    h.EnhancementCompleted -= OnEnhancementCompleted;
+            }
+        }
+
+        internal static void OnEnhancementCompleted(object? sender, Services.Deeper.EnhancementCompletedEventArgs e)
+        {
+            try
+            {
+                var achievements = Achievements;
+                if (achievements == null) return;
+                var p = achievements.Progress;
+                p.EnhancementsPlayed++;
+                achievements.IsDirty = true;
+
+                achievements.TryUnlock("going_deeper");
+                if (p.EnhancementsPlayed >= AchievementRules.DownTheRabbitHolePlays)
+                    achievements.TryUnlock("down_the_rabbit_hole");
+                if (e.DistinctTriggerTypes >= AchievementRules.OnRailsTriggerTypes)
+                    achievements.TryUnlock("on_rails");
+                if (e.WebcamTriggerUsed)
+                    achievements.TryUnlock("wired_in");
+                if (e.GazeHeldFull)
+                    achievements.TryUnlock("dont_look_away");
+                if (e.Featured)
+                    achievements.TryUnlock("directors_cut");
+            }
+            catch (Exception ex) { Serilog.Log.Warning(ex, "Enhancement completed achievement handler failed"); }
+        }
+
         /// <summary>WPF FlashDisplayed / SubliminalDisplayed / OnBubblePopped, as a MemorySignalWriter feature id.</summary>
         internal static event Action<string>? FeatureUsed;
         internal static void NoteFeatureUsed(string feature) => FeatureUsed?.Invoke(feature);

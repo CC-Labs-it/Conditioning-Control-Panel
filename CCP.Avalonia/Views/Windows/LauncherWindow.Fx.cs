@@ -672,9 +672,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             try
             {
-                if (anchor == null || !Env.AllowFeedbackParticles || !anchor.IsEffectivelyVisible || anchor.Bounds.Width <= 0) return;   // a press: kept on the CPU path (fix3 pop 1b)
+                if (anchor == null || !Env.FeedbackParticlesAllowedByLevel || !anchor.IsEffectivelyVisible || anchor.Bounds.Width <= 0) return;   // WPF LauncherWindow.Fx.cs:281: ParticlesAllowedByLevel, kept on CPU path
                 if (anchor.TranslatePoint(new Point(anchor.Bounds.Width / 2, anchor.Bounds.Height / 2), BurstLayer) is not { } p) return;
                 if (p.X < 0 || p.Y < 0 || p.X > BurstLayer.Bounds.Width || p.Y > BurstLayer.Bounds.Height) return;
+                BurstLayer.RunDuringShow = true;
                 BurstLayer.Burst(p.X, p.Y, color, count);
             }
             catch (Exception ex) { Log.Debug(ex, "[Launcher] burst failed"); }
