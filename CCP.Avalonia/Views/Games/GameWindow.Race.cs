@@ -53,6 +53,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// <summary>The watchdog clock (P08); tests step it.</summary>
         internal static Func<DateTime> RaceUtcNow = () => DateTime.UtcNow;
         internal bool RaceWatchRunning => _raceHeartbeatWatch?.IsEnabled == true;
+        internal bool RaceExitWatchdogArmed => _raceExitWatchdog != null;
 
         /// <summary>WPF Launch after the gate: fresh run state, heartbeat watch, presence. On Opened.</summary>
         private void StartRace()
@@ -143,8 +144,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     return true;
                 case "exit":
                     RaceStopTrack();   // WPF CaucusHostService.cs:383
-                    _raceExiting = true;   // the shell arms the 1200 ms close (WPF ArmExitWatchdog)
-                    return false;
+                    _raceExiting = true;
+                    ArmRaceExitWatchdog();
+                    return true;
                 default:
                     return false;
             }
@@ -157,24 +159,26 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             try
             {
                 DisposeRaceCloud();
-                if (IsReady && !_raceExiting)
+                RaceStopTrack();
+                if (IsReady && !_raceExiting && !_closing)
                 {
                     _raceExiting = true;
                     Post(new { type = "exit-request" });
                     ArmRaceExitWatchdog();
                 }
-                else Close();
+                else if (!_closing) Close();
             }
             catch (Exception ex)
             {
                 Log.Debug("RaceHost: exit-request failed: {E}", ex.Message);
-                Close();
+                if (!_closing) Close();
             }
         }
 
         private void ArmRaceExitWatchdog()
         {
             _raceExitWatchdog?.Dispose();
+            if (_closing) { _raceExitWatchdog = null; return; }
             _raceExitWatchdog = DispatcherTimer.RunOnce(Close, TimeSpan.FromMilliseconds(1200));
         }
 
@@ -222,7 +226,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 returnToCasino = false,   // no Back Room cabinet on this head
             },
             modId = RaceSafe(() => CoreMods.ActiveModId, "builtin-sissyhypno"),
-            modContent = (object?)null,   // WPF DtrhModContent.BuildInitPayload: null = shipped assets
+            modContent = RaceSafe(DtrhModContent, (object?)null),   // WPF CaucusHostService.cs:285: null = shipped assets
         };
 
         private static T RaceSafe<T>(Func<T> read, T fallback)
