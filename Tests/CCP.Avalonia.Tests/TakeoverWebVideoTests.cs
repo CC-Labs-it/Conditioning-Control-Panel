@@ -10,11 +10,15 @@ using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Views.Chaos;
 using ConditioningControlPanel.Avalonia.Views.Controls;
+using ConditioningControlPanel.Avalonia.Views.Games;
 using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Avalonia.Views.Windows;
+using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Browser;
+using ConditioningControlPanel.Services.Chaos;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -273,6 +277,7 @@ public sealed class TakeoverWebVideoTests
             for (var i = 0; i < 3; i++)
             {
                 shell.PerformAutonomy(AutonomyActionType.WebVideo);
+                host.OnNavigationCompleted(navigated[^1], success: true);
                 host.OnWebMessage("{\"type\":\"videoEnded\"}");
             }
 
@@ -289,9 +294,11 @@ public sealed class TakeoverWebVideoTests
                 "https://127.0.0.1/video/b.html",
                 "https://127.0.0.1/video/c.html",
             });
+            host.OnNavigationCompleted(navigated[^1], success: true);
             host.OnWebMessage("{\"type\":\"videoEnded\"}");
 
-            // Explicit emptied per-mod user override stops playback instead of falling back to built-ins (ccp-bugs #1754).
+            // Explicit emptied per-mod user override stops playback instead of falling back to built-ins (ccp-bugs #1754),
+            // both with CoreMods.Service detached and with a live ModService attached.
             shell.AutonomyVideoLinks = null;
             CoreSettings.Current.ActiveModId = "custom-mod";
             CoreSettings.Current.VideoLinksByMod = new Dictionary<string, Dictionary<string, string>>
@@ -302,6 +309,25 @@ public sealed class TakeoverWebVideoTests
             shell.PerformAutonomy(AutonomyActionType.WebVideo);
             Assert.Equal(4, navigated.Count);
             Assert.Null(BrowserMediaSession.Shared.Owner);
+
+            var prevModService = CoreMods.Service;
+            using (new CoreModsSnapshot())
+            {
+                try
+                {
+                    var mods = new ModService();
+                    CoreMods.Attach(mods);
+                    mods.SetUserVideoLinks(new Dictionary<string, string>());
+                    Assert.False(shell.Autonomy.CanPerform(AutonomyActionType.WebVideo));
+                    shell.PerformAutonomy(AutonomyActionType.WebVideo);
+                    Assert.Equal(4, navigated.Count);
+                    Assert.Null(BrowserMediaSession.Shared.Owner);
+                }
+                finally
+                {
+                    typeof(CoreMods).GetProperty(nameof(CoreMods.Service))!.SetValue(null, prevModService);
+                }
+            }
 
             return Task.CompletedTask;
         });
@@ -465,8 +491,15 @@ public sealed class TakeoverWebVideoTests
             Assert.True(media.IsPlaying);
             media.OnMediaStopped("done");
 
+            // End an Autonomy WebVideo via videoEnded (leaving _autonomyWebVideoActive armed with the stale claim)
+            // before AI chat starts its own HypnoTube video; stopping Autonomy must not touch the AI video.
             Assert.True(shell.SetAutonomyEnabled(true));
             Dispatcher.UIThread.RunJobs();
+            shell.PerformAutonomy(AutonomyActionType.WebVideo);
+            host.OnNavigationCompleted(new Uri("https://127.0.0.1/video/one.html"), success: true);
+            host.OnWebMessage("{\"type\":\"videoEnded\"}");
+            Assert.Null(media.Owner);
+
             Assert.True(shell.PlayHypnoTubeFromAi("https://127.0.0.1/video/ai-asked.html"));
             Assert.Equal(BrowserMediaSession.MediaOwner.Autonomy, media.Owner);
             Assert.True(media.IsTakeover);
@@ -474,6 +507,177 @@ public sealed class TakeoverWebVideoTests
             Assert.Equal(BrowserMediaSession.MediaOwner.Autonomy, media.Owner);
             Assert.True(media.IsTakeover);
             Assert.True(media.HoldsScreen);
+
+            return Task.CompletedTask;
+        });
+
+    [Fact]
+    public Task ActiveGamesChaosExitAndClose_BlockAutonomyWebVideoAndArcademyOwnsScreen() =>
+        WithShellAsync((shell, _, navigated, _) =>
+        {
+            var media = BrowserMediaSession.Shared;
+            bool Can() => shell.Autonomy.CanPerform(AutonomyActionType.WebVideo);
+
+            // Arcademy owns the screen for remote, AI and Autonomy WebVideo.
+            var arcademy = new GameWindow(new GameWindow.Game("arcademy", "launcher_game_arcademy_title", "arcademy/index.html"));
+            try
+            {
+                arcademy.Show();
+                Assert.False(Can());
+                shell.PerformAutonomy(AutonomyActionType.WebVideo);
+                Assert.Empty(navigated);
+                Assert.Null(media.Owner);
+                Assert.Equal(Loc.GetF("remote_browser_screen_busy", "The Arcademy"),
+                    shell.PlayHypnotubeFromRemote("https://127.0.0.1/video/remote.html"));
+                Assert.False(shell.PlayHypnoTubeFromAi("https://127.0.0.1/video/ai.html"));
+            }
+            finally { arcademy.Close(); }
+            Assert.True(Can());
+
+            // Non-screen-owning game (Breakout) still blocks Autonomy WebVideo so RunLadder Panic stays intact.
+            var breakout = new GameWindow(new GameWindow.Game("breakout", "title", "index.html"));
+            try
+            {
+                breakout.Show();
+                Assert.False(Can());
+                shell.PerformAutonomy(AutonomyActionType.WebVideo);
+                Assert.Empty(navigated);
+                Assert.Null(media.Owner);
+            }
+            finally { breakout.Close(); }
+            Assert.True(Can());
+
+            // Active Chaos run blocks Autonomy WebVideo.
+            ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3, BoonDraftEnabled = false });
+            try
+            {
+                Assert.True(ChaosRunHost.IsActive);
+                Assert.False(Can());
+                shell.PerformAutonomy(AutonomyActionType.WebVideo);
+                Assert.Empty(navigated);
+                Assert.Null(media.Owner);
+            }
+            finally { ChaosRunHost.ForceShutdown(); }
+            Assert.True(Can());
+
+            // Exit requested blocks CanPerformWebVideo and TriggerAutonomyWebVideo.
+            shell.MarkExitRequestedForTest();
+            Assert.False(Can());
+            shell.PerformAutonomy(AutonomyActionType.WebVideo);
+            Assert.Empty(navigated);
+            Assert.Null(media.Owner);
+
+            // Closed window blocks CanPerformWebVideo and TriggerAutonomyWebVideo.
+            shell.Close();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(Can());
+            shell.PerformAutonomy(AutonomyActionType.WebVideo);
+            Assert.Empty(navigated);
+            Assert.Null(media.Owner);
+
+            return Task.CompletedTask;
+        });
+
+    [Fact]
+    public Task BrowserMediaStopped_PreservesExternalLockCardClaimAndIgnoresStaleOutgoingMessages() =>
+        WithShellAsync((shell, host, navigated, _) =>
+        {
+            var media = BrowserMediaSession.Shared;
+
+            // When BrowserMediaSession.HoldsScreen is already false (e.g. user watch link or cross-origin/audio-only
+            // ccpRemixMedia), ccpMedia stopped must not wipe LockCardWindow.WebVideoClaimed.
+            Assert.False(media.HoldsScreen);
+            LockCardWindow.BeginWebVideoTakeover();
+            LockCardWindow.CompleteWebVideoNavigation(true);
+            Assert.True(LockCardWindow.WebVideoClaimed);
+            host.OnWebMessage("{\"type\":\"ccpMedia\",\"state\":\"stopped\",\"reason\":\"ended\"}");
+            Assert.True(LockCardWindow.WebVideoClaimed);
+            LockCardWindow.EndWebVideo();
+
+            // Stale outgoing-page non-navigated stopped and videoEnded arriving before replacement navigation completes
+            // must not wipe the new takeover claim or LockCardWindow claim.
+            shell.PerformAutonomy(AutonomyActionType.WebVideo);
+            Assert.Single(navigated);
+            Assert.Equal(BrowserMediaSession.MediaOwner.Autonomy, media.Owner);
+            Assert.True(media.HoldsScreen);
+            Assert.True(LockCardWindow.WebVideoClaimed);
+
+            host.OnWebMessage("{\"type\":\"ccpMedia\",\"state\":\"stopped\",\"reason\":\"paused\"}");
+            host.OnWebMessage("{\"type\":\"ccpMedia\",\"state\":\"stopped\",\"reason\":\"ended\"}");
+            host.OnWebMessage("{\"type\":\"videoEnded\"}");
+            Assert.Equal(BrowserMediaSession.MediaOwner.Autonomy, media.Owner);
+            Assert.True(media.HoldsScreen);
+            Assert.True(LockCardWindow.WebVideoClaimed);
+
+            // Once the new page finishes navigating, real videoEnded (e.g. playlist noPlayButton) ends cleanly.
+            host.OnNavigationCompleted(navigated[0], success: true);
+            host.OnWebMessage("{\"type\":\"videoEnded\"}");
+            Assert.Null(media.Owner);
+            Assert.False(media.HoldsScreen);
+            Assert.False(LockCardWindow.WebVideoClaimed);
+
+            return Task.CompletedTask;
+        });
+
+    [Fact]
+    public Task PrePlayFsExitTeardownThrowAndStaleStopPost_KeepSessionCleanAndSafe() =>
+        WithShellAsync((shell, host, navigated, _) =>
+        {
+            var media = BrowserMediaSession.Shared;
+
+            // 1. fsExit before playback starts leaves Owner==Autonomy with !IsTakeover and !IsPlaying:
+            // Six-Blink Stop and Autonomy.Stop must still release BrowserMediaSession.Shared and LockCardWindow.
+            shell.PerformAutonomy(AutonomyActionType.WebVideo);
+            host.OnNavigationCompleted(navigated[^1], success: true);
+            host.OnWebMessage("{\"type\":\"fsExit\"}");
+            Assert.Equal(BrowserMediaSession.MediaOwner.Autonomy, media.Owner);
+            Assert.False(media.IsTakeover);
+            Assert.False(media.IsPlaying);
+            Assert.True(media.HoldsScreen);
+
+            MainShellWindow.StopAllForRecalibration(shell);
+            Assert.Null(media.Owner);
+            Assert.False(media.HoldsScreen);
+            Assert.False(LockCardWindow.WebVideoClaimed);
+
+            Assert.True(shell.SetAutonomyEnabled(true));
+            Dispatcher.UIThread.RunJobs();
+            shell.PerformAutonomy(AutonomyActionType.WebVideo);
+            host.OnNavigationCompleted(navigated[^1], success: true);
+            host.OnWebMessage("{\"type\":\"fsExit\"}");
+            shell.Autonomy.Stop();
+            Assert.Null(media.Owner);
+            Assert.False(media.HoldsScreen);
+            Assert.False(LockCardWindow.WebVideoClaimed);
+
+            // 2. A throw from EndWebVideoTakeover must not abort SetAutonomyEnabled(false) or StopAutonomyForPanic,
+            // and must still release BrowserMediaSession.Shared.
+            Assert.True(shell.SetAutonomyEnabled(true));
+            Dispatcher.UIThread.RunJobs();
+            shell.PerformAutonomy(AutonomyActionType.WebVideo);
+            var savedScriptInvoker = host.ScriptInvoker;
+            host.ScriptInvoker = _ => throw new InvalidOperationException("simulated teardown throw");
+            try
+            {
+                shell.StopAutonomyForPanic();
+                Assert.False(shell.Autonomy.IsEnabled);
+                Assert.True(shell.AutonomyStoppedForPanic);
+                Assert.Null(media.Owner);
+                Assert.False(media.HoldsScreen);
+                Assert.False(LockCardWindow.WebVideoClaimed);
+            }
+            finally { host.ScriptInvoker = savedScriptInvoker; }
+
+            // 3. A stale queued EnabledChanged(false) post after synchronous stop+restart must not cancel the new run's WebVideo.
+            Assert.True(shell.SetAutonomyEnabled(true));
+            Dispatcher.UIThread.RunJobs();
+            shell.Autonomy.Stop();
+            Assert.True(shell.Autonomy.Start(withTimer: false));
+            shell.PerformAutonomy(AutonomyActionType.WebVideo);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(BrowserMediaSession.MediaOwner.Autonomy, media.Owner);
+            Assert.True(media.HoldsScreen);
+            Assert.True(LockCardWindow.WebVideoClaimed);
 
             return Task.CompletedTask;
         });

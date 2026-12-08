@@ -95,14 +95,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             Autonomy.IsBusy = () => CoreEngine.Video?.IsPlaying == true || LockCardWindow.IsAnyOpen()
                                     || CoreEngine.BubbleCount?.IsBusy == true || PopQuizWindow.IsAnyOpen()
                                     || ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared.HoldsScreen;
-            Autonomy.Perform = (a, announced) => Dispatcher.UIThread.Post(() => PerformAutonomy(a, announced));
+            var closed = false;
+            Autonomy.Perform = (a, announced) => Dispatcher.UIThread.Post(() =>
+            {
+                if (closed || _windowClosed) return;
+                PerformAutonomy(a, announced);
+            });
             Autonomy.EnabledChanged += (_, on) =>
             {
                 if (!on && Dispatcher.UIThread.CheckAccess()) EndAutonomyWebVideoTakeover("autonomy-stop");
                 Dispatcher.UIThread.Post(() =>
                 {
-                    if (!on) CancelAutonomyPulses();
-                    else if (Autonomy.IsEnabled) RefreshVoiceInputModes();
+                    if (closed || _windowClosed) return;
+                    if (!on && !Autonomy.IsEnabled) CancelAutonomyPulses();
+                    else if (on && Autonomy.IsEnabled) RefreshVoiceInputModes();
                     FollowTakeoverQuestTick(on);
                     SetTakeoverActiveUi(on);
                     UpdateAutonomyButtonState(on);
@@ -111,13 +117,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // WPF AnnounceAction: matching mod event audio, otherwise text-only.
             Autonomy.AnnouncementMade += (_, phrase) => Dispatcher.UIThread.Post(() =>
             {
-                if (!Autonomy.IsEnabled) return;
+                if (closed || _windowClosed || !Autonomy.IsEnabled) return;
                 var audio = CompanionEventAudio.Resolve(phrase);
                 _avatarTubeWindow?.GigglePriority(phrase, audio != null, aiGenerated: false, phraseAudioPath: audio);
             });
             // WPF UiUpdates.cs:252-259,278: repaint after the palette handler on a mod switch. The button follows the
             // running scheduler here, as EnabledChanged above does (after panic it reads Start; see BtnAutonomyStartStop_Click).
-            var closed = false;
             void OnModChanged(object? _, ConditioningControlPanel.Models.ModPackage __) =>
                 Dispatcher.UIThread.Post(() => { if (!closed) UpdateAutonomyButtonState(Autonomy.IsEnabled); }, DispatcherPriority.Background);
             CoreMods.ModChanged += OnModChanged;
@@ -125,7 +130,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (RemoteCommands.AutonomyCommand == RemoteAutonomyCommand) RemoteCommands.AutonomyCommand = null;
                 if (RemoteCommands.CancelAutonomyPulses == CancelAutonomyPulses) RemoteCommands.CancelAutonomyPulses = null;
                 if (RemoteCommands.AutonomyRunning == AutonomyRunning) RemoteCommands.AutonomyRunning = null;
-                CancelAutonomyPulses(); Autonomy.Stop(); TakeoverAnnouncerOverlay.CloseActive(); _takeoverQuestTick?.Stop(); StopVoiceInput(); };
+                Autonomy.Stop(); _takeoverQuestTick?.Stop(); CancelAutonomyPulses(); TakeoverAnnouncerOverlay.CloseActive(); StopVoiceInput(); };
             OnceOpened(ResumeAutonomyOnStartup);
             // WPF App.xaml.cs:3396-3416: at ApplicationIdle, load Vosk off the UI thread, then arm on it.
             Opened += (_, _) => Dispatcher.UIThread.Post(() => Task.Run(() => _ = CoreSpeech.IsAvailable)
@@ -210,13 +215,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             finally { CompanionCore.AutonomyActionInProgress = previousAutonomy; }
         }
 
+        private bool WebVideoBlockedByHost() =>
+            Games.GameWindow.IsAnyOpen()
+            || Games.LinuxRaceHost.InFrontWindow != null
+            || Chaos.ChaosRunHost.IsActive
+            || ScreenOwningWebHostName() != null
+            || Named<Border>("RemoteControlOverlay")?.IsVisible == true;
+
         private bool CanPerformWebVideo()
         {
+            if (_windowClosed || _exitRequested) return false;
             if (CoreSettings.Current.OfflineMode || !HasBrowserEngine) return false;
             var media = ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared;
             if (media.ShouldDeferNewVideo || media.IsPlaying || media.HoldsScreen) return false;
-            if (CoreEngine.Video?.IsPlaying == true || Games.GameWindow.IsForYouOnScreen()) return false;
-            if (ScreenOwningWebHostName() != null || Named<Border>("RemoteControlOverlay")?.IsVisible == true) return false;
+            if (CoreEngine.Video?.IsPlaying == true || WebVideoBlockedByHost()) return false;
             if (LockCardWindow.InteractionBusy) return false;
             return ResolveAutonomyWebVideoLinks().Count > 0;
         }
@@ -259,6 +271,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// release the claim on failure.</summary>
         private void TriggerAutonomyWebVideo()
         {
+            if (_windowClosed || _exitRequested) return;
             if (!CoreSettings.Current.AutonomyCanTriggerWebVideo) return;
             if (CoreSettings.Current.OfflineMode)
             {
@@ -281,9 +294,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 Log.Information("AutonomyService: Mandatory video playing, skipping web video to avoid stacked playback");
                 return;
             }
-            if (Games.GameWindow.IsForYouOnScreen()
-                || ScreenOwningWebHostName() != null
-                || Named<Border>("RemoteControlOverlay")?.IsVisible == true)
+            if (WebVideoBlockedByHost())
             {
                 Log.Information("AutonomyService: Screen owned by another host, skipping web video");
                 return;
@@ -359,9 +370,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var media = ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared;
             if (_autonomyWebVideoClaim != _browserMediaClaimGeneration
                 || media.Owner != ConditioningControlPanel.Services.Browser.BrowserMediaSession.MediaOwner.Autonomy
-                || !media.IsTakeover)
+                || (!media.IsTakeover && media.IsPlaying))
                 return;
             try { EndWebVideoTakeover(); }
+            catch (Exception ex) { Log.Debug("Autonomy: EndWebVideoTakeover: {E}", ex.Message); }
             finally { media.OnMediaStopped(reason); }
         }
 
