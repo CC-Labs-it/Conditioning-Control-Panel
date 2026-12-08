@@ -126,8 +126,9 @@ public partial class ModCreatorWindow
         return $"{bytes} B";
     }
 
-    private void WriteEmotesTo(string resourcesDir)
+    private bool WriteEmotesTo(string resourcesDir)
     {
+        var complete = true;
         foreach (var row in _emoteRows.Where(r => r.Valid && r.Path != null))
         {
             var dest = System.IO.Path.Combine(resourcesDir, "emotes", $"set{row.Set.SelectedIndex + 1}");
@@ -136,8 +137,13 @@ public partial class ModCreatorWindow
                 if (Directory.Exists(dest)) Directory.Delete(dest, true);
                 CopyEmoteFolder(row.Path!, dest);
             }
-            catch (Exception ex) { Serilog.Log.Warning(ex, "Could not copy emote set {Folder}", row.Path); }
+            catch (Exception ex)
+            {
+                Serilog.Log.Warning(ex, "Could not copy emote set {Folder}", row.Path);
+                complete = false;
+            }
         }
+        return complete;
     }
 
     private static void CopyEmoteFolder(string src, string dest)

@@ -44,6 +44,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     { PickOriginalText(entry.Text); e.Handled = true; }
                 }, RoutingStrategies.Tunnel);
                 var export = new Button { Content = Loc.Get("mod_text_export"), HorizontalAlignment = HorizontalAlignment.Left };
+                ModCreatorEditSignal.MarkPassive(export);
                 export.Click += async (_, _) => await ExportOriginalTexts(entries);
                 var bar = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
                 export.Margin = new global::Avalonia.Thickness(8, 0, 0, 0);
@@ -104,6 +105,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     row = _textReplacements.Last();
                 }
                 else row.From.Text = text;
+                NoteDraftEdit();
             }
             var target = row.To;
             Dispatcher.UIThread.Post(() => { target.BringIntoView(); target.Focus(); target.CaretIndex = target.Text?.Length ?? 0; });

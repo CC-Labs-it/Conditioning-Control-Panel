@@ -66,6 +66,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (await dialog.ShowDialogSafe<bool>(this))
                 {
                     CommitFramingEdit(_artFraming, slot, working);
+                    NoteDraftEdit();
                     UpdateFrameButton(slot);
                     UpdateStatusBar();
                 }
