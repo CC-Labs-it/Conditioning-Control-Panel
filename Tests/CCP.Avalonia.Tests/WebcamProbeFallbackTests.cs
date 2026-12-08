@@ -36,9 +36,11 @@ public sealed class WebcamProbeFallbackTests
     private static void WithConsent(Action body) => AvaloniaTestDispatcher.Run(() =>
     {
         var s = CoreSettings.Current;
+        var oldDevice = Environment.GetEnvironmentVariable("CCP_WEBCAM_DEVICE");
         var old = (s.WebcamConsentGiven, s.WebcamConsentVersion, WebcamTracker.SourceFactory, WebcamTracker.StartHopForTest);
         try
         {
+            Environment.SetEnvironmentVariable("CCP_WEBCAM_DEVICE", "0");
             s.WebcamConsentGiven = true;
             s.WebcamConsentVersion = WebcamConsent.ConsentVersion;
             body();
@@ -47,6 +49,7 @@ public sealed class WebcamProbeFallbackTests
         {
             WebcamTracker.StartHopForTest = null;
             WebcamTracker.Instance.Stop();
+            Environment.SetEnvironmentVariable("CCP_WEBCAM_DEVICE", oldDevice);
             (s.WebcamConsentGiven, s.WebcamConsentVersion, WebcamTracker.SourceFactory, WebcamTracker.StartHopForTest) = old;
         }
     });
@@ -128,6 +131,54 @@ public sealed class WebcamProbeFallbackTests
             Assert.False(tracker.Start());
             Assert.Single(handles);
             Assert.True(handles[0].Disposed);
+            Assert.True(tracker.StartWasStopped);
+            Assert.False(tracker.IsRunning);
+            Assert.Equal(WebcamTrackingState.Stopped, tracker.State);
+        }
+        finally { tracker.Stop(); }
+    });
+
+    [Fact]
+    public void ShutdownDuringWarmup_ReleasesDeviceSkipsRetryAndBlocksRestart() => WithConsent(() =>
+    {
+        var tracker = new WebcamTracker();
+        var handles = new List<FakeCapture>();
+        try
+        {
+            WebcamTracker.SourceFactory = () => new OpenCvFrameSource
+            {
+                Create = (_, _) => { var cap = new FakeCapture("flat"); handles.Add(cap); return cap; },
+                Delay = _ => tracker.Shutdown()
+            };
+            Assert.False(tracker.Start());
+            Assert.Single(handles);
+            Assert.True(handles[0].Disposed);
+            Assert.True(tracker.StartWasStopped);
+            Assert.False(tracker.IsRunning);
+            Assert.Equal(WebcamTrackingState.Stopped, tracker.State);
+
+            Assert.False(tracker.Start());
+            Assert.Single(handles);
+        }
+        finally { tracker.Stop(); }
+    });
+
+    [Fact]
+    public void StopDuringDriverCreate_SkipsConfigurationProbeAndMjpgRetry() => WithConsent(() =>
+    {
+        var tracker = new WebcamTracker();
+        var handles = new List<FakeCapture>();
+        try
+        {
+            WebcamTracker.SourceFactory = () => new OpenCvFrameSource
+            {
+                Create = (_, _) => { var cap = new FakeCapture("good"); handles.Add(cap); tracker.Stop(); return cap; }
+            };
+            Assert.False(tracker.Start());
+            Assert.Single(handles);
+            Assert.True(handles[0].Disposed);
+            Assert.Empty(handles[0].Settings);
+            Assert.Equal(0, handles[0].Reads);
             Assert.True(tracker.StartWasStopped);
             Assert.False(tracker.IsRunning);
             Assert.Equal(WebcamTrackingState.Stopped, tracker.State);

@@ -122,6 +122,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 {
                     candidate = Create(index, attempt.Api);
                     if (!candidate.IsOpened()) continue;
+                    if (Abandoned()) return false;
                     AnyOpened = true;
                     if (attempt.Fourcc is { } f)
                         candidate.Set(VideoCaptureProperties.FourCC, VideoWriter.FourCC(f[0], f[1], f[2], f[3]));
@@ -172,6 +173,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     frame.CopyTo(previous);
                     havePrevious = true;
                 }
+                if (Abandoned()) return false;
                 Delay(200);
             }
             return false;
@@ -223,17 +225,23 @@ namespace ConditioningControlPanel.Avalonia.Platform
         private volatile WebcamTrackingState _state = WebcamTrackingState.Stopped;
         public WebcamTrackingState State => _state;
 
-        internal void SetTrackingState(WebcamTrackingState state)
+        private bool TrySetTrackingState(WebcamTrackingState state)
         {
             lock (_gate)
             {
                 // A frame finishing after Stop must not relight any capture indicator.
-                if (WebcamStatus.IsLive(state) && !IsRunning) return;
-                if (!WebcamStatus.IsLive(state) && IsRunning) return;
-                if (_state == state) return;
+                if (WebcamStatus.IsLive(state) && !IsRunning) return false;
+                if (!WebcamStatus.IsLive(state) && IsRunning) return false;
+                if (_state == state) return false;
                 _state = state;
+                return true;
             }
-            Dispatcher.UIThread.Post(() => { OnTrackingStateChanged?.Invoke(state); StateChanged?.Invoke(); });
+        }
+
+        internal void SetTrackingState(WebcamTrackingState state)
+        {
+            if (TrySetTrackingState(state))
+                Dispatcher.UIThread.Post(() => { OnTrackingStateChanged?.Invoke(state); StateChanged?.Invoke(); });
         }
         public event Action? OnFaceLost;
         public event Action? OnFaceFound;
@@ -522,9 +530,11 @@ namespace ConditioningControlPanel.Avalonia.Platform
             }
             finally
             {
+                var terminal = StartWasStopped ? WebcamTrackingState.Stopped : failureState;
+                bool changed = began && !published && !IsRunning && TrySetTrackingState(terminal);
                 Interlocked.Exchange(ref _busy, 0);
-                if (began && !published && !IsRunning) SetTrackingState(StartWasStopped ? WebcamTrackingState.Stopped : failureState);
-                Dispatcher.UIThread.Post(() => StateChanged?.Invoke());
+                if (changed) Dispatcher.UIThread.Post(() => { OnTrackingStateChanged?.Invoke(terminal); StateChanged?.Invoke(); });
+                else Dispatcher.UIThread.Post(() => StateChanged?.Invoke());
             }
         }
 

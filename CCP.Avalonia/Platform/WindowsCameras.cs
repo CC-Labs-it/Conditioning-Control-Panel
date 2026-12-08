@@ -101,13 +101,15 @@ namespace ConditioningControlPanel.Avalonia.Platform
         internal static IReadOnlyList<WebcamDevice> EnumerateWinRtStrict(
             Func<Task<IReadOnlyList<string?>>> findNames, TimeSpan timeout)
         {
+            var task = Task.Run(findNames);
             IReadOnlyList<string?> names;
             try
             {
-                names = Task.Run(findNames).WaitAsync(timeout).GetAwaiter().GetResult();
+                names = task.WaitAsync(timeout).GetAwaiter().GetResult();
             }
             catch (TimeoutException)
             {
+                _ = task.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
                 throw new TimeoutException("WebcamWinRtEnumerator: FindAllAsync timed out");
             }
             var devices = new List<WebcamDevice>(names.Count);
