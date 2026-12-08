@@ -76,4 +76,17 @@ public class WebKitEnvStartupTests
         if (!OperatingSystem.IsLinux()) Assert.Skip("GTK's ATK bridge and the libc environment are Linux only.");
         Assert.Equal(expected, Run("/nonexistent", null, userAtBridge: user)[2]);
     }
+
+    // Even when ApplyWebKitEnv touches no .NET env vars (PULSE_PROP already user-set, non-NVIDIA probe),
+    // libc-only NO_AT_BRIDGE=1 must not leak into .NET's Process.Start environment.
+    [Fact]
+    public void StartupKeepsNoAtBridgeOutOfDotNetChildEnvironmentWhenApplyWebKitEnvIsANoOp()
+    {
+        if (!OperatingSystem.IsLinux()) Assert.Skip("GTK's ATK bridge and the libc environment are Linux only.");
+        var lines = Run("/nonexistent", userValue: null, userPulseProp: "media.role=game", userAtBridge: null);
+        Assert.Equal("=1", lines[2]);
+        Assert.Equal("unset", lines[3]);
+        Assert.Equal("unset", lines[4]);
+        Assert.Equal("unset", lines[5]);
+    }
 }

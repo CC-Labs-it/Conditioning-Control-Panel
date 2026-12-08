@@ -17,11 +17,12 @@ internal static class WebKitContextPin
 
     internal static void Pin(IPlatformHandle? handle)
     {
+        if (!OperatingSystem.IsLinux()) return;
         var (view, wpe) = WebViewZoom.LinuxView(handle);
         if (view == IntPtr.Zero) return;
+        IntPtr webkit = IntPtr.Zero;
         try
         {
-            IntPtr webkit = IntPtr.Zero;
             foreach (var name in wpe ? new[] { "libWPEWebKit-2.0.so.1" } : ScrolllerWebKitFilter.Libraries)
                 if ((webkit = ScrolllerWebKitFilter.LoadedLibrary(name)) != IntPtr.Zero) break;
             if (webkit == IntPtr.Zero) return;
@@ -29,6 +30,7 @@ internal static class WebKitContextPin
             PinContext(getContext(view), g_object_ref);
         }
         catch (Exception ex) { Log.Debug("WebKit context pin unavailable: {E}", ex.Message); }
+        finally { if (webkit != IntPtr.Zero) NativeLibrary.Free(webkit); }
     }
 
     /// <summary>Takes one reference on a context not pinned before; true when it took one (WebKitContextPinTests).</summary>

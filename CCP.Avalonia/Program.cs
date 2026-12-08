@@ -68,17 +68,24 @@ namespace ConditioningControlPanel.Avalonia
             PerfBench.SinceMain.Start();   // --perf-bench startup clock: the first line of Main, by definition
             if (OperatingSystem.IsLinux())
             {
+                // Freeze .NET's Process.Start env snapshot to the host environ before libc-only setenv adds NO_AT_BRIDGE / FONTCONFIG_FILE.
+                _ = Environment.GetEnvironmentVariables();
                 ApplyWebKitEnv();   // before any thread or WebKitGTK init (LinuxWebKitEnv)
                 DisableAtkBridge();   // before GTK init on the GLib thread
                 HideType1Fonts();   // before Skia or GTK first reads fontconfig
-                // --webkit-env-check prints the values WebKitGTK's own getenv sees, one per line, then exits (WebKitEnvStartupTests).
+                // --webkit-env-check prints native getenv values, then .NET's view of NO_AT_BRIDGE (WebKitEnvStartupTests).
                 if (Array.IndexOf(args, "--webkit-env-check") >= 0)
                 {
+                    static string Format(string? v) => v is null ? "unset" : "=" + v;
                     foreach (var key in new[] { ConditioningControlPanel.Services.LinuxWebKitEnv.DisableDmabuf, ConditioningControlPanel.Services.LinuxWebKitEnv.PulseProp, ConditioningControlPanel.Services.LinuxWebKitEnv.NoAtBridge })
                     {
                         var native = getenv(key);
-                        Console.WriteLine(native == IntPtr.Zero ? "unset" : "=" + System.Runtime.InteropServices.Marshal.PtrToStringUTF8(native));
+                        Console.WriteLine(Format(native == IntPtr.Zero ? null : System.Runtime.InteropServices.Marshal.PtrToStringUTF8(native)));
                     }
+                    var atBridge = ConditioningControlPanel.Services.LinuxWebKitEnv.NoAtBridge;
+                    Console.WriteLine(Format(Environment.GetEnvironmentVariable(atBridge)));
+                    Console.WriteLine(Format(Environment.GetEnvironmentVariables()[atBridge] as string));
+                    Console.WriteLine(Format(new System.Diagnostics.ProcessStartInfo().Environment.TryGetValue(atBridge, out var inherited) ? inherited : null));
                     return 0;
                 }
             }
