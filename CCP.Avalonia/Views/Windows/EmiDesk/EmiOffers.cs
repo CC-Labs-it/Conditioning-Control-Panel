@@ -14,7 +14,7 @@ using Serilog;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk;
 
-// WPF Services/EmiDesk/EmiOffers.cs:42,267,414-511,536,581-711. Unsupported effects stay infeasible.
+// WPF Services/EmiDesk/EmiOffers.cs:42,64,78-81,195-245,267,288-304,324-404,414-511,536,581-711. Unsupported effects stay infeasible.
 internal static class EmiOffers
 {
     // WPF EmiOffers.cs:346-370. Scan again at the tick so newly installed media counts.
@@ -44,8 +44,10 @@ internal static class EmiOffers
     private static readonly string[] VideoExts = { ".mp4", ".webm", ".mkv", ".avi", ".mov", ".wmv", ".m4v" };
     private static readonly Random Rng = new();
     private static MandatoryVideoScheduler? _ownedVideo;
-    // Tests swap it and restore it in finally.
+    // Tests swap them and restore them in finally.
     internal static Action<string, object?> FireMoment = (moment, ctx) => EmiDeskService.Instance.Fire(moment, ctx);
+    internal static Func<bool> BookHasContent = () => AvaloniaEmiBookCards.All.Count > 0;
+    internal static Action<string> OpenExternalUrl = static url => Platform.ExternalOpener.Open(url);
 
     // shortcut: WPF caches this walk for a minute; uncached here, cache it if a big library shows in profiles.
     internal static List<string> Videos()
@@ -111,23 +113,111 @@ internal static class EmiOffers
     internal static bool EffectFeasible(string? effect)
     {
         if (string.IsNullOrWhiteSpace(effect)) return false;
-        var e = effect.Trim();
-        var desk = EmiDeskService.Instance;
-        if (e.StartsWith("open:", StringComparison.OrdinalIgnoreCase))
-            return desk.IsTargetAvailable(e.Substring(5));
-        if (e.StartsWith("pinTop:", StringComparison.OrdinalIgnoreCase))
+        try
         {
-            var id = e.Substring(7);
-            return desk.IsTargetAvailable(id) && !EmiState.Current.Pins.Contains(id, StringComparer.OrdinalIgnoreCase);
+            var e = effect.Trim();
+            var desk = EmiDeskService.Instance;
+            if (e.StartsWith("open:", StringComparison.OrdinalIgnoreCase))
+                return desk.IsTargetAvailable(e.Substring(5));
+            if (e.StartsWith("pinTop:", StringComparison.OrdinalIgnoreCase))
+            {
+                var id = e.Substring(7);
+                return desk.IsTargetAvailable(id) && !EmiState.Current.Pins.Contains(id, StringComparer.OrdinalIgnoreCase);
+            }
+            if (e.StartsWith("tour:", StringComparison.OrdinalIgnoreCase))
+                return TourFeasible(e.Substring(5));
+            if (e.StartsWith("book:", StringComparison.OrdinalIgnoreCase))
+                return BookFeasible(e.Substring(5), desk);
+            return ((e.Equals("rain", StringComparison.OrdinalIgnoreCase) || e.Equals("burst", StringComparison.OrdinalIgnoreCase)) && HasImages()) ||
+                (e.Equals("spiral", StringComparison.OrdinalIgnoreCase) && desk.Window != null && SpiralOverlay.CanShowTimed) ||
+                (e.Equals("shrink", StringComparison.OrdinalIgnoreCase) && desk.Window is { } w && w.BodyWidth > EmiDeskWindow.MinBodyWidth + 1) ||
+                e.Equals("none", StringComparison.OrdinalIgnoreCase) ||
+                (e.Equals("video", StringComparison.OrdinalIgnoreCase) && HasVideos()) ||
+                (e.Equals("bedtime", StringComparison.OrdinalIgnoreCase) && !EmiLineEngine.BedtimeSet) ||
+                e.Equals("packs", StringComparison.OrdinalIgnoreCase) ||
+                (e.Equals("assets", StringComparison.OrdinalIgnoreCase) && AssetsOfferFeasible());
         }
-        if (e.StartsWith("tour:", StringComparison.OrdinalIgnoreCase))
-            return TourFeasible(e.Substring(5));
-        return ((e.Equals("rain", StringComparison.OrdinalIgnoreCase) || e.Equals("burst", StringComparison.OrdinalIgnoreCase)) && HasImages()) ||
-            (e.Equals("spiral", StringComparison.OrdinalIgnoreCase) && desk.Window != null && SpiralOverlay.CanShowTimed) ||
-            (e.Equals("shrink", StringComparison.OrdinalIgnoreCase) && desk.Window is { } w && w.BodyWidth > EmiDeskWindow.MinBodyWidth + 1) ||
-            e.Equals("none", StringComparison.OrdinalIgnoreCase) ||
-            (e.Equals("video", StringComparison.OrdinalIgnoreCase) && HasVideos()) ||
-            (e.Equals("bedtime", StringComparison.OrdinalIgnoreCase) && !EmiLineEngine.BedtimeSet);
+        catch (Exception ex) { Log.Debug(ex, "[EmiDesk] effect feasibility probe failed for {Effect}", effect); return false; }
+    }
+
+    // WPF EmiOffers.cs:195-245 and EmiBook.cs:139-158: book manual offer (no tier, offline, lockdown, or shell gate).
+    private const string BookOpenVerb = "open";
+
+    private static bool BookFeasible(string verb, EmiDeskService desk)
+    {
+        try
+        {
+            if (!string.Equals(verb.Trim(), BookOpenVerb, StringComparison.OrdinalIgnoreCase)) return false;
+            if (desk.Window?.Book is { PlatformImpl: not null }) return false;
+            return BookHasContent();
+        }
+        catch (Exception ex) { Log.Debug(ex, "[EmiDesk] book feasibility probe failed for {Verb}", verb); return false; }
+    }
+
+    private static void OpenBook(string verb, bool fromAsk, EmiDeskService desk)
+    {
+        try
+        {
+            var v = verb.Trim().ToLowerInvariant();
+            if (!string.Equals(v, BookOpenVerb, StringComparison.Ordinal))
+            {
+                Log.Debug("[EmiDesk] unknown book verb {Verb}, ignored", v);
+                return;
+            }
+            if (!BookHasContent())
+            {
+                Log.Warning("[EmiDesk] the book has no cards, nothing to open");
+                return;
+            }
+            var win = desk.Window;
+            if (win == null || !desk.IsOut || win.PlatformImpl == null)
+            {
+                Log.Information("[EmiDesk] the book was asked for while she is away, ignored");
+                return;
+            }
+            win.OpenBook();
+            FireMoment("effectFired", new { channel = "book", fromAsk });
+        }
+        catch (Exception ex) { Log.Warning(ex, "[EmiDesk] book effect {Verb} failed", verb); }
+    }
+
+    private static MainShellWindow? LiveShell()
+    {
+        try
+        {
+            var mw = EmiTargets.ShellProvider();
+            return mw is { PlatformImpl: not null } ? mw : null;
+        }
+        catch { return null; }
+    }
+
+    // WPF EmiOffers.cs:324-340: only while still on local media and a live shell can open Assets.
+    private static bool AssetsOfferFeasible()
+    {
+        try
+        {
+            var s = CoreSettings.Current;
+            if (s == null || s.UsesRemoteMedia) return false;
+            return LiveShell() != null;
+        }
+        catch (Exception ex) { Log.Debug(ex, "[EmiDesk] assets offer feasibility probe failed"); return false; }
+    }
+
+    // WPF EmiOffers.cs:380-390: #asset-packs forum in the user's browser, routed through ExternalOpener.
+    private static void OpenPackCatalogue()
+    {
+        try { OpenExternalUrl(DiscordLinks.PackCatalogue); }
+        catch (Exception ex) { Log.Warning(ex, "[EmiDesk] could not open the pack catalogue"); }
+    }
+
+    // WPF EmiOffers.cs:397-404: bring the shell forward and land on Assets without writing settings.
+    private static void OpenAssetsTab()
+    {
+        var mw = LiveShell();
+        if (mw == null) { Log.Debug("[EmiDesk] no main window, cannot open the assets tab"); return; }
+        try { mw.ShowFromTray(); } catch (Exception ex) { Log.Debug(ex, "[EmiDesk] ShowFromTray failed"); }
+        try { mw.ShowTab("assets"); }
+        catch (Exception ex) { Log.Warning(ex, "[EmiDesk] could not show the assets tab"); }
     }
 
     // WPF EmiOffers.cs:114-183: reject a dead chip, then spend the knock before starting.
@@ -170,10 +260,13 @@ internal static class EmiOffers
             }
             catch (Exception ex) { Log.Warning(ex, "[EmiDesk] tour offer failed"); }
         }
+        else if (e.StartsWith("book:", StringComparison.OrdinalIgnoreCase)) OpenBook(e.Substring(5), fromAsk, desk);
         else if (e.Equals("rain", StringComparison.OrdinalIgnoreCase)) FireRain(fromAsk, desk.Window);
         else if (e.Equals("spiral", StringComparison.OrdinalIgnoreCase)) FireSpiral(fromAsk, desk.Window);
         else if (e.Equals("burst", StringComparison.OrdinalIgnoreCase)) FireBurst(fromAsk, desk.Window);
         else if (e.Equals("video", StringComparison.OrdinalIgnoreCase)) FireVideo(fromAsk, host: desk.Window);
+        else if (e.Equals("packs", StringComparison.OrdinalIgnoreCase)) OpenPackCatalogue();
+        else if (e.Equals("assets", StringComparison.OrdinalIgnoreCase)) OpenAssetsTab();
         else if (e.Equals("shrink", StringComparison.OrdinalIgnoreCase) && desk.Window is { } win)
         {
             win.ApplyBodyWidth(EmiDeskWindow.MinBodyWidth);
