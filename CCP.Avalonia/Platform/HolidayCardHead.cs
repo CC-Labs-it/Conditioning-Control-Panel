@@ -161,6 +161,7 @@ internal static class HolidayCardHead
 internal static class YearOneCardHead
 {
     private static Window? _panel;
+    private static Action? _unwatch;
     private static YearOnePresent? _offeredFor;
     internal static bool Disabled;
 
@@ -168,11 +169,27 @@ internal static class YearOneCardHead
     {
         try
         {
+            _unwatch?.Invoke();
             _panel = panel;
             void Queue() { if (Disabled) return; var (panics, gen) = (PanicAftermath.PanicCount, StartupLadder.PresentationGeneration); Dispatcher.UIThread.Post(() => Offer(panel, panics, gen), DispatcherPriority.Background); }
             void OnProp(object? _, global::Avalonia.AvaloniaPropertyChangedEventArgs e) { if (e.Property == global::Avalonia.Visual.IsVisibleProperty || e.Property == Window.WindowStateProperty) Queue(); }
-            WinterGiftHead.Changed += Queue; panel.PropertyChanged += OnProp; panel.Opened += (_, _) => Queue();
-            panel.Closed += (_, _) => { WinterGiftHead.Changed -= Queue; panel.PropertyChanged -= OnProp; if (ReferenceEquals(_panel, panel)) _panel = null; };
+            Action detach = null!;
+            void OnOpened(object? _, EventArgs __) => Queue();
+            void OnClosed(object? _, EventArgs __) => detach();
+            detach = () =>
+            {
+                WinterGiftHead.Changed -= Queue;
+                panel.PropertyChanged -= OnProp;
+                panel.Opened -= OnOpened;
+                panel.Closed -= OnClosed;
+                if (ReferenceEquals(_panel, panel)) _panel = null;
+                if (ReferenceEquals(_unwatch, detach)) _unwatch = null;
+            };
+            _unwatch = detach;
+            WinterGiftHead.Changed += Queue;
+            panel.PropertyChanged += OnProp;
+            panel.Opened += OnOpened;
+            panel.Closed += OnClosed;
             if (!Disabled) WinterGiftHead.Start();
         }
         catch (Exception ex) { Serilog.Log.Debug("Year One card watch: {E}", ex.Message); }
@@ -192,6 +209,16 @@ internal static class YearOneCardHead
         catch (Exception ex) { Serilog.Log.Debug("Year One card offer: {E}", ex.Message); }
     }
 
-    private static void Show() { try { PromoCardWindow.ShowHoliday(HolidayCardModel.Live(startOnPresent: true)); } catch (Exception ex) { Serilog.Log.Warning("Year One card failed to open: {Error}", ex.Message); } }
-    internal static void ResetForTests() { _offeredFor = null; _panel = null; }
+    private static void Show()
+    {
+        try
+        {
+            // already shown on an open holiday card, or signed out while the Inbox row waited: nothing to show
+            if (!WinterGiftHead.YearOneCardOwed || WinterGiftHead.YearOne == null) return;
+            PromoCardWindow.ShowHoliday(HolidayCardModel.Live(startOnPresent: true));
+        }
+        catch (Exception ex) { Serilog.Log.Warning("Year One card failed to open: {Error}", ex.Message); }
+    }
+
+    internal static void ResetForTests() { _unwatch?.Invoke(); _unwatch = null; _offeredFor = null; _panel = null; }
 }

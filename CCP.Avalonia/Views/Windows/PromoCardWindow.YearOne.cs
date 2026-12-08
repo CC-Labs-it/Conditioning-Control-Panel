@@ -132,5 +132,10 @@ public partial class PromoCardWindow
     }
 
     private void StepYearOne(double seconds) { if (_holidayFace == HolidayFace.YearOne && _yearOneBmp != null && seconds - _yearOneDrawn >= 1 / 15.0) { try { RenderDeckCorner(seconds); } catch { } } }
-    private void StopYearOne() { _yearOneDeck?.Dispose(); _yearOneSk?.Dispose(); _yearOneBmp?.Dispose(); (_yearOneDeck, _yearOneSk, _yearOneBmp, _yearOneDeckImg) = (null, null, null, null); }
+    private void StopYearOne()
+    {
+        if (_yearOneDeckImg != null) _yearOneDeckImg.Source = null;
+        _yearOneDeck?.Dispose(); _yearOneSk?.Dispose(); _yearOneBmp?.Dispose();
+        (_yearOneDeck, _yearOneSk, _yearOneBmp, _yearOneDeckImg) = (null, null, null, null);
+    }
 }
