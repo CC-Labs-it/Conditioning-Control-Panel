@@ -42,7 +42,8 @@ internal sealed class ScreenOcrService : IDisposable
             {
                 try { App.Notifications.Show(Loc.Get("awareness_ocr_portal_refused"), NotificationType.Warning, TimeSpan.FromSeconds(10)); }
                 catch (Exception ex) { Log.Debug(ex, "Screen OCR portal refusal toast failed"); }
-                PortalRefused?.Invoke();
+                try { PortalRefused?.Invoke(); }
+                catch (Exception ex) { Log.Debug(ex, "Screen OCR portal refusal listener failed"); }
             });
         }
         catch (Exception ex) { Log.Debug(ex, "Screen OCR portal refusal notice failed"); }
