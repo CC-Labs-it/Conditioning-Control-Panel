@@ -174,6 +174,8 @@ function applyAll() {
   return inLine(async () => {
     applySync();
     await setWear(wearIds());
+    // The add-ons keep her wear index's layer, zone and excludes rules and may take a piece off: the cards follow her.
+    look.pieces = look.pieces.filter((id) => cat.get(id).src !== 'wear' || st.addons.wear().includes(cat.get(id).wid));
     if ((st.addons.hair() || null) !== hairHid()) await st.addons.setHair(hairHid() || 'own');
   });
 }
@@ -717,8 +719,9 @@ async function afterChange(reaction, camTo, node, slot, off = false) {
   if (camTo && st.cam.current() !== camTo && state.tab !== 'hair' && state.tab !== 'face') { st.cam.go(camTo); paintCam(); }
   if (reaction !== null || off) pop(off ? 2 : Math.floor(Math.random() * 3), off ? 0.8 : 0.96 + Math.random() * 0.12, off ? 0.3 : 0.5);
   paintRack(0); paintDock();
+  const before = look.pieces.length;
   await p;
-  if (state.busy.size) { state.busy.clear(); paintRack(0); }
+  if (state.busy.size || look.pieces.length !== before) { state.busy.clear(); paintRack(0); paintDock(); }
   hairThumbsIfStale();
   if (reaction && !off) { if (slot || reaction === 'look' || reaction === 'bare') burst(pointFor(slot || 'dress')); react(reaction); }
 }
