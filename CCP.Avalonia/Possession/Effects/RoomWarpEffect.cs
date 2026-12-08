@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Layout;
 using ConditioningControlPanel.Services;
 using Avalonia.Media;
 using Avalonia.VisualTree;
@@ -23,6 +24,7 @@ internal sealed class RoomWarpEffect : PossessionEffectBase
     private LockdownService? _lockdown;
     private Window? _window;
     private double _width0, _height0;
+    private SizeToContent _sizeToContent0 = SizeToContent.Manual;
     private PixelPoint _position0;
     private int _shrunk;
     private PossessionLease? _lease;
@@ -109,7 +111,14 @@ internal sealed class RoomWarpEffect : PossessionEffectBase
         double scale = screen.Scaling;
         var next = new PixelPoint(position.X + (int)Math.Round(2 * scale), position.Y + (int)Math.Round(2 * scale));
         if (next.X + nextWidth * scale > screen.WorkingArea.Right || next.Y + nextHeight * scale > screen.WorkingArea.Bottom) return;
-        if (_shrunk == 0) { _width0 = width; _height0 = height; _position0 = position; }
+        if (_shrunk == 0)
+        {
+            // WPF RoomWarpEffect.cs:314: capture SizeToContent before squeezing; Avalonia Window.Show
+            // writes LocalValue on Width/Height, so SizeToContent itself determines content-sized axes.
+            _sizeToContent0 = w.SizeToContent;
+            _width0 = width; _height0 = height; _position0 = position;
+            if (_sizeToContent0 != SizeToContent.Manual) w.SizeToContent = SizeToContent.Manual;
+        }
         w.Width = nextWidth; w.Height = nextHeight; w.Position = next;
         _shrunk++;
     }
@@ -206,9 +215,25 @@ internal sealed class RoomWarpEffect : PossessionEffectBase
     {
         UnhookRung();
         Park();
-        if (_shrunk > 0 && _window is { WindowState: WindowState.Normal } window)
-        { window.Width = _width0; window.Height = _height0; window.Position = _position0; }
+        if (_shrunk > 0 && _window is { } window)
+        {
+            // WPF RoomWarpEffect.cs:332,341-361: gate manual pixel and position restore on Normal state,
+            // but always undo our own SizeToContent pause so maximized or minimized windows do not stay Manual.
+            bool contentSizesWidth = _sizeToContent0 is SizeToContent.Width or SizeToContent.WidthAndHeight;
+            bool contentSizesHeight = _sizeToContent0 is SizeToContent.Height or SizeToContent.WidthAndHeight;
+            if (window.WindowState == WindowState.Normal)
+            {
+                if (!contentSizesWidth && !double.IsNaN(_width0) && _width0 > 0) window.Width = _width0;
+                if (!contentSizesHeight && !double.IsNaN(_height0) && _height0 > 0) window.Height = _height0;
+            }
+            if (contentSizesWidth) window.ClearValue(Layoutable.WidthProperty);
+            if (contentSizesHeight) window.ClearValue(Layoutable.HeightProperty);
+            if (_sizeToContent0 != SizeToContent.Manual && window.SizeToContent != _sizeToContent0)
+                window.SizeToContent = _sizeToContent0;
+            if (window.WindowState == WindowState.Normal) window.Position = _position0;
+        }
         _shrunk = 0; _window = null;
+        _sizeToContent0 = SizeToContent.Manual;
         _start = null;
         if (_wash != null) _layer?.Children.Remove(_wash);
         _wash = null;
