@@ -63,6 +63,7 @@ namespace ConditioningControlPanel.Avalonia
         private static int Run(string[] args)
         {
             PerfBench.SinceMain.Start();   // --perf-bench startup clock: the first line of Main, by definition
+            Platform.MemoryTrim.ConfigureStartup();
             if (OperatingSystem.IsLinux())
             {
                 ApplyWebKitEnv();   // before any thread or WebKitGTK init (LinuxWebKitEnv)

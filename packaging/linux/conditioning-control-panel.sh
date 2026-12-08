@@ -42,4 +42,6 @@ if [ -z "${WEBKIT_DISABLE_DMABUF_RENDERER+x}" ]; then
         [ -e "$p" ] && { export WEBKIT_DISABLE_DMABUF_RENDERER=1; break; }
     done
 fi
+# Bound glibc malloc arenas on multi-core CPUs unless the user picked another value.
+export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}"
 exec "$here/CCP.Avalonia" "$@"

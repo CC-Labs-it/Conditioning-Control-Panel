@@ -1805,6 +1805,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (FillCount > 0) Log.Information("VideoService: blur fill {Avg:F3} ms/frame over {N} frames", FillMs / FillCount, FillCount);
             }
             finally { _wedge?.Dispose(); _wedge = null; _closing = false; }
+            if (!retire) Platform.MemoryTrim.Trim("video-end");
             var position = Interlocked.Exchange(ref _watchedMs, 0);
             _cutClock = null;
             return (watched ?? position) / 1000.0;
