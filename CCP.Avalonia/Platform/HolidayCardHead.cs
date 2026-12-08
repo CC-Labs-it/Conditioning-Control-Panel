@@ -1,9 +1,9 @@
 using System;
 using Avalonia.Controls;
 using Avalonia.Threading;
-using ConditioningControlPanel.Avalonia.Views.Controls;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Localization;
+using ConditioningControlPanel.Services.Safety;
 using ConditioningControlPanel.Services.EmiDesk;
 using ConditioningControlPanel.Services.Season;
 using ConditioningControlPanel.Services.Startup;
@@ -27,16 +27,16 @@ internal sealed class HolidayCardModel
 /// <summary>
 /// WPF Services/Season/HolidayCard.cs HolidayCard: offers the holiday card once per winter, the first time the panel
 /// is really on screen while the winter look is on. It goes through the startup ladder, so it waits as an Inbox row
-/// while a session or the engine runs and never stacks on another card. Panic drops a pending offer and holds any new
-/// one off for <see cref="PanicHold"/> (the engine-stop season change a panic itself raises would re-arm it at once).
+/// while a session or the engine runs and never stacks on another card. Panic is read from the app-wide
+/// <see cref="PanicAftermath"/> every panic route arms: a panic after the arm files the pending offer as an Inbox row
+/// (as <see cref="StartupLadder.CancelDeferred"/>), so that offer shows no card by itself later this session, and nothing
+/// arms during the panic quiet (the user's START ends it).
 /// DEBUG: env <c>CCP_HOLIDAY_CARD=1</c> shows it on every launch.
 /// </summary>
 internal static class HolidayCardHead
 {
     /// <summary>How long after the panel is on screen the card is offered (a test shortens it).</summary>
     internal static TimeSpan Delay = TimeSpan.FromSeconds(2.5);
-    /// <summary>How long a panic holds the offer off (<see cref="WinterGiftButton.PanicHold"/>; a test shortens it).</summary>
-    internal static TimeSpan PanicHold = WinterGiftButton.PanicHold;
     private static bool _offered;
 
     internal static bool Offered => _offered;
@@ -59,18 +59,29 @@ internal static class HolidayCardHead
     internal static void Watch(Window panel)
     {
         var timer = new DispatcherTimer(DispatcherPriority.Normal);
-        var hold = new DispatcherTimer(DispatcherPriority.Normal);
-        timer.Tick += (_, _) => { timer.Stop(); if (!hold.IsEnabled) Offer(panel); };
-        hold.Tick += (_, _) => { hold.Stop(); Arm(); };   // the one re-arm once the hold ends
-        void Arm() { if (!_offered && !Disabled && !hold.IsEnabled && panel.IsVisible) { timer.Stop(); timer.Interval = Delay; timer.Start(); } }
-        void Hold() { timer.Stop(); hold.Stop(); hold.Interval = PanicHold; hold.Start(); }
+        long panics = 0;
+        int generation = 0;
+        // Any panic since the arm (every route bumps PanicCount), its quiet, or a game-pause press (CancelDeferred only):
+        // the offer goes to the Inbox, never on screen.
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            if (PanicAftermath.PanicCount != panics || PanicAftermath.TriggersSilenced() || StartupLadder.PresentationGeneration != generation) FileForPanic();
+            else Offer(panel);
+        };
+        // During the panic quiet nothing arms: the offer waits for the user's START, as EMI's offers do.
+        void Arm()
+        {
+            if (_offered || Disabled || !panel.IsVisible || PanicAftermath.TriggersSilenced()) return;
+            panics = PanicAftermath.PanicCount;
+            generation = StartupLadder.PresentationGeneration;
+            timer.Stop(); timer.Interval = Delay; timer.Start();
+        }
         void OnSeason() => Dispatcher.UIThread.Post(Arm);
-        void OnPanic() { if (Dispatcher.UIThread.CheckAccess()) Hold(); else Dispatcher.UIThread.Post(Hold, DispatcherPriority.Send); }
         panel.PropertyChanged += (_, e) => { if (e.Property == global::Avalonia.Visual.IsVisibleProperty) Arm(); };
         panel.Opened += (_, _) => Arm();
         WinterSeason.Changed += OnSeason;
-        WinterSeason.Panic += OnPanic;
-        panel.Closed += (_, _) => { timer.Stop(); hold.Stop(); WinterSeason.Changed -= OnSeason; WinterSeason.Panic -= OnPanic; };
+        panel.Closed += (_, _) => { timer.Stop(); WinterSeason.Changed -= OnSeason; };
     }
 
     private static void Offer(Window panel)
@@ -82,18 +93,33 @@ internal static class HolidayCardHead
             if (!panel.IsVisible || panel is MainShellWindow { BuildingHiddenForBoot: true } || panel.WindowState == WindowState.Minimized) return;
             if (!HolidayCardRules.Owed(WinterSeason.IsOn, CoreSettings.Current.InboxStamps, DateTime.Now, Forced)) return;
             _offered = true;
-            StartupLadder.PresentOrInbox(new InboxItem
-            {
-                Key = HolidayCardRules.StampKey,
-                IconKey = "Gift", // WPF used a tree emoji glyph; Inbox rows here draw IconGlyph kinds
-                Title = Loc.Get("holiday_card_title"),
-                Summary = Loc.Get("holiday_card_summary"),
-                Open = () => { MarkSeen(); Show(); },
-                Dismiss = MarkSeen,
-            });
+            StartupLadder.PresentOrInbox(Item());
         }
         catch (Exception ex) { Serilog.Log.Debug("Holiday card offer: {E}", ex.Message); }
     }
+
+    /// <summary>Panic since the offer was armed: the row the offer would present goes to the Inbox, never on screen.</summary>
+    private static void FileForPanic()
+    {
+        try
+        {
+            if (_offered || Disabled) return;
+            if (!HolidayCardRules.Owed(WinterSeason.IsOn, CoreSettings.Current.InboxStamps, DateTime.Now, Forced)) return;
+            _offered = true;
+            StartupLadder.Inbox.File(Item());
+        }
+        catch (Exception ex) { Serilog.Log.Debug("Holiday card panic file: {E}", ex.Message); }
+    }
+
+    private static InboxItem Item() => new()
+    {
+        Key = HolidayCardRules.StampKey,
+        IconKey = "Gift", // WPF used a tree emoji glyph; Inbox rows here draw IconGlyph kinds
+        Title = Loc.Get("holiday_card_title"),
+        Summary = Loc.Get("holiday_card_summary"),
+        Open = () => { MarkSeen(); Show(); },
+        Dismiss = MarkSeen,
+    };
 
     /// <summary>Seen is written when the card is shown (or its Inbox row waved away), never when it is only parked.</summary>
     private static void MarkSeen()

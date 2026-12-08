@@ -9660,5 +9660,7 @@
   "label_mind_wipe_custom_audio": "EIGENES AUDIO",
   "label_spiral_library": "SPIRALEN-BIBLIOTHEK",
   "btn_subliminal_messages": "Nachrichten",
-  "setting_lockcard_solve_by_voice": "Per Sprache lösen"
+  "setting_lockcard_solve_by_voice": "Per Sprache lösen",
+  "title_home_profile_signed_out": "Von den Websites unter Start abgemeldet",
+  "msg_home_profile_signed_out": "Start hat jetzt ein eigenes Browserprofil, daher wurdest du von den Websites abgemeldet, die du dort nutzt. Melde dich unter Start erneut an. Dein CCP-Konto, deine Einstellungen und dein Fortschritt bleiben erhalten."
 }

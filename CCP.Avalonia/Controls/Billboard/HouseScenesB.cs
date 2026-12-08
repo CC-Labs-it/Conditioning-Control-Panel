@@ -78,34 +78,41 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
 
             // The spiral, turning with the disc. It rides the disc's own transform, so the tip of
             // the laid thread always sits under the guide bead.
+            // Sub-polyline with solid pens instead of dashed pens on the full path: Avalonia Skia's
+            // GeometryImpl.GetRenderBounds runs SKPaint.GetFillPath on every new dashed pen per frame.
             var spin = Pose(c, theta, ds * (1 + 0.32 * EaseOut(lift)));
             if (p >= WindFrom && p < LiftTo && _spiral != null)
             {
-                double laid = LaidLength(k);
+                var shown = k >= 0.999 ? _spiral : SubSpiral(0, k);
                 double th = h * 0.024;
-                dc.PushOpacity(1 - lift);
-                // Shadow: the same path down and right, not turning the light with it.
-                var shade = spin;
-                shade.Translate(h * 0.01, h * 0.016);
-                dc.PushTransform(new MatrixTransform(shade));
-                dc.DrawGeometry(null, Reveal(Ink, th * 1.15, 0.42, laid), _spiral);
-                dc.Pop();
-                dc.PushTransform(new MatrixTransform(spin));
-                dc.DrawGeometry(null, Reveal(Mix(thread, Ink, 0.25), th, 1, laid), _spiral);
-                dc.DrawGeometry(null, Reveal(thread, th * 0.62, 1, laid), _spiral);
-                dc.DrawGeometry(null, Reveal(Colors.White, th * 0.22, 0.5, laid), _spiral);
-                // Done: a bright pulse runs out along the finished spiral, twice.
-                if (after > 0.1)
+                if (shown != null)
                 {
-                    for (int i = 0; i < 2; i++)
+                    dc.PushOpacity(1 - lift);
+                    // Shadow: the same path down and right, not turning the light with it.
+                    var shade = spin;
+                    shade.Translate(h * 0.01, h * 0.016);
+                    dc.PushTransform(new MatrixTransform(shade));
+                    dc.DrawGeometry(null, SolidRoundPen(Ink, th * 1.15, 0.42), shown);
+                    dc.Pop();
+                    dc.PushTransform(new MatrixTransform(spin));
+                    dc.DrawGeometry(null, SolidRoundPen(Mix(thread, Ink, 0.25), th, 1), shown);
+                    dc.DrawGeometry(null, SolidRoundPen(thread, th * 0.62, 1), shown);
+                    dc.DrawGeometry(null, SolidRoundPen(Colors.White, th * 0.22, 0.5), shown);
+                    // Done: a bright pulse runs out along the finished spiral, twice.
+                    if (after > 0.1)
                     {
-                        double q = (after - 0.1 - i * 0.42) / 0.75;
-                        if (q <= 0 || q >= 1) continue;
-                        dc.DrawGeometry(null, Pulse(th * 0.7, EaseOut(q) * _spiralLen, th * 6, Math.Sin(q * Math.PI)), _spiral);
+                        for (int i = 0; i < 2; i++)
+                        {
+                            double q = (after - 0.1 - i * 0.42) / 0.75;
+                            if (q <= 0 || q >= 1) continue;
+                            double endLen = EaseOut(q) * _spiralLen;
+                            if (SubSpiralByArc(endLen - th * 6, endLen) is { } pulseGeo)
+                                dc.DrawGeometry(null, SolidRoundPen(Colors.White, th * 0.7, 0.8 * Math.Sin(q * Math.PI)), pulseGeo);
+                        }
                     }
+                    dc.Pop();
+                    dc.Pop();
                 }
-                dc.Pop();
-                dc.Pop();
             }
 
             // Hub on top: a raised knob that never turns its light.
@@ -261,22 +268,47 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
             return (TipLocal(k), end);
         }
 
-        /// <summary>A pen that draws only the first <paramref name="laid"/> px of a path.</summary>
-        private Pen Reveal(Color c, double th, double a, double laid)
+        private Pen SolidRoundPen(Color c, double th, double a)
         {
             var pen = new Pen(Fill(c, a), th) { LineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
-            if (laid < _spiralLen - 0.5) pen.DashStyle = new DashStyle(new[] { Math.Max(0.001, laid / th), 1e5 }, 0);
             pen.Freeze();
             return pen;
         }
 
-        /// <summary>A pen that lights one stretch of a path, ending <paramref name="at"/> px along it.</summary>
-        private Pen Pulse(double th, double at, double length, double a)
+        private StreamGeometry? SubSpiral(double fromK, double toK)
         {
-            var pen = new Pen(Fill(Colors.White, 0.8 * a), th) { LineCap = PenLineCap.Round };
-            pen.DashStyle = new DashStyle(new[] { 0.0, Math.Max(0.001, (at - length) / th), length / th, 1e5 }, 0);
-            pen.Freeze();
-            return pen;
+            double a = Math.Clamp(fromK, 0, 1) * SpiralSteps, b = Math.Clamp(toK, 0, 1) * SpiralSteps;
+            if (b - a < 1e-4) return null;
+            int i0 = Math.Min((int)Math.Floor(a), SpiralSteps - 1), i1 = Math.Min((int)Math.Floor(b), SpiralSteps - 1);
+            var g = new StreamGeometry();
+            using (var ctx = g.Open())
+            {
+                ctx.BeginFigure(TipLocal(fromK), false, false);
+                for (int i = i0 + 1; i <= i1; i++) ctx.LineTo(SpiralPoint(i / (double)SpiralSteps), true, true);
+                ctx.LineTo(TipLocal(toK), true, true);
+            }
+            g.Freeze();
+            return g;
+        }
+
+        private StreamGeometry? SubSpiralByArc(double fromLen, double toLen)
+        {
+            double lo = Math.Clamp(fromLen, 0, _spiralLen), hi = Math.Clamp(toLen, 0, _spiralLen);
+            if (hi - lo < 0.5) return null;
+            return SubSpiral(ArcToK(lo), ArcToK(hi));
+        }
+
+        private double ArcToK(double len)
+        {
+            int lo = 0, hi = SpiralSteps;
+            while (lo < hi)
+            {
+                int mid = (lo + hi) >> 1;
+                if (_arc[mid] < len) lo = mid + 1; else hi = mid;
+            }
+            if (lo <= 0) return 0;
+            double prev = _arc[lo - 1], span = _arc[lo] - prev;
+            return (lo - 1 + (span > 1e-9 ? (len - prev) / span : 0)) / SpiralSteps;
         }
 
         private void PaintStand(DrawingContext dc, double h)

@@ -9660,5 +9660,7 @@
   "label_mind_wipe_custom_audio": "AUDIO PERSONNALISÉ",
   "label_spiral_library": "BIBLIOTHÈQUE DE SPIRALES",
   "btn_subliminal_messages": "Messages",
-  "setting_lockcard_solve_by_voice": "Résoudre à la voix"
+  "setting_lockcard_solve_by_voice": "Résoudre à la voix",
+  "title_home_profile_signed_out": "Déconnecté des sites d’Accueil",
+  "msg_home_profile_signed_out": "Accueil a désormais son propre profil de navigateur, vous avez donc été déconnecté des sites que vous y utilisez. Reconnectez-vous à ces sites dans Accueil. Votre compte CCP, vos réglages et votre progression ne sont pas touchés."
 }

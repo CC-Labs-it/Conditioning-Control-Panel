@@ -756,13 +756,14 @@ public sealed class ChaosSkiaFxOverlayTests
     {
         var s = CoreSettings.Current;
         var saved = (s.PinkFilterEnabled, s.PinkFilterUnderEffects);
-        var (skip, query, hold) = (PinkFilterOverlay.SkipPlatformChecksForTests, ScreenList.QueryOverride, PinkFilterOverlay.PulseHold);
+        var (skip, query, hold, cfg) = (PinkFilterOverlay.SkipPlatformChecksForTests, ScreenList.QueryOverride, PinkFilterOverlay.PulseHold, PinkFilterOverlay.ConfigureWindowForTests);
         var host = new Window();
         try
         {
             s.UnifiedOverlayHost = true;
             ChaosSkiaFxOverlay.AvailableMonitorBoundsForTests = new[] { new PixelRect(0, 0, 200, 200) };
             PinkFilterOverlay.SkipPlatformChecksForTests = true; PinkFilterOverlay.PulseHold = true;
+            PinkFilterOverlay.ConfigureWindowForTests = (_, _) => true; // exercise classic separate TintOverlayWindow fallback
             ScreenList.QueryOverride = _ => new[] { TestScreen() };
             (s.PinkFilterEnabled, s.PinkFilterUnderEffects) = (true, false);
             host.Show(); PinkFilterOverlay.Refresh(host);
@@ -773,6 +774,43 @@ public sealed class ChaosSkiaFxOverlayTests
             s.PinkFilterUnderEffects = true;
             ChaosSkiaFxOverlay.Burst(new Point(100, 100), Colors.Cyan);
             Assert.Single(stages); Assert.Empty(ChaosSkiaFxOverlay.Active!.Hosts);
+        }
+        finally
+        {
+            PinkFilterOverlay.Stop(); host.Close();
+            (s.PinkFilterEnabled, s.PinkFilterUnderEffects) = saved;
+            (PinkFilterOverlay.SkipPlatformChecksForTests, ScreenList.QueryOverride, PinkFilterOverlay.PulseHold, PinkFilterOverlay.ConfigureWindowForTests) = (skip, query, hold, cfg);
+        }
+    });
+
+    /// <summary>The tint hosted on the shared stage (the default unified path): the sparkles join that same
+    /// stage, ordered over the tint by ZIndex (WPF CompositorLayers.Fx 120 over PinkTint 70).</summary>
+    [Fact]
+    public Task FxJoinsAHostedTintsStageAboveIt() => RunSharedStageTest((_, stages) =>
+    {
+        var s = CoreSettings.Current;
+        var saved = (s.PinkFilterEnabled, s.PinkFilterUnderEffects);
+        var (skip, query, hold) = (PinkFilterOverlay.SkipPlatformChecksForTests, ScreenList.QueryOverride, PinkFilterOverlay.PulseHold);
+        var host = new Window();
+        try
+        {
+            s.UnifiedOverlayHost = true;
+            ChaosSkiaFxOverlay.AvailableMonitorBoundsForTests = new[] { new PixelRect(0, 0, 800, 600) }; // the tint's monitor
+            PinkFilterOverlay.SkipPlatformChecksForTests = true; PinkFilterOverlay.PulseHold = true;
+            ScreenList.QueryOverride = _ => new[] { TestScreen() };
+            (s.PinkFilterEnabled, s.PinkFilterUnderEffects) = (true, false);
+            host.Show(); PinkFilterOverlay.Refresh(host);
+            Assert.Empty(PinkFilterOverlay.Shown);
+            var tint = Assert.Single(PinkFilterOverlay.HostedShown).Root;
+            Assert.Equal(CompositorLayers.PinkTint, tint.ZIndex);
+
+            ChaosSkiaFxOverlay.Burst(new Point(100, 100), Colors.Cyan);
+            var stage = Assert.Single(stages);
+            Assert.Empty(ChaosSkiaFxOverlay.Active!.Hosts);
+            var children = Assert.IsType<Grid>(stage.Content).Children;
+            Assert.Contains(tint, children);
+            var fx = Assert.Single(children, c => c.ZIndex == CompositorLayers.Fx);
+            Assert.True(fx.ZIndex > tint.ZIndex);
         }
         finally
         {

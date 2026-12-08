@@ -146,16 +146,18 @@ public sealed class BubbleSharedStageTests
             Assert.True(BubbleOverlay.WindowCount > 0);
             var raised = new System.Collections.Generic.List<Window>();
             BubbleOverlay.RaiseAll(raised.Add);
-            var inputs = raised.OfType<BubbleOverlayWindow>().ToArray();
-            Assert.Equal(inputs.Length, BubbleOverlay.WindowCount);
             if (unified)
             {
-                Assert.Equal(inputs.Length, stages.Count);
-                // Each screen raises its stage first so the input window stays on top of the drawing.
-                Assert.Equal(inputs.SelectMany(w => new[] { w.StageWindow!, w }), raised);
+                // Unified host uses SharedOverlayStageWindow directly (zero duplicate BubbleOverlayWindow mapped),
+                // and only acquires a stage on the monitor(s) where bubbles actually spawned.
+                Assert.Single(stages);
+                Assert.All(BubbleOverlay.OpenWindows, w => Assert.False(w.IsVisible));
+                Assert.Equal(stages, raised);
             }
             else
             {
+                var inputs = raised.OfType<BubbleOverlayWindow>().ToArray();
+                Assert.Equal(inputs.Length, BubbleOverlay.WindowCount);
                 Assert.Empty(stages);
                 Assert.All(inputs, w => Assert.NotNull(w.Content));
             }

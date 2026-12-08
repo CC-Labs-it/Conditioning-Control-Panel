@@ -253,7 +253,7 @@ public sealed partial class FriendsDrawer
         var brush = below ? Gold : Mint;
         var box = new StackPanel { Margin = new Thickness(0, 3, 0, 0), Tag = below ? "dares-camera-seen:below" : "dares-camera-seen:ok" };
         var row = new StackPanel { Orientation = Orientation.Horizontal };
-        var eye = DareLook.Icon(DareLook.ToneKind(below ? DareTone.CameraOff : DareTone.CameraOn), 15, brush);
+        var eye = DareLook.Icon(DareLook.ToneIcon(below ? DareTone.CameraOff : DareTone.CameraOn), 15, brush);
         eye.Margin = new Thickness(0, 0, 4, 0);
         row.Children.Add(eye);
         row.Children.Add(Label(text, 10.5, brush, Mono));

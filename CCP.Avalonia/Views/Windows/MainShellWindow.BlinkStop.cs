@@ -32,7 +32,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// the tube's voice); Autonomy.CancelActivePulses; the session PAUSE + StopEngine (StartStop.cs:443-516:
         /// SkillTree, LockCardWindow.ForceCloseAll). Run in registry order.</summary>
         internal static readonly HashSet<string> BlinkStopIds = new()
-            { "dares-cards", "dares", "leash-task", "winter", "gaze-refine", "blink-trainer", "audio-playlist", "radio", "mantra-chant", "companion-audio", "mantra", "keyword-triggers", "takeover", "engine", "pink-rush", "lock-cards", "tube-speech" };
+            { "dares-cards", "dares", "leash-task", "winter", "sparkle-flight", "gaze-refine", "blink-trainer", "audio-playlist", "radio", "mantra-chant", "companion-audio", "mantra", "keyword-triggers", "takeover", "engine", "pink-rush", "lock-cards", "tube-speech" };
         // keyword-triggers: hard rule 6 (a stop gesture is never more permissive than the panic key) with the
         // owner call 2026-10-10 that panic switches keyword triggers off. The same registry row as the panic
         // pass (KeywordTriggerHead.SwitchOffForPanic, Awareness tab repaint), so there is one switch-off path.
@@ -41,6 +41,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         // the chant runs on its own timer, so the engine stop never reaches it (review 2026-11-06).
         // audio-playlist: WPF KillAllAudio (App.xaml.cs:1853) stops the audio player with a playlist first.
         // radio: WPF KillAllAudio -> WinterSeason.RaisePanic (App.xaml.cs:1943) -> RadioService.Panic stops the radio.
+        // sparkle-flight: WPF LabTab.cs:230 stops the flight and its bells right after the leash, before StopAllForRecalibration.
 
         /// <summary>Test seam: replaces the restart-camera + "Recalibrate?" offer after the stop pass.</summary>
         internal Func<Task>? BlinkRecalOfferForTests;
@@ -132,6 +133,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 try { surface.Stop(shell); }
                 catch (Exception ex) { Log.Warning(ex, "Blink stop: {Id} failed", surface.Id); }
             }
+            // WPF LabTab.cs:287 InteractionQueue.ForceReset, last: the slot and the queued requests go.
+            try { LockCardWindow.ForceResetQueue(); }
+            catch (Exception ex) { Log.Warning(ex, "Blink stop: interaction queue reset failed"); }
         }
     }
 }

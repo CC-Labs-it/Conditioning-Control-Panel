@@ -76,6 +76,7 @@ internal sealed class BrowserVideoSurface : IDisposable
     private double _rate = 1.0;
     private int _fadeMs;
     private string? _sinkLabel;
+    private long _loopUntilMs; private IReadOnlyList<string>? _fillUrls;
     internal BrowserVideoSurface(Func<string, Task<string?>>? execute = null) {
         _execute = execute ?? View.InvokeScriptAsync;
         View.AllowNavigation = IsPage;
@@ -84,7 +85,7 @@ internal sealed class BrowserVideoSurface : IDisposable
         View.WebMessage += Receive;
         View.BrowserProcessFailed += OnProcessFailed;
     }
-    internal void Start(string url, bool primary, int masterVolume, double playbackRate = 1.0, int fadeInMs = 0, bool strict = false, bool blurBackground = false) {
+    internal void Start(string url, bool primary, int masterVolume, double playbackRate = 1.0, int fadeInMs = 0, bool strict = false, bool blurBackground = false, long loopUntilMs = 0, IReadOnlyList<string>? fillUrls = null) {
         _url = url;
         _primary = primary;
         _rate = playbackRate;
@@ -92,6 +93,7 @@ internal sealed class BrowserVideoSurface : IDisposable
         _sinkLabel = BrowserSinkLabel.Resolve();
         _strict = strict;
         _blurBackground = blurBackground;
+        (_loopUntilMs, _fillUrls) = (loopUntilMs, fillUrls);
         Volume = primary ? Math.Clamp(masterVolume / 100.0, 0, 1) : 0;
         _startup = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
         _startup.Tick += (_, _) => Fail();
@@ -106,7 +108,7 @@ internal sealed class BrowserVideoSurface : IDisposable
         if (_closed || _loaded || !IsPage(uri)) return;
         _loaded = true;
         try {
-            var result = await _execute(BuildScript(_url, Volume, _id, _primary, _paused, _rate, _fadeMs, _sinkLabel, _strict, _blurBackground));
+            var result = await _execute(BuildScript(_url, Volume, _id, _primary, _paused, _rate, _fadeMs, _sinkLabel, _strict, _blurBackground, _loopUntilMs, _fillUrls));
             if (_closed) return;
             if (result != "true") { Fail(); return; }
             _ready = true;
@@ -198,7 +200,7 @@ internal sealed class BrowserVideoSurface : IDisposable
         Failed = null;
         View.Content = null;
     }
-    internal static string BuildScript(string url, double volume, string id, bool primary, bool paused = false, double rate = 1.0, int fadeMs = 0, string? sinkLabel = null, bool strict = false, bool blurBackground = false) =>
+    internal static string BuildScript(string url, double volume, string id, bool primary, bool paused = false, double rate = 1.0, int fadeMs = 0, string? sinkLabel = null, bool strict = false, bool blurBackground = false, long loopUntilMs = 0, IReadOnlyList<string>? fillUrls = null) =>
         "(function(c){" + """
         let stopped=false;
         const send=m=>{if(stopped) return; m.session=c.id; const s=JSON.stringify(m);
@@ -259,8 +261,14 @@ internal sealed class BrowserVideoSurface : IDisposable
             return v.setSinkId(hit.deviceId).then(()=>reportSink(true,hit.label));
           }).catch(e=>reportSink(false,(e&&(e.name||e.message))||'error'));
         }
-        let started=false, hostPaused=!!c.paused, lastTime=0, lastAdvance=performance.now(), startAt=lastAdvance, watchdog=0;
-        const fail=code=>{clearInterval(watchdog); stopBg(); send({type:'error',code});};
+        // WPF player.js:267-276,406-412,447,479,607-646: loop/fill state, final time before ended, fill error end, pause on error.
+        const loopUntilMs=Number.isFinite(c.loopUntilMs)&&c.loopUntilMs>0?c.loopUntilMs:0;
+        const fillUrls=Array.isArray(c.fillUrls)?c.fillUrls.filter(u=>typeof u==='string'&&u.length>0):[];
+        let started=false, ended=false, hostPaused=!!c.paused, lastTime=0, lastAdvance=performance.now(), startAt=lastAdvance, watchdog=0, loopPlayedMs=0, fillIndex=-1;
+        const playedRangesMs=()=>{let p=0; if(v.played) for(let i=0;i<v.played.length;i++) p+=v.played.end(i)-v.played.start(i); return Math.round(p*1000);};
+        const postTime=()=>{const ms=Math.round((v.currentTime||0)*1000); send({type:'time',ms,playedMs:loopPlayedMs>0?loopPlayedMs+ms:playedRangesMs(),paused:!!(hostPaused||v.paused)});};
+        const end=()=>{if(!ended&&!hostPaused){ended=true; postTime(); clearInterval(watchdog); send({type:'ended'});}};
+        const fail=code=>{if(ended) return; if(fillIndex>=0){end(); return;} ended=true; clearInterval(watchdog); stopBg(); try{v.pause();}catch{} send({type:'error',code});};
         // A host pause cancels a pending play() with AbortError; that is the host's choice, not a failure.
         const play=()=>{if(!hostPaused) v.play().catch(e=>{if(e?.name!=='AbortError') fail(v.error?.code||0);});};
         window.ccpVideo={
@@ -271,20 +279,30 @@ internal sealed class BrowserVideoSurface : IDisposable
           seek:ms=>{v.currentTime=Math.max(0,ms)/1000;},
           volume:value=>{v.volume=c.primary?Math.max(0,Math.min(1,value)):0; v.muted=v.volume===0;}
         };
-        const meta=()=>send({type:'meta',durationMs:Number.isFinite(v.duration)?v.duration*1000:0,width:v.videoWidth,height:v.videoHeight});
+        const meta=()=>{if(fillIndex<0) send({type:'meta',durationMs:Number.isFinite(v.duration)?v.duration*1000:0,width:v.videoWidth,height:v.videoHeight});};
         v.onloadedmetadata=meta; v.ondurationchange=meta;
         v.onplaying=()=>{started=true; lastAdvance=performance.now(); reveal(); send({type:'playing'});};
-        // WPF player.js:445: played ranges exclude seeks and pauses from watch credit.
-        v.ontimeupdate=()=>{
-          let played=0;
-          for(let i=0;i<v.played.length;i++) played+=v.played.end(i)-v.played.start(i);
-          send({type:'time',ms:Math.round((v.currentTime||0)*1000),playedMs:Math.round(played*1000),paused:v.paused});
+        // WPF player.js:445: played ranges exclude seeks and pauses from watch credit; later passes add onto finished passes.
+        v.ontimeupdate=postTime;
+        v.onended=()=>{
+          if(ended||hostPaused) return;
+          if(loopUntilMs>0){
+            const pass=loopPlayedMs>0?Math.round((v.currentTime||0)*1000):(v.played?playedRangesMs():Math.round((v.currentTime||0)*1000));
+            if(fillUrls.length>0){
+              const next=fillIndex+1;
+              if(pass>0&&loopPlayedMs+pass<loopUntilMs&&next<fillUrls.length){
+                loopPlayedMs+=pass; fillIndex=next; lastAdvance=performance.now(); v.src=fillUrls[next]; play(); return;
+              }
+            }else if(pass>0&&loopPlayedMs+pass<loopUntilMs){
+              loopPlayedMs+=pass; lastAdvance=performance.now(); try{v.currentTime=0;}catch{} play(); return;
+            }
+          }
+          end();
         };
-        v.onended=()=>send({type:'ended'});
         v.onerror=()=>fail(v.error?.code||0);
         // WPF player.js:486-493: the start and stall clocks are suspended while the host holds a pause.
         watchdog=setInterval(()=>{
-          if(hostPaused||v.ended) return;
+          if(hostPaused||ended||v.ended) return;
           if(!started){if(performance.now()-startAt>=10000){fail(101);} return;}
           if(v.paused) return;
           if(v.currentTime!==lastTime){lastTime=v.currentTime; lastAdvance=performance.now();}
@@ -391,5 +409,5 @@ internal sealed class BrowserVideoSurface : IDisposable
         },true);
         setMediaGuard(c.strict);
         v.src=c.url; if(blur) bgTimer=setInterval(paintBg,160); play(); return true;
-        """ + "})(" + JsonSerializer.Serialize(new { url, volume, id, primary, paused, rate, fadeMs, sinkLabel = BrowserSinkLabel.ForWindow(primary, sinkLabel), strict, blurBackground }) + ");";
+        """ + "})(" + JsonSerializer.Serialize(new { url, volume, id, primary, paused, rate, fadeMs, sinkLabel = BrowserSinkLabel.ForWindow(primary, sinkLabel), strict, blurBackground, loopUntilMs, fillUrls }) + ");";
 }

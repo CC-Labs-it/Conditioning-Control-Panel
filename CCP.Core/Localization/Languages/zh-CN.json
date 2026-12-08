@@ -10161,5 +10161,7 @@
   "label_mind_wipe_custom_audio": "自定义音频",
   "label_spiral_library": "螺旋库",
   "btn_subliminal_messages": "消息",
-  "setting_lockcard_solve_by_voice": "语音解锁"
+  "setting_lockcard_solve_by_voice": "语音解锁",
+  "title_home_profile_signed_out": "已退出主页中的网站",
+  "msg_home_profile_signed_out": "主页现在使用独立的浏览器配置文件，因此你已退出在主页中使用的网站。请在主页中重新登录。你的 CCP 账户、设置和进度不受影响。"
 }

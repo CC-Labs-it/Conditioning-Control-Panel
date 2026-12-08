@@ -461,6 +461,26 @@ public sealed class BrainDrainIntegrationTests
         return Task.CompletedTask;
     });
 
+    // A Linux desktop without KWin blur: the preflight skips the hosts, but says so once (rate-limited toast).
+    [Fact]
+    public Task NoDesktopBlurRaisesTheCaptureFailedNotice() => Run(owner =>
+    {
+        var notices = ((StackPanel)owner.Tag!).Children;
+        var (prepare, canBlur) = (BrainDrainOverlay.Prepare, BrainDrainOverlay.CanUseDesktopBlur);
+        try
+        {
+            BrainDrainOverlay.Prepare = (Func<Window, bool>)typeof(BrainDrainOverlay)
+                .GetField("DefaultPrepare", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+            BrainDrainOverlay.CanUseDesktopBlur = () => false;
+            BrainDrainOverlay.Start(owner); BrainDrainOverlay.Reconcile();
+            Assert.Empty(BrainDrainOverlay.Active);
+            var toast = Assert.IsType<Border>(Assert.Single(notices));
+            Assert.Equal(Loc.Get("brain_drain_capture_failed"), Assert.IsType<TextBlock>(Assert.IsType<Grid>(toast.Child).Children[0]).Text);
+        }
+        finally { (BrainDrainOverlay.Prepare, BrainDrainOverlay.CanUseDesktopBlur) = (prepare, canBlur); }
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task FirstFrameDisarmsFailureNotice() => Run(async owner =>
     {

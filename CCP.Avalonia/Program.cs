@@ -20,6 +20,12 @@ namespace ConditioningControlPanel.Avalonia
 
         private static void ApplyWebKitEnv()
         {
+            var pulse = ConditioningControlPanel.Services.LinuxWebKitEnv.PulseProp;
+            if (ConditioningControlPanel.Services.LinuxWebKitEnv.PulsePropDefault(Environment.GetEnvironmentVariable(pulse)) is { } props)
+            {
+                Environment.SetEnvironmentVariable(pulse, props);
+                setenv(pulse, props, 0);
+            }
             var name = ConditioningControlPanel.Services.LinuxWebKitEnv.DisableDmabuf;
             // CCP_NVIDIA_PROBE replaces the probe paths, as in the tarball launcher: the test seam (WebKitEnvStartupTests).
             var seam = Environment.GetEnvironmentVariable("CCP_NVIDIA_PROBE")?.Split(' ', StringSplitOptions.RemoveEmptyEntries);
@@ -64,8 +70,11 @@ namespace ConditioningControlPanel.Avalonia
                 // --webkit-env-check prints the value WebKitGTK's own getenv sees, then exits (WebKitEnvStartupTests).
                 if (Array.IndexOf(args, "--webkit-env-check") >= 0)
                 {
-                    var native = getenv(ConditioningControlPanel.Services.LinuxWebKitEnv.DisableDmabuf);
-                    Console.WriteLine(native == IntPtr.Zero ? "unset" : "=" + System.Runtime.InteropServices.Marshal.PtrToStringUTF8(native));
+                    foreach (var key in new[] { ConditioningControlPanel.Services.LinuxWebKitEnv.DisableDmabuf, ConditioningControlPanel.Services.LinuxWebKitEnv.PulseProp })
+                    {
+                        var native = getenv(key);
+                        Console.WriteLine(native == IntPtr.Zero ? "unset" : "=" + System.Runtime.InteropServices.Marshal.PtrToStringUTF8(native));
+                    }
                     return 0;
                 }
             }
@@ -376,6 +385,7 @@ namespace ConditioningControlPanel.Avalonia
                 // Home keeps ~85 MB of tile pictures on the GPU; Avalonia's default 28 MB Skia cache
                 // re-uploaded them every frame (Platform/RenderBudget.cs has the trace numbers).
                 .With(new SkiaOptions { MaxGpuResourceSizeBytes = Platform.RenderBudget.GpuResourceCacheBytes });
+            Platform.RenderLoopStormSink.Install();   // a GL failure every render tick: one stack, then a warning a minute
             if (OperatingSystem.IsWindows())
                 builder = builder.With(Win32Options());
             // Pinned, not detected: every desktop overlay is an X11 override-redirect window
@@ -384,8 +394,30 @@ namespace ConditioningControlPanel.Avalonia
             // See docs/avalonia-decisions.html (desktop overlays).
             // WM_CLASS = the app id, so desktops match windows to the .desktop file (StartupWMClass).
             return OperatingSystem.IsLinux()
-                ? builder.UseX11().With(new X11PlatformOptions { WmClass = AppId })
+                ? builder.UseX11().With(X11Options(Environment.GetEnvironmentVariable))
                 : builder;
+        }
+
+        /// <summary>The X11 options: WM_CLASS, and CCP_X11_RENDERING (glx, egl, software; a comma list in priority
+        /// order) as the Linux twin of CCP_WIN32_RENDERING. Unset keeps Avalonia's default (GLX, then software).
+        /// software is the way out when the GPU has no video memory left for the overlay windows.</summary>
+        internal static X11PlatformOptions X11Options(Func<string, string?> env)
+        {
+            var o = new X11PlatformOptions { WmClass = AppId };
+            var rend = Platform.RenderBudget.ParseModes<global::Avalonia.X11RenderingMode>(
+                env("CCP_X11_RENDERING"), s => s switch
+                {
+                    "glx" => global::Avalonia.X11RenderingMode.Glx,
+                    "egl" => global::Avalonia.X11RenderingMode.Egl,
+                    "software" => global::Avalonia.X11RenderingMode.Software,
+                    _ => null,
+                });
+            if (rend != null)
+            {
+                o.RenderingMode = rend;
+                Serilog.Log.Information("X11 rendering: {Modes} (CCP_X11_RENDERING)", string.Join(", ", rend));
+            }
+            return o;
         }
 
         /// <summary>The Win32 presentation path. Avalonia's defaults (WinUI composition over ANGLE on

@@ -18,8 +18,8 @@ using Serilog;
 namespace ConditioningControlPanel.Avalonia.Platform;
 
 /// <summary>Keyboard slice of WPF KeywordTriggerService: audio, visual effect, haptic, XP, Chaster and avatar
-/// comment actions, plus the OCR consumer and scan lifecycle (restack b220, #4299). The OCR engine itself
-/// uses the Windows OCR helper. The Brain Drain visual fires the shared melt payload (BubblePayloadHost).</summary>
+/// comment actions, plus the OCR consumer and scan lifecycle (restack b220, #4299). The OCR engine is the
+/// Windows OCR helper on Windows and capture plus RapidOcrNet on Linux (ScreenOcrService.Linux). The Brain Drain visual fires the shared melt payload (BubblePayloadHost).</summary>
 internal static class KeywordTriggerHead
 {
     internal static KeywordAudioRuntime Engine { get; } = new();
@@ -100,7 +100,7 @@ internal static class KeywordTriggerHead
         return changed;
     }
 
-    /// <summary>Optional test source. Production uses the Windows capture and WinRT OCR helper.</summary>
+    /// <summary>Optional test source. Production uses the WinRT OCR helper on Windows and <see cref="ScreenOcrService.Linux"/> on Linux.</summary>
     internal static Func<CancellationToken, Task<IReadOnlyList<ScreenOcrService.Word>>>? OcrSource;
     private static ScreenOcrService? _ocr;
     private static readonly object _ocrGate = new();
@@ -113,7 +113,7 @@ internal static class KeywordTriggerHead
         lock (_ocrGate)
         {
             var s = CoreSettings.Current;
-            if (_ocrSuspended || (OcrSource == null && !WindowsOcrSource.Available)) { _ocr?.Stop(); return; }
+            if (_ocrSuspended || (OcrSource == null && !WindowsOcrSource.Available && ScreenOcrService.Linux.Value == null)) { _ocr?.Stop(); return; }
             _ocr ??= CreateOcrScanner(Engine);
             _ocr.Sync(s.KeywordTriggersEnabled && Engine.IsActive, s.ScreenOcrEnabled, s.ScreenOcrIntervalMs);
         }
@@ -148,7 +148,7 @@ internal static class KeywordTriggerHead
 
     // Share the production source and delivery path with an isolated runtime in headless tests.
     internal static ScreenOcrService CreateOcrScanner(KeywordAudioRuntime engine) =>
-        new(t => OcrSource?.Invoke(t) ?? WindowsOcrSource.Scan(t),
+        new(t => OcrSource?.Invoke(t) ?? (WindowsOcrSource.Available ? WindowsOcrSource.Scan(t) : ScreenOcrService.Linux.Value!(t)),
             () => KeywordAudioRuntime.HasAccess, (words, token) => DeliverOcr(engine, words, token));
 
     // WPF ScreenOcrService.cs:143-198: own-UI filter, then the consumer on the UI thread. Stop runs on the
