@@ -53,6 +53,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             public readonly ScaleTransform CardScale = new(1, 1), BadgeLift = new(1, 1);
             public readonly TranslateTransform CardSlide = new();
             public readonly RotateTransform BadgeTilt = new();
+            public BlurEffect? LockedBlur;
         }
 
         /// <summary>Decoded badges keyed by resolved path, so a mod switch re-resolves and a refresh costs a lookup.</summary>
@@ -281,8 +282,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             var unlocked = IsUnlocked(a.Id);
             var art = Art(a.ImageName);
             if (art != null) t.Badge.Source = art; // missing art leaves the old source (WPF contract)
+            if (t.Badge.Effect != null && !ReferenceEquals(t.Badge.Effect, t.LockedBlur)) Cancel(t.Badge.Effect);
             if (unlocked) t.Badge.Effect = null;
-            else if (t.Badge.Effect is not BlurEffect { Radius: 15 }) t.Badge.Effect = new BlurEffect { Radius = 15 };
+            else
+            {
+                var lockedBlur = t.LockedBlur ??= new BlurEffect { Radius = 15 };
+                if (!ReferenceEquals(t.Badge.Effect, lockedBlur)) t.Badge.Effect = lockedBlur;
+            }
             if (!unlocked) { Cancel(t.BadgeTilt); t.BadgeTilt.Angle = 0; } // WPF SetAchievementTileUnlocked
             t.Name.Text = unlocked ? Name(a) : Loc.Get("achv_card_locked_name");
 

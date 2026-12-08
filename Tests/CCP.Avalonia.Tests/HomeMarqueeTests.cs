@@ -247,6 +247,172 @@ public sealed class HomeMarqueeTests
         return Task.CompletedTask;
     });
 
+    /// <summary>Two open GameWindows keep both the marquee and MarqueeInterlude parked/disarmed until both close;
+    /// once clear, MotionLevel.Off still arms the 45 s parked interlude clock.</summary>
+    [Fact]
+    public Task TwoGameWindowsKeepMarqueePausedAndInterludeDisarmedUntilBothClose() => WithReads((w, dash, reads, _, _) =>
+    {
+        Assert.True(dash.Marquee.IsScrolling);
+        Assert.True(dash.Marquee.IsTicking);
+        Assert.NotNull(reads.LoopInterval);
+
+        var game1 = new ConditioningControlPanel.Avalonia.Views.Games.GameWindow();
+        var game2 = new ConditioningControlPanel.Avalonia.Views.Games.GameWindow();
+        try
+        {
+            game1.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(dash.Marquee.IsScrolling);
+            Assert.False(dash.Marquee.IsTicking);
+            Assert.Null(reads.LoopInterval);
+
+            // Disarmed (not merely hidden): toggling tabs while a game is open must not re-arm the interlude clock.
+            w.ShowTab("presets");
+            Dispatcher.UIThread.RunJobs();
+            w.ShowTab("settings");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(reads.LoopInterval);
+
+            game2.Show();
+            Dispatcher.UIThread.RunJobs();
+            game1.Close();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(ConditioningControlPanel.Avalonia.Views.Games.GameWindow.IsAnyOpen());
+            Assert.False(dash.Marquee.IsScrolling);
+            Assert.False(dash.Marquee.IsTicking);
+            Assert.Null(reads.LoopInterval);
+
+            game2.Close();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(ConditioningControlPanel.Avalonia.Views.Games.GameWindow.IsAnyOpen());
+            Assert.True(dash.Marquee.IsScrolling);
+            Assert.True(dash.Marquee.IsTicking);
+            Assert.NotNull(reads.LoopInterval);
+
+            // With no game open, !AllowMarqueeScroll still arms the parked 45 s interlude clock.
+            CoreSettings.Current.MotionLevel = MotionLevel.Off;
+            dash.StartMarqueeAnimation();
+            Assert.False(dash.Marquee.IsScrolling);
+            Assert.Equal(TimeSpan.FromSeconds(MarqueeInterlude.ParkedLoopSeconds), reads.LoopInterval);
+        }
+        finally
+        {
+            game1.Close();
+            game2.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
+        return Task.CompletedTask;
+    });
+
+    /// <summary>A throwing OpenStateChanged subscriber must never abort GameWindow.Closed teardown or block
+    /// later subscribers from running.</summary>
+    [Fact]
+    public Task ThrowingOpenStateSubscriberDoesNotAbortGameWindowCloseTeardown() => WithShell((_, dash) =>
+    {
+        var s = CoreSettings.Current;
+        (s.MotionLevel, s.PerformanceMode, s.MarqueeMessage) = (MotionLevel.Full, false, "Good night");
+        dash.StartMarqueeAnimation();
+        Assert.True(dash.Marquee.IsScrolling);
+
+        var afterCalls = 0;
+        Action throwing = () => throw new InvalidOperationException("boom");
+        Action after = () => afterCalls++;
+        var game = new ConditioningControlPanel.Avalonia.Views.Games.GameWindow();
+        var closedCompleted = false;
+        game.Closed += (_, _) => closedCompleted = true;
+
+        ConditioningControlPanel.Avalonia.Views.Games.GameWindow.OpenStateChanged += throwing;
+        ConditioningControlPanel.Avalonia.Views.Games.GameWindow.OpenStateChanged += after;
+        try
+        {
+            game.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(ConditioningControlPanel.Avalonia.Views.Games.GameWindow.IsAnyOpen());
+            Assert.Equal(1, afterCalls);
+            Assert.False(dash.Marquee.IsScrolling);
+
+            game.Close();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(closedCompleted);
+            Assert.False(ConditioningControlPanel.Avalonia.Views.Games.GameWindow.IsAnyOpen());
+            Assert.Equal(2, afterCalls);
+            Assert.True(dash.Marquee.IsScrolling);
+        }
+        finally
+        {
+            ConditioningControlPanel.Avalonia.Views.Games.GameWindow.OpenStateChanged -= throwing;
+            ConditioningControlPanel.Avalonia.Views.Games.GameWindow.OpenStateChanged -= after;
+            game.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
+        return Task.CompletedTask;
+    });
+
+    private static int OpenStateSubscriberCount()
+    {
+        var field = typeof(ConditioningControlPanel.Avalonia.Views.Games.GameWindow)
+            .GetField("OpenStateChanged", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        return ((Action?)field.GetValue(null))?.GetInvocationList().Length ?? 0;
+    }
+
+    /// <summary>Closing the host window unsubscribes GameWindow.OpenStateChanged and stops both the marquee
+    /// and MarqueeInterlude from restarting on later events or Start calls.</summary>
+    [Fact]
+    public Task ClosingHostWindowUnsubscribesMarqueeAndPreventsRestart() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        var s = CoreSettings.Current;
+        var saved = (s.MarqueeMessage, s.MotionLevel, s.PerformanceMode);
+        MainShellWindow? w = null;
+        ConditioningControlPanel.Avalonia.Views.Games.GameWindow? game = null;
+        try
+        {
+            (s.MotionLevel, s.PerformanceMode, s.MarqueeMessage) = (MotionLevel.Full, false, "Good night");
+            var baseline = OpenStateSubscriberCount();
+            w = new MainShellWindow();
+            w.Show();
+            w.ShowTab("settings");
+            Dispatcher.UIThread.RunJobs();
+            var dash = w.Named<SettingsTabView>("SettingsTab")!;
+            dash.StartMarqueeAnimation();
+
+            Assert.Equal(baseline + 1, OpenStateSubscriberCount());
+            Assert.True(dash.Marquee.IsScrolling);
+            Assert.NotNull(dash.Marquee.Reads!.LoopInterval);
+
+            w.Close();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(baseline, OpenStateSubscriberCount());
+            Assert.False(dash.Marquee.IsScrolling);
+            Assert.False(dash.Marquee.IsTicking);
+            Assert.Null(dash.Marquee.Reads.LoopInterval);
+
+            // Subsequent GameWindow lifecycle and direct Start calls must not restart the closed host's marquee.
+            game = new ConditioningControlPanel.Avalonia.Views.Games.GameWindow();
+            game.Show();
+            Dispatcher.UIThread.RunJobs();
+            game.Close();
+            Dispatcher.UIThread.RunJobs();
+            dash.StartMarqueeAnimation();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.False(dash.Marquee.IsScrolling);
+            Assert.False(dash.Marquee.IsTicking);
+            Assert.Null(dash.Marquee.Reads.LoopInterval);
+        }
+        finally
+        {
+            game?.Close();
+            w?.Close();
+            (s.MarqueeMessage, s.MotionLevel, s.PerformanceMode) = saved;
+            Dispatcher.UIThread.RunJobs();
+        }
+        return Task.CompletedTask;
+    });
+
     // WPF MainWindow.Marquee.cs:454-458 and BannerFx.cs:240-247: support arrival forces a sheen.
     [Fact]
     public Task SupportArrivalSweepsInsideThrottle() => WithShell((w, _) =>

@@ -331,7 +331,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
         private void StartLoops()
         {
             StopLoops();
-            if (!PremiumSparkRules.Clock(Tier, Motion)) return;
+            if (!PremiumSparkRules.Clock(Tier, Motion)) { _pendingBurst = false; return; }
             _t = _rng.NextDouble() * 1.2;   // start mid-stream, never a bare card
             Prewarm(1.2);
             if (_pendingBurst) { _pendingBurst = false; Burst(); }
@@ -383,7 +383,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
         {
             var count = PremiumSparkRules.BurstCount(Tier, Motion);
             if (count <= 0 || !AmbientFxCanvas.Env.AllowTransitions) return;
-            if (Parked) _pendingBurst = true;
+            if (Parked) { _pendingBurst = true; return; }
             _field.Burst(count);
             InvalidateVisual();
         }

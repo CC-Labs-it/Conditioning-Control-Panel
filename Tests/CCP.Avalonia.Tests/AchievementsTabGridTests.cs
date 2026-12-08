@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -5,10 +6,12 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
+using Avalonia.Media;
 using Avalonia.Skia;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CCP.Avalonia.Testing;
+using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
@@ -124,6 +127,67 @@ public sealed class AchievementsTabGridTests
             finally
             {
                 host?.Close();
+                Directory.Delete(dir, recursive: true);
+            }
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task RelockingTileDuringCelebrateRevealKeepsBadgeBlurred()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            if (Application.Current is null)
+                AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>().UseSkia()
+                    .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+            var s = CoreSettings.Current;
+            var saved = (s.MotionLevel, s.PerformanceMode);
+            var oldTime = AchievementsTabView.Time;
+            var time = new SteppedTime();
+            AchievementsTabView.Time = time;
+            var dir = Directory.CreateTempSubdirectory("ccp-ach-relock-").FullName;
+            Window? host = null;
+            try
+            {
+                (s.MotionLevel, s.PerformanceMode) = (MotionLevel.Full, false);
+                var engine = new AchievementEngine(new AchievementStore(Path.Combine(dir, "achievements.json")));
+                var view = new AchievementsTabView(engine);
+                host = new Window { Width = 1200, Height = 900, Content = view };
+                host.Show();
+                Dispatcher.UIThread.RunJobs();
+
+                var card = view.Cards.Single(c => (string)c.Tag! == "plastic_initiation");
+                var badge = card.GetVisualDescendants().OfType<Image>().First();
+
+                // Unlock starts Celebrate with a live BlurEffect tween beginning at Radius = 15.
+                engine.CheckLevelAchievements(10);
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(view.FxRunning);
+                Assert.Equal(15, Assert.IsType<BlurEffect>(badge.Effect).Radius, 3);
+
+                // Re-lock immediately while the reveal tween is still at Radius = 15.
+                engine.Progress.UnlockedAchievements.Remove("plastic_initiation");
+                view.RefreshAll();
+
+                // Advance past the 320 ms reveal duration: the cancelled tween must not unblur the locked tile.
+                for (int t = 0; t < 500; t += 16)
+                {
+                    time.Advance(TimeSpan.FromMilliseconds(16));
+                    view.StepFx();
+                    Dispatcher.UIThread.RunJobs();
+                }
+
+                Assert.False(view.FxRunning);
+                var blur = Assert.IsType<BlurEffect>(badge.Effect);
+                Assert.Equal(15, blur.Radius, 3);
+            }
+            finally
+            {
+                host?.Close();
+                Dispatcher.UIThread.RunJobs();
+                AchievementsTabView.Time = oldTime;
+                (s.MotionLevel, s.PerformanceMode) = saved;
                 Directory.Delete(dir, recursive: true);
             }
             return Task.CompletedTask;

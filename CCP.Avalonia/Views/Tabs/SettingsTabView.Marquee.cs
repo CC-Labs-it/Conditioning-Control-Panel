@@ -11,6 +11,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Avalonia.Views.Games;
@@ -33,26 +34,42 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         {
             var strip = Marquee;
             var reads = strip.Reads = new MarqueeInterlude(strip, MarqueeCanvas, MarqueeRead);
-            EventHandler onLanguage = (_, _) => strip.Start();
-            Action onGate = strip.Start;
-            Action onGameOpen = () => { if (Dispatcher.UIThread.CheckAccess()) strip.Start(); else Dispatcher.UIThread.Post(strip.Start); };
+            TopLevel? top = null;
+            bool hooked = false;
+            void StartIfLive()
+            {
+                if (!MarqueeText.IsAttachedToVisualTree() || TopLevel.GetTopLevel(MarqueeText) is not { PlatformImpl: not null }) return;
+                strip.Start();
+            }
+            EventHandler onLanguage = (_, _) => StartIfLive();
+            Action onGate = StartIfLive;
+            Action onGameOpen = () => { if (Dispatcher.UIThread.CheckAccess()) StartIfLive(); else Dispatcher.UIThread.Post(StartIfLive); };
+            void Teardown(object? _, EventArgs __)
+            {
+                if (!hooked && top == null) return;
+                hooked = false;
+                if (top != null) { top.Closed -= Teardown; top = null; }
+                LocalizationManager.Instance.LanguageChanged -= onLanguage;
+                AmbientFxCanvas.Env.MotionGateChanged -= onGate;
+                GameWindow.OpenStateChanged -= onGameOpen;
+                reads.Disarm();
+                reads.Cancel();
+                strip.Stop();
+            }
             MarqueeText.AttachedToVisualTree += (_, _) =>
             {
+                Teardown(null, EventArgs.Empty);
+                top = TopLevel.GetTopLevel(MarqueeText);
+                if (top is not { PlatformImpl: not null }) { top = null; return; }
+                hooked = true;
+                top.Closed += Teardown;
                 LocalizationManager.Instance.LanguageChanged += onLanguage;
                 AmbientFxCanvas.Env.MotionGateChanged += onGate;
                 GameWindow.OpenStateChanged += onGameOpen;
                 strip.Start();
             };
-            MarqueeText.DetachedFromVisualTree += (_, _) =>
-            {
-                LocalizationManager.Instance.LanguageChanged -= onLanguage;
-                AmbientFxCanvas.Env.MotionGateChanged -= onGate;
-                GameWindow.OpenStateChanged -= onGameOpen;
-                reads.Cancel();
-                strip.Stop();
-                reads.Disarm();
-            };
-            MarqueeCanvas.SizeChanged += (_, e) => { if (e.WidthChanged) strip.Start(); };
+            MarqueeText.DetachedFromVisualTree += Teardown;
+            MarqueeCanvas.SizeChanged += (_, e) => { if (e.WidthChanged) StartIfLive(); };
         }
     }
 
@@ -142,6 +159,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 Stop();
                 _phase = _t = 0;
                 _paused = false;
+                if (!_text.IsAttachedToVisualTree() || TopLevel.GetTopLevel(_text) is not { PlatformImpl: not null })
+                {
+                    Reads?.Disarm();
+                    return;
+                }
+                if (GameWindow.IsAnyOpen()) Reads?.Disarm();
                 var canvasWidth = _canvas.Bounds.Width;
                 if (canvasWidth <= 0) return;
 
@@ -156,7 +179,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 SegmentWidth = probe.DesiredSize.Width;
 
                 Transform.X = 0;
-                if (!AmbientFxCanvas.Env.AllowMarqueeScroll || GameWindow.IsAnyOpen())   // lane perf: not parked by the CPU-render floor; paused while a game window is open
+                if (GameWindow.IsAnyOpen())   // lane perf: paused while a game window is open; keep interlude clock disarmed
+                {
+                    _text.Text = segment;
+                    Reads?.Cancel();
+                    Reads?.Disarm();
+                    return;
+                }
+                if (!AmbientFxCanvas.Env.AllowMarqueeScroll)   // lane perf: not parked by the CPU-render floor
                 {
                     _text.Text = segment;   // parked: one segment at the origin
                     Reads?.Arm(0);

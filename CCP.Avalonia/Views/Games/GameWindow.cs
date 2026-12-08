@@ -744,6 +744,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
 
         internal static event Action? OpenStateChanged;
 
+        private static void RaiseOpenStateChanged()
+        {
+            var handlers = OpenStateChanged;
+            if (handlers == null) return;
+            foreach (Action handler in handlers.GetInvocationList())
+            {
+                try { handler(); }
+                catch (Exception ex) { Log.Warning(ex, "[Game] OpenStateChanged subscriber failed"); }
+            }
+        }
+
         private static void RegisterOpen(GameWindow w)
         {
             bool added;
@@ -752,14 +763,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 added = !Open.Contains(w);
                 if (added) Open.Add(w);
             }
-            if (added) OpenStateChanged?.Invoke();
+            if (added) RaiseOpenStateChanged();
         }
 
         private static void UnregisterOpen(GameWindow w)
         {
             bool removed;
             lock (Open) removed = Open.Remove(w);
-            if (removed) OpenStateChanged?.Invoke();
+            if (removed) RaiseOpenStateChanged();
         }
 
         internal static bool IsAnyOpen() { lock (Open) return Open.Count > 0; }
