@@ -21,6 +21,7 @@ public partial class EmiDeskWindow
     public bool PropUp => _propKey != null;
     internal string? PropKey => _propKey;
     internal bool PropHasPendingWork => _propTimer?.IsEnabled == true || _propAnimation != null;
+    internal Func<int, int> PropRoll = AliveRng.Next;
 
     // WPF EmiDeskWindow.Props.cs:56-108, anchored to the current body box.
     private void LayoutProp()
@@ -81,7 +82,10 @@ public partial class EmiDeskWindow
     private void ClearPropForLockdown()
     {
         HideProp(animate: false);
-        if (string.Equals(_player.Current?.Id, "prop", StringComparison.Ordinal)) CancelChain();
+        if (_closingForGood || !string.Equals(_player.Current?.Id, "prop", StringComparison.Ordinal)) return;
+        CancelChain();
+        DrawFace(EmiChains.RestFace);
+        RestartIdleBeats();
     }
 
     // WPF Props.cs:118: unavailable art declines without disturbing an existing plate.
@@ -233,7 +237,7 @@ public partial class EmiDeskWindow
 
             string key = _lastPropKey;
             for (int guard = 0; guard < 8 && key == _lastPropKey; guard++)
-                key = EmiProps.All[AliveRng.Next(EmiProps.All.Count)].Key;
+                key = EmiProps.All[PropRoll(EmiProps.All.Count)].Key;
             _lastPropKey = key;
 
             ShowProp(key);
