@@ -56,7 +56,7 @@ internal sealed class FirstShowCapture
 
     private void Run()
     {
-        if (!OperatingSystem.IsWindows() && !IsX11Session()) return;
+        if (_stop || (!OperatingSystem.IsWindows() && !IsX11Session())) return;
         Retry(RunOnce, () => _stop, () => Thread.Sleep(1000));
     }
     internal static void Retry(Action attempt, Func<bool> stopped, Action delay)

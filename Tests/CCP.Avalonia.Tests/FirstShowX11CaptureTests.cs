@@ -119,11 +119,101 @@ public sealed class FirstShowX11CaptureTests
                     Assert.True(edge.Red > 0 && edge.Blue > 0, $"Expected blurred center edge, got {edge}");
                     Assert.InRange(left.Alpha, (byte)175, (byte)205);
                 }
-                // Second beat restarts the pump with melt enabled and grabs once without a feedback loop.
+                // Second beat restarts the pump with melt enabled, animates new frames, and grabs once without a feedback loop.
                 Assert.True(SpinWait.SpinUntil(() => { fx.Tick(S.DrainDeepAt + .5, .016); return fx.HasDrainFrame; }, TimeSpan.FromSeconds(5)));
+                var beat2First = fx.DrainFrame;
+                Assert.NotNull(beat2First);
+                Assert.True(SpinWait.SpinUntil(() => { fx.Tick(S.DrainDeepAt + .6, .016); return fx.DrainFrame != null && !ReferenceEquals(fx.DrainFrame, beat2First); }, TimeSpan.FromSeconds(5)));
+                Assert.ThrowsAny<Exception>(() => beat2First!.Save(Stream.Null));
                 Assert.Equal(2, Volatile.Read(ref reads));
                 return Task.CompletedTask;
             });
+    }
+
+    [Fact]
+    public Task WaylandSessionDetectionMatchesEnvironmentVariables() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        var oldEnv = FirstShowCapture.GetEnv;
+        try
+        {
+            void Set(string? display, string? wayland, string? sessionType) =>
+                FirstShowCapture.GetEnv = name => name switch
+                {
+                    "DISPLAY" => display,
+                    "WAYLAND_DISPLAY" => wayland,
+                    "XDG_SESSION_TYPE" => sessionType,
+                    _ => null,
+                };
+
+            Set(":0", null, "x11");
+            Assert.False(FirstShowCapture.IsWaylandSession());
+            Assert.Equal(OperatingSystem.IsLinux(), FirstShowCapture.IsX11Session());
+            Assert.Equal(OperatingSystem.IsLinux(), FirstShowCapture.CanCaptureX11("XID", new IntPtr(1)));
+
+            Set(":0", "wayland-0", "x11");
+            Assert.True(FirstShowCapture.IsWaylandSession());
+            Assert.False(FirstShowCapture.IsX11Session());
+
+            Set(":0", null, "Wayland");
+            Assert.True(FirstShowCapture.IsWaylandSession());
+            Assert.False(FirstShowCapture.IsX11Session());
+
+            Set(null, null, "x11");
+            Assert.False(FirstShowCapture.IsWaylandSession());
+            Assert.False(FirstShowCapture.IsX11Session());
+        }
+        finally { FirstShowCapture.GetEnv = oldEnv; }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task X11CaptureHandlesNullBadLengthThrowingAndOffsetMonitorBounds()
+    {
+        PixelRect? seenBounds = null;
+        int calls = 0;
+        Func<PixelRect, byte[]?> mode = b =>
+        {
+            seenBounds = b;
+            Interlocked.Increment(ref calls);
+            return MakeSplitBgrx(b.Width, b.Height);
+        };
+        return WithSession(":0", null, "x11", b => mode(b), () =>
+        {
+            var offset = new PixelRect(1920, 1080, 96, 96);
+            using (var grabbed = FirstShowCapture.GrabX11(offset))
+            {
+                Assert.NotNull(grabbed);
+                Assert.Equal(offset, seenBounds);
+                Assert.Equal(24, grabbed!.Width);
+                Assert.Equal(24, grabbed.Height);
+            }
+
+            int beforeInvalid = Volatile.Read(ref calls);
+            Assert.Null(FirstShowCapture.GrabX11(new PixelRect(0, 0, 0, 96)));
+            Assert.Null(FirstShowCapture.GrabX11(new PixelRect(0, 0, 96, -1)));
+            Assert.Equal(beforeInvalid, Volatile.Read(ref calls));
+
+            mode = _ => null;
+            Assert.Null(FirstShowCapture.GrabX11(new PixelRect(0, 0, 96, 96)));
+
+            mode = _ => new byte[12];
+            Assert.Null(FirstShowCapture.GrabX11(new PixelRect(0, 0, 96, 96)));
+
+            int throwCalls = 0;
+            mode = _ => { Interlocked.Increment(ref throwCalls); throw new InvalidOperationException("x11 read error"); };
+            CoreSettings.Current.MotionLevel = MotionLevel.Full;
+            using var fx = new FirstShowEffects(_ => { }, screen: new PixelRect(0, 0, 96, 96),
+                captureAllowed: () => FirstShowCapture.CanCaptureX11("XID", new IntPtr(1)))
+            {
+                Width = 96, Height = 96, Particles = () => false, DrawWords = false,
+            };
+            fx.Tick(S.DrainAt + .5, .016);
+            Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref throwCalls) >= 1, TimeSpan.FromSeconds(5)));
+            fx.Tick(S.DrainAt + .55, .016);
+            Assert.False(fx.HasDrainFrame);
+            Assert.True(fx.DrainAlpha > .2);
+            return Task.CompletedTask;
+        });
     }
 
     [Theory]
