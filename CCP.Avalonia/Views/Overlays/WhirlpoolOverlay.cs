@@ -44,8 +44,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <summary>The Loom spirals the pool wears. UI thread, under the gate.</summary>
         internal static readonly WhirlpoolLook Look = new(new Random());
 
-        /// <summary>One draw for every monitor (the Loom picture is worked out once a frame). Under the gate.</summary>
+        /// <summary>One draw for every monitor (the Loom picture is worked out once a frame). Guarded by <see cref="PainterGate"/>.</summary>
         internal static readonly WhirlpoolDraw Painter = new();
+        internal static readonly object PainterGate = new();
 
         private static DispatcherTimer? _timer;
         private static long _last;
@@ -63,6 +64,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             bool was = On;
             On = on;
             foreach (var w in SpiralOverlay.Shown) w.SetPool(on);
+            SpiralOverlay.SetHostedPool(on);
             SpiralOverlay.PushStepAside();
             if (on)
             {
@@ -136,7 +138,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 }
             }
             SpiralOverlay.StepVeil(dt);
-            if (due) foreach (var w in SpiralOverlay.Shown) w.InvalidatePool();
+            if (due)
+            {
+                var pool = stage.Pool;
+                foreach (var w in SpiralOverlay.Shown) w.Pool?.InvalidateIfNeeded(pool, live);
+                foreach (var p in SpiralOverlay.HostedPools) p.InvalidateIfNeeded(pool, live);
+            }
             if (!live && SpiralOverlay.VeilSettled) Halt();
         }
 
@@ -168,6 +175,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private readonly PixelRect _px;
         private readonly double _scale;
         private readonly Whirlpool? _sample;
+        private bool _hadPool;
+
+        /// <summary>Invalidates this monitor only when the pool reaches it, or once when the pool leaves it.</summary>
+        internal void InvalidateIfNeeded(Whirlpool pool, bool live)
+        {
+            var reaches = live && pool.Size > WhirlpoolLook.NothingSize
+                && WhirlpoolLook.Reaches(pool, _px.X, _px.Y, _px.Right, _px.Bottom);
+            if (!reaches && !_hadPool) return;
+            _hadPool = reaches;
+            InvalidateVisual();
+        }
 
         /// <param name="px">The monitor in virtual-desktop device pixels (what the cursor is read in).</param>
         /// <param name="scale">Device pixels per DIP on that monitor.</param>
@@ -190,30 +208,39 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         public override void Render(DrawingContext context)
             => context.Custom(new Op(this, new Rect(Bounds.Size)));
 
-        /// <summary>Render thread, under the gate. The canvas arrives in this control's DIPs; the
-        /// pool lives in desktop pixels, so it is drawn in those and scaled back. True when it drew.</summary>
+        /// <summary>Render thread. Reads the small pool scalars under <see cref="SteamOverlay.Gate"/> and draws
+        /// under <see cref="WhirlpoolOverlay.PainterGate"/> so Loom synthesis never stalls the UI thread.</summary>
         internal bool Draw(SKCanvas canvas)
         {
+            var rect = new System.Drawing.Rectangle(_px.X, _px.Y, _px.Width, _px.Height);
+            Whirlpool snap;
+            LoomSpec? from, to;
+            double mix, phase, alpha, strength;
             lock (SteamOverlay.Gate)
             {
-                var rect = new System.Drawing.Rectangle(_px.X, _px.Y, _px.Width, _px.Height);
                 SuperStageHost.NoteScreen(rect, _scale);
                 var stage = SuperStageHost.Stage;
                 var pool = _sample ?? stage.Pool;
                 if ((_sample == null && !stage.PoolOn) || pool.Size <= WhirlpoolLook.NothingSize) return false;
                 if (!WhirlpoolLook.Reaches(pool, rect.Left, rect.Top, rect.Right, rect.Bottom)) return false;
+                snap = pool.Snapshot();
                 var look = WhirlpoolOverlay.Look;
+                (from, to, mix, phase) = (look.Morph.From, look.Morph.To, look.Morph.Mix, look.Phase);
+                alpha = WhirlpoolOverlay.Alpha;
+                strength = WhirlpoolLook.Strength(CoreSettings.Current.SpiralOpacity);
+            }
+            lock (WhirlpoolOverlay.PainterGate)
+            {
                 canvas.Save();
                 try
                 {
                     canvas.Scale((float)(1 / _scale));
                     canvas.Translate(-rect.X, -rect.Y);
-                    WhirlpoolOverlay.Painter.Draw(canvas, pool, WhirlpoolLook.Strength(CoreSettings.Current.SpiralOpacity),
-                        look.Morph.From, look.Morph.To, look.Morph.Mix, look.Phase, WhirlpoolOverlay.Alpha);
+                    WhirlpoolOverlay.Painter.Draw(canvas, snap, strength, from, to, mix, phase, alpha);
                 }
                 finally { canvas.Restore(); }
-                return true;
             }
+            return true;
         }
 
         private sealed class Op : ICustomDrawOperation

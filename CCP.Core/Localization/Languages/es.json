@@ -9660,5 +9660,7 @@
   "label_mind_wipe_custom_audio": "AUDIO PERSONALIZADO",
   "label_spiral_library": "BIBLIOTECA DE ESPIRALES",
   "btn_subliminal_messages": "Mensajes",
-  "setting_lockcard_solve_by_voice": "Resolver por voz"
+  "setting_lockcard_solve_by_voice": "Resolver por voz",
+  "title_home_profile_signed_out": "Sesión cerrada en los sitios de Inicio",
+  "msg_home_profile_signed_out": "Inicio ahora tiene su propio perfil de navegador, así que se cerró tu sesión en los sitios que usas allí. Vuelve a iniciar sesión en ellos desde Inicio. Tu cuenta de CCP, tus ajustes y tu progreso no cambian."
 }

@@ -46,7 +46,6 @@ public sealed class AmbientBeatLoopsTests
         // Moved, not grown: a render-thread composition sweep, the one loop that must run while startup holds the
         // UI thread (a BeatLoop is UI-thread time and froze with it); the splash closes when startup ends.
         "Views/Windows/SplashScreen.axaml.cs",
-        "Views/Windows/TeaseRevealPopup.axaml.cs",
         "Views/Windows/WebcamLoadingSplash.axaml",
     };
 

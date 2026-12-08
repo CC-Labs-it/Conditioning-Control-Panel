@@ -980,7 +980,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         internal string? AllFramesDocumentStartScript { get; set; }
         internal Func<string, Task<bool>>? AllFramesDocumentStartInstaller { get; set; }
         private Task<bool>? _allFramesInstall;
-        // WebView2-only document-start hook; callers retain their own fallback on other engines.
+        // Top-frame document-start hook: WebView2, and WebKitGTK through the carrier's user-script seam
+        // (WPE and macOS get none). Callers keep their own after-load fallback for a failed install.
         internal string? WindowsDocumentStartScript { get; set; }
         internal bool HostedPageMotion { get; set; }
         // WebKitGTK has no --force-prefers-reduced-motion (WPF ChaosWebViewHost.cs:1440): every
@@ -1041,12 +1042,15 @@ document.addEventListener('DOMContentLoaded',scan);})();";
                 await BoundedNativeStep(sink, "sink routing install");
                 if (Stale()) return;
             }
-            if (WindowsDocumentStartScript is { } script && (OperatingSystem.IsWindows() || DocumentStartInstaller != null))
+            if (WindowsDocumentStartScript is { } script && (OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || DocumentStartInstaller != null))
             {
                 try
                 {
                     if (DocumentStartInstaller is { } install) await install(script).WaitAsync(TimeSpan.FromSeconds(5));
                     else if (OperatingSystem.IsWindows()) await InstallWindowsDocumentStart(script).WaitAsync(TimeSpan.FromSeconds(5));
+                    // WPF ChaosWebViewHost.cs:1570-1578: before the page's first script, after the carrier it calls.
+                    else await (NativeCarrierInvoker?.Invoke(script)
+                        ?? Platform.WebViewCarrier.InstallAsync(_web?.TryGetPlatformHandle(), script)).WaitAsync(TimeSpan.FromSeconds(5));
                 }
                 catch (Exception ex) { Log.Warning("WebHost: document-start script failed: {Error}", ex.Message); }
             }

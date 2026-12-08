@@ -112,6 +112,33 @@ public sealed class LauncherMediaDialogTests
         Assert.Equal(60, s.RemoteMediaRatio);
     }));
 
+    /// <summary>WPF LauncherMediaDialog.xaml.cs:270-271 -> MainWindow.Assets.cs:1318-1324: a source change drops
+    /// the video and Bubble Count dealt queues, so the next pick re-reads the library.</summary>
+    [Fact]
+    public Task SourceChangeDropsTheVideoAndBubbleCountQueues() => AvaloniaTestDispatcher.RunAsync(() => WithDialog(async (d, s) =>
+    {
+        var video = ConditioningControlPanel.Avalonia.Views.Overlays.MandatoryVideoOverlay.Instance;
+        var bubble = BubbleCountHost.Instance;
+        var (oldVideo, oldBubble) = (video.Scheduler, bubble.Scheduler);
+        var library = new[] { "old-a.mp4", "old-b.mp4" };
+        var videoScheduler = new MandatoryVideoScheduler(video, library: () => library) { PackVideos = null };
+        var bubbleScheduler = new BubbleCountScheduler(bubble, library: () => library) { PackVideos = null };
+        (video.Scheduler, bubble.Scheduler) = (videoScheduler, bubbleScheduler);
+        try
+        {
+            Assert.NotNull(videoScheduler.PickNext());   // one old clip dealt, the other still queued
+            Assert.NotNull(bubbleScheduler.PickNext());
+            library = new[] { "new.mp4" };
+            d.ConsentOverride = (_, _) => Task.FromResult(true);
+            Chip(d, "online").IsChecked = true;
+            await d.LastChange;
+            Assert.Equal("online", s.MediaSource);
+            Assert.Equal("new.mp4", videoScheduler.PickNext());
+            Assert.Equal("new.mp4", bubbleScheduler.PickNext());
+        }
+        finally { (video.Scheduler, bubble.Scheduler) = (oldVideo, oldBubble); }
+    }));
+
     [Fact]
     public Task LastNicheStaysOn_AndMasterSliderWritesTheVolume() => AvaloniaTestDispatcher.RunAsync(() => WithDialog((d, s) =>
     {

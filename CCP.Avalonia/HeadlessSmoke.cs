@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Services.Moderation;
 
@@ -96,6 +97,46 @@ namespace ConditioningControlPanel.Avalonia
                     new[] { ConditioningControlPanel.Services.Speech.SpeechEngine.DefaultModelRoots[0] }).ModelStatus;
                 Check("bundled Vosk model loads from the install folder",
                     status == ConditioningControlPanel.Services.Speech.SpeechModelStatus.Ok, status.ToString());
+            }
+            // The wake engine (and the voice panic) needs sherpa-onnx beside the app's ONNX Runtime: Linux ships sherpa its own
+            // beside OCR's, Windows one onnxruntime.dll for both (CCP.Avalonia.csproj); a mismatch is a native crash .NET cannot
+            // catch. sherpa loads first here, OnnxRuntimeSplitTests covers the other order. The Silero VAD runs when it ships.
+            {
+                const string name = "sherpa-onnx and the app's ONNX Runtime each run a session";
+                try
+                {
+                    var sherpa = Platform.SherpaWakeSpotter.NativeVersion();
+                    var hasVad = ConditioningControlPanel.Services.Speech.SileroVadGate.FindModel() != null;
+                    using var vad = hasVad ? ConditioningControlPanel.Services.Speech.SileroVadGate.TryCreate(16000) : null;
+                    var vadOk = !hasVad || (vad != null && !vad.Update(new float[16000]));   // Update fails open (true) on error
+                    bool ok;
+                    if (OperatingSystem.IsLinux())
+                    {
+                        using var ocr = new Platform.RapidScreenOcrEngine(languages: () => ["en"]);
+                        var pixels = new byte[64 * 64 * 4];
+                        Array.Fill(pixels, (byte)255);
+                        ocr.Recognize(new ConditioningControlPanel.Services.ScreenCapture.ScreenFrame("smoke", new System.Drawing.Rectangle(0, 0, 64, 64),
+                            1, 64, 64, 64 * 4, ConditioningControlPanel.Services.ScreenCapture.ScreenPixelFormat.Bgra32, pixels));
+                        ok = ocr.IsAvailable;
+                        // RapidScreenOcrEngine loads these only for a zh/ja, ko or ru/uk/be/bg UI: check the files here.
+                        foreach (var m in new[] { "ch_PP-OCRv5_rec_mobile.onnx", "ppocrv5_dict.txt", "korean_PP-OCRv5_rec_mobile.onnx",
+                                     "ppocrv5_korean_dict.txt", "eslav_PP-OCRv5_rec_mobile.onnx", "ppocrv5_eslav_dict.txt" })
+                            Check($"Screen OCR ships models/v5/{m}", System.IO.File.Exists(System.IO.Path.Combine(AppContext.BaseDirectory, "models", "v5", m)));
+                    }
+                    else
+                    {
+                        // No OCR models on Windows: the webcam face detector opens a session on the same onnxruntime.dll.
+                        var dir = Platform.WebcamTracker.ModelDir;
+                        using var face = new ConditioningControlPanel.Services.BlazeFaceDetector(System.IO.Path.Combine(dir, "face_detection_short_range.onnx"),
+                            System.IO.Path.Combine(dir, "blazeface_anchors.json"));
+                        ok = true;
+                    }
+                    var ort = string.Join(", ", System.Diagnostics.Process.GetCurrentProcess().Modules.Cast<System.Diagnostics.ProcessModule>()
+                        .Where(m => m.ModuleName.StartsWith("onnxruntime", StringComparison.OrdinalIgnoreCase) || m.ModuleName.StartsWith("libonnxruntime", StringComparison.Ordinal))
+                        .Select(m => $"{m.FileName} {m.FileVersionInfo.FileVersion}"));
+                    Check(name, ok && vadOk, $"sherpa-onnx {sherpa}, Silero VAD {(hasVad ? vadOk ? "ran" : "failed" : "not shipped, load only")}; {ort}");
+                }
+                catch (Exception ex) { Check(name, false, ex.Message); }
             }
             Console.WriteLine();
             Console.WriteLine(failures == 0

@@ -59,7 +59,7 @@ public sealed class SteamField
     /// pattern by this so wisps are seen to be carried; it springs back to 0.</summary>
     public readonly float[] ShiftX, ShiftY;
     private readonly float[] _scratch, _ux, _uy, _hold, _psi, _edge;
-    private bool _active, _held;
+    private bool _active, _held, _anyFog = true;
     private double _time;
     private int _psiRow;
     // The billow: a few standing swirls whose strengths swell and fade out of step. (m, n) = half
@@ -165,6 +165,7 @@ public sealed class SteamField
                 Fog[i] = n;
             }
         // Fog that is there is always drifting; an empty monitor has nothing to repaint.
+        _anyFog = any;
         if (any) Dirty = true;
     }
 
@@ -213,25 +214,31 @@ public sealed class SteamField
     /// </summary>
     private void Carry(double dt)
     {
+        if (!_anyFog && !_active) { if (_held) { Array.Clear(_hold); _held = false; } return; }
         int n1 = W + 1; float umax = 0, top = (float)MaxSpeed; float drift = (float)Math.Max(0, Drift);
+        var psi = _psi; var ux = _ux; var uy = _uy; var vx = Vx; var vy = Vy; var hold = _hold;
         for (int gy = 0, i = 0; gy < H; gy++)
+        {
+            int r0 = gy * n1, r1 = (gy + 1) * n1;
             for (int gx = 0; gx < W; gx++, i++)
             {
-                float b = _psi[(gy + 1) * n1 + gx + 1];
-                float u = (b - _psi[gy * n1 + gx + 1]) * drift, v = (_psi[(gy + 1) * n1 + gx] - b) * drift;
+                float b = psi[r1 + gx + 1];
+                float u = (b - psi[r0 + gx + 1]) * drift, v = (psi[r1 + gx] - b) * drift;
                 if (_active)
                 {
-                    if (gx < W - 1) u += 0.5f * (Vx[i] + Vx[i + 1]) * (1 - Math.Max(_hold[i], _hold[i + 1]));
-                    if (gy < H - 1) v += 0.5f * (Vy[i] + Vy[i + W]) * (1 - Math.Max(_hold[i], _hold[i + W]));
+                    if (gx < W - 1) u += 0.5f * (vx[i] + vx[i + 1]) * (1 - Math.Max(hold[i], hold[i + 1]));
+                    if (gy < H - 1) v += 0.5f * (vy[i] + vy[i + W]) * (1 - Math.Max(hold[i], hold[i + W]));
                 }
                 // Billow and push together never beat the speed limit (it keeps the step to two passes).
                 if (u > top) u = top; else if (u < -top) u = -top;
                 if (v > top) v = top; else if (v < -top) v = -top;
-                _ux[i] = u; _uy[i] = v;
+                ux[i] = u; uy[i] = v;
                 float au = u < 0 ? -u : u, av = v < 0 ? -v : v;
                 if (au > umax) umax = au; if (av > umax) umax = av;
             }
-        if (_held) { Array.Clear(_hold); _held = false; }
+        }
+        if (_held) { Array.Clear(hold); _held = false; }
+        if (umax < 1e-4f) return;
         int steps = Math.Clamp((int)Math.Ceiling(umax * dt / 0.45), 1, 8);
         float h = (float)(dt / steps);
         var F = Fog; var fl = _scratch;
@@ -298,7 +305,7 @@ public sealed class SteamField
             for (int gx = 0; gx < W; gx++, i++) Fog[i] = (float)Target(gx, gy, level, cap);
         Array.Clear(Mem);
         Array.Clear(Vx); Array.Clear(Vy); Array.Clear(ShiftX); Array.Clear(ShiftY); Array.Clear(_hold);
-        _active = false; _held = false;
+        _active = false; _held = false; _anyFog = true;
         Dirty = true;
     }
 
@@ -488,15 +495,24 @@ public sealed class SteamField
         // their shape while they coast), no faster at the rim than PoolMomentum.
         double vgain = 1 - Math.Exp(-dt * 6);
         double turn = Math.Sign(spin) * Math.Min(Math.Abs(spin), PoolMomentum / r) * Math.Min(1, eased);
+        // Loop invariants hoisted out of the inner pixel loop.
+        double w = spin * dt;
+        double cs = Math.Cos(w), sn = Math.Sin(w);
+        double backRate = 0.25 * eased * dt;
+        double armGain = 3.2 * dt * cap;
+        double invPitch = 1.0 / Math.Max(0.5, pitch);
+        double eyeCut = 6 * dt * (0.4 + eased);
+        double a04 = angle * 0.4, a06 = angle * 0.6 - 1.1, armsAngle = arms * angle;
         for (int gy = y0; gy <= y1; gy++)
             for (int gx = x0; gx <= x1; gx++)
             {
-                double dx = gx - cx, dy = gy - cy, d = Math.Sqrt(dx * dx + dy * dy);
-                if (d >= r) continue;
+                double dx = gx - cx, dy = gy - cy, d2 = dx * dx + dy * dy;
+                if (d2 >= r * r) continue;
+                double d = Math.Sqrt(d2);
                 int i = gy * W + gx;
                 // The reach is not a ruled circle: its rim wanders by direction and with time.
                 double phi = Math.Atan2(dy, dx);
-                double rim = 0.9 + 0.07 * Math.Sin(3 * phi + angle * 0.4) + 0.03 * Math.Sin(7 * phi - angle * 0.6 + 1.1);
+                double rim = 0.9 + 0.07 * Math.Sin(3 * phi + a04) + 0.03 * Math.Sin(7 * phi - a06);
                 double edge = 1 - d / (r * rim);              // 0 at the rim, 1 at the centre
                 if (edge <= 0) continue;
                 double soft = Math.Min(1, edge * 2.5);        // the reach fades in over its outer 40%
@@ -504,16 +520,15 @@ public sealed class SteamField
                 // Carry: look back along the turn and a little further out.
                 // The fog turns WITH the arms (same way, same rate), so what the arms carve stays
                 // carved instead of smearing: that is what makes them read as a fog spiral.
-                double w = spin * dt;
-                double cs = Math.Cos(w), sn = Math.Sin(w), back = 1 + 0.25 * eased * dt * edge;
+                double back = 1 + backRate * edge;
                 double sx = cx + (dx * cs - dy * sn) * back, sy = cy + (dx * sn + dy * cs) * back;
                 double carried = Sample(_scratch, sx, sy);
                 double f = Fog[i] + (carried - Fog[i]) * soft;
                 // Arms: thicker on the band, thinner between, turning with the drawn spiral.
                 double band = Math.Sin(Math.PI * Math.Min(1, d / r)) * eased;
-                double arm = 0.5 - 0.5 * Math.Cos(arms * (phi - Whirlpool.Wobble(d / r, phi, angle)) - arms * d / Math.Max(0.5, pitch) + arms * angle);
-                f += (arm - 0.5) * band * soft * 3.2 * dt * cap;
-                if (d < eye) f *= Math.Clamp(1 - (1 - d / eye) * 6 * dt * (0.4 + eased), 0, 1);
+                double arm = 0.5 - 0.5 * Math.Cos(arms * (phi - Whirlpool.Wobble(d / r, phi, angle)) - arms * d * invPitch + armsAngle);
+                f += (arm - 0.5) * band * soft * armGain;
+                if (d < eye) f *= Math.Clamp(1 - (1 - d / eye) * eyeCut, 0, 1);
                 // Fog a push piled up above 1 is left as it is, or the rim would cut a line in it.
                 Fog[i] = (float)Math.Clamp(f, 0, Math.Max(1, Fog[i]));
                 // Momentum: the same turn as the carry above, as a velocity the fog keeps. While
@@ -523,7 +538,7 @@ public sealed class SteamField
                 Vy[i] += ((float)(-turn * dx) - Vy[i]) * gk;
                 if (soft > _hold[i]) _hold[i] = (float)soft;
             }
-        _active = true; _held = true;
+        _active = true; _held = true; _anyFog = true;
         Dirty = true;
     }
 

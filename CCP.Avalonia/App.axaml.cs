@@ -1812,6 +1812,8 @@ namespace ConditioningControlPanel.Avalonia
                 // WPF decides with `Welcomed && !FirstRunClaimedThisLaunch`: the shell's constructor
                 // claims Welcomed on a fresh install, so read it before the shell exists.
                 bool welcomed = Settings.Current.Welcomed;
+                // Before the shell builds any web view (follow-up 130).
+                Platform.AppUpdater.DecideHomeProfileNotice(CorePaths.UserData, OperatingSystem.IsWindows());
                 desktop.MainWindow = Views.Windows.MainShellWindow.CreateForLaunch(sessions);
                 // WPF CenterOnPrimaryScreen, with the Linux default size (Views/Windows/MainShellWindow.WorkAreaFit.cs).
                 (desktop.MainWindow as Views.Windows.MainShellWindow)?.PlaceForFirstShow();

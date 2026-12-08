@@ -19,6 +19,11 @@ app=$tmp/ConditioningControlPanel
 test -x "$app/CCP.Avalonia"
 test -x "$app/conditioning-control-panel.sh"
 test -f "$app/libvosk.so"
+# Screen OCR models (Platform/RapidScreenOcrEngine): one missing recognizer quietly drops its script (CJK, Korean, Cyrillic).
+for m in latin_PP-OCRv5_rec_mobile_infer.onnx ch_PP-OCRv5_rec_mobile.onnx ppocrv5_dict.txt korean_PP-OCRv5_rec_mobile.onnx \
+         ppocrv5_korean_dict.txt eslav_PP-OCRv5_rec_mobile.onnx ppocrv5_eslav_dict.txt; do
+  test -s "$app/models/v5/$m" || { echo "smoke-tarball: no models/v5/$m" >&2; exit 1; }
+done
 test -f "$app/lib/libvlc.so.5"
 test -s "$app/lib/vlc/plugins/plugins.dat"
 test -f "$app/VLC-NOTICES.txt"

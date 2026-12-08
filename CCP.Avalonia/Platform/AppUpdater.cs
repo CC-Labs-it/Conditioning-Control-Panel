@@ -236,6 +236,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                         .ShowDialogSafe(shell), () => UpdateFailedDialog.ShowFor(shell, title, message));
                 }
                 _ = QueueBrowserResetNoticeAsync(shell, () => closed);
+                _ = QueueHomeProfileNoticeAsync(shell, () => closed);
 
                 var info = await CheckAsync(force: false);
                 if (info?.IsNewer != true) return;
@@ -285,6 +286,80 @@ namespace ConditioningControlPanel.Avalonia.Platform
             catch (Exception ex)
             {
                 Log.Warning(ex, "Browser reset notice could not be queued");
+            }
+        }
+
+        internal const string HomeProfileNoticeState = "home-browser-profile-notice.txt";
+        internal static MessageDialog? HomeProfileDialog { get; private set; }
+        internal static bool HomeProfileNoticeOwed => _homeProfileUserData != null;
+        private static string? _homeProfileUserData; // set while the notice is owed
+
+        /// <summary>Owner decision 2026-12-07 (follow-up 130): Home moved from the shared browser_data_avalonia to
+        /// <see cref="WebViewProfile.HomeFolderName"/> on Windows, so an upgrader is signed out of Home's sites once.
+        /// Decided on the first launch with this code, before the shell builds any web view, and kept in a state file
+        /// ("owed" until shown, then "shown"; a fresh install or an already moved Home is "shown" at once), so a profile
+        /// a later launch creates never looks like an old one.</summary>
+        internal static bool DecideHomeProfileNotice(string userData, bool windows)
+        {
+            _homeProfileUserData = null;
+            if (!windows) return false;
+            try
+            {
+                var state = Path.Combine(userData, HomeProfileNoticeState);
+                var owed = File.Exists(state)
+                    ? File.ReadAllText(state).Trim() == "owed"
+                    : Directory.Exists(Path.Combine(userData, WebViewProfile.FolderName))
+                      && !Directory.Exists(Path.Combine(userData, WebViewProfile.HomeFolderName));
+                if (!File.Exists(state)) File.WriteAllText(state, owed ? "owed" : "shown");
+                if (owed) _homeProfileUserData = userData;
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "Home browser profile notice could not be decided");
+            }
+            return HomeProfileNoticeOwed;
+        }
+
+        private static async Task QueueHomeProfileNoticeAsync(MainShellWindow shell, Func<bool> closed)
+        {
+            try
+            {
+                if (!HomeProfileNoticeOwed) return;
+                while (!closed() && (!CoreSettings.Current.HasAcceptedAgeVerification || !shell.IsVisible))
+                    await Task.Delay(500);
+                if (!closed()) StartupLadder.EnqueueModal("home-profile-notice", 25, async () =>
+                {
+                    if (shell.IsVisible && CoreSettings.Current.HasAcceptedAgeVerification)
+                        await ShowHomeProfileNoticeAsync(shell);
+                });
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "Home browser profile notice could not be queued");
+            }
+        }
+
+        // Once per user: "shown" is written before the dialog opens, so closing the app with it up still counts.
+        internal static async Task ShowHomeProfileNoticeAsync(Window owner)
+        {
+            // Stricter than WPF: never over a session, the engine, Lockdown or a panic's quiet; stays owed for a later launch.
+            if (CoreSession.IsSessionRunning || CoreEngine.IsRunning || MainShellWindow.LockdownActive
+                || ConditioningControlPanel.Services.Safety.PanicAftermath.TriggersSilenced()) return;
+            if (_homeProfileUserData is not { } userData) return;
+            _homeProfileUserData = null;
+            try
+            {
+                File.WriteAllText(Path.Combine(userData, HomeProfileNoticeState), "shown");
+                var dialog = HomeProfileDialog = new MessageDialog(Loc.Get("title_home_profile_signed_out"), Loc.Get("msg_home_profile_signed_out"), false);
+                await dialog.ShowDialogSafe<bool?>(owner);
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "Home browser profile notice failed");
+            }
+            finally
+            {
+                HomeProfileDialog = null;
             }
         }
 

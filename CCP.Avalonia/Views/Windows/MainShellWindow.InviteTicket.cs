@@ -3,13 +3,12 @@
 // InviteTicketRule); wobbles now and then when motion allows; a click opens the invites card.
 using System;
 using System.Threading.Tasks;
-using Avalonia.Animation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media;
-using Avalonia.Styling;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls;
+using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Avalonia.Views.Controls.Invites;
 using ConditioningControlPanel.Services.Invites;
 using Serilog;
@@ -20,6 +19,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     public partial class MainShellWindow
     {
         private DispatcherTimer? _inviteTicketFirst, _inviteTicketRefresh, _inviteTicketWobble;
+        private BeatLoop? _inviteTicketBeat;
         private IDisposable? _inviteTicketIdentityDelay, _invitesCardDelay;
         private TaskCompletionSource? _invitesCardDone;
         private bool _inviteTicketReading, _inviteTicketShown;
@@ -50,6 +50,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 CoreAccount.UnifiedIdentityChanged -= OnInviteTicketIdentityChanged;
                 _inviteTicketFirst?.Stop(); _inviteTicketRefresh?.Stop(); _inviteTicketWobble?.Stop();
+                _inviteTicketBeat?.Stop(); _inviteTicketBeat = null;
                 _inviteTicketIdentityDelay?.Dispose(); _inviteTicketIdentityDelay = null;
                 _invitesCardDelay?.Dispose(); _invitesCardDelay = null;
                 _invitesCardDone?.TrySetResult(); _invitesCardDone = null;
@@ -135,24 +136,31 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         internal bool InviteWobbleRunning => _inviteTicketWobble?.IsEnabled == true;
 
-        /// <summary>WPF WobbleInviteTicket: a 420 ms shake about the -8 degree rest and a small pop.</summary>
-        private void WobbleInviteTicket()
+        /// <summary>WPF WobbleInviteTicket: a 420 ms shake about the -8 degree rest and a small pop.
+        /// Driven by <see cref="BeatLoop"/>: <c>Animation.RunAsync</c> on a Transform throws InvalidCastException in Avalonia 12.</summary>
+        internal void WobbleInviteTicket()
         {
             if (_inviteTicketWobble != null) _inviteTicketWobble.Interval = InviteTicketRule.NextWobble(_inviteTicketRng);
             if (!AmbientFxCanvas.Env.AllowTransitions || !IsVisible || Named<Button>("BtnInviteTicket") is not { IsVisible: true } ticket
-                || ticket.Content is not Control { RenderTransform: TransformGroup g }
+                || ticket.Content is not Control { RenderTransform: TransformGroup g } content
                 || g.Children[0] is not ScaleTransform scale || g.Children[1] is not RotateTransform tilt) return;
             const double rest = -8;
-            _ = Run(tilt, RotateTransform.AngleProperty, 420, (0.1667, rest - 14), (0.381, rest + 11), (0.595, rest - 8), (0.798, rest + 4), (1, rest));
-            _ = Run(scale, ScaleTransform.ScaleXProperty, 280, (0.5, 1.12), (1, 1.0));
-            _ = Run(scale, ScaleTransform.ScaleYProperty, 280, (0.5, 1.12), (1, 1.0));
-
-            static Task Run(Animatable target, global::Avalonia.AvaloniaProperty prop, int ms, params (double Cue, double Value)[] frames)
+            (double At, double V)[] tiltKeys =
             {
-                var a = new Animation { Duration = TimeSpan.FromMilliseconds(ms), Easing = new global::Avalonia.Animation.Easings.QuadraticEaseOut() };
-                foreach (var (cue, value) in frames) a.Children.Add(new KeyFrame { Cue = new Cue(cue), Setters = { new Setter(prop, value) } });
-                return a.RunAsync(target);
-            }
+                (0, rest), (0.070, rest - 14), (0.160, rest + 11), (0.250, rest - 8), (0.335, rest + 4), (0.420, rest)
+            };
+            (double At, double V)[] scaleKeys = { (0, 1.0), (0.140, 1.12), (0.280, 1.0) };
+            _inviteTicketBeat?.Stop();
+            BeatLoop? loop = null;
+            void Reset() { tilt.Angle = rest; scale.ScaleX = scale.ScaleY = 1.0; loop?.Stop(); }
+            loop = new BeatLoop(content, t =>
+            {
+                tilt.Angle = BeatLoop.Keys(t, tiltKeys, sine: true);
+                scale.ScaleX = scale.ScaleY = BeatLoop.Keys(t, scaleKeys, sine: true);
+                if (t >= 0.420) Reset();
+            }) { OnParked = Reset };
+            _inviteTicketBeat = loop;
+            loop.Start();
         }
 
         internal void BtnInviteTicket_Click(object? sender, RoutedEventArgs e) => OpenInvitesCard();

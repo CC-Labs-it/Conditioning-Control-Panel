@@ -10,6 +10,7 @@ using Avalonia.Markup.Xaml;
 using Avalonia.Media;
 using Avalonia.Styling;
 using ConditioningControlPanel.Avalonia.Controls;
+using ConditioningControlPanel.Avalonia.Helpers;
 using Serilog;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows
@@ -51,6 +52,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private readonly Border _shimmerHost;
         private readonly Rectangle _shimmerBar;
+        private BeatLoop? _shimmerLoop;
 
         /// <summary>Render/design constructor: a gold tease, so --render-view can draw the card
         /// without an owner. Internal, so no production caller can ship the sample.</summary>
@@ -83,6 +85,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             };
 
             Loaded += (_, _) => StartShimmer();
+            Closed += (_, _) => { _shimmerLoop?.Stop(); _shimmerLoop = null; };
         }
 
         /// <summary>
@@ -167,22 +170,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (slide is null) return;
 
                 _shimmerHost.IsVisible = true;
-
-                var sweep = ShimmerSweep.TotalSeconds / ShimmerCycle.TotalSeconds;
-                var anim = new Animation
+                var sweepSec = ShimmerSweep.TotalSeconds;
+                var cycleSec = ShimmerCycle.TotalSeconds;
+                var ease = new SineEaseInOut();
+                // Avalonia's Animation.RunAsync(Transform) throws InvalidCastException; BeatLoop drives TranslateTransform.X directly.
+                _shimmerLoop?.Stop();
+                _shimmerLoop = new BeatLoop(_shimmerHost, t =>
                 {
-                    Duration = ShimmerCycle,
-                    IterationCount = IterationCount.Infinite,
-                    Easing = new SineEaseInOut(),
-                    Children =
-                    {
-                        Frame(0.0, ShimmerFromX),
-                        Frame(sweep, ShimmerToX),
-                        // Hold off-frame for the rest of the cycle: the dwell IS the effect.
-                        Frame(1.0, ShimmerToX),
-                    },
-                };
-                _ = anim.RunAsync(slide);
+                    var phase = t % cycleSec;
+                    slide.X = phase < sweepSec
+                        ? ShimmerFromX + (ShimmerToX - ShimmerFromX) * ease.Ease(phase / sweepSec)
+                        : ShimmerToX;
+                });
+                _shimmerLoop.Start();
             }
             catch (Exception ex)
             {
@@ -190,11 +190,5 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 Log.Debug("TeaseRevealPopup.StartShimmer: {E}", ex.Message);
             }
         }
-
-        private static KeyFrame Frame(double cue, double x) => new()
-        {
-            Cue = new Cue(cue),
-            Setters = { new Setter(TranslateTransform.XProperty, x) },
-        };
     }
 }

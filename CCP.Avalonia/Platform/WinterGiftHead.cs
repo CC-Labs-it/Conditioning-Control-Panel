@@ -22,6 +22,7 @@ internal static class WinterGiftHead
 {
     private static WinterGiftApi _api = new();
     private static DispatcherTimer? _timer;
+    private static bool _stopped;   // app exit: a refresh still in flight must not make the poll timer again
     private static bool _started, _fetching, _claiming;
 
     /// <summary>The last status the server gave. Null = not asked yet or no answer.</summary>
@@ -57,6 +58,7 @@ internal static class WinterGiftHead
     {
         if (_started) return;
         _started = true;
+        _stopped = false;
         WinterSeason.Changed += OnSeasonChanged;
         try { if (CoreSettings.Service is { } svc) svc.CurrentReplaced += OnAccountMaybeChanged; } catch { }
         AccountSeed.ProfileLoaded += OnAccountMaybeChanged;
@@ -66,6 +68,7 @@ internal static class WinterGiftHead
     /// <summary>App exit: the poll timer and the static hooks <see cref="Start"/> wired go.</summary>
     internal static void Stop()
     {
+        _stopped = true;
         _timer?.Stop();
         _timer = null;
         if (!_started) return;
@@ -81,6 +84,7 @@ internal static class WinterGiftHead
     internal static void Reset()
     {
         _timer?.Stop();
+        _stopped = false;
         Status = null;
         YearOne = null;
         _fetching = _claiming = YearOneCardOwed = false;
@@ -206,6 +210,7 @@ internal static class WinterGiftHead
 
     private static void Schedule(TimeSpan wait)
     {
+        if (_stopped) return;
         if (_timer == null)
         {
             _timer = new DispatcherTimer(DispatcherPriority.Normal);
