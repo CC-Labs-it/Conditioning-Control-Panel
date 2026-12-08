@@ -329,50 +329,55 @@ internal static class Win32Overlay
     internal static bool PassesThrough(global::Avalonia.PixelRect[]? rects, int x, int y)
         => rects is not null && !Hits(rects, rects.Length, x, y);
 
-    /// <summary>The Windows form of the tube's X11 input shape. WPF's layered tube took the mouse only
-    /// on painted pixels; a DirectComposition window takes it on its whole rectangle, so the clear
-    /// margin of an attached tube sat over the shell's rail and swallowed its clicks. Answering
-    /// HTTRANSPARENT outside <paramref name="rects"/> hands the click to the next window of the same
-    /// thread underneath, which is every window of this app (the shell, the bubble, the overlays).
-    /// Another program's window under the margin still does not get it: Windows passes HTTRANSPARENT
-    /// on only within one thread.</summary>
-    internal static void PassClicksOutside(TopLevel window, Func<global::Avalonia.PixelRect[]?> rects)
-    {
-        if (!OperatingSystem.IsWindows()) return;
-        IntPtr Hook(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam, ref bool handled)
-        {
-            if (msg != WmNcHitTest) return IntPtr.Zero;
-            try
-            {
-                var shape = rects();
-                if (shape is null || !GetWindowRect(hwnd, out var r)) return IntPtr.Zero;
-                var (x, y) = ScreenPointOf(lParam);
-                if (!PassesThrough(shape, x - r.Left, y - r.Top)) return IntPtr.Zero;
-                handled = true;
-                return HtTransparent;
-            }
-            catch { return IntPtr.Zero; }   // never let a hook throw; the window keeps the click
-        }
-        Win32Properties.AddWndProcHookCallback(window, Hook);
-    }
-
     /// <summary>True for a WM_WINDOWPOSCHANGED whose move changed the window's place in the z-order.</summary>
     internal static bool ZOrderMoved(uint msg, uint flags) => msg == WmWindowPosChanged && (flags & SwpNoZOrder) == 0;
 
-    /// <summary>Runs <paramref name="moved"/> after every z-order move of <paramref name="window"/>. The
-    /// tube's speech bubble is natively owned by the tube, but a restack with SWP_NOOWNERZORDER (how the
-    /// tube is slotted above main) moves the tube alone and leaves the bubble under it.</summary>
-    internal static void AfterZOrderMoves(TopLevel window, Action moved)
+    /// <summary>Seam: how a hook reaches the window (tests capture it), and where the window's top-left is
+    /// on screen (GetWindowRect).</summary>
+    internal static Action<TopLevel, Win32Properties.CustomWndProcHookCallback> AddWndProcHook =
+        static (window, hook) => Win32Properties.AddWndProcHookCallback(window, hook);
+    internal static Func<IntPtr, global::Avalonia.PixelPoint?> WindowOrigin =
+        static hwnd => GetWindowRect(hwnd, out var r) ? new global::Avalonia.PixelPoint(r.Left, r.Top) : null;
+
+    /// <summary>The avatar tube's ONE native hook. Avalonia keeps a window's hooks as a single multicast
+    /// delegate (Win32Properties.AddWndProcHookCallback is Delegate.Combine): every hook runs on every
+    /// message, they share <c>handled</c>, and the LAST hook's return value is the answer. A second hook
+    /// that returns zero therefore turns an earlier hook's HTTRANSPARENT into HTNOWHERE, which drops the
+    /// click (desk run 2026-12-08 on 3dffdb5fb0). So the tube's two needs share this one hook.
+    /// <para>WM_NCHITTEST: the Windows form of the tube's X11 input shape. WPF's layered tube took the
+    /// mouse only on painted pixels; a DirectComposition window takes it on its whole rectangle, so the
+    /// clear margin of an attached tube sat over the shell's rail and swallowed its clicks. Outside
+    /// <paramref name="rects"/> it answers HTTRANSPARENT, which hands the click to the next window of
+    /// the same thread underneath: every window of this app, never another program's.</para>
+    /// <para>WM_WINDOWPOSCHANGED: <paramref name="zOrderMoved"/> after every z-order move. The tube is
+    /// slotted above main with SWP_NOOWNERZORDER, which moves it alone and can leave its owned speech
+    /// bubble under it.</para></summary>
+    internal static void HookTube(TopLevel window, Func<global::Avalonia.PixelRect[]?> rects, Action zOrderMoved)
     {
         if (!OperatingSystem.IsWindows()) return;
-        IntPtr Hook(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+        AddWndProcHook(window, (IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam, ref bool handled) =>
+            TubeMessage(hwnd, msg, lParam, rects, zOrderMoved, ref handled));
+    }
+
+    internal static IntPtr TubeMessage(IntPtr hwnd, uint msg, IntPtr lParam, Func<global::Avalonia.PixelRect[]?> rects,
+        Action zOrderMoved, ref bool handled)
+    {
+        try
         {
-            if (msg != WmWindowPosChanged || lParam == IntPtr.Zero) return IntPtr.Zero;
-            try { if (ZOrderMoved(msg, Marshal.PtrToStructure<WindowPos>(lParam).Flags)) moved(); }
-            catch { /* never let a hook throw */ }
-            return IntPtr.Zero;
+            if (msg == WmNcHitTest)
+            {
+                var shape = rects();
+                if (shape is null || WindowOrigin(hwnd) is not { } origin) return IntPtr.Zero;
+                var (x, y) = ScreenPointOf(lParam);
+                if (!PassesThrough(shape, x - origin.X, y - origin.Y)) return IntPtr.Zero;
+                handled = true;
+                return HtTransparent;
+            }
+            if (msg == WmWindowPosChanged && lParam != IntPtr.Zero
+                && ZOrderMoved(msg, Marshal.PtrToStructure<WindowPos>(lParam).Flags)) zOrderMoved();
         }
-        Win32Properties.AddWndProcHookCallback(window, Hook);
+        catch { /* never let a hook throw; the window keeps the click */ }
+        return IntPtr.Zero;
     }
 
     [DllImport("user32.dll")] private static extern int SetWindowRgn(IntPtr hwnd, IntPtr region, bool redraw);
@@ -477,6 +482,17 @@ internal static class Win32Overlay
     /// z-order and its whole owner chain with it, so the app jumps over whatever the player is in
     /// (owner, 2026-10-02). Every show of <paramref name="window"/> is slotted directly above its
     /// owner instead, alone and without activation.</summary>
+    /// <summary>The show rule of <see cref="KeepShowsAboveOwner"/>. Avalonia shows a window with
+    /// SWP_NOZORDER (flags 0x57 measured on the bubble, desk run 2026-12-08), which would bring a hidden
+    /// window back at whatever place it was left in while main and the tube moved; so the show drops
+    /// NOZORDER and lands directly under <paramref name="above"/> (the window over its owner), alone
+    /// and without activation. Already there: no z-order change at all.</summary>
+    internal static (uint Flags, IntPtr InsertAfter) ShowAboveOwner(uint flags, IntPtr insertAfter, IntPtr self, IntPtr above)
+    {
+        if (above == self) return (flags | SwpNoZOrder | SwpNoOwnerZOrder | SwpNoActivate, insertAfter);
+        return ((flags & ~SwpNoZOrder) | SwpNoOwnerZOrder | SwpNoActivate, above);   // Zero is HWND_TOP: the owner is the top window
+    }
+
     internal static void KeepShowsAboveOwner(TopLevel window, Func<IntPtr> owner)
     {
         if (!OperatingSystem.IsWindows()) return;
@@ -488,11 +504,8 @@ internal static class Win32Overlay
             try
             {
                 var wp = Marshal.PtrToStructure<WindowPos>(lParam);
-                if ((wp.Flags & SwpShowWindow) == 0 || (wp.Flags & SwpNoZOrder) != 0) return IntPtr.Zero;
-                var above = GetWindow(ownerHwnd, GwHwndPrev);
-                if (above == hwnd) wp.Flags |= SwpNoZOrder;   // already right above its owner
-                else wp.InsertAfter = above;                  // Zero is HWND_TOP: the owner is the top window anyway
-                wp.Flags |= SwpNoOwnerZOrder | SwpNoActivate;
+                if ((wp.Flags & SwpShowWindow) == 0) return IntPtr.Zero;
+                (wp.Flags, wp.InsertAfter) = ShowAboveOwner(wp.Flags, wp.InsertAfter, hwnd, GetWindow(ownerHwnd, GwHwndPrev));
                 Marshal.StructureToPtr(wp, lParam, false);
             }
             catch { /* a bubble that pops the app forward beats a bubble that never shows */ }
