@@ -41,6 +41,13 @@ public class LockdownDoseConscriptTests
         public static string Record => Path.Combine(CorePaths.UserData, LockdownDoseRecovery.FileName);
         public List<string> On => LockdownDoseRules.KeysOn(S);
 
+        public List<string> OnDisk()
+        {
+            var probe = new SettingsService(SettingsPath);
+            probe.SealForReset();
+            return LockdownDoseRules.KeysOn(probe.Current);
+        }
+
         public Rig(params string[] on)
         {
             File.Delete(Record);
@@ -195,7 +202,7 @@ public class LockdownDoseConscriptTests
         rig.SetAll();
         rig.Shell.EnforceLockdownDoseEngine(atActivation: true);
         Assert.Equal(2, rig.On.Count);
-        rig.Service.SaveImmediate();   // the borrowed flags are on disk when the process dies
+        rig.Service.SaveImmediate(suppressCloudBackup: true);   // the borrowed flags are on disk when the process dies
 
         var next = new SettingsService(rig.SettingsPath);
         Assert.Equal(2, LockdownDoseRules.KeysOn(next.Current).Count);
@@ -217,6 +224,7 @@ public class LockdownDoseConscriptTests
         Assert.Empty(rig.On);
         Assert.False(CoreEngine.IsRunning);
         Assert.Empty(rig.Barks);
+        Assert.False(File.Exists(Rig.Record + ".tmp"));
         Directory.Delete(Rig.Record);
         rig.Tick(LockdownDoseRules.EngineGraceSeconds);
         Assert.Equal(2, rig.On.Count);
@@ -228,7 +236,7 @@ public class LockdownDoseConscriptTests
         using var rig = new Rig();
         rig.Activate();
         rig.Shell.EnforceLockdownDoseEngine(atActivation: true);
-        rig.Service.SaveImmediate();
+        rig.Service.SaveImmediate(suppressCloudBackup: true);
         var record = File.ReadAllText(Rig.Record);
         rig.Service.SealForReset();   // every save fails from here
         rig.Lockdown.Deactivate();
@@ -296,5 +304,123 @@ public class LockdownDoseConscriptTests
         rig.Shell.EnforceLockdownDoseEngine(atActivation: true);
         Assert.Equal(2, rig.On.Count);
         Assert.Equal(picked, rig.On.Contains("video"));
+    });
+
+    [Fact]
+    public Task AnUnrecoveredLaunchJournalIsRecoveredNotSettledOnActivate() => Run(() =>
+    {
+        using var rig = new Rig("flash", "bubbles");
+        rig.Service.SaveImmediate(suppressCloudBackup: true);
+        File.WriteAllText(Rig.Record, "{\"Flipped\":[\"flash\"]}");
+
+        // While saves fail, Activate must keep the unrecovered journal and refuse to arm.
+        rig.Service.SealForReset();
+        rig.Activate();
+        rig.Shell.EnforceLockdownDoseEngine(atActivation: true);
+        Assert.True(File.Exists(Rig.Record));
+        Assert.False(CoreEngine.IsRunning);
+        Assert.Contains("flash", rig.OnDisk());
+        rig.Lockdown.Deactivate();
+
+        // Once saves work, Activate runs RecoverIfNeeded so the borrowed feature is turned off,
+        // saved, and NOT snapshotted as the user's own.
+        rig.Service.UnsealAfterFailedReset();
+        rig.SetAll("flash", "bubbles");
+        rig.Service.SaveImmediate(suppressCloudBackup: true);
+        rig.Activate();
+        Assert.False(File.Exists(Rig.Record));
+        Assert.Equal(new[] { "bubbles" }, rig.On);
+        Assert.Equal(new[] { "bubbles" }, rig.OnDisk());
+
+        rig.Shell.StartEngine();
+        rig.SetAll();
+        rig.Tick(LockdownDoseRules.DoseGraceFor(0));
+        Assert.Equal(2, rig.On.Count);
+        Assert.Contains("bubbles", rig.On);
+        rig.Lockdown.Deactivate();
+        Assert.Equal(new[] { "bubbles" }, rig.On);
+    });
+
+    [Fact]
+    public Task ACorruptLaunchJournalIsKeptNeverSettledAndRefusesToArm() => Run(() =>
+    {
+        using var rig = new Rig();
+        rig.Service.SaveImmediate(suppressCloudBackup: true);
+        // Flip in memory without saving to disk: if Activate wrongly called Settle(), flash would land on disk.
+        rig.S.FlashEnabled = true;
+        File.WriteAllText(Rig.Record, "not-valid-json");
+
+        rig.Activate();
+        rig.Shell.EnforceLockdownDoseEngine(atActivation: true);
+        Assert.False(CoreEngine.IsRunning);
+        Assert.True(File.Exists(Rig.Record));
+        Assert.Equal("not-valid-json", File.ReadAllText(Rig.Record));
+        Assert.Empty(rig.OnDisk());
+        Assert.True(rig.S.FlashEnabled);
+    });
+
+    [Fact]
+    public Task ActivatingDuringASessionWithAnUnsettledRecordNeverSavesSessionOverridesAndSettlesAfter() => Run(() =>
+    {
+        using var rig = new Rig();
+        rig.Service.SaveImmediate(suppressCloudBackup: true);
+        rig.Activate();
+        rig.Shell.EnforceLockdownDoseEngine(atActivation: true);
+        var record = File.ReadAllText(Rig.Record);
+        rig.Service.SealForReset();
+        rig.Lockdown.Deactivate();
+        Assert.Empty(rig.On);
+        Assert.Equal(record, File.ReadAllText(Rig.Record));
+
+        // Unseal so any mistaken TrySaveImmediate during the session would persist session overrides.
+        rig.Service.UnsealAfterFailedReset();
+        var session = new Session { Id = "dose-settle", DurationMinutes = 30 };
+        session.Settings.FlashEnabled = session.Settings.SubliminalEnabled = session.Settings.BubblesEnabled = true;
+        rig.Sessions.Start(session);
+        Assert.Equal(3, rig.On.Count);
+        Assert.Empty(rig.OnDisk());
+
+        rig.Activate();
+        rig.Shell.EnforceLockdownDoseEngine(atActivation: true);
+        Assert.Equal(record, File.ReadAllText(Rig.Record));
+        Assert.Empty(rig.OnDisk());
+
+        // Ending the session restores the user's flags and settles the deferred record cleanly.
+        rig.Sessions.Stop();
+        Assert.Empty(rig.On);
+        Assert.False(File.Exists(Rig.Record));
+        Assert.Empty(rig.OnDisk());
+        // Lockdown #2 refused to arm and stays disarmed; a subsequent Lockdown #3 arms normally.
+        rig.Tick(LockdownDoseRules.EngineGraceSeconds);
+        Assert.Empty(rig.On);
+        rig.Lockdown.Deactivate();
+
+        rig.Activate();
+        rig.Shell.EnforceLockdownDoseEngine(atActivation: true);
+        Assert.Equal(2, rig.On.Count);
+    });
+
+    [Fact]
+    public Task ActivatingDuringASessionWithAnUnrecoveredLaunchJournalNeverRecoversOrSavesSessionOverrides() => Run(() =>
+    {
+        using var rig = new Rig();
+        rig.Service.SaveImmediate(suppressCloudBackup: true);
+        File.WriteAllText(Rig.Record, "{\"Flipped\":[\"flash\"]}");
+
+        var session = new Session { Id = "dose-launch", DurationMinutes = 30 };
+        session.Settings.FlashEnabled = session.Settings.BubblesEnabled = true;
+        rig.Sessions.Start(session);
+        Assert.Equal(2, rig.On.Count);
+
+        rig.Activate();
+        rig.Shell.EnforceLockdownDoseEngine(atActivation: true);
+        Assert.True(File.Exists(Rig.Record));
+        Assert.Equal(2, rig.On.Count);
+        Assert.Empty(rig.OnDisk());
+
+        rig.Sessions.Stop();
+        Assert.True(File.Exists(Rig.Record));
+        Assert.Empty(rig.On);
+        Assert.Empty(rig.OnDisk());
     });
 }

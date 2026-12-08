@@ -121,9 +121,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             StartEffect(() =>
             {
                 if (!systemInitiated && _pendingUserEngineGen == gen) _pendingUserEngineGen = null;
-                if (gen != _engineGen || CoreEngine.IsRunning) return;
+                if (gen != _engineGen || CoreEngine.IsRunning)
+                {
+                    if (lockdownDose && (gen == _engineGen || gen == _doseEngineGeneration)) _dosePicked = null;
+                    return;
+                }
                 // The dose keeper re-checks at the moment the portal lets it start (MainShellWindow.LockdownDose.cs).
-                if (lockdownDose && !CanStartLockdownDoseEngine()) return;
+                if (lockdownDose && !CanStartLockdownDoseEngine()) { _dosePicked = null; return; }
                 if (lockdownDose) _doseEngineStarted = true;
                 // WPF StartStop.cs:345-350: no notice for audio-only or system starts.
                 if (!systemInitiated && !CoreSettings.Current.AudioOnlySession) WarnIfFlashLibraryEmpty();

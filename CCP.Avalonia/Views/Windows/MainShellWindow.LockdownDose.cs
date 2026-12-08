@@ -17,7 +17,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows;
 public partial class MainShellWindow
 {
     private bool _doseEngineArmed, _doseEngineWasRunning, _doseEngineRequested, _doseEngineStarted;
-    private bool _doseWasEmpty, _doseSnapshotFromSession;
+    private bool _doseWasEmpty, _doseSnapshotFromSession, _dosePendingSettle;
     private int _doseEngineIdle, _doseEngineGeneration, _doseIdle, _doseRound;
     private DispatcherTimer? _doseEngineKickoff;
     private HashSet<string> _doseSnapshotOn = new();
@@ -38,8 +38,10 @@ public partial class MainShellWindow
         {
             if (!ld.IsActive || !CoreSettings.Current.LockdownDoseKeeperEnabled) return;
             GiveBackLockdownDose();
-            // WPF deletes an old record here. One that cannot be settled is still owed, so nothing new is borrowed over it.
-            if (_doseBorrowed.Count == 0 && !LockdownDoseRecovery.Settle()) return;
+            if (!IsSessionFeatureLockActive && !_dosePendingSettle && LockdownDoseRecovery.HasRecord)
+                LockdownDoseRecovery.RecoverIfNeeded();
+            // Refuse to arm while any debt or unrecovered launch journal remains on disk (failed save, corrupt record, or active session).
+            if (_doseBorrowed.Count > 0 || _dosePendingSettle || LockdownDoseRecovery.HasRecord) return;
             _doseEngineArmed = true;
             _doseEngineWasRunning = CoreEngine.IsRunning;
             _doseEngineRequested = false;
@@ -65,6 +67,7 @@ public partial class MainShellWindow
         void Deactivate() => OnUi(() =>
         {
             _doseEngineKickoff?.Stop();
+            _dosePicked = null;
             if (!_doseEngineArmed) return;
             _doseEngineArmed = false;
             GiveBackLockdownDose();
@@ -129,6 +132,7 @@ public partial class MainShellWindow
             // WPF DoseKeeper:141-142,322-335: a stopped engine gets EngineGraceSeconds ticks before the restart.
             if (!atActivation && ++_doseEngineIdle < LockdownDoseRules.EngineGraceSeconds) return;
             _doseEngineIdle = _doseIdle = 0;
+            _dosePicked = null;
             if (empty) ConscriptLockdownDose();
             if (!CanStartLockdownDoseEngine()) return;
             _doseEngineRequested = true;
@@ -172,11 +176,16 @@ public partial class MainShellWindow
     /// reached disk. A running session owns the toggles, so the debt waits for its end.</summary>
     private void GiveBackLockdownDose()
     {
-        if (_doseBorrowed.Count == 0 || IsSessionFeatureLockActive) return;
-        foreach (var key in _doseBorrowed) SetWallFeature(key, false);
-        Log.Information("Lockdown dose: gave back {Keys}", string.Join(",", _doseBorrowed));
-        _doseBorrowed.Clear();
-        LockdownDoseRecovery.Settle();
+        if (IsSessionFeatureLockActive) return;
+        if (_doseBorrowed.Count > 0)
+        {
+            foreach (var key in _doseBorrowed) SetWallFeature(key, false);
+            Log.Information("Lockdown dose: gave back {Keys}", string.Join(",", _doseBorrowed));
+            _doseBorrowed.Clear();
+            _dosePendingSettle = true;
+        }
+        if (_dosePendingSettle && LockdownDoseRecovery.Settle())
+            _dosePendingSettle = false;
     }
 
     /// <summary>WPF BarkService.NotifyLockdownConscript (:418-422).</summary>
