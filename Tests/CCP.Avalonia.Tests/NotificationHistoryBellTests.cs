@@ -6,9 +6,11 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Threading;
 using CCP.Avalonia.Testing;
@@ -110,6 +112,15 @@ public sealed class NotificationHistoryBellTests
             Click(bell);
             Dispatcher.UIThread.RunJobs();
             Assert.True(shell.IsNotificationHistoryOpen);
+            var popup = shell.NotificationHistoryPopup;
+            Assert.NotNull(popup);
+            Assert.Equal(PlacementMode.BottomEdgeAlignedLeft, popup.Placement);
+            Assert.Equal(-300, popup.HorizontalOffset);
+            Assert.Equal(6, popup.VerticalOffset);
+            var card = Assert.IsType<Border>(shell.NotificationHistoryPopupContent);
+            Assert.Equal(340, card.Width);
+            var scroller = Assert.IsType<ScrollViewer>(card.Child);
+            Assert.Equal(420, scroller.MaxHeight);
             Assert.Equal(Loc.Get("notif_history_title"), ReadTitle(shell));
 
             var rows = ReadRows(shell);
@@ -138,12 +149,13 @@ public sealed class NotificationHistoryBellTests
     {
         EnsureApp();
         var shell = new MainShellWindow();
+        Panel? host = null;
         try
         {
             shell.Show();
             Dispatcher.UIThread.RunJobs();
             var bell = shell.Named<Button>("BtnNotificationHistory")!;
-            var host = shell.Named<Panel>("NotificationHost")!;
+            host = shell.Named<Panel>("NotificationHost")!;
             App.Notifications.AttachHost(host);
 
             Assert.False(bell.IsVisible);
@@ -163,12 +175,14 @@ public sealed class NotificationHistoryBellTests
 
             Assert.True(shell.IsNotificationHistoryOpen);
             Assert.Equal(new[] { "from worker", "live toast one" }, ReadRows(shell).Select(r => r.Text));
-
-            foreach (var toast in host.Children.OfType<Border>())
-                (toast.Tag as DispatcherTimer)?.Stop();
         }
         finally
         {
+            if (host != null)
+            {
+                foreach (var toast in host.Children.OfType<Border>())
+                    (toast.Tag as DispatcherTimer)?.Stop();
+            }
             shell.Close();
             Dispatcher.UIThread.RunJobs();
         }
@@ -245,6 +259,88 @@ public sealed class NotificationHistoryBellTests
         history.Record(new DateTime(2026, 12, 8, 14, 5, 0), NotificationType.Info, "after close");
         Dispatcher.UIThread.RunJobs();
         Assert.False(shell.IsNotificationHistoryOpen);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task BackgroundRecordDrainedAfterCloseAndHiddenOrClosedBellClicksAreNoOps() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        EnsureApp();
+        var history = App.Notifications.History;
+        var shell = new MainShellWindow();
+        Button? bell = null;
+        try
+        {
+            shell.Show();
+            Dispatcher.UIThread.RunJobs();
+            bell = shell.Named<Button>("BtnNotificationHistory")!;
+
+            // Clicking the hidden bell at zero notifications must not open or parent a popup.
+            Assert.False(bell.IsVisible);
+            Click(bell);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(shell.IsNotificationHistoryOpen);
+            Assert.Null(shell.NotificationHistoryPopup);
+            Assert.DoesNotContain(((ILogical)bell).LogicalChildren, c => c is Popup);
+
+            history.Record(new DateTime(2026, 12, 8, 15, 0, 0), NotificationType.Info, "visible toast");
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(bell.IsVisible);
+
+            // Hiding or minimizing the window closes an open popup, and clicking while hidden is a no-op.
+            Click(bell);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(shell.IsNotificationHistoryOpen);
+
+            shell.WindowState = WindowState.Minimized;
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(shell.IsNotificationHistoryOpen);
+            shell.WindowState = WindowState.Normal;
+            Dispatcher.UIThread.RunJobs();
+
+            Click(bell);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(shell.IsNotificationHistoryOpen);
+
+            shell.IsVisible = false;
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(shell.IsNotificationHistoryOpen);
+
+            Click(bell);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(shell.IsNotificationHistoryOpen);
+            Assert.Null(shell.NotificationHistoryPopup);
+            Assert.DoesNotContain(((ILogical)bell).LogicalChildren, c => c is Popup);
+
+            // Restore visibility and reopen popup, then queue a background Record before Close()
+            // so its posted UI sync callback drains only after the window is closed.
+            shell.IsVisible = true;
+            Dispatcher.UIThread.RunJobs();
+            Click(bell);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(shell.IsNotificationHistoryOpen);
+
+            Task.Run(() => history.Record(
+                new DateTime(2026, 12, 8, 15, 1, 0), NotificationType.Warning, "queued before close"))
+                .GetAwaiter().GetResult();
+        }
+        finally
+        {
+            shell.Close();
+        }
+
+        // Drain the queued background sync callback after Close().
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(shell.IsNotificationHistoryOpen);
+        Assert.Null(shell.NotificationHistoryPopup);
+
+        // Clicking the bell after Close() must not open a popup or attach a logical child.
+        Assert.NotNull(bell);
+        Click(bell);
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(shell.IsNotificationHistoryOpen);
+        Assert.Null(shell.NotificationHistoryPopup);
+        Assert.DoesNotContain(((ILogical)bell).LogicalChildren, c => c is Popup);
         return Task.CompletedTask;
     });
 }

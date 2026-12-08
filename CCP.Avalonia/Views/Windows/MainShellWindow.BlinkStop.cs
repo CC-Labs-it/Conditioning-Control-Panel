@@ -32,7 +32,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// the tube's voice); Autonomy.CancelActivePulses; the session PAUSE + StopEngine (StartStop.cs:443-516:
         /// SkillTree, LockCardWindow.ForceCloseAll). Run in registry order.</summary>
         internal static readonly HashSet<string> BlinkStopIds = new()
-            { "dares-cards", "dares", "leash-task", "winter", "sparkle-flight", "gaze-refine", "blink-trainer", "audio-playlist", "radio", "mantra-chant", "companion-audio", "mantra", "keyword-triggers", "takeover", "engine", "pink-rush", "lock-cards", "tube-speech", "notification-history" };
+            { "dares-cards", "dares", "leash-task", "winter", "sparkle-flight", "gaze-refine", "blink-trainer", "audio-playlist", "radio", "mantra-chant", "companion-audio", "mantra", "keyword-triggers", "takeover", "engine", "pink-rush", "lock-cards", "tube-speech" };
         // keyword-triggers: hard rule 6 (a stop gesture is never more permissive than the panic key) with the
         // owner call 2026-10-10 that panic switches keyword triggers off. The same registry row as the panic
         // pass (KeywordTriggerHead.SwitchOffForPanic, Awareness tab repaint), so there is one switch-off path.
@@ -128,6 +128,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             catch (Exception ex) { Log.Warning(ex, "Blink stop: leash-task failed"); }
             try { global::ConditioningControlPanel.Avalonia.Controls.HelpPopover.CloseActive(); }
             catch (Exception ex) { Log.Warning(ex, "Blink stop: help popover failed"); }
+            try { shell?.CloseNotificationHistoryPopup(); }
+            catch (Exception ex) { Log.Warning(ex, "Blink stop: notification history failed"); }
             foreach (var surface in PanicSurfaces.All.Where(x => x.Id != "leash-task" && BlinkStopIds.Contains(x.Id)))
             {
                 try { surface.Stop(shell); }

@@ -25,9 +25,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     {
         private Popup? _notifHistoryPopup;
         private NotificationHistoryBuffer<NotificationType>? _notifHistory;
-        private bool _notifHistoryClosed;
+        private volatile bool _notifHistoryClosed;
 
         internal bool IsNotificationHistoryOpen => _notifHistoryPopup?.IsOpen == true;
+        internal Popup? NotificationHistoryPopup => _notifHistoryPopup;
         internal Control? NotificationHistoryPopupContent => _notifHistoryPopup?.Child;
 
         private void WireNotificationHistory()
@@ -39,6 +40,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             void onChanged() => OnNotificationHistoryChanged();
             void onDeactivated(object? _, EventArgs __) => CloseNotificationHistoryPopup();
+            void onPropertyChanged(object? _, AvaloniaPropertyChangedEventArgs e)
+            {
+                if ((e.Property == IsVisibleProperty && !IsVisible) ||
+                    (e.Property == WindowStateProperty && WindowState != WindowState.Normal))
+                    CloseNotificationHistoryPopup();
+            }
             void onKeyDown(object? _, KeyEventArgs e)
             {
                 if (e.Key != Key.Escape || _notifHistoryPopup?.IsOpen != true) return;
@@ -48,12 +55,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             history.Changed += onChanged;
             Deactivated += onDeactivated;
+            PropertyChanged += onPropertyChanged;
             AddHandler(KeyDownEvent, onKeyDown, RoutingStrategies.Tunnel);
             Closed += (_, _) =>
             {
                 _notifHistoryClosed = true;
                 history.Changed -= onChanged;
                 Deactivated -= onDeactivated;
+                PropertyChanged -= onPropertyChanged;
                 RemoveHandler(KeyDownEvent, onKeyDown);
                 CloseNotificationHistoryPopup();
                 _notifHistory = null;
@@ -73,7 +82,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private void SyncNotificationHistoryButton()
         {
-            if (_notifHistoryClosed) return;
+            if (_notifHistoryClosed || PlatformImpl == null) return;
             try
             {
                 var history = _notifHistory ?? App.Notifications?.History;
@@ -93,44 +102,57 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             try
             {
                 if (_notifHistoryPopup?.IsOpen == true) { CloseNotificationHistoryPopup(); return; }
-                if (_notifHistoryClosed) return;
+                if (_notifHistoryClosed || PlatformImpl == null || !IsVisible) return;
                 var history = _notifHistory ?? App.Notifications?.History;
                 var btn = Named<Button>("BtnNotificationHistory");
-                if (history == null || btn == null) return;
+                if (history == null || btn == null || !btn.IsVisible || TopLevel.GetTopLevel(btn) is null) return;
 
                 var popup = new Popup
                 {
                     Child = BuildNotificationHistoryList(history),
                     PlacementTarget = btn,
-                    Placement = PlacementMode.Bottom,
+                    Placement = PlacementMode.BottomEdgeAlignedLeft,
                     HorizontalOffset = -300,
                     VerticalOffset = 6,
                     IsLightDismissEnabled = true,   // WPF StaysOpen=false
                     ShouldUseOverlayLayer = true,
                 };
+                _notifHistoryPopup = popup;
                 ((ISetLogicalParent)popup).SetParent(btn);
                 popup.Closed += (_, _) =>
                 {
                     if (popup.Parent != null) ((ISetLogicalParent)popup).SetParent(null);
                     if (_notifHistoryPopup == popup) _notifHistoryPopup = null;
                 };
-                _notifHistoryPopup = popup;
                 popup.IsOpen = true;
+                if (!popup.IsOpen)
+                    CloseNotificationHistoryPopup();
             }
-            catch (Exception ex) { Log.Warning(ex, "Notification history could not be opened"); }
+            catch (Exception ex)
+            {
+                CloseNotificationHistoryPopup();
+                Log.Warning(ex, "Notification history could not be opened");
+            }
         }
 
         internal void CloseNotificationHistoryPopup()
         {
+            var popup = _notifHistoryPopup;
+            if (popup == null) return;
+            _notifHistoryPopup = null;
             try
             {
-                var popup = _notifHistoryPopup;
-                if (popup == null) return;
-                _notifHistoryPopup = null;
                 popup.IsOpen = false;
-                if (popup.Parent != null) ((ISetLogicalParent)popup).SetParent(null);
             }
             catch (Exception ex) { Log.Debug("Notification history popup close: {E}", ex.Message); }
+            finally
+            {
+                try
+                {
+                    if (popup.Parent != null) ((ISetLogicalParent)popup).SetParent(null);
+                }
+                catch (Exception ex) { Log.Debug("Notification history popup parent clear: {E}", ex.Message); }
+            }
         }
 
         private static Control BuildNotificationHistoryList(NotificationHistoryBuffer<NotificationType> history)
