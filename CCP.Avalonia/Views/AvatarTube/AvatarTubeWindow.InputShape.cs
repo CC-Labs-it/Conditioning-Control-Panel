@@ -150,7 +150,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 if (_imgTubeFrame.Source is Bitmap art)
                 {
                     var dest = TubeInputShape.UniformFit(new Size(art.PixelSize.Width, art.PixelSize.Height), slot);
-                    if (TubeArtMask.For(art) is { } mask) TubeInputShape.AddArt(rects, mask, dest);
+                    if (TubeArtMask.For(art) is { } mask) TubeInputShape.AddArt(rects, mask, dest, _tubeArtFlipped);
                     else TubeInputShape.AddBox(rects, dest);
                 }
             }

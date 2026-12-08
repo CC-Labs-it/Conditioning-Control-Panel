@@ -308,9 +308,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
 
             // WPF OnLoaded: CalculateScaleFactor, then UpdatePosition (attached) or
             // RestoreSavedPlacement (detached). Topmost follows the mode (ApplyModeChrome).
-            _makeRoom.Rearm();
-            FitToScreen();
-            UpdatePosition();
+            OnWindowingOpened();
             RestoreSavedPlacement();
             // Fallback when ScalingChanged never comes (or never agrees): restore once anyway.
             DispatcherTimer.RunOnce(() => { if (IsVisible) RestoreSavedPlacement(force: true); }, TimeSpan.FromSeconds(1));

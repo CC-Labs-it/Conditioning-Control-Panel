@@ -118,13 +118,17 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
     internal static class TubeInputShape
     {
         /// <summary>The mask's runs mapped onto <paramref name="dest"/> (the picture's drawn rect in
-        /// window px), rounded OUTWARDS so a painted edge on a fractional pixel still takes the click.</summary>
-        internal static void AddArt(List<PixelRect> into, TubeArtMask mask, Rect dest)
+        /// window px), rounded OUTWARDS so a painted edge on a fractional pixel still takes the click.
+        /// Set <paramref name="flipX"/> when the image is horizontally mirrored.</summary>
+        internal static void AddArt(List<PixelRect> into, TubeArtMask mask, Rect dest, bool flipX = false)
         {
             if (mask.Width <= 0 || mask.Height <= 0 || dest.Width <= 0 || dest.Height <= 0) return;
             double sx = dest.Width / mask.Width, sy = dest.Height / mask.Height;
             foreach (var r in mask.Runs)
-                AddBox(into, new Rect(dest.X + r.X0 * sx, dest.Y + r.Y0 * sy, (r.X1 - r.X0) * sx, (r.Y1 - r.Y0) * sy));
+            {
+                double x = flipX ? dest.X + (mask.Width - r.X1) * sx : dest.X + r.X0 * sx;
+                AddBox(into, new Rect(x, dest.Y + r.Y0 * sy, (r.X1 - r.X0) * sx, (r.Y1 - r.Y0) * sy));
+            }
         }
 
         /// <summary>A control's box in window px, rounded outwards.</summary>

@@ -1,0 +1,209 @@
+// PORTED from ConditioningControlPanel/AvatarTube/AvatarTubeWindow.Windowing.cs:1034-1160:
+// measured mod-art alpha bounds (with stock fallback) and frame-only right-dock mirroring.
+
+using System;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using Avalonia;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using Serilog;
+
+namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
+{
+    /// <summary>Cached non-transparent column bounds for a tube frame bitmap (alpha &gt; 12,
+    /// matching WPF Windowing.cs:1115). Keyed weakly per Bitmap so replaced mod bitmaps reclaim
+    /// without pinning native memory.</summary>
+    internal sealed class TubeArtColumnBounds
+    {
+        internal const byte AlphaThreshold = 12;
+
+        public int MinCol { get; }
+        public int MaxCol { get; }
+        public bool HasArt => MaxCol >= 0;
+
+        private TubeArtColumnBounds(int minCol, int maxCol)
+        {
+            MinCol = minCol;
+            MaxCol = maxCol;
+        }
+
+        private static readonly ConditionalWeakTable<Bitmap, TubeArtColumnBounds> Cache = new();
+
+        internal static bool TryMeasure(Bitmap bitmap, out int minCol, out int maxCol, out bool cacheHit)
+        {
+            minCol = maxCol = -1;
+            cacheHit = false;
+            if (Cache.TryGetValue(bitmap, out var cached))
+            {
+                cacheHit = true;
+                minCol = cached.MinCol;
+                maxCol = cached.MaxCol;
+                return cached.HasArt;
+            }
+
+            try
+            {
+                var ps = bitmap.PixelSize;
+                if (ps.Width <= 0 || ps.Height <= 0) return false;
+
+                // Bgra8888 staging transcodes any decoder pixel format and disposes immediately.
+                using var staging = new WriteableBitmap(ps, new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+                using var fb = staging.Lock();
+                bitmap.CopyPixels(fb);
+
+                int pw = ps.Width, ph = ps.Height;
+                var row = new byte[pw * 4];
+                int min = int.MaxValue, max = -1;
+                for (int y = 0; y < ph; y++)
+                {
+                    Marshal.Copy(fb.Address + y * fb.RowBytes, row, 0, row.Length);
+                    for (int x = 0; x < pw; x++)
+                    {
+                        if (row[x * 4 + 3] <= AlphaThreshold) continue;
+                        if (x < min) min = x;
+                        if (x > max) max = x;
+                    }
+                }
+
+                var entry = max < 0 ? new TubeArtColumnBounds(-1, -1) : new TubeArtColumnBounds(min, max);
+                Cache.AddOrUpdate(bitmap, entry);
+                minCol = entry.MinCol;
+                maxCol = entry.MaxCol;
+                return entry.HasArt;
+            }
+            catch (Exception ex)
+            {
+                Log.Debug(ex, "AvatarTube art bounds skipped");
+                return false;
+            }
+        }
+    }
+
+    public partial class AvatarTubeWindow
+    {
+        private bool _tubeArtFlipped;
+        internal bool IsTubeArtFlipped => _tubeArtFlipped;
+
+        // Track layout and art changes that can alter measured insets or the avatar-centred flip axis.
+        private (Rect, Rect, Matrix?, object?, Size, double, bool)? _lastArtLayout;
+
+        private (Rect, Rect, Matrix?, object?, Size, double, bool) CaptureArtLayout() =>
+            (_imgTubeFrame.Bounds, _avatarBorder.Bounds, _avatarBorder.RenderTransform?.Value,
+             (object?)_imgTubeFrame.Source, ClientSize, DesktopScaling, _imgTubeFrame.IsVisible);
+
+        private void OnTubeArtLayoutUpdated(object? sender, EventArgs e)
+        {
+            var layout = CaptureArtLayout();
+            if (_lastArtLayout == layout) return;
+            _lastArtLayout = layout;
+            UpdatePosition();
+        }
+
+        /// <summary>Her centre in ImgTubeFrame's own (untransformed) coordinates; the frame's centre
+        /// when she has no layout yet (WPF Windowing.cs:1060-1078).</summary>
+        private double TubeFlipAxis()
+        {
+            try
+            {
+                if (_avatarBorder.Bounds.Width > 0 && _imgTubeFrame.Parent is Visual parent
+                    && _avatarBorder.TranslatePoint(new Point(_avatarBorder.Bounds.Width / 2, 0), parent) is { } center)
+                    return center.X - _imgTubeFrame.Bounds.X;
+            }
+            catch (Exception ex) { Log.Debug(ex, "AvatarTube flip axis fallback"); }
+            return _imgTubeFrame.Bounds.Width / 2;
+        }
+
+        /// <summary>Docked on main's RIGHT, mirror only the tube frame art about her centre so cables
+        /// plug into main while the avatar sprite, labels, arrows and bubble stay unflipped
+        /// (WPF Windowing.cs:1036-1058).</summary>
+        private void ApplyTubeArtFlip(bool flip)
+        {
+            if (!flip)
+            {
+                if (_tubeArtFlipped || _imgTubeFrame.RenderTransform is ScaleTransform)
+                {
+                    _imgTubeFrame.RenderTransform = null;
+                    _imgTubeFrame.RenderTransformOrigin = RelativePoint.Center;
+                }
+                _tubeArtFlipped = false;
+                return;
+            }
+
+            double cx = TubeFlipAxis();
+            var origin = new RelativePoint(cx, 0, RelativeUnit.Absolute);
+            if (_tubeArtFlipped
+                && _imgTubeFrame.RenderTransform is ScaleTransform { ScaleX: -1, ScaleY: 1 }
+                && _imgTubeFrame.RenderTransformOrigin.Unit == RelativeUnit.Absolute
+                && Math.Abs(_imgTubeFrame.RenderTransformOrigin.Point.X - cx) < 0.5)
+                return;
+
+            _tubeArtFlipped = true;
+            _imgTubeFrame.RenderTransformOrigin = origin;
+            if (_imgTubeFrame.RenderTransform is not ScaleTransform { ScaleX: -1, ScaleY: 1 })
+                _imgTubeFrame.RenderTransform = new ScaleTransform(-1, 1);
+        }
+
+        /// <summary>Transparent px left and right of her painted art inside the tube window (physical
+        /// px), measured from the loaded tube frame bitmap and unioned with AvatarBorder. Returns
+        /// false on null, hidden, empty or unreadable bitmaps so callers fall back to stock 239/353
+        /// insets (WPF Windowing.cs:1086-1160).</summary>
+        internal bool TryMeasureArtInsetsPx(out int leftInset, out int rightInset, out double axisPx)
+        {
+            leftInset = rightInset = 0;
+            var tubePx = TubePixelSize;
+            axisPx = tubePx.Width / 2.0;
+
+            if (_imgTubeFrame.Source is not Bitmap bitmap || !_imgTubeFrame.IsVisible
+                || _imgTubeFrame.Bounds.Width <= 0 || _imgTubeFrame.Bounds.Height <= 0)
+                return false;
+
+            if (!TubeArtColumnBounds.TryMeasure(bitmap, out int minCol, out int maxCol, out _))
+                return false;
+
+            try
+            {
+                var ps = bitmap.PixelSize;
+                if (ps.Width <= 0 || ps.Height <= 0) return false;
+
+                // Stretch="Uniform", centred inside ImgTubeFrame.
+                double aw = _imgTubeFrame.Bounds.Width, ah = _imgTubeFrame.Bounds.Height;
+                double sc = Math.Min(aw / ps.Width, ah / ps.Height);
+                double offX = (aw - ps.Width * sc) / 2.0;
+
+                // Measure UNflipped: TranslatePoint goes through ImgTubeFrame's applied RenderTransform,
+                // and a reflection about its applied origin is its own inverse (WPF Windowing.cs:1133-1139).
+                double? appliedFlipAxis = _imgTubeFrame.RenderTransform is ScaleTransform { ScaleX: < 0 }
+                    ? _imgTubeFrame.RenderTransformOrigin.ToPixels(_imgTubeFrame.Bounds.Size).X
+                    : null;
+                double UnflipX(double x) => appliedFlipAxis is { } c ? 2 * c - x : x;
+
+                var a = _imgTubeFrame.TranslatePoint(new Point(UnflipX(offX + minCol * sc), ah / 2), this);
+                var b = _imgTubeFrame.TranslatePoint(new Point(UnflipX(offX + (maxCol + 1) * sc), ah / 2), this);
+                if (a == null || b == null) return false;
+
+                double artL = Math.Min(a.Value.X, b.Value.X), artR = Math.Max(a.Value.X, b.Value.X);
+
+                // Her own layer (drop shadow, emote art) can reach past the glass.
+                if (_avatarBorder.Bounds.Width > 0
+                    && _avatarBorder.TranslatePoint(default, this) is { } al
+                    && _avatarBorder.TranslatePoint(new Point(_avatarBorder.Bounds.Width, 0), this) is { } ar)
+                {
+                    artL = Math.Min(artL, Math.Min(al.X, ar.X));
+                    artR = Math.Max(artR, Math.Max(al.X, ar.X));
+                    axisPx = (al.X + ar.X) / 2.0 * DesktopScaling;
+                }
+
+                leftInset = Math.Max(0, (int)Math.Floor(artL * DesktopScaling));
+                rightInset = Math.Max(0, (int)Math.Floor(tubePx.Width - artR * DesktopScaling));
+                return artR > artL;
+            }
+            catch (Exception ex)
+            {
+                Log.Debug(ex, "AvatarTube art bounds skipped");
+                return false;
+            }
+        }
+    }
+}
