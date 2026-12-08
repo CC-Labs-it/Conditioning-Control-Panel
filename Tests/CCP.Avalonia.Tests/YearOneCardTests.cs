@@ -47,7 +47,7 @@ public sealed class YearOneCardTests
         {
             panel.Close(); PromoCardWindow.CloseForPanic(); YearOneCardHead.Disabled = true; YearOneCardHead.ResetForTests();
             Dispatcher.UIThread.RunJobs();
-            WinterGiftHead.Stop(); WinterGiftHead.Reset(); WinterGiftHead.UseApi(new WinterGiftApi(identity: () => null));
+            WinterGiftHead.Reset(); WinterGiftHead.Stop(); WinterGiftHead.UseApi(new WinterGiftApi(identity: () => null));
             WinterSeason.SetServer(true, null, null);
             (PrizeOwnership.IsGranted, WinterSeason.Clock, CoreSettings.ServiceProvider, CoreSecrets.RetrieveProvider) = (granted, clock, provider, secrets);
             PanicAftermath.EndQuiet(); StartupLadder.ResetForTests(); settings.TrySaveImmediate(suppressCloudBackup: true);

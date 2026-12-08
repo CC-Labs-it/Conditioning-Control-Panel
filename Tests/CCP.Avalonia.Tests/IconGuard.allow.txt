@@ -168,3 +168,6 @@ Views/AvatarTube/AvatarTubeWindow.axaml.cs :: NoteClipCaption = "\u2661" :: spee
 # The counter sheet's waiting card star, drawn as WPF CounterSheetView.cs:416 MakePlaceholder draws it (Lane B).
 Views/Controls/CounterSheetView.cs :: var star = new Path :: path: the counter sheet's waiting card star, a placeholder shape, not an icon
 Views/Controls/CounterSheetView.cs :: Data = Geometry.Parse("M 12,0 L 15.4,7.6 :: path: the waiting card star geometry, not an icon
+Views/Windows/PromoCardWindow.YearOne.cs :: Data = Geometry.Parse("M 10,18 C 4,13 :: path: D6 art - Year One card wrapped-line heart artwork, not an icon slot (WPF PromoCardWindow.YearOne.cs)
+Views/Windows/PromoCardWindow.YearOne.cs :: Data = Geometry.Parse("M 3,0 L 27,0 :: path: D6 art - Year One card Prime pass ticket silhouette, not an icon slot (WPF PromoCardWindow.YearOne.cs)
+Views/Windows/PromoCardWindow.YearOne.cs :: Data = Geometry.Parse("M 10,4.5 L 11.6,8.2 :: path: D6 art - Year One card Prime pass ticket star emblem, not an icon slot (WPF PromoCardWindow.YearOne.cs)
