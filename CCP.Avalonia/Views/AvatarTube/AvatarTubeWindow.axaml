@@ -719,10 +719,8 @@
                             <Ellipse Width="28" Height="10" VerticalAlignment="Bottom" Fill="{StaticResource DepthDropDisc}" IsHitTestVisible="False"/>
                             <Border Classes="tubeArrowFace">
                                 <Border CornerRadius="15" Background="{StaticResource DepthRaisedSheen}">
-                                    <Path Data="M 6.5,3.2 A 1.6,1.6 0 1 1 8,4.8 L 8,6 L 1,10.5 L 15,10.5 L 8,6"
-                                          Stroke="White" StrokeThickness="1.4" StrokeLineCap="Round" StrokeJoin="Round"
-                                          Width="16" Height="12" Stretch="Uniform"
-                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    <fx:IconGlyph Kind="ClothesHanger" Foreground="White" Size="16"
+                                                  HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                 </Border>
                             </Border>
                         </Grid>
