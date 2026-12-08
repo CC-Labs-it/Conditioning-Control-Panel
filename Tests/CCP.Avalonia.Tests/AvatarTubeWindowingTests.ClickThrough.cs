@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Avalonia;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Platform;
@@ -39,13 +40,85 @@ public sealed partial class AvatarTubeWindowingTests
             Assert.True(Win32Overlay.PassesThrough(tube.InputRects, right.X, right.Y), $"shell point {right} kept by the tube");
     });
 
+    private static IntPtr Pack(int x, int y) => new((long)(((uint)(ushort)(short)y << 16) | (ushort)(short)x));
+
+    /// <summary>Desk run on 3dffdb5fb0: the tube answered HTNOWHERE (0) on the margin, not HTTRANSPARENT.
+    /// Avalonia combines a window's hooks into one multicast delegate whose LAST return value wins, and a
+    /// second tube hook returned 0 for every message. The tube now has exactly one hook; this drives it.</summary>
+    [Fact]
+    public async System.Threading.Tasks.Task TheTubeHasOneNativeHookAndItAnswersTransparentOnTheMargin()
+    {
+        var hooks = new List<(global::Avalonia.Controls.TopLevel Window, global::Avalonia.Controls.Win32Properties.CustomWndProcHookCallback Hook)>();
+        var (savedAdd, savedOrigin) = (Win32Overlay.AddWndProcHook, Win32Overlay.WindowOrigin);
+        Win32Overlay.AddWndProcHook = (w, h) => { lock (hooks) hooks.Add((w, h)); };
+        try
+        {
+            await Run(detached: false, (main, tube) =>
+            {
+                var hook = Assert.Single(hooks.Where(h => ReferenceEquals(h.Window, tube))).Hook;
+                Win32Overlay.WindowOrigin = _ => tube.Position;
+                tube.ApplyInputShape();
+
+                bool handled = false;
+                var rail = new PixelPoint(main.Position.X + 20, main.Position.Y + (int)(main.ClientSize.Height / 2));
+                Assert.Equal(Win32Overlay.HtTransparent, hook(new IntPtr(1), 0x84, IntPtr.Zero, Pack(rail.X, rail.Y), ref handled));
+                Assert.True(handled);
+
+                handled = false;
+                var her = Center(tube, "ImgAvatar");
+                Assert.Equal(IntPtr.Zero, hook(new IntPtr(1), 0x84, IntPtr.Zero, Pack(tube.Position.X + her.X, tube.Position.Y + her.Y), ref handled));
+                Assert.False(handled);   // her own point: Avalonia's normal hit test answers
+
+                // The same hook carries the bubble after a z-order move of the tube.
+                var restacks = 0;
+                tube.RestackBubbleForTests = (_, _) => restacks++;
+                tube.GigglePriority("I'm right here, sweetie. Just say the word.", playSound: false, aiGenerated: false);
+                Dispatcher.UIThread.RunJobs();
+                restacks = 0;   // the show itself slotted it once
+                var pos = System.Runtime.InteropServices.Marshal.AllocHGlobal(64);
+                try
+                {
+                    System.Runtime.InteropServices.Marshal.Copy(new byte[64], 0, pos, 64);
+                    int flagsAt = 2 * IntPtr.Size + 16;   // WINDOWPOS: hwnd, hwndInsertAfter, x, y, cx, cy, flags
+                    System.Runtime.InteropServices.Marshal.WriteInt32(pos, flagsAt, 0x213);
+                    hook(new IntPtr(1), 0x47, IntPtr.Zero, pos, ref handled);
+                    Assert.Equal(1, restacks);
+                    System.Runtime.InteropServices.Marshal.WriteInt32(pos, flagsAt, 0x15);   // a plain move keeps its place
+                    hook(new IntPtr(1), 0x47, IntPtr.Zero, pos, ref handled);
+                    Assert.Equal(1, restacks);
+                }
+                finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(pos); }
+            });
+        }
+        finally { Win32Overlay.AddWndProcHook = savedAdd; Win32Overlay.WindowOrigin = savedOrigin; }
+    }
+
     [Fact]
     public void TheHitTestPointIsTwoSignedHalves()
     {
-        static IntPtr Pack(int x, int y) => new((long)(((uint)(ushort)(short)y << 16) | (ushort)(short)x));
         Assert.Equal((-5, 300), Win32Overlay.ScreenPointOf(Pack(-5, 300)));      // a monitor left of the primary
         Assert.Equal((1200, -40), Win32Overlay.ScreenPointOf(Pack(1200, -40)));   // a monitor above it
         Assert.Equal((-1920, -1080), Win32Overlay.ScreenPointOf(Pack(-1920, -1080)));
+    }
+
+    /// <summary>Desk run 2026-12-08: Avalonia shows the bubble with flags 0x57 (NOSIZE | NOMOVE | NOZORDER |
+    /// NOACTIVATE | SHOWWINDOW), so a show that only honoured a z-order change left it wherever it had
+    /// been parked while hidden, under the tube and the shell. The show rule drops NOZORDER.</summary>
+    [Fact]
+    public void ABubbleShowLandsDirectlyAboveTheTube()
+    {
+        IntPtr bubble = new(7), overTube = new(9), kept = new(3);
+        var (flags, after) = Win32Overlay.ShowAboveOwner(0x57, kept, bubble, overTube);
+        Assert.Equal(0u, flags & 0x4);                   // the show now changes the z-order...
+        Assert.Equal(overTube, after);                   // ...to just under the window over the tube, i.e. directly above it
+        Assert.Equal(0x200u | 0x10u, flags & 0x210);     // alone and without activation
+        Assert.Equal(0x40u, flags & 0x40);               // still a show
+
+        (flags, after) = Win32Overlay.ShowAboveOwner(0x57, kept, bubble, bubble);   // already right above the tube
+        Assert.Equal(0x4u, flags & 0x4); Assert.Equal(kept, after);
+
+        (_, after) = Win32Overlay.ShowAboveOwner(0x43, kept, bubble, IntPtr.Zero);   // the tube is the top window
+        Assert.Equal(IntPtr.Zero, after);                // HWND_TOP
     }
 
     [Fact]
@@ -70,6 +143,7 @@ public sealed partial class AvatarTubeWindowingTests
         tube.GigglePriority("I'm right here, sweetie. Just say the word.", playSound: false, aiGenerated: false);
         Dispatcher.UIThread.RunJobs();
         Assert.True(tube.BubbleWindow!.IsVisible);
+        Assert.Contains("bubble", calls);   // every show slots it above the tube: a hidden bubble's old place is stale
 
         calls.Clear();
         tube.OnParentActivated(null, EventArgs.Empty);

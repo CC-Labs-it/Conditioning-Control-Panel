@@ -132,9 +132,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             X11Overlay.SetPassive(w);
             Win32Overlay.KeepShowsAboveOwner(w, () =>
                 TryGetPlatformHandle() is { HandleDescriptor: "HWND" } h ? h.Handle : IntPtr.Zero);
-            // ...and every later move of the tube in the z-order takes the bubble with it (owner, 2026-12-08:
-            // the bubble was seen behind the tube). KeepShowsAboveOwner only covers the bubble's own shows.
-            Win32Overlay.AfterZOrderMoves(this, KeepBubbleAboveTube);
+            // Every later move of the tube in the z-order takes the bubble with it through the tube's own hook
+            // (Win32Overlay.HookTube, AvatarTubeWindow.InputShape.cs): KeepShowsAboveOwner only covers shows.
             ApplyBubbleStacking();
             w.LayoutUpdated += (_, _) => RequestBubbleShape();
             w.Opened += (_, _) => { ApplyBubbleStacking(); RequestBubbleShape(); };
@@ -190,6 +189,9 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                     ApplySpeechBubblePlacement();   // position the hidden window first: no flash at 0,0
                     w.Show();
                     ApplyBubbleStacking();
+                    // A hidden bubble keeps its old place in the z-order while main and the tube move, and a
+                    // show that does not restack brings it back there, under them (desk run 2026-12-08).
+                    KeepBubbleAboveTube();
                     ApplySpeechBubblePlacement();
                     RequestBubbleShape();
                 }

@@ -1,7 +1,7 @@
 // Click-through and stacking for the tube. See TubeInputShape.cs for why the input shape exists.
 //
 // X11 gets the shape as an XFixes input region. Windows gets the same rects through a WM_NCHITTEST
-// hook (Win32Overlay.PassClicksOutside): outside them the tube answers HTTRANSPARENT, so a click on
+// hook (Win32Overlay.HookTube): outside them the tube answers HTTRANSPARENT, so a click on
 // her clear margin reaches the shell's rail underneath (owner, 2026-12-08), as WPF's layered tube
 // let it through. The other native calls below are X11-only (they return false off X11).
 
@@ -47,7 +47,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             // (AvatarTubeWindow.SpeechWindow.cs), so it never appears in this one.
             LayoutUpdated += (_, _) => RequestInputShape();
             Opened += (_, _) => { ApplyStacking(); RequestInputShape(); };
-            Win32Overlay.PassClicksOutside(this, () => IsVisible ? InputRects : null);
+            Win32Overlay.HookTube(this, () => IsVisible ? InputRects : null, KeepBubbleAboveTube);   // the tube's only native hook (see HookTube)
             if (_parentWindow != null) _parentWindow.Activated += OnParentActivated;
             GameActivity.HostActiveChanged += OnHostActiveChanged;
             // Before the first map: Avalonia's X11 backend creates the XID in the constructor, and a
