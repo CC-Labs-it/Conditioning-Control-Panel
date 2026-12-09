@@ -75,14 +75,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 App.Achievements?.TrackPanicPressed();
                 StopEngine();
             }
-            else StartEngineFromUser();
+            else
+            {
+                // WPF StartStop.cs:110-111: only this START press (and a session started with the engine off,
+                // which goes through it) clears the manual-stop memory; Start normally, Jump right in and
+                // Resume do not.
+                Scheduler.NoteManualStart();
+                StartEngineFromUser();
+            }
         }
 
         /// <summary>WPF StartEngineFromUser: only the user's own START ends the post-panic quiet early
         /// (Core PanicAftermath); the scheduler, programs, a remote or the Lockdown keeper never do.</summary>
         internal void StartEngineFromUser()
         {
-            Scheduler.NoteManualStart();
             ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
             StartEngine(systemInitiated: false, resumeSession: true);
         }

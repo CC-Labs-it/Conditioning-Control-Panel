@@ -98,4 +98,159 @@ public sealed class SessionSchedulerParityTests
         return Task.CompletedTask;
     });
 
+    [Fact]
+    public Task AListStartWithTheEngineOffIsTheStartButton() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        EnsureApp();
+        var service = new SettingsService();
+        CoreSettings.ServiceProvider = () => service;
+        var s = service.Current;
+        QuietEffects(s);
+        (s.MotionLevel, s.PerformanceMode) = (MotionLevel.Full, false);
+        // The player's own video switch is what WPF's prompt reads (StartEngine runs before the session applies).
+        (s.MandatoryVideosEnabled, s.SkipMandatoryVideoEnhanceNudge, s.VideoEnhanceIfPossible) = (true, false, false);
+        var oldTime = BeatLoop.Time;
+        BeatLoop.Time = new SteppedTime();
+        var (shown, scan, dialog, queue) = (MainShellWindow.VideoEnhanceNudgeShown, MainShellWindow.VideoEnhanceScan,
+            MainShellWindow.VideoEnhanceNudgeDialog, MainShellWindow.QueueVideoNudge);
+        var asked = 0;
+        var shell = new MainShellWindow();
+        var runner = AvApp.Sessions = new SessionRunner(new SessionLogService());
+        try
+        {
+            MainShellWindow.VideoEnhanceNudgeShown = false;
+            MainShellWindow.VideoEnhanceScan = _ => new MandatoryVideoEnhancementScanner.ScanResult(true, false);
+            MainShellWindow.QueueVideoNudge = (_, _, show) => show();
+            MainShellWindow.VideoEnhanceNudgeDialog = (_, _, _) => { asked++; return Task.FromResult((false, false)); };
+            shell.Show();
+            Dispatcher.UIThread.RunJobs();
+            CoreEngine.StoppedHook = shell.OnEngineStopped;
+            shell.SchedulerNow = () => InWindow;
+            shell.Scheduler.NoteManualStop(s, InWindow);
+            PanicAftermath.ArmQuiet();
+            Assert.True(shell.Scheduler.ManuallyStoppedDuringSchedule && PanicAftermath.HoldsEngineRestart);
+
+            var session = new Session { Id = "from_list", Name = "From the list", IsAvailable = true, DurationMinutes = 30 };
+            shell.BtnStartSession_Click(session);
+            var confirm = Assert.Single(shell.OwnedWindows.OfType<MessageDialog>());
+            confirm.FindControl<Button>("BtnOk")!.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            await Task.Yield();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(runner.IsRunning && CoreEngine.IsRunning);
+            Assert.True(shell.StartIgniting);                                  // WPF StartStop.cs:40
+            Assert.False(shell.Scheduler.ManuallyStoppedDuringSchedule);       // :111
+            Assert.False(PanicAftermath.HoldsEngineRestart);                   // :129 EndQuiet
+            for (int i = 0; i < 100 && asked == 0; i++) { await Task.Delay(20); Dispatcher.UIThread.RunJobs(); }
+            Assert.Equal(1, asked);                                            // :444, once per launch
+        }
+        finally
+        {
+            foreach (var w in shell.OwnedWindows.ToArray()) w.Close();
+            runner.Stop();
+            CoreEngine.StoppedHook = null;
+            CoreEngine.Stop();
+            AvApp.Sessions = null;
+            CoreSession.IsSessionRunningProvider = null;
+            PanicAftermath.EndQuiet();
+            (MainShellWindow.VideoEnhanceNudgeShown, MainShellWindow.VideoEnhanceScan,
+                MainShellWindow.VideoEnhanceNudgeDialog, MainShellWindow.QueueVideoNudge) = (shown, scan, dialog, queue);
+            shell.Close();
+            Dispatcher.UIThread.RunJobs();
+            BeatLoop.Time = oldTime;
+            CoreSettings.ServiceProvider = null;
+        }
+    });
+
+    /// <summary>WPF's leash punishment goes through StartSessionFromRemote, which calls StartEngine()
+    /// (RemoteControl.cs:1319), whose prompt runs for every start that is not a system one (StartStop.cs:444):
+    /// a leash start (the direct StartSession, LeashTaskHost.cs:156) asks too. The prompt's own gates still
+    /// refuse while a controller is connected or Lockdown runs (DeeperTab.cs:385-386, VideoEnhanceNudge.cs:33).</summary>
+    [Fact]
+    public Task ALeashStartWithTheEngineOffAsksAboutEnhancedVideosToo() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        EnsureApp();
+        var service = new SettingsService();
+        CoreSettings.ServiceProvider = () => service;
+        var s = service.Current;
+        QuietEffects(s);
+        (s.MandatoryVideosEnabled, s.SkipMandatoryVideoEnhanceNudge, s.VideoEnhanceIfPossible) = (true, false, false);
+        var (shown, scan, dialog, queue) = (MainShellWindow.VideoEnhanceNudgeShown, MainShellWindow.VideoEnhanceScan,
+            MainShellWindow.VideoEnhanceNudgeDialog, MainShellWindow.QueueVideoNudge);
+        var asked = 0;
+        var shell = new MainShellWindow();
+        var runner = AvApp.Sessions = new SessionRunner(new SessionLogService());
+        try
+        {
+            MainShellWindow.VideoEnhanceNudgeShown = false;
+            MainShellWindow.VideoEnhanceScan = _ => new MandatoryVideoEnhancementScanner.ScanResult(true, false);
+            MainShellWindow.QueueVideoNudge = (_, _, show) => show();
+            MainShellWindow.VideoEnhanceNudgeDialog = (_, _, _) => { asked++; return Task.FromResult((false, false)); };
+            shell.Show();
+            CoreEngine.StoppedHook = shell.OnEngineStopped;
+            shell.SchedulerNow = () => InWindow;
+            shell.StartSession(new Session { Id = "leash", Name = "Leash", DurationMinutes = 30 });
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(runner.IsRunning && CoreEngine.IsRunning);
+            for (int i = 0; i < 100 && asked == 0; i++) { await Task.Delay(20); Dispatcher.UIThread.RunJobs(); }
+            Assert.Equal(1, asked);
+        }
+        finally
+        {
+            foreach (var w in shell.OwnedWindows.ToArray()) w.Close();
+            runner.Stop();
+            CoreEngine.StoppedHook = null;
+            CoreEngine.Stop();
+            AvApp.Sessions = null;
+            CoreSession.IsSessionRunningProvider = null;
+            (MainShellWindow.VideoEnhanceNudgeShown, MainShellWindow.VideoEnhanceScan,
+                MainShellWindow.VideoEnhanceNudgeDialog, MainShellWindow.QueueVideoNudge) = (shown, scan, dialog, queue);
+            shell.Close();
+            Dispatcher.UIThread.RunJobs();
+            CoreSettings.ServiceProvider = null;
+        }
+    });
+
+    [Fact]
+    public Task OnlyTheStartPressClearsTheSchedulersManualStop() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        EnsureApp();
+        var service = new SettingsService();
+        CoreSettings.ServiceProvider = () => service;
+        var s = service.Current;
+        QuietEffects(s);
+        var shell = new MainShellWindow();
+        try
+        {
+            shell.Show();
+            CoreEngine.StoppedHook = shell.OnEngineStopped;
+            shell.SchedulerNow = () => InWindow;
+            shell.Scheduler.NoteManualStop(s, InWindow);
+
+            // WPF MenuStartNormal_Click (:159) and RandomizeAndStart (:174) go straight to StartEngineFromUser.
+            shell.Named<MenuItem>("MenuStartNormal")!.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.True(CoreEngine.IsRunning);
+            Assert.True(shell.Scheduler.ManuallyStoppedDuringSchedule);
+            MainShellWindow.StopEngine();
+            shell.RandomizeAndStart(new Random(1));
+            Assert.True(CoreEngine.IsRunning);
+            Assert.True(shell.Scheduler.ManuallyStoppedDuringSchedule);
+            MainShellWindow.StopEngine();
+            QuietEffects(s);
+
+            // WPF BtnStart_Click's start branch (:110-111).
+            shell.Named<Button>("BtnStart")!.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.True(CoreEngine.IsRunning);
+            Assert.False(shell.Scheduler.ManuallyStoppedDuringSchedule);
+        }
+        finally
+        {
+            CoreEngine.StoppedHook = null;
+            CoreEngine.Stop();
+            shell.Close();
+            CoreSettings.ServiceProvider = null;
+        }
+        return Task.CompletedTask;
+    });
+
 }
