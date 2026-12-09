@@ -1395,6 +1395,11 @@ namespace ConditioningControlPanel.Avalonia
                 // Mandatory video: Core schedules, the overlay plays (WPF App.Video).
                 CoreEngine.Video = Views.Overlays.MandatoryVideoOverlay.Instance.Scheduler;
                 CoreEngine.Video.DeferTrigger = Views.Windows.LockCardWindow.DeferVideo;
+                // WPF VideoService.Cleanup Complete(Video) (:8105): a card, quiz or game waiting behind the clip starts next.
+                CoreEngine.Video.VideoEnded += () => ConditioningControlPanel.Services.InteractionQueueCoordinator.Shared.Complete(
+                    ConditioningControlPanel.Services.InteractionQueueCoordinator.InteractionType.Video);
+                // The ONE shared interaction queue (WPF App.InteractionQueue): its probe, reset and 30-minute watch hooks.
+                Views.Windows.LockCardWindow.SeedInteractionQueue();
                 // WPF BrowserMediaService.ForceEndCore -> MainWindow.EndWebVideoTakeover; the session's tick is off-thread.
                 ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared.TearDownTakeover = () =>
                     global::Avalonia.Threading.Dispatcher.UIThread.Post(() => Views.Windows.MainShellWindow.Current?.EndWebVideoTakeover());
@@ -1928,6 +1933,7 @@ namespace ConditioningControlPanel.Avalonia
                     StopDesktopOverlays();
                     Views.Overlays.CornerGifOverlay.StopAll();   // WPF CornerGifService.OnMainWindowClosing / OnExit
                     Views.Overlays.SpeakCueOverlay.CloseActive();   // a topmost window must not outlive the shell
+                    Views.Windows.LockCardWindow.ForceResetQueue();   // nothing queued outlives the shell
                     Views.Windows.LockCardWindow.ForceCloseAll();
                 };
                 // WPF App.xaml.cs:2602: restore at ApplicationIdle, once startup has settled (#709).

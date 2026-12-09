@@ -233,6 +233,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("webcam-calibration", _ => WebcamCalibrationWindow.CloseAllForPanic()),
             // Safety-adjacent: panic stops Dares counting and releases any camera check opened by the meter.
             new("dare-meter", _ => Platform.DareMeterHead.StopForPanic(), After: ["engine"]),
+            // WPF MainWindow.xaml.cs:2178 Step("interaction queue", ForceReset), the last step of the pass (only the fire-and-forget camera teardown, decision C, comes after it): every queued
+            // card, quiz, video or game is dropped and the web-video slot freed, whatever the steps above completed.
+            new("interaction-queue", _ => LockCardWindow.ForceResetQueue(), After: ["engine", "lock-cards", "browser-media", "mandatory-video"]),
             new("camera", _ => MainShellWindow.StopCameraForPanic(), After: ["gaze-minigame", "webcam-calibration"]),   // decision C: last, fire-and-forget; gaze reads it
         };
 

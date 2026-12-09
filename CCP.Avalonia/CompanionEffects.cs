@@ -98,11 +98,11 @@ namespace ConditioningControlPanel.Avalonia
                 : OnUi(() => { BouncingTextOverlay.Stop(); return true; });
             MantraLockScreenCommand.Surface = (phrase, repeats) => Start(() =>
             {
-                if (LockCardWindow.IsAnyOpen()) return false;   // never stacks (WPF), so nothing showed
+                // WPF App.AiEffects.cs:54 -> LockCardService.ShowLockCard: never stacks; a card due while another card,
+                // a quiz, a video or a game holds the screen waits in the shared interaction queue (#676).
                 // Strict follows the user's own Lock Card switch, never forced (owner 2026-10-22).
-                LockCardWindow.ShowOnAllMonitors(phrase, repeats, strictMode: CoreSettings.Current.LockCardStrict, isTest: false,
-                    voiceMode: CoreSettings.Current.LockCardVoiceMode);
-                return LockCardWindow.IsAnyOpen();
+                return LockCardWindow.RequestCard(() => LockCardWindow.ShowOnAllMonitors(phrase, repeats,
+                    strictMode: CoreSettings.Current.LockCardStrict, isTest: false, voiceMode: CoreSettings.Current.LockCardVoiceMode));
             });
             SpiralCommand.Surface = (on, opacity) => OnUi(() => ApplySpiral(Host, on, opacity));
             PinkCommand.Surface = (on, opacity) => OnUi(() => ApplyPink(Host, on, opacity));

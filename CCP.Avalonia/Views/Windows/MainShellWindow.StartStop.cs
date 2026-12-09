@@ -220,7 +220,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             PinkRushHost.Stop();                   // WPF StartStop.cs:505 App.SkillTree?.Stop()
             StopConditioningTimeTracker();         // WPF StartStop.cs:540
             App.StopDesktopOverlays(final: false);
-            PopQuizHost.Instance.CloseAll();   // first: drops a queued quiz before cards close; WPF StartStop.cs:521
+            // WPF StartStop.cs:547-553: the engine is stopping, so nothing queued may fire afterwards. Reset the
+            // shared interaction queue BEFORE the cards close, or a lock card's completion would start a waiting one.
+            LockCardWindow.ForceResetQueue();
+            PopQuizHost.Instance.CloseAll();   // WPF StartStop.cs:521
             LockCardWindow.ForceCloseAll();
             QuizWindow.ForceCloseAll();
             DescentFuseWindow.ForceCloseAll();
