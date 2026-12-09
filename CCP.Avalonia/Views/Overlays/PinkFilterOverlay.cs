@@ -317,7 +317,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             {
                 var sc = screens[i];
                 if (wantHosted && TryShowHosted(sc, r, g, b, opacity)) continue;
-                var w = new TintOverlayWindow { WearsLooks = true };   // the filter wears the shop Two-tone (WPF PinkTintLayer.WearsLooks)
+                // WPF wears the shop Two-tone only on the compositor PinkTintLayer (OverlayService.cs:252); its per-screen
+                // windows (compositor off) paint a flat Border (:1533-1597). A window standing in for a refused stage wears it.
+                var w = new TintOverlayWindow { WearsLooks = wantHosted };
                 Paint(w, r, g, b, opacity);
                 if (GentleWindows) w.Opacity = 0;
                 // A refusal is about the platform, not about this monitor, so drop the whole set
