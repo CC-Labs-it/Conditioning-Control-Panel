@@ -184,6 +184,21 @@ public sealed class SuperBoxTests
         Assert.Equal(SuperPreviewRule.NeverUsed, service.Current.SuperPreviewUsedWeek);
     }, hosted: false);
 
+    /// <summary>WPF FlashFeatureControl.xaml:474-516: the two Deck look rows sit inside DeckRows, so SuperRows.Apply folds,
+    /// dims and locks them with the Deck's sliders.</summary>
+    [Fact]
+    public void DeckLookRowsFoldWithTheDeckRows() => AvaloniaTestDispatcher.Run(() =>
+    {
+        ShellTestPlatform.Ensure();
+        var page = new FlashFeatureControl();
+        var box = Assert.Single(page.GetLogicalDescendants().OfType<SuperBox>());
+        var rows = Assert.IsType<SuperOptionRows>(box.Body);
+        Assert.Equal("DeckRows", rows.Name);
+        var looks = page.GetLogicalDescendants().OfType<global::ConditioningControlPanel.Avalonia.Views.Controls.LookRow>().ToList();
+        Assert.Equal(new[] { "card", "behind" }, looks.Select(l => l.Slot));
+        Assert.All(looks, l => Assert.Same(rows, l.Parent));
+    });
+
     [Fact]
     public void BoxSitsOnAllEightFeaturePages() => AvaloniaTestDispatcher.Run(() =>
     {
