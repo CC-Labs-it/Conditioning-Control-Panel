@@ -60,7 +60,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     _onlineSpentWait.Stop();
                     CloseOnlineHover();
                 };
-                Deactivated += (_, _) => CloseOnlineHover();
                 if (OnlinePill is not { } pill) return;
                 _onlineHoverLeave = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
                 _onlineHoverLeave.Tick += (_, _) =>
@@ -73,7 +72,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 pill.PointerPressed += (_, e) =>
                 {
                     e.Handled = true;   // never a title bar drag
-                    OnlineMeterPillClick();
+                    // WPF MainWindow.xaml:244 MouseLeftButtonDown: only the left button opens the Assets tab.
+                    if (e.GetCurrentPoint(pill).Properties.IsLeftButtonPressed) OnlineMeterPillClick();
                 };
             }
             catch (Exception ex) { Log.Warning(ex, "Online meter pill wiring failed"); }
@@ -112,6 +112,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 var holder = new Border
                 {
+                    // WPF :221: a transparent 6 px band over the card (here its margin) separates it from the pill.
+                    Margin = new Thickness(0, 6, 0, 0),
                     Padding = new Thickness(16, 14), CornerRadius = new CornerRadius(12),
                     Background = new SolidColorBrush(Color.FromRgb(0x18, 0x18, 0x30)),
                     BorderBrush = new SolidColorBrush(Color.FromRgb(0x3A, 0x3A, 0x5C)), BorderThickness = new Thickness(1),
@@ -146,7 +148,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             });
             var help = F.Pill(new TextBlock
             {
-                Text = "?", FontFamily = F.Display, FontWeight = FontWeight.Bold, FontSize = 10,
+                Text = "?", FontFamily = F.Display, FontWeight = FontWeight.Bold, FontSize = 16 * 0.62,   // WPF OnlineHelpGlyph size * 0.62
                 Foreground = F.Lilac, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             }, new SolidColorBrush(Color.FromRgb(0x24, 0x18, 0x38)), F.Lilac, "online-help-open",
                 new SolidColorBrush(Color.FromArgb(0x66, 0xB9, 0x9C, 0xFF)));
@@ -170,7 +172,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (st.SeePlansTier is int tier)
             {
                 var plans = new Button { Content = Loc.Get("online_see_plans"), HorizontalAlignment = HorizontalAlignment.Left,
-                    Theme = this.FindResource("SmallPinkButton") as ControlTheme, Padding = new Thickness(12, 5), FontSize = 12 };
+                    Theme = this.FindResource("SmallPinkButton") as ControlTheme, Padding = new Thickness(12, 5), FontSize = 12,
+                    Margin = new Thickness(0, 4, 0, 0) };   // WPF :303 top 10 = the stack's 6 + 4
                 plans.Click += (_, _) => OpenOnlinePlans(tier);
                 body.Children.Add(plans);
             }
@@ -281,7 +284,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             else if (_onlineHover?.IsOpen == true) PaintOnlineHover(st);
             if (!st.Show) return;
             text.Text = OnlineMeterHead.PillText(st);
-            text.Foreground = st.Spent ? new SolidColorBrush(Color.FromRgb(0xA7, 0xA7, 0xC1)) : Brushes.White;
+            text.Foreground = st.Spent ? new SolidColorBrush(Color.FromRgb(0xCC, 0xCC, 0xE0)) : Brushes.White;   // WPF OnlineText2 (:31, :191)
             if (OnlinePillRing is { } ring) { ring.Percent = st.Percent; ring.Tone = st.Tone; }
             pill.Background = new SolidColorBrush(st.Tone switch
             {
