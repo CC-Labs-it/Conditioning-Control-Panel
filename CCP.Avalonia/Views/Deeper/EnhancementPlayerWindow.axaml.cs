@@ -1938,6 +1938,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 if (_miniEnhancement == null) return;
                 var w = _miniTimelineCanvas.Bounds.Width;
                 if (w <= 0 || _miniTotalSeconds <= 0) return;
+                // WPF Mission3.cs:707: audio needs its length first (a video seeks through the page and no-ops if not ready).
+                if (_isVideoMode ? !_videoNavigated : _localAudio == null || _durationSec <= 0) return;
 
                 e.Pointer.Capture(_miniTimelineCanvas);
                 _miniScrubbing = true;

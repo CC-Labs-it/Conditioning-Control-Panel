@@ -411,6 +411,40 @@ public sealed class DeeperPlayerAudioTests
         }
         finally { win.Close(); DeeperLocalAudio.Open = open; }
     });
+    // WPF EnhancementPlayerWindow.Mission3.cs:707: an audio enhancement's mini-timeline ignores a press until the
+    // clip's length is known; once the clip is open the same press seeks.
+    [Fact]
+    public Task MiniTimelineIgnoresAPressBeforeTheAudioLengthIsKnown() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        var open = DeeperLocalAudio.Open;
+        var audio = new Audio();
+        DeeperLocalAudio.Open = _ => Task.FromResult<IDeeperLocalAudio?>(audio);
+        var win = new EnhancementPlayerWindow(new Enhancement { MediaType = MediaTypes.Audio, MediaSource = "*", Regions = { new Region { Id = "a", Start = 10, End = 80 } } }, "test")
+            { LoadWaveformPeaks = NoPeaks };
+        var current = typeof(EnhancementPlayerWindow).GetField("_currentSec", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        try
+        {
+            win.Show();
+            win.UpdateLayout();
+            var mini = win.FindControl<Canvas>("MiniTimelineCanvas")!;
+            Assert.True(mini.Bounds.Width > 0);
+            var half = mini.TranslatePoint(new Point(mini.Bounds.Width * 0.5, 4), win)!.Value;
+            win.MouseDown(half, MouseButton.Left);
+            win.MouseUp(half, MouseButton.Left);
+            Assert.Equal(0.0, (double)current.GetValue(win)!);
+            Invoke(win, "LoadAudio", "clip.mp3", false); // the clip alone, so the loaded enhancement stays
+            Dispatcher.UIThread.RunJobs();
+            win.UpdateLayout();
+            half = mini.TranslatePoint(new Point(mini.Bounds.Width * 0.5, 4), win)!.Value;
+            win.MouseDown(half, MouseButton.Left);
+            win.MouseUp(half, MouseButton.Left);
+            Assert.True(audio.PositionSeconds > 0);
+        }
+        finally { win.Close(); DeeperLocalAudio.Open = open; }
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task AudioEndPublishesTheLoadedPath() => AvaloniaTestDispatcher.RunAsync(() =>
     {
