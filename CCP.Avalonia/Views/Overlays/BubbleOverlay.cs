@@ -43,8 +43,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
     /// <para>Chaos runs share the field: ChaosRunHost spawns treat bubbles here (BeginChaos/
     /// SpawnChaos/EndChaos) and gets their pops; they draw tinted and pay no ambient XP.</para>
     ///
-    /// <para>ponytail: Natasha's red bubble
-    /// and the milestone popup remain unported. The lucky gold glow is wired (LuckyGlow).
+    /// <para>Natasha's red bubble is BubbleOverlay.Natasha.cs. ponytail: the milestone popup remains unported. The lucky gold glow is wired (LuckyGlow).
     /// Gaze pops, pop sparkles, pop haptics, mod pop audio and achievement credit are wired.
     /// See the feat-bubble-pop ledger row for the current parity evidence.</para>
     /// </summary>
@@ -559,6 +558,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var clickable = !CoreSession.IsSessionRunning || s.BubblesClickable;
             var mod = (CoreMods.ActiveModTokenProvider?.Invoke() as ModManifest)?.BubbleScale;
             var bubble = CreateAmbient(i, a, Windows[i].Scaling, s, mod, clickable);
+            MarkIfNatasha(bubble);   // WPF BubbleService.cs:1009, :1058 (SpawnOnce comes through here too)
             Field.Bubbles.Add(bubble);
             if (bubble.AmbientTrigger && bubble.Spec?.VariantId == "flash") LoadFlashFace(bubble);
             if (_hostedOnDemand && i < Windows.Count && !Windows[i].Sync()) { Stop(force: true); return; }
@@ -823,6 +823,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         internal static void Press(AmbientBubble b, double x, double y)
         {
+            // WPF BubbleService.cs:4665-4671: Natasha's favourite is a choice; a press starts the hold.
+            if (b.IsNatasha) { BeginNatashaHold(b, x, y); return; }
             if (b.Spec?.IsTease == true)
             {
                 if (Field.HoldChaos || b.Popping) return;
@@ -846,9 +848,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }
             if (!b.IsLiveThreat)
             {
-                bool wasPopping = b.Popping;
-                Pop(b);
-                if (!wasPopping && b.Popping) EStimClick(b);   // WPF BubbleService.cs:352: a player pop conducts
+                PlayerClickPop(b);   // WPF PopByClick
                 return;
             }
             if (Field.HoldChaos) return;
@@ -860,6 +860,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <summary>WPF ChaosMouseHeld/CursorPx: the hold moved or let go.</summary>
         internal static void PointerHold(bool held, double x, double y)
         {
+            if (!held) StepNatasha(released: true);   // WPF TickResist: the let-go is judged as it happens
             Field.Held = held;
             if (!held && _hoverScreen < 0)
             {
@@ -1353,6 +1354,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (Stopped()) return;
             try { App.Quests?.TrackBubblePopped(); } catch (Exception ex) { Log.Debug("bubble quest credit: {E}", ex.Message); }
             if (Stopped()) return;
+            // WPF BubbleService.cs:1140-1142: the red one popped. +5:00 on the tab, but only when the player
+            // popped it; the companion's egg, chains and sweeps book nothing.
+            NoteNatashaEnd(b);
             _ = CoreHaptics.Service?.BubblePopAsync();   // WPF BubbleService.cs:1089
             if (Stopped()) return;
             try { Popped?.Invoke(); } catch (Exception ex) { Log.Debug("bubble popped handler: {E}", ex.Message); }   // WPF OnBubblePopped
@@ -1428,6 +1432,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 var t0 = Stats ? Stopwatch.GetTimestamp() : 0;
                 if (Environment.TickCount64 - _frothAsked >= 1000) RefreshFroth();
                 StepFrothNow(frothDt);
+                StepNatasha();   // WPF AnimateFrame :3903: a press held on the red bubble fills the mint ring
                 StepChaosField();
                 StepSkins();
                 Egg.Scan();
@@ -1687,7 +1692,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             // (alt-tab, compositor grab) still breaks the hold.
             PointerCaptureLost += (_, _) =>
             {
-                if (BubbleOverlay.Field.Held) BubbleOverlay.PointerHold(false, BubbleOverlay.Field.CursorX, BubbleOverlay.Field.CursorY);
+                if (!BubbleOverlay.Field.Held) return;
+                BubbleOverlay.NatashaHoldLost();   // not a let-go the player made: the red hold books nothing
+                BubbleOverlay.PointerHold(false, BubbleOverlay.Field.CursorX, BubbleOverlay.Field.CursorY);
             };
         }
 
@@ -1723,7 +1730,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private void OnStageReleased(object? sender, PointerReleasedEventArgs e) { if (StageWindow is { } sw) OnHold(sw, e, false); }
         private void OnStageCaptureLost(object? sender, PointerCaptureLostEventArgs e)
         {
-            if (BubbleOverlay.Field.Held) BubbleOverlay.PointerHold(false, BubbleOverlay.Field.CursorX, BubbleOverlay.Field.CursorY);
+            if (!BubbleOverlay.Field.Held) return;
+            BubbleOverlay.NatashaHoldLost();
+            BubbleOverlay.PointerHold(false, BubbleOverlay.Field.CursorX, BubbleOverlay.Field.CursorY);
         }
 
         private bool AcquireOnDemandStage()
@@ -1929,7 +1938,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 : b.Spanked ? (0xFFFF1493u, 34 * k, 1.0)
                 : b.Spec is { IsDarter: true } darter ? (darter.Tint | 0xFF000000u, 26 * k, 0.9)
                 : (0xFFFFD700u, b.LuckyGlowBlur * k, b.Spec?.IsGolden == true ? 0.55 : 0.8);
-            if (key.Item2 <= 0) return null;
+            if (key.Item2 <= 0) return BubbleOverlay.NatashaHalo(b, k);   // WPF :3228: the red halo only when nothing louder is on
             if (!LuckyShadows.TryGetValue(key, out var effect))
                 LuckyShadows[key] = effect = new DropShadowEffect { Color = Color.FromUInt32(key.Item1), BlurRadius = key.Item2, OffsetX = 0, OffsetY = 0, Opacity = key.Item3 };
             return effect;
@@ -2039,7 +2048,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     if (b.Screen != _w.Index) continue;
                     var variantImage = BubbleOverlay.VariantImage(b.Spec);
                     var img = variantImage ?? BubbleOverlay.Image;
-                    double cx = (b.CenterX - ox) * k, cy = (b.CenterY - oy) * k, size = b.Size * k, s = b.DrawScale * b.ChannelScale * b.FrothScale;
+                    double cx = (b.CenterX - ox) * k, cy = (b.CenterY - oy) * k, size = b.Size * k, s = b.DrawScale * b.ChannelScale * b.ResistScale * b.FrothScale;
                     // WPF SyncFrothItem: the merge wobble draws it q wide and 2 - q tall (1 = round; Gentle shallower).
                     double q = b.FrothSquash(ConditioningControlPanel.Services.Safety.GentleVisuals.On);
                     var m = Matrix.CreateTranslation(-cx, -cy) * Matrix.CreateRotation(b.Angle * Math.PI / 180)
@@ -2090,6 +2099,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                                     dc.DrawEllipse(null, FrothRimPen, new Point(cx, cy), rr, rr);
                                 }
                             }
+                            BubbleOverlay.DrawNatashaWash(dc, b, cx, cy, size);   // WPF BubbleLayer.cs:254: Natasha's red blink across the body
                             if (b.Spec?.IsBrittle == true)
                             {
                                 var crack = BrittleCracks.GetValue(b, NewCracks);
@@ -2138,6 +2148,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                                 dc.DrawEllipse(null, FusePen(b.FuseRingArgb), new Point(cx, cy), rr, rr);
                             }
                         }
+                        BubbleOverlay.DrawNatashaRing(dc, b, cx, cy, size, k);   // WPF BubbleLayer.cs:359: the mint ring, outside the shrink
                         if (BubbleOverlay.ShowsTeaseHint(b))   // WPF BubbleService.cs:5137-5160: pulsing 0.55-1 pill under the bubble
                         {
                             var hKey = (global::ConditioningControlPanel.Localization.Loc.Get("chaos_hint_tease"), Math.Round(12.5 * k, 2));
