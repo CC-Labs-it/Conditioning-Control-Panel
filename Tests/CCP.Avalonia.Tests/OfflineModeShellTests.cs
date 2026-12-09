@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Threading;
@@ -76,6 +77,32 @@ public sealed class OfflineModeShellTests
             Assert.NotNull(data.FindControl<Button>("BtnDeleteAccount"));
         }
         finally { host.Close(); s.UnifiedId = old; }
+    });
+
+    /// <summary>Audit c22 #6: WPF DataSettingsSection.xaml.cs:107-113 opens the factory reset warning Topmost
+    /// (and its keyword box, Topmost in InputDialog's markup on both heads).</summary>
+    [Fact]
+    public void TheFactoryResetWarningIsTopmost() => AvaloniaTestDispatcher.Run(() =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        var data = new DataSettingsSection();
+        var host = new Window { Content = data };
+        try
+        {
+            host.Show();
+            Assert.False(MainShellWindow.LockdownActive);
+            data.FindControl<Button>("BtnFactoryReset")!.RaiseEvent(
+                new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            var warning = Assert.Single(host.OwnedWindows.OfType<global::ConditioningControlPanel.Avalonia.Views.Dialogs.WarningDialog>());
+            Assert.True(warning.Topmost);
+            warning.Close(false);   // cancelled at the warning: nothing is reset
+            Dispatcher.UIThread.RunJobs();
+        }
+        finally { host.Close(); }
     });
 
     [Fact]
