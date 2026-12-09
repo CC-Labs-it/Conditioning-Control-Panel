@@ -12,6 +12,44 @@ namespace CCP.Avalonia.Tests;
 /// <summary>The Home mosaic tiles' fixed numbers, each pinned to the WPF 7.4.5 line it copies.</summary>
 public sealed class HomeTileParityTests
 {
+    /// <summary>WPF Features/FeatureCard.xaml:224 and FeatureCard.xaml.cs:187: the tile's v2 pill and the shared
+    /// code-built pill (favourites rail, Studio rack) both read badge_extra.</summary>
+    [Fact]
+    public void V2PillsReadExtraAsWpf() => AvaloniaTestDispatcher.Run(() =>
+    {
+        ShellTestPlatform.Ensure();
+        var extra = global::ConditioningControlPanel.Localization.Loc.Get("badge_extra");
+        Assert.Equal(extra, new FeatureCard().FindControl<TextBlock>("TxtV2Badge")!.Text);
+        var pill = FlashFeatureControl.NewV2Badge(new Thickness(0));
+        Assert.Equal(extra, Assert.IsType<TextBlock>(pill.Child).Text);
+    });
+
+    /// <summary>WPF Views/Tabs/SettingsTabView.xaml:1231-1244 + :1453-1500: the browser header has eight columns, the
+    /// reload/zoom cluster in its own Auto column 2 and the fold arrow alone in star column 3 (MinWidth 136), centred
+    /// with Margin 8; status and badge in 4, webcam 5, mute 6, pop out 7.</summary>
+    [Fact]
+    public void BrowserHeaderKeepsWpfsEightColumns() => AvaloniaTestDispatcher.Run(() =>
+    {
+        ShellTestPlatform.Ensure();
+        var page = new SettingsTabView();
+        var reload = page.FindControl<Button>("BtnReloadBrowser")!;
+        var cluster = Assert.IsType<StackPanel>(reload.Parent);
+        var header = Assert.IsType<Grid>(cluster.Parent);
+        Assert.Equal(8, header.ColumnDefinitions.Count);
+        Assert.True(header.ColumnDefinitions[3].Width.IsStar);
+        Assert.Equal(136, header.ColumnDefinitions[3].MinWidth);
+        Assert.Equal(2, Grid.GetColumn(cluster));
+        var fold = page.FindControl<Button>("BtnFoldBrowser")!;
+        var foldHost = Assert.IsType<Panel>(fold.Parent);
+        Assert.Equal(new Thickness(8, 0, 8, 0), foldHost.Margin);
+        Assert.Equal(3, Grid.GetColumn(Assert.IsType<Panel>(foldHost.Parent)));
+        Assert.Equal(4, Grid.GetColumn(page.FindControl<TextBlock>("TxtBrowserStatus")!));
+        Assert.Equal(4, Grid.GetColumn(page.FindControl<Border>("DeeperBrowserBadge")!));
+        Assert.Equal(5, Grid.GetColumn(page.FindControl<Button>("BtnWebcamTracking")!));
+        Assert.Equal(6, Grid.GetColumn(page.FindControl<Button>("BtnMuteBrowser")!));
+        Assert.Equal(7, Grid.GetColumn(page.FindControl<Button>("BtnPopOutBrowser")!));
+    });
+
     /// <summary>WPF Features/FeatureCard.xaml:135-141 (commit ce1b27b996): the on ring overhangs the content clip,
     /// 6.5 thick at radius 13 with Margin -1.5, so 5 px show and no art sits outside it beside the V2 corner.</summary>
     [Fact]

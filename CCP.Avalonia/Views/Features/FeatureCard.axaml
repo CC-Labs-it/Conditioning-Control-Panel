@@ -191,7 +191,7 @@
                         IsHitTestVisible="False"
                         IsVisible="False">
                     <TextBlock x:Name="TxtV2Badge"
-                               Text="{loc:Str badge_v2}"
+                               Text="{loc:Str badge_extra}"
                                Foreground="#FFE08A"
                                FontSize="9"
                                FontWeight="Bold"/>
