@@ -108,7 +108,7 @@ public sealed class GamesLocTests
     }
 
     [Fact]
-    public void GameWindowAndCloudTitlesMatchLocInGerman() => AvaloniaTestDispatcher.Run(() =>
+    public void GameWindowAndCloudTitlesStayWpfsLiteralsInGerman() => AvaloniaTestDispatcher.Run(() =>
     {
         EnsureHeadless();
         var root = Directory.CreateTempSubdirectory("games-loc-win-").FullName;
@@ -122,12 +122,14 @@ public sealed class GamesLocTests
                 using var cloud = new RaceCloudWindow(new Uri("https://bambicloud.com/"), _ => true);
                 try
                 {
-                    Assert.Equal(Loc.Get("billboard_loom_title"), loom.Title);
+                    // WPF hard-codes each host's WindowTitle in English (LoomHostService.cs:62, JustDropHostService.cs:128
+                    // shown again in its chrome strip, RaceCloudWindow.cs:134), so no language moves them.
+                    Assert.Equal("The Loom", loom.Title);
                     jd.Load(server);
                     jd.Show();
                     Dispatcher.UIThread.RunJobs();
-                    Assert.Contains(jd.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == Loc.Get("jd_door_title"));
-                    Assert.Equal(Loc.Get("btn_bambicloud"), cloud.Window.Title);
+                    Assert.Contains(jd.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Just Drop");
+                    Assert.Equal("BambiCloud", cloud.Window.Title);
                 }
                 finally { loom.Close(); jd.Close(); }
             });

@@ -27,7 +27,7 @@
         xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
         xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
         x:Class="ConditioningControlPanel.Avalonia.Views.Chaos.ChaosSlotPickerWindow" FontFamily="Segoe UI"
-        Title="{loc:Str launcher_game_dtrh_title}"
+        Title="Down the Rabbit Hole"
         SystemDecorations="None"
         TransparencyLevelHint="Transparent"
         Background="Transparent"

@@ -31,7 +31,7 @@ public sealed class ChaosLocTests
             picker.Show();
             loc.SetLanguage("de");
             Dispatcher.UIThread.RunJobs();
-            Assert.Equal(Loc.Get("launcher_game_dtrh_title"), picker.Title);
+            Assert.Equal("Down the Rabbit Hole", picker.Title);   // WPF ChaosSlotPickerWindow.xaml:6, untranslated
             Assert.Equal(Loc.Get("launcher_game_dtrh_title"),
                 picker.FindControl<Grid>("HeaderBar")!.GetLogicalDescendants().OfType<IconLabel>().Single().Label.Text);
             var btnClose = picker.FindControl<Button>("BtnClose")!;
@@ -58,7 +58,7 @@ public sealed class ChaosLocTests
             overlay.Show();
             loc.SetLanguage("de");
             Dispatcher.UIThread.RunJobs();
-            Assert.Equal(Loc.Get("launcher_game_dtrh_title"), overlay.Title);
+            Assert.Equal("Down the Rabbit Hole", overlay.Title);   // WPF ChaosOverlayWindow.xaml:4, untranslated
 
             overlay.ShowBoonDraft(1, new List<ChaosBoon>
             {
