@@ -1720,6 +1720,9 @@ namespace ConditioningControlPanel.Avalonia
                 Sessions.Stopped += (_, _) => Controls.AmbientFxCanvas.Env.SyncShowRunning();
                 Sessions.Started += Services.Season.WinterSeason.RaiseChanged;
                 Sessions.Stopped += (_, _) => Services.Season.WinterSeason.RaiseChanged();
+                // WPF SessionEngine.cs:1766: the restored settings go through ApplySessionSettings ->
+                // LoadSettings, which refreshes the Takeover voice hint (TakeoverVoiceHint).
+                Sessions.Stopped += (_, _) => Views.Tabs.TakeoverVoiceHint.NoteSettingsReloaded();
                 IntakePunchCard = new IntakePunchCardService();
                 WireIntakeSessionCredit(Sessions);
                 // WPF Services/Session/SessionEngine.cs:396: clear session presence on every stop.
