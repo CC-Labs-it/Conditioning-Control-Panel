@@ -97,6 +97,7 @@ namespace ConditioningControlPanel.Avalonia.Helpers
                 File.Move(tmp, manifestPath, overwrite: true);
             }
             catch (Exception ex) { Log.Debug("[StartupArt] could not save the startup list: {E}", ex.Message); }
+            Platform.MemoryTrim.Trim("startup-finish");
         }
 
         internal static List<Request> Read(string manifestPath)

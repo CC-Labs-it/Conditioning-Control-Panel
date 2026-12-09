@@ -257,6 +257,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 try { s.Stop(shell); }
                 catch (Exception ex) { Serilog.Log.Warning(ex, "Panic: {Id} stop failed", s.Id); }
             }
+            Platform.MemoryTrim.Trim("panic", compactLoh: true);
         }
     }
 }
