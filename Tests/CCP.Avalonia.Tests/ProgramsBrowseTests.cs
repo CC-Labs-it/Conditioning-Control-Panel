@@ -53,7 +53,7 @@ public sealed class ProgramsBrowseTests
                 Dispatcher.UIThread.RunJobs();
                 Dispatcher.UIThread.RunJobs();
 
-                var texts = view.FindControl<ListBox>("ProgramLibraryList")!
+                var texts = view.FindControl<ItemsControl>("ProgramLibraryList")!
                     .GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text ?? "").ToArray();
                 Assert.Contains("Not available on this build yet: needs Keyword Triggers.", texts);
                 Assert.DoesNotContain(texts, t => t.Contains("programs_needs_feature"));
@@ -85,7 +85,7 @@ public sealed class ProgramsBrowseTests
                 host = new Window { Width = 1200, Height = 900, Content = view };
                 host.Show();
                 Dispatcher.UIThread.RunJobs();
-                var list = view.FindControl<ListBox>("ProgramLibraryList")!;
+                var list = view.FindControl<ItemsControl>("ProgramLibraryList")!;
                 var drone = BuiltInPrograms.All().First(p => p.ModId == BuiltInMods.DronificationId).Id;
                 Assert.NotEqual(drone, list.Items.Cast<ProgramBrowseItem>().First().ProgramId);
 
@@ -105,8 +105,10 @@ public sealed class ProgramsBrowseTests
         });
     }
 
+    /// <summary>WPF ProgramsTabView.xaml:88 + MainWindow.ProgramsTab.cs:646: the library is a plain ItemsControl of
+    /// cards from the Core catalogue. A card has no selection and no details panel; its Enroll button is its only door.</summary>
     [Fact]
-    public async Task BrowseUsesCoreCatalogueSelectionAndReadOnlyDetails()
+    public async Task BrowseUsesCoreCatalogueAndCardsCarryNoSelectionOrDetails()
     {
         await AvaloniaTestDispatcher.RunAsync(() =>
         {
@@ -123,7 +125,8 @@ public sealed class ProgramsBrowseTests
                 Dispatcher.UIThread.RunJobs();
                 Dispatcher.UIThread.RunJobs();
 
-                var list = view.FindControl<ListBox>("ProgramLibraryList")!;
+                var list = view.FindControl<ItemsControl>("ProgramLibraryList")!;
+                Assert.IsNotAssignableFrom<global::Avalonia.Controls.Primitives.SelectingItemsControl>(list);
                 var rows = list.Items.Cast<ProgramBrowseItem>().ToArray();
                 Assert.Equal(definitions.Count, list.ItemCount);
                 Assert.Equal(definitions.Select(program => program.Id), rows.Select(row => row.ProgramId));
@@ -138,28 +141,19 @@ public sealed class ProgramsBrowseTests
                 Assert.All(rows, row => Assert.True(row.ReasonVisible));
                 Assert.Contains(rows, row => row.IsLocked);
                 Assert.Contains(rows, row => row.TierLabel == Loc.Get("programs_tier_premium"));
-                // The rendered action buttons, not just the carrier flags.
+                // The rendered action buttons, one per card and nothing else to press.
                 var actionButtons = list.GetVisualDescendants().OfType<Button>().ToArray();
-                Assert.NotEmpty(actionButtons);
+                Assert.Equal(list.GetRealizedContainers().Count(), actionButtons.Length);
                 Assert.All(actionButtons, button =>
                     Assert.Equal(((ProgramBrowseItem)button.DataContext!).IsLocked, button.IsEffectivelyEnabled));
                 Assert.Contains(list.GetVisualDescendants().OfType<TextBlock>(),
                     text => text.Text == unavailable);
-                Assert.True(view.FindControl<Border>("ProgramDetailsPanel")!.IsVisible);
-                Assert.Equal(definitions[0].Title,
-                    view.FindControl<TextBlock>("TxtProgramDetailsTitle")!.Text);
+                Assert.Null(view.FindControl<Control>("ProgramDetailsPanel"));
+                Assert.Null(view.FindControl<Control>("ProgramDetailsChapterList"));
+                Assert.Empty(list.GetVisualDescendants().OfType<ListBoxItem>());
                 Assert.False(view.FindControl<StackPanel>("ProgramsRunPanel")!.IsVisible);
                 Assert.False(view.FindControl<StackPanel>("ProgramsLapsedPanel")!.IsVisible);
                 Assert.False(view.FindControl<StackPanel>("ProgramsGraduatedPanel")!.IsVisible);
-
-                list.SelectedIndex = 1;
-                Dispatcher.UIThread.RunJobs();
-                var selected = definitions[1];
-                Assert.Equal(selected.Id, ((ProgramBrowseItem)list.SelectedItem!).ProgramId);
-                Assert.Equal(selected.Title,
-                    view.FindControl<TextBlock>("TxtProgramDetailsTitle")!.Text);
-                Assert.Equal(selected.Chapters.Count,
-                    view.FindControl<ItemsControl>("ProgramDetailsChapterList")!.ItemCount);
             }
             finally
             {
@@ -172,7 +166,7 @@ public sealed class ProgramsBrowseTests
     }
 
     [Fact]
-    public async Task EmptyCatalogueShowsLocalizedEmptyStateAndNoSelectionDetails()
+    public async Task EmptyCatalogueShowsLocalizedEmptyState()
     {
         await AvaloniaTestDispatcher.RunAsync(() =>
         {
@@ -186,12 +180,10 @@ public sealed class ProgramsBrowseTests
                 host.Show();
                 Dispatcher.UIThread.RunJobs();
 
-                Assert.Equal(0, view.FindControl<ListBox>("ProgramLibraryList")!.ItemCount);
+                Assert.Equal(0, view.FindControl<ItemsControl>("ProgramLibraryList")!.ItemCount);
                 var empty = view.FindControl<TextBlock>("TxtProgramsBrowseEmpty")!;
                 Assert.True(empty.IsVisible);
                 Assert.Equal(Loc.Get("programs_browse_empty"), empty.Text);
-                Assert.False(view.FindControl<Border>("ProgramDetailsPanel")!.IsVisible);
-                Assert.Null(view.FindControl<ListBox>("ProgramLibraryList")!.SelectedItem);
                 Assert.False(view.FindControl<StackPanel>("ProgramsRunPanel")!.IsVisible);
             }
             finally
@@ -205,7 +197,7 @@ public sealed class ProgramsBrowseTests
     }
 
     [Fact]
-    public async Task LanguageChangeKeepsTheSelectedProgramAndItsDetails()
+    public async Task LanguageChangeRebuildsTheCardsInTheNewLanguage()
     {
         await AvaloniaTestDispatcher.RunAsync(() =>
         {
@@ -214,28 +206,22 @@ public sealed class ProgramsBrowseTests
             var previousLanguage = LocalizationManager.Instance.CurrentLanguage;
             try
             {
-                var definitions = BuiltInPrograms.All();
                 var view = new ProgramsTabView { Width = 1200, Height = 900 };
                 host = new Window { Width = 1200, Height = 900, Content = view };
                 host.Show();
                 Dispatcher.UIThread.RunJobs();
 
-                var list = view.FindControl<ListBox>("ProgramLibraryList")!;
-                list.SelectedIndex = 1;
-                Dispatcher.UIThread.RunJobs();
-                var selected = definitions[1];
+                var list = view.FindControl<ItemsControl>("ProgramLibraryList")!;
+                var before = list.Items.Cast<ProgramBrowseItem>().Select(row => row.ProgramId).ToArray();
 
                 LocalizationManager.Instance.SetLanguage("de");
                 Dispatcher.UIThread.RunJobs();
                 Dispatcher.UIThread.RunJobs();
 
-                Assert.Equal(selected.Id, ((ProgramBrowseItem)list.SelectedItem!).ProgramId);
-                Assert.Equal(selected.Title,
-                    view.FindControl<TextBlock>("TxtProgramDetailsTitle")!.Text);
-                Assert.Equal(selected.Chapters.Count,
-                    view.FindControl<ItemsControl>("ProgramDetailsChapterList")!.ItemCount);
-                var picked = (ProgramBrowseItem)list.SelectedItem!;
-                Assert.Equal(IsUpsell(picked) ? Loc.Get("programs_locked_hint") : ExpectedReason(selected), picked.ReasonText);
+                var rows = list.Items.Cast<ProgramBrowseItem>().ToArray();
+                Assert.Equal(before, rows.Select(row => row.ProgramId));
+                Assert.All(rows, row => Assert.Equal(
+                    IsUpsell(row) ? Loc.Get("programs_locked_hint") : ExpectedReason(row.Definition), row.ReasonText));
             }
             finally
             {
@@ -266,7 +252,7 @@ public sealed class ProgramsBrowseTests
                 host.Show();
                 Dispatcher.UIThread.RunJobs();
 
-                var rows = view.FindControl<ListBox>("ProgramLibraryList")!.Items.Cast<ProgramBrowseItem>().ToArray();
+                var rows = view.FindControl<ItemsControl>("ProgramLibraryList")!.Items.Cast<ProgramBrowseItem>().ToArray();
                 Assert.Equal(BuiltInPrograms.All().Count, rows.Length);
                 Assert.All(rows, row =>
                 {
@@ -291,9 +277,10 @@ public sealed class ProgramsBrowseTests
         });
     }
 
-    /// <summary>WPF ProgramsTabView.xaml:88 is an ItemsControl: a selected card shows no row padding or selection fill.</summary>
+    /// <summary>WPF ProgramsTabView.xaml:88 is an ItemsControl: a card sits in a bare presenter with no row padding,
+    /// fill or focus ring, and cannot be selected or focused.</summary>
     [Fact]
-    public async Task SelectedCardHasNoListBoxRowHalo()
+    public async Task CardsSitInBareRowsWithNoChrome()
     {
         await AvaloniaTestDispatcher.RunAsync(() =>
         {
@@ -307,25 +294,13 @@ public sealed class ProgramsBrowseTests
                 Dispatcher.UIThread.RunJobs();
                 Dispatcher.UIThread.RunJobs();
 
-                var list = view.FindControl<ListBox>("ProgramLibraryList")!;
-                var row = list.GetVisualDescendants().OfType<ListBoxItem>().First();
-                row.IsSelected = true;
-                Dispatcher.UIThread.RunJobs();
-
-                Assert.True(row.IsSelected);
-                Assert.Equal(new Thickness(0), row.Padding);
-                var presenter = row.GetVisualDescendants().OfType<global::Avalonia.Controls.Presenters.ContentPresenter>().First();
+                var list = view.FindControl<ItemsControl>("ProgramLibraryList")!;
+                var row = list.GetRealizedContainers().First();
+                var presenter = Assert.IsType<global::Avalonia.Controls.Presenters.ContentPresenter>(row);
                 Assert.Equal(new Thickness(0), presenter.Padding);
                 var fill = presenter.Background as global::Avalonia.Media.ISolidColorBrush;
-                Assert.True(fill is null || fill.Color.A == 0, $"selected card fill {fill?.Color}");
-
-                // WPF ItemsControl rows cannot take focus, so the card never shows a focus ring.
-                var layer = global::Avalonia.Controls.Primitives.AdornerLayer.GetAdornerLayer(row)!;
-                Assert.NotNull(layer.DefaultFocusAdorner);
-                Assert.True(row.Focus(global::Avalonia.Input.NavigationMethod.Tab));
-                Dispatcher.UIThread.RunJobs();
-                Assert.Null(row.FocusAdorner);
-                Assert.DoesNotContain(layer.Children, child => global::Avalonia.Controls.Primitives.AdornerLayer.GetAdornedElement(child) == row);
+                Assert.True(fill is null || fill.Color.A == 0, $"card row fill {fill?.Color}");
+                Assert.False(presenter.Focusable);
             }
             finally
             {

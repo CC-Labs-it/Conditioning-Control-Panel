@@ -60,7 +60,7 @@ public sealed class ProgramsRunLifecycleTests
             var tab = shell.Named<ProgramsTabView>("ProgramsTab")!;
             T F<T>(string n) where T : Control => tab.FindControl<T>(n)!;
 
-            var rows = F<ListBox>("ProgramLibraryList").Items.Cast<ProgramBrowseItem>().ToList();
+            var rows = F<ItemsControl>("ProgramLibraryList").Items.Cast<ProgramBrowseItem>().ToList();
             Assert.Equal(new[] { "first_week" }, rows.Where(r => r.IsActionEnabled && !r.IsLocked).Select(r => r.ProgramId));
 
             // Enroll: the ceremony, then the run panel and a written ledger.
