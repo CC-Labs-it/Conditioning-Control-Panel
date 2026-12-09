@@ -1,4 +1,4 @@
-<!-- PORTED from ConditioningControlPanel/Features/MindWipeFeatureControl.xaml.
+<!-- PORTED from ConditioningControlPanel/Features/MindWipeFeatureControl.xaml (7.4.5, Readable Rows).
      Structure, order, spacing, every x:Name and every loc key are preserved so the two diff
      directly. Deviations, all forced by real WPF/Avalonia differences:
 
@@ -19,10 +19,12 @@
              xmlns:sessionLock="using:ConditioningControlPanel.Avalonia.Views.Features"
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+             xmlns:rows="using:ConditioningControlPanel.Avalonia.Controls.Rows"
+             rows:RowHue.TintSliders="True"
              x:Class="ConditioningControlPanel.Avalonia.Views.Features.MindWipeFeatureControl">
 
     <Grid>
-        <StackPanel>
+        <StackPanel Grid.IsSharedSizeScope="True">
             <!-- HERO. The feature's blurb is the hero ToolTip; the enable checkbox lives in the pill. -->
             <Border Height="72" CornerRadius="16" Margin="0,0,0,10"
                     Background="{DynamicResource SurfaceBgBrush}"
@@ -72,46 +74,48 @@
                             <StackPanel Margin="16,8,16,8">
 
                                 <!-- Frequency -->
-                                <Grid Height="36" ToolTip.Tip="{loc:Str tooltip_mind_wipe_frequency_1_180_per_hour}">
+                                <Grid Theme="{StaticResource OptionRow}" ToolTip.Tip="{loc:Str tooltip_mind_wipe_frequency_1_180_per_hour}">
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" MinWidth="120"/>
+                                        <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto" MinWidth="56"/>
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="{loc:Str setting_frequency}" FontSize="13" FontWeight="SemiBold"
-                                               Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                    <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_frequency}" Emblem="Often">
+                                        <rows:RowLabel.Value>
+                                            <MultiBinding Converter="{x:Static rows:RowFraction.Instance}">
+                                                <Binding Path="Value" ElementName="SliderFreq"/>
+                                                <Binding Path="Maximum" ElementName="SliderFreq"/>
+                                            </MultiBinding>
+                                        </rows:RowLabel.Value>
+                                    </rows:RowLabel>
                                     <Slider Grid.Column="1" Theme="{StaticResource PinkSlider}" x:Name="SliderFreq" sessionLock:SessionLock.Owned="True" Minimum="1" Maximum="180" Value="6"
                                             VerticalAlignment="Center" Margin="10,0"/>
-                                    <TextBlock Grid.Column="2" x:Name="TxtFreq" Text="6/h" HorizontalAlignment="Right"
-                                               VerticalAlignment="Center" FontSize="13" FontWeight="Bold"
-                                               Foreground="{DynamicResource PinkBrush}"/>
+                                    <rows:RowValue Grid.Column="2" x:Name="TxtFreq" Text="6" Unit="{loc:Str row_unit_an_hour}"/>
                                 </Grid>
 
                                 <!-- Volume -->
-                                <Grid Height="36" ToolTip.Tip="{loc:Str tooltip_volume_level_0_100}">
+                                <Grid Theme="{StaticResource OptionRow}" ToolTip.Tip="{loc:Str tooltip_volume_level_0_100}">
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" MinWidth="120"/>
+                                        <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto" MinWidth="56"/>
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="{loc:Str setting_volume}" FontSize="13" FontWeight="SemiBold"
-                                               Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                    <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_volume}" Emblem="Loud"/>
                                     <Slider Grid.Column="1" Theme="{StaticResource PinkSlider}" x:Name="SliderVolume" Minimum="0" Maximum="100" Value="50"
                                             VerticalAlignment="Center" Margin="10,0"/>
-                                    <TextBlock Grid.Column="2" x:Name="TxtVolume" Text="50%" HorizontalAlignment="Right"
-                                               VerticalAlignment="Center" FontSize="13" FontWeight="Bold"
-                                               Foreground="{DynamicResource PinkBrush}"/>
+                                    <rows:RowValue Grid.Column="2" x:Name="TxtVolume" Text="50%"/>
                                 </Grid>
 
                                 <Border Height="1" Margin="0,6" Background="{DynamicResource GlassBorderBrush}"/>
 
                                 <!-- Loop in background -->
-                                <Grid Height="34" ToolTip.Tip="{loc:Str tooltip_continuously_loop_a_single_track_instead_of_r}">
+                                <Grid Theme="{StaticResource OptionRow}" ToolTip.Tip="{loc:Str tooltip_continuously_loop_a_single_track_instead_of_r}">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
-                                    <fx:IconLabel Grid.Column="0" Key="setting_loop_in_background" TextElement.FontSize="13" TextElement.FontWeight="SemiBold" TextElement.Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                    <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_loop_in_background}" Emblem="Loop"
+                                                   IsOn="{Binding #ChkLoop.IsChecked}"/>
                                     <CheckBox Grid.Column="1" x:Name="ChkLoop"
                                               Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                                 </Grid>
