@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Threading;
 using CCP.Avalonia.Testing;
@@ -170,7 +171,17 @@ public sealed class RadioPillTests : IDisposable
             host.Show(); Dispatcher.UIThread.RunJobs();
             pill._now.RaiseEvent(new PointerPressedEventArgs(pill._now, new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true), host, default, 0, new PointerPointProperties(RawInputModifiers.RightMouseButton, PointerUpdateKind.RightButtonPressed), KeyModifiers.None));
             Assert.False(pill._popup.IsOpen);
-            Press(pill._now, host); Dispatcher.UIThread.RunJobs(); Assert.True(pill._popup.IsOpen);
+            Press(pill._now, host); Dispatcher.UIThread.RunJobs();
+            if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } evidence)
+            {
+                // past the 150 ms fade, then the open list as the title bar shows it
+                var until = DateTime.UtcNow.AddMilliseconds(400);
+                while (DateTime.UtcNow < until) { Dispatcher.UIThread.RunJobs(); System.Threading.Thread.Sleep(20); }
+                Directory.CreateDirectory(evidence);
+                using var frame = host.CaptureRenderedFrame();
+                frame?.Save(Path.Combine(evidence, $"radio-list-server-{(serverOn ? "on" : "off")}-{month:00}{day:00}.png"));
+            }
+            Assert.True(pill._popup.IsOpen);
             Assert.Equal(winterFirst, (string?)pill._chips.Children.OfType<Border>().First().Tag == RadioCatalog.Winter);
             typeof(WindowBase).GetMethod("HandleDeactivated", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(host, null); Dispatcher.UIThread.RunJobs(); Assert.False(FadePopup.IsUp(pill._popup));
         }
