@@ -254,6 +254,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             return false;
         }
 
+        /// <summary>The ids of the surfaces that own the screen now (WPF MainWindow.xaml.cs:1866's trace line).</summary>
+        internal static List<string> OwningIds()
+        {
+            var ids = new List<string>();
+            foreach (var s in All)
+            {
+                try { if (s.OwnsTheScreen?.Invoke() == true) ids.Add(s.Id); }
+                catch { }
+            }
+            return ids;
+        }
+
         /// <summary>Stops every surface in order. One failing stop never skips the rest. Never throws.</summary>
         internal static void StopAll(string reason, MainShellWindow? shell = null, bool aftermathArmed = false)
         {
@@ -261,12 +273,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (!aftermathArmed) ConditioningControlPanel.Services.Safety.PanicAftermath.ArmQuiet();
             Serilog.Log.Information("Panic: stopping every surface ({Reason})", reason);
             shell ??= MainShellWindow.Current;
+            // WPF MainWindow.xaml.cs:2088-2097, 2179-2181: the pass is timed step by step, a failed step and the
+            // end of the pass go to the video/panic trace a bug report attaches.
+            var trace = Platform.StopTrace.Begin("panic stop-all");
             foreach (var s in All)
             {
                 try { s.Stop(shell); }
-                catch (Exception ex) { Serilog.Log.Warning(ex, "Panic: {Id} stop failed", s.Id); }
+                catch (Exception ex)
+                {
+                    Serilog.Log.Warning(ex, "Panic: {Id} stop failed", s.Id);
+                    Platform.VideoDiag.Log("PANIC", $"stop-all step '{s.Id}' failed: {ex.Message}");
+                }
+                trace.Mark(s.Id);
             }
             Platform.MemoryTrim.Trim("panic", compactLoh: true);
+            trace.Finish();
+            Platform.VideoDiag.Log("PANIC", "stop-all pass complete");
         }
     }
 }

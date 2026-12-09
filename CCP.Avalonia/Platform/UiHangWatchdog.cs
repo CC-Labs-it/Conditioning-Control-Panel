@@ -30,6 +30,7 @@ internal sealed class UiHangWatchdog
     private int _startupDone;
     private bool _hangLogged;
     private int _reportsWritten;
+    private GcMark _lastGoodGc = GcMark.Now();
 
     internal UiHangWatchdog(string logsDir) => _logsDir = logsDir;
 
@@ -63,6 +64,8 @@ internal sealed class UiHangWatchdog
 
                 bool started = Started;
                 long silence = Environment.TickCount64 - Volatile.Read(ref _lastBeatTick);
+                // WPF UiHangWatchdog.cs:150: GC work is measured from the last good beat.
+                if (silence < 2 * HeartbeatMs) _lastGoodGc = GcMark.Now();
                 if (IsHung(silence, started))
                 {
                     // A sleep/resume gap or a debugger break also stalls the beat, but recovers within one.
@@ -98,6 +101,12 @@ internal sealed class UiHangWatchdog
         {
             if (_hangLogged) return;
             _hangLogged = true;
+            // WPF UiHangWatchdog.cs:163-181: mirror into the video trace FIRST, which a relaunch cannot scroll
+            // and whose enqueue cannot block. This head has no HangContext feature summary, so that part is empty.
+            VideoDiag.Log("WATCHDOG", string.Format(CultureInfo.InvariantCulture,
+                "UI thread unresponsive for {0:F0}s{1} - last UI mark: {2}; {3}{4}",
+                silenceMs / 1000.0, started ? "" : " (never pumped - wedged during startup)",
+                VideoDiag.UiMarkDescription, "", StallFacts.Now(_lastGoodGc)));
             Serilog.Log.Error("[WATCHDOG] UI thread unresponsive for {Sec:F0}s{Phase} - likely render-thread deadlock",
                 silenceMs / 1000.0, started ? "" : " (never pumped - wedged during startup)");
             WriteHangReport(silenceMs, started);
@@ -106,6 +115,7 @@ internal sealed class UiHangWatchdog
         {
             _hangLogged = false;
             Serilog.Log.Warning("[WATCHDOG] UI thread recovered");
+            VideoDiag.Log("WATCHDOG", "UI thread recovered");
             // The session will tell its own story now; the sentinel speaks only for a task-killed one.
             ClearSentinel(_logsDir);
         }
@@ -138,6 +148,8 @@ internal sealed class UiHangWatchdog
 
             // File name only: this head's log file is not redacted, and the full path names the user.
             Serilog.Log.Error("[WATCHDOG] hang report written: {File}", Path.GetFileName(path));
+            // WPF UiHangWatchdog.cs:447; the trace's writer redacts the path on its way to disk.
+            VideoDiag.Log("WATCHDOG", "hang report written: " + path);
             // The report is the moment; the flight recorder is the run-up to it.
             FlightRecorder.DumpIfActive("hang");
             return path;

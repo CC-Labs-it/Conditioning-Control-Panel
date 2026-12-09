@@ -44,9 +44,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             SeedPanicAftermath();
             // WPF EscapeClaim surfaces (TAB-8 / DESK-3): the focus snapshot the hook thread reads.
             EscapeClaim.StartTracking();
-            if (OperatingSystem.IsWindows()) return Win32Input.Start(() => HandlePanicKeyPress(DateTime.Now));   // WH_KEYBOARD_LL twin
+            if (OperatingSystem.IsWindows())   // WH_KEYBOARD_LL twin
+            {
+                var hooked = Win32Input.Start(() => HandlePanicKeyPress(DateTime.Now));
+                // WPF GlobalKeyboardHook.cs:67, 80: the trace says whether the panic key can work at all.
+                Platform.VideoDiag.Log("PANIC", hooked
+                    ? "global keyboard hook installed (WH_KEYBOARD_LL, delivered on its listener thread)"
+                    : "global keyboard hook FAILED to install - the panic key cannot work");
+                return hooked;
+            }
             X11PanicKey.Unhearable = WarnUnhearable;
             var started = X11PanicKey.Start(() => CoreSettings.Current.PanicKey, OnX11PanicPress);
+            Platform.VideoDiag.Log("PANIC", started
+                ? "global keyboard listener installed (XInput2 raw key presses)"
+                : "global keyboard listener FAILED to start - the panic key cannot work");
             if (started) KeywordTriggerHead.AttachKeyboard(); // constructor sync precedes the X11 listener
             return started;
         }
@@ -84,7 +95,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (!s.PanicKeyEnabled || CapturingPanicKey || LockdownActive || Controls.AppSettings.DevicesSettingsSection.CapturingPauseKey)
                 Dispatcher.UIThread.Post(handler);
             else
+            {
+                // WPF MainWindow.xaml.cs:992-994: received, then queued; "handling" missing after them = a wedged UI thread.
+                Platform.VideoDiag.Log("PANIC", $"panic key '{s.PanicKey}' RECEIVED by the global hook - queueing handler");
                 PanicWatchdog.QueueWatched(handler);
+                Platform.VideoDiag.Log("PANIC", "handler queued on the dispatcher");
+            }
         }
 
         // Asked on the listener threads, where a report arrives: the first press's stop pass holds the UI
@@ -150,6 +166,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // Escape that closes the Ctrl+K palette (the stop pass's own "leash-task" never skips).
             try { Platform.LeashTaskHost.OnPanicPress(this, fromKey: !fromStopButton); } catch (Exception ex) { Serilog.Log.Warning("Leash panic failed: {E}", ex.Message); }
 
+            // WPF MainWindow.xaml.cs:1683, after the leash press and before the lock-card rung.
+            Platform.VideoDiag.Log("PANIC", $"handling panic press (engineRunning={CoreEngine.IsRunning}, uiStall={Platform.VideoDiag.UiStallMs}ms)");
+
             // Same evaluation order as WPF: asking the palette closes it, so never ask with a card up.
             bool lockCardOpen = LockCardWindow.IsAnyOpen();
             bool paletteClaimed = !fromStopButton && !lockCardOpen
@@ -160,7 +179,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // WPF MainWindow.xaml.cs:1662: the post-panic quiet (PanicAftermath), armed before any rung can return
             // (lock card, grace pause). Not for an Escape that only closed the Ctrl+K palette: it stops nothing.
             if (rung != PanicPolicy.Rung.DismissSettingsPalette) PanicAftermath.ArmQuiet();
-            if (rung == PanicPolicy.Rung.DismissLockCard) { StopLockCards(); StopCameraForPanic(); }
+            if (rung == PanicPolicy.Rung.DismissLockCard)
+            {
+                Platform.VideoDiag.Log("PANIC", "dismissing the open lock card (it outranks every hand-off)");
+                StopLockCards(); StopCameraForPanic();
+            }
+            else if (rung == PanicPolicy.Rung.DismissSettingsPalette)
+                Platform.VideoDiag.Log("PANIC", "press consumed by the Ctrl+K palette (palette closed, nothing stopped)");
             if (!PanicPolicy.StopsSurfaces(rung)) return;
             // WPF MainWindow.xaml.cs:1734: a live Chaos descent outranks both game handoffs.
             if (rung == PanicPolicy.Rung.RunLadder && Chaos.ChaosRunHost.IsDescending)
@@ -168,6 +193,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 // WPF :1726 closes the Counter before a game consumes the ladder press.
                 try { Games.GameWindow.CloseCounterForPanic(); }
                 catch (Exception ex) { Serilog.Log.Warning(ex, "Panic: closing the Prize Counter failed"); }
+                Platform.VideoDiag.Log("PANIC", "handed off to the Rabbit Hole descent (chaos owns the key)");
                 Chaos.ChaosRunHost.OnPanicKeyDuringRun();
                 StopCameraForPanic();
                 return;
@@ -180,11 +206,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 Games.GameWindow.CloseCounterBeforeHandOff();
                 // Stricter than WPF (docs/avalonia-decisions.html): the room and Breakout can be two windows here,
                 // so one press reaches both (non-short-circuit |). WPF's single host never runs them together.
-                if (Games.GameWindow.HandleDtrhPanic()
-                    || Games.GameWindow.HandleArcademyPanic(now)
-                    || (Games.GameWindow.TryBackRoomPanic() | Games.GameWindow.HandleBreakoutPanic(now))
-                    || Games.GameWindow.ForYouTakesPanicKey())
+                // WPF MainWindow.xaml.cs:1790-1838: each hand-off names itself in the trace.
+                string? handedTo = null;
+                if (Games.GameWindow.HandleDtrhPanic()) handedTo = "closing the DtRH web game window (unclaimed Escape)";
+                else if (Games.GameWindow.HandleArcademyPanic(now)) handedTo = "handed off to the Arcademy window (suspend, then close)";
+                else if (Games.GameWindow.TryBackRoomPanic() | Games.GameWindow.HandleBreakoutPanic(now)) handedTo = "handed off to the Back Room window (suspend, then close)";
+                else if (Games.GameWindow.ForYouTakesPanicKey()) handedTo = "For You feed took the press";
+                if (handedTo != null)
                 {
+                    Platform.VideoDiag.Log("PANIC", handedTo);
                     StopCameraForPanic(); // decision C: every panic that stops a surface stops the camera
                     return;
                 }
@@ -194,12 +224,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // (MainWindow.xaml.cs:1627) and ladder (:1720 RunPanicStopTail(advanceExitLadder: false)).
             // Sampled BEFORE the stop pass closes it (intake host, Chaos descent).
             bool gameOwnedTheScreen = PanicSurfaces.AnyOwnsTheScreen();
+            if (rung == PanicPolicy.Rung.StopEverything)
+                Platform.VideoDiag.Log("PANIC", $"override mode - stopping every surface in one pass (gameOnScreen={gameOwnedTheScreen})");
+            else if (gameOwnedTheScreen)
+                Platform.VideoDiag.Log("PANIC", $"closing the game surface(s) that own the screen: {string.Join(", ", PanicSurfaces.OwningIds())}");
             // WPF #735: with PanicOverridesAll off (RunLadder), the first press over a playing mandatory
             // video grace-pauses it instead (TryGracePause refuses when panic overrides all), and the
             // window's own handling of the same keystroke is deduped there. Not a ladder rung.
             if (!gameOwnedTheScreen && rung == PanicPolicy.Rung.RunLadder && Views.Overlays.MandatoryVideoOverlay.Instance.TryGracePause(fromPanicKey: true))
             {
                 Serilog.Log.Information("Panic press consumed as video grace pause");
+                Platform.VideoDiag.Log("PANIC", "press consumed as video grace pause");
                 StopCameraForPanic();
                 return;
             }
@@ -220,6 +255,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 Serilog.Log.Information("Double panic! Exiting application...");
                 ExitWithoutBill();   // WPF MainWindow.xaml.cs:1841 shuts down directly, no bill
             }
+            // WPF MainWindow.xaml.cs:2061: its absence after "handling panic press" proves the teardown itself hung.
+            Platform.VideoDiag.Log("PANIC", $"panic press handled (press #{_panicPressCount})");
         }
 
         /// <summary>WPF App.AiEffects.cs:19-20: the AI command gate reads the post-panic quiet and the panic count
@@ -237,6 +274,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal void PanicKeyLeashOnly(bool fromKey = false)
         {
             Serilog.Log.Information("Panic while leashed with the panic unable to run - leash safety only");
+            Platform.VideoDiag.Log("PANIC", "panic key while leashed with the panic off - leash safety only");   // WPF MainWindow.Leash.cs:413
             try { Platform.LeashTaskHost.OnPanicPress(this, panicRuns: false, fromKey: fromKey); }
             catch (Exception ex) { Serilog.Log.Warning("Leash panic-off stop failed: {E}", ex.Message); }
         }
@@ -285,6 +323,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 _lastGameEscapeClaim = now;
                 Serilog.Log.Information("Panic: Escape kept by {Game} as its pause (again within 2 s = full panic)",
                     sheet ? "prizecounter sheet" : game?.Spec.Id ?? "intake");
+                Platform.VideoDiag.Log("PANIC", $"Escape kept by {(sheet ? "prizecounter sheet" : game?.Spec.Id ?? "intake")} as its pause (again within 2 s = full panic)");
                 switch (Route(claim))
                 {
                     case PanicPolicy.KeptEscapePage.Intake: intake!.PostKeptEscape(); break;
