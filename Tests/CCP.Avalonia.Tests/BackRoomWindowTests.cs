@@ -509,6 +509,46 @@ public sealed class BackRoomWindowTests
         Dispatcher.UIThread.RunJobs();
         Assert.Empty(postedAfterClose);
     });
+    // WPF SetOption -> ApplyRoomOption (:64-91) and OnSettingChanged (:796-816): the room's media panel writes the source and
+    // the niche list, each write repaints the panel, and a niche or source change drains the warm pool and warms it again.
+    [Fact]
+    public void MediaPanelOptionsWriteTheSettingsRepaintAndRepool() => Run(() =>
+    {
+        var oldFactory = GameWindow.RoomMediaFactory;
+        var media = new CountingMedia();
+        GameWindow.RoomMediaFactory = _ => media;
+        try
+        {
+            var room = GameWindow.Launch(GameWindow.BackRoomId)!;
+            Assert.Equal(1, media.Warms);   // WPF Launch :343 warms on open
+            var sent = new List<JObject>();
+            room.Posted += json => sent.Add(JObject.Parse(json));
+            void Send(string json) { room.Web.OnWebMessage(json); Dispatcher.UIThread.RunJobs(); }
+            room.Web.OnNavigationCompleted(room.PageUrl!);
+            Send("{\"type\":\"ready\"}");
+            var init = sent.Single(x => (string?)x["type"] == "init");
+            Assert.NotNull(init["media"]);
+            Assert.NotNull(init["breakout"]);
+            Send("{type:'room-option',key:'mediaSubAdd',value:'hypnohentai'}");
+            Assert.Contains("hypnohentai", CoreSettings.Current.BackRoomMediaSubs);
+            Assert.Contains("hypnohentai", sent.Last()["media"]!["subs"]!.Values<string>());
+            Assert.Equal(1, media.Releases);
+            Send("{type:'room-option',key:'mediaSource',value:'bundled'}");
+            Assert.Equal("bundled", CoreSettings.Current.BackRoomMediaSource);
+            Assert.Equal("bundled", (string?)sent.Last()["media"]!["effective"]);
+            Assert.Equal(2, media.Releases);
+            Assert.Equal(3, media.Warms);
+            Send("{\"type\":\"exit-done\"}");
+        }
+        finally { GameWindow.RoomMediaFactory = oldFactory; }
+    });
+    private sealed class CountingMedia : IBackRoomMedia
+    {
+        public int Warms, Releases;
+        public BackRoomMediaDeal Deal(string station, int seed, int count = 4) => new NullBackRoomMedia(null).Deal(station, seed, count);
+        public void WarmForRoomOpen() => Warms++;
+        public void ReleaseWarmPool() => Releases++;
+    }
     // WPF BackRoomHostService.cs:435-437: NoteEvent = FeatureDayLog.Note and Haptic = BackRoomHapticDirector.OnHaptic.
     // A station opening writes e_backroom_<station>; a station's pulse reaches the toy, and suspend / station-close stop it.
     [Fact]

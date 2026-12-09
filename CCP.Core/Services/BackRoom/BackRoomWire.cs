@@ -29,6 +29,32 @@ public static class BackRoomWire
         ratio = s?.RemoteMediaRatio ?? 30
     };
 
+    // WPF BackRoomHostService.cs:179-190 AudioWire: the room's (or the standalone Breakout page's) three levels as 0..1.
+    public static object AudioWire(AppSettings? s, bool breakout = false) => new {
+        sub = ((breakout ? s?.BreakoutSubVolume : s?.BackRoomSubVolume) ?? 100) / 100.0,
+        sfx = ((breakout ? s?.BreakoutSfxVolume : s?.BackRoomSfxVolume) ?? 100) / 100.0,
+        music = ((breakout ? s?.BreakoutMusicVolume : s?.BackRoomMusicVolume) ?? 15) / 100.0
+    };
+
+    // WPF BackRoomHostService.cs:95-110 SettingsFrameProperties: the settings whose change pushes a full settings frame.
+    public static readonly HashSet<string> SettingsFrameProperties = new(StringComparer.Ordinal)
+    {
+        nameof(AppSettings.MotionLevel), nameof(AppSettings.BackRoomFxIntensity),
+        nameof(AppSettings.BackRoomTunnel), nameof(AppSettings.BackRoomMelt), nameof(AppSettings.BackRoomInvertLook),
+        nameof(AppSettings.BackRoomMediaSource), nameof(AppSettings.BackRoomMediaSubs), nameof(AppSettings.BackRoomMediaSubsOff),
+        nameof(AppSettings.BackRoomSubVolume), nameof(AppSettings.BackRoomSfxVolume), nameof(AppSettings.BackRoomMusicVolume),
+        nameof(AppSettings.BreakoutSubVolume), nameof(AppSettings.BreakoutSfxVolume), nameof(AppSettings.BreakoutMusicVolume),
+        nameof(AppSettings.MediaSource), nameof(AppSettings.RemoteMediaRatio),
+    };
+
+    // WPF BackRoomHostService.cs:806-815: a niche, source or consent change makes the warm remote pool stale, so it is
+    // released and warmed again (consent withdrawn included: the pool then holds pictures the player said no to).
+    public static readonly HashSet<string> RepoolProperties = new(StringComparer.Ordinal)
+    {
+        nameof(AppSettings.BackRoomMediaSubs), nameof(AppSettings.BackRoomMediaSubsOff), nameof(AppSettings.BackRoomMediaSource),
+        nameof(AppSettings.MediaSource), nameof(AppSettings.RemoteMediaConsented), nameof(AppSettings.FypOnlineConsented),
+    };
+
     // WPF BackRoomHostService.cs:64-91,123-150 ApplyRoomOption: a validated room-option written to the settings.
     // A standalone Breakout page keeps its own three levels; every other option is the room's shared setting.
     public static void ApplyRoomOption(AppSettings s, BackRoomBridge.RoomOption option, bool breakout = false)
