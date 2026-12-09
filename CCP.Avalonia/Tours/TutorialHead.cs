@@ -154,7 +154,7 @@ namespace ConditioningControlPanel.Avalonia.Tours
                 showCompanion: () => Show("companion"),
                 showPatreon: () => Show("appsettings"),
                 showAwareness: () => Show("awareness"),
-                showDeeper: () => Show("deeper"),
+                showDeeper: () => { if (weak.TryGetTarget(out var target)) target.ShowDeeperEditorLayout(); },
                 showTab: Show);
         }
 

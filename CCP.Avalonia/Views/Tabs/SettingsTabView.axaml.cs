@@ -262,8 +262,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         };
         /// <summary>WPF MainWindow.Presets.cs:1126: the Vault tile opens Settings, Account and Plans.</summary>
         private void CardVault_Click(object? sender, RoutedEventArgs e) => Shell?.OpenAppSettingsSection("account");
-        /// <summary>WPF CardDeeperEditor_Click (MainWindow.Presets.cs:1121): opens the Deeper page, never the editor.</summary>
-        private void CardDeeperEditor_Click(object? sender, RoutedEventArgs e) => Shell?.ShowTab("deeper");
+        /// <summary>WPF CardDeeperEditor_Click (MainWindow.Presets.cs:1141): opens the Deeper tab in full editor layout.</summary>
+        private void CardDeeperEditor_Click(object? sender, RoutedEventArgs e) => Shell?.ShowDeeperEditorLayout();
         /// <summary>
         /// WPF ImgLogo_MouseLeftButtonDown (MainWindow.UiUpdates.cs:1189): the Neon Obsession /
         /// Needy Doll achievement track, the bark (rolling 60s click count behind the
