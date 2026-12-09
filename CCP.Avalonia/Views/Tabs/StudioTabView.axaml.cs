@@ -421,6 +421,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             ImgStudioDoorArt.Source = bmp;
             ImgStudioDoorArt.IsVisible = true;
             if (TxtStudioDoorGlyph != null) TxtStudioDoorGlyph.IsVisible = false;
+            // WPF StudioTabView.xaml:164-171: the medallion is a bare 30px image clipped at radius 8,
+            // with no wash under it and no 1px ring round it; the chip look is only the null path.
+            if (ImgStudioDoorIcon != null)
+            {
+                ImgStudioDoorIcon.Background = null;
+                ImgStudioDoorIcon.BorderThickness = new Thickness(0);
+            }
         }
 
         /// <summary>
