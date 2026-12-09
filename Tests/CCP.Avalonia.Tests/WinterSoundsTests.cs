@@ -64,106 +64,118 @@ public sealed class WinterSoundsTests
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
-    private sealed class Output(WinterSoundsMixer mix, ManualResetEventSlim? block = null) : WinterSounds.IOutput
+    private sealed class Player
     {
-        public WinterSoundsMixer Mix { get; } = mix;
-        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public TaskCompletionSource Closed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public bool Failed => false;
-        public void Play() => Started.SetResult();
-        public void Dispose() { Closed.TrySetResult(); block?.Wait(); }
+        public readonly List<(string Path, float Gain, string Tag)> Played = new();
+        public int Stops;
+        public readonly List<Action?> Finish = new();
+        public void Install()
+        {
+            CoreAudio.PlayStoppableProvider = (path, gain, tag, _, done) =>
+            {
+                Played.Add((path, gain, tag));
+                Finish.Add(done);
+                return () => Stops++;
+            };
+        }
     }
 
-    [Theory]
-    [InlineData("idle")]
-    [InlineData("show")]
-    [InlineData("panic")]
-    [InlineData("mute")]
-    [InlineData("exit")]
-    public async Task OutputLifetime(string stop)
+    private static (WinterSounds Sounds, Player Player, string File) Make(Scope sc, Clock? clock = null)
+    {
+        var file = Path.GetTempFileName();
+        var player = new Player();
+        player.Install();
+        var sounds = new WinterSounds(_ => new WinterClip([[1, 1, 1, 1]]), clock ?? new Clock(), _ => file);
+        return (sounds, player, file);
+    }
+
+    // WPF 71ca8e97bb WinterSounds.PlayShot: every cue is a one-shot through the app's player with a sample gain.
+    [Fact]
+    public void CuesPlayThroughTheAppsOneShotPlayer()
     {
         using var sc = new Scope(new DateTime(2026, 12, 20));
-        sc.Settings.Current.BubblesVolume = 100;
-        var clock = new Clock();
-        var wait = TimeSpan.FromSeconds(5);
-        var opening = new TaskCompletionSource<Output>(TaskCreationOptions.RunContinuationsAsynchronously);
-        bool plays = stop is "idle" or "show";
-        using var resume = new ManualResetEventSlim(plays);
-        var oldEngine = CoreSession.IsEngineRunningProvider;
-        if (stop == "show") CoreSession.IsEngineRunningProvider = () => true;
+        sc.Settings.Current.BubblesVolume = 50;
+        var (sounds, player, file) = Make(sc);
+        using (sounds)
+        {
+            SeasonCues.RaiseGiftOpened();
+            SeasonCues.RaiseBaublePopped(0.5);
+            Assert.Equal(2, player.Played.Count);
+            Assert.All(player.Played, p => { Assert.Equal(file, p.Path); Assert.Equal("winter", p.Tag); });
+            // Gift: -22 dBFS peak from a -1 dBFS file, times the master 80 %.
+            Assert.Equal(0.8f * (float)Math.Pow(10, -21 / 20.0), player.Played[0].Gain, 4);
+            // Bauble: (master x bubbles)^1.5, the plain pop's level.
+            Assert.Equal((float)Math.Pow(0.8 * 0.5, 1.5), player.Played[1].Gain, 4);
+            // Snow knocks stay silent (WPF SnowSounds = false).
+            SeasonCues.RaiseSnowKnocked(1, 0.5);
+            Assert.Equal(2, player.Played.Count);
+        }
+        File.Delete(file);
+    }
+
+    [Fact]
+    public void GentleVisualsPlaysTheCuesFourDecibelsLower()
+    {
+        using var sc = new Scope(new DateTime(2026, 12, 20));
+        var oldGentle = sc.Settings.Current.GentleVisuals;
+        var (sounds, player, file) = Make(sc);
         try
         {
-            using var sounds = new WinterSounds(mix =>
+            using (sounds)
             {
-                var output = new Output(mix);
-                opening.SetResult(output);
-                if (!resume.Wait(wait)) throw new TimeoutException();
-                return output;
-            }, _ => new WinterClip([[1, 1, 1, 1]]), clock);
-            WinterSeason.RaiseChanged();
-            SeasonCues.RaiseSnowKnocked(1, 1);
-            Assert.False(opening.Task.IsCompleted);
-            if (plays) SeasonCues.RaiseBaublePopped(1);
-            else SeasonCues.RaiseGiftOpened();
-            var pending = await opening.Task.WaitAsync(wait);
-            if (stop == "show")
-            {
-                // WPF WinterSounds.cs:262: a show does not mute the cue, it only stops the device being held.
-                await pending.Started.Task.WaitAsync(wait);
-                sounds.Refresh();
-                await pending.Closed.Task.WaitAsync(wait);
-                return;
+                SeasonCues.RaiseGiftOpened();
+                sc.Settings.Current.GentleVisuals = true;
+                SeasonCues.RaiseGiftOpened();
+                Assert.Equal(player.Played[0].Gain * (float)Math.Pow(10, -4 / 20.0), player.Played[1].Gain, 4);
             }
-            if (stop == "idle")
-            {
-                await pending.Started.Task.WaitAsync(wait);
-                var samples = new float[8];
-                pending.Mix.Read(samples, 0, samples.Length);
-                Assert.True(samples[7] > samples[6] && samples[6] > 0);
-                sounds.Refresh();
-                clock.Now += TimeSpan.FromSeconds(3);
-                sounds.Refresh();
-                await pending.Closed.Task.WaitAsync(wait);
-                return;
-            }
-            try
-            {
-                if (stop == "panic") WinterSeason.RaisePanic();
-                else if (stop == "mute") WinterAudio.Muted = true;
-                else sounds.Dispose();
-                if (stop != "panic") SeasonCues.RaiseGiftOpened();
-                Assert.False(pending.Mix.IsSounding);
-            }
-            finally { resume.Set(); }
-            await pending.Closed.Task.WaitAsync(wait);
-            Assert.False(pending.Started.Task.IsCompleted);
         }
-        finally { CoreSession.IsEngineRunningProvider = oldEngine; }
+        finally { sc.Settings.Current.GentleVisuals = oldGentle; File.Delete(file); }
     }
 
     [Theory]
     [InlineData("panic")]
     [InlineData("mute")]
-    public async Task StopReturnsWhileTheOutputCloseHangs(string stop)
+    [InlineData("season")]
+    [InlineData("exit")]
+    public void StopsLiveCuesAndPlaysNothingWhileClosed(string stop)
     {
-        // WPF WaveOutTeardown.Release: a libvlc Stop that hangs must not hold the UI thread or _gate.
         using var sc = new Scope(new DateTime(2026, 12, 20));
-        var wait = TimeSpan.FromSeconds(5);
-        using var hang = new ManualResetEventSlim();
-        var opened = new TaskCompletionSource<Output>(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var sounds = new WinterSounds(mix => { var o = new Output(mix, hang); opened.SetResult(o); return o; },
-            _ => new WinterClip([[1, 1, 1, 1]]), new Clock());
+        var (sounds, player, file) = Make(sc);
         try
         {
             SeasonCues.RaiseGiftOpened();
-            var output = await opened.Task.WaitAsync(wait);
-            await output.Started.Task.WaitAsync(wait);
-            Action act = stop == "panic" ? WinterSeason.RaisePanic : () => WinterAudio.Muted = true;
-            Assert.True(Task.Run(act).Wait(TimeSpan.FromSeconds(2)), stop + " blocked on the output close");
-            await output.Closed.Task.WaitAsync(wait);
+            Assert.Single(player.Played);
+            if (stop == "panic") WinterSeason.RaisePanic();
+            else if (stop == "mute") WinterAudio.Muted = true;
+            else if (stop == "season") { sc.Settings.Current.WinterLook = false; WinterSeason.RaiseChanged(); }
+            else sounds.Dispose();
+            Assert.Equal(1, player.Stops);
+            if (stop != "panic")
+            {
+                SeasonCues.RaiseGiftOpened();
+                Assert.Single(player.Played);
+            }
+            // A cue that already finished is not stopped twice.
+            WinterSeason.RaisePanic();
+            Assert.Equal(1, player.Stops);
         }
-        // Before sounds.Dispose, so a stop still blocked inside _gate cannot deadlock the test.
-        finally { hang.Set(); }
+        finally { sounds.Dispose(); File.Delete(file); }
+    }
+
+    [Fact]
+    public void AFinishedCueIsNotStoppedOnPanic()
+    {
+        using var sc = new Scope(new DateTime(2026, 12, 20));
+        var (sounds, player, file) = Make(sc);
+        using (sounds)
+        {
+            SeasonCues.RaiseGiftOpened();
+            player.Finish[0]?.Invoke();
+            SeasonCues.RaiseGiftOpened();
+            WinterSeason.RaisePanic();
+            Assert.Equal(1, player.Stops);
+        }
+        File.Delete(file);
     }
 
     [Fact]
@@ -192,8 +204,7 @@ public sealed class WinterSoundsTests
     {
         using var sc = new Scope(new DateTime(2026, 12, 20));
         int loads = 0;
-        using var sounds = new WinterSounds(mix => new Output(mix),
-            _ => { loads++; throw new InvalidDataException("bad clip"); }, new Clock());
+        using var sounds = new WinterSounds(_ => { loads++; throw new InvalidDataException("bad clip"); }, new Clock());
         SeasonCues.RaiseGiftOpened();
         SeasonCues.RaiseGiftOpened();
         Assert.Equal(1, loads);
