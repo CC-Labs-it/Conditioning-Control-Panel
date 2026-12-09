@@ -424,7 +424,7 @@ internal static class BrainDrainOverlay
         if (weight is not { } k) { _pulseIntensity = null; _pulseSlam = false; }
         else
         {
-            int steady = Math.Clamp(CoreSettings.Current.BrainDrainBlurStrength, 1, 100), peak = Math.Min(steady * 2, 200);
+            int steady = Steady(CoreSettings.Current), peak = Math.Min(steady * 2, 200);
             _pulseIntensity = (int)Math.Round(steady + (peak - steady) * Math.Clamp(k, 0, 1));
             _pulseSlam = slam;
         }

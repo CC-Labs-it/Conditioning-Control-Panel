@@ -359,6 +359,39 @@ public sealed class BrainDrainMeltWiringTests
         return Task.CompletedTask;
     });
 
+    /// <summary>WPF OverlayService.cs:675-688, 708-727, 747-748: the pulse doubles <c>_currentBrainDrainIntensity</c>,
+    /// the strength whichever owner set it (StartBrainDrainBlur :2396, UpdateBrainDrainBlurOpacity :2727: a timed or
+    /// Chaos drain's start strength, a Deeper band's ramp), capped at 200, and restores to that live value.</summary>
+    [Fact]
+    public Task APulseDoublesTheLiveStrengthOfEveryOwner() => Run((owner, pumps) =>
+    {
+        CoreSettings.Current.BrainDrainBlurStrength = 40;
+        // A Deeper band at 60 over the player's own 40: the band owns the strength.
+        BrainDrainOverlay.Start(owner);
+        Assert.True(BrainDrainOverlay.HoldSustained(owner, 60, melt: true));
+        Assert.True(BrainDrainOverlay.RampSustained(60));
+        BrainDrainOverlay.SetPulse(1, slam: true);
+        Assert.Equal(120, BrainDrainOverlay.PulseIntensity);
+        BrainDrainOverlay.SetPulse(0, slam: false);   // the gentle pulse eases up from the live value, not the dial
+        Assert.Equal(60, BrainDrainOverlay.PulseIntensity);
+        BrainDrainOverlay.SetPulse(null, slam: false);
+        Assert.Equal(60, BrainDrainOverlay.LiveIntensity);
+        BrainDrainOverlay.RampSustained(150);
+        BrainDrainOverlay.SetPulse(1, slam: true);
+        Assert.Equal(200, BrainDrainOverlay.PulseIntensity);   // capped
+        BrainDrainOverlay.SetPulse(null, slam: false);
+        BrainDrainOverlay.CloseAll();
+
+        // A timed drain at 70 with the dial at 0 (no picture of its own): the timed strength doubles.
+        CoreSettings.Current.BrainDrainBlurStrength = 0;
+        Assert.True(BrainDrainOverlay.ShowTimed(owner, 70, melt: false, durationMs: 5000));
+        BrainDrainOverlay.SetPulse(1, slam: true);
+        Assert.Equal(140, BrainDrainOverlay.PulseIntensity);
+        BrainDrainOverlay.SetPulse(null, slam: false);
+        Assert.Equal(70, BrainDrainOverlay.LiveIntensity);
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task DrainFollowsTheShowContentOnPick() => Run((owner, pumps) =>
     {
