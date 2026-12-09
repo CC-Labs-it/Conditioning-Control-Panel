@@ -146,7 +146,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 if (live.Spec.Id == FypId && !live.IsVisible) live.Show();
                 // WPF JustDropHostService.cs:114 and every HostService Launch: a live host is refocused through FocusWeb.
                 if (live.RaceShell != null) live.RaceShell.Focus();
-                else if (live.IsRaceLaunching) { }
+                else if (live.IsRaceLaunching) { }   // still probing: FinishRaceShellAsync shows the shell or card, nothing to focus yet
                 else if (live.Spec.Id == JustDropId) live.FocusJustDropPage();
                 else ActivateAndFocusWeb(live, live.Web);   // the shell's window is never shown
                 if (live.IsRace) live.QueueRaceFocus();
@@ -168,6 +168,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 try { SeasonFeatureTracking.Track(CoreSettings.Current, ConditioningControlPanel.Models.SeasonFeatureKeys.PieceByPiece,
                     ev => App.FeatureDayLog?.Note(ev), DateTime.UtcNow); }
                 catch (Exception ex) { Diag.Swallowed(ex); }
+            }
+            if (spec.Id == GoonId)
+            {
+                try { RaceNoteUsage(GoonId); }   // WPF GoonHostService.cs:258 NoteOpen("goon")
+                catch (Exception ex) { Log.Debug(ex, "[Game] goon usage failed"); }
             }
             if (spec.Id == "arcademy")
             {
@@ -303,6 +308,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         }
 
         private WindowState? _pageWindowedState;
+        private bool _memoryGuardAcquired;
 
         // WPF ChaosWebViewHost.cs:1661 routes page fullscreen through SetFullscreen: one window mode,
         // so a page exit always leaves fullscreen, even one the host entered (then to a titled window).
@@ -332,7 +338,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             // Glassroad speaks only chrome.webview (WebView2 native); WebKitGTK gets it from the shim.
             if (spec.Id == "goon" || IsGlassroad || IsTc) Web.InjectCarrier = true; // before the native view or first navigation
             if (spec.Id == JustDropId) Web.BrowserProcessFailed += () => { ConditioningControlPanel.Services.Haptics.JustDropHapticDirector.Stop(); if (!_closing) Close(); };
-            if (spec.Id == FypId || spec.Id == "loom" || spec.Id == PbpId || IsRace || IsGlassroad || IsTc) Web.BrowserProcessFailed += () => { if (!_closing) Close(); };
+            if (spec.Id == FypId || spec.Id == "loom" || spec.Id == PbpId || spec.Id == BackRoomId || IsRace || IsGlassroad || IsTc || IsBreakout) Web.BrowserProcessFailed += () => { if (!_closing) Close(); };
             if (IsGlassroad) Web.BrowserProcessUnresponsive += () => _grUnresponsive = true;
             // WPF ChaosWebViewHost.cs:1645: Just Drop owns its window mode.
             if (spec.Id != JustDropId)
@@ -368,10 +374,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 SizeChanged += (_, _) => CaptureDtrhWindowedFrame();
                 PropertyChanged += (_, e) => { if (e.Property == WindowStateProperty) OnDtrhWindowStateChanged(); };
             }
-            Opened += (_, _) => { lock (Open) { if (!Open.Contains(this)) Open.Add(this); } if (IsRace) StartRace(); if (IsDtrh) StartDtrh(); if (Spec.Id == "arcademy") StartArcademyWatch(); StartBreakoutAccessWatch(); };
+            Opened += (_, _) => { RegisterOpen(this); if (!_memoryGuardAcquired) { _memoryGuardAcquired = true; Platform.WebProcessMemoryGuard.Acquire(); } if (IsRace) StartRace(); if (IsDtrh) StartDtrh(); if (Spec.Id == "arcademy") StartArcademyWatch(); StartBreakoutAccessWatch(); };
             Activated += (_, _) => { FunnelPageMessage.OnAppActivated(); ResumeBreakoutAfterPanic(DateTime.Now); };   // WPF's Application.Activated covers every window
             Closing += (_, _) => { _closing = true; _backRoomFx?.CancelAll(); if (IsBreakout) StopBreakoutHaptic(); CancelRaceFetch(); CancelRaceLaunch(); };
-            Closed += (_, _) => { lock (Open) Open.Remove(this); DisposeRace(); DisposeDtrh(); if (Spec.Id == "arcademy") StopArcademyWatch(); if (Spec.Id == FypId) { DisableFypEyes(); CloseFypVisit(); } StopBreakoutAccessWatch(); DisposeBreakoutMedia(); _raceRooms.Clear(); };
+            Closed += (_, _) => { UnregisterOpen(this); StopPayload(); if (_memoryGuardAcquired) { _memoryGuardAcquired = false; Platform.WebProcessMemoryGuard.Release(); } DisposeRace(); DisposeDtrh(); if (Spec.Id == "arcademy") StopArcademyWatch(); if (Spec.Id == FypId) { DisableFypEyes(); CloseFypVisit(); } StopBreakoutAccessWatch(); DisposeBreakoutMedia(); _raceRooms.Clear(); };
             // WPF BackRoom/BackRoomHostService.cs:390,792: Breakout presence lasts until close.
             if (spec.Id == BreakoutDemoId || spec.Id == "breakout")
             {
@@ -394,6 +400,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             }
             if (spec.Id == "goon")
             {
+                WireGoon();
                 Web.NavigationStarting += () => _goonEarlyReady = false;
                 Web.NavigationBeginning += () => { _goonNavigationConfirmed = false; IsReady = false; System.Threading.Interlocked.Increment(ref _goonInboxGeneration); };
                 Web.NavigationFinished += (url, ok) =>
@@ -646,6 +653,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     // The page winds down and answers exit-done; WPF's ArmExitWatchdog closes it anyway.
                     _backRoomFx?.CancelAll();
                     if (IsBreakout) StopBreakoutHaptic();
+                    if (Spec.Id == GoonId) ConditioningControlPanel.Services.GoonGame.GoonToyCues.Close();
                     _shellExiting = true;   // on its way out: it no longer keeps an Escape (GameWindow.Escape.cs)
                     DispatcherTimer.RunOnce(Close, TimeSpan.FromMilliseconds(1200));
                     break;
@@ -689,13 +697,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 breakout = BreakoutEntitlementFor(Spec.Id),
                 breakoutStandalone = Spec.Id.StartsWith("breakout", StringComparison.OrdinalIgnoreCase),
             };
-            if (Spec.Id == "goon")
-            {
-                var goon = JObject.FromObject(init);
-                goon["identity"]!["displayName"] = CoreSettings.Current.UserDisplayName ?? "";
-                goon["media"] = JObject.FromObject(GoonMediaBlock());
-                return WithGoonInit(goon);   // #6027: discord block + last opponent
-            }
+            if (Spec.Id == GoonId) return WithGoonInit(GoonInitMessage());   // #6027: discord block + last opponent
             if (!IsBreakout) return init;
             // WPF BackRoomHostService.cs:589-607: the page must know Off before it starts.
             var frame = JObject.FromObject(init);
@@ -742,6 +744,37 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
 
         // ---- panic (PanicSurfaces "games", WPF GameSurfaces.cs:53-55 -> CloseActive("panic")) ----
 
+        internal static event Action? OpenStateChanged;
+
+        private static void RaiseOpenStateChanged()
+        {
+            var handlers = OpenStateChanged;
+            if (handlers == null) return;
+            foreach (Action handler in handlers.GetInvocationList())
+            {
+                try { handler(); }
+                catch (Exception ex) { Log.Warning(ex, "[Game] OpenStateChanged subscriber failed"); }
+            }
+        }
+
+        private static void RegisterOpen(GameWindow w)
+        {
+            bool added;
+            lock (Open)
+            {
+                added = !Open.Contains(w);
+                if (added) Open.Add(w);
+            }
+            if (added) RaiseOpenStateChanged();
+        }
+
+        private static void UnregisterOpen(GameWindow w)
+        {
+            bool removed;
+            lock (Open) removed = Open.Remove(w);
+            if (removed) RaiseOpenStateChanged();
+        }
+
         internal static bool IsAnyOpen() { lock (Open) return Open.Count > 0; }
         // WPF AwarenessProbes.cs:491-492: only DtRH and Arcademy suppress awareness.
         internal static bool IsAwarenessBlockingGameOpen() { lock (Open) return Open.Any(w => w.IsDtrh || w.Spec.Id.Equals("arcademy", StringComparison.OrdinalIgnoreCase)); }
@@ -758,6 +791,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         {
             ConditioningControlPanel.Services.Haptics.JustDropHapticDirector.Stop();
             _goonPanicEpoch++;
+            ClearGoonPendingForPanic();
             CloseGoonBootErrorForPanic();
             _dtrhPanicEpoch++; // also cancels a recovery whose Closed callback re-enters panic
             GameWindow[] all;

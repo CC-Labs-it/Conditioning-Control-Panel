@@ -38,4 +38,23 @@ public class ScrolllerCreditRulesTests
     [InlineData(false, false, true, false)]
     public void Link_NeverOpensUnderALock(bool strict, bool lockdown, bool chaos, bool open)
         => Assert.Equal(open, ScrolllerCreditRules.CanOpenLink(strict, lockdown, chaos));
+
+    [Theory]
+    [InlineData("gifs\n")]
+    [InlineData("gifs\r\n")]
+    [InlineData("\ngifs")]
+    [InlineData("a")]
+    [InlineData("bad sub")]
+    public void LinkFor_RejectsTrailingNewlineAndInvalidSubNames(string sub)
+    {
+        Assert.Null(ScrolllerCreditRules.LinkFor(sub));
+        Assert.Null(ScrolllerCreditRules.SubFromId($"scrolller/{sub}/123"));
+    }
+
+    [Fact]
+    public void LinkFor_AcceptsValidSubName()
+    {
+        Assert.Equal("https://scrolller.com/r/gifs", ScrolllerCreditRules.LinkFor("gifs"));
+        Assert.Equal("gifs", ScrolllerCreditRules.SubFromId("scrolller/gifs/123"));
+    }
 }

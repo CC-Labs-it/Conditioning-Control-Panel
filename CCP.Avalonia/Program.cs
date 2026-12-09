@@ -20,21 +20,24 @@ namespace ConditioningControlPanel.Avalonia
 
         private static void ApplyWebKitEnv()
         {
+            // Freeze .NET's environment snapshot to the clean inherited host environ before libc-only setenv.
+            _ = Environment.GetEnvironmentVariables();
             var pulse = ConditioningControlPanel.Services.LinuxWebKitEnv.PulseProp;
+            // libc only: programs .NET launches (xdg-open, a browser) get .NET's copy and must keep the user's saved volume and mute.
             if (ConditioningControlPanel.Services.LinuxWebKitEnv.PulsePropDefault(Environment.GetEnvironmentVariable(pulse)) is { } props)
-            {
-                Environment.SetEnvironmentVariable(pulse, props);
                 setenv(pulse, props, 0);
-            }
-            var name = ConditioningControlPanel.Services.LinuxWebKitEnv.DisableDmabuf;
+            var name = ConditioningControlPanel.Services.LinuxWebKitEnv.ForceShm;
             // CCP_NVIDIA_PROBE replaces the probe paths, as in the tarball launcher: the test seam (WebKitEnvStartupTests).
             var seam = Environment.GetEnvironmentVariable("CCP_NVIDIA_PROBE")?.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             static bool Exists(string p) => System.IO.File.Exists(p) || System.IO.Directory.Exists(p);
-            if (ConditioningControlPanel.Services.LinuxWebKitEnv.DmabufDefault(Environment.GetEnvironmentVariable(name),
+            if (ConditioningControlPanel.Services.LinuxWebKitEnv.ForceShmDefault(Environment.GetEnvironmentVariable,
                     p => seam is null ? Exists(p) : Array.Exists(seam, Exists)) is not { } value) return;
             Environment.SetEnvironmentVariable(name, value);
             setenv(name, value, 0);
         }
+
+        // A broken a11y bus made GTK's ATK bridge crash the app when a web game opened (LinuxWebKitEnv.NoAtBridge).
+        private static void DisableAtkBridge() => setenv(ConditioningControlPanel.Services.LinuxWebKitEnv.NoAtBridge, "1", 0);
 
         // Avalonia 12.2.0 throws on any Type 1 face fontconfig matches (SkiaTypeface.ReadTableDirectory -> GetTableTags):
         // on Fedora the fallback for U+2715 is urw-base35's D050000L.t1, which aborted startup (distro-check fedora).
@@ -65,16 +68,30 @@ namespace ConditioningControlPanel.Avalonia
             PerfBench.SinceMain.Start();   // --perf-bench startup clock: the first line of Main, by definition
             if (OperatingSystem.IsLinux())
             {
+                // Freeze .NET's Process.Start env snapshot to the host environ before libc-only setenv adds NO_AT_BRIDGE / FONTCONFIG_FILE.
+                _ = Environment.GetEnvironmentVariables();
                 ApplyWebKitEnv();   // before any thread or WebKitGTK init (LinuxWebKitEnv)
+                DisableAtkBridge();   // before GTK init on the GLib thread
                 HideType1Fonts();   // before Skia or GTK first reads fontconfig
-                // --webkit-env-check prints the value WebKitGTK's own getenv sees, then exits (WebKitEnvStartupTests).
+                // --webkit-env-check prints native getenv values (disable and force-shm on one line, then PULSE_PROP and
+                // NO_AT_BRIDGE), then .NET's view of NO_AT_BRIDGE, then the PULSE_PROP .NET child processes get (WebKitEnvStartupTests).
                 if (Array.IndexOf(args, "--webkit-env-check") >= 0)
                 {
-                    foreach (var key in new[] { ConditioningControlPanel.Services.LinuxWebKitEnv.DisableDmabuf, ConditioningControlPanel.Services.LinuxWebKitEnv.PulseProp })
+                    static string Format(string? v) => v is null ? "unset" : "=" + v;
+                    static string Native(string n)
                     {
-                        var native = getenv(key);
-                        Console.WriteLine(native == IntPtr.Zero ? "unset" : "=" + System.Runtime.InteropServices.Marshal.PtrToStringUTF8(native));
+                        var v = getenv(n);
+                        return Format(v == IntPtr.Zero ? null : System.Runtime.InteropServices.Marshal.PtrToStringUTF8(v));
                     }
+                    Console.WriteLine(Native(ConditioningControlPanel.Services.LinuxWebKitEnv.DisableDmabuf) + " "
+                        + Native(ConditioningControlPanel.Services.LinuxWebKitEnv.ForceShm));
+                    Console.WriteLine(Native(ConditioningControlPanel.Services.LinuxWebKitEnv.PulseProp));
+                    Console.WriteLine(Native(ConditioningControlPanel.Services.LinuxWebKitEnv.NoAtBridge));
+                    var atBridge = ConditioningControlPanel.Services.LinuxWebKitEnv.NoAtBridge;
+                    Console.WriteLine(Format(Environment.GetEnvironmentVariable(atBridge)));
+                    Console.WriteLine(Format(Environment.GetEnvironmentVariables()[atBridge] as string));
+                    Console.WriteLine(Format(new System.Diagnostics.ProcessStartInfo().Environment.TryGetValue(atBridge, out var inherited) ? inherited : null));
+                    Console.WriteLine(new System.Diagnostics.ProcessStartInfo().Environment.TryGetValue(ConditioningControlPanel.Services.LinuxWebKitEnv.PulseProp, out var child) ? "=" + child : "unset");
                     return 0;
                 }
             }

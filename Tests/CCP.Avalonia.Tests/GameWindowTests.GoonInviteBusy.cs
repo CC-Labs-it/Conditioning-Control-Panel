@@ -90,6 +90,7 @@ public sealed partial class GameWindowTests
         try
         {
             var w = OpenTestGoonWindow();
+            w.HandleMessage("{\"type\":\"ready\"}");
             var sent = new List<JObject>();
             w.Posted += json => sent.Add(JObject.Parse(json));
 
@@ -115,9 +116,20 @@ public sealed partial class GameWindowTests
             Assert.True(timedOut.Wait(TimeSpan.FromSeconds(5))); Assert.Equal((null, false), timedOut.Result);
 
             w.Close();
-            var unavailable = GameWindow.OpenGoonRoomForInviteAsync(TimeSpan.FromSeconds(5));
-            Assert.True(unavailable.Wait(TimeSpan.FromSeconds(5))); Assert.Equal((null, false), unavailable.Result);
+            // The host is registered (#5489): with no window an invite opens one that lands on the host screen once
+            // (WPF GoonHostService.cs:163-175 LaunchToHost, :494 autoHost = TakePendingAutoHost()).
+            var opened = GameWindow.OpenGoonRoomForInviteAsync(TimeSpan.FromSeconds(5));
+            var fresh = GameWindow.OpenForTests("goon")!;
+            Assert.NotSame(w, fresh);
+            var boot = new List<JObject>();
+            fresh.Posted += json => boot.Add(JObject.Parse(json));
+            fresh.HandleMessage("{\"type\":\"ready\"}");
+            fresh.HandleMessage("{\"type\":\"ready\"}");
+            Assert.Equal(new bool?[] { true, false }, boot.Where(f => (string?)f["type"] == "init").Select(f => (bool?)f["autoHost"]));
             Assert.False(GameWindow.TakeGoonPendingAutoHost());
+            fresh.HandleMessage("{\"type\":\"room-code\",\"code\":\"ef9012\"}");
+            Assert.True(opened.Wait(TimeSpan.FromSeconds(5))); Assert.Equal(("EF9012", false), opened.Result);
+            fresh.Close();
         }
         finally { GameWindow.GoonHostBusy -= OnBusy; GameWindow.GoonHostBusy -= ThrowingBusy; }
     });

@@ -15,7 +15,7 @@ function fakeDoc() {
       get firstChild() { return n.childNodes[0] || null; },
       setAttribute(k, v) { n.attrs[k] = v; }, removeAttribute(k) { delete n.attrs[k]; },
       addEventListener() {}, getBoundingClientRect() { return { left: 0, top: 0, width: 1000, height: 600 }; },
-      play() { return Promise.resolve(); }, pause() {},
+      play() { return Promise.resolve(); }, pause() {}, load() { n.loads = (n.loads || 0) + 1; },
     };
     return n;
   };
@@ -162,4 +162,15 @@ test('routeFx: hosted keeps the five ids off the host and passes the rest; the w
   const noHost = routeFx({ hosted: true, fx: null, page });
   assert.equal(noHost('fx.melt'), undefined);
   assert.equal(noHost('fx.wash', [], {}), true);
+});
+
+test('a clip picture is released with load() after its life, so the engine frees its decoder at once', () => {
+  const { fx, clock, kids } = rig();
+  fx.fire('fx.wash', ['c1'], { color: '#ff5fa2', strength: 1 });
+  const video = kids().find(n => n.tagName === 'VIDEO');
+  assert.ok(video, 'the wash shows the dealt clip');
+  assert.equal(video.loads || 0, 0);
+  clock.advance(WASH_MS * 2);
+  assert.equal(video.parentNode, null);
+  assert.equal(video.loads, 1);
 });

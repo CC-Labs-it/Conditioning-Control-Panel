@@ -66,7 +66,7 @@ public sealed partial class FriendsDrawer : Border
     internal static Cursor? Hand() { try { return new Cursor(StandardCursorType.Hand); } catch { return null; } }
     private readonly Func<IFriendsService?> _resolve;
     private IFriendsService? _svc;
-    private bool _subscribed, _isOpen, _showBlocked;
+    private bool _subscribed, _isOpen, _showBlocked, _unsubscribed;
     private string? _openId;
     private (string Id, string What)? _confirm;
     private readonly Dictionary<string, (string Text, bool Good)> _results = new();
@@ -223,6 +223,7 @@ public sealed partial class FriendsDrawer : Border
         _isOpen = true;
         LeashSection?.SetDrawerOpen(true);
         Rebind();
+        _unsubscribed = false;
         try { _svc?.SetDrawerOpen(true); } catch { }
         if (_svc?.Available == true) _ = SafeRefreshAsync();
         try { if (_svc?.Available == true) StartTables(); } catch { }
@@ -250,8 +251,14 @@ public sealed partial class FriendsDrawer : Border
     }
     public void Unsubscribe()
     {
+        _unsubscribed = true;
         if (_subscribed && _svc != null) { _svc.SnapshotChanged -= OnSnapshot; _svc.SentTrailsChanged -= OnTrailsChanged; }
         _subscribed = false;
+        _copyReset?.Dispose();
+        _copyReset = null;
+        foreach (var t in _resultTimers.Values) t.Dispose();
+        _resultTimers.Clear();
+        _results.Clear();
         UnhookDares();
         StopTables();
     }
@@ -979,6 +986,7 @@ public sealed partial class FriendsDrawer : Border
     private void ShowTimed(string rowId, string text, bool good)
     {
         if (_resultTimers.Remove(rowId, out var previous)) previous.Dispose();
+        if (_unsubscribed) { _results.Remove(rowId); return; }
         _results[rowId] = (text, good);
         Render();
         _resultTimers[rowId] = After(() => { _resultTimers.Remove(rowId); if (_results.Remove(rowId)) Render(); },

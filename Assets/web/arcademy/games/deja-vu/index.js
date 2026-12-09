@@ -574,12 +574,18 @@ export default {
       for (const c of cells) if (c && c.pairId === pairId) applyMedia(c);
     }
 
+    function releaseVideo(node) {
+      if (!node || String(node.tagName || '').toUpperCase() !== 'VIDEO') return;
+      try { node.pause?.(); } catch (e) { /* noop */ }
+      try { node.removeAttribute?.('src'); node.load?.(); } catch (e) { /* noop */ }
+    }
+
     /** One media node per card, created once and never re-created on a flip. */
     function applyMedia(cell) {
       const url = pairUrls[cell.pairId];
       const glyph = glyphFor(cell.pairId);
       if (cell.face && cell.face._url === url && cell.face._glyph === glyph) return;
-      if (cell.face) { try { cell.face.remove(); } catch (e) { /* noop */ } cell.face = null; }
+      if (cell.face) { releaseVideo(cell.face); try { cell.face.remove(); } catch (e) { /* noop */ } cell.face = null; }
       let node;
       if (url && isVideoUrl(url) && !posterOnly) {
         node = el('video', 'g-dv-face');
@@ -766,6 +772,7 @@ export default {
     /** Mint this board's cells into the (emptied) grid. */
     function buildCells() {
       if (!grid) return;
+      for (const c of cells) releaseVideo(c && c.face);
       try { grid.textContent = ''; } catch (e) { /* noop */ }
       grid.style.setProperty('--g-dv-cols', String(dials.cols));
       grid.style.setProperty('--g-dv-rows', String(dials.rows));
@@ -2250,7 +2257,7 @@ export default {
         try { if (casino) casino.destroy(); } catch (e) { /* noop */ }
         casino = null;
         clearLie();
-        for (const c of cells) playFace(c, false);
+        for (const c of cells) releaseVideo(c && c.face);
         if (pool && typeof pool.release === 'function') { try { pool.release(); } catch (e) { /* noop */ } }
         pool = null;
         try { ctx.root.textContent = ''; } catch (e) { /* noop */ }

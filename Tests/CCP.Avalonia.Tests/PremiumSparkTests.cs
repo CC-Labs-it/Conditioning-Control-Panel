@@ -1,5 +1,7 @@
 using System;
+using System.Reflection;
 using System.Threading.Tasks;
+using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Avalonia.Platform;
 using Avalonia;
 using Avalonia.Controls;
@@ -193,6 +195,66 @@ public sealed class PremiumSparkTests
                 Assert.True(inked > 40, $"label strip inked {inked}");
             }
             finally { w.Close(); }
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task SparkRidesTheSharedBeatAndParksWhenWindowDeactivatesOrMinimizes()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Platform();
+            var time = new SteppedTime();
+            var oldTime = BeatLoop.Time;
+            BeatLoop.Time = time;
+            var spark = new PremiumSpark { Pinned = true };
+            var w = new Window { Content = spark, Width = 120, Height = 80 };
+            try
+            {
+                w.Show();
+                w.Activate();
+                Dispatcher.UIThread.RunJobs();
+                spark.Apply(SparkTier.Prime, SparkMotion.Full, true);
+                Assert.True(spark.LoopsRunning);
+                Assert.True(spark.IsTicking);
+                Assert.True(spark.OnFrameBeat);
+
+                var sheenBefore = spark.SheenX;
+                time.Advance(TimeSpan.FromSeconds(0.5));
+                BeatLoop.StepAll();
+                Assert.NotEqual(sheenBefore, spark.SheenX);
+
+                // Deactivating the window parks the spark on the shared beat.
+                var deactivated = typeof(global::Avalonia.Platform.IWindowBaseImpl).GetProperty("Deactivated",
+                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!;
+                Assert.IsType<Action>(deactivated.GetValue(w.PlatformImpl))();
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(w.IsActive);
+                Assert.False(spark.LoopsRunning);
+                Assert.False(spark.IsTicking);
+
+                w.Activate();
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(w.IsActive);
+                Assert.True(spark.LoopsRunning);
+                Assert.True(spark.OnFrameBeat);
+
+                // Minimizing also parks it.
+                w.WindowState = WindowState.Minimized;
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(spark.LoopsRunning);
+                w.WindowState = WindowState.Normal;
+                w.Activate();
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(spark.LoopsRunning);
+            }
+            finally
+            {
+                w.Close();
+                Dispatcher.UIThread.RunJobs();
+                BeatLoop.Time = oldTime;
+            }
             return Task.CompletedTask;
         });
     }

@@ -136,7 +136,7 @@ public sealed class ScrolllerRelayServerTests : IDisposable
     public void No_page_this_head_hosts_fetches_scrolller_itself()
     {
         // The relay only covers urls the HOST posts. A page that calls the CDN or the API on its own would go out with
-        // the engine's user-agent, uncharged and uncached. Goon and Arcademy do (web shims), and have no host here yet.
+        // the engine's user-agent, uncharged and uncached. Goon (hosted) and Arcademy carry web shims; Goon installs its own only in a plain browser.
         var web = Path.Combine(RepoRoot(), "Assets", "web");
         var hosted = new[] { "fyp", "intake", "dtrh", "piecebypiece", "first-show", "player", "remix", "tunnel", "chaster",
             "emergency-exit", "codex", Path.Combine("backroom", "stations", "breakout") };

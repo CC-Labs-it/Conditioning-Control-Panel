@@ -1366,14 +1366,34 @@ to another element; bundling libgstautodetect ties us to the host's GStreamer; t
 would make <code>new AudioContext()</code> throw in our pages and stop video.</li>
 <li>Wayland: Avalonia is pinned to X11 (XWayland), and the GTK adapter's <code>ForceX11GdkBackend</code> (default true) forces GDK_BACKEND=x11
 around GTK init. NVIDIA (live-safety S18, RTX 4080, WebKitGTK 2.54.2): blank views, "Failed to create GBM buffer", until
+<code>WEBKIT_DISABLE_DMABUF_RENDERER=1</code>. That fix turned off GPU acceleration for every web view (webkit://gpu: Policy never),
+so canvas games drew on the CPU and lagged (2026-12-07, WebKitGTK 2.54.4, driver 620.85: T&amp;C web process ~92% CPU).
+Since 2026-12-07 the launcher and <code>Program.Main</code> (libc <code>setenv</code>: .NET's own copy is invisible to WebKit)
+set <code>WEBKIT_DMABUF_RENDERER_FORCE_SHM=1</code> instead: WebKit keeps rendering on the NVIDIA GPU (surfaceless EGL) and hands
+finished frames over in shared memory, so views show and stay accelerated (live: T&amp;C 6-22% CPU, smooth). Set when
+<code>/proc/driver/nvidia/version</code> or <code>/sys/module/nvidia</code> exists and the user has set neither variable (<code>LinuxWebKitEnv</code>);
+<code>WEBKIT_DISABLE_DMABUF_RENDERER=1</code> stays the manual fallback. Not unconditional: Mesa GPUs keep zero-copy DMA-BUF. Fractional/HiDPI scale between GTK and Avalonia is not measured.</li>
 <code>WEBKIT_DISABLE_DMABUF_RENDERER=1</code>. The launcher and <code>Program.Main</code> (libc <code>setenv</code>: .NET's own copy is invisible to WebKit)
 set it when <code>/proc/driver/nvidia/version</code> or <code>/sys/module/nvidia</code> exists and the user has not set it (<code>LinuxWebKitEnv</code>).
 Not unconditional: with it WebKit turns off GPU acceleration for every web view, which the WebGL pages would pay for on Mesa. Fractional/HiDPI scale between GTK and Avalonia is not measured.</li>
+<li>Web process memory guard (2026-12-07, Linux only, no WPF counterpart: WebView2 is not watched): a Breakout page drove its
+WebKitWebProcess to 12 GB RSS plus 24 GB swap in 90 s. <code>WebProcessMemoryGuard</code> (ref-counted across open game windows and
+stopped on desktop exit) polls this app's direct children every 2 s with a non-overlapping one-shot timer, pins an over-limit target
+via <code>pidfd_open</code>, verifies <code>Name</code>, <code>PPid</code>, live state and RSS plus swap over 6 GB from
+<code>/proc/&lt;pid&gt;/status</code>, and signals <code>SIGKILL</code> via <code>pidfd_send_signal</code> (with a verified
+<code>ENOSYS</code> fallback). WebKit then reports the view's process as terminated and Breakout and Back Room, like FYP, Loom,
+Piece by Piece, the races, Glassroad and T&amp;C, close their windows. Pages without a failure handler stay open on a dead view.
+The limit is a constant (normal pages: DtRH about 1.4 GB, Breakout with eight 1080p clips about 2.7 GB).</li>
 <li>2026-12-07, stream mute: WebKitGTK puts a page's <code>&lt;video muted&gt;</code> and element volume on the PulseAudio stream (playbin to pulsesink),
 and WirePlumber stores and restores it per <code>application.name</code>, the same "CCP.Avalonia" for every web view, so one muted clip left
 Terms and Conditioning's Web Audio stream muted. WebView2 never touches the system mixer. <code>Program.Main</code> sets <code>PULSE_PROP=state.restore-props=false</code>
 (libc <code>setenv</code>, inherited by WebKitWebProcess and libVLC) unless the user set <code>PULSE_PROP</code>. Cost: a per-app volume set in the desktop mixer
 is not remembered for CCP streams. Not chosen: <code>WEBKIT_GST_ENABLE_AUDIO_MIXER=1</code>, which keeps element mute off the stream but still restores a stored mute.</li>
+<li>Residuals: airspace (Avalonia popups under the X11 child) and a shutdown-only SIGABRT seen once. (WebKitGTK's
+<code>web-process-terminated</code> is wired to <code>WebHost.BrowserProcessFailed</code> via <code>TrailerBrowserPolicy</code>.)</li>
+(libc <code>setenv</code> only, read by WebKitWebProcess and libVLC; programs .NET launches, such as a browser, do not get it) unless the user set <code>PULSE_PROP</code>.
+Cost: a per-app volume set in the desktop mixer is not remembered for CCP streams, and muting CCP there only reaches streams that are playing at that moment:
+each LibVLC one-shot opens a new stream, so the next sound plays. Not chosen: <code>WEBKIT_GST_ENABLE_AUDIO_MIXER=1</code>, which keeps element mute off the stream but still restores a stored mute.</li>
 <li>Residuals: airspace (Avalonia popups under the X11 child), a shutdown-only SIGABRT seen once, and Avalonia 12.1 surfaces no
 web-process-terminated event, so a future web-process crash would again freeze a page silently.</li>
 <li>Follow-up: drop the WPE <code>LinuxDependencies</code> entry, <code>linux_dep_wpe_unavailable</code> and the Flatpak WPE line once WPEPlatform lands or WPE is retired.</li>
@@ -1707,8 +1727,8 @@ them by DevTools byte counts). The download is single-flight per url and charged
 cached and plays from disk, so a replay is free. A clip the user skips before it lands is still paid in full.</li>
 <li>Not covered: a page that fetches Scrolller ITSELF from script. None of the pages this head hosts does (fyp, intake,
 dtrh incl. race, piecebypiece, breakout demo, first-show; race/feedGroup.js is web-only and inert here, the host
-sends no remoteCatalog); <code>ScrolllerRelayServerTests.No_page_this_head_hosts_fetches_scrolller_itself</code> fails if one starts. Goon and Arcademy (which do) have
-no host on this head yet: their hosts must keep this rule. The in-app browser loading scrolller.com while the
+sends no remoteCatalog); <code>ScrolllerRelayServerTests.No_page_this_head_hosts_fetches_scrolller_itself</code> fails if one starts. Goon
+carries a browser-only fetcher (<code>net/webMedia.js</code>); hosted, the page never installs it (<code>bridge.js</code>) and the host sends local files (2026-12-08). The Arcademy's host must keep this rule too. The in-app browser loading scrolller.com while the
 switch is on is the user's own browsing (no app fetch); owner call if that must change.</li>
 <li>Advisor: lane D (fix wave 2026-10-23); owner rule &quot;Scrolller on par with WPF 7.1.14 on Windows and Linux&quot;.</li>
 </ul>
@@ -1721,7 +1741,7 @@ the leash part while leashed (WPF <code>LeashPanicKeyWhilePanicOff</code>); the 
 Core <code>VoiceCommandHost.RunFor</code>: an intent with its own safety rule returns false to keep its confirmation unsaid.</li>
 <li>Escape pause (owner 2026-10-12, WPF 251b60807): the race, the board, the Breakout demo, DtRH and the Graded Intake keep a
 first Escape as their pause (<code>GameWindow.Escape.cs</code>, <code>IntakeHostWindow.KeptEscapeReady</code>) only once their page is up; a
-booting page's Escape is a full panic. Not hosted here yet: the full Breakout, the Arcademy, the Back Room room, Goon.</li>
+booting page's Escape is a full panic. Not hosted here yet: the full Breakout, the Arcademy, the Back Room room. Goon is hosted since 2026-12-08 and pauses the same way.</li>
 <li>A preset or recalled config loaded mid-Lockdown never changes the panic key (Core <code>LockdownPanicHold</code>); the Lockdown
 padlock never covers a running lockdown, and an unreadable recovery file fails open (Core <code>LockdownExitRule</code>).</li>
 </ul>
@@ -1990,6 +2010,43 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Deviation from WPF: <code>Resources/web/player/player.js:607-646</code> clears the clip on stop instead; a host pause that races a natural end there still ends the run. Here that end waits for the resume. Stricter: no clip comes back after a stop or panic.</li>
 <li>Not taken from #5342: its passive, click-through loop window with attention checks off. WPF keeps a looping clip in the normal mandatory window (<code>VideoService.cs:4061-4066</code> only adds <code>:input-repeat</code>), so the loop window here stays input-blocking and keeps its attention checks.</li>
 <li>Tests: <code>BrowserVideoScript.test.mjs</code> "stop (host pause) during loop or fill suppresses replay, next src, and ended"; <code>MandatoryVideoMinLoopPlaybackTests.Panic_mid_loop_stops_the_decoder_immediately</code>.</li>
+</ul>
+<h2 id="2026-12-07-linux-webkit-exit-abort-and-atk-bridge">2026-12-07: Linux: WebKitGTK no longer aborts exit, GTK's ATK bridge is off (WebKitContextPin, NO_AT_BRIDGE)</h2>
+<ul>
+<li>Exit SIGABRT (cores 2336463, 2609421, 2625298; the "shutdown-only SIGABRT" residual above): WebKitGTK drops its default
+<code>WebKitWebContext</code> from a static destructor in <code>exit()</code>, on the process main thread, while Avalonia runs WebKit on its GLib thread.
+When every view was already disposed, that unref freed the process pool on the wrong thread and WTF aborted. The saves had all run
+(the abort is after <code>Main</code> returned), but every exit left a core dump and a failed unit. <code>WebHost</code> now takes one
+reference on each web view's context (<code>Platform/WebKitContextPin</code>); Avalonia never releases the contexts it creates, so only the
+default one lives longer, until the process ends.</li>
+<li>Mid-run SIGSEGV shown as "stack smashing detected" (cores 2664541, 2684701, a web game open): at-spi2-core's
+<code>atk_bridge_adaptor_init</code> installs its socket hook before connecting to the a11y bus and, when the bus refuses, frees its state
+but leaves the hook. The next web process that embeds its accessibility plug derefs that state (<code>spi_register_object_to_path</code>),
+and coreclr's signal handler then fails its stack check. <code>Program.Main</code> sets <code>NO_AT_BRIDGE=1</code> (libc <code>setenv</code>, never over a
+user value) before GTK starts.</li>
+<li>Deviation: screen readers no longer see the contents of web views through ATK on Linux; Avalonia's own AT-SPI tree is unchanged.
+WPF (WebView2 on Windows) has no counterpart. A user who needs it sets <code>NO_AT_BRIDGE=0</code>.</li>
+<li>Tests: <code>WebKitContextPinTests</code>, <code>WebKitEnvStartupTests.StartupDisablesTheAtkBridgeUnlessTheUserSetIt</code>.</li>
+<h2 id="2026-12-08-section-edge-lift-30fps-shared-beat">2026-12-08: SectionEdgeLift ticks on the shell's 30 fps shared beat, not 24 fps (perf-opt-1208)</h2>
+<ul>
+<li>Decision: <code>SectionEdgeLift</code> sets its <code>FrameClock</code> interval to <code>1/30 s</code> instead of <code>1/24 s</code> so it shares the 33 ms beat bucket in <code>TopLevelFrameSource</code> with every other shell loop.</li>
+<li>Why: live Release profiling on idle Home showed <code>SectionEdgeLift@42ms</code> as the sole non-33 ms clock on <code>MainShellWindow</code>, creating a second out-of-phase beat stream that nearly doubled window frame requests and compositor wakes.</li>
+<li>Deviation from WPF: WPF sets <code>DesiredFrameRate = 24</code> on its lift storyboard (<code>MainWindow.SectionEdge.cs</code>). Motion here is elapsed-time based, so the 12 s clockwise lap speed and positions are unchanged.</li>
+<li>Tests: <code>SectionEdgeLiftTests.LiftSharesTheShellThirtyFpsBeat</code>.</li>
+<h2 id="2026-12-08-goon-host">2026-12-08: The Goon host registers; every stop reaches its toy cues (#5489, #5743; area-c-goon-1207)</h2>
+<ul>
+<li>Decision: <code>CCP.Core/Services/GoonGame/GoonToyCues.cs</code> is WPF's <code>GoonToyDirector</code> under another name, because the WPF head sees both assemblies. Closing the window, panic, the panic watchdog and the Haptics page's stop button end the cue and refuse later ones until the page loads again. The remote stop and the blink stop end the running cue only, as WPF <code>KillAllAudio</code>.</li>
+<li>Deviation from WPF: panic closes the window at once. WPF asks the page to wind down first and forces it after 1.2 s (<code>GoonHostService.CloseActive</code>). Stricter.</li>
+<li>Deviation from WPF: <code>caps.assetCache</code> is false, because no compression workers run on this head. The Assets screen shows its own unavailable state.</li>
+<li>Not here: opening Goon straight into a join code (open tables, launcher lobby). <code>joinCode</code> is always empty in init.</li>
+<li>Tests: <code>GameWindowTests.Goon_EveryStopEndsTheToyCue</code>, <code>Goon_ToyCuesPlayOnAConnectedToyAndStopWithTheWindow</code>, <code>Goon_EscapePausesOnceUp_ASecondEscapeClosesIt</code>, <code>GoonToyCuesTests</code>.</li>
+<h2 id="2026-12-08-game-payload-panic">2026-12-08: DtRH and Classic race payloads stop with panic and close (rows game-dtrh, game-race; area-c-dtrh-payloads-1208, from #6282)</h2>
+<ul>
+<li>Decision: once panic or the page's own exit has started, <code>GameWindow.FirePayload</code> drops <code>fire-payload</code>, and DtRH drops <code>freeze-state</code> on (a release still lands) and posts no <code>payload-state</code>. Panic and window close also cut a whisper the page started, with its waiting card, haptic and Reset.</li>
+<li>Deviation from WPF: <code>DtrhHostService.cs:343-348</code> and <code>CaucusHostService.cs:333</code> still fire during the 1200 ms settle, and the whisper plays out after the window is gone. Stricter here because the DtRH panic rung stops only that window. The cut also ends an ambient whisper that happens to play at that moment; the ambient schedule goes on.</li>
+<li>Known difference: <code>payload-state</code> follows each clip, so an attention replay releases the page between clips; WPF raises VideoEnded only at the end of the sequence.</li>
+<li>Not taken from #6282: its <code>LibVlcAudio</code> pause and <code>SettingsService</code> load changes; the candidate already covers both.</li>
+<li>Tests: <code>GameWindowTests.Payload_*</code>, <code>Dtrh_PanicSettleStartsNoFreezeButReleasesOne</code>, <code>Dtrh_NativeVideoHoldsThePageUntilPanic</code> (fail-proven).</li>
 </ul>
 </body>
 </html>

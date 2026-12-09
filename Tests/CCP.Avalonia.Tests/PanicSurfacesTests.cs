@@ -320,6 +320,7 @@ public sealed class PanicSurfacesTests
         "awareness-observer",
         "tour",
         "games",
+        "goon-toys",
         "rain-wardrobe",
         "upgrade-intro",
         "home-profile-notice",
@@ -434,6 +435,8 @@ public sealed class PanicSurfacesTests
         ("mantra", "engine", "audio killed before the engine stop"),
         // Cancel pending audio-sync preparation before the hardware panic stop.
         ("audio-sync", "haptics", "audio-sync work ends before toys are zeroed"),
+        // WPF KillAllAudio (App.xaml.cs:1310): stop Goon toy cues before hardware panic stop.
+        ("goon-toys", "haptics", "Goon toy cues stop before toys are zeroed"),
         // WPF :1786 remote haptics and :1992 haptics PanicStop come before StopEngine (:1827).
         ("haptics", "engine", "toys to zero before the engine stop"),
         ("remote-haptics", "engine", "toys to zero before the engine stop"),

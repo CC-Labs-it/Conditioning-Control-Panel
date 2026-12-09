@@ -51,15 +51,17 @@ public sealed class CompanionEffectsTests
             // WPF CompanionActivities.cs:15 offers every LauncherCatalogue game, Classic included (:249), and the one
             // Breakout card (declutter 2026-11-15) beside the unlisted demo, as WPF LauncherCatalogue.Games does;
             // T&C sits first, ahead of the demo, as in WPF LauncherCatalogue.cs:262 (Back Room has no door here).
-            Assert.Equal(new[] { "game.tc", "game.breakoutdemo", "game.breakout", "game.piecebypiece", "game.race", "game.raceclassic", "game.dtrh", "game.intake", "page.studio", "page.presets", "page.quests", "page.assets" },
+            Assert.Equal(new[] { "game.tc", "game.breakoutdemo", "game.breakout", "game.piecebypiece", "game.race", "game.raceclassic", "game.dtrh", "game.goon", "game.intake", "page.studio", "page.presets", "page.quests", "page.assets" },
                 all.Select(a => a.Id));
             var race = all.Single(a => a.Id == "game.race");
             var intake = all.Single(a => a.Id == "game.intake");
             var dtrh = all.Single(a => a.Id == "game.dtrh");
-            Assert.True(race.Allowed && intake.Allowed && dtrh.Allowed);
+            var goon = all.Single(a => a.Id == "game.goon");
+            Assert.True(race.Allowed && intake.Allowed && dtrh.Allowed && goon.Allowed);
             CoreEntitlement.HasLabProvider = () => false;
             Assert.False(race.Allowed);                             // the Companion respects the same Prime door
             Assert.True(all.Single(a => a.Id == "game.raceclassic").Allowed);   // Classic is free (LauncherCatalogue.cs:249)
+            Assert.True(goon.Allowed);                              // Goon Game is free to join (LauncherCatalogue.cs:330)
             CoreEntitlement.HasLabProvider = () => true;
             Assert.True(race.Allowed);                              // the cached activity rechecks entitlement
             CoreAccount.IsLoggedInProvider = () => false;          // the tile would ask to sign in
@@ -67,10 +69,12 @@ public sealed class CompanionEffectsTests
             Assert.False(race.Allowed);
             Assert.True(all[1].Allowed && all[2].Allowed);          // the free demo and the free board need no account
             Assert.False(dtrh.Allowed);
+            Assert.False(goon.Allowed);
             CoreAccount.IsLoggedInProvider = () => true;
             service.Current.AudioOnlySession = true;
             Assert.False(intake.Allowed);
             Assert.False(race.Allowed);
+            Assert.False(goon.Allowed);
         }
         finally
         {

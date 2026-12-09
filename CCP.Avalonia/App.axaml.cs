@@ -682,7 +682,8 @@ namespace ConditioningControlPanel.Avalonia
                 }
                 return;
             }
-            if (payload is Services.Chaos.SubliminalPayload)
+            // WPF EffectPayload.cs:297-307: the audio payload reuses the subliminal whisper.
+            if (payload is Services.Chaos.SubliminalPayload or Services.Chaos.AudioPayload)
             {
                 if (CoreSubliminal.PickPhrase() is { } phrase) CoreSubliminal.ShowProvider?.Invoke(phrase);
                 return;
@@ -2410,6 +2411,7 @@ namespace ConditioningControlPanel.Avalonia
             Views.Windows.EmiDesk.EmiBookOffer.Stop();   // its dispatcher timer must not fire past exit
             DescentCountdown?.Dispose();   // its pool timer outlives the dispatcher otherwise
             ConditioningControlPanel.Services.Companion.Asks.CompanionAskService.Instance.Stop();   // same
+            Platform.WebProcessMemoryGuard.Stop();   // same: Linux /proc poll timer must not outlive desktop exit
             _desktopDispatch?.Stop();
             Platform.SecretStore.ClearCache();   // WPF App.OnExit:6785-6786: drop in-memory secrets last
             ExitStep("after OnDesktopExit (Program end, ProcessExit handlers)");

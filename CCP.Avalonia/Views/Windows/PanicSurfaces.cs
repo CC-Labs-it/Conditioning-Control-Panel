@@ -62,6 +62,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("sparkle-flight", _ => Games.SparkleFlightDirector.Stop()),   // WPF MainWindow.xaml.cs:1683: stars and bells stop now, nothing stays owed
             new("games", _ => { Platform.RaceEngineDownload.Cancel(); Games.PrizeSheetHost.CloseForPanic(); Games.GameWindow.CloseAllForPanic(); },
                 () => Games.GameWindow.IsAnyOpen() || Games.PrizeSheetHost.IsOpen),   // the counter sheet too (WPF GameSurfaces.cs:66)
+            // WPF KillAllAudio App.xaml.cs:1310. "games" refuses later cues too; the remote and blink stops leave the window open.
+            new("goon-toys", _ => ConditioningControlPanel.Services.GoonGame.GoonToyCues.Stop()),
             new("upgrade-intro", MainShellWindow.StopUpgradeIntroForPanic),
             new("deeper-nudge", MainShellWindow.StopVideoEnhanceNudgeForPanic),
             new("online-licence", MainShellWindow.CloseOnlineLicenceCardForPanic),   // stricter, as upgrade-intro: closes unseen, owed next launch

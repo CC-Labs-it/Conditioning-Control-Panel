@@ -20,7 +20,10 @@ internal static class ScrolllerCreditRules
     /// <summary>The scrolller.com home page, for the calm credit lines (pickers, settings).</summary>
     public const string HomeLink = "https://scrolller.com";
 
-    private static readonly Regex SubName = new("^[A-Za-z0-9_]{2,32}$", RegexOptions.CultureInvariant);
+    /// <summary>End card length after a credited clip ends (WPF <c>ScrolllerCredit.OutroMs</c>).</summary>
+    public const int OutroMs = Video.CreditOutroTimingRules.OutroMs;
+
+    private static readonly Regex SubName = new(@"\A[A-Za-z0-9_]{2,32}\z", RegexOptions.CultureInvariant);
 
     /// <summary>https://scrolller.com/r/&lt;sub&gt;, or null for anything that is not a plain
     /// subreddit name (the link reaches a command line in a browser launcher's fallbacks).</summary>

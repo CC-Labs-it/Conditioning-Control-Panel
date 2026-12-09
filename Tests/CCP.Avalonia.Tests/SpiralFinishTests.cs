@@ -172,17 +172,29 @@ public sealed class SpiralFinishTests
     public Task Other_game_stays_open_after_browser_failure()
         => Run(() =>
         {
-            var game = GameWindow.Launch("breakoutdemo")!;
+            // "loom", "breakoutdemo" (Breakout), and "backroom" close on browser failure;
+            // "arcademy" does not hook BrowserProcessFailed and stays open.
+            var oldLab = CoreEntitlement.HasLabProvider;
+            var oldAudio = CoreSettings.Current.AudioOnlySession;
+            CoreEntitlement.HasLabProvider = () => true;
+            CoreSettings.Current.AudioOnlySession = false;
             try
             {
+                var game = GameWindow.Launch("arcademy")!;
                 var closed = false;
                 game.Closed += (_, _) => closed = true;
                 game.Web.OnBrowserProcessFailed();
+                Dispatcher.UIThread.RunJobs();
                 Assert.False(closed);
-                Assert.Same(game, GameWindow.OpenForTests("breakoutdemo"));
+                Assert.Same(game, GameWindow.OpenForTests("arcademy"));
                 return Task.CompletedTask;
             }
-            finally { GameWindow.CloseAllForPanic(); }
+            finally
+            {
+                GameWindow.CloseAllForPanic();
+                CoreEntitlement.HasLabProvider = oldLab;
+                CoreSettings.Current.AudioOnlySession = oldAudio;
+            }
         });
 
     [Theory]

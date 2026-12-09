@@ -46,22 +46,24 @@ public sealed class LobbyGoonJoinTests
         return container.GetVisualDescendants().OfType<Button>().Single();
     }
 
-    private static void WithGoonJoin(Action<string> join, Action body)
+    private static void WithGoonJoin(Action<string>? join, Action body)
     {
+        var previous = AvailableSubjectsTabView.JoinGoonTable;
         AvailableSubjectsTabView.JoinGoonTable = join;
         try { body(); }
-        finally { AvailableSubjectsTabView.JoinGoonTable = null; }
+        finally { AvailableSubjectsTabView.JoinGoonTable = previous; }
     }
 
     [Fact]
-    public void OpenGoonRow_StaysDisabledWithoutAJoinCodeLaunch_EvenWhenGoonIsRegistered() => Run(() =>
+    public void OpenGoonRow_IsWiredByDefaultAndLaunchesGoonWithJoinCode() => Run(() =>
     {
-        Assert.Null(AvailableSubjectsTabView.JoinGoonTable);
-        var hadGoon = GameWindow.Games.TryGetValue("goon", out var previous);
-        GameWindow.Games["goon"] = new("goon", "launcher_game_goon_title", "");
-        var oldLaunch = PlayTabView.LaunchGame;
-        var launched = new List<string>();
-        PlayTabView.LaunchGame = launched.Add;
+        Assert.NotNull(AvailableSubjectsTabView.JoinGoonTable);
+        var root = System.IO.Directory.CreateTempSubdirectory("lobby-goon-join-").FullName;
+        using var server = new WebAssetServer(root);
+        var oldServer = GameWindow.Server;
+        var oldOffline = ConditioningControlPanel.CoreSettings.Current.OfflineMode;
+        GameWindow.Server = () => server;
+        ConditioningControlPanel.CoreSettings.Current.OfflineMode = false;
         var table = new OpenTable("ABCD12", "GoonHost", 5, null, false, null, true, 45, true, 12);
         var page = new AvailableSubjectsTabView { CreateLobby = () => PollWith(table), IsVisible = false };
         page.ReadGates = () => LobbyGates.From(true, false, false);
@@ -77,17 +79,89 @@ public sealed class LobbyGoonJoinTests
             var card = Assert.Single(page.FindControl<ItemsControl>("AvailableSubjectsList")!.Items.Cast<LobbyCardView>());
             Assert.Equal(LobbyGame.Goon, card.Row.Game);
             Assert.True(card.HasButton);
-            Assert.False(card.DoorAvailable);
-            Assert.False(RowJoinButton(page).IsEnabled);
-            page.PressGoonRow(card.Row);
-            Assert.Empty(launched);
+            Assert.True(card.DoorAvailable);
+            var button = RowJoinButton(page);
+            Assert.True(button.IsEnabled);
+
+            ConditioningControlPanel.CoreSettings.Current.OfflineMode = true;
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(GameWindow.OpenForTests(GameWindow.GoonId));
+
+            ConditioningControlPanel.CoreSettings.Current.OfflineMode = false;
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            var goon = GameWindow.OpenForTests(GameWindow.GoonId);
+            Assert.NotNull(goon);
+            var frames = new List<Newtonsoft.Json.Linq.JObject>();
+            goon!.Posted += json => frames.Add(Newtonsoft.Json.Linq.JObject.Parse(json));
+            goon.HandleMessage("{\"type\":\"ready\"}");
+            var init = Assert.Single(frames, f => (string?)f["type"] == "init");
+            Assert.Equal("ABCD12", (string?)init["joinCode"]);
+            Assert.False((bool?)init["autoHost"]);
+            goon.Close();
+
+            WithGoonJoin(null, () =>
+            {
+                var disabled = new LobbyCardView(card.Row, page.ReadGates());
+                Assert.False(disabled.DoorAvailable);
+                page.PressGoonRow(card.Row);
+                Assert.Null(GameWindow.OpenForTests(GameWindow.GoonId));
+            });
         }
         finally
         {
+            GameWindow.CloseAllForPanic();
             window.Close();
-            PlayTabView.LaunchGame = oldLaunch;
-            if (hadGoon && previous != null) GameWindow.Games["goon"] = previous;
-            else GameWindow.Games.Remove("goon");
+            ConditioningControlPanel.CoreSettings.Current.OfflineMode = oldOffline;
+            GameWindow.Server = oldServer;
+            try { System.IO.Directory.Delete(root, true); } catch { }
+        }
+    });
+
+    [Fact]
+    public void HostGoonButton_DefaultSeamLaunchesGoonWithAutoHost() => Run(() =>
+    {
+        var root = System.IO.Directory.CreateTempSubdirectory("lobby-goon-host-").FullName;
+        using var server = new WebAssetServer(root);
+        var oldServer = GameWindow.Server;
+        var oldOffline = ConditioningControlPanel.CoreSettings.Current.OfflineMode;
+        var oldPremium = ConditioningControlPanel.CoreEntitlement.HasPremiumProvider;
+        GameWindow.Server = () => server;
+        ConditioningControlPanel.CoreSettings.Current.OfflineMode = false;
+        ConditioningControlPanel.CoreEntitlement.HasPremiumProvider = () => true;
+        var shell = new MainShellWindow();
+        var page = shell.FindControl<AvailableSubjectsTabView>("AvailableSubjectsTab")!;
+        page.CreateLobby = () => PollWith();
+        page.ReadGates = () => LobbyGates.From(true, true, true);
+        shell.Show();
+        try
+        {
+            shell.ShowTab("availablesubjects");
+            Dispatcher.UIThread.RunJobs();
+            var hostBtn = page.FindControl<Button>("BtnHostGoon")!;
+            Assert.True(hostBtn.IsEnabled);
+            hostBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            var goon = GameWindow.OpenForTests(GameWindow.GoonId);
+            Assert.NotNull(goon);
+            var frames = new List<Newtonsoft.Json.Linq.JObject>();
+            goon!.Posted += json => frames.Add(Newtonsoft.Json.Linq.JObject.Parse(json));
+            goon.HandleMessage("{\"type\":\"ready\"}");
+            var init = Assert.Single(frames, f => (string?)f["type"] == "init");
+            Assert.True((bool?)init["autoHost"]);
+            Assert.Equal("", (string?)init["joinCode"]);
+            goon.Close();
+        }
+        finally
+        {
+            GameWindow.CloseAllForPanic();
+            foreach (var w in shell.OwnedWindows.ToArray()) w.Close();
+            shell.Close();
+            ConditioningControlPanel.CoreEntitlement.HasPremiumProvider = oldPremium;
+            ConditioningControlPanel.CoreSettings.Current.OfflineMode = oldOffline;
+            GameWindow.Server = oldServer;
+            try { System.IO.Directory.Delete(root, true); } catch { }
         }
     });
 
