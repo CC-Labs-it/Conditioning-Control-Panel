@@ -132,8 +132,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 TxtHapticIntensityValue.Text = $"{(int)(e.NewValue * 100)}%";
             if (_suppressDirty || _selectedHaptic == null) return;
             _selectedHaptic.Intensity = Math.Clamp(e.NewValue, 0, 1);
+            // WPF DeeperEditorWindow.xaml.cs:2590-2597: marks changed and re-validates; no block depends on intensity.
             MarkDirty();
-            RebuildHapticVisuals();
+            ScheduleValidation();
         }
 
         private void CmbHapticPattern_SelectionChanged(object? sender, SelectionChangedEventArgs e)
