@@ -327,7 +327,7 @@ public sealed class CompanionRoomPreviewTests
             Assert.False(effects.IsChecked);
             Assert.True(memory.IsChecked);
             Assert.Equal(0.6, cap.Value);
-            Assert.Equal("60%", grid.FindControl<TextBlock>("TxtMaxHapticIntensity")!.Text);
+            Assert.Equal("60%", grid.FindControl<ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtMaxHapticIntensity")!.Text);
             foreach (var tag in new[] { "Flash", "Video", "Audio", "Bubbles", "Subliminal", "Overlay", "LockCard", "Bounce", "Haptic", "GetBackToMe" })
             {
                 var box = grid.FindControl<CheckBox>("ChkAllow" + tag)!;
@@ -338,7 +338,7 @@ public sealed class CompanionRoomPreviewTests
             memory.IsChecked = false;
             cap.Value = 0.2;
             Assert.False(grid.FindControl<Border>("EffectPermsPanel")!.IsVisible); // WPF shim does nothing
-            Assert.Equal("60%", grid.FindControl<TextBlock>("TxtMaxHapticIntensity")!.Text);
+            Assert.Equal("60%", grid.FindControl<ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtMaxHapticIntensity")!.Text);
             foreach (var name in new[] { "BtnClearChatMemory", "BtnLabEffectsSetupLocal", "BtnEffectsLockCta" })
                 grid.FindControl<Button>(name)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             // A settings-replacement refresh and a state-strip click must not repaint the local controls.
