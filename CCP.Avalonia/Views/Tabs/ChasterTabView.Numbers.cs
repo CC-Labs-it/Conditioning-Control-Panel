@@ -20,7 +20,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         private void NumbersInit()
         {
-            StatRun.PointerReleased += (_, _) => { ToggleBill(); FxPop(StatRun, 1.04); FxTagTug(); };
+            // WPF xaml:686 MouseLeftButtonUp: a left release only.
+            StatRun.PointerReleased += (_, e) => { if (e.InitialPressMouseButton == global::Avalonia.Input.MouseButton.Left) StatRunClick(); };
             CapTrack.SizeChanged += (_, _) => LayoutCap(animate: false);
         }
 
@@ -76,6 +77,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             CapBloom.Width = width;
             if (shouldAnimate) StartCapBloom();
             else StopCapBloom();
+        }
+
+        /// <summary>WPF StatRun_Click (xaml.cs:894-902), the press of both the run card and the paper tag
+        /// (xaml:449, :686): the bill folds, the run card pops and the tag tugs on its string.</summary>
+        internal void StatRunClick()
+        {
+            ToggleBill();
+            FxPop(StatRun, 1.04);
+            FxTagTug();
         }
 
         internal void ToggleBill()

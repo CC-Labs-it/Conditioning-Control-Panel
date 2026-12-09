@@ -12,7 +12,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs;
 
 public partial class ChasterTabView
 {
-    private void PaperTag_Click(object? sender, RoutedEventArgs e) { ToggleBill(); FxTagTug(); }
+    // WPF ChasterTabView.xaml:449: the tag's MouseLeftButtonUp IS StatRun_Click.
+    private void PaperTag_Click(object? sender, RoutedEventArgs e) => StatRunClick();
 
     internal void RefreshTag(int balance)
     {
@@ -42,6 +43,9 @@ public partial class ChasterTabView
 
     private void TagInit()
     {
+        // WPF's tag is a Grid (xaml:447): pressed with the mouse, never a keyboard stop. Set here, not in the markup
+        // (another lane edits ChasterTabView.axaml).
+        PaperTag.Focusable = false;
         InitializeTagSwing();
         // The sheet is rotated. Its final transform is available after arrange, not SizeChanged.
         CalendarRow.LayoutUpdated += (_, _) => PlaceCalendarTag();
