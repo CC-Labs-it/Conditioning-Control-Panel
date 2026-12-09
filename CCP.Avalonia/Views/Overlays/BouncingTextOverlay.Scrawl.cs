@@ -368,7 +368,8 @@ internal static partial class BouncingTextOverlay
         if (_scrawl == null || l.SlamT < 0) return false;
         l.SlamT += dt;
         double x = l.SlamX - l.TextWidth / 2, y = l.SlamY - l.TextHeight / 2;
-        if (l.SlamT <= ScrawlRules.SlamTravel)
+        // WPF StepSlam (:737): motion turned Off mid-travel lands the word at once.
+        if (l.SlamT <= ScrawlRules.SlamTravel && ScrawlMotion != MotionLevel.Off)
         {
             double f = Math.Min(1, dt * ScrawlRules.SlamPull);
             l.PosX += (x - l.PosX) * f; l.PosY += (y - l.PosY) * f;
