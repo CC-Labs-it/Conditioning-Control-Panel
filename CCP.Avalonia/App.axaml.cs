@@ -1557,8 +1557,9 @@ namespace ConditioningControlPanel.Avalonia
                         await Platform.AccountSeed.InitializeAsync();
                         await Platform.AccountSeed.ValidateRestoredSessionAsync();
                         (desktop.MainWindow as Views.Windows.MainShellWindow)?.UpdateQuickLoginUI();
-                        await Platform.WelcomeBackOffer.TryOfferAsync("startup");
                     });
+                    // WPF App.xaml.cs:3777,5092: the first look waits 5 s beside the sign-in work, not behind it.
+                    Dispatcher.UIThread.Post(async () => await Platform.WelcomeBackOffer.StartupLookAsync());
                 }
                 // WPF App.xaml.cs:2303: moderation is seeded BEFORE the AI services; RepairLaunchSettings
                 // makes the AI provider live (the one seed), so moderation goes first.
