@@ -559,6 +559,7 @@ public sealed class PanicSurfacesTests
         ["PopQuizHost"] = "OnEngineStopped closes it after the 'engine' surface",
         ["Program"] = "--speech-check CLI diagnostic: no window, exits when done",
         ["WebHost"] = "a control, not a surface: the window hosting it registers",
+        ["TcExpoVirtualHost"] = "starts nothing: one folder mapping on the T&C window's own web core (WPF TcHostService.Expo MapExpo); the 'games' surface closes that window",
         ["LayeredAudio"] = "WPF parity (#668: only stopped when the master switch is off)",
         ["VlcPlaylistAudio"] = "the Deeper tab's audio player: the 'audio-playlist' surface (App.StopAudioPlaylist -> AudioPlaylistService.StopEmergency) mutes and stops it",
         ["DeeperLocalAudio"] = "the Deeper editor's transport: the 'deeper-editor-audio' surface pauses every open editor",
