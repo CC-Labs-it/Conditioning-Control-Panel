@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Threading;
 using CCP.Avalonia.Testing;
@@ -100,9 +101,10 @@ public sealed class RadioPillTests : IDisposable
             Assert.Equal(Loc.Get("radio_next_tip"), ToolTip.GetTip(pill._next));
             Assert.Equal(Loc.Get("radio_volume"), global::Avalonia.Automation.AutomationProperties.GetName(pill._volume));
             Assert.Equal(Loc.Get("radio_winter_empty"), Assert.IsType<TextBlock>(Assert.Single(pill._tracks.Children)).Text);
-            Press(pill._now, host); Assert.False(pill._popup.IsOpen);
-            Press(pill._now, host); Assert.True(pill._popup.IsOpen);
-            Press(outside, host); Assert.False(pill._popup.IsOpen);
+            // FadePopup.IsUp is WPF's IsOpen: a list on its way out (the 150 ms fade) already reads closed.
+            Press(pill._now, host); Assert.False(FadePopup.IsUp(pill._popup));
+            Press(pill._now, host); Assert.True(FadePopup.IsUp(pill._popup));
+            Press(outside, host); Assert.False(FadePopup.IsUp(pill._popup));
             Press(pill._now, host); Assert.True(pill._popup.IsOpen);
             ((StackPanel)host.Content!).Children.Remove(pill); Dispatcher.UIThread.RunJobs(); Assert.False(pill._popup.IsOpen);
             var tipAtDetach = ToolTip.GetTip(pill._next);
@@ -149,25 +151,75 @@ public sealed class RadioPillTests : IDisposable
         }
     });
 
+    /// <summary>WPF RadioPill.cs:218 orders the chips with <c>RadioCatalog.Order(WinterSeason.SeasonActive, ...)</c>: the
+    /// one season gate (server switch and window, CCP.Core WinterSeason.cs:54), never a window of the pill's own.</summary>
     [Theory]
-    [InlineData("{\"winter\":{\"on\":false}}", false)]
-    [InlineData("{\"winter\":{\"on\":true,\"from\":\"2000-01-01\",\"to\":\"2999-12-31\"}}", true)]
-    [InlineData("{\"winter\":{\"on\":true,\"from\":\"2999-01-01\"}}", false)]
-    public void Winter_chip_leads_only_inside_the_manifest_season_and_right_press_and_deactivation_follow_wpf(string manifest, bool winterFirst) => AvaloniaTestDispatcher.Run(() =>
+    [InlineData(false, 12, 20, false)]
+    [InlineData(true, 12, 20, true)]
+    [InlineData(true, 2, 1, false)]
+    public void Winter_chip_leads_only_while_the_season_gate_runs_and_right_press_and_deactivation_follow_wpf(bool serverOn, int month, int day, bool winterFirst) => AvaloniaTestDispatcher.Run(() =>
     {
         var settings = new AppSettings { OfflineMode = true };
-        var svc = MakeService(new FakePlayer(), settings, manifest: manifest, tracks: ("b1", "Bambi One", "bimbo"));
+        var svc = MakeService(new FakePlayer(), settings, tracks: ("b1", "Bambi One", "bimbo"));
         var pill = new RadioPill(svc, () => settings, () => { });
         var host = new Window { Content = pill, Width = 600, Height = 500 };
+        var clock = ConditioningControlPanel.Services.Season.WinterSeason.Clock;
         try
         {
+            ConditioningControlPanel.Services.Season.WinterSeason.Clock = () => new DateTime(2026, month, day, 12, 0, 0);
+            ConditioningControlPanel.Services.Season.WinterSeason.SetServer(serverOn);
             host.Show(); Dispatcher.UIThread.RunJobs();
             pill._now.RaiseEvent(new PointerPressedEventArgs(pill._now, new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true), host, default, 0, new PointerPointProperties(RawInputModifiers.RightMouseButton, PointerUpdateKind.RightButtonPressed), KeyModifiers.None));
             Assert.False(pill._popup.IsOpen);
-            Press(pill._now, host); Dispatcher.UIThread.RunJobs(); Assert.True(pill._popup.IsOpen);
+            Press(pill._now, host); Dispatcher.UIThread.RunJobs();
+            if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } evidence)
+            {
+                // past the 150 ms fade, then the open list as the title bar shows it
+                var until = DateTime.UtcNow.AddMilliseconds(400);
+                while (DateTime.UtcNow < until) { Dispatcher.UIThread.RunJobs(); System.Threading.Thread.Sleep(20); }
+                Directory.CreateDirectory(evidence);
+                using var frame = host.CaptureRenderedFrame();
+                frame?.Save(Path.Combine(evidence, $"radio-list-server-{(serverOn ? "on" : "off")}-{month:00}{day:00}.png"));
+            }
+            Assert.True(pill._popup.IsOpen);
             Assert.Equal(winterFirst, (string?)pill._chips.Children.OfType<Border>().First().Tag == RadioCatalog.Winter);
-            typeof(WindowBase).GetMethod("HandleDeactivated", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(host, null); Dispatcher.UIThread.RunJobs(); Assert.False(pill._popup.IsOpen);
+            typeof(WindowBase).GetMethod("HandleDeactivated", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(host, null); Dispatcher.UIThread.RunJobs(); Assert.False(FadePopup.IsUp(pill._popup));
         }
-        finally { host.Close(); svc.Shutdown(); }
+        finally
+        {
+            ConditioningControlPanel.Services.Season.WinterSeason.Clock = clock;
+            ConditioningControlPanel.Services.Season.WinterSeason.SetServer(true);
+            host.Close(); svc.Shutdown();
+        }
+    });
+
+    /// <summary>WPF RadioPill.cs:102: the list fades in (and out) as a Popup with <c>PopupAnimation.Fade</c> when
+    /// MotionFx.AllowTransitions holds at build time, and opens at rest otherwise.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_list_fades_when_transitions_are_allowed(bool allowed) => AvaloniaTestDispatcher.Run(() =>
+    {
+        var settings = new AppSettings { OfflineMode = true };
+        var svc = MakeService(new FakePlayer(), settings, tracks: ("b1", "Bambi One", "bimbo"));
+        var live = ConditioningControlPanel.CoreSettings.Current;
+        var (oldLevel, oldGentle, oldProbe) = (live.MotionLevel, live.GentleVisuals, UiMotionPreference.OsProbe);
+        try
+        {
+            (UiMotionPreference.OsProbe, UiMotionPreference.CacheStamp, live.GentleVisuals) = (() => true, long.MinValue, false);
+            live.MotionLevel = allowed ? ConditioningControlPanel.Models.MotionLevel.Full : ConditioningControlPanel.Models.MotionLevel.Off;
+            AmbientFxCanvas.Env.RaiseMotionGateChanged();
+            Assert.Equal(allowed, AmbientFxCanvas.Env.AllowTransitions);
+            var pill = new RadioPill(svc, () => settings, () => { });
+            Assert.IsType<FadePopup>(pill._popup);
+            Assert.Equal(allowed ? PopupOpenFx.Motion.Fade : PopupOpenFx.Motion.None, PopupOpenFx.GetAnimation(pill._popup));
+        }
+        finally
+        {
+            (live.MotionLevel, live.GentleVisuals) = (oldLevel, oldGentle);
+            (UiMotionPreference.OsProbe, UiMotionPreference.CacheStamp) = (oldProbe, long.MinValue);
+            AmbientFxCanvas.Env.RaiseMotionGateChanged();
+            svc.Shutdown();
+        }
     });
 }

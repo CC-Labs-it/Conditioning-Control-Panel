@@ -54,6 +54,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
             (EngineZone.DataContext as EngineRoomVm)?.Sync();
         }
 
+        /// <summary>WPF CompanionRoomRuntimeVm.Sync (the hero is the shell's SyncHero, which reaches
+        /// every seated hero card): chat, memory, personality, awareness, attention and the engine room
+        /// re-read settings and services.</summary>
+        internal void SyncZones()
+        {
+            ChatZone.ViewModel?.Sync();
+            MemoryZone.ViewModel?.Sync();
+            PersonalityZone.ViewModel?.Sync();
+            AwarenessZone.ViewModel?.Sync();
+            AttentionZone.ViewModel?.Sync();
+            (EngineZone.DataContext as EngineRoomVm)?.Sync();
+        }
+
         /// <summary>The preview harness's page state: WPF MockCompanionRoomVm's zone bag plus its
         /// navigator fan-out (hero pills, chat jump link, awareness fine-tuning).</summary>
         internal void SetPreviewZones(CompanionRoomPreviewWindow.PreviewPage page)

@@ -58,8 +58,11 @@ public sealed class RadioPill : Border
         var listCard = new Border { Background = ListBg, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(10), Width = 360, Margin = new Thickness(0, 4, 0, 0), Child = new StackPanel { Children = { _chips, volRow, scroll } } };
         listCard.PointerPressed += (_, e) => e.Handled = true;
         // Non-light-dismiss stays open in the title bar; caret toggle, outside press or window deactivation closes it.
-        _popup = new Popup { Child = listCard, PlacementTarget = this, Placement = PlacementMode.Bottom, IsLightDismissEnabled = false, Topmost = false, ShouldUseOverlayLayer = true };
-        _now.PointerPressed += (_, e) => { if (!IsLeft(_now, e)) return; e.Handled = true; _popup.IsOpen = !_popup.IsOpen; };
+        _popup = new FadePopup { Child = listCard, PlacementTarget = this, Placement = PlacementMode.Bottom, IsLightDismissEnabled = false, Topmost = false, ShouldUseOverlayLayer = true };
+        // WPF RadioPill.cs:102: PopupAnimation Fade when MotionFx.AllowTransitions holds as the pill is built (150 ms in and out).
+        if (AmbientFxCanvas.Env.AllowTransitions) PopupOpenFx.SetAnimation(_popup, PopupOpenFx.Motion.Fade);
+        // A list on its way out reads closed, as WPF's IsOpen does during its fade: a second press reopens it.
+        _now.PointerPressed += (_, e) => { if (!IsLeft(_now, e)) return; e.Handled = true; _popup.IsOpen = !FadePopup.IsUp(_popup); };
         _popup.Opened += (_, _) => { RenderList(); if (TopLevel.GetTopLevel(_popup.Child) is WindowBase wb && !ReferenceEquals(wb, TopLevel.GetTopLevel(this))) wb.Topmost = false; HookOutside(true); };
         _popup.Closed += (_, _) => HookOutside(false);
         Child = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Children = { _mute, _play, _next, _now, _popup } };
@@ -129,20 +132,12 @@ public sealed class RadioPill : Border
     private void OnWindowDeactivated(object? sender, EventArgs e) { if (!_popup.IsPointerOver && _popup.Child?.IsPointerOver != true) _popup.IsOpen = false; }
     private bool IsInside(object? src) { for (var v = src as Visual; v != null; v = v.GetVisualParent()) if (ReferenceEquals(v, this) || ReferenceEquals(v, _popup.Child)) return true; return false; }
 
-    private bool IsWinterSeason()
-    {
-        if (_winterActive != null) return _winterActive();
-        var w = Radio.Winter; if (w is { On: false }) return false;
-        var now = DateTime.Now;
-        if (w != null && (w.From.HasValue || w.To.HasValue)) return (!w.From.HasValue || now.Date >= w.From.Value.Date) && (!w.To.HasValue || now.Date <= w.To.Value.Date);
-        return (now.Month == 12 && now.Day >= 15) || (now.Month == 1 && now.Day <= 6);
-    }
-
     private void RenderList()
     {
         var current = Radio.Playlist; var mod = Radio.ModPlaylist;
         _chips.Children.Clear();
-        foreach (var id in RadioCatalog.Order(IsWinterSeason(), current))
+        // WPF RadioPill.cs:218: the one season gate (server switch, window and the debug force), never the pill's own.
+        foreach (var id in RadioCatalog.Order(_winterActive?.Invoke() ?? global::ConditioningControlPanel.Services.Season.WinterSeason.SeasonActive, current))
         {
             bool on = id == current, win = id == RadioCatalog.Winter;
             var text = new TextBlock { FontSize = 11.5, FontWeight = FontWeight.Bold, Foreground = on ? (win ? IceInk : PinkInk) : Ink };

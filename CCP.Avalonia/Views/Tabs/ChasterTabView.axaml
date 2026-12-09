@@ -365,7 +365,9 @@
                     <Grid x:Name="HeroLower" ColumnDefinitions="Auto,*">
                     <Panel x:Name="CalendarRow" IsVisible="False" VerticalAlignment="Top" Margin="0,2,18,0">
                         <!-- a torn-off wall-calendar sheet, pinned a little crooked -->
-                        <StackPanel x:Name="Sheet" Margin="0,0,0,6" RenderTransform="rotate(-1.5deg)">
+                        <!-- WPF :518-560: the sheet is one Grid (rotated as a whole) holding the paper and the pin through it -->
+                        <Panel x:Name="Sheet" Margin="0,0,0,6" RenderTransform="rotate(-1.5deg)">
+                        <StackPanel x:Name="SheetBody">
                             <Path Fill="#FFF3EAD9" Stretch="Fill" Height="9" Margin="0,0,0,-1"
                                   Data="M 0,9 L 0,5 L 6,2 L 12,6 L 18,1 L 25,5 L 31,2 L 38,6 L 44,0 L 51,5 L 57,2 L 64,6 L 70,1 L 77,5 L 83,3 L 90,6 L 96,1 L 100,4 L 100,9 Z"/>
                             <Border Background="#FFF3EAD9" Padding="10,12,10,10" BoxShadow="2.83 2.83 14 0 #73000000">
@@ -382,9 +384,10 @@
                                 </StackPanel>
                             </Border>
                         </StackPanel>
-                        <Ellipse Width="9" Height="9" Fill="#FF1A1230" Stroke="#66241A2E" StrokeThickness="1"
+                        <!-- the punched hole, and the pin through it: inside the sheet, so they tilt and swing with it -->
+                        <Ellipse x:Name="SheetHole" Width="9" Height="9" Fill="#FF1A1230" Stroke="#66241A2E" StrokeThickness="1"
                                  HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,8,0,0"/>
-                        <Ellipse Width="11" Height="11" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="2,3,0,0"
+                        <Ellipse x:Name="SheetPin" Width="11" Height="11" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="2,3,0,0"
                                  Stroke="#FF8A1830" StrokeThickness="1">
                             <Ellipse.Fill>
                                 <RadialGradientBrush GradientOrigin="35%,30%">
@@ -393,6 +396,7 @@
                                 </RadialGradientBrush>
                             </Ellipse.Fill>
                         </Ellipse>
+                        </Panel>
                         <!-- WPF ChasterTabView.xaml:559-568, placed below tonight's square. -->
                         <Border x:Name="CalendarTag" IsVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top"
                                 ZIndex="5" Background="#E6120C1F" BorderBrush="#FF6B8A" BorderThickness="1" CornerRadius="5" Padding="5,1"
