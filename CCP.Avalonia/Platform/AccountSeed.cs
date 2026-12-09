@@ -320,10 +320,13 @@ internal static class AccountSeed
             // WPF DescentMigrationService.RaiseStageCeremonyDue (:421-440): the companion carries the moment,
             // scripted copy, no sound, no AI badge.
             StageCeremonyDue = stage => Views.AvatarTube.AvatarTubeWindow.Live?.GigglePriority(
-                ConditioningControlPanel.Localization.Loc.GetF("descent_stage_drip",
-                    ConditioningControlPanel.Services.Descent.DescentStageCopy.RomanNumeral(stage)),
-                playSound: false, aiGenerated: false),
+                StageDripLine(stage), playSound: false, aiGenerated: false),
         };
+
+    /// <summary>WPF DescentMigrationService.cs:432-434, verbatim: the line is English in every language there,
+    /// so it is here too (2026-12-09, owner 1 to 1).</summary>
+    internal static string StageDripLine(int stage) =>
+        $"Stage {ConditioningControlPanel.Services.Descent.DescentStageCopy.RomanNumeral(stage)}. You walked this once already. Walk it again with me.";
 
     /// <summary>The push, seeded by the app at startup only: unseeded (every test that does not set it) nothing is pushed.</summary>
     internal static SyncPush? Sync;

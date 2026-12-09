@@ -244,7 +244,8 @@ public class DareLookTests
         try
         {
             global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
-            Assert.True(big.Focusable);
+            Assert.False(big.Focusable);   // WPF DareLook.cs:321: every Bare piece is mouse-only
+            Assert.False(quiet.Focusable);
             var face = ((Panel)big.Content!).Children[1];
             double Y() => face.GetBaseValue(Visual.RenderTransformProperty).GetValueOrDefault() is global::Avalonia.Media.Transformation.TransformOperations t ? t.Value.M32 : 0;
             var at = big.TranslatePoint(new Point(big.Bounds.Width / 2, 10), w)!.Value;

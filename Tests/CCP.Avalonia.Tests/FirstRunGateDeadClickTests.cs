@@ -210,6 +210,23 @@ public sealed class FirstRunGateDeadClickTests
         shell.Closed += (_, _) => closed = true;
         var dialog = await Owned<ConditioningControlPanel.Avalonia.Views.Dialogs.MessageDialog>(shell);
         Assert.Equal(MainShellWindow.AgeGateBody, dialog.FindControl<TextBlock>("TxtMessage")!.Text);
+        // WPF App.xaml.cs:4353-4360: "By clicking "Yes"" over MessageBoxButton.YesNo, default No.
+        Assert.Contains("By clicking \"Yes\"", MainShellWindow.AgeGateBody);
+        Assert.DoesNotContain("\"OK\"", MainShellWindow.AgeGateBody);
+        string Label(string name) => Assert.IsType<TextBlock>(dialog.FindControl<Button>(name)!.Content).Text!;
+        Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("btn_yes"), Label("BtnOk"));
+        Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("btn_no"), Label("BtnCancel"));
+        Assert.True(dialog.FindControl<Button>("BtnCancel")!.IsDefault);
+        Assert.False(dialog.FindControl<Button>("BtnOk")!.IsDefault);
+        Assert.True(Grid.GetColumn(dialog.FindControl<Button>("BtnOk")!) < Grid.GetColumn(dialog.FindControl<Button>("BtnCancel")!),
+            "WPF's MessageBox puts Yes before No");
+        if (!answer && System.Environment.GetEnvironmentVariable("CCP_Q5_PROOF_DIR") is { Length: > 0 } proof)
+        {
+            Directory.CreateDirectory(proof);
+            Dispatcher.UIThread.RunJobs();
+            using var frame = dialog.CaptureRenderedFrame();
+            frame?.Save(Path.Combine(proof, "AgeGate.png"));
+        }
         dialog.FindControl<Button>(answer ? "BtnOk" : "BtnCancel")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await WaitFor(() => answer ? CoreSettings.Current.HasAcceptedAgeVerification : closed);
         Dispatcher.UIThread.RunJobs();

@@ -11,8 +11,9 @@ public partial class SpiralTabView
     private AppSettings? _migrationSettings;
     private SettingsService? _migrationSettingsService;
 
-    // WPF re-raises DescentService.BlockChanged when migration gates change. This slice observes
-    // the already-persisted gates directly until the live offer/ceremony service is ported.
+    // The twin of WPF DescentMigrationService.NotifySpiralSurfaces (re-raises DescentService.BlockChanged when the
+    // withhold flips). WPF 7.4.5 has no offer window or ceremony (retired 2026-10-06): Core SyncPush applies the
+    // restore silently, and this re-reads the spiral when the persisted gates it writes change.
     private void WireMigrationGate()
     {
         var service = CoreSettings.Service;

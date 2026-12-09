@@ -30,36 +30,59 @@ public sealed class SyncSixTipAndWindowTests
     }
 
     [Fact]
-    public Task XpBeadCenterStaysOnTheTipAndShortFillsHideIt() => AvaloniaTestDispatcher.RunAsync(() =>
+    // Port of WPF 7.4.5 XpBarTipTests.NothingLightsTheTipOfTheFill (owner 2026-10-31, "the white dot is gone"):
+    // the real XPBarTrack rendered at 4x, read along the tube's centre row. Past the fill's edge nothing may differ
+    // from the empty groove, and the end of the fill may be no brighter than its body.
+    public Task NothingLightsTheTipOfTheXpFill() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         Platform();
+        const double trackWidth = 600, scale = 4, gutter = 20;
         var shell = new MainShellWindow { Width = 1400, Height = 900 };
         var track = shell.Named<Border>("XPBarTrack")!;
         ((Panel)track.Parent!).Children.Remove(track);
-        var host = new Window { Content = track, Width = 600, Height = 40 };
+        track.Margin = new Thickness(gutter, 0, 0, 0);
+        track.Width = trackWidth;
+        track.HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Left;
+        track.VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center;
+        var root = new Grid { Width = trackWidth + 2 * gutter, Height = 20, Background = new SolidColorBrush(Color.FromRgb(0x12, 0x0B, 0x1A)) };
+        root.Children.Add(track);
+        var host = new Window { Content = root, Width = root.Width, Height = root.Height };
+        var bar = shell.Named<Border>("XPBar")!;
+        bar.Transitions = null;
+        Assert.Null(shell.Named<Control>("XPTubeBead"));
+        Assert.Null(shell.Named<Control>("XPMeniscus"));
+        Assert.Equal(new CornerRadius(5), shell.Named<Border>("XPBarFlashOverlay")!.CornerRadius);
+        byte[] Row(double fraction)
+        {
+            bar.Width = fraction * trackWidth;
+            host.UpdateLayout();
+            int pw = (int)(root.Width * scale), ph = (int)(root.Height * scale);
+            using var rtb = new global::Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(pw, ph), new Vector(96 * scale, 96 * scale));
+            rtb.Render(root);
+            var row = new byte[pw * 4];
+            var pin = System.Runtime.InteropServices.GCHandle.Alloc(row, System.Runtime.InteropServices.GCHandleType.Pinned);
+            try { rtb.CopyPixels(new PixelRect(0, ph / 2, pw, 1), pin.AddrOfPinnedObject(), row.Length, pw * 4); }
+            finally { pin.Free(); }
+            return row;
+        }
+        static double Lum(byte[] r, int x) => 0.114 * r[x * 4] + 0.587 * r[x * 4 + 1] + 0.299 * r[x * 4 + 2];
+        static double Diff(byte[] a, byte[] b, int x) =>
+            Math.Abs(a[x * 4] - b[x * 4]) + Math.Abs(a[x * 4 + 1] - b[x * 4 + 1]) + Math.Abs(a[x * 4 + 2] - b[x * 4 + 2]);
         try
         {
             host.Show();
-            host.UpdateLayout();
-            var bar = shell.Named<Border>("XPBar")!;
-            var bead = shell.Named<Ellipse>("XPTubeBead")!;
-            var meniscus = shell.Named<Border>("XPMeniscus")!;
-            var fill = Assert.IsType<Grid>(bar.Child);
-            Assert.True(fill.Children.IndexOf(bead) < fill.Children.IndexOf(shell.Named<Border>("XPBarSheen")!),
-                "WPF paints the bead below the sheen");
-            Assert.Equal(new CornerRadius(5), shell.Named<Border>("XPBarFlashOverlay")!.CornerRadius);
-            Assert.Equal(track.Height, meniscus.Height);
-            Assert.Equal(10, meniscus.Width);
-            var brush = Assert.IsType<RadialGradientBrush>(bead.Fill);
-            Assert.Equal(new RelativePoint(0.5, 0.5, RelativeUnit.Relative), brush.Center);
-            foreach (var width in new[] { 0d, 4, 5, 30, 300, 498, 500 })
+            foreach (var f in new[] { 0.05, 0.5, 0.83 })
             {
-                bar.Width = width;
-                host.UpdateLayout();
-                Assert.Equal(width >= 5, bead.IsVisible);
-                if (width < 5) continue;
-                var center = bead.TranslatePoint(new Point(bead.Bounds.Width / 2, 4), bar)!.Value.X;
-                Assert.Equal(width, center, 2);
+                var empty = Row(0);
+                var filled = Row(f);
+                int tip = (int)((gutter + f * trackWidth) * scale);
+                int body = tip - (int)(12 * scale);
+                Assert.True(Diff(filled, empty, body) > 24, $"no fill at {f:P0}");
+                for (int x = tip + (int)scale; x < filled.Length / 4; x++)
+                    Assert.True(Diff(filled, empty, x) <= 6, $"at {f:P0} something lights {(x / scale) - gutter:F2} px, past the tip");
+                double bodyLum = Lum(filled, body);
+                for (int x = body; x < tip; x++)
+                    Assert.True(Lum(filled, x) <= bodyLum + 2, $"at {f:P0} a hot spot at {(x / scale) - gutter:F2} px");
             }
         }
         finally { host.Close(); shell.Close(); }

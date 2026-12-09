@@ -585,6 +585,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 // WPF MainWindow.CloudBackup.cs:108: never swap settings in a locked session.
                 // Recheck after the download, as in the old port lane.
                 if (Shell?.RefuseActionIfSessionLocked("cloud-restore-settings") ?? CoreSession.IsSessionRunning) return;
+                // Again against the settings as they are now (the download took time): identity and progression stay,
+                // and the backed-up paths stay too unless they are shaped for the other system (2026-12-09).
                 CloudSettingsBackup.KeepLocal(service.Current, restored);
                 CloudSettingsBackup.HoldSafetyFloor(service.Current, restored);
                 service.RestoreFrom(restored);

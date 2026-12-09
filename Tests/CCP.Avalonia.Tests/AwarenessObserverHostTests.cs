@@ -66,6 +66,9 @@ public sealed class AwarenessObserverHostTests
             AwarenessLive.Clear();
 
             var observer = AvApp.CreateAwarenessObserver(ledger, new Foreground(), new Input(), new Mic());
+            // WPF App.xaml.cs:3062-3099 builds the arbiter as is: a cancelled request falls back to a bark
+            // (ReactionArbiter.cs:161-163), recorded bark clips only (2026-12-09).
+            Assert.False(Assert.IsType<ConditioningControlPanel.Services.Awareness.ReactionArbiter>(observer.Arbiter).SilentOnCancel);
             AvApp.InstallPrivacyLedger(ledger, observer);
             var vm = new AwarenessPrivacyViewModel(() => null);
             using (var awareness = new WindowAwarenessService(() => ""))

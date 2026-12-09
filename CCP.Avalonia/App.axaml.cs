@@ -160,8 +160,8 @@ namespace ConditioningControlPanel.Avalonia
         {
             var memory = new ConditioningControlPanel.Services.Awareness.StubCompanionMemory();
             var scorer = new ConditioningControlPanel.Services.Awareness.WorthinessScorer();
-            var arbiter = new ConditioningControlPanel.Services.Awareness.ReactionArbiter(scorer: scorer, memory: memory)
-                { SilentOnCancel = true };   // docs/avalonia-decisions.html: a stop or panic never falls back to a bark
+            // As WPF :3091-3099: a cancelled request falls back to a bark (ReactionArbiter.cs:161-163), decision 2026-12-09.
+            var arbiter = new ConditioningControlPanel.Services.Awareness.ReactionArbiter(scorer: scorer, memory: memory);
             ConditioningControlPanel.Services.Awareness.AwarenessLive.Memory = memory;   // WPF :3103, the wipe forgets it
             return new ConditioningControlPanel.Services.Awareness.AwarenessObserver(ledger, scorer, arbiter, memory, null,
                 foreground, input, microphone, null, new AwarenessAppStateProbe(), null);

@@ -307,7 +307,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     FrothFaces.Remove(part, out var carried);
                     // WPF :432: "via Scrolller" comes in with a Scrolller pick, whether or not its face ever drew,
                     // because the pop delivers that picture (PayFrothParts).
-                    var pick = part.FlashFacePath ?? (hadFace ? (part.Spec?.Payload as FlashPayload)?.ImagePath : null);
+                    var pick = part.FlashFacePath;   // WPF other._flashFacePath, nothing else (decision 2026-12-09)
                     bool credit = FrothCredit.Remove(part) | (pick != null
                         && (pick.StartsWith('\0') || Services.Fyp.Online.ScrolllerCreditRules.IsScrolllerMedia(pick)));
                     if (!hadFace && carried == null && !credit) continue;
@@ -1380,7 +1380,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 {
                     // WPF BubbleService.Froth.cs:231-237: a part's picture (its pick, even if the face never
                     // loaded) leaves from the carrier's centre.
-                    if (partPayload is FlashPayload partFlash && (part.FlashFacePath ?? partFlash.ImagePath) is { } partPicture)
+                    // Only the pick (WPF part.FacePath != null); a payload with no pick fires as it is, no origin.
+                    if (partPayload is FlashPayload partFlash && part.FlashFacePath is { } partPicture)
                     {
                         partFlash.ImagePath = partPicture;
                         var c = CenterPx(b);

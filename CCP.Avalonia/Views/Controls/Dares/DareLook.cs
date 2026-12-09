@@ -561,6 +561,7 @@ internal static class DareLook
         {
             Content = content, Tag = tag, Theme = BareTheme, Background = Brushes.Transparent, BorderThickness = new Thickness(0),
             Padding = new Thickness(0), Cursor = new Cursor(StandardCursorType.Hand), VerticalAlignment = VerticalAlignment.Center,
+            Focusable = false,   // WPF :321: mouse-only, as every Dares piece is (decision 2026-12-09)
             // WPF's ContentPresenter root hit-tests its whole box; Avalonia's only where something paints.
             Template = new FuncControlTemplate<Button>((btn, _) => new Border { Background = Brushes.Transparent, Child = new ContentPresenter { Content = btn.Content } }),
         };
