@@ -543,7 +543,7 @@ public sealed class KnockCardTests
     public Task TheSendersProxyPictureCoversTheInitialsAndNothingElseIsFetched() => Run((svc, _, _, _) =>
     {
         byte[] png;
-        using (var s = global::Avalonia.Platform.AssetLoader.Open(new Uri("avares://CCP.Avalonia/Resources/" + LandingRules.KnockArt(Invite("x", InviteDestination.Ramp)))))
+        using (var s = global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.Open(LandingRules.KnockArt(Invite("x", InviteDestination.Ramp))))
         using (var ms = new MemoryStream()) { s.CopyTo(ms); png = ms.ToArray(); }
         var urls = new List<string>();
         KnockCard.FetchPicture = url => { urls.Add(url); return Task.FromResult(png); };

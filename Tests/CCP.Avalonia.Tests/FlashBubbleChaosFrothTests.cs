@@ -35,7 +35,7 @@ public sealed class FlashBubbleChaosFrothTests
 
     private static string CopyFace(string path)
     {
-        using var src = AssetLoader.Open(new Uri(FaceUri));
+        using var src = global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.Open(FaceUri);
         using var dst = File.Create(path);
         src.CopyTo(dst);
         return path;
@@ -154,7 +154,7 @@ public sealed class FlashBubbleChaosFrothTests
             BubbleOverlay.Field.Bubbles.Add(part);
             // The part shows a remote face and holds "via Scrolller" for it (as LoadTeaseFace leaves it).
             partFlash.ImagePath = "\0poster.png";
-            BubbleOverlay.TeaseFaces[part] = (new() { new Bitmap(AssetLoader.Open(new Uri(FaceUri))) }, 100, Environment.TickCount64, false);
+            BubbleOverlay.TeaseFaces[part] = (new() { new Bitmap(global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.Open(FaceUri)) }, 100, Environment.TickCount64, false);
             Assert.True(ScrolllerCreditChip.Hold(part, default));
             Assert.Equal(holders + 1, ScrolllerCreditChip.HolderCount);
 

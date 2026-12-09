@@ -236,6 +236,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             Named<Tabs.PresetsTabView>("PresetsTab")?.SetSessionButtonLabel(null);
             if (Named<Button>("BtnPauseSession") is { } pause) pause.IsVisible = false;
             RefreshSessionFeatureLock();
+            Platform.MemoryTrim.Trim("engine-stop", compactLoh: true);
         }
 
         /// <summary>WPF UpdateStartButton: red ■ Stop while running, the accent ▶ Start otherwise.</summary>

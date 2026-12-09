@@ -30,8 +30,7 @@ public partial class AvatarTubeWindow
         {
             var name = $"animated{setNumber}_1.gif";
             if (CoreModArt.OverridePath(name) is { Length: > 0 } path && File.Exists(path)) return new Uri(path, UriKind.Absolute);
-            var embedded = new Uri($"avares://CCP.Avalonia/Resources/{name}");
-            return AssetLoader.Exists(embedded) ? embedded : null;
+            return Helpers.ShippedAsset.ResolveUri(name);
         }
         catch { return null; }
     }

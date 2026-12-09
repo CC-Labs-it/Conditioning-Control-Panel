@@ -11,6 +11,13 @@ internal static class ChaosBoonArt
 {
     private static readonly Dictionary<string, Bitmap?> Cache = new();
 
+    static ChaosBoonArt() => Platform.MemoryTrim.Trimming += compact => { if (compact) ClearTransientCaches(); };
+
+    internal static void ClearTransientCaches()
+    {
+        lock (Cache) Cache.Clear();
+    }
+
     internal static object? Resolve(string kind, string id) => ResolveFrom(kind, id,
         Path.Combine(CorePaths.UserData, "assets"), AppContext.BaseDirectory);
 
@@ -19,11 +26,15 @@ internal static class ChaosBoonArt
         foreach (var root in roots)
         {
             var path = Path.Combine(root, "assets", "Chaos", kind, id + ".png");
-            if (!Cache.TryGetValue(path, out var bitmap))
+            Bitmap? bitmap;
+            lock (Cache)
             {
-                try { bitmap = File.Exists(path) ? new Bitmap(path) : null; }
-                catch (Exception) { bitmap = null; }
-                Cache[path] = bitmap;
+                if (!Cache.TryGetValue(path, out bitmap))
+                {
+                    try { bitmap = File.Exists(path) ? new Bitmap(path) : null; }
+                    catch (Exception) { bitmap = null; }
+                    Cache[path] = bitmap;
+                }
             }
             if (bitmap != null) return bitmap;
         }

@@ -1048,6 +1048,7 @@ namespace ConditioningControlPanel.Avalonia
 
         public override void Initialize()
         {
+            Platform.MemoryTrim.ConfigureStartup();
             // Core cannot read the running build's version - the entry assembly is whichever
             // head started the process, and Core is not it. Reading the version is a head job,
             // so this head reports its own; unseeded, CoreReleaseContent answers "0.0.0".

@@ -104,7 +104,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         private void RefreshArtwork()
         {
-            var art = Helpers.ModArt.TryLoad("lockdown_icon.png");
+            var art = Helpers.ModArt.TryLoad("lockdown_icon.png", 800, downscaleOnly: true);
             ImgLockdownFeature.Source = art;
             LockdownHeroArt.Background = new ImageBrush(art)
                 { Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Right, Opacity = 0.9 };

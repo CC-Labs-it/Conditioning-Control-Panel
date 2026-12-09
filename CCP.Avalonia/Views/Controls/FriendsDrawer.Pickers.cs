@@ -173,8 +173,8 @@ public sealed partial class FriendsDrawer
         Bitmap? bmp = null;
         try
         {
-            var uri = new Uri("avares://CCP.Avalonia/Resources/features/" + file);
-            if (AssetLoader.Exists(uri)) { using var s = AssetLoader.Open(uri); bmp = Bitmap.DecodeToWidth(s, 256); }
+            using var s = global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.TryOpen("features/" + file);
+            if (s != null) bmp = Bitmap.DecodeToWidth(s, 256);
         }
         catch (Exception ex) { Serilog.Log.Debug("[Friends] invite art {File}: {E}", file, ex.Message); }
         return ArtCache[file] = bmp;

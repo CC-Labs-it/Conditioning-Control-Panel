@@ -673,7 +673,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         /// <summary>--render-all only: the flash card art as a sample picture.</summary>
         internal FlashOverlayWindow()
-            : this(new Bitmap(AssetLoader.Open(new Uri("avares://CCP.Avalonia/Resources/features/flash.png"))))
+            : this(new Bitmap(Helpers.ShippedAsset.Open("features/flash.png")))
         {
             Width = 400;
             Height = 300;

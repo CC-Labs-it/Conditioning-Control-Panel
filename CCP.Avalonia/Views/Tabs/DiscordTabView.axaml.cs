@@ -96,7 +96,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 (ImgStatXp, "lv_10.png"), (ImgStatBubbles, "pop_the_Thought.png"),
                 (ImgStatVideos, "10_hours_pink.png"), (ImgStatGifs, "retinal_burn.png"),
                 (ImgStatLockCards, "total_lockdown.png"), (ImgStatAchievements, "spiral_eyes.png") })
-                if (ModArt.TryLoad("achievements/" + path) is { } art) image.Source = art;
+                if (ModArt.TryLoad("achievements/" + path, 96, downscaleOnly: true) is { } art) image.Source = art;
         }
 
         private void ApplyPatreon(int tier, bool access)
@@ -357,7 +357,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             _achievementsDirty = false;
             var tiles = _achievementIds?.Select(id => id != null && Achievement.All.TryGetValue(id, out var a) ? a : null)
                 .OfType<Achievement>()
-                .Select(a => new ProfileAchievementTile(a.Id, CoreMods.MakeModAware(a.Name), ModArt.TryLoad("achievements/" + a.ImageName)))
+                .Select(a => new ProfileAchievementTile(a.Id, CoreMods.MakeModAware(a.Name), ModArt.TryLoad("achievements/" + a.ImageName, 128, downscaleOnly: true)))
                 .Where(tile => tile.Image != null).ToList();
             var any = tiles is { Count: > 0 };
             ProfileAchievementGrid.ItemsSource = any ? tiles : null;

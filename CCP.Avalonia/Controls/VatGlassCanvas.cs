@@ -1009,9 +1009,8 @@ namespace ConditioningControlPanel.Avalonia.Controls
                 _faucetTried = true;
                 try
                 {
-                    var uri = new Uri("avares://CCP.Avalonia/Resources/descent/faucet.png");
-                    if (!AssetLoader.Exists(uri)) return null;
-                    using var stream = AssetLoader.Open(uri);
+                    using var stream = Helpers.ShippedAsset.TryOpen("descent/faucet.png");
+                    if (stream == null) return null;
                     _faucet = new Bitmap(stream);
                 }
                 catch (Exception ex)

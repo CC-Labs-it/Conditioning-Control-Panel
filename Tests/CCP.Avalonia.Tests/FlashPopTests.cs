@@ -161,12 +161,12 @@ public sealed class FlashPopTests
             CoreHaptics.Service = haptics;
             FlashOverlay.Present = (_, _, _) => true;
             var screen = new Window().Screens.All[0];
-            Assert.True(FlashOverlay.Show(new global::Avalonia.Media.Imaging.Bitmap(global::Avalonia.Platform.AssetLoader.Open(new Uri("avares://CCP.Avalonia/Resources/features/flash.png"))),
+            Assert.True(FlashOverlay.Show(new global::Avalonia.Media.Imaging.Bitmap(global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.Open("features/flash.png")),
                 new PixelRect(100, 100, 200, 200), "shown.png", screen, 1, TimeSpan.Zero,
                 TimeSpan.FromSeconds(6), false, false, 0));
             Assert.Single(posted, p => p.StartsWith("Flash", StringComparison.Ordinal));
             FlashOverlay.Present = (_, _, _) => false;
-            Assert.False(FlashOverlay.Show(new global::Avalonia.Media.Imaging.Bitmap(global::Avalonia.Platform.AssetLoader.Open(new Uri("avares://CCP.Avalonia/Resources/features/flash.png"))),
+            Assert.False(FlashOverlay.Show(new global::Avalonia.Media.Imaging.Bitmap(global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.Open("features/flash.png")),
                 new PixelRect(100, 100, 200, 200), "refused.png", screen, 1, TimeSpan.Zero,
                 TimeSpan.FromSeconds(6), false, false, 0));
             Assert.Single(posted, p => p.StartsWith("Flash", StringComparison.Ordinal));

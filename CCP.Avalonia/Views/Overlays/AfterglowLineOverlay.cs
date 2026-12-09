@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Linq;
+using System.Threading;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -31,11 +32,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
     /// (<see cref="SharedOverlayHost"/>, the solid-mode card stage). Visual only: no XP, no sound.
     ///
     /// <para><b>Threads.</b> The line steps on the UI thread and is drawn on the render thread; both
-    /// take <see cref="SteamOverlay.Gate"/>, which also covers the stage reads (the pool's eye) and
-    /// the fog band the finished line is remembered in.</para>
+    /// take <see cref="LineGate"/> so Afterglow never contends on <see cref="SteamOverlay.Gate"/>.</para>
     /// </summary>
     internal static class AfterglowLineOverlay
     {
+        internal static readonly object LineGate = new();
         private static readonly AfterglowLine Line = new();
         private static SharedOverlayHost.Lease? _lease;
         private static AfterglowLineCanvas? _canvas;
@@ -44,6 +45,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private static DispatcherTimer? _timer;
         private static long _last;
         private static volatile int _drawnStyle = -1;
+        private static volatile string? _fogLine;
+        private static uint _glow = (uint)new SKColor(255, 105, 180);
+        private static volatile SKTypeface _face = AfterglowLineDraw.FaceFor(null);
         private static bool _hooked, _warned;
 
         /// <summary>Can this platform host the line at all (a click-through, per-pixel transparent stage).
@@ -55,26 +59,27 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             (global::Avalonia.Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
 
         /// <summary>The glow colour: the pink filter's own, as WPF reads <c>PinkTintLayer.LastLook</c>.</summary>
-        internal static SKColor Glow { get; private set; } = new(255, 105, 180);
+        internal static SKColor Glow => new((uint)Volatile.Read(ref _glow));
 
         /// <summary>The face the words are drawn in (the player's Subliminal Font once picked).</summary>
-        internal static SKTypeface Face { get; private set; } = AfterglowLineDraw.FaceFor(null);
+        internal static SKTypeface Face => _face;
 
         /// <summary>The last finished line, which every <see cref="SteamCanvas"/> hands to its
         /// <c>SteamWords.Line</c> (WPF <c>SteamLayer.Line</c>); only the monitor whose fog band was
-        /// remembered wakes the line slot. Read and written under <see cref="SteamOverlay.Gate"/>.</summary>
-        internal static string? FogLine { get; private set; }
+        /// remembered wakes the line slot.</summary>
+        internal static string? FogLine
+        {
+            get => _fogLine;
+            private set => _fogLine = value;
+        }
 
         /// <summary>The fog forgets the line (WPF <c>SteamLayer.Hide</c>): the fog going off, panic
         /// (Core <c>SuperStageHost.Stop</c>) and the Afterglow star going off. Any thread.</summary>
-        internal static void ClearFogLine()
-        {
-            lock (SteamOverlay.Gate) FogLine = null;
-        }
+        internal static void ClearFogLine() => _fogLine = null;
 
         /// <summary>The stage is up with words on it.</summary>
         internal static bool Up => _lease != null;
-        internal static int Count { get { lock (SteamOverlay.Gate) return Line.Count; } }
+        internal static int Count { get { lock (LineGate) return Line.Count; } }
         internal static AfterglowLineCanvas? Canvas => _canvas;
 
         /// <summary>Afterglow can run right now: the star is on (tier, switch and base, Core's gate) and
@@ -117,12 +122,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     };
                 }
                 ReadLook();
-                lock (SteamOverlay.Gate)
+                lock (LineGate)
                 {
                     AfterglowLineRules.Apply(Line, CoreSettings.Current);
                     if (!Line.Add(text.ToLowerInvariant())) return;
                 }
-                if (!EnsureSurface()) { lock (SteamOverlay.Gate) Line.Clear(); return; }
+                if (!EnsureSurface()) { lock (LineGate) Line.Clear(); return; }
                 if (_timer == null)
                 {
                     _last = 0;
@@ -154,9 +159,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 _warned = true;
                 return false;
             }
+            (double fx, double fy) origin;
+            lock (SteamOverlay.Gate)
+                origin = AfterglowLineRules.WordsFrom(SuperStageHost.Stage, screen.Bounds.X, screen.Bounds.Y, screen.Bounds.Width, screen.Bounds.Height);
             _lease = lease;
             _bounds = screen.Bounds;
-            _canvas = new AfterglowLineCanvas(Line, screen.Bounds, screen.Scaling > 0 ? screen.Scaling : 1);
+            _canvas = new AfterglowLineCanvas(Line, screen.Bounds, screen.Scaling > 0 ? screen.Scaling : 1, (float)origin.fx, (float)origin.fy);
             // The stage is shared per screen (cards, flashes, spirals): WPF AfterglowLineLayer.ZIndex = Subliminal + 1.
             _canvas.ZIndex = ConditioningControlPanel.Services.Compositor.CompositorLayers.Subliminal + 1;
             lease.Canvas.Children.Add(_canvas);
@@ -170,8 +178,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private static void ReadLook()
         {
             var (r, g, b) = PinkFilterOverlay.EffectiveColor();
-            Glow = new SKColor(r, g, b);
-            Face = AfterglowLineDraw.FaceFor(CoreSettings.Current.SubliminalFont);
+            Volatile.Write(ref _glow, (uint)new SKColor(r, g, b));
+            _face = AfterglowLineDraw.FaceFor(CoreSettings.Current.SubliminalFont);
         }
 
         private static void Tick(object? sender, EventArgs e)
@@ -191,19 +199,29 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             bool dirty, animating;
             int count;
+            string? done;
             ReadLook();
-            lock (SteamOverlay.Gate)
+            (double fx, double fy) origin = default;
+            var hasOrigin = _canvas != null && _bounds != default;
+            if (hasOrigin)
+            {
+                lock (SteamOverlay.Gate)
+                    origin = AfterglowLineRules.WordsFrom(SuperStageHost.Stage, _bounds.X, _bounds.Y, _bounds.Width, _bounds.Height);
+            }
+            lock (LineGate)
             {
                 dirty = AfterglowLineRules.Apply(Line, CoreSettings.Current);
-                if (Line.Step(dt) is { } done)
-                {
-                    // The fog writes the finished line across the middle of this monitor.
-                    FogLine = done;
-                    var f = AfterglowLineRules.FogBand(Rect(_bounds));
-                    SuperStageHost.Stage.Remember(f.Left, f.Top, f.Right, f.Bottom);
-                }
+                done = Line.Step(dt);
                 count = Line.Count;
                 animating = Line.Animating;
+                if (hasOrigin) _canvas?.SetWordsFrom((float)origin.fx, (float)origin.fy);
+            }
+            if (done != null)
+            {
+                // The fog writes the finished line across the middle of this monitor.
+                FogLine = done;
+                var f = AfterglowLineRules.FogBand(Rect(_bounds));
+                lock (SteamOverlay.Gate) SuperStageHost.Stage.Remember(f.Left, f.Top, f.Right, f.Bottom);
             }
             if (count == 0) { TearDown(); return; }
             // The clock is 30 fps already: a moving line repaints every tick, a waiting one only when
@@ -217,7 +235,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <summary>Gone now: panic, the subliminal service stopping, the star going off. UI thread.</summary>
         internal static void StopAll()
         {
-            lock (SteamOverlay.Gate) Line.Clear();
+            lock (LineGate) Line.Clear();
             TearDown();
         }
 
@@ -246,6 +264,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private readonly AfterglowLineDraw _draw = new();
         private readonly PixelRect _px;
         private readonly double _scale;
+        private float _fx, _fy;
         private bool _gone;
 
         /// <summary>--render-all only: a full line of sample words, lit.</summary>
@@ -254,12 +273,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <param name="px">The monitor in virtual-desktop device pixels (the stage's space).</param>
         /// <param name="scale">Device pixels per DIP on that monitor.</param>
         internal AfterglowLineCanvas(AfterglowLine line, PixelRect px, double scale)
+            : this(line, px, scale, px.X + px.Width / 2f, px.Y + px.Height * 0.46f) { }
+
+        internal AfterglowLineCanvas(AfterglowLine line, PixelRect px, double scale, float fx, float fy)
         {
             _line = line;
             _px = px;
             _scale = scale > 0 ? scale : 1;
+            _fx = fx;
+            _fy = fy;
             IsHitTestVisible = false;
         }
+
+        internal void SetWordsFrom(float fx, float fy) { _fx = fx; _fy = fy; }
 
         private static AfterglowLine Sample()
         {
@@ -276,7 +302,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
         {
             base.OnDetachedFromVisualTree(e);
-            lock (SteamOverlay.Gate)
+            lock (AfterglowLineOverlay.LineGate)
             {
                 if (_gone) return;
                 _gone = true;
@@ -284,14 +310,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }
         }
 
-        /// <summary>Render thread, under the gate. The canvas arrives in DIPs; the line is laid out in
-        /// the monitor's pixels, so the picture is drawn in those and scaled back.</summary>
+        /// <summary>Render thread, under <see cref="AfterglowLineOverlay.LineGate"/>. The canvas arrives in
+        /// DIPs; the line is laid out in the monitor's pixels, so it draws there and scales back.</summary>
         internal void Draw(SKCanvas canvas)
         {
-            lock (SteamOverlay.Gate)
+            lock (AfterglowLineOverlay.LineGate)
             {
                 if (_gone || _line.Count == 0) return;
-                var (fx, fy) = AfterglowLineRules.WordsFrom(SuperStageHost.Stage, _px.X, _px.Y, _px.Width, _px.Height);
                 var style = WornWordStyle.Current;
                 AfterglowLineOverlay.NoteDrawn(style);
                 canvas.Save();
@@ -300,7 +325,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     canvas.Scale((float)(1 / _scale));
                     canvas.Translate(-_px.X, -_px.Y);
                     _draw.Draw(canvas, new SKRect(_px.X, _px.Y, _px.Right, _px.Bottom), _line, AfterglowLineOverlay.Face,
-                        AfterglowLineOverlay.Glow, (float)fx, (float)fy, style, WornWordStyle.Motion);
+                        AfterglowLineOverlay.Glow, _fx, _fy, style, WornWordStyle.Motion);
                 }
                 finally { canvas.Restore(); }
             }

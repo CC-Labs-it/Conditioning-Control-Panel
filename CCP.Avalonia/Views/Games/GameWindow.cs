@@ -98,8 +98,26 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         internal Game Spec { get; }
         internal WebHost Web { get; }
         internal Uri? PageUrl { get; private set; }
-        internal bool IsReady { get; private set; }
+        private readonly List<string> _pendingPosts = new();   // JSON queued until ready (WPF ChaosWebViewHost.cs:201)
+        private bool _isReady, _hasNavigated;
+        internal bool IsReady
+        {
+            get => _isReady;
+            private set
+            {
+                if (value && _closing) return;
+                _isReady = value;
+                if (value) FlushPendingPosts();
+                else _pendingPosts.Clear();
+            }
+        }
         private bool _closing;
+
+        private void OnNavigationBeginning()
+        {
+            if (_hasNavigated || _isReady || Web.CurrentUrl != null) IsReady = false;
+            _hasNavigated = true;
+        }
 
         /// <summary>WPF LauncherHost.LaunchGame -> each host's LaunchCore: one live window per game, focused
         /// rather than relaunched (a second click mid-match must never restart it). Null when refused.</summary>
@@ -360,6 +378,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             Content = Web;
             Web.WebMessage += OnPageMessage;
+            Closing += (_, _) => { _closing = true; IsReady = false; };
+            Closed += (_, _) => { _closing = true; IsReady = false; };
             PropertyChanged += (_, e) =>
             {
                 if (!IsBreakout || e.Property != WindowStateProperty) return;
@@ -377,13 +397,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             Opened += (_, _) => { RegisterOpen(this); if (!_memoryGuardAcquired) { _memoryGuardAcquired = true; Platform.WebProcessMemoryGuard.Acquire(); } if (IsRace) StartRace(); if (IsDtrh) StartDtrh(); if (Spec.Id == "arcademy") StartArcademyWatch(); StartBreakoutAccessWatch(); };
             Activated += (_, _) => { FunnelPageMessage.OnAppActivated(); ResumeBreakoutAfterPanic(DateTime.Now); };   // WPF's Application.Activated covers every window
             Closing += (_, _) => { _closing = true; _backRoomFx?.CancelAll(); if (IsBreakout) StopBreakoutHaptic(); CancelRaceFetch(); CancelRaceLaunch(); };
-            Closed += (_, _) => { UnregisterOpen(this); StopPayload(); if (_memoryGuardAcquired) { _memoryGuardAcquired = false; Platform.WebProcessMemoryGuard.Release(); } DisposeRace(); DisposeDtrh(); if (Spec.Id == "arcademy") StopArcademyWatch(); if (Spec.Id == FypId) { DisableFypEyes(); CloseFypVisit(); } StopBreakoutAccessWatch(); DisposeBreakoutMedia(); _raceRooms.Clear(); };
+            Closed += (_, _) => { UnregisterOpen(this); StopPayload(); if (_memoryGuardAcquired) { _memoryGuardAcquired = false; Platform.WebProcessMemoryGuard.Release(); } DisposeRace(); DisposeDtrh(); if (Spec.Id == "arcademy") StopArcademyWatch(); if (Spec.Id == FypId) { DisableFypEyes(); CloseFypVisit(); } StopBreakoutAccessWatch(); DisposeBreakoutMedia(); _raceRooms.Clear(); Platform.MemoryTrim.Trim("game-window-close", compactLoh: true); };
             // WPF BackRoom/BackRoomHostService.cs:390,792: Breakout presence lasts until close.
             if (spec.Id == BreakoutDemoId || spec.Id == "breakout")
             {
                 Opened += (_, _) => FriendsHead.Service?.EnterActivity(ConditioningControlPanel.Services.Friends.PresenceActivity.Breakout);
                 Closed += (_, _) => FriendsHead.Service?.LeaveActivity(ConditioningControlPanel.Services.Friends.PresenceActivity.Breakout);
             }
+            if (spec.Id != JustDropId)
+                Web.NavigationBeginning += OnNavigationBeginning;
             if (spec.Id != "goon" && spec.Id != JustDropId)
             {
                 Web.NavigationStarting += () => _earlyReady = null;
@@ -402,7 +424,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             {
                 WireGoon();
                 Web.NavigationStarting += () => _goonEarlyReady = false;
-                Web.NavigationBeginning += () => { _goonNavigationConfirmed = false; IsReady = false; System.Threading.Interlocked.Increment(ref _goonInboxGeneration); };
+                Web.NavigationBeginning += () => { _goonNavigationConfirmed = false; System.Threading.Interlocked.Increment(ref _goonInboxGeneration); };
                 Web.NavigationFinished += (url, ok) =>
                 {
                     var ready = _goonEarlyReady;
@@ -477,6 +499,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         internal void Load(WebAssetServer server, string? room = null)
         {
             if (Spec.Id == JustDropId) { LoadJustDrop(); return; }
+            IsReady = false;
+            _hasNavigated = false;
             _server = server;
             if (Spec.Id == PbpId) StartPbpLocalProbe();
             if (Spec.Id == "loom") DirectoryForLoom();
@@ -731,15 +755,47 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// <summary>Every host -&gt; page frame, as sent (tests read the bridge from here).</summary>
         internal event Action<string>? Posted;
 
-        /// <summary>Host -&gt; page (WPF ChaosWebViewHost.Post) through the page's string carrier.</summary>
+        /// <summary>Host -&gt; page (WPF ChaosWebViewHost.cs:801-812), queued until the page's ready handshake.</summary>
         internal void Post(object message)
         {
+            if (_closing) return;
             // Scrolller media: raw urls for a Windows view WPF's gate answers, the loopback relay otherwise (WebHost.ScrolllerFrame).
             var json = Web.ScrolllerFrame(JsonConvert.SerializeObject(message), PageUrl);
             Posted?.Invoke(json);
             if (_closing) return;
+            if (IsReady) DeliverToPage(json);
+            else _pendingPosts.Add(json);
+        }
+
+        /// <summary>Host -&gt; page without waiting for ready (WPF JustDropHostService.PostNow,
+        /// GlassroadHostService.PostInitNow, OwnMedia and Pictures).</summary>
+        internal void PostNow(object message)
+        {
+            if (_closing) return;
+            var json = Web.ScrolllerFrame(JsonConvert.SerializeObject(message), PageUrl);
+            Posted?.Invoke(json);
+            if (_closing) return;
+            DeliverToPage(json);
+        }
+
+        private void DeliverToPage(string json)
+        {
+            if (_closing) return;
             if (RaceShell != null) { RaceShell.Send(json); return; }
             _ = Web.PostJsonAsync(json);
+        }
+
+        // WPF ChaosWebViewHost.cs:1754-1762: flush queued frames FIFO when the page says ready.
+        private void FlushPendingPosts()
+        {
+            if (_closing || !_isReady || _pendingPosts.Count == 0) return;
+            var queued = _pendingPosts.ToArray();
+            _pendingPosts.Clear();
+            foreach (var json in queued)
+            {
+                if (_closing || !_isReady) break;
+                try { DeliverToPage(json); } catch (Exception ex) { Diag.Swallowed(ex); }
+            }
         }
 
         // ---- panic (PanicSurfaces "games", WPF GameSurfaces.cs:53-55 -> CloseActive("panic")) ----
@@ -798,6 +854,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             lock (Open) all = Open.ToArray();
             foreach (var w in all)
             {
+                w._pendingPosts.Clear();
                 try { if (w.IsDtrh) w.CloseDtrhForPanic(); else if (w.IsRace) w.CloseRaceForPanic(); else w.CloseFor(PrizeCounterRules.ClosePanic); }
                 catch (Exception ex) { Log.Warning(ex, "[Game] panic close of {Id} failed", w.Spec.Id); }
             }

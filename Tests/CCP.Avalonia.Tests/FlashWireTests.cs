@@ -108,7 +108,7 @@ public sealed class FlashWireTests
         }
     });
 
-    private static Bitmap Picture() => new(AssetLoader.Open(new Uri("avares://CCP.Avalonia/Resources/features/flash.png")));
+    private static Bitmap Picture() => new(global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.Open("features/flash.png"));
 
     /// <summary>One flash through the real show path (lucky roll, glow, Spawn, pay), clickable.</summary>
     private static FlashOverlayWindow ShowOne(int hydraGeneration = 0, bool ambient = false, TimeSpan? lifetime = null, string path = "a.png")

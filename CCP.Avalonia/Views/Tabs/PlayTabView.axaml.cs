@@ -113,12 +113,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         // Chess stays full size as in WPF Views/Tabs/PlayTabView.xaml:447.
         private static readonly (string Plate, string Art, Stretch Fit, int? DecodeWidth)[] HeroPlates =
         {
-            ("PlayBackRoomHeroPlate", "features/backroom.png", Stretch.UniformToFill, null),
-            ("PlayDtrhHeroPlate", "features/dtrh.png", Stretch.UniformToFill, null),
-            ("PlayArcademyHeroPlate", "features/arcademy.png", Stretch.UniformToFill, null),
-            ("PlayRacingThoughtsClassicHeroPlate", "features/race_classic.png", Stretch.UniformToFill, null),
-            ("PlayRacingThoughtsHeroPlate", "features/race.png", Stretch.UniformToFill, null),
-            ("PlayWebAppHeroPlate", "billboard/webapp.png", Stretch.UniformToFill, null),
+            ("PlayBackRoomHeroPlate", "features/backroom.png", Stretch.UniformToFill, 512),
+            ("PlayDtrhHeroPlate", "features/dtrh.png", Stretch.UniformToFill, 512),
+            ("PlayArcademyHeroPlate", "features/arcademy.png", Stretch.UniformToFill, 512),
+            ("PlayRacingThoughtsClassicHeroPlate", "features/race_classic.png", Stretch.UniformToFill, 512),
+            ("PlayRacingThoughtsHeroPlate", "features/race.png", Stretch.UniformToFill, 512),
+            ("PlayWebAppHeroPlate", "billboard/webapp.png", Stretch.UniformToFill, 512),
             ("PlayGoonHeroPlate",     "features/goon_game_tile.png",    Stretch.UniformToFill, 512),
             ("PlayChessHeroPlate",    "features/piecebypiece.png",      Stretch.UniformToFill, null),
             ("PlayRemoteHeroPlate",   "features/remote_control.png",    Stretch.UniformToFill, 768),
@@ -147,7 +147,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 try
                 {
                     if (this.FindControl<Border>(plateName) is not { } plate) continue;
-                    if (ModArt.TryLoad(art, out var modApplied, decodeWidth) is not { } bmp) continue;
+                    if (ModArt.TryLoad(art, out var modApplied, decodeWidth, downscaleOnly: true) is not { } bmp) continue;
                     var brush = new ImageBrush(bmp) { Stretch = fit };
                     // WPF MainWindow.xaml.cs:2954-2989 maps only these Play surfaces.
                     string? surface = art switch

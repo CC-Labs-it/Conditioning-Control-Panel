@@ -66,6 +66,7 @@ namespace ConditioningControlPanel.Avalonia
         private static int Run(string[] args)
         {
             PerfBench.SinceMain.Start();   // --perf-bench startup clock: the first line of Main, by definition
+            Platform.MemoryTrim.ConfigureStartup();
             if (OperatingSystem.IsLinux())
             {
                 // Freeze .NET's Process.Start env snapshot to the host environ before libc-only setenv adds NO_AT_BRIDGE / FONTCONFIG_FILE.

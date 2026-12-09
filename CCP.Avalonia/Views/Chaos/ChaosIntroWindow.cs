@@ -60,8 +60,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             }
             try
             {
-                using var s = AssetLoader.Open(new Uri("avares://CCP.Avalonia/Resources/chaos/guide/intro.png"));
-                return Bitmap.DecodeToWidth(s, 560);
+                using var s = Helpers.ShippedAsset.TryOpen("chaos/guide/intro.png");
+                return s == null ? null : Bitmap.DecodeToWidth(s, 560);
             }
             catch (Exception ex) { Log.Debug("Chaos intro art: {E}", ex.Message); return null; }   // WPF: graceful skip
         }

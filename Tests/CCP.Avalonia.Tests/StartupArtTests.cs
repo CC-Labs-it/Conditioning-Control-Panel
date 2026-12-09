@@ -3,6 +3,9 @@ using System.Collections.Concurrent;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using Avalonia;
+using Avalonia.Headless;
+using Avalonia.Media.Imaging;
 using ConditioningControlPanel.Avalonia.Helpers;
 using Xunit;
 using R = ConditioningControlPanel.Avalonia.Helpers.StartupArt.Request;
@@ -92,5 +95,64 @@ public sealed class StartupArtTests
             Assert.Equal(StartupArt.MaxEntries, StartupArt.Read(path).Count);
         }
         finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void FinishAndInvalidateOverridesDisposeUntakenPrewarmedBitmaps()
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                .UseSkia()
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+
+        var path = Manifest(out var dir);
+        Bitmap? taken = null;
+        try
+        {
+            StartupArt.Start(path, _ => null, (_, _) => null);
+            StartupArt.Take(new R("o", "taken.png", null), null, out _);
+            StartupArt.Take(new R("o", "untaken.png", null), null, out _);
+            StartupArt.Finish(path);
+
+            Bitmap? untaken = null;
+            var task = StartupArt.Start(path, _ => null, (r, _) =>
+            {
+                var bmp = new WriteableBitmap(
+                    new PixelSize(4, 4), new Vector(96, 96));
+                if (r.Name == "untaken.png") untaken = bmp;
+                return bmp;
+            });
+            Assert.True(task!.Wait(TimeSpan.FromSeconds(10)));
+            Assert.NotNull(untaken);
+
+            Assert.True(StartupArt.Take(new R("o", "taken.png", null), null, out taken));
+            Assert.NotNull(taken);
+            StartupArt.Finish(path);
+
+            Assert.Equal(new PixelSize(4, 4), taken!.PixelSize);
+            var ex1 = Record.Exception(() => _ = untaken!.PixelSize);
+            Assert.True(ex1 is ObjectDisposedException or NullReferenceException, $"Expected disposed bitmap failure, got {ex1?.GetType().Name ?? "null"}");
+
+            // Same guarantee when a mod switch invalidates prewarmed overrides mid-startup.
+            Bitmap? invalidated = null;
+            task = StartupArt.Start(path, _ => null, (r, _) =>
+            {
+                var bmp = new WriteableBitmap(
+                    new PixelSize(4, 4), new Vector(96, 96));
+                if (r.Name == "untaken.png") invalidated = bmp;
+                return bmp;
+            });
+            Assert.True(task!.Wait(TimeSpan.FromSeconds(10)));
+            StartupArt.InvalidateOverrides();
+            var ex2 = Record.Exception(() => _ = invalidated!.PixelSize);
+            Assert.True(ex2 is ObjectDisposedException or NullReferenceException, $"Expected disposed bitmap failure, got {ex2?.GetType().Name ?? "null"}");
+        }
+        finally
+        {
+            taken?.Dispose();
+            StartupArt.Finish(path);
+            Directory.Delete(dir, true);
+        }
     }
 }
