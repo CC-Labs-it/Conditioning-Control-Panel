@@ -8,6 +8,55 @@
         Width="440" SizeToContent="Height" CanResize="False"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         WindowDecorations="None" Background="Transparent" TransparencyLevelHint="Transparent">
+    <Window.Resources>
+        <!-- The two inline <Button.Style>s of WPF ChasterImportConfirmDialog.xaml:35-88, setters verbatim
+             (flat face, CornerRadius 6, Bold 13, no depth plank), in place of the app's Secondary/Action
+             themes, whose radius 8, depth layers and DarkPink hover the WPF dialog never had. -->
+        <ControlTheme x:Key="ChasterSkipButton" TargetType="Button">
+            <Setter Property="Background" Value="{DynamicResource PanelAccentBrush}"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Padding" Value="18,12"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="border" Background="{TemplateBinding Background}"
+                            CornerRadius="6" Padding="{TemplateBinding Padding}">
+                        <ContentPresenter Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:pointerover /template/ Border#border">
+                <Setter Property="Background" Value="{DynamicResource PanelAccentHoverBrush}"/>
+            </Style>
+        </ControlTheme>
+        <ControlTheme x:Key="ChasterAllowButton" TargetType="Button">
+            <Setter Property="Background" Value="{StaticResource PinkBrush}"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Padding" Value="24,12"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="border" Background="{TemplateBinding Background}"
+                            CornerRadius="6" Padding="{TemplateBinding Padding}">
+                        <ContentPresenter Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:pointerover /template/ Border#border">
+                <Setter Property="Background" Value="#FF8DC7"/>
+            </Style>
+        </ControlTheme>
+    </Window.Resources>
     <Border Background="{DynamicResource DarkerBgBrush}" BorderBrush="{StaticResource PinkBrush}" BorderThickness="2" CornerRadius="12">
         <Grid Margin="25" RowDefinitions="Auto,Auto,Auto">
             <TextBlock Grid.Row="0" Text="{loc:Str chaster_import_title}" Foreground="{StaticResource PinkBrush}" FontSize="20"
@@ -20,12 +69,12 @@
                 </Border>
             </StackPanel>
             <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
-                <Button x:Name="BtnSkip" Theme="{StaticResource SecondaryButton}" Margin="0,0,10,0" Padding="18,12"
+                <Button x:Name="BtnSkip" Theme="{StaticResource ChasterSkipButton}" Margin="0,0,10,0"
                         IsCancel="True" IsDefault="True" Click="BtnSkip_Click">
-                    <TextBlock Text="{loc:Str chaster_import_skip}" FontWeight="Bold" FontSize="13"/>
+                    <TextBlock Text="{loc:Str chaster_import_skip}"/>
                 </Button>
-                <Button x:Name="BtnAllow" Theme="{StaticResource ActionButton}" Padding="24,12" Click="BtnAllow_Click">
-                    <TextBlock Text="{loc:Str chaster_import_allow}" FontWeight="Bold" FontSize="13"/>
+                <Button x:Name="BtnAllow" Theme="{StaticResource ChasterAllowButton}" Click="BtnAllow_Click">
+                    <TextBlock Text="{loc:Str chaster_import_allow}"/>
                 </Button>
             </StackPanel>
         </Grid>
