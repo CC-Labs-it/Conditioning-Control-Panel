@@ -31,6 +31,10 @@ public sealed class HelpButtonsTests
     // Not a "?": WPF opens these from HelpVideoWindow (Session Editor ?, webcam calibration).
     private static readonly string[] VideoWindowLoops = { "SessionEditor", "WebcamCalibration" };
 
+    // The eight V2 loops ("Super" + effect) open from each feature's gold box "?" (SuperHelpLoopsTests) and the
+    // V2 pill on the base card, both through SuperDoor.Help; the Studio rack shows one feature page at a time.
+    private static readonly string[] SuperLoops = System.Enum.GetNames<ConditioningControlPanel.Services.Super.SuperEffect>().Select(n => "Super" + n).ToArray();
+
     private static readonly string[] Tabs =
     {
         "settings", "studio", "presets", "haptics", "companion", "awareness", "playeyes", "gradedintake",   // "play" opens the launcher (declutter wave 2)
@@ -105,9 +109,9 @@ public sealed class HelpButtonsTests
             if (pass is null || HelpPopover.SectionOf(pass) != "IntakePass") problems.Add("BtnIntakePassHelp: not attached");
             Assert.True(problems.Count == 0, string.Join("\n", problems));
 
-            var reachable = buttons.Select(HelpPopover.SectionOf).Concat(VideoWindowLoops).ToHashSet();
+            var reachable = buttons.Select(HelpPopover.SectionOf).Concat(VideoWindowLoops).Concat(SuperLoops).ToHashSet();
             var orphans = HelpLoopRegistry.Ids.Where(id => !reachable.Contains(id)).OrderBy(x => x).ToList();
-            Assert.True(HelpLoopRegistry.Ids.Count == 23 && orphans.Count == 0,
+            Assert.True(HelpLoopRegistry.Ids.Count == 31 && orphans.Count == 0,
                 $"{HelpLoopRegistry.Ids.Count} loops; no ? opens: {string.Join(", ", orphans)}");
         }
         finally

@@ -19,6 +19,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.HelpLoops
 
         public Color AccentColor { get; }
 
+        public IBrush Ground { get; } = Solid("#110d1c");
         public IBrush Window { get; } = Solid("#221a38");
         public IBrush WindowBorder { get; } = Solid("#3b3060");
         public IBrush WindowBar { get; } = Solid("#2d2349");
