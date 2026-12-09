@@ -339,6 +339,7 @@ public sealed class PanicSurfacesTests
         "chaos",
         "chaos-hub-music",
         "chaos-flash",
+        "backroom-overlays",
         "gif-cascade",
         "chaos-announcer",
         "chaos-dvd",

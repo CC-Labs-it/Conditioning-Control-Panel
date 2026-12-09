@@ -277,13 +277,19 @@ public sealed partial class GameWindowTests
             until = DateTime.UtcNow.AddSeconds(10);
             while (sent.Count < 3 && DateTime.UtcNow < until) Dispatcher.UIThread.RunJobs();
             Assert.EndsWith("/ccp.assets/images/spin.gif", (string?)sent[2]["gifs"]!.Single()["url"]);
+            w.DesktopFxFactory = () => new ConditioningControlPanel.Avalonia.Views.BackRoom.RoomDesktopFx(w, _ => null, () => null, new FxClock())
+            {
+                Burst = (_, _, _, _, _) => { }, StopBurst = _ => { }, StopWash = () => { }, StopGifFrom = () => { },
+                StopSpiral = () => { }, TunnelCancel = () => { }, DrainRelease = () => { },
+            };
             // WPF BackRoomBridge.OnFx: every fx gets its fx-ack at once, or the page waits out 4 s per effect.
             w.Web.OnWebMessage("{\"type\":\"fx\",\"token\":\"t7\",\"fxId\":\"fx.gif_storm\",\"station\":\"breakout\",\"symbols\":[]}");
             var ack = sent.Last();
             Assert.Equal("fx-ack", (string?)ack["type"]);
             Assert.Equal("t7", (string?)ack["token"]);
-            Assert.Equal(new[] { "gif-rain", "glitch-bubbles" }, ack["fired"]!.Select(x => (string?)x));
-            Assert.All(ack["skipped"]!, skip => Assert.Equal("unknown", (string?)skip["why"]));
+            // WPF supports every primitive: the storm's flash burst goes to the desktop beside the rain and the glitch.
+            Assert.Equal(new[] { "flash-burst", "gif-rain", "glitch-bubbles" }, ack["fired"]!.Select(x => (string?)x));
+            Assert.Empty(ack["skipped"]!);
             w.Web.OnWebMessage("{\"type\":\"fx\",\"token\":\"t8\",\"fxId\":\"fx.unknown\",\"station\":\"breakout\"}");
             var unknown = sent.Last();
             Assert.Equal("t8", (string?)unknown["token"]);

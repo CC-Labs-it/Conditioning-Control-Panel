@@ -263,12 +263,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         /// <summary>WPF BuildShatter/DrawShards: hard-edged pieces of the letterboxed image,
         /// no glow halo, stepping the shared pixel-space physics on the monitor it is on now.</summary>
-        internal bool TryBeginShatter(MotionLevel motion, Random rng)
+        internal bool TryBeginShatter(MotionLevel motion, Random rng, bool ninePieces = false)
         {
             if (Exit != null || Shatter != null || DeckShatter != null || _image.Source is not { } source) return false;
             var (x, y, fit, scale, bounds) = PictureOnScreen(source);
             var state = FlashShatter.Create(x, y, fit.Width * scale, fit.Height * scale,
-                bounds.X, bounds.Y, bounds.Width, bounds.Height, motion, rng);
+                bounds.X, bounds.Y, bounds.Width, bounds.Height, motion, rng, ninePieces);
             if (state.Shards.Length == 0) return false; // Motion Off falls through to FlashExit, like WPF.
             // WPF FlashLayer.cs:103,181-188 holds the current frame for the entire shatter.
             // A video sink reuses and eventually disposes its writable bitmap on eviction.
@@ -567,6 +567,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private Panel? _dodgeRing;
         private global::Avalonia.Controls.Shapes.Arc? _dodgeArc;
         internal bool IsNatasha { get; set; }
+        /// <summary>WPF FlashWindow.PreviewV2: an authored Back Room burst (always clickable, a slow drift in its
+        /// peripheral lane, a nine-piece break, never Natasha's).</summary>
+        internal bool PreviewV2 { get; set; }
         /// <summary>FlashOverlay.Clock timestamp when the 4 s dodge ring empties.</summary>
         internal long NatashaDodgeUntil { get; private set; }
         /// <summary>WPF FlashService.cs:6016: a fling threw the red flash away before its ring emptied.</summary>

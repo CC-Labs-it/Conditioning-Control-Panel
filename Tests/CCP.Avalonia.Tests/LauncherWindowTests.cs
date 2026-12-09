@@ -931,11 +931,11 @@ public sealed class LauncherWindowTests
         Assert.False(shell.IsVisible);
 
         // Declutter 2026-11-15: the launcher opens on its two doors and no tiles; the Games door's page holds
-        // the destinations this head has: Terms & Conditioning, the one Breakout card, Piece by Piece, Racing
-        // Thoughts, Down the Rabbit Hole and Goon game hosts, then the intake tab.
+        // WPF's destinations (LauncherCatalogue.Build): the Back Room, Terms & Conditioning, the one Breakout card, Piece by
+        // Piece, Racing Thoughts, Down the Rabbit Hole, the Arcademy and Goon game hosts, then the intake tab.
         Assert.Empty(Tiles(launcher));
         Seat(launcher);
-        Assert.Equal(new[] { "tc", "breakout", "piecebypiece", "race", "raceclassic", "dtrh", "goon", "intake" }, Tiles(launcher));
+        Assert.Equal(new[] { "backroom", "tc", "breakout", "piecebypiece", "race", "raceclassic", "dtrh", "arcademy", "goon", "intake" }, Tiles(launcher));
         var tile = launcher.FindControl<UniformGrid>("GamesGrid")!.Children[^1];
         Assert.Contains(Loc.Get("launcher_game_intake_title"), Texts(tile));
         Assert.Contains(Loc.Get("launcher_play"), Texts(tile));
@@ -984,8 +984,9 @@ public sealed class LauncherWindowTests
         LauncherWindow.BackToLauncher(shell);
         Dispatcher.UIThread.RunJobs();
         double old = LauncherWindow.Instance!.Bounds.Height;
-        // s20-tc-host: the Games door's eight real tiles (T&C and Goon joined) overflow the 800 px window, so seating it
-        // is the one grow; after it the block fits and sits centred (WPF FitTiles).
+        // The Games door's ten real tiles (WPF LauncherCatalogue: the Back Room and the Arcademy joined) overflow the 800 px
+        // window, so seating it is the one grow; after it the block sits centred, or, when the work area caps the grow short
+        // of it, scrolls from the top (WPF FitTiles).
         var w = Seat(LauncherWindow.Instance!);
         var grid = w.FindControl<UniformGrid>("GamesGrid")!;
         double grown = w.Height;
@@ -993,7 +994,9 @@ public sealed class LauncherWindowTests
         var wa = w.Screens.ScreenFromWindow(w)!;
         Assert.True(grown <= wa.WorkingArea.Height / wa.Scaling + 0.5);
         Assert.InRange(w.Position.Y, wa.WorkingArea.Y, wa.WorkingArea.Bottom - (int)Math.Ceiling(grown * wa.Scaling));
-        Assert.Equal(global::Avalonia.Layout.VerticalAlignment.Center, grid.VerticalAlignment);
+        if (grid.VerticalAlignment == global::Avalonia.Layout.VerticalAlignment.Top)
+            Assert.True(grown >= wa.WorkingArea.Height / wa.Scaling - 1, $"a scrolling grid needs the grow capped at the work area ({grown})");
+        else Assert.Equal(global::Avalonia.Layout.VerticalAlignment.Center, grid.VerticalAlignment);
 
         // Once: more overflow scrolls rather than growing again, and a hand resize is never fought.
         for (int i = 0; i < 8; i++) grid.Children.Add(new Border());
@@ -1004,6 +1007,25 @@ public sealed class LauncherWindowTests
         Dispatcher.UIThread.RunJobs();
         w.SeatGrid();
         Assert.Equal(old, w.Height);
+    });
+
+    /// <summary>WPF LauncherCatalogue.Build (:243-330): the same tiles in the same order, the Back Room and the
+    /// Arcademy included; the Back Room never locked, the Arcademy padlocked below Lab.</summary>
+    [Fact]
+    public void TheGameTiles_AreWpfs_InWpfsOrder() => Run(_ =>
+    {
+        var lab = CoreEntitlement.HasLabProvider;
+        try
+        {
+            Assert.Equal(new[] { "backroom", "tc", "breakoutdemo", "breakout", "piecebypiece", "race", "raceclassic", "dtrh", "arcademy", "goon", "intake" },
+                LauncherWindow.VisibleCards.Select(c => c.Id).ToArray());
+            Assert.False(LauncherWindow.Destinations["backroom"].Locked());
+            CoreEntitlement.HasLabProvider = () => false;
+            Assert.True(LauncherWindow.Destinations["arcademy"].Locked());
+            CoreEntitlement.HasLabProvider = () => true;
+            Assert.False(LauncherWindow.Destinations["arcademy"].Locked());
+        }
+        finally { CoreEntitlement.HasLabProvider = lab; }
     });
 
     /// <summary>WPF LauncherCatalogue.cs:330: the Goon door is the Games tile, always available and never
@@ -1238,7 +1260,7 @@ public sealed class LauncherWindowTests
         Assert.Equal("gradedintake", shell.CurrentTab);
         Assert.False(LauncherWindow.Instance!.IsVisible);
 
-        LauncherWindow.Boot = BootDecision.GameFirst("arcademy");   // a WPF game with no host on this head
+        LauncherWindow.Boot = BootDecision.GameFirst("loom");   // a tool, never a --game target (LauncherCards.Find: games only)
         LauncherWindow.RouteBoot(shell);
         Dispatcher.UIThread.RunJobs();
         Assert.False(shell.IsVisible);

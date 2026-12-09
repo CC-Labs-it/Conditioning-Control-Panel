@@ -33,8 +33,13 @@ internal sealed partial class GameWindow
             sp => { if (Identity() != null) adopt(sp); }, PrizeOwnership.ApplySnapshot, url);
     };
     // WPF BackRoomHostService.cs:26,312-318: free room with one account gate.
-    static partial void RegisterBackRoom(Dictionary<string, Game> games) =>
+    static partial void RegisterBackRoom(Dictionary<string, Game> games)
+    {
         games[BackRoomId] = new(BackRoomId, "play_backroom_title", "backroom/index.html", BackRoomGate);
+        // WPF App.xaml.cs:3148: the room page's end-card funnel message (Core BackRoomBridge, contract C10) counts and
+        // opens a plan's checkout through the one funnel path; unseeded, the bridge drops it.
+        BackRoomBridge.FunnelMessage ??= (m, mayOpen) => FunnelPageMessage.Handle(m, mayOpen);
+    }
     partial void HandleBackRoomMessage(JObject message, ref bool handled)
     {
         HandleBackRoom(message);
@@ -77,6 +82,17 @@ internal sealed partial class GameWindow
         _roomPanicSuspended = false;
         _room?.Suspend(false, "panic");
     }
+    /// <summary>WPF BackRoomHostService.cs:435 <c>NoteEvent = key => App.FeatureDayLog?.Note(key)</c>. Tests replace it.</summary>
+    internal static Action<string> RoomNoteEvent { get; set; } = key => App.FeatureDayLog?.Note(key);
+    /// <summary>WPF BackRoomHostService.cs:437 <c>Haptic = BackRoomHapticDirector.OnHaptic</c>. Tests replace it.</summary>
+    internal static Action<BackRoomHaptic> RoomHaptic { get; set; } = ConditioningControlPanel.Services.Haptics.BackRoomHapticDirector.OnHaptic;
+    /// <summary>WPF BackRoomHostService.Media (<c>new BackRoomMedia(LexOrFallback)</c>): the player's own animated pictures
+    /// and the warm Scrolller clip pool, with the bundled loops as the floor. Built per window because its urls go through
+    /// this window's loopback server. Tests replace it.</summary>
+    internal static Func<GameWindow, IBackRoomMedia> RoomMediaFactory = w => ConditioningControlPanel.Avalonia.Views.BackRoom.RoomMediaFeed.Live(
+        rel => w._server!.AssetUrl(rel), rel => w._server!.Url(rel));
+    private IBackRoomMedia? _roomMedia;
+    private bool _roomLastFullBreakout;
     private BackRoomBridge? _room;
     private AppSettings? _roomSettings;
     private SettingsService? _roomService;
@@ -85,6 +101,10 @@ internal sealed partial class GameWindow
     private void OpenBackRoom()
     {
         _roomAccount = FriendsHead.Identity()?.UnifiedId;
+        _roomMedia = RoomMediaFactory(this);
+        // WPF Launch (:343): start filling the remote picture pool now, so the first wall is the one the player asked for.
+        // A local-only room makes this a no-op; a pool still warm from the last visit is kept and dealt from at once.
+        try { _roomMedia.WarmForRoomOpen(); } catch (Exception ex) { Log.Debug("BackRoom: warm: {E}", ex.Message); }
         _room = new BackRoomBridge(new BackRoomBridge.Deps
         {
             // WPF BackRoomHostService.cs:424,750-755: inline on the UI thread, else marshalled.
@@ -97,9 +117,13 @@ internal sealed partial class GameWindow
             // WPF BackRoomHostService.cs:429 Fx = Fx: picture washes, GIF rain and station subliminals. WPF :431 also
             // passes Voice; this head has no recorded-clip room voice yet, so the bridge keeps its silent default.
             Fx = HubRoomEffects,
-            Media = new BundledRoomMedia(() => _server!),
+            Media = _roomMedia,
             BuildInit = BackRoomInit,
             SlotLanded = ChasterHead.SlotLanded,
+            // WPF BackRoomHostService.cs:435-437: a station opening is a feature-day event (e_backroom_<station>), and
+            // a station's flat pulses reach the toy (10.23; the director gates on the haptics settings).
+            NoteEvent = key => RoomNoteEvent(key),
+            Haptic = pulse => RoomHaptic(pulse),
             CloseWindow = () => { if (!_closing) Close(); },
             Schedule = (delay, action) =>
             {
@@ -108,8 +132,10 @@ internal sealed partial class GameWindow
             },
             OnUi = action => Dispatcher.UIThread.Post(action),
             OffUi = action => Task.Run(action),
-            SetSp = sp => { if (SameRoomAccount()) CoreSettings.Current.SkillPoints = sp; },
+            // WPF :441: the room's balance goes through the Sparkles ledger, tagged as the Back Room's.
+            SetSp = sp => { if (SameRoomAccount()) ConditioningControlPanel.Services.Prizes.SparklesLedger.Write(CoreSettings.Current, sp, ConditioningControlPanel.Services.Prizes.SparkleSource.BackRoom); },
             SetOption = option => Dispatcher.UIThread.Post(() => ApplyBackRoomOption(option)),
+            Log = msg => Serilog.Log.Debug("BackRoom: {Msg}", msg),   // WPF :445
         });
         _roomService = CoreSettings.Service;
         if (_roomService != null) _roomService.CurrentReplaced += ReplaceRoomSettings;
@@ -127,16 +153,32 @@ internal sealed partial class GameWindow
             _room?.OnSpChanged(CoreSettings.Current.SkillPoints, "sync");
         }
     }
-    // WPF BackRoomHostService.cs:689-720: external balance and settings changes reach an open room.
+    // WPF BackRoomHostService.cs:796-816: external balance and settings changes reach an open room.
     private void RoomSettingChanged(object? sender, PropertyChangedEventArgs e)
     {
+        // WPF :799: an account change re-reads Breakout access (the in-room station's demo or full game).
+        if (e.PropertyName == nameof(AppSettings.UnifiedId) && IsReady && !_closing) PushRoomBreakoutAccess();
         // WPF BackRoomHostService.cs:367-380 keeps the room open on an account change; writes stay pinned.
         if (!SameRoomAccount() || !IsReady) return;
         if (e.PropertyName == nameof(AppSettings.SkillPoints))
             _room?.OnSpChanged(CoreSettings.Current.SkillPoints, "settings");
-        else if (e.PropertyName?.StartsWith("BackRoom", StringComparison.Ordinal) == true ||
-                 e.PropertyName == nameof(AppSettings.MotionLevel))
+        else if (e.PropertyName != null && BackRoomWire.SettingsFrameProperties.Contains(e.PropertyName))
             _room?.PushSettings(BackRoomSettings("settings"));
+        // WPF :806-815: the pool is keyed to a source and a niche selection; a change (or consent withdrawn) drains
+        // it so the re-deal the frame above asks for gets new pictures, not the old ones again.
+        if (e.PropertyName != null && BackRoomWire.RepoolProperties.Contains(e.PropertyName))
+        {
+            try { _roomMedia?.ReleaseWarmPool(); _roomMedia?.WarmForRoomOpen(); }
+            catch (Exception ex) { Log.Debug("BackRoom: repool: {E}", ex.Message); }
+        }
+    }
+
+    // WPF PushBreakoutAccess (:847): a settings frame only when full access actually moved.
+    private void PushRoomBreakoutAccess()
+    {
+        if (_room == null) return;
+        if (FullBreakoutAllowedSafe() == _roomLastFullBreakout) return;
+        _room.PushSettings(BackRoomSettings("settings"));
     }
     private void DisposeBackRoom()
     {
@@ -151,6 +193,13 @@ internal sealed partial class GameWindow
         else if ((string?)message["type"] == "boot-error") Close();
         else if ((string?)message["type"] == "game-open") OpenRaceFromRoom(message);
         else if (IsCounterRequest(message, out var tab)) OpenRoomCounter(tab);
+        else if (message["type"]?.Type == JTokenType.String && (string?)message["type"] == "breakout-wall")
+        {
+            // WPF BackRoomHostService.cs:514-519 (Sparkles B1): one medal per wall the in-room Breakout station clears;
+            // the results slip lands over the play field when the receipt comes in.
+            DeliverSparkles(ConditioningControlPanel.Services.Sparkles.Claims.SparklesPageResults.Send(
+                ConditioningControlPanel.Services.Sparkles.Claims.SparklesPageResults.BreakoutWall(message), SparklesHead.Service));
+        }
         else _room?.Handle(message);
     }
 
@@ -275,67 +324,110 @@ internal sealed partial class GameWindow
     // WPF BackRoomHostService.cs:590-648. No token or server URL is sent to the page.
     private object BackRoomInit()
     {
-        var result = JObject.FromObject(BackRoomSettings("init"));
-        result["protocol"] = BackRoomBridge.Protocol;
-        result["sp"] = CoreSettings.Current.SkillPoints;
-        result["lang"] = CoreSettings.Current.Language;
-        result["welcomeSeen"] = CoreSettings.Current.BackRoomWelcomeSeen;
-        result["lex"] = JObject.FromObject(LocalizationManager.Instance.KeysWithPrefix("br_")
-            .ToDictionary(k => k, Loc.Get));
-        result["stations"] = JArray.FromObject(BackRoomApi.Ops.Keys);
-        result["open"] = null;
-        result["breakoutStandalone"] = false;
-        // WPF BuildInit (:671): the counter + E opens the Prize Counter (open-prize-counter, contract 1) instead of the
-        // 2D station cards.
-        result["prizeCounter"] = true;
-        return result;
-    }
-    private static object BackRoomSettings(string type)
-    {
         var s = CoreSettings.Current;
-        return new
-        {
-            type, reduced = s.MotionLevel != MotionLevel.Full,
-            motion = s.MotionLevel.ToString().ToLowerInvariant(),
-            intensity = s.MotionLevel == MotionLevel.Full ? s.BackRoomFxIntensity.ToString().ToLowerInvariant() : "calm",
-            intensityChoice = s.BackRoomFxIntensity.ToString().ToLowerInvariant(),
-            invertLook = s.BackRoomInvertLook,
-            gates = new { flash = true, subliminal = true, spiral = true, brainDrain = true, tunnel = s.BackRoomTunnel, melt = s.BackRoomMelt },
-            audio = new { sub = s.BackRoomSubVolume / 100.0, sfx = s.BackRoomSfxVolume / 100.0, music = s.BackRoomMusicVolume / 100.0 },
-        };
+        _roomLastFullBreakout = FullBreakoutAllowedSafe();
+        return RoomInitWire(s, _roomLastFullBreakout, LocalizationManager.Instance.CurrentLanguage,
+            Lex(LocalizationManager.Instance.KeysWithPrefix("br_")), RoomPlans(), RoomBubbleSkin(), RoomRacingTracks());
     }
 
-    // WPF BackRoomHostService.cs:60-87. Remaining media options belong with the real media feed.
+    private object BackRoomSettings(string type)
+    {
+        _roomLastFullBreakout = FullBreakoutAllowedSafe();
+        return RoomSettingsWire(type, CoreSettings.Current, _roomLastFullBreakout, RoomBubbleSkin());
+    }
+
+    /// <summary>WPF BuildInit (:659-693), field for field. The room is never the standalone Breakout page, so
+    /// <c>breakout</c> is the account's current access (WPF <c>BreakoutAccess.Current(false)</c>) and the audio is the
+    /// room's own three levels.</summary>
+    internal static JObject RoomInitWire(AppSettings s, bool fullBreakout, string lang, IDictionary<string, string> lex,
+        JToken? plans, string bubbleSkin, int[] racingTracks)
+    {
+        var motion = s.MotionLevel;
+        return JObject.FromObject(new
+        {
+            type = "init",
+            protocol = BackRoomBridge.Protocol,
+            racingTracks,
+            breakout = BreakoutEntitlementWire(fullBreakout),
+            breakoutStandalone = false,
+            sp = s.SkillPoints,
+            reduced = motion != MotionLevel.Full,
+            invertLook = s.BackRoomInvertLook,
+            welcomeSeen = s.BackRoomWelcomeSeen,
+            motion = motion.ToString().ToLowerInvariant(),
+            intensity = BackRoomWire.IntensityWire(s, motion),
+            lang,
+            gates = BackRoomWire.GatesWire(s), media = BackRoomWire.MediaWire(s), audio = BackRoomWire.AudioWire(s),
+            intensityChoice = BackRoomWire.IntensityChoiceWire(s),
+            lex,
+            stations = BackRoomApi.Ops.Keys.ToArray(),
+            open = (bool?)null,
+            // WPF :685: the counter + E opens the Prize Counter (open-prize-counter, contract 1), not the 2D cards.
+            prizeCounter = true,
+            // WPF :688: the plan list for the end cards (Breakout demo end, bank cash-out); a price shows only with it.
+            plans,
+            // WPF :690: the worn bubble skin for Breakout's bubbles (soap = today's bubble).
+            bubbleSkin,
+        });
+    }
+
+    /// <summary>WPF SettingsMessage (:700-714), field for field.</summary>
+    internal static JObject RoomSettingsWire(string type, AppSettings s, bool fullBreakout, string bubbleSkin)
+    {
+        var motion = s.MotionLevel;
+        return JObject.FromObject(new
+        {
+            type, motion = motion.ToString().ToLowerInvariant(), intensity = BackRoomWire.IntensityWire(s, motion),
+            breakout = BreakoutEntitlementWire(fullBreakout),
+            breakoutStandalone = false,
+            reduced = motion != MotionLevel.Full, gates = BackRoomWire.GatesWire(s), intensityChoice = BackRoomWire.IntensityChoiceWire(s),
+            invertLook = s.BackRoomInvertLook,
+            media = BackRoomWire.MediaWire(s), audio = BackRoomWire.AudioWire(s),
+            bubbleSkin,
+        });
+    }
+
+    /// <summary>WPF BreakoutAccess.Project (BreakoutAccess.cs:12): the full game (8 story walls, endless) or the demo.</summary>
+    internal static object BreakoutEntitlementWire(bool fullAllowed) => fullAllowed
+        ? new { storyLimit = 8, endless = true, demo = false }
+        : new { storyLimit = 3, endless = false, demo = true };
+
+    private static bool FullBreakoutAllowedSafe()
+    {
+        try { return FullBreakoutAllowed; }
+        catch (Exception ex) { Log.Debug("BackRoom: breakout access: {E}", ex.Message); return false; }
+    }
+
+    /// <summary>WPF Lex (:37): each key once, in the current language.</summary>
+    private static Dictionary<string, string> Lex(IEnumerable<string> keys) =>
+        keys.Distinct(StringComparer.Ordinal).ToDictionary(k => k, Loc.Get, StringComparer.Ordinal);
+
+    private static JToken? RoomPlans()
+    {
+        try { return ConditioningControlPanel.Services.Vault.PlanCatalog.ToWire(ConditioningControlPanel.Services.Vault.PlanCatalog.Current); }
+        catch (Exception ex) { Log.Debug("BackRoom: plans: {E}", ex.Message); return null; }
+    }
+
+    private static string RoomBubbleSkin()
+    {
+        try { return ConditioningControlPanel.BubbleCore.BubbleSkinChoice.Current(); }
+        catch (Exception ex) { Log.Debug("BackRoom: bubble skin: {E}", ex.Message); return "soap"; }
+    }
+
+    /// <summary>WPF :666 <c>RacingAccess.PurchasedTracks</c>: the room keeps reading real purchases.</summary>
+    private static int[] RoomRacingTracks()
+    {
+        try { return ConditioningControlPanel.Services.Race.RacingAccess.PurchasedTracks; }
+        catch (Exception ex) { Log.Debug("BackRoom: racing tracks: {E}", ex.Message); return Array.Empty<int>(); }
+    }
+
+    // WPF SetOption (:438-443): every validated room-option, media source and niche add / remove / toggle included,
+    // goes through the one writer (WPF ApplyRoomOption, here BackRoomWire) and is saved.
     private void ApplyBackRoomOption(BackRoomBridge.RoomOption option)
     {
         if (!SameRoomAccount()) return;
-        var s = CoreSettings.Current;
-        switch (option.Key)
-        {
-            case BackRoomBridge.OptionTunnel: s.BackRoomTunnel = option.On; break;
-            case BackRoomBridge.OptionMelt: s.BackRoomMelt = option.On; break;
-            case BackRoomBridge.OptionInvertLook: s.BackRoomInvertLook = option.On; break;
-            case BackRoomBridge.OptionWelcomeSeen: s.BackRoomWelcomeSeen = option.On; break;
-            case BackRoomBridge.OptionIntensity when option.Intensity is { } i: s.BackRoomFxIntensity = i; break;
-            case BackRoomBridge.OptionSubVolume when option.Level is { } sub: s.BackRoomSubVolume = sub; break;
-            case BackRoomBridge.OptionSfxVolume when option.Level is { } sfx: s.BackRoomSfxVolume = sfx; break;
-            case BackRoomBridge.OptionMusicVolume when option.Level is { } music: s.BackRoomMusicVolume = music; break;
-            default: return;
-        }
+        BackRoomWire.ApplyRoomOption(CoreSettings.Current, option);
         CoreSettings.Save();
-    }
-
-    // WPF BackRoomMedia.cs:60-61,296-316: bundled fallback art, mapped through this head's asset server.
-    private sealed class BundledRoomMedia(Func<WebAssetServer> server) : IBackRoomMedia
-    {
-        public BackRoomMediaDeal Deal(string station, int seed, int count = 4)
-        {
-            var deal = new NullBackRoomMedia(Loc.Get).Deal(station, seed, count);
-            return deal with { Gifs = deal.Gifs.Select(g => g with
-            {
-                Url = server().Url(new Uri(g.Url).AbsolutePath.TrimStart('/')),
-            }).ToArray() };
-        }
     }
 
     private sealed class OfflineRoomRelay : IBackRoomRelay

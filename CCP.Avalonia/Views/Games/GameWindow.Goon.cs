@@ -134,6 +134,8 @@ internal sealed partial class GameWindow
     internal static bool GoonJoiningAllowed => !CoreSettings.Current.OfflineMode && GoonHostRules.JoiningAllowed();
 
     private static GameWindow? LiveGoonWindow() { lock (Open) return Open.FirstOrDefault(w => string.Equals(w.Spec.Id, "goon", StringComparison.OrdinalIgnoreCase) && !w._closing); }
+    /// <summary>WPF GoonHostService.IsActive: a Goon window is open (the friends landing copies the code then).</summary>
+    internal static bool IsGoonOpen => LiveGoonWindow() != null;
 
     private static void RaiseSafe(Action? handlers)
     {

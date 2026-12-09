@@ -2429,6 +2429,9 @@ namespace ConditioningControlPanel.Avalonia
             try { Platform.LayeredAudio.Instance?.Shutdown(); } catch { }
             try { ReleaseContent?.Dispose(); } catch { }
             try { Platform.ChasterHead.Service?.Dispose(); } catch { }
+            // WPF ShutdownFlush (BackRoomRemotePool.ReleaseShared): the room's warm Scrolller clips outlive a room close
+            // for a quick re-open, never the app: every materialized file goes back now.
+            try { Views.BackRoom.RoomClipPool.ReleaseShared(); } catch { }
 
             ExitStep("final sync push and saves");
             // WPF App.OnExit: a best-effort final push, capped at 2 s (off the UI thread, as WPF's Task.Run).

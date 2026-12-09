@@ -192,6 +192,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 try { RaceNoteUsage(GoonId); }   // WPF GoonHostService.cs:258 NoteOpen("goon")
                 catch (Exception ex) { Log.Debug(ex, "[Game] goon usage failed"); }
             }
+            if (spec.Id == BackRoomId)
+            {
+                try { RaceNoteUsage(BackRoomId); }   // WPF BackRoomHostService.cs:331 NoteOpen("backroom")
+                catch (Exception ex) { Log.Debug(ex, "[Game] backroom usage failed"); }
+            }
             if (spec.Id == "arcademy")
             {
                 try { ConditioningControlPanel.Services.EmiDesk.EmiState.NoteUsage("arcademy"); }
@@ -442,6 +447,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             {
                 OpenBackRoom(); // the bridge must exist before an early page ready
                 Closed += (_, _) => DisposeBackRoom();
+                // WPF BackRoomHostService.cs:390 and DisposeAll: the room is the friends' presence activity until it closes.
+                Opened += (_, _) => { try { FriendsHead.Service?.EnterActivity(ConditioningControlPanel.Services.Friends.PresenceActivity.BackRoom); } catch (Exception ex) { Log.Debug(ex, "[Friends] enter BackRoom"); } };
+                Closed += (_, _) => { try { FriendsHead.Service?.LeaveActivity(ConditioningControlPanel.Services.Friends.PresenceActivity.BackRoom); } catch (Exception ex) { Log.Debug(ex, "[Friends] leave BackRoom"); } };
                 Activated += (_, _) => OnBackRoomActivated();   // GameWindow.BackRoom.cs (WPF BackRoomHostService.cs:641)
                 PropertyChanged += (_, e) =>
                 {
