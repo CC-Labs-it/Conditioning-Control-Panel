@@ -1,17 +1,17 @@
 <!-- PORTED from ConditioningControlPanel/Features/MonitorTargetPicker.xaml: the app-wide
-     "Show content on" picker (All monitors / Primary only / one named monitor). -->
+     "Show content on" picker (All monitors / Primary only / one named monitor).
+     7.4.5 Readable Rows: an OptionRow (MinHeight 46) with a RowLabel and the Screens emblem. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
+             xmlns:rows="using:ConditioningControlPanel.Avalonia.Controls.Rows"
              x:Class="ConditioningControlPanel.Avalonia.Views.Features.MonitorTargetPicker">
-    <Grid MinHeight="34" Background="Transparent" ColumnDefinitions="*,Auto"
+    <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ColumnDefinitions="*,Auto"
           ToolTip.Tip="{loc:Str tooltip_content_monitor}">
-        <TextBlock Grid.Column="0" Text="{loc:Str setting_content_monitor}"
-                   FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
-                   Foreground="{DynamicResource TextLightBrush}" VerticalAlignment="Center"
-                   Margin="0,0,12,0"/>
+        <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_content_monitor}" Emblem="Screens"
+                       Margin="0,0,12,0"/>
         <ComboBox Grid.Column="1" x:Name="CmbContentMonitor"
-                  Width="200" MinHeight="28" VerticalAlignment="Center" FontSize="11"
-                  Theme="{StaticResource DarkComboBoxStyle}"/>
+                  Width="200" MinHeight="28" VerticalAlignment="Center"
+                  Theme="{StaticResource RowComboBoxStyle}"/>
     </Grid>
 </UserControl>
