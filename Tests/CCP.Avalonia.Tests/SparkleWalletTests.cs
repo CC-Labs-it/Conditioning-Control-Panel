@@ -313,4 +313,30 @@ public sealed class SparkleWalletTests
         }
         finally { w?.Close(); CoreSettings.ServiceProvider = oldProvider; }
     });
+
+    /// <summary>Audit c10 item 14 (WPF SparkleWallet.xaml.cs:118): while the Sparkles flight holds an older
+    /// number on screen, the screen reader still hears the real balance.</summary>
+    [Fact]
+    public void TheAccessibleNameReadsTheBalanceNeverTheHeldNumber() => AvaloniaTestDispatcher.Run(() =>
+    {
+        Platform();
+        Window? w = null;
+        try
+        {
+            var wallet = new SparkleWallet();
+            w = new Window { Width = 300, Height = 100, Content = wallet };
+            w.Show();
+            Dispatcher.UIThread.RunJobs();
+            var button = wallet.FindControl<Button>("WalletButton")!;
+            wallet.SetBalance(1500);
+            wallet.HoldShown(1200);
+            wallet.SetBalance(1500);
+            var expected = ConditioningControlPanel.Localization.Loc.GetF("sparkle_wallet_balance",
+                1500.ToString("N0", System.Globalization.CultureInfo.CurrentCulture));
+            Assert.Equal(expected, global::Avalonia.Automation.AutomationProperties.GetName(button));
+            wallet.ReleaseShown();
+            Assert.Equal(expected, global::Avalonia.Automation.AutomationProperties.GetName(button));
+        }
+        finally { w?.Close(); }
+    });
 }

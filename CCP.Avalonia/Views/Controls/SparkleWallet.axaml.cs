@@ -139,7 +139,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         {
             _balance = Math.Max(0, balance);
             BalanceText.Text = (_held ?? _balance).ToString("N0", CultureInfo.CurrentCulture);
-            AutomationProperties.SetName(WalletButton, Loc.GetF("sparkle_wallet_balance", BalanceText.Text));
+            // The accessible name always reads the balance, never a number mid-flight (WPF :118).
+            AutomationProperties.SetName(WalletButton, Loc.GetF("sparkle_wallet_balance", _balance.ToString("N0", CultureInfo.CurrentCulture)));
         }
 
         /// <summary>Call only after a real local SP award. Never call from balance/property-change handlers.</summary>
