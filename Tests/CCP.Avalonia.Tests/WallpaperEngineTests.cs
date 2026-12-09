@@ -275,6 +275,53 @@ public sealed class WallpaperEngineTests
         Assert.Contains("apply ccp_collage_1.jpg Fill", rig.Desk.Calls);
     }
 
+    // ================================================================ doors and lifecycle (where WPF calls App.Wallpaper)
+
+    private static string RepoFile(params string[] parts) =>
+        File.ReadAllText(Path.Combine(new[] { RepoRoot() }.Concat(parts).ToArray()));
+
+    private static string RepoRoot([System.Runtime.CompilerServices.CallerFilePath] string here = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here)!, "..", ".."));
+
+    /// <summary>WPF 7.4.5 reaches Studio > Wallpaper from the Studio rack (right-click off-only) and the palette, and
+    /// calls the engine on every engine start, every stop (unless Run with CCP), panic, launch with Run with CCP,
+    /// logoff and exit. Presets, sessions, the scheduler and the Home tiles carry no wallpaper setting in WPF, so
+    /// there is nothing more to open here (a session or scheduled start reaches it through the engine start).</summary>
+    [Fact]
+    public void Every_WPF_door_and_lifecycle_call_is_wired_on_this_head()
+    {
+        var row = SettingsPaletteIndex.All.Single(e => e.Id == "rack.wallpaper");
+        var was = SettingsPaletteIndex.WallpaperDoorAvailableProvider;
+        try
+        {
+            SettingsPaletteIndex.WallpaperDoorAvailableProvider = () => true;
+            Assert.True(row.Available);
+        }
+        finally { SettingsPaletteIndex.WallpaperDoorAvailableProvider = was; }
+
+        var app = RepoFile("CCP.Avalonia", "App.axaml.cs");
+        Assert.Contains("WallpaperDoorAvailableProvider = () => true;", app);
+        Assert.Contains("WallpaperHead.Service?.StopAndFlush(", app);       // logoff / OS shutdown
+        Assert.Contains("WallpaperHead.Service?.ShutdownAsync().Wait(", app);           // exit
+        Assert.Contains("Platform.WallpaperHead.Initialize()", app);
+
+        var startStop = RepoFile("CCP.Avalonia", "Views", "Windows", "MainShellWindow.StartStop.cs");
+        var started = startStop[startStop.IndexOf("internal void OnEngineStarted()", StringComparison.Ordinal)..];
+        Assert.Contains("WallpaperHead.Service?.StartCollage()", started[..started.IndexOf("internal void ", 10, StringComparison.Ordinal)]);
+        Assert.Contains("if (!WallpaperHost.ShouldBeUp(CoreSettings.Current, engineRunning: false)) Platform.WallpaperHead.Service?.StopCollage();", startStop);
+
+        var launch = RepoFile("CCP.Avalonia", "Views", "Windows", "MainShellWindow.LaunchSettings.cs");
+        Assert.Contains("CoreSettings.Current.CollageRunWithCcp && CoreSettings.Current.HasAcceptedAgeVerification", launch);
+
+        Assert.Contains("new(\"wallpaper\", _ => Platform.WallpaperHead.PanicStop()", RepoFile("CCP.Avalonia", "Views", "Windows", "PanicSurfaces.cs"));
+
+        var rack = RepoFile("CCP.Avalonia", "Views", "Tabs", "StudioTabView.axaml.cs");
+        var entry = rack[rack.IndexOf("Add(\"wallpaper\"", StringComparison.Ordinal)..];
+        entry = entry[..entry.IndexOf("});", StringComparison.Ordinal)];
+        Assert.Contains("PanelWallpaper?.SwitchOffFromRack()", entry);   // right-click only ever switches it OFF
+        Assert.DoesNotContain("CollageWallpaperEnabled = true", entry);
+    }
+
     // ================================================================ Linux desktops (fake state, never the real one)
 
     /// <summary>A fake desktop that keeps every key it is given, so a restore is proven by comparing state.</summary>

@@ -138,9 +138,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 try { CoreEngine.Start(resumingSession: resuming, systemInitiated: systemInitiated); }   // WPF StartStop.cs:341
                 catch { Platform.DareHead.Interrupt(); throw; }
                 StartEngineRamp();
-                // WPF StartStop.cs:322-324: the collage wallpaper is an ambient desktop effect for any session (audio-only
-                // included); it does nothing unless Studio > Wallpaper is on.
-                Platform.WallpaperHead.Service?.StartCollage();
                 if (resuming) App.Sessions?.ResumeAfterEngineStart();
                 // WPF StartStop.cs:416-422; refuses unless enabled + consent + entitled. A panic stop holds
                 // Takeover off until the user restarts it (StopAutonomyForPanic), so an engine start never lifts it.
@@ -174,6 +171,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 $" | bubbles {(settings.BubblesEnabled ? "on" : "off")} | video {(settings.MandatoryVideosEnabled ? "on" : "off")}" +
                 $" | subliminal {(settings.SubliminalEnabled ? "on" : "off")}");
             if (CoreSettings.Current.AudioOnlySession) Platform.LayeredAudio.Instance?.Start(ignoreMasterToggle: true);
+            // WPF StartStop.cs:322-324: the collage wallpaper is an ambient desktop effect for any session (audio-only
+            // included), so it starts here, where every engine start lands (user, session, scheduler, remote). It does
+            // nothing unless Studio > Wallpaper is on.
+            try { Platform.WallpaperHead.Service?.StartCollage(); }
+            catch (System.Exception ex) { Serilog.Log.Warning("[Wallpaper] start with the engine failed: {E}", ex.Message); }
         }
 
         /// <summary>WPF StopEngine. Saved flags are left alone; <see cref="OnEngineStopped"/> clears the screen.

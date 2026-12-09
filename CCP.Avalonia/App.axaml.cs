@@ -2371,13 +2371,9 @@ namespace ConditioningControlPanel.Avalonia
             try { SaveAchievementsOnExit(_achievementSaveTimer, Achievements); } catch { /* the store logs write failures */ }
             ArmExitBackstop();
             // WPF App.xaml.cs:5936 restores the desktop before slow teardown.
-            try
-            {
-                var wallpaper = Platform.WallpaperHead.Service;
-                wallpaper?.ShutdownAsync().Wait(TimeSpan.FromSeconds(3));   // the collage first, then the Takeover picture
-                wallpaper?.Dynamic?.WaitStopped(TimeSpan.FromSeconds(3));   // WPF StopAndFlush: the moving one too
-            }
-            catch { }
+            // The collage first, then the Takeover picture; then WPF StopAndFlush's wait for the moving one.
+            try { Platform.WallpaperHead.Service?.ShutdownAsync().Wait(TimeSpan.FromSeconds(3)); } catch { }
+            try { Platform.WallpaperHead.Service?.Dynamic?.WaitStopped(TimeSpan.FromSeconds(3)); } catch { }
             ExitStep("media and libvlc teardown");
 
             FlushEmiDeskOnExit();   // #5632: appClosing flinch, unwire, then save emi-desk.json now
