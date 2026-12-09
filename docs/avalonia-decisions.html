@@ -2130,5 +2130,11 @@ WPF (WebView2 on Windows) has no counterpart. A user who needs it sets <code>NO_
 <li>Decision: <code>DareLook.Bare</code> builds every chromeless Dares button (Accept, Pass, Pay, the slip's tiles and word stamps) with <code>Focusable = false</code>, exactly WPF <code>Controls/Dares/DareLook.cs:314-321</code>; the choice cards were already unfocusable. Same on Windows and Linux.</li>
 <li>Tests: <code>DareLookTests.BigActPressesAndOutlinedActTintsOnHover</code> (both act buttons unfocusable).</li>
 </ul>
+<h2 id="2026-12-09-webcam-splash-wpf-lines">2026-12-09: The webcam loading splash shows WPF's three fixed lines (wave H q5 item 11; owner 1 to 1)</h2>
+<ul>
+<li>Supersedes: the 2026-12-07 entry &quot;The webcam loading splash shows the tracker's own failure text&quot;.</li>
+<li>Decision: a start that fails before it is ready ends the splash by state, exactly WPF <code>MainWindow.LabTab.cs:637-656</code> (<code>MainShellWindow.WebcamSplashEnds</code>): <code>CameraInUse</code> &quot;Camera unavailable — it may be in use by another app, or blocked by antivirus / Windows camera privacy.&quot;, <code>CameraDenied</code> &quot;Camera access denied — enable it in Windows Settings ▸ Privacy ▸ Camera, then try again.&quot;, <code>Error</code> &quot;Eye-tracking engine failed to start. See the webcam debug log for details.&quot;, <code>Stopped</code> (and a start a Stop overtook) closes quietly, and every other state leaves the splash up. WPF's lines are fixed English text with no keys, copied verbatim, dashes included. On Linux the tracker already lands its failure kinds on the same states (a camera that will not open or answer reads <code>CameraInUse</code> or <code>CameraDenied</code>, an OpenCV, model, ETW or still-closing failure <code>Error</code>), so the same three lines show there; <code>WebcamTracker.LastError</code> stays for the log only.</li>
+<li>Tests: <code>WebcamCalibrationTests.WebcamSplashSpeaksWpfsThreeLines</code>, <code>AFailedModelLoadShowsWpfsEngineLine</code>, <code>StartingTracking_ShowsTheLoadingSplash_ThenClosesItAtReady</code>, <code>PanicDuringStart_ClosesTheSplash_WithoutAnError</code>.</li>
+</ul>
 </body>
 </html>
