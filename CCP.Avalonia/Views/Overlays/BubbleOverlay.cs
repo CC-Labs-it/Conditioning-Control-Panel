@@ -90,7 +90,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private static long _frothAsked;
         private static double FrothFresh => BubbleSizing.Scale((BubbleSizing.BaseMinDip + BubbleSizing.BaseMaxDip) / 2,
             CoreSettings.Current.BubblesSize, (CoreMods.ActiveModTokenProvider?.Invoke() as ModManifest)?.BubbleScale) * FrothRules.GlassOfSprite;
-        private static bool FrothOn => _running && !_chaosOpenedWindows && !_oneShotWindows && _chaosPopped == null && _frothStar;
+        private static bool FrothOn => _running && !_chaosOpenedWindows && !_oneShotWindows && _chaosPopped == null && _frothStar && CoreSettings.Current.UnifiedOverlayHost;   // WPF BubbleService.Froth.cs:44 Bubble.UseCompositor
         private static void HookFroth()
         {
             if (_frothHooked) return;
