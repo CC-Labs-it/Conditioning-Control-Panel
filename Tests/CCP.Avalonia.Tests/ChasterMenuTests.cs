@@ -383,6 +383,58 @@ public sealed class ChasterMenuTests
         await Task.CompletedTask;
     }));
 
+    /// <summary>WPF ChasterTabView.xaml:955-967 + .xaml.cs:1225-1243 (ccp-bugs #1566): under Natasha's row a fold holds
+    /// "Red on triggers", a 1 to 10 slider for ChasterNatashaTriggerWeight; the fold opens itself when the weight is off 1x.</summary>
+    [Fact]
+    public Task NatashasTriggerWeightRowFoldsUnderTheCostsAndOpensItselfOffOneX() => AvaloniaTestDispatcher.RunAsync(() => Run(async (_, _, tab, w) =>
+    {
+        var s = CoreSettings.Current;
+        var oldWeight = s.ChasterNatashaTriggerWeight;
+        try
+        {
+            var fold = tab.FindControl<global::ConditioningControlPanel.Avalonia.Views.Features.MoreFold>("NatashaFold")!;
+            var slider = tab.FindControl<Slider>("SliderNatashaTriggerWeight")!;
+            var value = tab.FindControl<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtNatashaTriggerWeight")!;
+            Assert.Equal((1, 10), ((int)slider.Minimum, (int)slider.Maximum));
+            var label = global::Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(fold)
+                .OfType<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowLabel>().Single();
+            Assert.Equal(global::ConditioningControlPanel.Emblems.EmblemKind.Often, label.Emblem);
+            Assert.Equal(Loc.Get("chaster_natasha_trigger_weight"), label.Text);
+            Assert.Same(tab.FindControl<Border>("CostBoard"),
+                global::Avalonia.LogicalTree.LogicalExtensions.FindLogicalAncestorOfType<Border>(fold));
+
+            s.ChasterNatashaTriggerWeight = 1;
+            tab.ApplyPriceToggles();
+            Assert.False(fold.IsOpen);
+            Assert.Equal("1x", value.Text);
+
+            s.ChasterNatashaTriggerWeight = 5;
+            tab.ApplyPriceToggles();
+            Assert.True(fold.IsOpen);
+            Assert.Equal(5, slider.Value);
+            Assert.Equal("5x", value.Text);
+            Assert.Equal(5, s.ChasterNatashaTriggerWeight);   // pushing the saved value onto the row writes nothing back
+
+            slider.Value = 3;
+            Assert.Equal(3, s.ChasterNatashaTriggerWeight);
+            Assert.Equal("3x", value.Text);
+
+            if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } evidence)
+            {
+                Directory.CreateDirectory(evidence);
+                Dispatcher.UIThread.RunJobs();
+                var board = tab.FindControl<Grid>("Boards")!;
+                var at = board.TranslatePoint(new Point(0, 0), w)!.Value;
+                using var frame = w.CaptureRenderedFrame();
+                frame?.Save(Path.Combine(evidence, "ChasterTabView-linked.png"));
+                File.WriteAllText(Path.Combine(evidence, "ChasterTabView-linked.boards.txt"),
+                    $"{at.X:0} {at.Y:0} {board.Bounds.Width:0} {board.Bounds.Height:0}");
+            }
+        }
+        finally { s.ChasterNatashaTriggerWeight = oldWeight; }
+        await Task.CompletedTask;
+    }));
+
     [Fact]
     public Task ClickingAFigureOpensABoxEnterKeepsEscDropsResetClearsAndALockFreezesIt() => AvaloniaTestDispatcher.RunAsync(() => Run(async (chaster, fake, tab, w) =>
     {

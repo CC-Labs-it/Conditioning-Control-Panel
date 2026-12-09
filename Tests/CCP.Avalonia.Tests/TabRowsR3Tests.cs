@@ -78,7 +78,7 @@ public sealed class TabRowsR3Tests
     [InlineData("HapticsTabView", 21)]
     [InlineData("AwarenessTabView", 10)]
     [InlineData("LockdownTabView", 10)]
-    [InlineData("ChasterTabView", 4)]   // WPF has 5: the Natasha trigger-weight row is a gap on this head
+    [InlineData("ChasterTabView", 5)]
     [InlineData("RemoteControlTabView", 5)]
     [InlineData("SheListeningTabView", 2)]
     [InlineData("SettingsTabView", 1)]
@@ -115,6 +115,7 @@ public sealed class TabRowsR3Tests
 
                 // Second still with every fold open, so the rows behind a fold get an eye check too.
                 foreach (var ex in view.GetLogicalDescendants().OfType<Expander>()) ex.IsExpanded = true;
+                foreach (var fold in view.GetLogicalDescendants().OfType<global::ConditioningControlPanel.Avalonia.Views.Features.MoreFold>()) fold.IsOpen = true;
                 Dispatcher.UIThread.RunJobs();
                 view.InvalidateMeasure();
                 view.Measure(new Size(1100, double.PositiveInfinity));

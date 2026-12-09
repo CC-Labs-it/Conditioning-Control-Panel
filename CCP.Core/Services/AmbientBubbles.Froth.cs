@@ -29,7 +29,7 @@ namespace ConditioningControlPanel.Services
         public double FrothSquash(bool gentle) => FrothRules.Squash(_frothWob, _frothT, gentle);
         public double FrothRadius => Size * FrothRules.GlassOfSprite * _frothGrow;
         public int FrothPartCount => 1 + (FrothParts?.Count ?? 0);
-        internal bool FrothLive => !Popping && Size > 0 && (Spec == null || (AmbientTrigger && Spec.VariantId == "flash"));
+        internal bool FrothLive => !Popping && !IsNatasha && Size > 0 && (Spec == null || (AmbientTrigger && Spec.VariantId == "flash"));
 
         internal void FrothAbsorb(AmbientBubble other, double fresh, double cap)
         {
