@@ -63,10 +63,10 @@ public sealed class FeatureParityRowsTests
             s.FlashGifSpeedMultiplier = 2.5;
             var card = new VisualsFeatureControl();
             Assert.Equal(2.5, card.FindControl<Slider>("SliderGifSpeed")!.Value);
-            Assert.Equal("2.5x", card.FindControl<TextBlock>("TxtGifSpeed")!.Text);
+            Assert.Equal("2.5x", card.FindControl<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtGifSpeed")!.Text);
             card.FindControl<Slider>("SliderGifSpeed")!.Value = 0.5;
             Assert.Equal(0.5, s.FlashGifSpeedMultiplier);
-            Assert.Equal("0.5x", card.FindControl<TextBlock>("TxtGifSpeed")!.Text);
+            Assert.Equal("0.5x", card.FindControl<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtGifSpeed")!.Text);
         }
         finally { s.FlashGifSpeedMultiplier = saved; }
         return Task.CompletedTask;

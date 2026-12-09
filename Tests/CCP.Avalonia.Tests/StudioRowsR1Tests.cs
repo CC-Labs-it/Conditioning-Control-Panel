@@ -38,12 +38,14 @@ public sealed class StudioRowsR1Tests
     private static UserControl Make(string page) => page switch
     {
         "Flash" => new FlashFeatureControl(),
+        "Visuals" => new VisualsFeatureControl(),
         _ => throw new ArgumentOutOfRangeException(nameof(page)),
     };
 
     /// <summary>The page's option rows as WPF 7.4.5 writes them (RowLabels in the page's own markup).</summary>
     [Theory]
     [InlineData("Flash", 23)]
+    [InlineData("Visuals", 6)]
     public Task Page_reads_as_its_WPF_rows(string page, int rowLabels) => AvaloniaTestDispatcher.RunAsync(() =>
     {
         Boot();
