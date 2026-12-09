@@ -140,7 +140,8 @@ public sealed class HomeLayoutSync6Tests
                 // The header grid's cell (a clipping column panel holds the pill and its glow).
                 var cell = (Control)btn.Parent!;
                 while (cell.Parent is not Grid) cell = (Control)cell.Parent!;
-                Assert.Equal(2, Grid.GetColumn(cell));
+                // WPF SettingsTabView.xaml:1234-1239,1453: the star column (MinWidth 136, #1694) is column 3 (Home sweep 07c34d6c0f).
+                Assert.Equal(3, Grid.GetColumn(cell));
                 Assert.Equal(Loc.Get("btn_browser_fold_show"), label.Text);
                 Assert.Equal(Loc.Get("btn_browser_fold_show"), AutomationProperties.GetName(btn));
                 // The glow is a sibling BoxShadow layer, never an Effect on the button (P82).

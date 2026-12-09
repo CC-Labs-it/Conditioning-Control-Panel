@@ -263,6 +263,9 @@ public sealed class AwarenessConsentFlowTests
             // A welcomed profile with an empty assets folder gets the first-run folder prompt 500 ms after the shell
             // opens (e11b98b4c0); a slow consent await let that MessageDialog into OwnedWindows (Windows CI run 47828456080).
             FirstRunAssetsPromptShown = true,
+            // WPF MainWindow.xaml.cs:620-621: the same profile gets the launch assets nudge (207b4c956d), an owned AssetsNudgeCard
+            // that would sit in OwnedWindows beside the consent dialog these tests look for. Spent here; the consent checks are unchanged.
+            AssetsNudgeShown = true,
         };
         // The shell queues its Dashboard feature cards on open (FeatureIntroPopup.ShowWhenStartupSettles);
         // one is held 3 s by the startup ladder and then opens over WHICHEVER test's shell is up,

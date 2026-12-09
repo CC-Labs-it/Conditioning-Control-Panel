@@ -300,7 +300,13 @@ public sealed class ChasterMenuLimitsTests
         foreach (var item in items)
             Assert.Equal(Colors.Black, Assert.IsAssignableFrom<ISolidColorBrush>(item.Foreground).Color);
         var selectedRow = items[0].GetVisualDescendants().OfType<Border>().Single(b => b.Name == "Bd");
-        Assert.Equal(Color.Parse("#40FF69B4"), Assert.IsAssignableFrom<ISolidColorBrush>(selectedRow.Background).Color);
+        // WPF Brushes.xaml:62 / Colors.xaml:64: TransparentPink40, #40FF69B4 until a mod theme re-tints it with its own
+        // accent (MainShellWindow.ModSwitch, as WPF's mod themes do). Earlier classes that open a shell leave CCP Default's
+        // #E84393 applied process-wide, so read the live key: the row is still the accent at 0x40 alpha.
+        Assert.True(Application.Current!.TryGetResource("TransparentPink40", null, out var pink40));
+        var accent40 = Assert.IsType<Color>(pink40);
+        Assert.Equal(0x40, accent40.A);
+        Assert.Equal(accent40, Assert.IsAssignableFrom<ISolidColorBrush>(selectedRow.Background).Color);
         // The second row under the pointer: WPF focuses it (NotifyComboBoxItemMouseEnter) and so does the house row
         // (InputFx.FocusOnPointerEntry), which lights :focus: pink20 behind black text.
         Mark("hover");

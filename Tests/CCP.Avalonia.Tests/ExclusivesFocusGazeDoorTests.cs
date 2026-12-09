@@ -32,6 +32,8 @@ public sealed class ExclusivesFocusGazeDoorTests
         settings.Current.Welcomed = true;
         settings.Current.HasAcceptedAgeVerification = true;
         settings.Current.WhatMovedCardShown = 1;
+        // WPF MainWindow.xaml.cs:620-621: an accepted profile with an empty library gets the launch assets nudge (207b4c956d), which presents through the ladder and walks the shell to the Library. Spent here.
+        settings.Current.AssetsNudgeShown = true;
         settings.Current.FocusGazeEnabled = false;
         var shell = new MainShellWindow { Width = 1400, Height = 900 };
         try

@@ -24,7 +24,7 @@ public partial class MainShellWindow
     internal void OfferStartHereIfNeeded()
     {
         if (CoreSettings.Service == null || CoreSettings.Current.StartHereShown || !CoreSettings.Current.HasAcceptedAgeVerification) return;
-        Dispatcher.UIThread.Post(() => Platform.StartupLadder.PresentOrInbox(new InboxItem
+        Platform.StartupLadder.PostOffer(new InboxItem
         {
             Key = "intro:starthere", Glyph = IconMap.StartHere, Title = Loc.Get("starthere_title"), Summary = Loc.Get("starthere_intro"),
             Open = () =>
@@ -37,7 +37,7 @@ public partial class MainShellWindow
                 // WPF MainWindow.StartHere.cs:45-46: the assets nudge follows Start here, never on top of it.
                 ShowStartHereCard(() => OfferAssetsNudgeIfNeeded(freshInstall: true));
             },
-        }));
+        });
     }
 
     private void BtnStartHereReplay_Click(object? sender, RoutedEventArgs e)

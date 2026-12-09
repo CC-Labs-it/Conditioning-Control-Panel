@@ -182,6 +182,19 @@ namespace ConditioningControlPanel.Avalonia.Platform
             NowUtc = nowUtc,
         };
 
+        /// <summary>A launch offer posted one dispatcher hop later (WPF Dispatcher.BeginInvoke(PresentOrInbox)). A panic in
+        /// between (<see cref="CancelDeferred"/>) parks it in the Inbox, as it parks the held ones, instead of opening a
+        /// card or arming the passive watch after the stop.</summary>
+        internal static void PostOffer(InboxItem item, DispatcherPriority priority = default)
+        {
+            var generation = PresentationGeneration;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (generation == PresentationGeneration) PresentOrInbox(item);
+                else Inbox.File(item);
+            }, priority);
+        }
+
         /// <summary>WPF SafeCounterSheetUp (PrizeCounterHostService.IsSheetOpen): a wallet door's or a game's sheet is
         /// the open counter. Settable for tests.</summary>
         internal static Func<bool> CounterSheetOpen = () => Views.Games.PrizeSheetHost.IsOpen;

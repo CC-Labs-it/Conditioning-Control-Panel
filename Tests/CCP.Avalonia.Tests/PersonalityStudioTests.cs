@@ -65,6 +65,8 @@ public sealed class PersonalityStudioTests
         settings.CompanionPrompt.UseCustomPrompt = false;
         settings.Welcomed = settings.HasAcceptedAgeVerification = true;
         settings.FirstRunAssetsPromptShown = true;   // #4809: a welcomed profile with no assets folder is asked for one after Show
+        // WPF MainWindow.xaml.cs:620-621: an accepted profile with an empty library gets the launch assets nudge (207b4c956d), which presents through the ladder and walks the shell to the Library. Spent here.
+        settings.AssetsNudgeShown = true;
         settings.AwarenessModeEnabled = false;
         settings.WhatMovedCardShown = 1;
         settings.SeenFeatureIntros.AddRange(FeatureIntros.All.Keys);
