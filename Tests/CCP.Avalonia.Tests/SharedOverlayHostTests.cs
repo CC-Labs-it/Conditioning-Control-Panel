@@ -89,10 +89,13 @@ public sealed class SharedOverlayHostTests
         SharedOverlayHost.Configure = (w, _) => { stage = w; w.Width = 300; w.Height = 200; return true; };
         SharedOverlayHost.Demote = w => { Assert.Same(stage, w); Assert.False(w.Topmost); demotions++; return true; };
         SharedOverlayHost.Raise = _ => { raises++; return true; };
+        var unified = ConditioningControlPanel.CoreSettings.Current.UnifiedOverlayHost;
         try
         {
             active.SetValue(null, true);
             ConditioningControlPanel.CoreSettings.Current.ChaosPinOnTop = false;
+            // Legacy solid mode: the stage is WPF's ChaosBubbleHostOverlay, which a Free Desktop run demotes (ChaosWindowZ).
+            ConditioningControlPanel.CoreSettings.Current.UnifiedOverlayHost = false;
             using var lease = SharedOverlayHost.Acquire(new PixelRect(0, 0, 300, 200))!;
             lease.Raise();
             lease.Raise();
@@ -107,6 +110,7 @@ public sealed class SharedOverlayHostTests
         {
             active.SetValue(null, oldActive);
             ConditioningControlPanel.CoreSettings.Current.ChaosPinOnTop = pin;
+            ConditioningControlPanel.CoreSettings.Current.UnifiedOverlayHost = unified;
             SharedOverlayHost.Configure = configure;
             SharedOverlayHost.Demote = demote;
             SharedOverlayHost.Raise = raise;

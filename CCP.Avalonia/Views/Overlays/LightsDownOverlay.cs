@@ -312,6 +312,7 @@ internal static class LightsDownOverlay
     private static bool KeepUnder(MandatoryVideoOverlay v)
     {
         v.CopyLightsDownAbove(Above);
+        SharedOverlayHost.AddVisibleStages(Above);   // video > stage > dim, as WPF ReassertZOrder pins its host under the video every tick (OverlayService.cs:3246-3251)
         var worst = LightsDownStack.Below;
         foreach (var d in Dims)
         {

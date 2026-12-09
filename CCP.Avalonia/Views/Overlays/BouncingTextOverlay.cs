@@ -518,7 +518,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 var lease = SharedOverlayHost.Acquire(_screen, syncTint: false);
                 if (lease == null) return false;
                 if (ReferenceEquals(Content, Canvas)) Content = null;
-                Canvas.ZIndex = ConditioningControlPanel.Services.Compositor.CompositorLayers.BouncingText;
+                Canvas.ZIndex = SharedOverlayHost.OwnWindowBand;   // WPF: its own topmost window over the host (BouncingTextService.cs:365-372), never under the tint
                 Canvas.IsHitTestVisible = false;
                 lease.Canvas.Children.Add(Canvas);
                 _stage = lease;

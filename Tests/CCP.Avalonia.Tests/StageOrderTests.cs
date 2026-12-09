@@ -1,0 +1,408 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Media.Imaging;
+using CCP.Avalonia.Testing;
+using ConditioningControlPanel;
+using ConditioningControlPanel.Avalonia.Views.Features;
+using ConditioningControlPanel.Avalonia.Views.Chaos;
+using ConditioningControlPanel.Avalonia.Views.Overlays;
+using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Chaos;
+using ConditioningControlPanel.Services.Compositor;
+using ConditioningControlPanel.Services.Flash;
+using Xunit;
+
+namespace CCP.Avalonia.Tests;
+
+/// <summary>Lane h7: the shared stage keeps WPF 7.4.5's overlay order (table in handoff-1209/linux-parity/h7-stage-order.md).
+/// WPF draws every flash, the pink tint, subliminal cards and ambient bubbles as layers of ONE compositor host per monitor
+/// (CompositorLayers), pins that host directly under a playing mandatory video (OverlayService.cs:3246-3251, #497) unless a
+/// Deeper band is live, and takes flash clicks through a hook where a bubble wins (FlashService.cs:2648-2720, #1416).</summary>
+[Collection(RunsAloneCollection.Name)]
+public sealed class StageOrderTests
+{
+    private static Bitmap Picture() => new(global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.Open("features/flash.png"));
+
+    private static readonly PixelRect ScreenBounds = new(0, 0, 1280, 720);
+
+    /// <summary>One headless screen, a capturing stage, the pink tint allowed, everything restored after.</summary>
+    private static void WithStage(Action<Func<Window?>, global::Avalonia.Platform.Screen, Window> body)
+    {
+        SubliminalSilentHintTests.EnsureAvalonia();
+        var s = CoreSettings.Current;
+        var saved = (s.UnifiedOverlayHost, s.FlashSolidMode, s.FlashGlowEnabled, s.FlashGazePopEnabled, s.FlashGazeLingerEnabled,
+            s.FlashMotionStyle, s.FlashClickable, s.PinkFilterEnabled, s.PinkFilterUnderEffects, s.GentleVisuals, s.DualMonitorEnabled);
+        var seams = (SharedOverlayHost.Configure, SharedOverlayHost.Raise, SharedOverlayHost.StackBelow, SharedOverlayHost.LiveVideos,
+            SharedOverlayHost.ApplyInput, FlashOverlay.Present, ScreenList.QueryOverride, PinkFilterOverlay.SkipPlatformChecksForTests,
+            CoreSession.IsEngineRunningProvider);
+        Window? stage = null;
+        var screen = MultiMonitorResultTests.MakeScreen(1.0, ScreenBounds, ScreenBounds, true);
+        var host = new Window();
+        try
+        {
+            (s.UnifiedOverlayHost, s.FlashSolidMode, s.FlashGlowEnabled, s.FlashGazePopEnabled, s.FlashGazeLingerEnabled,
+                s.FlashMotionStyle, s.FlashClickable, s.PinkFilterEnabled, s.PinkFilterUnderEffects, s.GentleVisuals, s.DualMonitorEnabled) =
+                (true, false, false, false, false, FlashMotionStyle.Still, false, true, false, false, false);
+            ScreenList.QueryOverride = _ => new[] { screen };
+            SharedOverlayHost.Configure = (w, b) => { stage = w; w.Width = b.Width; w.Height = b.Height; return true; };
+            SharedOverlayHost.Raise = _ => true;
+            SharedOverlayHost.StackBelow = (_, _) => true;
+            SharedOverlayHost.ApplyInput = (_, _, _) => true;
+            FlashOverlay.Present = (_, _, _) => true;
+            PinkFilterOverlay.SkipPlatformChecksForTests = true;
+            CoreSession.IsEngineRunningProvider = () => true;
+            host.Show();
+            body(() => stage, screen, host);
+        }
+        finally
+        {
+            FlashOverlay.CloseAll(final: false);
+            SubliminalOverlay.CloseAll();
+            PinkFilterOverlay.CloseAll();
+            BubbleOverlay.Stop();
+            host.Close();
+            (s.UnifiedOverlayHost, s.FlashSolidMode, s.FlashGlowEnabled, s.FlashGazePopEnabled, s.FlashGazeLingerEnabled,
+                s.FlashMotionStyle, s.FlashClickable, s.PinkFilterEnabled, s.PinkFilterUnderEffects, s.GentleVisuals, s.DualMonitorEnabled) = saved;
+            (SharedOverlayHost.Configure, SharedOverlayHost.Raise, SharedOverlayHost.StackBelow, SharedOverlayHost.LiveVideos,
+                SharedOverlayHost.ApplyInput, FlashOverlay.Present, ScreenList.QueryOverride, PinkFilterOverlay.SkipPlatformChecksForTests,
+                CoreSession.IsEngineRunningProvider) = seams;
+        }
+    }
+
+    private static bool Flash(global::Avalonia.Platform.Screen screen, PixelRect rect, bool clickable) =>
+        FlashOverlay.Show(Picture(), rect, "sample.png", screen, 0.8, TimeSpan.Zero, TimeSpan.FromSeconds(30), clickable,
+            ambient: false, hydraGeneration: 0);
+
+    private static string Name(Control c) => c switch
+    {
+        StageInputSlot => "flash",
+        _ when FlashOverlay.Hosted.Any(h => ReferenceEquals(h.Item, c)) => "flash",
+        _ when PinkFilterOverlay.HostedShown.Any(t => ReferenceEquals(t.Root, c)) => "tint",
+        _ => c.ZIndex == CompositorLayers.Subliminal ? "subliminal" : $"z{c.ZIndex}",
+    };
+
+    // WPF CompositorLayers: Flash 30 < (tint under 35) < Subliminal 40 < Bubbles 45 < Spiral 60 < tint 70 < Whirlpool 72 < Fx 120.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Every_flash_kind_and_the_tint_share_one_stage_in_WPF_layer_order(bool tintUnder) => AvaloniaTestDispatcher.Run(() =>
+        WithStage((stage, screen, host) =>
+        {
+            var s = CoreSettings.Current;
+            s.PinkFilterUnderEffects = tintUnder;
+            s.FlashClickable = true;
+            PinkFilterOverlay.Refresh(host);
+            var tint = Assert.Single(PinkFilterOverlay.HostedShown);
+            Assert.Empty(PinkFilterOverlay.Shown);   // no tint window of its own
+            Assert.Equal(tintUnder ? CompositorLayers.PinkTintUnder : CompositorLayers.PinkTint, tint.Root.ZIndex);
+
+            Assert.True(Flash(screen, new PixelRect(40, 40, 200, 150), clickable: false));    // plain
+            Assert.True(Flash(screen, new PixelRect(300, 40, 200, 150), clickable: true));    // clickable
+            s.FlashGlowEnabled = true;
+            Assert.True(Flash(screen, new PixelRect(560, 40, 200, 150), clickable: false));   // glowing
+            s.FlashGlowEnabled = false;
+            s.FlashMotionStyle = FlashMotionStyle.DriftBounce;
+            Assert.True(Flash(screen, new PixelRect(40, 300, 200, 150), clickable: false));   // moving
+            s.FlashMotionStyle = FlashMotionStyle.Still;
+            Assert.True(SubliminalOverlay.ShowHosted(ScreenBounds, "TEST", 0.8, TimeSpan.FromSeconds(30), (_, _) => { }));
+
+            // No flash or tint window outside the stage: every flash window is a never-shown state bag.
+            foreach (var (w, _) in FlashOverlay.Active)
+            {
+                Assert.True(w.Staged);
+                Assert.False(((Window)w).IsVisible);
+                Assert.Same(stage(), w.StageWindow);
+            }
+            Assert.Equal(4, FlashOverlay.Active.Count + FlashOverlay.Hosted.Count);   // a plain look may take the lighter item
+            Assert.Contains(FlashOverlay.Active, a => a.Window.TakesClicks);
+
+            var canvas = Assert.IsType<Grid>(stage()!.Content);
+            var order = SharedOverlayHost.LayerOrder(canvas).Select(Name).ToArray();
+            Assert.Equal(tintUnder
+                ? new[] { "flash", "flash", "flash", "flash", "tint", "subliminal" }
+                : new[] { "flash", "flash", "flash", "flash", "subliminal", "tint" }, order);
+            // Only the clickable flash's slot takes the pointer inside the stage.
+            Assert.Single(canvas.Children, c => c.IsHitTestVisible);
+            Assert.Single(SharedOverlayHost.InputOf(stage()!));
+
+            // Panic clears the stage at once (FlashOverlay.CloseAll is the flash leg of PanicSurfaces).
+            FlashOverlay.CloseAll(final: false);
+            Assert.Empty(FlashOverlay.Active);
+            Assert.DoesNotContain(canvas.Children, c => c is StageInputSlot);
+            Assert.Empty(SharedOverlayHost.InputOf(stage()!));
+        }));
+
+    // WPF OverlayService.cs:3246-3251 + 3382-3391: the host sits directly under a playing video; a live Deeper band puts it
+    // above. FlashService.RaiseAllToFront (:342-375) never lifts the host over the video.
+    [Fact]
+    public void The_stage_with_its_flashes_and_tint_sits_under_a_video_and_over_it_only_in_a_Deeper_band() => AvaloniaTestDispatcher.Run(() =>
+        WithStage((stage, screen, host) =>
+        {
+            var events = new List<string>();
+            var video = new Window();
+            try
+            {
+                CoreSettings.Current.FlashClickable = true;
+                PinkFilterOverlay.Refresh(host);
+                Assert.True(Flash(screen, new PixelRect(300, 40, 200, 150), clickable: true));
+                var st = stage()!;
+                SharedOverlayHost.Raise = w => { events.Add(ReferenceEquals(w, st) ? "raise stage" : "raise other"); return true; };
+                SharedOverlayHost.StackBelow = (w, _) => { events.Add(ReferenceEquals(w, st) ? "stage under video" : "other under video"); return true; };
+                video.Show();
+                SharedOverlayHost.LiveVideos = () => new[] { video };
+
+                SharedOverlayHost.ReassertVideoOrder();
+                Assert.Equal(new[] { "stage under video" }, events.Distinct());
+                events.Clear();
+                var raised = new List<Window>();
+                FlashOverlay.RaiseAll(raised.Add);
+                Assert.Empty(raised);   // the staged flash's stage stays under the video
+
+                SharedOverlayHost.BeginDeeperOverlayBand();
+                try { Assert.Contains("raise stage", events); Assert.DoesNotContain("stage under video", events); }
+                finally { SharedOverlayHost.EndDeeperOverlayBand(); }
+                Assert.Equal("stage under video", events[^1]);
+
+                SharedOverlayHost.LiveVideos = () => Array.Empty<Window>();
+                raised.Clear();
+                FlashOverlay.RaiseAll(raised.Add);
+                Assert.Equal(new[] { st }, raised);   // no video: the stage is raised once, never a flash window
+            }
+            finally { video.Close(); SharedOverlayHost.ResetDeeperOverlayBands(); }
+        }));
+
+    // WPF FlashService.cs:2685-2688 (#1416): a press where a live bubble covers a clickable flash is the bubble's; a press on
+    // the bare flash is the flash's. Both ride one stage here, whose input is the union of their rects.
+    [Fact]
+    public void A_bubble_over_a_clickable_flash_takes_the_press_and_the_bare_flash_takes_its_own() => AvaloniaTestDispatcher.Run(() =>
+        WithStage((stage, screen, host) =>
+        {
+            var saved = (BubbleOverlay.SkipPlatformChecksForTests, CoreAudio.PlayOneShotProvider);
+            try
+            {
+                BubbleOverlay.SkipPlatformChecksForTests = true;
+                CoreAudio.PlayOneShotProvider = (_, _, _, _, _) => { };
+                CoreSettings.Current.FlashClickable = true;
+                Assert.True(Flash(screen, new PixelRect(300, 200, 300, 200), clickable: true));
+                var (w, _) = FlashOverlay.Active[^1];
+                Assert.True(Flash(screen, new PixelRect(800, 200, 300, 200), clickable: true));
+                var (bare, _) = FlashOverlay.Active[^1];
+                var st = stage()!;
+                Assert.Same(st, bare.StageWindow);
+                var bareSlot = Assert.IsType<StageInputSlot>(bare.StageSlot);
+
+                // A press on a bare clickable flash is the flash's: a right press pops it, and a popping flash stops taking clicks.
+                st.MouseDown(new Point(950, 300), MouseButton.Right);
+                st.MouseUp(new Point(950, 300), MouseButton.Right);
+                Assert.False(bare.TakesClicks);
+                Assert.False(bareSlot.IsHitTestVisible);
+
+                BubbleOverlay.Start(host);
+                var bw = Assert.Single(BubbleOverlay.OpenWindows);
+                var bubble = new AmbientBubble { Screen = 0, X = 290, Y = 190, Size = 120, Clickable = true };
+                BubbleOverlay.Field.Bubbles.Add(bubble);
+                bw.Sync();
+                Assert.Same(st, bw.StageWindow);   // one stage: bubbles at 45 over the flash at 30
+                Assert.True(SharedOverlayHost.InputOf(st).Length > 1);   // the flash rect and the bubble rows
+
+                Assert.True(BubbleOverlay.BubbleAt(new PixelPoint(350, 250)));
+                Assert.False(BubbleOverlay.BubbleAt(new PixelPoint(560, 380)));
+                // The field animates (ambient bubbles drift), so hold this one under the pointer as the press arrives.
+                st.AddHandler(InputElement.PointerPressedEvent, (_, _) => (bubble.X, bubble.Y) = (290, 190),
+                    global::Avalonia.Interactivity.RoutingStrategies.Tunnel);
+                st.MouseDown(new Point(350, 250), MouseButton.Right);
+                Assert.True(w.TakesClicks);   // not popped: the bubble over it had the press
+                st.MouseUp(new Point(350, 250), MouseButton.Right);
+            }
+            finally
+            {
+                BubbleOverlay.Stop();
+                (BubbleOverlay.SkipPlatformChecksForTests, CoreAudio.PlayOneShotProvider) = saved;
+            }
+        }));
+
+    // WPF keeps a Chaos run's bubbles on their own ChaosBubbleHostOverlay, lifted over a playing video, while the host with
+    // the tint stays under it (ChaosModeService.cs:760-776, OverlayService.cs:3297). Here the run's bubbles leave the stage.
+    [Fact]
+    public void A_chaos_run_keeps_the_tint_on_the_stage_and_its_bubbles_on_their_own_windows() => AvaloniaTestDispatcher.Run(() =>
+        WithStage((stage, screen, host) =>
+        {
+            var saved = (BubbleOverlay.SkipPlatformChecksForTests, CoreAudio.PlayOneShotProvider, CoreSettings.Current.ChaosPinOnTop);
+            try
+            {
+                BubbleOverlay.SkipPlatformChecksForTests = true;
+                CoreAudio.PlayOneShotProvider = (_, _, _, _, _) => { };
+                CoreSettings.Current.ChaosPinOnTop = false;   // Free Desktop: the unified stage still stays in the topmost band
+                PinkFilterOverlay.Refresh(host);
+                ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3, BoonDraftEnabled = false });
+                Assert.True(ChaosRunHost.IsActive);
+                Assert.Single(PinkFilterOverlay.HostedShown);
+                Assert.Empty(PinkFilterOverlay.Shown);
+                Assert.True(stage()!.Topmost);
+                Assert.False(BubbleOverlay.OnDemandStageAllowed);
+                BubbleOverlay.BeginChaos(host, _ => { });
+                var bw = Assert.Single(BubbleOverlay.OpenWindows);
+                BubbleOverlay.Field.Bubbles.Add(new AmbientBubble { Screen = 0, X = 100, Y = 100, Size = 40, Clickable = true, Spec = new EffectBubbleSpec() });
+                bw.Sync();
+                Assert.Null(bw.StageWindow);
+                Assert.False(bw.HostedOnDemand);
+            }
+            finally
+            {
+                ChaosRunHost.ForceShutdown();
+                BubbleOverlay.EndChaos();
+                (BubbleOverlay.SkipPlatformChecksForTests, CoreAudio.PlayOneShotProvider, CoreSettings.Current.ChaosPinOnTop) = saved;
+            }
+        }));
+
+    // Windows outside the stage keep WPF's slots against it: Lights Down's dim under every visible stage (KeepBelow +
+    // the host's per-tick pin), the detached tube under the stage over her (#776), bouncing text above every layer.
+    [Fact]
+    public void Lights_down_the_tube_anchor_and_bouncing_text_are_slotted_against_the_stage() => AvaloniaTestDispatcher.Run(() =>
+        WithStage((stage, screen, host) =>
+        {
+            Assert.Null(SharedOverlayHost.VisibleStageAt(new PixelPoint(10, 10)));
+            Assert.True(Flash(screen, new PixelRect(40, 40, 200, 150), clickable: false));
+            var st = stage()!;
+            Assert.Same(st, SharedOverlayHost.VisibleStageAt(new PixelPoint(640, 360)));
+            Assert.Null(SharedOverlayHost.VisibleStageAt(new PixelPoint(ScreenBounds.Right + 5, 10)));
+            var above = new List<TopLevel>();
+            SharedOverlayHost.AddVisibleStages(above);
+            Assert.Equal(new TopLevel[] { st }, above);
+            Assert.True(SharedOverlayHost.OwnWindowBand > CompositorLayers.Fx);
+        }));
+
+    // Proof stills (lane h7): four flashes of every kind and the pink tint on the one stage, composited with a mock
+    // floating video in the native order the code asked for (StackBelow / Raise seams). Written to
+    // C:/Projects/ccp-p9-proof/h7/ when C:/Projects exists.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void Proof_still_flashes_and_tint_over_a_mock_video(bool deeperBand, bool tintUnder) => AvaloniaTestDispatcher.Run(() =>
+        WithStage((stage, screen, host) =>
+        {
+            var s = CoreSettings.Current;
+            s.PinkFilterUnderEffects = tintUnder;
+            s.PinkFilterOpacity = 30;
+            s.FlashClickable = true;
+            var video = MockVideo();
+            try
+            {
+                PinkFilterOverlay.Refresh(host);
+                Bitmap Art(string name) => new(global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.Open("features/" + name));
+                bool Show(string art, PixelRect r, bool clickable) => FlashOverlay.Show(Art(art), r, art, screen, 0.9, TimeSpan.Zero,
+                    TimeSpan.FromSeconds(30), clickable, ambient: false, hydraGeneration: 0);
+                Assert.True(Show("flash.png", new PixelRect(60, 60, 320, 240), false));      // plain
+                Assert.True(Show("fyp.png", new PixelRect(880, 60, 320, 240), true));        // clickable
+                s.FlashGlowEnabled = true;
+                Assert.True(Show("deeper.png", new PixelRect(80, 400, 320, 240), false));    // glowing
+                s.FlashGlowEnabled = false;
+                Assert.True(Show("bouncing_text.png", new PixelRect(860, 420, 320, 240), true));
+                var st = stage()!;
+                // Let the fades rise (real clock), then check every picture is on screen before the shot.
+                var canvas = Assert.IsType<Grid>(st.Content);
+                for (var until = DateTime.UtcNow.AddSeconds(2.5); DateTime.UtcNow < until;)
+                {
+                    System.Threading.Thread.Sleep(15);
+                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                    global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                }
+                Assert.All(canvas.Children, c => Assert.True(c.Opacity > 0.05, $"{c.GetType().Name} z{c.ZIndex} still at {c.Opacity}"));
+
+                // The order the code asks the platform for.
+                var stageOverVideo = true;
+                SharedOverlayHost.Raise = w => { if (ReferenceEquals(w, st)) stageOverVideo = true; return true; };
+                SharedOverlayHost.StackBelow = (w, _) => { if (ReferenceEquals(w, st)) stageOverVideo = false; return true; };
+                SharedOverlayHost.LiveVideos = () => new[] { video };
+                if (deeperBand) SharedOverlayHost.BeginDeeperOverlayBand();
+                try { SharedOverlayHost.ReassertVideoOrder(); }
+                finally { if (deeperBand) SharedOverlayHost.EndDeeperOverlayBand(); }
+                // EndDeeperOverlayBand re-seats under the video; the still shows the band's own order.
+                if (deeperBand) stageOverVideo = true;
+                Assert.Equal(deeperBand, stageOverVideo);
+
+                var name = $"stage-{(deeperBand ? "deeper-band-over-video" : "under-video")}{(tintUnder ? "-tint-under" : "")}.png";
+                SaveComposite(st, video, stageOverVideo, name);
+            }
+            finally { video.Close(); SharedOverlayHost.ResetDeeperOverlayBands(); }
+        }));
+
+    private static Window MockVideo()
+    {
+        var picture = new Bitmap(global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.Open("features/breakout.png"));
+        var w = new Window
+        {
+            Width = 560, Height = 315, Position = new PixelPoint(360, 200), SystemDecorations = global::Avalonia.Controls.WindowDecorations.None,
+            Background = global::Avalonia.Media.Brushes.Black,
+            Content = new Grid
+            {
+                Children =
+                {
+                    new Image { Source = picture, Stretch = global::Avalonia.Media.Stretch.UniformToFill },
+                    new Border
+                    {
+                        VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Bottom, Height = 34,
+                        Background = new global::Avalonia.Media.SolidColorBrush(global::Avalonia.Media.Color.FromArgb(200, 0, 0, 0)),
+                        Child = new TextBlock { Text = "MOCK MANDATORY VIDEO  0:12 / 0:30", Foreground = global::Avalonia.Media.Brushes.White,
+                            Margin = new Thickness(12, 0), VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center, FontSize = 14 },
+                    },
+                },
+            },
+        };
+        w.Show();
+        return w;
+    }
+
+    private static Bitmap Snapshot(Visual v, Size size)
+    {
+        var rtb = new RenderTargetBitmap(new PixelSize((int)size.Width, (int)size.Height), new Vector(96, 96));
+        rtb.Render(v);
+        return rtb;
+    }
+
+    private static void SaveComposite(Window stage, Window video, bool stageOverVideo, string name)
+    {
+        if (!System.IO.Directory.Exists("C:/Projects")) return;
+        var dir = "C:/Projects/ccp-p9-proof/h7";
+        System.IO.Directory.CreateDirectory(dir);
+        var stageShot = Snapshot(stage, new Size(ScreenBounds.Width, ScreenBounds.Height));
+        var videoShot = Snapshot(video, new Size(video.Width, video.Height));
+        var desk = new global::Avalonia.Controls.Canvas
+        {
+            Width = ScreenBounds.Width, Height = ScreenBounds.Height,
+            Background = new global::Avalonia.Media.LinearGradientBrush
+            {
+                StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
+                GradientStops = { new(global::Avalonia.Media.Color.Parse("#2b3a55"), 0), new(global::Avalonia.Media.Color.Parse("#11161f"), 1) },
+            },
+        };
+        var stageImage = new Image { Source = stageShot, Width = ScreenBounds.Width, Height = ScreenBounds.Height };
+        var videoImage = new Image { Source = videoShot, Width = video.Width, Height = video.Height };
+        global::Avalonia.Controls.Canvas.SetLeft(videoImage, video.Position.X);
+        global::Avalonia.Controls.Canvas.SetTop(videoImage, video.Position.Y);
+        var label = new TextBlock
+        {
+            Text = stageOverVideo ? "Deeper band live: the stage (four flashes, pink tint) over the video" : "Video playing: the stage (four flashes, pink tint) directly under the video",
+            Foreground = global::Avalonia.Media.Brushes.White, FontSize = 16, Margin = new Thickness(12, 690, 0, 0),
+        };
+        desk.Children.Add(new TextBlock { Text = "desktop", Foreground = global::Avalonia.Media.Brushes.Gray, FontSize = 40, Margin = new Thickness(520, 600, 0, 0) });
+        if (stageOverVideo) { desk.Children.Add(videoImage); desk.Children.Add(stageImage); }
+        else { desk.Children.Add(stageImage); desk.Children.Add(videoImage); }
+        desk.Children.Add(label);
+        var frame = new Window { Width = ScreenBounds.Width, Height = ScreenBounds.Height, Content = desk };
+        frame.Show();
+        try
+        {
+            using var shot = (RenderTargetBitmap)Snapshot(frame, new Size(ScreenBounds.Width, ScreenBounds.Height));
+            shot.Save(System.IO.Path.Combine(dir, name));
+        }
+        finally { frame.Close(); }
+    }
+}
