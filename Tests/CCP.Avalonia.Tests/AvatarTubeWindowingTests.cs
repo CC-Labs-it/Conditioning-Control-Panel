@@ -471,6 +471,29 @@ public sealed partial class AvatarTubeWindowingTests
         tube.SetChaosRunActive(false);
     });
 
+    // WPF FullscreenCheckTimer_Tick (Windowing.cs:289-359) has no Chaos-run exit: the run detaches her and her 500 ms
+    // ReassertTopmost keeps running, so she stays slotted against the host and the run's windows as outside a run.
+    [Fact]
+    public Task Chaos_keeps_the_detached_tubes_topmost_tick() => Run(detached: false, (main, tube) =>
+    {
+        var saved = AvatarTubeWindow.RaiseTopmost;
+        int raised = 0;
+        AvatarTubeWindow.RaiseTopmost = _ => { raised++; return true; };
+        try
+        {
+            tube.SetChaosRunActive(true);
+            Assert.True(tube.IsDetached);
+            raised = 0;
+            tube.FullscreenCheckTick();
+            Assert.True(raised >= 1);
+        }
+        finally
+        {
+            tube.SetChaosRunActive(false);
+            AvatarTubeWindow.RaiseTopmost = saved;
+        }
+    });
+
     [Fact]
     public Task Chaos_leaves_a_previously_detached_tube_alone() => Run(detached: true, (main, tube) =>
     {

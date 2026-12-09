@@ -96,8 +96,17 @@ internal static class BrainDrainOverlay
         InvalidateFrame(canvas);
         return true;
     }
+    /// <summary>Before Show, off Windows with frames of its own: the drain host goes override-redirect like the stage.
+    /// Under a reparenting WM a managed window's raise only restacks its frame among other managed frames, so it never
+    /// climbs over an override-redirect stage the app raised itself (seen on openbox: words, stage, then the drain),
+    /// and WPF's drain sits over the whole host. The X11 composer leaves every ccp-overlay window out of the frames.
+    /// The KWin blur fallback keeps its managed window, which KWin's blur-behind decorates.</summary>
+    internal static Func<Window, PixelRect, bool> Unmanage = (w, bounds) =>
+        DesktopFrames.OnWindows() || !FramesAvailable() || X11Overlay.SetOverrideRedirect(w, bounds);
     internal static Action<Window> Raise = w => X11Overlay.Raise(w);
     internal static Action<Window, Window> Below = (w, a) => X11Overlay.InsertBelow(w, a);
+    /// <summary>WPF ReassertOne PinBelowVideo: directly under the video on the drain's own monitor.</summary>
+    internal static Func<Window, IReadOnlyList<Window>, bool> UnderVideo = X11Overlay.StackBelow;
     internal static Func<Window, IReadOnlyList<(PixelRect Bounds, double Scaling, bool IsPrimary)>> Screens =
         w => ScreenList.Enumerate(w).Select(s => (s.Bounds, s.Scaling, s.IsPrimary)).ToArray();
     internal static Func<IEnumerable<Window>> OwnWindows = () =>
@@ -350,7 +359,7 @@ internal static class BrainDrainOverlay
                     Tag = screen, Position = b.Position, Width = b.Width / scale, Height = b.Height / scale };
                 try
                 {
-                    if (Capture(w, affinity))
+                    if (Capture(w, affinity) && Unmanage(w, b))
                     {
                         w.Show();
                         if (Capture(w, affinity) && Prepare(w))
@@ -371,6 +380,7 @@ internal static class BrainDrainOverlay
                 }
                 catch { w.Close(); TearDownHosts(); return; }
             }
+            AnnounceShowing();
             if (fresh && Hosts.Count > 0)
             {
                 Serilog.Log.Information("Brain Drain started, intensity {Intensity}%, melt {Melt}, frames {Frames}", Intensity(s), _runMelt, Frames.Count > 0);
@@ -481,6 +491,37 @@ internal static class BrainDrainOverlay
         var band = ReadBand(windows).Select(e => e with { Drain = drains.Contains(e.Hwnd) }).ToArray();
         BrainDrainKeepClear.Sink(true, band, (w, a) => Below(byHandle[w], byHandle[a]));
     }
+
+    /// <summary>The drain follows the shared stage (<see cref="SharedOverlayHost.StagePlaced"/>): WPF's reconciler places
+    /// the capture-excluded Brain Drain host after the main host on every pass (CompositorEngine.cs:140-147,
+    /// OverlayService.cs:3248-3251), so it sits directly over the host, or directly under a playing video above the host,
+    /// or over both in a Deeper band; keep-clear then sinks it under every window of ours (OverlayService.cs:3307).
+    /// With the unified host off WPF's drain is a legacy window the attention layer covers, so nothing moves.</summary>
+    internal static void FollowStage()
+    {
+        if (Hosts.Count == 0 || !CoreSettings.Current.UnifiedOverlayHost) return;
+        var videos = SharedOverlayHost.Anchors();   // a playing video, else a Bubble Count round holding effects
+        bool underVideo = videos.Count > 0 && !SharedOverlayHost.DeeperOverlayBandActive;
+        foreach (var w in Hosts.ToArray())
+        {
+            try { if (underVideo) UnderVideo(w, videos); else Raise(w); }
+            catch (Exception ex) { Serilog.Log.Debug(ex, "Brain Drain: following the stage failed"); }
+        }
+        SinkKeepClear();
+    }
+
+    /// <summary>Raised (posted to the UI thread) when the drain's hosts come up or all go away. Bouncing text listens:
+    /// WPF draws it in its own topmost window re-raised every 0.5 s (BouncingTextService.cs:365-372), so it stays over
+    /// the drain, which a slot on the stage under the drain could not.</summary>
+    internal static event Action? ShowingChanged;
+    private static bool _announcedShowing;
+    private static void AnnounceShowing()
+    {
+        bool now = Hosts.Count > 0;
+        if (now == _announcedShowing) return;
+        _announcedShowing = now;
+        if (ShowingChanged is { } handler) Dispatcher.UIThread.Post(() => handler());
+    }
     // The UI only takes completed byte arrays; desktop GDI calls stay on the worker.
     internal static void PresentFrames()
     {
@@ -547,6 +588,7 @@ internal static class BrainDrainOverlay
         UndertowOverlay.Stop(); // WPF BrainDrainLayer.ReleaseCaptures -> StopUndertow
         foreach (var w in Hosts) w.Close();
         Hosts.Clear(); _clear = null;
+        AnnounceShowing();
     }
     internal static void CloseAll()
     {
