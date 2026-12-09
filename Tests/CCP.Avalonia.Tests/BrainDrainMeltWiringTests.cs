@@ -245,6 +245,37 @@ public sealed class BrainDrainMeltWiringTests
         Assert.Empty(BrainDrainOverlay.Active);
     });
 
+    /// <summary>WPF BaseLayer.SetActive (CCP.Core BaseLayer.cs:71-73): a layer re-shown during its gentle fade-out
+    /// climbs back from the alpha it stands at; BrainDrainLayer.Start re-arms the pump with the new run's variant. A
+    /// timed drain arriving while the last one fades away keeps the hosts and the fade level, on new pumps.</summary>
+    [Fact]
+    public Task ADrainCalledBackMidFadeOutClimbsFromWhereItStands() => Run(async (owner, pumps) =>
+    {
+        CoreSession.IsEngineRunningProvider = () => false;
+        CoreSettings.Current.GentleVisuals = true;
+        CoreSettings.Current.GentleFadeSeconds = 2;
+        Assert.True(BrainDrainOverlay.ShowTimed(owner, 80, melt: false, durationMs: 1200));
+        await Until(() => BrainDrainOverlay.FadingOut, 5000);
+        await Until(() => BrainDrainOverlay.FadeAlpha < 0.9, 5000);   // a gentle rise then a fall: well under the top
+        Assert.True(BrainDrainOverlay.FadingOut);
+        var hosts = BrainDrainOverlay.Active.ToArray();
+        double before = BrainDrainOverlay.FadeAlpha;
+        Assert.InRange(before, 0.02, 0.9);
+        int pumpsBefore = pumps.Count;
+
+        Assert.True(BrainDrainOverlay.ShowTimed(owner, 50, melt: true, durationMs: 60_000));
+        Assert.False(BrainDrainOverlay.FadingOut);
+        Assert.Equal(hosts, BrainDrainOverlay.Active);   // the same hosts, never torn down
+        Assert.InRange(BrainDrainOverlay.FadeAlpha, before - 0.05, before + 0.05);   // not from 0
+        Assert.True(BrainDrainOverlay.RunMelt);   // the new run's variant
+        Assert.Equal(pumpsBefore + hosts.Length, pumps.Count);   // re-armed pumps
+        Assert.All(pumps.Skip(pumpsBefore), p => Assert.True(p.Melt));
+        Assert.Equal(50, BrainDrainOverlay.LiveIntensity);
+        await Until(() => BrainDrainOverlay.FadeAlpha >= 1, 5000);
+        Assert.Equal(1, BrainDrainOverlay.FadeAlpha, 3);   // climbs back up
+        Assert.Equal(hosts, BrainDrainOverlay.Active);
+    });
+
     [Fact]
     public Task DeeperBandHoldsRampsAndReleases() => Run((owner, pumps) =>
     {

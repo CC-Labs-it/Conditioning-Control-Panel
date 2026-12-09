@@ -225,12 +225,45 @@ internal static class BrainDrainOverlay
     private static void BeginLent(Window owner, int intensity, bool melt)
     {
         Adopt(owner);
-        if (_fadingOut || Hosts.Count == 0)
+        if (_fadingOut)
         {
-            // A drain fading away is over: the new one picks its own variant (WPF BrainDrainLayer.Start re-arms the pump).
-            if (_fadingOut) { _fadingOut = false; TearDownHosts(); }
+            // A drain called back mid fade-out (WPF StopBrainDrainBlur left the layer fading, then StartBrainDrainBlur ->
+            // BrainDrainLayer.Start): the run picks the new variant and strength on fresh pumps (Start's StopPump and new
+            // pump), the hosts and their last frame stay, and the fade climbs back from where it stands (BaseLayer
+            // SetActive: "a re-show mid fade-out climbs from where it is"), never from nothing.
+            _fadingOut = false;
             _runMelt = melt;
             _adHocIntensity = Math.Clamp(intensity, 1, 200);
+            RearmPumps();
+            NoteEmiOn(_adHocIntensity, melt);   // WPF fires brainDrainOn on every start; the fade-out fired brainDrainOff
+            StartFade();
+        }
+        else if (Hosts.Count == 0)
+        {
+            _runMelt = melt;
+            _adHocIntensity = Math.Clamp(intensity, 1, 200);
+        }
+    }
+
+    /// <summary>The capture interval and fixed look for a run on the current tier (WPF BrainDrainLayer.Start :128-134).</summary>
+    private static (TimeSpan Interval, PumpLook Look) RunLook(AppSettings s)
+    {
+        var tier = AmbientFxCanvas.Env.CurrentTier;
+        return (TimeSpan.FromSeconds(1.0 / BrainDrainLook.Fps(tier, s.BrainDrainHighRefresh)),
+            new PumpLook(BrainDrainLook.Downscale(tier), _runMelt == true));
+    }
+
+    /// <summary>New pumps on the live hosts for the run's look (WPF BrainDrainLayer.Start: StopPump, then a new pump);
+    /// a host whose source cannot give a new pump keeps the one it has.</summary>
+    private static void RearmPumps()
+    {
+        var (interval, look) = RunLook(CoreSettings.Current);
+        foreach (var w in Frames.Keys.ToArray())
+        {
+            var state = Frames[w];
+            if (CreatePump(state.Bounds, interval, look) is not { } pump) continue;
+            state.Pump.Shutdown();
+            Frames[w] = (pump, state.Canvas, state.Bounds);
         }
     }
 
@@ -347,9 +380,7 @@ internal static class BrainDrainOverlay
         {
             TearDownHosts(); _retryAfterUtc = utcNow.AddSeconds(_retrySeconds); _retrySeconds = Math.Min(_retrySeconds * 2, 60); // WPF :3803-3810,3858-3872.
             // WPF BrainDrainLayer.cs:128-134 and PerformanceProfile.cs:111-126: capture rate and downscale per tier.
-            var tier = AmbientFxCanvas.Env.CurrentTier;
-            var interval = TimeSpan.FromSeconds(1.0 / BrainDrainLook.Fps(tier, s.BrainDrainHighRefresh));
-            var look = new PumpLook(BrainDrainLook.Downscale(tier), _runMelt == true);
+            var (interval, look) = RunLook(s);
             foreach (var screen in targets)
             {
                 var b = screen.Bounds; var scale = screen.Scaling > 0 ? screen.Scaling : 1;
