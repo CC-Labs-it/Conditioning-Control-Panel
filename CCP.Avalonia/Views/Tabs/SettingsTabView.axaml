@@ -1547,8 +1547,9 @@
             BoxShadow="0 0 15 0 #80FF1493">
       <!-- BoxShadow, not a DropShadowEffect: the strip below scrolls on the 30 fps beat, and an Effect
            over a moving child re-rasterises its blur every frame (SettingsTabView.Marquee.cs). -->
-      <!-- Chrome FX edge fade: two static 40px gradient overlays matching MarqueeBanner's #1A0A1A
-           ground, avoiding a per-frame OpacityMask SaveLayer over the scrolling ticker. -->
+      <!-- Chrome FX edge fade (WPF SettingsTabView.xaml:2099-2110): a real alpha OpacityMask on this
+           wrapper, rebuilt on resize with absolute stops (SettingsTabView.Marquee.cs ApplyMarqueeFade),
+           so the ticker and the interlude stage fade min(40, width / 4) px at each end over any backdrop. -->
       <Grid x:Name="MarqueeFadeHost" ClipToBounds="True">
         <Canvas x:Name="MarqueeCanvas" ClipToBounds="True">
           <!-- Text comes from SettingsTabView.Marquee.cs (the saved message); no {loc:Str} under it.
@@ -1570,22 +1571,6 @@
             <TranslateTransform/>
           </Grid.RenderTransform>
         </Grid>
-        <Border Width="40" HorizontalAlignment="Left" IsHitTestVisible="False">
-          <Border.Background>
-            <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
-              <GradientStop Color="#FF1A0A1A" Offset="0"/>
-              <GradientStop Color="#001A0A1A" Offset="1"/>
-            </LinearGradientBrush>
-          </Border.Background>
-        </Border>
-        <Border Width="40" HorizontalAlignment="Right" IsHitTestVisible="False">
-          <Border.Background>
-            <LinearGradientBrush StartPoint="100%,0%" EndPoint="0%,0%">
-              <GradientStop Color="#FF1A0A1A" Offset="0"/>
-              <GradientStop Color="#001A0A1A" Offset="1"/>
-            </LinearGradientBrush>
-          </Border.Background>
-        </Border>
       </Grid>
     </Border>
   </Grid>

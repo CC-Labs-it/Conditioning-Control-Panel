@@ -10,6 +10,7 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using ConditioningControlPanel.Avalonia.Controls;
@@ -70,6 +71,32 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             };
             MarqueeText.DetachedFromVisualTree += Teardown;
             MarqueeCanvas.SizeChanged += (_, e) => { if (e.WidthChanged) StartIfLive(); };
+            MarqueeFadeHost.SizeChanged += (_, e) => { if (e.WidthChanged) ApplyMarqueeFade(e.NewSize.Width); };
+        }
+
+        /// <summary>WPF SettingsTabView.xaml.cs MarqueeFadePx: the edge fade's width at each end.</summary>
+        internal const double MarqueeFadePx = 40;
+
+        /// <summary>
+        /// WPF MarqueeFadeHost_SizeChanged: an alpha mask on the wrapper (whose bounds are the 48 px viewport,
+        /// not the overflowing string), transparent at both ends and opaque between, absolute stops so the
+        /// fade is a real min(40, width / 4) px whatever the width. Under 16 px wide, no mask.
+        /// </summary>
+        internal void ApplyMarqueeFade(double w)
+        {
+            try
+            {
+                if (double.IsNaN(w) || w <= 16) { MarqueeFadeHost.OpacityMask = null; return; }
+                double stop = Math.Min(MarqueeFadePx, w / 4.0) / w;
+                MarqueeFadeHost.OpacityMask = new ImmutableLinearGradientBrush(new[]
+                {
+                    new ImmutableGradientStop(0.0, Colors.Transparent),
+                    new ImmutableGradientStop(stop, Colors.Black),
+                    new ImmutableGradientStop(1.0 - stop, Colors.Black),
+                    new ImmutableGradientStop(1.0, Colors.Transparent),
+                }, startPoint: new RelativePoint(0, 0, RelativeUnit.Absolute), endPoint: new RelativePoint(w, 0, RelativeUnit.Absolute));
+            }
+            catch (Exception ex) { Serilog.Log.Debug("MarqueeFadeHost_SizeChanged: {E}", ex.Message); }
         }
     }
 

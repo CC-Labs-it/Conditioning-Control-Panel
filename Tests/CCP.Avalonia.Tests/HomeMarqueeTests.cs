@@ -131,6 +131,32 @@ public sealed class HomeMarqueeTests
 
     // ---------------------------------------------------------------- the marquee strip
 
+    /// <summary>WPF SettingsTabView.xaml.cs MarqueeFadeHost_SizeChanged: a real alpha mask on the wrapper, absolute
+    /// stops, min(40, width / 4) px at each end, none under 16 px; no painted overlay over the strip.</summary>
+    [Fact]
+    public Task MarqueeEdgesFadeThroughWpfsAlphaMask() => WithShell((w, dash) =>
+    {
+        var host = dash.FindControl<Grid>("MarqueeFadeHost")!;
+        Assert.DoesNotContain(host.Children, c => c is Border);   // the two painted #1A0A1A overlays are gone
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(host.Bounds.Width > 16);
+        Assert.NotNull(host.OpacityMask);   // laid out: the size hook already masked the live strip
+        void Check(double width, double fade)
+        {
+            dash.ApplyMarqueeFade(width);
+            var mask = Assert.IsAssignableFrom<ILinearGradientBrush>(host.OpacityMask);
+            Assert.Equal(new RelativePoint(0, 0, RelativeUnit.Absolute), mask.StartPoint);
+            Assert.Equal(new RelativePoint(width, 0, RelativeUnit.Absolute), mask.EndPoint);
+            var stops = mask.GradientStops.Select(g => (g.Offset, g.Color)).ToArray();
+            Assert.Equal(new[] { (0.0, Colors.Transparent), (fade / width, Colors.Black), (1 - fade / width, Colors.Black), (1.0, Colors.Transparent) }, stops);
+        }
+        Check(1500, 40);
+        Check(100, 25);   // a narrow strip never loses more than a quarter from each side
+        dash.ApplyMarqueeFade(12);
+        Assert.Null(host.OpacityMask);
+        return Task.CompletedTask;
+    });
+
     /// <summary>WPF StartMarqueeAnimation (:1139): 80 px/s on the beat, looping one segment; the ambient gate parks it.</summary>
     [Fact]
     public Task MarqueeScrollsOnTheBeatAndParksUnderTheGate() => WithShell((w, dash) =>
