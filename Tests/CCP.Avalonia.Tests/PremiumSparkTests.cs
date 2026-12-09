@@ -220,6 +220,9 @@ public sealed class PremiumSparkTests
                 Assert.True(spark.IsTicking);
                 Assert.True(spark.OnFrameBeat);
 
+                // Start the clock at the top of a sheen pass: StartLoops drops it at a random 0-1.2 s, and from 0.9 s on
+                // (a quarter of runs) the band is parked at -20 both before and after a 0.5 s step (Prime cycle 3.7 s).
+                spark.Reseed(1);
                 var sheenBefore = spark.SheenX;
                 time.Advance(TimeSpan.FromSeconds(0.5));
                 BeatLoop.StepAll();

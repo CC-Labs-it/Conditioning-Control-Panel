@@ -107,7 +107,13 @@ public sealed class ProfileSpiralTests
         Block(service, 12); s.OpenProfileBubbleMenu();
         Row(s).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Dispatcher.UIThread.RunJobs();
         Assert.Equal("spiral", s.CurrentTab);
-        Assert.False(s.FindControl<Popup>("ProfileBubblePopup")!.IsOpen);
+        // The menu fades out over WPF's 150 ms (FadePopup; WPF MainWindow.xaml:1656 PopupAnimation="Fade"), during which WPF's IsOpen already
+        // reads false: that is FadePopup.IsUp. When the fade ends the popup is closed outright.
+        var menu = s.FindControl<Popup>("ProfileBubblePopup")!;
+        Assert.False(global::ConditioningControlPanel.Avalonia.Controls.FadePopup.IsUp(menu));
+        global::ConditioningControlPanel.Avalonia.Controls.FadePopup.SettleAll();
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(menu.IsOpen);
         s.ShowTab("discord"); Block(service, null);
         Plate(s).RaiseEvent(new PointerReleasedEventArgs(Plate(s),
             new global::Avalonia.Input.Pointer(1, PointerType.Mouse, true), Plate(s), default, 0, default, KeyModifiers.None, MouseButton.Left));

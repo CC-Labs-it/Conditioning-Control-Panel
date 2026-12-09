@@ -57,6 +57,7 @@ public sealed class ConversionInboxRowsTests
             var service = new SettingsService();
             service.Current.Welcomed = service.Current.HasAcceptedAgeVerification = true;
             service.Current.FirstRunAssetsPromptShown = true;   // #4809: the assets prompt opens 500 ms after Show and would hold the presenter, filing launch cards into the inbox
+            service.Current.AssetsNudgeShown = true;   // WPF MainWindow.xaml.cs:621: an upgrade launch with an empty library offers the assets nudge, a launch card of its own
             service.Current.SeenFeatureIntros.AddRange(FeatureIntros.All.Keys);
             service.Current.AiChatEnabled = true;
             service.Current.UseCompanionBrain = true;

@@ -76,7 +76,9 @@ public sealed class StudioRowsR1Tests
     [InlineData("BubblePop", 21, "bubbles")]
     [InlineData("BubbleCount", 4, "bubblecount")]
     [InlineData("BouncingText", 19, "bouncingtext")]
-    [InlineData("Subliminal", 11, "subliminal")]
+    // Subliminal: the 11 RowLabels of WPF Features/SubliminalFeatureControl.xaml plus the 6 of the Afterglow options
+    // box it hosts in the gold box (:270 <ctl:AfterglowOptionsBox/>, Controls/Super/AfterglowOptionsBox.xaml:42-115).
+    [InlineData("Subliminal", 17, "subliminal")]
     public Task Page_reads_as_its_WPF_rows(string page, int rowLabels, string scene) => AvaloniaTestDispatcher.RunAsync(() =>
     {
         Boot();
