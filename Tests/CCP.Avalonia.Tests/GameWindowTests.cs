@@ -50,6 +50,7 @@ public sealed partial class GameWindowTests
             s.Welcomed = true;
             s.HasAcceptedAgeVerification = true;
             s.WhatMovedCardShown = 1;   // P52/P76
+            s.FirstRunAssetsPromptShown = true;   // #4809: the assets prompt opens 500 ms after Show and would own the shell as a modal
             s.LauncherSoundEnabled = false;
             var root = Directory.CreateTempSubdirectory("game-host-").FullName;
             var server = new WebAssetServer(root);
