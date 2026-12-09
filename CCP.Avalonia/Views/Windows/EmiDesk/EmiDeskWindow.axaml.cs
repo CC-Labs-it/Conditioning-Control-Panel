@@ -1771,6 +1771,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 var now = this.PointToScreen(e.GetPosition(this));
                 double s = DipScale;
                 if (s <= 0) s = 1.0;
+                // WPF Ring.cs:155-156,186-205: the ring watch is a window-wide PreviewMouseMove, so a grip drag
+                // past the drag threshold folds the fan too, not only a body drag.
+                if (RingOpen && (Math.Abs(now.X - _resizeStartScreen.X) + Math.Abs(now.Y - _resizeStartScreen.Y)) / s > DragThresholdDip)
+                    CloseRing();
                 ApplyBodyWidth(_resizeStartWidth + (now.X - _resizeStartScreen.X) / s);
             }
             catch (Exception ex)
