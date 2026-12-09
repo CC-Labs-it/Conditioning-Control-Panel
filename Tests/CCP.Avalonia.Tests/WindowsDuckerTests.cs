@@ -195,6 +195,52 @@ public sealed class WindowsDuckerTests : IDisposable
         Assert.Equal(0.8f, _vol[10], 3);
     }
 
+    // Audit c18 #3, WPF AudioService.cs:1071, :1575, :1586 (DuckRecoveryRule.ClaimOriginal): an app restarted under a
+    // new PID while its restore was parked claims the parked original by name; a rescan takes it even while silent.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ARestartedAppClaimsItsParkedOriginalByName(bool silentOnRescan)
+    {
+        CoreSettings.Current.MasterVolume = 100;
+        var d = Make();
+        d.Duck(silentOnRescan ? 100 : 80);
+        d.Drain();
+        _vol.Remove(10);                         // Spotify quits while ducked: 0.8 is parked
+        d.Unduck(-1);
+        d.Drain();
+        d.Duck(silentOnRescan ? 100 : 80);
+        d.Drain();
+        _vol[12] = silentOnRescan ? 0f : 0.16f;  // it comes back under a new PID at the level we left it at
+        _name[12] = "Spotify";
+        if (silentOnRescan) d.Rescan();
+        else { d.Unduck(-1); d.Drain(); d.Duck(80); }
+        d.Drain();
+        Assert.Equal(silentOnRescan ? 0f : 0.16f, _vol[12], 3);   // lowered from the TRUE original
+        var owed = ReadJournal();
+        Assert.Equal(0.8f, owed[12], 3);
+        Assert.False(owed.ContainsKey(10));      // the parked entry was claimed, not left for a retry to undo the duck
+        d.Unduck(-1);
+        d.Drain();
+        Assert.Equal(0.8f, _vol[12], 3);
+        Assert.False(File.Exists(JournalFile));
+    }
+
+    [Fact]
+    public void ARescanStillSkipsASilentSessionWhenNothingIsParked()
+    {
+        CoreSettings.Current.MasterVolume = 100;
+        var d = Make();
+        d.Duck(80);
+        d.Drain();
+        _vol[11] = 0f;                           // Discord's session sits at 0
+        d.Rescan();
+        d.Drain();
+        Assert.False(ReadJournal().ContainsKey(11));
+        d.ForceUnduck();
+        d.Drain();
+    }
+
     [Fact]
     public void AGoneEntryNeverLandsOnALiveAppThatHasItsOwnEntry()
     {

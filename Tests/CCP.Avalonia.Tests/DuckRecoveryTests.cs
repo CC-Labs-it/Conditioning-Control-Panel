@@ -156,6 +156,77 @@ public sealed class DuckRecoveryTests : IDisposable
         Assert.Equal(new[] { "set-sink-input-volume 7 65536 65536" }, sets);
     }
 
+    // Audit c18 #3, WPF AudioService.cs:1071, :1586 (DuckRecoveryRule.ClaimOriginal): an app that restarted (a new
+    // stream index and PID) while its restore was parked claims the parked original by name, and a rescan takes it
+    // even while it is silent, because a 0 there is most likely our own old duck.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ARestartedAppClaimsItsParkedOriginalByName(bool silentOnRescan)
+    {
+        var gone = false;
+        var listing = "[" + Stream(7, SpotifyPid, "spotify") + "]";
+        var sets = new List<string>();
+        var audio = new LibVlcAudio(args =>
+        {
+            if (args.StartsWith("-f json")) return listing;
+            if (gone) throw new InvalidOperationException("No such entity");
+            return Record(sets, args);
+        }, Journal);
+        ConditioningControlPanel.CoreSettings.Current.MasterVolume = 100;
+        try
+        {
+            audio.Duck(80);
+            audio.Drain();
+            gone = true;                           // Spotify quits while ducked: 65536 is parked
+            audio.Unduck(-1);
+            audio.Drain();
+            gone = false;
+            listing = "[]";
+            sets.Clear();
+            audio.Duck(80);
+            audio.Drain();
+            Assert.Empty(sets);
+            // It comes back as a new process on a new stream, still at the level we left it at.
+            listing = "[" + Stream(9, RestartedSpotifyPid, "spotify", silentOnRescan ? 0 : 13107) + "]";
+            if (silentOnRescan) audio.RescanForTests();
+            else { audio.Unduck(-1); audio.Drain(); audio.Duck(80); }
+            audio.Drain();
+            Assert.Equal("set-sink-input-volume 9 13107 13107", Assert.Single(sets));
+            var owed = Assert.Single(DuckRecovery.LoadPulse(Journal));
+            Assert.Equal(9, owed.Key);                                        // the parked 7 was claimed
+            Assert.Equal((RestartedSpotifyPid, "spotify"), (owed.Value.Pid, owed.Value.Name));
+            Assert.Equal(new[] { "65536", "65536" }, owed.Value.Volumes);    // the TRUE original
+            sets.Clear();
+            audio.Unduck(-1);
+            audio.Drain();
+            Assert.Equal(new[] { "set-sink-input-volume 9 65536 65536" }, sets);
+            Assert.False(File.Exists(Journal));
+        }
+        finally { audio.Shutdown(); }
+    }
+
+    [Fact]
+    public void ARescanStillSkipsASilentStreamWhenNothingIsParked()
+    {
+        var listing = "[" + Stream(7, SpotifyPid, "spotify") + "]";
+        var sets = new List<string>();
+        var audio = new LibVlcAudio(args => args.StartsWith("-f json") ? listing : Record(sets, args), Journal);
+        ConditioningControlPanel.CoreSettings.Current.MasterVolume = 100;
+        try
+        {
+            audio.Duck(80);
+            audio.Drain();
+            listing = "[" + Stream(7, SpotifyPid, "spotify", 13107) + "," + Stream(9, RestartedSpotifyPid, "discord", 0) + "]";
+            sets.Clear();
+            audio.RescanForTests();
+            audio.Drain();
+            Assert.Empty(sets);
+            Assert.Equal(new[] { 7 }, DuckRecovery.LoadPulse(Journal).Keys);
+        }
+        finally { audio.Shutdown(); }
+    }
+
     [Fact]
     public void LaunchRestoresARestartedAppByNameAndDropsTheJournal()
     {
