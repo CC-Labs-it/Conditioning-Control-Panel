@@ -168,6 +168,65 @@ public sealed class SparkleWalletTests
     });
 
     [Fact]
+    public void AClickOutsideAnOpenCardClosesItAndStillLands() => AvaloniaTestDispatcher.Run(() =>
+    {
+        // WPF StaysOpen=false (SparkleWallet.xaml:73, :94): the press outside closes the card and the
+        // control under it still gets its click; a press on the card's own opener only closes it
+        // (_dismissedByWalletPress / _dismissedByHelpPress, SparkleWallet.xaml.cs:55-86).
+        Platform();
+        Window? w = null;
+        try
+        {
+            var wallet = new SparkleWallet { HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Left,
+                VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Top };
+            var other = new Button { Content = "x", Width = 60, Height = 30,
+                HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Right,
+                VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Bottom };
+            int otherClicks = 0;
+            other.Click += (_, _) => otherClicks++;
+            var grid = new Grid();
+            grid.Children.Add(wallet);
+            grid.Children.Add(other);
+            // Tall enough that the 360 px help card opens below the pill, as under the panel header (a short window
+            // pushes it up over the "?").
+            w = new Window { Width = 700, Height = 1000, Content = grid };
+            w.Show();
+            Dispatcher.UIThread.RunJobs();
+            var walletButton = wallet.FindControl<Button>("WalletButton")!;
+            var help = wallet.FindControl<Button>("HelpButton")!;
+            void Click(Control c)
+            {
+                var p = c.TranslatePoint(new Point(c.Bounds.Width / 2 - (c == walletButton ? 30 : 0), c.Bounds.Height / 2), w)!.Value;
+                w.MouseDown(p, MouseButton.Left);
+                w.MouseUp(p, MouseButton.Left);
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            Click(walletButton);
+            Assert.True(wallet.InviteOpen);
+            Click(other);
+            Assert.False(wallet.InviteOpen);
+            Assert.Equal(1, otherClicks);
+
+            Click(walletButton);
+            Assert.True(wallet.InviteOpen);
+            Click(walletButton);
+            Assert.False(wallet.InviteOpen);
+            Click(walletButton);
+            Assert.True(wallet.InviteOpen);
+            Click(other);
+
+            Click(help);
+            Assert.True(wallet.HelpOpen);
+            Click(help);
+            Assert.False(wallet.HelpOpen);
+            Click(help);
+            Assert.True(wallet.HelpOpen);
+        }
+        finally { w?.Close(); }
+    });
+
+    [Fact]
     public void WalletClickRequestsCounterAndClosesHelp() => AvaloniaTestDispatcher.Run(() =>
     {
         Platform();

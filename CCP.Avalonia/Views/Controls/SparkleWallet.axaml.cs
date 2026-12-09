@@ -7,6 +7,7 @@ using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Localization;
@@ -59,8 +60,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             {
                 if (e.Property == IsVisibleProperty && !IsVisible) { ClosePopup(); StopWave(); ClearReward(); }
             };
+            // WPF StaysOpen=false (SparkleWallet.xaml:73, :94): the click that closes a card outside it still
+            // reaches what it was aimed at (OverlayDismissEventPassThrough in the axaml). A press on the
+            // card's own opener only closes it, never reopens it (WPF _dismissedBy*Press, xaml.cs:55-86).
+            InvitePopup.Closed += (_, _) => { _inviteJustClosed = true; Dispatcher.UIThread.Post(() => _inviteJustClosed = false, DispatcherPriority.Background); };
+            HelpPopup.Closed += (_, _) => { _helpJustClosed = true; Dispatcher.UIThread.Post(() => _helpJustClosed = false, DispatcherPriority.Background); };
+            // Set per press and cleared after its release (the Click rides the release). Not cleared on leave as WPF
+            // does: closing the card makes Avalonia raise PointerExited on the opener between the press and the Click.
+            WalletButton.AddHandler(PointerPressedEvent, (_, _) => _dismissedByWalletPress = InvitePopup.IsOpen || _inviteJustClosed,
+                RoutingStrategies.Tunnel, handledEventsToo: true);
+            WalletButton.AddHandler(PointerReleasedEvent, (_, _) => _dismissedByWalletPress = false, RoutingStrategies.Bubble, handledEventsToo: true);
+            HelpButton.AddHandler(PointerPressedEvent, (_, _) => _dismissedByHelpPress = HelpPopup.IsOpen || _helpJustClosed,
+                RoutingStrategies.Tunnel, handledEventsToo: true);
+            HelpButton.AddHandler(PointerReleasedEvent, (_, _) => _dismissedByHelpPress = false, RoutingStrategies.Bubble, handledEventsToo: true);
             WalletButton.Click += (_, _) =>
             {
+                if (_dismissedByWalletPress) { _dismissedByWalletPress = false; return; }
                 if (CounterRequested is { } counter) { ClosePopup(); counter(this, EventArgs.Empty); return; }   // WPF :58
                 HelpPopup.IsOpen = false; InvitePopup.IsOpen = !InvitePopup.IsOpen;
             };
@@ -72,7 +87,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             InviteCard.VisitButton.Click += (_, _) => Visit();
             InvitePopup.Opened += (_, _) => InviteCard.VisitButton.Focus();
             InviteCard.AddHandler(KeyDownEvent, (_, e) => Escape(e, WalletButton), RoutingStrategies.Tunnel);
-            HelpButton.Click += (_, _) => { InvitePopup.IsOpen = false; HelpPopup.IsOpen = !HelpPopup.IsOpen; };
+            HelpButton.Click += (_, _) =>
+            {
+                if (_dismissedByHelpPress) { _dismissedByHelpPress = false; return; }
+                InvitePopup.IsOpen = false; HelpPopup.IsOpen = !HelpPopup.IsOpen;
+            };
             HelpCard.HelpLaterButton.Click += (_, _) => { ClosePopup(); HelpButton.Focus(); };
             HelpCard.HelpVisitButton.Click += (_, _) => Visit();
             HelpPopup.Opened += (_, _) => HelpCard.HelpVisitButton.Focus();
@@ -94,6 +113,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         }
 
         private void OnLanguageChanged(object? sender, EventArgs e) => RefreshText();
+
+        // True for the rest of the input event that light-dismissed a card: the popup closes on the top level's
+        // press, before the opener sees it.
+        private bool _dismissedByWalletPress, _dismissedByHelpPress, _inviteJustClosed, _helpJustClosed;
 
         private void Visit() { ClosePopup(); VisitRequested?.Invoke(this, EventArgs.Empty); }
 
