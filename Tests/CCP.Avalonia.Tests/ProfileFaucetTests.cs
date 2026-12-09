@@ -267,17 +267,17 @@ public sealed class ProfileFaucetTests
             Assert.True(page.FindControl<VatGlassCanvas>("ProfileVatGlass")!.IsVisible);
             foreach (var name in new[] { "ProfileVatTickDrain", "ProfileVatTickCap", "ProfileVatTickMax" })
             {
-                var glyph = page.FindControl<IconGlyph>(name)!;
+                var glyph = page.FindControl<global::Avalonia.Controls.Shapes.Path>(name)!;
                 Assert.True(glyph.IsVisible, name);
                 Assert.True(glyph.Margin.Left > 0, name);
             }
             // Drain (20%) sits below Cap (100%), which sits below the lip's MAX.
-            double Y(string n) => page.FindControl<IconGlyph>(n)!.Margin.Top;
+            double Y(string n) => page.FindControl<global::Avalonia.Controls.Shapes.Path>(n)!.Margin.Top;
             Assert.True(Y("ProfileVatTickDrain") > Y("ProfileVatTickCap"));
             Assert.True(Y("ProfileVatTickCap") > Y("ProfileVatTickMax"));
             s.OfflineMode = true; service.Reset(); Dispatcher.UIThread.RunJobs();
             foreach (var name in new[] { "ProfileVatTickDrain", "ProfileVatTickCap", "ProfileVatTickMax" })
-                Assert.False(page.FindControl<IconGlyph>(name)!.IsVisible, name);
+                Assert.False(page.FindControl<global::Avalonia.Controls.Shapes.Path>(name)!.IsVisible, name);
         }
         finally { shell?.Close(); service.Reset(); }
     });

@@ -333,22 +333,30 @@
                                                  grows with your level) and a crown on MAX (past the
                                                  lip it is lifetime XP). Positioned by
                                                  MainWindow.ProfileFaucet.PositionVatTickGlyphs from
-                                                 the canvas's OWN tick maths. -->
-                                            <fx:IconGlyph x:Name="ProfileVatTickDrain" Kind="WeatherMoon" Variant="Filled" Size="11"
-                                                  IsVisible="False"
+                                                 the canvas's OWN tick maths. WPF draws them as its own
+                                                 small Paths (DiscordTabView.xaml:400-420), not font
+                                                 glyphs, so this head keeps the same shapes and sizes. -->
+                                            <Path x:Name="ProfileVatTickDrain"
+                                                  Width="11" Height="11" IsVisible="False"
                                                   HorizontalAlignment="Left" VerticalAlignment="Top"
-                                                  Foreground="#B3FFFFFF" Cursor="Help"
-                                                  ToolTip.Tip="{loc:Str profile_vat_tick_drain}"/>
-                                            <fx:IconGlyph x:Name="ProfileVatTickCap" Kind="HatGraduation" Variant="Filled" Size="12"
-                                                  IsVisible="False"
+                                                  Fill="#B3FFFFFF" Stretch="Uniform" Cursor="Help"
+                                                  ToolTip.ShowDelay="150"
+                                                  ToolTip.Tip="{loc:Str profile_vat_tick_drain}"
+                                                  Data="M 7,0.6 A 5,5 0 1 0 7,9.4 A 4,4 0 1 1 7,0.6 Z"/>
+                                            <Path x:Name="ProfileVatTickCap"
+                                                  Width="12" Height="10" IsVisible="False"
                                                   HorizontalAlignment="Left" VerticalAlignment="Top"
-                                                  Foreground="#B3FFFFFF" Cursor="Help"
-                                                  ToolTip.Tip="{loc:Str profile_vat_tick_cap}"/>
-                                            <fx:IconGlyph x:Name="ProfileVatTickMax" Kind="Crown" Variant="Filled" Size="12"
-                                                  IsVisible="False"
+                                                  Fill="#B3FFFFFF" Stretch="Uniform" Cursor="Help"
+                                                  ToolTip.ShowDelay="150"
+                                                  ToolTip.Tip="{loc:Str profile_vat_tick_cap}"
+                                                  Data="M 0,3.4 L 6,0.7 L 12,3.4 L 6,6.1 Z M 2.8,4.9 L 2.8,8.2 L 9.2,8.2 L 9.2,4.9 L 6,6.4 Z"/>
+                                            <Path x:Name="ProfileVatTickMax"
+                                                  Width="12" Height="10" IsVisible="False"
                                                   HorizontalAlignment="Left" VerticalAlignment="Top"
-                                                  Foreground="#B3FFFFFF" Cursor="Help"
-                                                  ToolTip.Tip="{loc:Str profile_vat_tick_max}"/>
+                                                  Fill="#B3FFFFFF" Stretch="Uniform" Cursor="Help"
+                                                  ToolTip.ShowDelay="150"
+                                                  ToolTip.Tip="{loc:Str profile_vat_tick_max}"
+                                                  Data="M 0,8.4 L 1,1.4 L 4,5 L 6,0.7 L 8,5 L 11,1.4 L 12,8.4 Z"/>
 
                                             <!-- THE CHIP - the screen's ONE breather and the vat's
                                                  primary explainer. Gold, so it reads as "something
