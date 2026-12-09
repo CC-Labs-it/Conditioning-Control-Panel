@@ -1379,11 +1379,14 @@ public sealed class SessionRunnerTests : IDisposable
         }
     }
 
+    /// <summary>WPF SessionEngine.cs:447 raises the tap once per finished session (after the XP, before SessionCompleted);
+    /// two raises would count one session twice toward a dare.</summary>
     [Fact]
     public void DareSessionTapFiresOnlyOnCompletedSession()
     {
         SessionDifficulty? seen = null;
-        void OnFinished(SessionDifficulty d) => seen = d;
+        int raised = 0;
+        void OnFinished(SessionDifficulty d) { seen = d; raised++; }
         ConditioningControlPanel.Services.Dares.DareTaps.SessionFinished += OnFinished;
         try
         {
@@ -1394,6 +1397,7 @@ public sealed class SessionRunnerTests : IDisposable
             _runner.Start(OneMinute());
             _runner.Stop(completed: true);
             Assert.Equal(SessionDifficulty.Medium, seen);
+            Assert.Equal(1, raised);
         }
         finally { ConditioningControlPanel.Services.Dares.DareTaps.SessionFinished -= OnFinished; }
     }
