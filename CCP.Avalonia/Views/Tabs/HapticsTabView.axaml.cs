@@ -91,7 +91,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 Stretch = Stretch.UniformToFill,
                 AlignmentX = AlignmentX.Right,
             };
-            HapticsSideArt.Background = new ImageBrush(art) { Stretch = Stretch.UniformToFill };
+            // WPF 7.4.5: the side card hosts the Live Preview; its art brush is parked in Tag, never shown.
+            HapticsSideArt.Tag = new ImageBrush(art) { Stretch = Stretch.UniformToFill };
             ImgVideoHapticSync.Source = art;
         }
 

@@ -180,7 +180,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 Stretch = global::Avalonia.Media.Stretch.UniformToFill,
                 AlignmentX = global::Avalonia.Media.AlignmentX.Right,
             };
-            TakeoverSideArt.Background = new global::Avalonia.Media.ImageBrush(art)
+            // WPF 7.4.5: the side card hosts the Live Preview; its art brush is parked in Tag, never shown.
+            TakeoverSideArt.Tag = new global::Avalonia.Media.ImageBrush(art)
             {
                 Stretch = global::Avalonia.Media.Stretch.UniformToFill,
             };

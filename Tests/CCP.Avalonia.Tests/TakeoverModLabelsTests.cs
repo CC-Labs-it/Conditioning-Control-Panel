@@ -63,9 +63,9 @@ public class TakeoverModLabelsTests
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(mods.GetTakeoverLabel(), view.FindControl<TextBlock>("TxtBambiTakeoverHeader")!.Text);
             AssertTakeoverLabel();
-            Assert.Equal("First effect", view.FindControl<TextBlock>("TxtAutoFlash")!.Text);
+            Assert.Equal("First effect", view.FindControl<ConditioningControlPanel.Avalonia.Controls.Rows.RowLabel>("TxtAutoFlash")!.Text);
             foreach (var (name, english) in effects)
-                Assert.Equal("First " + english, view.FindControl<TextBlock>(name)!.Text);
+                Assert.Equal("First " + english, view.FindControl<ConditioningControlPanel.Avalonia.Controls.Rows.RowLabel>(name)!.Text);
             var firstHeading = view.FindControl<TextBlock>("TxtBambiTakeoverHeader")!.Text;
             mods.ActivateMod(BuiltInMods.BambiSleepId);
             CoreMods.MakeModAwareProvider = s => s == "Flashes" ? "Second effect" : s;
@@ -74,12 +74,12 @@ public class TakeoverModLabelsTests
             Assert.Equal(mods.GetTakeoverLabel(), view.FindControl<TextBlock>("TxtBambiTakeoverHeader")!.Text);
             AssertTakeoverLabel();
             Assert.NotEqual(firstHeading, view.FindControl<TextBlock>("TxtBambiTakeoverHeader")!.Text);
-            Assert.Equal("Second effect", view.FindControl<TextBlock>("TxtAutoFlash")!.Text);
+            Assert.Equal("Second effect", view.FindControl<ConditioningControlPanel.Avalonia.Controls.Rows.RowLabel>("TxtAutoFlash")!.Text);
             loc.SetLanguage("de"); Dispatcher.UIThread.RunJobs();
             AssertTakeoverLabel();
-            Assert.Equal("Second effect", view.FindControl<TextBlock>("TxtAutoFlash")!.Text);
-            Assert.Equal(loc.Get("tab_videos"), view.FindControl<TextBlock>("TxtAutoVideo")!.Text);
-            Assert.Equal(loc.Get("label_pink_filter"), view.FindControl<TextBlock>("TxtAutoPinkFilter")!.Text);
+            Assert.Equal("Second effect", view.FindControl<ConditioningControlPanel.Avalonia.Controls.Rows.RowLabel>("TxtAutoFlash")!.Text);
+            Assert.Equal(loc.Get("tab_videos"), view.FindControl<ConditioningControlPanel.Avalonia.Controls.Rows.RowLabel>("TxtAutoVideo")!.Text);
+            Assert.Equal(loc.Get("label_pink_filter"), view.FindControl<ConditioningControlPanel.Avalonia.Controls.Rows.RowLabel>("TxtAutoPinkFilter")!.Text);
             window.Content = null;
             Assert.Equal(count, Count());
             Assert.Equal(languageCount, LanguageCount(loc));

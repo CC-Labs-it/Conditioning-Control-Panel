@@ -19,6 +19,8 @@
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
              xmlns:feat="using:ConditioningControlPanel.Avalonia.Views.Features"
              xmlns:ctl="using:ConditioningControlPanel.Avalonia.Views.Controls"
+             xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
+             rows:RowHue.Hue="{DynamicResource DeeperAccent}"
              x:Class="ConditioningControlPanel.Avalonia.Views.Controls.AudioPlaylistCard"
              x:DataType="ctl:AudioPlaylistCardModel">
 
@@ -157,20 +159,17 @@
                     </Grid>
 
                     <!-- Volume -->
-                    <Grid MinHeight="30" Margin="0,0,0,6">
+                    <Grid Theme="{StaticResource OptionRow}" Margin="0,0,0,6">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" MinWidth="46"/>
                             <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="46"/>
+                            <ColumnDefinition Width="Auto" MinWidth="46"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="{loc:Str audio_player_volume}" VerticalAlignment="Center"
-                                   Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"/>
+                        <rows:RowLabel Text="{loc:Str audio_player_volume}" Emblem="Loud"/>
                         <Slider Grid.Column="1" x:Name="SliderVolume" x:FieldModifier="internal" Margin="6,0" VerticalAlignment="Center"
                                 Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"
                                 Value="{Binding Volume, Mode=TwoWay}"/>
-                        <TextBlock Grid.Column="2" Text="{Binding VolumeText}" VerticalAlignment="Center"
-                                   HorizontalAlignment="Right"
-                                   Foreground="{DynamicResource TextDimBrush}" FontSize="11"/>
+                        <rows:RowValue Grid.Column="2" Text="{Binding VolumeText}"/>
                     </Grid>
 
                     <!-- The list. Click a name to play it; the row tools show on hover. -->
@@ -226,9 +225,8 @@
                                 <TextBlock x:Name="TxtLoop" x:FieldModifier="internal"/>
                             </Button>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
-                                <TextBlock Text="{loc:Str audio_player_shuffle}" VerticalAlignment="Center"
-                                           Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"
-                                           Margin="0,0,10,0"/>
+                                <rows:RowLabel Text="{loc:Str audio_player_shuffle}" Emblem="Random" Margin="0,0,10,0"
+                                               IsOn="{Binding #ChkShuffle.IsChecked}"/>
                                 <CheckBox x:Name="ChkShuffle" x:FieldModifier="internal" Theme="{StaticResource ToggleStyle}"
                                           VerticalAlignment="Center"
                                           IsChecked="{Binding Shuffle, Mode=TwoWay}"/>
@@ -241,14 +239,13 @@
                             </Button>
                         </Grid>
                         <!-- A track with a Deeper enhancement runs it. On by default (owner, 7.1.8). -->
-                        <DockPanel MinHeight="34" LastChildFill="True"
+                        <DockPanel MinHeight="46" LastChildFill="True"
                                    ToolTip.Tip="{loc:Str audio_player_enhancements_tip}">
                             <CheckBox x:Name="ChkEnhancements" x:FieldModifier="internal" DockPanel.Dock="Right"
                                       Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"
                                       IsChecked="{Binding Enhancements, Mode=TwoWay}"/>
-                            <TextBlock Text="{loc:Str audio_player_enhancements}" VerticalAlignment="Center"
-                                       Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"
-                                       TextTrimming="CharacterEllipsis" Margin="0,0,10,0"/>
+                            <rows:RowLabel Text="{loc:Str audio_player_enhancements}" Emblem="Link" Margin="0,0,10,0"
+                                           IsOn="{Binding #ChkEnhancements.IsChecked}"/>
                         </DockPanel>
                     </feat:MoreFold>
                 </StackPanel>
