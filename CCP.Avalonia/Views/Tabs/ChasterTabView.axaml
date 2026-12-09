@@ -5,6 +5,8 @@
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
              xmlns:p="using:Avalonia.Controls.Primitives"
+             xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
+             rows:RowHue.TintSliders="True"
              x:Class="ConditioningControlPanel.Avalonia.Views.Tabs.ChasterTabView">
     <UserControl.Resources>
         <DropShadowEffect x:Key="KeysNudgeGlow" Color="#E0B052" BlurRadius="24" OffsetX="0" OffsetY="0" Opacity="0.8"/>
@@ -674,11 +676,12 @@
                                        FontWeight="SemiBold" Foreground="#FF8FA3" Margin="2,0,0,10"/>
                             <UniformGrid x:Name="CostRows" Columns="2"/>
                             <!-- Natasha's favourite on flashes: off = only bubbles are ever red. -->
-                            <Grid x:Name="FlashDodgeRow" Margin="2,6,8,6" ColumnDefinitions="Auto,*" ToolTip.Tip="{loc:Str chaster_flash_dodge_hint}">
+                            <Grid Theme="{StaticResource OptionRow}" x:Name="FlashDodgeRow" Margin="2,6,8,6" ColumnDefinitions="Auto,*" ToolTip.Tip="{loc:Str chaster_flash_dodge_hint}">
                                 <CheckBox x:Name="ChkFlashDodge" Theme="{StaticResource ToggleStyle}" VerticalAlignment="Top" Margin="0,1,0,0"
                                           IsCheckedChanged="ChkFlashDodge_Changed"/>
                                 <StackPanel Grid.Column="1" Margin="10,0,0,0">
-                                    <TextBlock Text="{loc:Str chaster_flash_dodge}" FontSize="12.5" Foreground="{DynamicResource TextLightBrush}"/>
+                                    <rows:RowLabel Text="{loc:Str chaster_flash_dodge}" Emblem="Many" Subject="Image"
+                                                   IsOn="{Binding #ChkFlashDodge.IsChecked}"/>
                                     <TextBlock x:Name="TxtFlashDodgeSub" FontSize="11.5" TextWrapping="Wrap" Margin="0,2,0,0"
                                                Foreground="{DynamicResource TextSecondaryBrush}"/>
                                 </StackPanel>
@@ -743,7 +746,7 @@
                             HorizontalAlignment="Left" Click="BtnLimits_Click"/>
                 </Grid>
                 <Border x:Name="LimitsCard" IsVisible="False" Theme="{StaticResource CirceCard}" Margin="0,10,0,0">
-                    <Grid>
+                    <Grid Theme="{StaticResource OptionRow}">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="*"/>
@@ -754,33 +757,34 @@
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
-                        <TextBlock Text="{loc:Str chaster_limit_day}" FontSize="13" Foreground="{DynamicResource TextLightBrush}"
-                                   VerticalAlignment="Center" Margin="0,0,16,0"/>
+                        <rows:RowLabel Text="{loc:Str chaster_limit_day}" Emblem="Most" Margin="0,0,16,0"
+                                       Value="{Binding #SliderDayLimit.Value}"/>
                         <Slider x:Name="SliderDayLimit" Grid.Column="1" Minimum="15" Maximum="1440" TickFrequency="15"
                                 IsSnapToTickEnabled="True" SmallChange="15" LargeChange="60" VerticalAlignment="Center"
                                 ValueChanged="LimitSlider_ValueChanged"/>
                         <StackPanel Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="12,0,0,0">
-                            <TextBlock x:Name="TxtDayLimit" FontFamily="Consolas, Courier New" FontSize="15" FontWeight="Bold"
-                                       Foreground="#FF6B8A" HorizontalAlignment="Right"/>
+                            <rows:RowValue x:Name="TxtDayLimit" HorizontalAlignment="Right" Unit="{loc:Str row_unit_at_most}"/>
                             <!-- a raise waits a day: the figure it goes to, and when -->
                             <TextBlock x:Name="TxtDayPending" FontFamily="Consolas, Courier New" FontSize="10.5" HorizontalAlignment="Right"
                                        Foreground="#E0B052" IsVisible="False" ToolTip.Tip="{loc:Str chaster_limit_pending_tip}"/>
                         </StackPanel>
-                        <TextBlock Grid.Row="1" Text="{loc:Str chaster_limit_backlog}" FontSize="13" Foreground="{DynamicResource TextLightBrush}"
-                                   VerticalAlignment="Center" Margin="0,12,16,0" ToolTip.Tip="{loc:Str chaster_limit_backlog_hint}"/>
+                        <rows:RowLabel Grid.Row="1" Text="{loc:Str chaster_limit_backlog}" Emblem="Most" Margin="0,12,16,0"
+                                       ToolTip.Tip="{loc:Str chaster_limit_backlog_hint}"
+                                       Value="{Binding #SliderBacklogLimit.Value}"/>
                         <Slider x:Name="SliderBacklogLimit" Grid.Row="1" Grid.Column="1" Minimum="60" Maximum="2880" TickFrequency="60"
                                 IsSnapToTickEnabled="True" SmallChange="60" LargeChange="360" VerticalAlignment="Center" Margin="0,12,0,0"
                                 ValueChanged="LimitSlider_ValueChanged" ToolTip.Tip="{loc:Str chaster_limit_backlog_hint}"/>
                         <StackPanel Grid.Row="1" Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="12,12,0,0">
-                            <TextBlock x:Name="TxtBacklogLimit" FontFamily="Consolas, Courier New" FontSize="15"
-                                       FontWeight="Bold" Foreground="#FF6B8A" HorizontalAlignment="Right"/>
+                            <rows:RowValue x:Name="TxtBacklogLimit" HorizontalAlignment="Right" Unit="{loc:Str row_unit_at_most}"/>
                             <TextBlock x:Name="TxtBacklogPending" FontFamily="Consolas, Courier New" FontSize="10.5" HorizontalAlignment="Right"
                                        Foreground="#E0B052" IsVisible="False" ToolTip.Tip="{loc:Str chaster_limit_pending_tip}"/>
                         </StackPanel>
-                        <CheckBox x:Name="ChkRelock" Grid.Row="2" Grid.ColumnSpan="3" Margin="0,14,0,0"
-                                  Content="{loc:Str chaster_relock}" ToolTip.Tip="{loc:Str chaster_relock_hint}"
+                        <CheckBox x:Name="ChkRelock" Grid.Row="2" Grid.ColumnSpan="3" Margin="0,14,0,0" ToolTip.Tip="{loc:Str chaster_relock_hint}"
                                   Foreground="{DynamicResource TextLightBrush}" FontSize="13"
-                                  IsCheckedChanged="ChkRelock_Changed"/>
+                                  IsCheckedChanged="ChkRelock_Changed" VerticalContentAlignment="Center">
+                            <rows:RowLabel Text="{loc:Str chaster_relock}" Emblem="Lock"
+                                           IsOn="{Binding #ChkRelock.IsChecked}"/>
+                        </CheckBox>
                     </Grid>
                 </Border>
             </StackPanel>
