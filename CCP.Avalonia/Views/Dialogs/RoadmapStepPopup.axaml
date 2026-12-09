@@ -36,8 +36,9 @@
         WindowStartupLocation="Manual">
 
     <Window.Styles>
-        <!-- WPF 7.4.5 keeps the stock Aero2 template on the close button and adds a Foreground
-             trigger (RoadmapStepPopup.xaml:68-82): Aero2's hover plate shows under the white mark. -->
+        <!-- WPF 7.4.5 keeps the stock Aero2 template on the close button (RoadmapStepPopup.xaml:68-82), so
+             Aero2's blue plate shows on hover. Its Foreground trigger loses to the local Foreground (dead in
+             WPF, dead here the same way; kept so the two diff). -->
         <Style Selector="Button.popupclose:pointerover">
             <Setter Property="Foreground" Value="White"/>
         </Style>
