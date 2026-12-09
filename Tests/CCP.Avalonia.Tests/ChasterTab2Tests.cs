@@ -269,6 +269,10 @@ public sealed class ChasterTab2Tests
             Assert.False(chk.IsChecked == true);
             Assert.False(v.ChasterTabEnabled);
 
+            // WPF ChasterTabView.xaml:871: the card sits under the lock rows (Row 5), below a 900 px window's
+            // fold, so a player scrolls to it; the test does the same before pressing its button.
+            tab.FindControl<Button>("BtnConsentOk")!.BringIntoView();
+            Dispatcher.UIThread.RunJobs(); w.UpdateLayout();
             Click(w, tab.FindControl<Button>("BtnConsentOk")!);
             Assert.False(consent.IsVisible);
             Assert.True(v.ChasterTabEnabled && v.ChasterConsentSeen);
