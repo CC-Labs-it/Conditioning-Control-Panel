@@ -24,9 +24,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
     ///
     /// <para><b>The blur host is <see cref="BrainDrainOverlay"/>.</b> On Windows it captures each monitor,
     /// hands the blurred frames to an <see cref="UndertowCanvas"/> per host window and steps this lens once
-    /// a beat (WPF BrainDrainLayer.Update). On Linux the blur is KWin's own, with no frames to cut, so
-    /// <see cref="BlurShowing"/> stays false there and Undertow is not in <c>SuperBox.HostedOnThisHead</c>
-    /// (no star, no weekly try on nothing).</para>
+    /// a beat (WPF BrainDrainLayer.Update). Linux does the same with its own desktop frames (X11 composed without
+    /// our overlays, or the ScreenCast portal on Wayland). Only a desktop with no frame source falls back to KWin's own
+    /// blur, with nothing to cut: there <see cref="BlurShowing"/> stays false and Undertow is not in
+    /// <c>SuperBox.HostedOnThisHead</c> (no star, no weekly try on nothing).</para>
     ///
     /// <para>Undertow never touches <c>SuperStageHost.Stage</c> (as on WPF), so it takes its own
     /// <see cref="Gate"/> between the UI step and the render-thread draw, not <c>SteamOverlay.Gate</c>.
@@ -34,12 +35,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
     /// </summary>
     internal static class UndertowOverlay
     {
-        /// <summary>True while a Brain Drain blur draws a capture on this head (the Windows capture hosts).</summary>
-        internal static Func<bool> BlurShowing { get; set; } = () => BrainDrainOverlay.CarriesFrames;
+        /// <summary>True while a Brain Drain blur draws a capture on this head (the frame hosts).</summary>
+        internal static Func<bool> BlurShowing { get; set; } = () => BrainDrainOverlay.CarriesFrames && HostedHere;
 
-        /// <summary>The platforms whose Brain Drain hands frames to <see cref="UndertowCanvas"/>: Windows only
-        /// (<see cref="BrainDrainOverlay.CreatePump"/>); KWin's native blur on Linux has none to cut.</summary>
-        internal static bool HostedHere => OperatingSystem.IsWindows();
+        /// <summary>The desktops whose Brain Drain hands frames to <see cref="UndertowCanvas"/>: Windows, and Linux with a frame
+        /// source on a see-through desktop (<see cref="BrainDrainOverlay.CreatePump"/>, <see cref="DesktopFrames.SeeThrough"/>);
+        /// KWin's native blur fallback has none to cut.</summary>
+        internal static bool HostedHere => DesktopFrames.OnWindows() || DesktopFrames.Available && DesktopFrames.SeeThrough();
 
         /// <summary>A timed drain (Brain Drain bubble pop, Deeper point) with the base off; none on this head yet.</summary>
         internal static Func<bool> TimedDrain { get; set; } = () => false;

@@ -1,0 +1,149 @@
+using System;
+
+namespace ConditioningControlPanel.Avalonia.Views.Overlays;
+
+/// <summary>Which desktop gives Brain Drain frames, read from the session's environment.</summary>
+internal enum FrameSession
+{
+    /// <summary>Windows: the GDI shrink (BrainDrainCapturePump).</summary>
+    Windows,
+    /// <summary>An X11 session: every window is an X window, so the X11 composer sees the whole desktop.</summary>
+    X11,
+    /// <summary>A Wayland session reached through XWayland: X holds only X clients, the desktop is the
+    /// compositor's, so frames come from the ScreenCast portal.</summary>
+    Wayland,
+    /// <summary>No display at all (headless CI).</summary>
+    None,
+}
+
+/// <summary>The pure rules of the Linux frame sources (window filtering, geometry, the session), kept apart from
+/// the X and D-Bus calls so tests pin them on any OS.</summary>
+internal static class DesktopFrameRules
+{
+    /// <summary>The session kind from <c>XDG_SESSION_TYPE</c>, <c>WAYLAND_DISPLAY</c> and <c>DISPLAY</c>. A Wayland
+    /// session counts as Wayland even though this app draws through XWayland there.</summary>
+    internal static FrameSession Classify(bool isWindows, string? sessionType, string? waylandDisplay, string? display)
+    {
+        if (isWindows) return FrameSession.Windows;
+        bool wayland = string.Equals(sessionType, "wayland", StringComparison.OrdinalIgnoreCase)
+            || !string.IsNullOrEmpty(waylandDisplay) && !string.Equals(sessionType, "x11", StringComparison.OrdinalIgnoreCase);
+        if (wayland) return FrameSession.Wayland;
+        return string.IsNullOrEmpty(display) ? FrameSession.None : FrameSession.X11;
+    }
+
+    /// <summary>
+    /// True when one of OUR windows is left out of the frames: the overlays (override-redirect, keep-above, or
+    /// WM_CLASS <c>ccp-overlay</c>), which on Windows are the layered windows a plain SRCCOPY never reads and the
+    /// drain host that WDA_EXCLUDEFROMCAPTURE hides. The panel window stays in the picture, as on WPF. Any other
+    /// app's window always stays in.
+    /// </summary>
+    internal static bool LeaveOut(bool ownProcess, bool overrideRedirect, bool keepAbove, string? wmClass)
+        => ownProcess && (overrideRedirect || keepAbove
+            || string.Equals(wmClass, ConditioningControlPanel.Avalonia.Platform.X11Overlay.OverlayWmClass, StringComparison.Ordinal));
+
+    /// <summary>WPF BrainDrainCapturePump.CreateSlot: 1/downscale of the monitor, even sizes, at least 2.</summary>
+    internal static (int Width, int Height) SmallSize(int width, int height, int downscale)
+    {
+        int ds = Math.Max(1, downscale);
+        return (Math.Max(2, (width / ds) & ~1), Math.Max(2, (height / ds) & ~1));
+    }
+
+    internal static bool Intersects(int x, int y, int w, int h, int monitorW, int monitorH)
+        => w > 0 && h > 0 && x < monitorW && y < monitorH && x + w > 0 && y + h > 0;
+
+    /// <summary>The small-frame pixels a window at (x, y, w, h) monitor pixels covers, grown to whole pixels and
+    /// clipped to the frame.</summary>
+    internal static (int X, int Y, int Width, int Height) SmallRect(int x, int y, int w, int h, int ds, int frameW, int frameH)
+    {
+        ds = Math.Max(1, ds);
+        int x0 = Math.Max(0, FloorDiv(x, ds)), y0 = Math.Max(0, FloorDiv(y, ds));
+        int x1 = Math.Min(frameW, CeilDiv(x + w, ds)), y1 = Math.Min(frameH, CeilDiv(y + h, ds));
+        return (x0, y0, Math.Max(0, x1 - x0), Math.Max(0, y1 - y0));
+    }
+
+    /// <summary>True when a window's bounding shape is just its own rectangle (no clip needed).</summary>
+    internal static bool IsWholeWindow((int X, int Y, int W, int H)[] shape, int width, int height)
+        => shape.Length == 1 && shape[0].X <= 0 && shape[0].Y <= 0
+           && shape[0].X + shape[0].W >= width && shape[0].Y + shape[0].H >= height;
+
+    /// <summary>A bounding shape (window-relative rectangles of a window whose inside starts at monitor pixel
+    /// (x, y)) in small-frame pixels, each grown to whole pixels and clipped; empty ones dropped.</summary>
+    internal static (int X, int Y, int W, int H)[] ShrinkShape((int X, int Y, int W, int H)[] shape, int x, int y, int ds, int frameW, int frameH)
+    {
+        var list = new System.Collections.Generic.List<(int, int, int, int)>(shape.Length);
+        foreach (var r in shape)
+        {
+            var s = SmallRect(x + r.X, y + r.Y, r.W, r.H, ds, frameW, frameH);
+            if (s.Width > 0 && s.Height > 0) list.Add((s.X, s.Y, s.Width, s.Height));
+        }
+        return list.ToArray();
+    }
+
+    /// <summary>The Render transform (16.16 fixed, row major) mapping small-frame pixel p to source pixel
+    /// ds * p + t, so pixel centres land on the centre of each ds x ds block.</summary>
+    internal static int[] ShrinkTransform(int ds, int tx, int ty)
+    {
+        const int one = 65536;
+        int s = Math.Max(1, ds) * one;
+        return new[] { s, 0, tx * one, 0, s, ty * one, 0, 0, one };
+    }
+
+    /// <summary>The Render convolution filter that averages a ds x ds block (width, height, then the weights).</summary>
+    internal static int[] BoxKernel(int ds)
+    {
+        ds = Math.Max(1, ds);
+        var p = new int[2 + ds * ds];
+        p[0] = p[1] = ds << 16;
+        int weight = 65536 / (ds * ds);
+        for (int i = 2; i < p.Length; i++) p[i] = weight;
+        return p;
+    }
+
+    /// <summary>
+    /// The Wayland stream minus our own drain host (ScreenCast portal frames contain every visible window, ours
+    /// included): the screen showed <c>s = a * o + (1 - a) * d</c>, with <c>o</c> the blurred frame the host drew
+    /// at opacity <c>a</c>; solve for the desktop <c>d</c>. Clamped; at <c>a</c> close to 1 the host covers the
+    /// desktop and the last desktop frame is kept instead (<c>false</c>).
+    /// </summary>
+    internal static bool Unblend(byte[] screen, byte[]? overlay, double alpha, int length)
+    {
+        if (overlay == null || alpha <= 0.001) return true;
+        if (alpha >= 0.97) return false;
+        double inv = 1 / (1 - alpha);
+        for (int i = 0; i < length; i += 4)
+            for (int c = 0; c < 3; c++)
+            {
+                double v = (screen[i + c] - alpha * overlay[i + c]) * inv;
+                screen[i + c] = (byte)Math.Clamp((int)Math.Round(v), 0, 255);
+            }
+        return true;
+    }
+
+    /// <summary>A box shrink of a full-size BGRx frame to 1/ds (the GDI HALFTONE average), for the portal stream.</summary>
+    internal static void Shrink(ReadOnlySpan<byte> src, int srcW, int srcH, int srcStride, bool rgbOrder, byte[] dst, int dstW, int dstH)
+    {
+        int bx = Math.Max(1, srcW / Math.Max(1, dstW)), by = Math.Max(1, srcH / Math.Max(1, dstH));
+        int n = bx * by;
+        for (int y = 0; y < dstH; y++)
+        {
+            int sy0 = Math.Min(srcH - by, y * srcH / dstH);
+            for (int x = 0; x < dstW; x++)
+            {
+                int sx0 = Math.Min(srcW - bx, x * srcW / dstW);
+                int b = 0, g = 0, r = 0;
+                for (int yy = 0; yy < by; yy++)
+                {
+                    int row = (sy0 + yy) * srcStride + sx0 * 4;
+                    for (int xx = 0; xx < bx; xx++, row += 4) { b += src[row]; g += src[row + 1]; r += src[row + 2]; }
+                }
+                int o = (y * dstW + x) * 4;
+                if (rgbOrder) { dst[o] = (byte)(r / n); dst[o + 2] = (byte)(b / n); }
+                else { dst[o] = (byte)(b / n); dst[o + 2] = (byte)(r / n); }
+                dst[o + 1] = (byte)(g / n); dst[o + 3] = 255;
+            }
+        }
+    }
+
+    private static int FloorDiv(int a, int b) => a >= 0 ? a / b : -((-a + b - 1) / b);
+    private static int CeilDiv(int a, int b) => -FloorDiv(-a, b);
+}

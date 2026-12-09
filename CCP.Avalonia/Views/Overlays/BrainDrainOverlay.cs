@@ -21,7 +21,8 @@ using ConditioningControlPanel.Services.Super;
 using SkiaSharp;
 namespace ConditioningControlPanel.Avalonia.Views.Overlays;
 // WPF OverlayService.cs:456-465,2232-2250,2598-2610,3199-3248,3760-3764: passive blur hosts.
-// Windows uses an off-thread desktop capture; other supported desktops use native blur.
+// Windows and Linux (X11 composer, ScreenCast portal) blur off-thread desktop frames; KWin's native blur is the
+// fallback where a desktop gives no frames.
 internal static class BrainDrainOverlay
 {
     private static readonly List<Window> Hosts = new();
@@ -40,8 +41,29 @@ internal static class BrainDrainOverlay
         LastNoticeUtc = now;
         App.Notifications.Show(Loc.Get("brain_drain_capture_failed"), NotificationType.Warning, TimeSpan.FromSeconds(12));
     }
-    internal static Func<PixelRect, TimeSpan, BrainDrainCapturePump?> CreatePump = (bounds, interval) => OperatingSystem.IsWindows()
-        ? new BrainDrainCapturePump(bounds, interval) : null;
+    /// <summary>One pump per monitor: Windows shrinks the desktop through GDI; Linux hands the pump this desktop's own
+    /// frames (<see cref="DesktopFrames"/>: X11 composed without our overlays, or the ScreenCast portal).</summary>
+    internal static Func<PixelRect, TimeSpan, BrainDrainCapturePump?> CreatePump = (bounds, interval) => DesktopFrames.OnWindows()
+        ? new BrainDrainCapturePump(bounds, interval)
+        : DesktopFrames.Source is { } source ? LinuxPump(source, bounds, interval) : null;
+
+    /// <summary>The Linux frame, blurred on the worker at the pump's sigma as the GDI path blurs its own (WPF CaptureDesktop).</summary>
+    private static BrainDrainCapturePump LinuxPump(IDesktopFrameSource source, PixelRect bounds, TimeSpan interval)
+    {
+        BrainDrainCapturePump? pump = null;
+        pump = new BrainDrainCapturePump(() =>
+        {
+            var frame = source.Capture(bounds, 4);
+            if (frame != null && System.Threading.Volatile.Read(ref pump) is { } p)
+                BrainDrainCapturePump.Blur(frame.Pixels, frame.Width, frame.Height, p.Sigma);
+            return frame;
+        }, interval);
+        return pump;
+    }
+    /// <summary>True where the drain draws frames of its own (Windows, and Linux with a frame source). Those frames win over
+    /// KWin's blur-behind where both exist, so the picture, the strength curve and the Undertow lens match WPF everywhere;
+    /// KWin's blur stays the fallback for a desktop that gives no frames.</summary>
+    internal static Func<bool> FramesAvailable = () => DesktopFrames.OnWindows() || DesktopFrames.Available;
     private static Window? _owner;
     private static AppSettings? _settings;
     private static SettingsService? _service;
@@ -49,18 +71,20 @@ internal static class BrainDrainOverlay
     private static bool _blurUnavailableLogged;
     private static DateTime _retryAfterUtc = DateTime.MinValue; private static int _retrySeconds = 5;
     private static readonly DispatcherTimer Timer = new() { Interval = TimeSpan.FromMilliseconds(500) };
-    private static readonly Func<Window, bool> DefaultPrepare = w => OperatingSystem.IsWindows()
-        ? X11Overlay.SetClickThrough(w, true) : X11Overlay.EnableDesktopBlur(w);
+    private static readonly Func<Window, bool> DefaultPrepare = w => FramesAvailable()
+        ? X11Overlay.SetClickThrough(w, true) && DesktopFrames.Adopt(w) : X11Overlay.EnableDesktopBlur(w);
     internal static Func<Window, bool> Prepare = DefaultPrepare;
-    internal static Func<bool> CanUseDesktopBlur = () => OperatingSystem.IsWindows() || X11Overlay.HasKwinBlur();
+    internal static Func<bool> CanUseDesktopBlur = () => FramesAvailable() || X11Overlay.HasKwinBlur();
     internal static Func<IReadOnlyList<Window>, IReadOnlyList<BrainDrainKeepClear.BandEntry>> ReadBand = X11Overlay.VisibleOwnBand;
     internal static Action<Control> InvalidateFrame = canvas => canvas.InvalidateVisual();
-    /// <summary>True while a host carries captured frames (the Windows path), so Super Undertow can cut its lens
-    /// in them. KWin's native blur on Linux has no frames to cut, so Undertow never lights there.</summary>
+    /// <summary>True while a host carries captured frames (Windows, and Linux with a frame source), so Super Undertow can
+    /// cut its lens in them. KWin's native blur fallback has no frames to cut, so Undertow never lights on it.</summary>
     internal static bool CarriesFrames => Frames.Count > 0;
     /// <summary>The frame canvases, one per monitor (tests and the render proof).</summary>
     internal static IEnumerable<UndertowCanvas> Canvases => Frames.Values.Select(f => f.Canvas);
-    internal static Func<Window, uint, bool> Capture = Win32Overlay.SetCaptureAffinity;
+    // WPF OverlayCaptureAffinity.cs:44-57 swallows a missing exclusion call. X11 and Wayland have no call that keeps one window
+    // out of other apps' screen captures, so there the drain shows (our own frames still leave it out, DesktopFrames.Adopt).
+    internal static Func<Window, uint, bool> Capture = (w, affinity) => !DesktopFrames.OnWindows() || Win32Overlay.SetCaptureAffinity(w, affinity);
     internal static Action<Window, double> Alpha = (w, a) => X11Overlay.SetOpacity(w, a);
     internal static Action<Window> Raise = w => X11Overlay.Raise(w);
     internal static Action<Window, Window> Below = (w, a) => X11Overlay.InsertBelow(w, a);
@@ -150,7 +174,7 @@ internal static class BrainDrainOverlay
                 var w = new Window { SystemDecorations = WindowDecorations.None, ShowInTaskbar = false,
                     ShowActivated = false, Focusable = false, IsHitTestVisible = false, CanResize = false,
                     Topmost = true, Background = Brushes.Transparent,
-                    TransparencyLevelHint = OperatingSystem.IsWindows() ? new[] { WindowTransparencyLevel.Transparent }
+                    TransparencyLevelHint = FramesAvailable() ? new[] { WindowTransparencyLevel.Transparent }
                         : new[] { WindowTransparencyLevel.Blur, WindowTransparencyLevel.Transparent },
                     Tag = screen, Position = b.Position, Width = b.Width / scale, Height = b.Height / scale };
                 try

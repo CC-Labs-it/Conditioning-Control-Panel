@@ -173,8 +173,9 @@ public sealed class SuperBox : Border
     /// Vortex: the Whirlpool on the spiral windows (Views/Overlays/WhirlpoolOverlay); Scrawl: the stamps under the bouncing words
     /// (Views/Overlays/BouncingTextOverlay.Scrawl); LightsDown: the dim in and around the mandatory video windows
     /// (Views/Overlays/LightsDownOverlay); Undertow: the lens in the Brain Drain blur (Views/Overlays/BrainDrainOverlay +
-    /// UndertowOverlay), only where that blur carries captured frames (Windows). On Linux Brain Drain is KWin's own
-    /// blur with nothing to cut a lens in, so Undertow keeps the "coming soon" star there.</summary>
+    /// UndertowOverlay), only where that blur carries desktop frames (Windows, and Linux with a frame source from
+    /// Views/Overlays/DesktopFrames). A Linux desktop with no frame source falls back to KWin's own blur with nothing to
+    /// cut a lens in, so Undertow keeps the "coming soon" star there.</summary>
     internal static readonly HashSet<SuperEffect> HostedOnThisHead = Hosted();
 
     private static HashSet<SuperEffect> Hosted()
