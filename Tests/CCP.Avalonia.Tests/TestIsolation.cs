@@ -116,6 +116,8 @@ internal sealed class IsolateProcessStateAttribute : BeforeAfterTestAttribute
             ConditioningControlPanel.Avalonia.Controls.Fx.TopLevelFrameSource.ResetSharedBeatsForTests();
             // A browser media session a test left open would hold every later bubble count and video.
             ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared.OnMediaStopped("test-isolation");
+            // Featured match poll is process-static (WPF PbpFeaturedFeed); clear timer, match and seams.
+            ConditioningControlPanel.Avalonia.BillboardServices.PbpFeaturedFeed.ResetForTests();
             // The shell paints the section ink into the app resources (PaintSectionInk); drop the
             // overrides so the next test sees the authored (Home) ink (P02).
             if (global::Avalonia.Application.Current?.Resources is { } res)

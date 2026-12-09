@@ -32,6 +32,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             var isOffline = CoreSettings.Current.OfflineMode;
             if (isOffline) DisconnectNetworkServices();
+            SyncLobbyBadgeLease();
+            SyncFeaturedPoll();
+            _billboardHost?.MarkDirty();
+            if (isOffline && _billboardHost is { Deck.IsDirty: true, CurrentCard.Spec.Kind: Services.Billboard.BillboardCardKind.Live })
+                _billboardHost.Advance();
             UpdateOfflineModeUI(isOffline);
         }
 
