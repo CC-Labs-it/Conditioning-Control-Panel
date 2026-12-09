@@ -77,9 +77,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             DataContext = new AssetsTabViewModel();
             AssetTreeView.ItemsSource = _assetTree;
             ThumbnailsItemsControl.ItemsSource = _currentFolderFiles;
-            AskText = async (title, prompt, def) =>
+            // WPF MainWindow.Assets.cs:1560-1631: its own small accent window, not the generic InputDialog
+            // (the prompt is that window's fixed English line, so the prompt argument is not shown).
+            AskText = async (title, _, def) =>
             {
-                var dlg = new InputDialog(title, prompt, def);
+                var dlg = new AssetPresetNameDialog(title, def);
                 return await dlg.ShowDialogSafe<bool?>(TopLevel.GetTopLevel(this) as Window) == true ? dlg.ResultText : null;
             };
             Confirm = (title, msg, icon) => MessageDialog.AskYesNoAsync((TopLevel.GetTopLevel(this) as Window)!, title, msg, icon);
@@ -663,7 +665,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         internal async Task SaveAssetPresetAsync()
         {
             var (images, videos) = ActiveCounts(_assetTree);
-            var name = await AskText(Loc.Get("title_save_asset_preset"), Loc.Get("msg_enter_a_name_for_your_preset"),
+            var name = await AskText(Loc.Get("title_save_asset_preset"), AssetPresetNameDialog.Prompt,
                 Loc.GetF("label_asset_preset_default_0", S.AssetPresets.Count));
             if (string.IsNullOrWhiteSpace(name)) return;
             var disabled = S.DisabledAssetPaths.Count;
