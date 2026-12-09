@@ -48,13 +48,13 @@ public sealed class StudioRowsR1Tests
 
     /// <summary>The page's option rows as WPF 7.4.5 writes them (RowLabels in the page's own markup).</summary>
     [Theory]
-    [InlineData("Flash", 23)]
-    [InlineData("Visuals", 6)]
-    [InlineData("BubblePop", 17)]
-    [InlineData("BubbleCount", 4)]
-    [InlineData("BouncingText", 14)]
-    [InlineData("Subliminal", 7)]
-    public Task Page_reads_as_its_WPF_rows(string page, int rowLabels) => AvaloniaTestDispatcher.RunAsync(() =>
+    [InlineData("Flash", 23, "flash")]
+    [InlineData("Visuals", 6, "flash")]
+    [InlineData("BubblePop", 17, "bubbles")]
+    [InlineData("BubbleCount", 4, "bubblecount")]
+    [InlineData("BouncingText", 14, "bouncingtext")]
+    [InlineData("Subliminal", 7, "subliminal")]
+    public Task Page_reads_as_its_WPF_rows(string page, int rowLabels, string scene) => AvaloniaTestDispatcher.RunAsync(() =>
     {
         Boot();
         var view = Make(page);
@@ -74,6 +74,10 @@ public sealed class StudioRowsR1Tests
                 .Where(t => t.Parent is Grid g && g.MinHeight >= 46 && t.FontSize == 13 && t.FontWeight == global::Avalonia.Media.FontWeight.SemiBold)
                 .Select(t => t.Text).ToList();
             Assert.Empty(oldLabels);
+
+            // The side card is the Live Preview frame, on the scene WPF 7.4.5 names for this page.
+            var preview = Assert.IsType<global::ConditioningControlPanel.Controls.Preview.EffectPreview>(view.FindControl<Border>("SideArt")!.Child);
+            Assert.Equal(scene, preview.Scene);
 
             if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } evidence)
             {

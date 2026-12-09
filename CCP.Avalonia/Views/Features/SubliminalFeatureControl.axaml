@@ -24,6 +24,7 @@
              xmlns:rows="using:ConditioningControlPanel.Avalonia.Controls.Rows"
              xmlns:feat="using:ConditioningControlPanel.Avalonia.Views.Features"
              xmlns:ctl="using:ConditioningControlPanel.Avalonia.Views.Controls"
+             xmlns:pv="using:ConditioningControlPanel.Controls.Preview"
              x:Class="ConditioningControlPanel.Avalonia.Views.Features.SubliminalFeatureControl"
              rows:RowHue.TintSliders="True">
 
@@ -211,7 +212,9 @@
                  the preview; the card keeps its size and its AdaptiveSideArt collapse. -->
             <Border Grid.Column="1" x:Name="SideArt" Margin="10,0,0,0" CornerRadius="14"
                     BorderThickness="2" BorderBrush="{StaticResource VelvetCardBorderBrush}"
-                    Background="#06050D" VerticalAlignment="Stretch" MinHeight="200"/>
+                    Background="#06050D" VerticalAlignment="Stretch" MinHeight="200">
+                <pv:EffectPreview Scene="subliminal"/>
+            </Border>
         </Grid>
 
     </StackPanel>
