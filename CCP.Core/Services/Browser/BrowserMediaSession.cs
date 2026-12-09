@@ -23,6 +23,7 @@ public sealed class BrowserMediaSession
     private readonly object _lock = new();
     private readonly TimeProvider _time;
     private bool _isPlaying, _isTakeover, _hasEverPlayed, _playerAskedFor;
+    private int _sessionGeneration;
     private MediaOwner? _owner;
     private double _durationSeconds;
     private double? _userCapSeconds;
@@ -38,6 +39,7 @@ public sealed class BrowserMediaSession
     public bool IsPlaying { get { lock (_lock) return _isPlaying; } }
     public bool IsTakeover { get { lock (_lock) return _isTakeover; } }
     public MediaOwner? Owner { get { lock (_lock) return _owner; } }
+    internal int SessionGeneration { get { lock (_lock) return _sessionGeneration; } }
 
     /// <summary>A session is open (WPF: it holds the WebVideo slot, so mandatory videos and bubble counts wait).</summary>
     public bool HoldsScreen { get { lock (_lock) return _owner != null; } }
@@ -89,6 +91,7 @@ public sealed class BrowserMediaSession
                 return false;
             }
             _owner = owner;
+            _sessionGeneration++;
             _isTakeover = true;
             _userCapSeconds = null;
             _durationSeconds = 0;
@@ -107,6 +110,7 @@ public sealed class BrowserMediaSession
         lock (_lock)
         {
             _owner = owner;
+            _sessionGeneration++;
             _isTakeover = takeover;
             _playerAskedFor = playerAskedFor;
             _userCapSeconds = null;
