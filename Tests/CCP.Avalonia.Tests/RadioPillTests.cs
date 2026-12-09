@@ -111,6 +111,44 @@ public sealed class RadioPillTests : IDisposable
         }
         finally { LocalizationManager.Instance.SetLanguage(prevLang); host.Close(); svc.Shutdown(); }
     });
+    /// <summary>WPF RadioPill.cs:50: a pill on the live settings flips the ONE shared mute (WinterAudio.Muted), whose
+    /// setter saves once and raises MutedChanged once, so winter shots, the launcher speaker and the Winter card follow.</summary>
+    [Fact]
+    public void Mute_on_the_live_settings_goes_through_the_one_shared_mute() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var live = ConditioningControlPanel.CoreSettings.Current;
+        var oldMuted = live.WinterSoundsMuted;
+        var oldSave = ConditioningControlPanel.Services.Season.WinterAudio.SaveAction;
+        int raised = 0, saves = 0, pillSaves = 0;
+        void OnMuted() => raised++;
+        var svc = MakeService(new FakePlayer(), new AppSettings { OfflineMode = true }, tracks: ("b1", "Bambi One", "bimbo"));
+        var pill = new RadioPill(svc, () => ConditioningControlPanel.CoreSettings.Current, () => pillSaves++);
+        var host = new Window { Content = pill, Width = 600, Height = 500 };
+        try
+        {
+            live.WinterSoundsMuted = false;
+            ConditioningControlPanel.Services.Season.WinterAudio.SaveAction = () => saves++;
+            ConditioningControlPanel.Services.Season.WinterAudio.MutedChanged += OnMuted;
+            host.Show(); Dispatcher.UIThread.RunJobs();
+
+            Press(pill._mute, host);
+            Assert.True(ConditioningControlPanel.Services.Season.WinterAudio.Muted);
+            Assert.Equal(1, raised); Assert.Equal(1, saves);
+            Assert.Equal(0, pillSaves);   // the shared setter saved, not the pill's own save
+
+            Press(pill._mute, host);
+            Assert.False(ConditioningControlPanel.Services.Season.WinterAudio.Muted);
+            Assert.Equal(2, raised); Assert.Equal(2, saves);
+        }
+        finally
+        {
+            ConditioningControlPanel.Services.Season.WinterAudio.MutedChanged -= OnMuted;
+            ConditioningControlPanel.Services.Season.WinterAudio.SaveAction = oldSave;
+            live.WinterSoundsMuted = oldMuted;
+            host.Close(); svc.Shutdown();
+        }
+    });
+
     [Theory]
     [InlineData("{\"winter\":{\"on\":false}}", false)]
     [InlineData("{\"winter\":{\"on\":true,\"from\":\"2000-01-01\",\"to\":\"2999-12-31\"}}", true)]
