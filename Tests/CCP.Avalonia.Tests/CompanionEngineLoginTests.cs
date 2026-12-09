@@ -37,6 +37,11 @@ public sealed class CompanionEngineLoginTests
         var s = settings.Current;
         s.Welcomed = s.HasAcceptedAgeVerification = true;
         s.SeenFeatureIntros.AddRange(FeatureIntros.All.Keys);
+        // The launch-time first-run cards stay out of the doors' way: the assets nudge (WPF MainWindow.xaml.cs:620-621
+        // OfferAssetsNudgeIfNeeded at launch on an upgrade with an empty library) opens its first card while the shell
+        // starts and walks the panel to Library, which in this one-burst test lands on top of the door press; the
+        // content folder prompt (#4809) opens 500 ms after Show as a modal.
+        s.AssetsNudgeShown = s.FirstRunAssetsPromptShown = true;
         s.AwarenessModeEnabled = false;
         s.AiChatEnabled = true;
         s.CompanionPrompt.AiProvider = AiProviderType.Cloud;
