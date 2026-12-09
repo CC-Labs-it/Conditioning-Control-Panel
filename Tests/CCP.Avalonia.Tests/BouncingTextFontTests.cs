@@ -47,4 +47,24 @@ public sealed class BouncingTextFontTests
         }
         return Task.CompletedTask;
     });
+
+    // WPF BouncingTextService.MeasureText (:247-273) bounces the box FormattedText.Width gives: trailing spaces excluded.
+    [Fact]
+    public Task Bounce_box_leaves_out_trailing_spaces() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        SubliminalSilentHintTests.EnsureAvalonia();
+        var provider = CoreSettings.ServiceProvider;
+        var service = new SettingsService();
+        CoreSettings.ServiceProvider = () => service;
+        try
+        {
+            service.Current.BouncingTextFont = "Segoe UI";
+            var (bare, height) = BouncingTextOverlay.Measure("GOOD GIRL", 60);
+            var (spaced, _) = BouncingTextOverlay.Measure("GOOD GIRL   ", 60);
+            Assert.True(bare > 0 && height > 0);
+            Assert.Equal(bare, spaced, 3);
+        }
+        finally { CoreSettings.ServiceProvider = provider; }
+        return Task.CompletedTask;
+    });
 }

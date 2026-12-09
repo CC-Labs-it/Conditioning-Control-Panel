@@ -336,11 +336,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             return new FontFamily(string.IsNullOrWhiteSpace(f) || !FontLetters.HasLetters(f) ? $"Segoe UI, {AppFonts.UiSans}" : $"{f}, Segoe UI, {AppFonts.UiSans}");
         }
 
-        private static (double, double) Measure(string text, int size)
+        // WPF BouncingTextService.MeasureText (:247-273): FormattedText.Width, the bounce box without trailing spaces.
+        internal static (double, double) Measure(string text, int size)
         {
             var ft = new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
                 new Typeface(Family(), FontStyle.Normal, FontWeight.Bold), size, Brushes.White);
-            return (ft.WidthIncludingTrailingWhitespace, ft.Height);
+            return (ft.Width, ft.Height);
         }
 
         private static void UpdateText(int i)
