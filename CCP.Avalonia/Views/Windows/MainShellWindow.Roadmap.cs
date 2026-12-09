@@ -59,14 +59,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     // WPF :459 SystemSounds.Exclamation; no stock sound on Linux, so the quest chime.
                     App.PlayExclamationChime("roadmap-step");
 
+                    // WPF :468-487 MessageBox.Show with no owner: shown whether or not the panel is on screen. A hidden
+                    // or absent shell is swapped for any visible window, else the box opens ownerless (ShowDialogSafe).
                     var owner = (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
-                    if (owner is not { IsVisible: true }) return;
                     if (e.UnlockedNewTrack)
-                        await MessageDialog.ShowAsync(owner, "Track Unlocked!",
+                        await MessageDialog.ShowAsync(owner!, "Track Unlocked!",
                             "Congratulations! You've unlocked a new track!\n\n" +
                             "Check the track tabs to continue your transformation.");
                     if (e.EarnedBadge)
-                        await MessageDialog.ShowAsync(owner, ConditioningControlPanel.Localization.Loc.Get("label_badge_earned"),
+                        await MessageDialog.ShowAsync(owner!, ConditioningControlPanel.Localization.Loc.Get("label_badge_earned"),
                             "🏆 CONGRATULATIONS! 🏆\n\n" +
                             "You have completed the entire Transformation Roadmap!\n\n" +
                             "You have earned the \"Certified Blowdoll\" badge!");
