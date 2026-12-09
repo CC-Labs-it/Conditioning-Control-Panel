@@ -1,4 +1,4 @@
-<!-- PORTED from ConditioningControlPanel/Features/SpiralFeatureControl.xaml.
+<!-- PORTED from ConditioningControlPanel/Features/SpiralFeatureControl.xaml (7.4.5, Readable Rows).
      Structure, order, spacing, every x:Name and every loc key are preserved so the two diff
      directly. Deviations, all forced by real WPF/Avalonia differences:
        Style="{StaticResource X}"        ->  Theme="{StaticResource X}"
@@ -18,13 +18,15 @@
              xmlns:sessionLock="using:ConditioningControlPanel.Avalonia.Views.Features"
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+             xmlns:rows="using:ConditioningControlPanel.Avalonia.Controls.Rows"
+             rows:RowHue.TintSliders="True"
              x:Class="ConditioningControlPanel.Avalonia.Views.Features.SpiralFeatureControl">
 
     <!-- Velvet Kit 2 density pass. The root IS the StackPanel (the old Grid wrapper is gone):
          MainWindow.SessionFeatureLock.cs inserts the session-lock banner at index 0 of
          content.Content, and into a Grid that banner would have overlapped the settings
-         instead of sitting above them. -->
-    <StackPanel>
+         instead of sitting above them. Readable Rows: slider rows share one label column. -->
+    <StackPanel Grid.IsSharedSizeScope="True">
 
         <!-- HERO -->
         <Border Height="72" CornerRadius="16" Background="{DynamicResource SurfaceBgBrush}"
@@ -74,58 +76,55 @@
                                 Background="{StaticResource SectionHueStudioBrush}"/>
                         <StackPanel Margin="16,8,16,8">
 
-                            <Grid Height="36" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_spiral_opacity_5_100}">
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_spiral_opacity_5_100}">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" MinWidth="120"/>
+                                    <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto" MinWidth="56"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str setting_opacity}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_opacity}" Emblem="Clear"/>
                                 <Slider Grid.Column="1" x:Name="SliderOpacity" sessionLock:SessionLock.Owned="True"
                                         Minimum="5" Maximum="100" Value="15"
                                         VerticalAlignment="Center" Margin="14,0"/>
-                                <TextBlock Grid.Column="2" x:Name="TxtOpacity" Text="15%" HorizontalAlignment="Right"
-                                           VerticalAlignment="Center" Foreground="{DynamicResource PinkBrush}"
-                                           FontSize="13" FontWeight="Bold"/>
+                                <rows:RowValue Grid.Column="2" x:Name="TxtOpacity" Text="15%"/>
                             </Grid>
 
                             <Border Height="1" Background="{DynamicResource GlassBorderBrush}" Margin="0,6"/>
 
-                            <Grid Height="34" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_spiral_randomize}">
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_spiral_randomize}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str setting_spiral_randomize}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_spiral_randomize}" Emblem="Random"
+                                               IsOn="{Binding #ChkRandomize.IsChecked}"/>
                                 <CheckBox Grid.Column="1" x:Name="ChkRandomize"
                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                             </Grid>
 
-                            <!-- User master for the SESSION corner GIF. -->
-                            <Grid Height="34" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_session_corner_gif_allowed}">
+                            <!-- User master for the SESSION corner GIF. Sessions and 28-day program
+                                 days used to raise their corner spiral off the program template
+                                 alone, with nothing here to switch it off. -->
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_session_corner_gif_allowed}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str setting_session_corner_gif_allowed}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"
-                                           TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_session_corner_gif_allowed}" Emblem="Folder"
+                                               IsOn="{Binding #ChkSessionCornerGif.IsChecked}" Margin="0,0,12,0"/>
                                 <CheckBox Grid.Column="1" x:Name="ChkSessionCornerGif"
                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                             </Grid>
 
-                            <Grid Height="36" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_effect_monitor}">
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_effect_monitor}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str setting_effect_monitor}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_effect_monitor}" Emblem="Screens"/>
                                 <ComboBox Grid.Column="1" x:Name="CmbMonitor"
                                           Width="180" VerticalAlignment="Center"
-                                          Theme="{DynamicResource DarkComboBoxStyle}"/>
+                                          Theme="{StaticResource RowComboBoxStyle}"/>
                             </Grid>
                         </StackPanel>
                     </Grid>
