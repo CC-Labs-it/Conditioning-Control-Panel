@@ -79,6 +79,7 @@ internal sealed partial class GameWindow
                     if (live) { _raceCloudSwapping = true; RacePostTrack(new { type = "track-ended" }); }
                     StartRaceTrackClock();
                     PostRaceClock();
+                    ArmRaceDevCloudDrive();   // WPF :1247, --race-cloud only
                     RaceBeginCloudChart(src);
                     break;
                 case "cloud-clock":

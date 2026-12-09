@@ -208,8 +208,8 @@ public sealed partial class GameWindowTests
         Assert.Equal("", (string?)init["net"]!["authToken"]);   // no confirmed navigation, so no token
         Assert.True((bool)init["net"]!["viaHost"]!);
         Assert.False((bool)init["caps"]!["haptics"]!);   // no toy connected
-        // No compression workers run here: the Assets screen shows its own unavailable state (#5489).
-        Assert.False((bool)init["caps"]!["assetCache"]!);
+        // WPF GoonHostService.cs:466-479 sends no assetCache cap: the page reads its compressed cache as on.
+        Assert.Null(init["caps"]!["assetCache"]);
         Assert.False((bool)init["autoHost"]!);
         Assert.NotNull(init["discord"]);   // #6027 block still rides on the Goon init
         Assert.NotNull(init["media"]);

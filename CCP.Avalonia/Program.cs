@@ -56,6 +56,22 @@ namespace ConditioningControlPanel.Avalonia
             { CurrentFile = path; return stream; }
         }
 
+        /// <summary>WPF LogPipeline.VerboseRequested (:65-86): Debug on disk for this run, asked by support either as
+        /// <c>--verbose</c> (also <c>-verbose</c>, <c>/verbose</c>) on a shortcut or as <c>CCP_LOG_VERBOSE=1</c> (or true).</summary>
+        internal static bool VerboseRequested(string[]? args, Func<string, string?>? env = null)
+        {
+            try
+            {
+                if (args != null && args.Any(a => string.Equals(a, "--verbose", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(a, "-verbose", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(a, "/verbose", StringComparison.OrdinalIgnoreCase)))
+                    return true;
+                var value = (env ?? Environment.GetEnvironmentVariable)("CCP_LOG_VERBOSE");
+                return value == "1" || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase);
+            }
+            catch { return false; }   // an unreadable environment must not stop logging
+        }
+
         [STAThread]
         public static int Main(string[] args)
         {
@@ -109,7 +125,7 @@ namespace ConditioningControlPanel.Avalonia
                 .WriteTo.Sink(recorder)
                 .WriteTo.Sink(new StderrSink(), restrictedToMinimumLevel: floor)
                 .WriteTo.File(System.IO.Path.Combine(ConditioningControlPanel.CorePaths.UserData, "logs", "ccp-avalonia-.log"),
-                    restrictedToMinimumLevel: floor,
+                    restrictedToMinimumLevel: VerboseRequested(args) ? Serilog.Events.LogEventLevel.Debug : floor,   // WPF LogPipeline.cs:146-150
                     rollingInterval: Serilog.RollingInterval.Day, retainedFileCountLimit: 14,
                     fileSizeLimitBytes: 10_000_000, rollOnFileSizeLimit: true,
                     flushToDiskInterval: TimeSpan.FromSeconds(1), hooks: reportLog)
