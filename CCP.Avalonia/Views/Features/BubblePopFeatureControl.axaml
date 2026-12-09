@@ -23,6 +23,7 @@
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
              xmlns:ctl="using:ConditioningControlPanel.Avalonia.Views.Controls"
              xmlns:rows="using:ConditioningControlPanel.Avalonia.Controls.Rows"
+             xmlns:feat="using:ConditioningControlPanel.Avalonia.Views.Features"
              x:Class="ConditioningControlPanel.Avalonia.Views.Features.BubblePopFeatureControl"
              rows:RowHue.TintSliders="True">
 
@@ -80,6 +81,7 @@
                                 Background="{StaticResource SectionHueStudioBrush}"/>
                         <StackPanel Margin="16,8,16,8">
 
+                            <feat:OptionSection Key="bubblepop.basics" Title="{loc:Str studio_section_basics}" Theme="Main">
                             <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_bubble_spawn_rate}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
@@ -94,7 +96,7 @@
                                         </MultiBinding>
                                     </rows:RowLabel.Value>
                                 </rows:RowLabel>
-                                <Slider Grid.Column="1" x:Name="SliderFreq" sessionLock:SessionLock.Owned="True" Minimum="1" Maximum="60" Value="5"
+                                <Slider Grid.Column="1" x:Name="SliderFreq" feat:OptionSection.Setting="BubblesFrequency" sessionLock:SessionLock.Owned="True" Minimum="1" Maximum="60" Value="5"
                                         VerticalAlignment="Center" Margin="14,0"/>
                                 <rows:RowValue Grid.Column="2" x:Name="TxtFreq" Text="5" Unit="{loc:Str row_unit_a_minute}"/>
                             </Grid>
@@ -106,7 +108,7 @@
                                     <ColumnDefinition Width="Auto" MinWidth="56"/>
                                 </Grid.ColumnDefinitions>
                                 <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_speed}" Emblem="Fast"/>
-                                <Slider Grid.Column="1" x:Name="SliderSpeed" sessionLock:SessionLock.Owned="True" Minimum="0" Maximum="500" Value="0"
+                                <Slider Grid.Column="1" x:Name="SliderSpeed" feat:OptionSection.Setting="BubbleSpeedBoost" sessionLock:SessionLock.Owned="True" Minimum="0" Maximum="500" Value="0"
                                         VerticalAlignment="Center" Margin="14,0"/>
                                 <rows:RowValue Grid.Column="2" x:Name="TxtSpeed" Text="+0%"/>
                             </Grid>
@@ -120,12 +122,14 @@
                                     <ColumnDefinition Width="Auto" MinWidth="56"/>
                                 </Grid.ColumnDefinitions>
                                 <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_size}" Emblem="Big"/>
-                                <Slider Grid.Column="1" x:Name="SliderSize" Minimum="50" Maximum="150" Value="100"
+                                <Slider Grid.Column="1" x:Name="SliderSize" feat:OptionSection.Setting="BubblesSize" Minimum="50" Maximum="150" Value="100"
                                         SmallChange="5" LargeChange="10" TickFrequency="5" IsSnapToTickEnabled="True"
                                         VerticalAlignment="Center" Margin="14,0"/>
                                 <rows:RowValue Grid.Column="2" x:Name="TxtSize" Text="100%"/>
                             </Grid>
+                            </feat:OptionSection>
 
+                            <feat:OptionSection Key="bubblepop.sound" Title="{loc:Str studio_section_sound}" Theme="Sound">
                             <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_bubble_pop_sound_volume}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
@@ -133,14 +137,18 @@
                                     <ColumnDefinition Width="Auto" MinWidth="56"/>
                                 </Grid.ColumnDefinitions>
                                 <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_volume}" Emblem="Loud"/>
-                                <Slider Grid.Column="1" x:Name="SliderVolume" Minimum="0" Maximum="100" Value="50"
+                                <Slider Grid.Column="1" x:Name="SliderVolume" feat:OptionSection.Setting="BubblesVolume" Minimum="0" Maximum="100" Value="50"
                                         VerticalAlignment="Center" Margin="14,0"/>
                                 <rows:RowValue Grid.Column="2" x:Name="TxtVolume" Text="50%"/>
                             </Grid>
+                            </feat:OptionSection>
 
                             <!-- Bubble skin: the looks the shop sells, worn here (Controls/LookRow, Services/Prizes/LookWardrobe). -->
+                            <feat:OptionSection Key="bubblepop.looks" Title="{loc:Str studio_section_shop_looks}" Theme="Shop">
                             <ctl:LookRow x:Name="BubbleLookRow" Slot="bubble"/>
+                            </feat:OptionSection>
 
+                            <feat:OptionSection Key="bubblepop.extras" Title="{loc:Str studio_section_extras}" Theme="Advanced" DefaultOpen="False">
                             <!-- Solid mode: render all bubbles on one shared host (the DTRH/Chaos path) for
                                  stability under a dense field (high spawn rate / many on screen at once). -->
                             <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_bubble_solid_mode}">
@@ -172,6 +180,7 @@
                                 <CheckBox Grid.Column="1" x:Name="ChkTriggers"
                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                             </Grid>
+                            </feat:OptionSection>
 
                             <!-- Bubbles v2 (Back Room prizes): its own box, shown for the purchase row or an
                                  owned motion. Each row is lit by its own ownership (PrizeGrants), never by the tier. -->
@@ -198,7 +207,7 @@
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
                                         <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_bubble_motion}" Emblem="Motion"/>
-                                        <ComboBox Grid.Column="1" x:Name="CmbMotion" Width="150" sessionLock:SessionLock.Owned="True"
+                                        <ComboBox Grid.Column="1" x:Name="CmbMotion" feat:OptionSection.Setting="BubbleMotionStyle" Width="150" sessionLock:SessionLock.Owned="True"
                                                   VerticalAlignment="Center" Theme="{StaticResource RowComboBoxStyle}"/>
                                     </Grid>
                                 </StackPanel>
@@ -215,6 +224,7 @@
                         <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
                                 Background="{StaticResource SectionHueStudioBrush}"/>
                         <StackPanel Margin="16,8,16,8">
+                            <feat:OptionSection Key="bubblepop.gaze" Title="{loc:Str label_gaze_interaction}" Theme="Interaction" DefaultOpen="False">
                             <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_bubble_gaze_pop}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
@@ -233,6 +243,7 @@
                                        Text="{loc:Str label_gaze_needs_calibration}"
                                        Foreground="{DynamicResource PinkBrush}" FontSize="11" FontStyle="Italic"
                                        TextWrapping="Wrap" Margin="0,2,0,4"/>
+                            </feat:OptionSection>
                         </StackPanel>
                     </Grid>
                 </Border>
@@ -253,7 +264,7 @@
                                         <ColumnDefinition Width="Auto" MinWidth="56"/>
                                     </Grid.ColumnDefinitions>
                                     <rows:RowLabel Grid.Column="0" Text="Trigger chance" Emblem="Random"/>
-                                    <Slider Grid.Column="1" x:Name="SliderTriggerChance" Minimum="0" Maximum="50" Value="10"
+                                    <Slider Grid.Column="1" x:Name="SliderTriggerChance" feat:OptionSection.Setting="BubbleTriggerChance" Minimum="0" Maximum="50" Value="10"
                                             VerticalAlignment="Center" Margin="14,0"/>
                                     <rows:RowValue Grid.Column="2" x:Name="TxtTriggerChance" Text="10%"/>
                                 </Grid>
