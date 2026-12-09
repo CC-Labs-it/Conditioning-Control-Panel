@@ -95,4 +95,33 @@ public sealed class SuperV2SwitchTests
         Assert.True(SuperDoor.Press(SuperEffect.FlickerDeck));
         Assert.False(SuperAccess.IsSwitchedOn(SuperEffect.FlickerDeck));
     });
+
+    // ---- item 2: the star's shape and tip ----
+
+    [Fact]
+    public void The_star_is_filled_when_on_and_an_outline_when_off_with_the_line_as_its_tip() => WithBox(SuperEffect.Creep, premium: true, (box, _, _) =>
+    {
+        SuperAccess.Set(SuperEffect.Creep, true);
+        box.Refresh();
+        Assert.Equal(FluentIcons.Common.IconVariant.Filled, box.StarVariant);
+        Assert.Equal(Loc.Get("super_v2_toggle_on"), ToolTip.GetTip(box.Star));
+
+        Click(box.Star);
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(box.StarLit);
+        Assert.Equal(FluentIcons.Common.IconVariant.Regular, box.StarVariant);
+        Assert.Equal(Loc.Get("super_v2_toggle_off"), ToolTip.GetTip(box.Star));
+    });
+
+    [Fact]
+    public void A_free_account_sees_the_outline_star() => WithBox(SuperEffect.Creep, premium: false, (box, _, refusals) =>
+    {
+        SuperAccess.Set(SuperEffect.Creep, true);
+        box.Refresh();
+        Assert.False(box.StarLit);
+        Assert.Equal(FluentIcons.Common.IconVariant.Regular, box.StarVariant);
+        Assert.Equal(Loc.Get("super_v2_toggle_off"), ToolTip.GetTip(box.Star));
+        Click(box.Star);
+        Assert.Equal(1, refusals());
+    });
 }

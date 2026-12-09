@@ -191,6 +191,9 @@ public sealed class SuperBox : Border
     public bool IsLit { get; private set; }
 
     internal Button Star => _star;
+
+    /// <summary>The star as drawn now: Filled when on, Regular (the outline) when off (tests).</summary>
+    internal IconVariant StarVariant => _starGlyph.Variant;
     internal Panel Corner => _corner;
     internal string? RingText => _corner.Children.Contains(_ring) ? _ringText.Text : null;
 
@@ -375,7 +378,10 @@ public sealed class SuperBox : Border
         // IsShownOn (WPF :457): a V2 blocked by another setting (the Deck with Click off) reads off.
         StarLit = hosted && unlocked && SuperAccess.IsShownOn(effect);
         _star.IsEnabled = hosted;
-        ToolTip.SetTip(_star, hosted ? null : Loc.Get("label_coming_soon"));
+        // WPF :458-461: the states differ in shape, not only colour (filled on, the same vector's outline
+        // off, ccp-bugs #1635), and the star's tip says what the switch does now.
+        ToolTip.SetTip(_star, hosted ? Loc.Get(StarLit ? "super_v2_toggle_on" : "super_v2_toggle_off") : Loc.Get("label_coming_soon"));
+        _starGlyph.Variant = StarLit ? IconVariant.Filled : IconVariant.Regular;
         _starGlyph.Foreground = StarLit ? StarOn : StarOff;
         AutomationProperties.SetName(_star, name);
         _head.IsVisible = !paid;
