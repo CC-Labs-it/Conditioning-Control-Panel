@@ -72,7 +72,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             BtnOpenSpiralFolder.Click += BtnOpenSpiralFolder_Click;
             BtnRefreshSpirals.Click += (_, _) => RefreshLibrary();
 
-            Helpers.ModArt.BindFeaturePlates(this, "features/spiral_overlay.png", HeroArt, SideArt);
+            Helpers.ModArt.BindFeaturePlates(this, "features/spiral_overlay.png", HeroArt, SideArtPlate); // 7.4.5: the side card shows the live preview; the art is parked
             LoadFromSettings();
             RefreshLibrary();
         }
