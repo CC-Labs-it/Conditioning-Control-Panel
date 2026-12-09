@@ -20,6 +20,7 @@ public partial class EnhancementPlayerWindow {
     function fs(){return document.fullscreenElement||document.webkitFullscreenElement;}
     function any(){return fs()||window._ccpForcedFs;}
     function enter(){var v=null,area=0;document.querySelectorAll('video').forEach(function(x){var r=x.getBoundingClientRect(),a=r.width*r.height;if(a>area){v=x;area=a;}});if(!v)return false;try{var p=v.requestFullscreen?v.requestFullscreen():v.webkitRequestFullscreen();if(p&&p.catch)p.catch(function(){});}catch(_){}return true;}
+    function page(){var d=document.documentElement;try{var p=d.requestFullscreen?d.requestFullscreen():d.webkitRequestFullscreen();if(p&&p.catch)p.catch(function(){});return true;}catch(_){return false;}}
     function exit(n){if(!fs()||!n)return;try{var p=document.exitFullscreen?document.exitFullscreen():document.webkitExitFullscreen();if(p&&p.then)p.then(function(){exit(n-1);},function(){setTimeout(function(){exit(n-1);},30);});else setTimeout(function(){exit(n-1);},30);}catch(_){setTimeout(function(){exit(n-1);},30);}}
     function dbl(e){if(any()){e.preventDefault();e.stopImmediatePropagation();exit(5);post('ccp_exit_fullscreen');}else if(enter()){e.preventDefault();e.stopImmediatePropagation();}}
     document.addEventListener('dblclick',dbl,true);document.addEventListener('dblclick',dbl,false);window.addEventListener('dblclick',dbl,true);
@@ -29,7 +30,7 @@ public partial class EnhancementPlayerWindow {
     document.addEventListener('fullscreenchange',change);document.addEventListener('webkitfullscreenchange',change);
     function key(e){return e.code==='Space'||e.key===' '?'Space':({ArrowLeft:'Left',ArrowRight:'Right',ArrowUp:'Up',ArrowDown:'Down',Escape:'Escape',F11:'F11',m:'M',M:'M',f:'F',F:'F'})[e.key];}
     window.addEventListener('keydown',function(e){var k=key(e);if(e.target&&(e.target.isContentEditable||/^(INPUT|TEXTAREA)$/.test(e.target.tagName))){if((k==='Escape'||k==='F11')&&any())post('ccp_exit_fullscreen');return;}if(!k)return;
-        if(k==='F'&&!e.repeat&&!any()&&enter()){e.preventDefault();return;}
+        if(k==='F'&&!e.repeat&&!any()&&(enter()||page())){e.preventDefault();return;}
         post('ccp_key:'+k+':'+(e.shiftKey?1:0)+':'+(e.repeat?1:0));if(k!=='Escape'&&document.querySelector('video')){e.preventDefault();e.stopImmediatePropagation();}},true);
     window.addEventListener('keyup',function(e){if(key(e)==='Escape')post('ccp_keyup:Escape');},true);
     window.addEventListener('wheel',function(e){if(!e.ctrlKey)return;e.preventDefault();if(e.deltaY<0)post('ccp_zoom_in');else if(e.deltaY>0)post('ccp_zoom_out');},{capture:true,passive:false});
@@ -52,7 +53,9 @@ public partial class EnhancementPlayerWindow {
         message = message.Trim().Trim('"');
         if (message.StartsWith("ccp_key:", StringComparison.Ordinal)) {
             var p = message.Split(':');
-            // A relayed F may leave fullscreen, never enter it: the page's F enters through requestFullscreen.
+            // A relayed F may leave fullscreen, never enter it: the page's F enters through requestFullscreen, on its
+            // largest video or, with none (WPF xaml.cs:1663, 2903-2908 then takes the forced fullscreen), on the page
+            // itself, so the engine's native signal still carries the user's gesture into EnterVideoFullscreen.
             if (p.Length == 4 && Enum.TryParse<Key>(p[1], out var key) && (key != Key.F || _videoFullscreenWindow != null)) PlayerKey(key, p[2] == "1", p[3] == "1");
         }
         if (message == "ccp_keyup:Escape") EscapeUp();
