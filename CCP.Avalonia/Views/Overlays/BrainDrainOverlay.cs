@@ -96,6 +96,13 @@ internal static class BrainDrainOverlay
         InvalidateFrame(canvas);
         return true;
     }
+    /// <summary>Before Show, off Windows with frames of its own: the drain host goes override-redirect like the stage.
+    /// Under a reparenting WM a managed window's raise only restacks its frame among other managed frames, so it never
+    /// climbs over an override-redirect stage the app raised itself (seen on openbox: words, stage, then the drain),
+    /// and WPF's drain sits over the whole host. The X11 composer leaves every ccp-overlay window out of the frames.
+    /// The KWin blur fallback keeps its managed window, which KWin's blur-behind decorates.</summary>
+    internal static Func<Window, PixelRect, bool> Unmanage = (w, bounds) =>
+        DesktopFrames.OnWindows() || !FramesAvailable() || X11Overlay.SetOverrideRedirect(w, bounds);
     internal static Action<Window> Raise = w => X11Overlay.Raise(w);
     internal static Action<Window, Window> Below = (w, a) => X11Overlay.InsertBelow(w, a);
     /// <summary>WPF ReassertOne PinBelowVideo: directly under the video on the drain's own monitor.</summary>
@@ -327,7 +334,7 @@ internal static class BrainDrainOverlay
                     Tag = screen, Position = b.Position, Width = b.Width / scale, Height = b.Height / scale };
                 try
                 {
-                    if (Capture(w, affinity))
+                    if (Capture(w, affinity) && Unmanage(w, b))
                     {
                         w.Show();
                         if (Capture(w, affinity) && Prepare(w))

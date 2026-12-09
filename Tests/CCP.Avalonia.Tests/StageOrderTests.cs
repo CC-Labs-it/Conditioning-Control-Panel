@@ -434,6 +434,29 @@ public sealed class StageOrderTests
             finally { video.Close(); SharedOverlayHost.ResetDeeperOverlayBands(); }
         })));
 
+    // X11 (seen on openbox at :87): a managed drain's raise only restacks it among managed frames, never over the
+    // override-redirect stage, so the host goes override-redirect before it maps, as the stage does.
+    [Fact]
+    public void The_drain_host_is_unmanaged_before_it_maps_so_a_raise_can_take_it_over_the_stage() => AvaloniaTestDispatcher.Run(() =>
+        WithStage((stage, screen, host) => WithDrain(events =>
+        {
+            var saved = BrainDrainOverlay.Unmanage;
+            var seen = new List<(bool Visible, PixelRect Bounds)>();
+            try
+            {
+                BrainDrainOverlay.Unmanage = (w, b) => { seen.Add((w.IsVisible, b)); return true; };
+                BrainDrainOverlay.Start(host);
+                Assert.Single(BrainDrainOverlay.Active);
+                Assert.Equal(new[] { (false, ScreenBounds) }, seen);
+                BrainDrainOverlay.CloseAll();
+
+                BrainDrainOverlay.Unmanage = (_, _) => false;   // refused: no drain window is left half made
+                BrainDrainOverlay.Start(host);
+                Assert.Empty(BrainDrainOverlay.Active);
+            }
+            finally { BrainDrainOverlay.Unmanage = saved; }
+        })));
+
     // WPF ReassertZOrder (OverlayService.cs:3213-3244): legacy windows, then corner GIFs, then the hosts with the excluded
     // Brain Drain surface last; with the host off its legacy drain windows go before the corner GIFs.
     [Fact]
