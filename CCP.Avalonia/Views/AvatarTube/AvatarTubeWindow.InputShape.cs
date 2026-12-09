@@ -57,7 +57,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             // (AvatarTubeWindow.SpeechWindow.cs), so it never appears in this one.
             LayoutUpdated += (_, _) => RequestInputShape();
             Opened += (_, _) => { ApplyStacking(); RequestInputShape(); };
-            Win32Overlay.HookTube(this, () => IsVisible ? InputRects : null, KeepBubbleAboveTube);   // the tube's only native hook (see HookTube)
+            Win32Overlay.HookTube(this, () => IsVisible ? InputRects : null, OnTubeZOrderMoved);   // the tube's only native hook (see HookTube)
             if (_parentWindow != null) _parentWindow.Activated += OnParentActivated;
             GameActivity.HostActiveChanged += OnHostActiveChanged;
             // Before the first map: Avalonia's X11 backend creates the XID in the constructor, and a
@@ -99,6 +99,36 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             if (SuppressSelfRaiseForGameHost) { SinkToMainZOrder(); return; }
             RestackAboveOwner(_parentWindow);
             KeepBubbleAboveTube();
+        }
+
+        private bool _keepAbovePending;
+
+        /// <summary>The tube's own place in the z-order moved. The bubble follows at once; an attached
+        /// tube then checks, one dispatcher turn later, that it still sits directly above main.</summary>
+        internal void OnTubeZOrderMoved()
+        {
+            KeepBubbleAboveTube();
+            if (!_isAttached || _keepAbovePending) return;
+            _keepAbovePending = true;
+            Dispatcher.UIThread.Post(() => { _keepAbovePending = false; KeepAboveMain(); }, DispatcherPriority.Background);
+        }
+
+        /// <summary>Attached, the tube belongs directly above main and nowhere else. On Windows it is
+        /// not an owned window, so a show puts it on top of every program: launched while another
+        /// program had the focus, main opened behind that program and the tube stood alone on top of it
+        /// (owner desk run 2026-12-09). Called when the tube's z-order moves and on the half-second
+        /// tick (main can move without the tube). In place already, it moves nothing.</summary>
+        internal void KeepAboveMain()
+        {
+            try
+            {
+                if (!_isAttached || !IsVisible || IsActive) return;   // a tube being clicked keeps its place until the click is over
+                if (_parentWindow is not { IsVisible: true } main || main.WindowState == WindowState.Minimized) return;
+                if (SuppressSelfRaiseForGameHost) { SinkToMainZOrder(); return; }
+                RestackAboveOwner(main);
+                KeepBubbleAboveTube();
+            }
+            catch (Exception ex) { Log.Debug(ex, "AvatarTube: keep above main failed"); }
         }
 
         private void RestackAboveOwner(Window owner)

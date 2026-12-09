@@ -400,6 +400,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                         UpdatePosition();
                         Log.Information("[AVATAR-BLINK] restored, fullscreen app closed");
                     }
+                    if (!_hiddenForFullscreen) KeepAboveMain();   // main moved without her (opened or sent behind another program)
                     return;
                 }
                 if (_hiddenForFullscreen && enabled) { _hiddenForFullscreen = false; Show(); }

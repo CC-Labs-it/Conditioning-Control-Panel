@@ -246,4 +246,45 @@ public sealed partial class AvatarTubeWindowingTests
         tube.OnParentActivated(null, EventArgs.Empty);
         Assert.Equal(new[] { "tube" }, calls);   // no bubble up, nothing to carry
     });
+
+    /// <summary>Owner desk run 2026-12-09: started while another program had the focus, main opened
+    /// behind that program and the attached tube stood alone on top of it. On Windows the tube is not an
+    /// owned window, so nothing but the tube itself puts it back: when its own z-order moves (a show lands
+    /// it on top) and on the half-second tick (main moved without it) it slots itself directly above main.</summary>
+    [Fact]
+    public System.Threading.Tasks.Task AnAttachedTubePutsItselfBackDirectlyAboveMain() => Run(detached: false, (main, tube) =>
+    {
+        Dispatcher.UIThread.RunJobs();
+        var calls = new List<string>();
+        tube.RestackAboveForTests = (t, owner) => { Assert.Same(tube, t); Assert.Same(main, owner); calls.Add("tube"); };
+        tube.SinkToMainForTests = (t, owner) => calls.Add("sink");
+
+        tube.OnTubeZOrderMoved();
+        tube.OnTubeZOrderMoved();            // a burst of moves is one check
+        Assert.Empty(calls);                 // never from inside the window message
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(new[] { "tube" }, calls);
+
+        calls.Clear();
+        tube.FullscreenCheckTick();          // main can move without the tube: the tick checks too
+        Assert.Equal(new[] { "tube" }, calls);
+
+        calls.Clear();
+        main.WindowState = WindowState.Minimized;
+        tube.KeepAboveMain();
+        Assert.Empty(calls);                 // nothing to sit above
+    });
+
+    [Fact]
+    public System.Threading.Tasks.Task ADetachedTubeNeverSlotsItselfAboveMain() => Run(detached: true, (main, tube) =>
+    {
+        Dispatcher.UIThread.RunJobs();
+        var calls = new List<string>();
+        tube.RestackAboveForTests = (t, owner) => calls.Add("tube");
+        tube.SinkToMainForTests = (t, owner) => calls.Add("sink");
+        tube.OnTubeZOrderMoved();
+        Dispatcher.UIThread.RunJobs();
+        tube.KeepAboveMain();
+        Assert.Empty(calls);
+    });
 }
