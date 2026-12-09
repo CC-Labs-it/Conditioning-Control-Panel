@@ -314,7 +314,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             {
                 var settings = CoreSettings.Current;
                 int previous = settings.SkillPoints;
-                settings.SkillPoints += milestones;
+                global::ConditioningControlPanel.Services.Prizes.SparklesLedger.Write(settings, settings.SkillPoints + milestones, global::ConditioningControlPanel.Services.Prizes.SparkleSource.BubbleMilestone);   // WPF AchievementService.cs:450
                 CoreSettings.Save();
                 SparklePointRewards.PublishCredit(previous, settings.SkillPoints, SparklePointSource.BubbleMilestone);
                 // WPF AchievementService.cs:468 isolates notification failures from quest credit.

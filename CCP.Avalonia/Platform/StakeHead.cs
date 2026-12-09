@@ -57,7 +57,7 @@ internal static class StakeHead
             var s = CoreSettings.Current;
             var same = string.Equals(Account(), account, StringComparison.Ordinal);
             if (!V2WalletAdoption.Decide(same, receipt, sp, s.SkillPoints, out var next)) return;
-            s.SkillPoints = next;
+            SparklesLedger.Write(s, next, SparkleSource.Stake);   // WPF StakeAppHooks.cs:53: through the one door
             CoreSettings.Save();
         }
         catch (Exception ex) { Log.Debug("Stakes: wallet adopt failed: {E}", ex.Message); }
