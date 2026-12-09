@@ -106,6 +106,27 @@ internal static class BrainDrainOverlay
     internal static IReadOnlyList<Window> Active => Hosts;
     internal static bool Polling => Timer.IsEnabled;
 
+    // ---- EMI Desk (WPF OverlayService.cs:2362-2363 brainDrainOn, :2672-2679 brainDrainOff) ----
+    /// <summary>The desk's Fire (a seam: tests record the moments).</summary>
+    internal static Action<string, object?> EmiFire = (moment, ctx) => Views.Windows.EmiDesk.EmiDeskService.Instance.Fire(moment, ctx);
+    internal static Func<DateTime> EmiUtcNow = () => DateTime.UtcNow;
+    private static DateTime _emiOnSinceUtc = DateTime.MinValue;
+    /// <summary>WPF StartBrainDrainBlur past its silent gate: every start request the user sees (the player's own
+    /// drain coming up, a timed or Deeper drain, one riding a drain already up), stamped once per run.</summary>
+    internal static void NoteEmiOn(int intensity, bool melt)
+    {
+        try { EmiFire("brainDrainOn", new { n = intensity, melt }); } catch (Exception ex) { Serilog.Log.Debug(ex, "[EmiDesk] brainDrainOn failed"); }
+        if (_emiOnSinceUtc == DateTime.MinValue) _emiOnSinceUtc = EmiUtcNow();
+    }
+    /// <summary>WPF StopBrainDrainBlur: gated on the run stamp, so stops that never had a start stay silent.</summary>
+    internal static void NoteEmiOff()
+    {
+        if (_emiOnSinceUtc == DateTime.MinValue) return;
+        int minutes = Math.Max(0, (int)(EmiUtcNow() - _emiOnSinceUtc).TotalMinutes);
+        _emiOnSinceUtc = DateTime.MinValue;
+        try { EmiFire("brainDrainOff", new { minutes }); } catch (Exception ex) { Serilog.Log.Debug(ex, "[EmiDesk] brainDrainOff failed"); }
+    }
+
     // ---- the run (WPF OverlayService.StartBrainDrainBlur / BrainDrainLayer.Start) ----
     private static bool? _runMelt;          // fixed for one run, null while no run
     private static int _adHocIntensity = 50; // strength a timed or sustained drain started the run at (WPF opacity x 100)
@@ -209,6 +230,8 @@ internal static class BrainDrainOverlay
     internal static bool ShowTimed(Visual? host, int intensity, bool melt, int durationMs)
     {
         if (!CanShow || OwnerFor(host) is not { } owner) return false;
+        // WPF fires brainDrainOn on every StartBrainDrainBlur, a request that rides a live drain included.
+        if (Hosts.Count > 0 && !_fadingOut) NoteEmiOn(intensity, melt);
         BeginLent(owner, intensity, melt);
         _timedHolds++;
         var generation = _holdGeneration;
@@ -234,6 +257,7 @@ internal static class BrainDrainOverlay
     {
         if (!CanShow || OwnerFor(host) is not { } owner) return false;
         bool wasUp = Hosts.Count > 0 && !_fadingOut;
+        if (wasUp) NoteEmiOn(intensity, melt);   // WPF ShowOverlaySustained -> StartBrainDrainBlur, as ShowTimed
         int current = wasUp ? Intensity(CoreSettings.Current) : Math.Clamp(intensity, 1, 200);
         BeginLent(owner, intensity, melt);
         _sustained = true;
@@ -349,6 +373,8 @@ internal static class BrainDrainOverlay
             if (fresh && Hosts.Count > 0)
             {
                 Serilog.Log.Information("Brain Drain started, intensity {Intensity}%, melt {Melt}, frames {Frames}", Intensity(s), _runMelt, Frames.Count > 0);
+                // WPF passes the blur dial for the player's own drain, the lent strength for a timed or Deeper one.
+                NoteEmiOn(baseWants ? s.BrainDrainBlurStrength : _adHocIntensity, _runMelt == true);
                 StartFade(fromZero: true);
             }
         }
@@ -412,6 +438,7 @@ internal static class BrainDrainOverlay
         if (Hosts.Count == 0 || !Services.Safety.GentleVisuals.On) { EndRun(); return; }
         if (_fadingOut) return;
         _fadingOut = true;
+        NoteEmiOff();   // WPF fires at StopBrainDrainBlur, before the layer's own fade
         _fadeStamp = System.Diagnostics.Stopwatch.GetTimestamp();
         FadeTimer.Start();
     }
@@ -483,6 +510,7 @@ internal static class BrainDrainOverlay
     /// <summary>The run is over: hosts close and the next drain picks its own variant.</summary>
     private static void EndRun()
     {
+        if (Hosts.Count > 0 || !BubblePayloadHost.MeltActive) NoteEmiOff();
         TearDownHosts();
         _runMelt = null; _rampIntensity = null; _sustained = false;
         _fadingOut = false; _fade = 1; FadeTimer.Stop();

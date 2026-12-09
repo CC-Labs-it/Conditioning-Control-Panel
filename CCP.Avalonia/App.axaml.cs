@@ -1028,6 +1028,8 @@ namespace ConditioningControlPanel.Avalonia
                 // WPF ContentPackService.cs:831-863: read live provider state, including logout.
                 patreonToken: () => Platform.AccountSeed.Patreon?.IsAuthenticated == true ? Platform.AccountSeed.Patreon.GetAccessToken() : null,
                 discordToken: () => Platform.AccountSeed.Discord?.IsAuthenticated == true ? Platform.AccountSeed.Discord.GetAccessToken() : null);
+            // WPF ContentPackService.cs:586,680: EMI's contentPackInstalled behind each PackDownloadCompleted.
+            Views.Windows.EmiDesk.EmiPackMoments.Attach(ConditioningControlPanel.Services.Packs.ContentPackService.Current);
             CoreProgram.ActivePackVideoCountProvider = () => ContentPackStore.Current?.GetAllActivePackVideos().Count ?? 0;
         }
 
@@ -1845,6 +1847,9 @@ namespace ConditioningControlPanel.Avalonia
                 };
                 SeedLevelAchievements(Achievements);
                 StartQuests();
+                // WPF SessionEngine's EMI Desk raise points; after StartQuests so firstSessionEver reads the
+                // start the achievement tracker has already counted.
+                if (Sessions != null) Views.Windows.EmiDesk.EmiSessionMoments.Attach(Sessions);
                 Platform.CompanionHead.Start();   // WPF App.Companion: switch seams, companion XP, drain, level-up
                 Platform.BarkHead.Start();        // WPF App.Bark (App.xaml.cs:313/336/604/2826): rules, gate, sources
                 // WPF App.xaml.cs:290: a game.* palette row is listed only when this head can start it.

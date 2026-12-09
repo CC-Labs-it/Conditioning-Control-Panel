@@ -625,9 +625,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 try { ReactionCompleted?.Invoke(_phrase, _totalErrors, _requiredRepeats); } catch (Exception ex) { Log.Debug("lock card reaction handler: {E}", ex.Message); }
                 try { Completed?.Invoke(); } catch (Exception ex) { Log.Debug("lock card completed handler: {E}", ex.Message); }
                 ConditioningControlPanel.Services.Remote.RemoteScreenFeed.Note("done");   // WPF LockCardCompleted
+                // WPF LockCardService.NotifyCompleted (:55-70): EMI's lockCardSolved, fired from the one place a
+                // completed card is announced. {n} = tries; a clean card carries no number.
+                try { EmiDeskFire("lockCardSolved", _totalErrors > 0 ? (object?)new { n = _totalErrors + 1 } : null); }
+                catch (Exception ex) { Log.Debug("lock card EMI moment: {E}", ex.Message); }
             }
 
-            // ponytail: NotifyCompleted also announces to EMI and other service subscribers (WPF LockCardService.cs:47-71).
             Log.Information("Lock Card completed - {Repeats} repeats in {Time:F1}s with {Errors} errors{Test}",
                 _requiredRepeats, completionTime, _totalErrors, _isTest ? " (TEST)" : "");
 
@@ -1240,6 +1243,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>A real (not test) card was completed (WPF TotalLockCardsCompleted; the leash task counts these).</summary>
         internal static event Action? Completed;
         internal static event Action<string, int, int>? ReactionCompleted;
+        /// <summary>The desk's Fire (a seam: tests record the moment).</summary>
+        internal static Action<string, object?> EmiDeskFire = (moment, ctx) => EmiDesk.EmiDeskService.Instance.Fire(moment, ctx);
 
         /// <summary>The CoreLockCard surface (seeded in App): draw the next phrase and resolve its repeat
         /// count through the three modes exactly as WPF LockCardService.ShowLockCard does.</summary>

@@ -154,6 +154,52 @@ public sealed class BrainDrainMeltWiringTests
         Assert.False(UndertowOverlay.TimedDrain());
     });
 
+    // WPF OverlayService.cs:2362 (brainDrainOn on every start request past the silent gate, a ride included) and
+    // :2672-2679 (brainDrainOff once per run, gated on the run stamp, with its minutes).
+    [Fact]
+    public Task EmiHearsTheDrainStartRideAndStopOncePerRun() => Run(async (owner, pumps) =>
+    {
+        var fired = new List<(string Moment, object? Ctx)>();
+        var oldFire = BrainDrainOverlay.EmiFire;
+        var oldNow = BrainDrainOverlay.EmiUtcNow;
+        var now = new DateTime(2026, 12, 9, 12, 0, 0, DateTimeKind.Utc);
+        BrainDrainOverlay.EmiFire = (m, c) => fired.Add((m, c));
+        BrainDrainOverlay.EmiUtcNow = () => now;
+        object? Get(object? ctx, string name) => ctx?.GetType().GetProperty(name)?.GetValue(ctx);
+        try
+        {
+            CoreSettings.Current.BrainDrainBlurStrength = 60;
+            BrainDrainOverlay.Start(owner);
+            var on = Assert.Single(fired);
+            Assert.Equal("brainDrainOn", on.Moment);
+            Assert.Equal(60, Get(on.Ctx, "n"));
+            Assert.Equal(true, Get(on.Ctx, "melt"));
+            BrainDrainOverlay.Reconcile();
+            Assert.Single(fired);   // a reconcile of a live drain is not a start
+            Assert.True(BrainDrainOverlay.ShowTimed(owner, 30, melt: false, durationMs: 100));
+            Assert.Equal(("brainDrainOn", (object?)30, (object?)false), (fired[1].Moment, Get(fired[1].Ctx, "n"), Get(fired[1].Ctx, "melt")));
+            await Until(() => !BrainDrainOverlay.TimedActive);
+            Assert.Equal(2, fired.Count);   // the timed hold letting go of a drain the feature owns is no stop
+            now = now.AddMinutes(7.5);
+            CoreSettings.Current.BrainDrainEnabled = false;
+            Dispatcher.UIThread.RunJobs();
+            BrainDrainOverlay.Reconcile();
+            Assert.Empty(BrainDrainOverlay.Active);
+            var off = fired[2];
+            Assert.Equal("brainDrainOff", off.Moment);
+            Assert.Equal(7, Get(off.Ctx, "minutes"));
+            BrainDrainOverlay.CloseAll();
+            Assert.Equal(3, fired.Count);   // a stop with no run is silent
+            EmiDeskParityMomentsTests.AssertShippedLine("brainDrainOn", on.Ctx);
+            EmiDeskParityMomentsTests.AssertShippedLine("brainDrainOff", off.Ctx);
+        }
+        finally
+        {
+            BrainDrainOverlay.EmiFire = oldFire;
+            BrainDrainOverlay.EmiUtcNow = oldNow;
+        }
+    });
+
     [Fact]
     public Task TimedDrainOverThePlayersDrainKeepsItWhenItEnds() => Run(async (owner, pumps) =>
     {
