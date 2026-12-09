@@ -7,12 +7,14 @@
 // (mandatory), Bubbles and Bouncing Text as 30 s pulses, Pink Filter as a 30 s pulse (X11 only -
 // only where the compositor can show the tint), Bubble Count (forced game), Comment (AI when chat is on
 // and available, else a preset phrase through the tube), Mind Wipe (only once CoreMindWipe is
-// seeded). Never picked here (CanPerform false, exactly as WPF skips an unavailable action):
-// Spiral/Brain Drain pulses are not WPF candidates. Web Video needs the browser media/fullscreen
-// service. Local wallpaper uses WallpaperHost. Spoken Mantra uses the voice funnel.
+// seeded), Web Video (browser media slot, non-repeat rotation and fullscreen takeover). Never picked
+// here (CanPerform false, exactly as WPF skips an unavailable action): Spiral/Brain Drain pulses are
+// not WPF candidates. Local wallpaper uses WallpaperHost. Spoken Mantra uses the voice funnel.
 // Banner, countdown, event audio and diagnostic Test are wired. Force Start is a collapsed WPF
 // debug control. Voice/PTT/wake word: MainShellWindow.VoiceCommands.cs.
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using ConditioningControlPanel.Services.Autonomy;
 using System.Threading.Tasks;
@@ -46,6 +48,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private bool _pinkWasEnabled, _pinkPulseStartedOverlay;
         private int _pinkBaseOpacity, _pinkAppliedOpacity;
         private int _pulseGen;
+        private readonly HashSet<string> _shownWebVideos = new(StringComparer.OrdinalIgnoreCase);
+        private bool _autonomyWebVideoActive;
+        private int _autonomyWebVideoClaim;
+        internal Func<IReadOnlyDictionary<string, string>?>? AutonomyVideoLinks;
 
         private bool _autonomyHooked;
 
@@ -89,25 +95,34 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             Autonomy.IsBusy = () => CoreEngine.Video?.IsPlaying == true || LockCardWindow.IsAnyOpen()
                                     || CoreEngine.BubbleCount?.IsBusy == true || PopQuizWindow.IsAnyOpen()
                                     || ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared.HoldsScreen;
-            Autonomy.Perform = (a, announced) => Dispatcher.UIThread.Post(() => PerformAutonomy(a, announced));
-            Autonomy.EnabledChanged += (_, on) => Dispatcher.UIThread.Post(() =>
+            var closed = false;
+            Autonomy.Perform = (a, announced) => Dispatcher.UIThread.Post(() =>
             {
-                if (!on) CancelAutonomyPulses();
-                else if (Autonomy.IsEnabled) RefreshVoiceInputModes();
-                FollowTakeoverQuestTick(on);
-                SetTakeoverActiveUi(on);
-                UpdateAutonomyButtonState(on);
+                if (closed || _windowClosed) return;
+                PerformAutonomy(a, announced);
             });
+            Autonomy.EnabledChanged += (_, on) =>
+            {
+                if (!on && Dispatcher.UIThread.CheckAccess()) EndAutonomyWebVideoTakeover("autonomy-stop");
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (closed || _windowClosed) return;
+                    if (!on && !Autonomy.IsEnabled) CancelAutonomyPulses();
+                    else if (on && Autonomy.IsEnabled) RefreshVoiceInputModes();
+                    FollowTakeoverQuestTick(on);
+                    SetTakeoverActiveUi(on);
+                    UpdateAutonomyButtonState(on);
+                });
+            };
             // WPF AnnounceAction: matching mod event audio, otherwise text-only.
             Autonomy.AnnouncementMade += (_, phrase) => Dispatcher.UIThread.Post(() =>
             {
-                if (!Autonomy.IsEnabled) return;
+                if (closed || _windowClosed || !Autonomy.IsEnabled) return;
                 var audio = CompanionEventAudio.Resolve(phrase);
                 _avatarTubeWindow?.GigglePriority(phrase, audio != null, aiGenerated: false, phraseAudioPath: audio);
             });
             // WPF UiUpdates.cs:252-259,278: repaint after the palette handler on a mod switch. The button follows the
             // running scheduler here, as EnabledChanged above does (after panic it reads Start; see BtnAutonomyStartStop_Click).
-            var closed = false;
             void OnModChanged(object? _, ConditioningControlPanel.Models.ModPackage __) =>
                 Dispatcher.UIThread.Post(() => { if (!closed) UpdateAutonomyButtonState(Autonomy.IsEnabled); }, DispatcherPriority.Background);
             CoreMods.ModChanged += OnModChanged;
@@ -115,7 +130,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (RemoteCommands.AutonomyCommand == RemoteAutonomyCommand) RemoteCommands.AutonomyCommand = null;
                 if (RemoteCommands.CancelAutonomyPulses == CancelAutonomyPulses) RemoteCommands.CancelAutonomyPulses = null;
                 if (RemoteCommands.AutonomyRunning == AutonomyRunning) RemoteCommands.AutonomyRunning = null;
-                CancelAutonomyPulses(); Autonomy.Stop(); TakeoverAnnouncerOverlay.CloseActive(); _takeoverQuestTick?.Stop(); StopVoiceInput(); };
+                Autonomy.Stop(); _takeoverQuestTick?.Stop(); CancelAutonomyPulses(); TakeoverAnnouncerOverlay.CloseActive(); StopVoiceInput(); };
             OnceOpened(ResumeAutonomyOnStartup);
             // WPF App.xaml.cs:3396-3416: at ApplicationIdle, load Vosk off the UI thread, then arm on it.
             Opened += (_, _) => Dispatcher.UIThread.Post(() => Task.Run(() => _ = CoreSpeech.IsAvailable)
@@ -127,6 +142,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             if (start) return Autonomy.Start();
             Autonomy.Stop();
+            CancelAutonomyPulses();
             return true;
         }
 
@@ -142,6 +158,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             AutonomyActionType.Subliminal => CoreSubliminal.ShowProvider != null,
             AutonomyActionType.LockCard => CoreLockCard.ShowHandler != null,
             AutonomyActionType.Video => CoreEngine.Video != null,
+            AutonomyActionType.WebVideo => CanPerformWebVideo(),
             AutonomyActionType.WallpaperShuffle => Platform.WallpaperHead.Service != null,
             AutonomyActionType.StartBubbles => CoreBubbles.StartAction != null,
             AutonomyActionType.BouncingText => CoreBouncingText.StartAction != null,
@@ -173,6 +190,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     case AutonomyActionType.LockCard: CoreLockCard.Show(); break;
                     // No strict override: a Takeover video follows the global StrictLockEnabled (WPF TriggerVideoSafely).
                     case AutonomyActionType.Video: CoreEngine.Video?.Trigger(); break;
+                    case AutonomyActionType.WebVideo: TriggerAutonomyWebVideo(); break;
                     case AutonomyActionType.StartBubbles:
                         if (_bubblesPulse || BubbleOverlay.IsRunning) break;
                         _bubblesPulse = true;
@@ -195,6 +213,168 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 }
             }
             finally { CompanionCore.AutonomyActionInProgress = previousAutonomy; }
+        }
+
+        private bool WebVideoBlockedByHost() =>
+            Games.GameWindow.IsAnyOpen()
+            || Games.LinuxRaceHost.InFrontWindow != null
+            || Chaos.ChaosRunHost.IsActive
+            || ScreenOwningWebHostName() != null
+            || Named<Border>("RemoteControlOverlay")?.IsVisible == true;
+
+        private bool CanPerformWebVideo()
+        {
+            if (_windowClosed || _exitRequested) return false;
+            if (CoreSettings.Current.OfflineMode || !HasBrowserEngine) return false;
+            var media = ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared;
+            if (media.ShouldDeferNewVideo || media.IsPlaying || media.HoldsScreen) return false;
+            if (CoreEngine.Video?.IsPlaying == true || WebVideoBlockedByHost()) return false;
+            if (LockCardWindow.InteractionBusy) return false;
+            return ResolveAutonomyWebVideoLinks().Count > 0;
+        }
+
+        /// <summary>WPF AvatarTubeWindow.ReloadVideoLinks (ccp-bugs #1754): active mod or per-mod user
+        /// pool (keeping an explicit empty override empty), HTTPS-only, else the built-in title pool.</summary>
+        private IReadOnlyDictionary<string, string> ResolveAutonomyWebVideoLinks()
+        {
+            if (AutonomyVideoLinks != null)
+                return FilterHttpsVideoLinks(AutonomyVideoLinks());
+
+            var modLinks = CoreMods.Service?.GetVideoLinks();
+            if (modLinks != null && (modLinks.Count > 0 || CoreMods.Service?.UserEmptiedVideoLinks() == true))
+                return FilterHttpsVideoLinks(modLinks);
+
+            if (CoreMods.Service == null
+                && CoreSettings.Current is { ActiveModId: { Length: > 0 } mod, VideoLinksByMod: { } byMod }
+                && byMod.TryGetValue(mod, out var userLinks) && userLinks != null)
+                return FilterHttpsVideoLinks(userLinks);
+
+            return FilterHttpsVideoLinks(CoreModsHooks.KnownVideoLinksProvider?.Invoke() ?? HypnotubeDefaultLinks.KnownVideoTitles);
+        }
+
+        private static Dictionary<string, string> FilterHttpsVideoLinks(IReadOnlyDictionary<string, string>? source)
+        {
+            var filtered = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (source == null) return filtered;
+            foreach (var kv in source)
+            {
+                if (!string.IsNullOrWhiteSpace(kv.Key)
+                    && Uri.TryCreate(kv.Value, UriKind.Absolute, out var uri)
+                    && uri.Scheme == Uri.UriSchemeHttps)
+                    filtered[kv.Key] = kv.Value;
+            }
+            return filtered;
+        }
+
+        /// <summary>WPF AutonomyService.TriggerWebVideoFullscreen (:1581-1671): reserve the fullscreen
+        /// slot atomically before picking and navigating, rotate without repeats until exhausted, and
+        /// release the claim on failure.</summary>
+        private void TriggerAutonomyWebVideo()
+        {
+            if (_windowClosed || _exitRequested) return;
+            if (!CoreSettings.Current.AutonomyCanTriggerWebVideo) return;
+            if (CoreSettings.Current.OfflineMode)
+            {
+                Log.Debug("AutonomyService: Offline mode active, skipping web video");
+                return;
+            }
+            if (!HasBrowserEngine)
+            {
+                Log.Warning("AutonomyService: Browser engine unavailable, skipping web video");
+                return;
+            }
+            var media = ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared;
+            if (media.ShouldDeferNewVideo)
+            {
+                Log.Information("AutonomyService: Browser media active (or in cool-off), skipping web video");
+                return;
+            }
+            if (CoreEngine.Video?.IsPlaying == true)
+            {
+                Log.Information("AutonomyService: Mandatory video playing, skipping web video to avoid stacked playback");
+                return;
+            }
+            if (WebVideoBlockedByHost())
+            {
+                Log.Information("AutonomyService: Screen owned by another host, skipping web video");
+                return;
+            }
+            if (!media.BeginTakeover(
+                    ConditioningControlPanel.Services.Browser.BrowserMediaSession.MediaOwner.Autonomy,
+                    () => LockCardWindow.InteractionBusy))
+                return;
+
+            var claim = ++_browserMediaClaimGeneration;
+            _autonomyWebVideoClaim = claim;
+            _autonomyWebVideoActive = true;
+
+            void ReleaseClaim(string reason)
+            {
+                if (_autonomyWebVideoClaim == claim) _autonomyWebVideoActive = false;
+                if (_browserMediaClaimGeneration == claim)
+                {
+                    LockCardWindow.CancelWebVideoTakeover();
+                    if (media.Owner == ConditioningControlPanel.Services.Browser.BrowserMediaSession.MediaOwner.Autonomy)
+                        media.OnMediaStopped(reason);
+                }
+            }
+
+            var links = ResolveAutonomyWebVideoLinks();
+            if (links.Count == 0)
+            {
+                Log.Warning("AutonomyService: No known video links available");
+                ReleaseClaim("no-links");
+                return;
+            }
+
+            var videoList = links.ToList();
+            var available = videoList.Where(v => !_shownWebVideos.Contains(v.Key)).ToList();
+            if (available.Count == 0)
+            {
+                Log.Information("AutonomyService: All {Count} web videos have been shown, resetting list", videoList.Count);
+                _shownWebVideos.Clear();
+                available = videoList;
+            }
+
+            var picked = available[Autonomy.Rng.Next(available.Count)];
+            var videoName = picked.Key;
+            var videoUrl = picked.Value;
+
+            bool opened = false;
+            try
+            {
+                opened = NavigateToUrlInBrowser(videoUrl, autoPlayFullscreen: true, userInitiated: false);
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "AutonomyService: Web video navigation threw");
+            }
+
+            if (opened)
+            {
+                _shownWebVideos.Add(videoName);
+                Log.Information("AutonomyService: Web video navigation initiated ({Shown}/{Total}) on {Host}",
+                    _shownWebVideos.Count, videoList.Count, ConditioningControlPanel.Services.Logging.UrlLog.Host(videoUrl));
+            }
+            else
+            {
+                ReleaseClaim("navigation-failed");
+                Log.Warning("AutonomyService: Failed to navigate to web video - browser not available");
+            }
+        }
+
+        private void EndAutonomyWebVideoTakeover(string reason)
+        {
+            if (!_autonomyWebVideoActive) return;
+            _autonomyWebVideoActive = false;
+            var media = ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared;
+            if (_autonomyWebVideoClaim != _browserMediaClaimGeneration
+                || media.Owner != ConditioningControlPanel.Services.Browser.BrowserMediaSession.MediaOwner.Autonomy
+                || (!media.IsTakeover && media.IsPlaying))
+                return;
+            try { EndWebVideoTakeover(); }
+            catch (Exception ex) { Log.Debug("Autonomy: EndWebVideoTakeover: {E}", ex.Message); }
+            finally { media.OnMediaStopped(reason); }
         }
 
         private int _wallpaperGen, _wallpaperStopGen;
@@ -320,6 +500,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (_bubblesPulse) { _bubblesPulse = false; CoreBubbles.Stop(); }
             if (_bouncingPulse) { _bouncingPulse = false; CoreBouncingText.Stop(); }
             EndPinkPulse(cancelled: true);
+            EndAutonomyWebVideoTakeover("autonomy-stop");
         }
 
         /// <summary>
@@ -341,7 +522,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             s.AutonomyModeEnabled = on;
             CoreSettings.Save();
-            if (!on) { Autonomy.Stop(); UpdateAutonomyButtonState(false); return false; }
+            if (!on) { Autonomy.Stop(); CancelAutonomyPulses(); UpdateAutonomyButtonState(false); return false; }
 
             if (!AutonomyScheduler.HasEntitlement)
             {
@@ -395,6 +576,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _autonomyTestGeneration++;
             _autonomyTestDialog?.Close();   // registered through PanicSurfaces' takeover entry
             Autonomy.Stop();
+            CancelAutonomyPulses();
             TakeoverAnnouncerOverlay.CloseActive();   // the queued cues go with the action
             CancelVoicePrompt();   // decisions "Panic ↔ mic": the capture in flight ends, the loop stays armed
         }

@@ -137,18 +137,39 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     case "ccpMedia":
                         switch (Str("state"))
                         {
-                            case "playing": media.OnMediaPlaying(Num("dur")); break;
+                            case "playing":
+                                _takeoverNavigationPending = false;
+                                media.OnMediaPlaying(Num("dur"));
+                                break;
                             case "progress": media.OnMediaProgress(Num("pos"), Num("dur"), Num("played")); break;
-                            case "stopped": media.OnMediaStopped(Str("reason") ?? "page"); break;
+                            case "stopped":
+                            {
+                                var reason = Str("reason") ?? "page";
+                                // Outgoing-page stop events during a pending takeover navigation cannot end the new claim.
+                                if (_takeoverNavigationPending && !media.IsPlaying) break;
+                                var held = media.HoldsScreen;
+                                media.OnMediaStopped(reason);
+                                if (held && !media.HoldsScreen) LockCardWindow.EndWebVideo();
+                                break;
+                            }
                         }
                         break;
-                    case "videoStarted": media.OnMediaPlaying(0); break;
+                    case "videoStarted":
+                        _takeoverNavigationPending = false;
+                        media.OnMediaPlaying(0);
+                        break;
                     case "videoEnded":
+                        // A stale videoEnded from the outgoing page must not wipe a replacement takeover still loading.
+                        if (_takeoverNavigationPending && !media.IsPlaying) break;
                         CancelTakeoverGestureRetry();
                         media.OnMediaStopped("takeover-injection");
+                        LockCardWindow.EndWebVideo();
                         ExitBrowserPopoutFullscreen();
                         break;
-                    case "videoDuration": media.OnMediaPlaying(Num("seconds")); break;
+                    case "videoDuration":
+                        _takeoverNavigationPending = false;
+                        media.OnMediaPlaying(Num("seconds"));
+                        break;
                     case "fsAsk":
                         _browserFsGate.NoteTakeoverAsk(Environment.TickCount64); // WPF MainWindow.Browser.cs:1177
                         NoteTakeoverFullscreenAsk();
