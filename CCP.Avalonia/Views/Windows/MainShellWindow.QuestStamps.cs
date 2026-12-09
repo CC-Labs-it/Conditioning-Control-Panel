@@ -36,6 +36,30 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private static IconKind StampIcon(string? value) =>
             IconMap.TryGet(value, out var entry) ? entry.Kind : IconKind.Sparkle;
         private static IBrush StampInk(uint argb) => new global::Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromUInt32(argb));
+
+        /// <summary>Room around the baked tick for WPF's 8 px blur and its 2 px depth.</summary>
+        internal const double StampTickShadowPad = 12;
+
+        /// <summary>WPF MainWindow.QuestStamps.cs:674: DropShadowEffect Black, BlurRadius 8, ShadowDepth 2, Direction 315
+        /// (so 2 px down-right: sqrt 2 on each axis), Opacity 1.</summary>
+        internal static DropShadowEffect StampTickShadowEffect() => new()
+        {
+            Color = Colors.Black, BlurRadius = 8, OffsetX = Math.Sqrt(2), OffsetY = Math.Sqrt(2), Opacity = 1,
+        };
+
+        private static global::Avalonia.Media.Imaging.Bitmap? _stampTickShadow;
+
+        /// <summary>The done tick's shadow, baked once: the glyph in black through <see cref="StampTickShadowEffect"/>;
+        /// the ink tick drawn over it hides the black glyph itself, so what shows is WPF's shadow.</summary>
+        private static global::Avalonia.Media.Imaging.Bitmap? StampTickShadow()
+        {
+            try
+            {
+                return _stampTickShadow ??= global::ConditioningControlPanel.Avalonia.Helpers.GlowBake.Icon(new IconGlyph { Kind = IconKind.Checkmark, Size = 60 },
+                    Brushes.Black, StampTickShadowEffect(), StampTickShadowPad);
+            }
+            catch (Exception ex) { Log.Debug("Quest stamp tick shadow: {E}", ex.Message); return null; }
+        }
         private static readonly IBrush QuestStampGoldStroke = StampInk(0xCCFFD700);
         private static readonly IBrush QuestStampGoldFill = StampInk(0x30FFD700);
         private static readonly IBrush QuestStampGoldInk = StampInk(0xFFFFD700);
@@ -474,13 +498,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 {
                     Children =
                     {
-                        // ponytail: WPF :674 DropShadowEffect (blur 8, depth 2, 315 deg) as an unblurred sibling glyph;
-                        // the card fades, so no Effect under it (P82).
-                        new IconGlyph
+                        // WPF :674 `Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 8, ShadowDepth = 2 }`
+                        // (Direction 315 and Opacity 1 by default) on the tick. The card fades, so no live Effect sits under
+                        // it (P82): the same shadow is baked once (GlowBake) and the crisp tick is drawn over it.
+                        new Image
                         {
-                            Kind = IconKind.Checkmark, Foreground = Brushes.Black, Size = 60, Opacity = 0.6, Tag = "stamp-tick-shadow",
+                            Source = StampTickShadow(), Stretch = Stretch.None, Margin = new Thickness(-StampTickShadowPad), Tag = "stamp-tick-shadow",
                             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-                            RenderTransform = new TranslateTransform(Math.Sqrt(2), Math.Sqrt(2)),
+                            IsHitTestVisible = false,
                         },
                         new IconGlyph
                         {
