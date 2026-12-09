@@ -230,9 +230,8 @@ internal static class YearOneCardHead
 /// WPF Services/Season/YearOne.cs YearOneWear, "Wear them": the frame goes on the profile card (the Prize Counter's
 /// own Wear, settings first, the push behind) and the band on the Deck cards (the look wardrobe). Both ask the
 /// account's grants, and the grants of a gift opened a moment ago may still be on their way, so a refusal waits for
-/// them once and tries again. The set stays dormant until the server sends year_one (no present, no button).
-/// shortcut: this head's wardrobe wears only the free bubble rows (no /v2/equip looks push yet), so the band is
-/// refused here and only the frame goes on; it rides <see cref="WearBand"/> unchanged once the wardrobe equips.
+/// them once and tries again. The set stays dormant until the server sends year_one (no present, no button). The band
+/// lands on this PC at once and goes up through the account look store's <c>/v2/equip</c> family looks push, as on WPF.
 /// </summary>
 internal static class YearOneWear
 {
