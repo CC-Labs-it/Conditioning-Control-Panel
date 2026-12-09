@@ -429,9 +429,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         /// <summary>
         /// MainWindow.Leaderboard.cs:1263 UpdateYouBar. Reads the ranked board, not the filtered view, so a filter that
-        /// hides you does not blank it.
-        /// ponytail: off the board, achievements show 0 and the percentile only the server-rank branch of GetPlayerPercentile.
+        /// hides you does not blank it. Off the board the achievements read your own shelf (WPF :1373) and the
+        /// percentile is WPF's whole GetPlayerPercentile (:1409): the server rank first, then your place in the fetched
+        /// board by unified id, Discord id or display name.
         /// </summary>
+        /// <summary>WPF AchievementService.GetUnlockedCount() (no argument, the whole shelf). Settable for tests.</summary>
+        internal static Func<int> UnlockedAchievementCount = () => App.Achievements?.Progress?.UnlockedAchievements?.Count ?? 0;
+
         private void UpdateYouBar()
         {
             T F<T>(string n) where T : Control => this.FindControl<T>(n)!;
@@ -465,7 +469,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             F<TextBlock>("TxtYouXp").Text = me?.XpColumnDisplay
                 ?? (IsAllTimeMode ? "\u2013" : FormatCompact(XpCurve.GetTotalXP(s.PlayerLevel, s.PlayerXP, s.DescentEpoch)));
 
-            var earned = me?.AchievementsCount ?? 0;
+            var earned = me?.AchievementsCount ?? UnlockedAchievementCount();
             var earnable = Math.Max(1, ConditioningControlPanel.Models.Achievement.All.Values.Count(a => !a.IsHidden));
             F<TextBlock>("TxtYouAchievements").Text = $"{earned} / {earnable}";
             var bar = F<ProgressBar>("BarYouAchievements");
@@ -486,8 +490,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             F<TextBlock>("TxtYouGap").Text = gap ?? "";
             F<TextBlock>("TxtYouGap").IsVisible = !string.IsNullOrEmpty(gap);
 
-            var pct = _page?.YourRank is > 0 && _page.YourTotal is > 0
-                ? Math.Clamp((int)Math.Ceiling((double)_page.YourRank.Value / _page.YourTotal.Value * 100), 1, 99) : 0;
+            var pct = _page == null ? 0 : LeaderboardClient.PlayerPercentile(_page.YourRank, _page.YourTotal,
+                (IReadOnlyList<LeaderboardRow>?)_page.Entries ?? Array.Empty<LeaderboardRow>(), _page.TotalUsers,
+                CoreAccount.UnifiedUserId, Platform.AccountSeed.Discord?.UserId, CoreAccount.DisplayName);
             F<TextBlock>("TxtYouPercent").Text = pct > 0 ? Loc.GetF("lb_top_percent", pct) : "";
             F<TextBlock>("TxtYouPercent").IsVisible = pct > 0;
         }

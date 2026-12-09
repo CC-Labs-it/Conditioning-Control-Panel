@@ -33,12 +33,12 @@
                                            StyledElements). See the ponytail notes below for the
                                            animations that hung off each one.
        TinyPinkScrollBar / TinyPinkScrollViewer
-                                       -> dropped. A WPF keyed <Style> keeps the control's default
-                                          template; an Avalonia ControlTheme REPLACES it, so a
-                                          half-ported one draws nothing at all (CLAUDE.md trap 4).
-                                          The default ScrollViewer is used instead.
-                                          ponytail: 6px pink scrollbar is cosmetic; restore with a
-                                          `ScrollBar /template/ Thumb` Style if it is missed.
+                                       -> whole ControlThemes on SpeechPopupRoot (an Avalonia
+                                          ControlTheme REPLACES the template, so each carries its
+                                          full template, CLAUDE.md trap 4): the content sits left
+                                          with a 4 px gap, the 6 px bar beside it on the panel
+                                          colour with a pink 3-radius thumb and no hover or press
+                                          look, shown only while the text overflows (WPF xaml:31-80).
        ContextMenu ControlTemplate /
        MenuItem ControlTemplate /
        ItemContainerStyle              -> dropped for the same reason; the dark palette is applied
@@ -111,6 +111,61 @@
              Placed in physical px by AvatarTubeLayout.SpeechBubblePlacement: inside the work area,
              off main's window, tail aimed at the avatar. Metrics are WPF's real-size ones. -->
         <Grid x:Name="SpeechPopupRoot" IsVisible="False">
+            <Grid.Resources>
+                <!-- WPF xaml:31-56 TinyPinkScrollBar. WPF's Track keeps a thumb at least half a scroll
+                     button tall (SystemParameters.VerticalScrollBarButtonHeight 17 * 0.5). -->
+                <ControlTheme x:Key="TinyPinkThumb" TargetType="Thumb">
+                    <Setter Property="Background" Value="{DynamicResource PinkBrush}"/>
+                    <Setter Property="BorderThickness" Value="0"/>
+                    <Setter Property="MinHeight" Value="8.5"/>
+                    <Setter Property="Template">
+                        <ControlTemplate TargetType="Thumb">
+                            <Border Background="{TemplateBinding Background}" CornerRadius="3"/>
+                        </ControlTemplate>
+                    </Setter>
+                </ControlTheme>
+                <ControlTheme x:Key="TinyPinkScrollBar" TargetType="ScrollBar">
+                    <Setter Property="Width" Value="6"/>
+                    <Setter Property="MinWidth" Value="6"/>
+                    <Setter Property="AllowAutoHide" Value="False"/>
+                    <Setter Property="Background" Value="{DynamicResource PanelBgBrush}"/>
+                    <Setter Property="Template">
+                        <ControlTemplate TargetType="ScrollBar">
+                            <Grid Background="{TemplateBinding Background}">
+                                <Track x:Name="PART_Track"
+                                       Orientation="Vertical"
+                                       IsDirectionReversed="True"
+                                       Minimum="{TemplateBinding Minimum}"
+                                       Maximum="{TemplateBinding Maximum}"
+                                       Value="{TemplateBinding Value, Mode=TwoWay}"
+                                       ViewportSize="{TemplateBinding ViewportSize}">
+                                    <Thumb Theme="{StaticResource TinyPinkThumb}"/>
+                                </Track>
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter>
+                </ControlTheme>
+                <!-- WPF xaml:58-80 TinyPinkScrollViewer: content in the first column with a 4 px right
+                     margin, the bar in its own Auto column (beside the text, never over it). -->
+                <ControlTheme x:Key="TinyPinkScrollViewer" TargetType="ScrollViewer">
+                    <Setter Property="Background" Value="Transparent"/>
+                    <Setter Property="Template">
+                        <ControlTemplate TargetType="ScrollViewer">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <ScrollContentPresenter x:Name="PART_ContentPresenter"
+                                                        Grid.Column="0"
+                                                        Margin="0,0,4,0"
+                                                        Background="{TemplateBinding Background}"
+                                                        Padding="{TemplateBinding Padding}"/>
+                                <ScrollBar x:Name="PART_VerticalScrollBar"
+                                           Grid.Column="1"
+                                           Orientation="Vertical"
+                                           Theme="{StaticResource TinyPinkScrollBar}"/>
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter>
+                </ControlTheme>
+            </Grid.Resources>
             <Grid.Styles>
                 <!-- Chat-history bubble. Replaces the WPF DataTrigger on ChatMessage.IsUser: the
                      companion's lines sit left on plum, the user's right on pink. Here, not in
@@ -153,7 +208,8 @@
                     <ScrollViewer x:Name="SpeechScroller"
                                   VerticalScrollBarVisibility="Auto"
                                   HorizontalScrollBarVisibility="Disabled"
-                                  MaxHeight="280">
+                                  MaxHeight="280"
+                                  Theme="{StaticResource TinyPinkScrollViewer}">
 
                         <StackPanel>
                         <!-- Speech text: white on dark glass, real 15px, relaxed leading (WPF xaml:140-149) -->
@@ -250,7 +306,8 @@
                                       Grid.Row="1"
                                       VerticalScrollBarVisibility="Auto"
                                       HorizontalScrollBarVisibility="Disabled"
-                                      MaxHeight="420">
+                                      MaxHeight="420"
+                                      Theme="{StaticResource TinyPinkScrollViewer}">
                             <Grid>
                                 <!-- Empty-state hint when no chat history yet -->
                                 <TextBlock x:Name="TxtChatHistoryEmpty"
