@@ -245,6 +245,9 @@ internal static class BarkHead
         CoreBark.ChaosResultsShown = (score, best, pbDelta, isPb, defused, detonated, bestCombo, difficulty) =>
             e.Raise("ChaosResultsShown", c => c.Set("score", score).Set("best_score", best).Set("pb_delta", pbDelta).Set("is_pb", isPb)
                 .Set("defused", defused).Set("detonated", detonated).Set("best_combo", (double)bestCombo).Set("difficulty", difficulty));
+        // WPF BarkService.cs:438 NotifyLeaderboardViewed, raised by MainWindow.Leaderboard.cs:1017 after a good refresh.
+        CoreBark.LeaderboardViewed = (rank, total) =>
+            e.Raise("LeaderboardViewed", c => c.Set("rank", (double)rank).Set("total", (double)total));
         CoreBark.AllLinesProvider = e.GetAllBarkLines;
         CoreModsHooks.ReloadBarkRules = e.ReloadRules;
         CoreSettingsHooks.SettingChangedSink = name => OnSettingChanged(e, name);

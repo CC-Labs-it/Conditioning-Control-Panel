@@ -370,6 +370,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 _sortKey = "rank";
                 RebuildLeaderboardView();
                 status.Text = Loc.GetF("lb_online_and_total", page.OnlineUsers, page.TotalUsers);
+                // MainWindow.Leaderboard.cs:1017: the companion reacts to your standing once the board has loaded.
+                CoreBark.NotifyLeaderboardViewed(page.YourRank ?? 0, page.TotalUsers);
             }
             catch (Exception ex)
             {

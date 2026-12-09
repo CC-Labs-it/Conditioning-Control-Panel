@@ -311,6 +311,58 @@ public sealed partial class AccountSeedTests
         }
     }
 
+    /// <summary>WPF MainWindow.Leaderboard.cs:1017: a good refresh tells the companion your server rank and the
+    /// board's total (rank 0 when unranked); offline, a failed fetch and a slice dropped by a mode switch tell it nothing.</summary>
+    [Fact]
+    public async Task LeaderboardRefresh_TellsTheCompanionYourStandingOncePerLoadedBoard()
+    {
+        var s = CoreSettings.Current;
+        var (oldOffline, oldClient, oldId, oldSeam) = (s.OfflineMode, LeaderboardTabView.NewClient, CoreAccount.UnifiedUserId, CoreBark.LeaderboardViewed);
+        var seen = new List<(int Rank, int Total)>();
+        try
+        {
+            CoreBark.LeaderboardViewed = (rank, total) => seen.Add((rank, total));
+            CoreAccount.UnifiedUserId = "u7";
+            s.OfflineMode = false;
+            await AvaloniaTestDispatcher.RunAsync(async () =>
+            {
+                if (global::Avalonia.Application.Current is null)
+                    global::Avalonia.AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                        .WithInterFont().With(global::ConditioningControlPanel.Avalonia.Platform.AppFonts.Options())
+                        .ConfigureFonts(global::ConditioningControlPanel.Avalonia.Platform.AppFonts.Register).UseSkia().UseHeadless(new global::Avalonia.Headless.AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                        .SetupWithoutStarting();
+
+                // A loaded board: once, with the server rank and total_users.
+                LeaderboardTabView.NewClient = () => new LeaderboardClient(new BoardWire());
+                await new LeaderboardTabView().SetLeaderboardMode(false);
+                Assert.Equal(new[] { (4, 1234) }, seen);
+
+                // A failed fetch and offline mode: the board never loaded, so nothing is said.
+                LeaderboardTabView.NewClient = () => new LeaderboardClient(new FailWire());
+                await new LeaderboardTabView().RefreshLeaderboardAsync();
+                s.OfflineMode = true;
+                await new LeaderboardTabView().RefreshLeaderboardAsync();
+                Assert.Single(seen);
+                s.OfflineMode = false;
+
+                // A switch mid-fetch drops the old slice and refetches: one notice, for the board that showed.
+                var gated = new BoardWire { Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) };
+                LeaderboardTabView.NewClient = () => new LeaderboardClient(gated);
+                var tab = new LeaderboardTabView();
+                var first = tab.RefreshLeaderboardAsync();
+                _ = tab.SetLeaderboardMode(false);
+                gated.Gate.SetResult();
+                await first;
+                Assert.Equal(2, gated.Seen.Count);
+                Assert.Equal(new[] { (4, 1234), (4, 1234) }, seen);
+            });
+        }
+        finally
+        {
+            (s.OfflineMode, LeaderboardTabView.NewClient, CoreAccount.UnifiedUserId, CoreBark.LeaderboardViewed) = (oldOffline, oldClient, oldId, oldSeam);
+        }
+    }
+
     /// <summary>WPF MainWindow.UiUpdates.cs:570-607: the Hive Mind / Popular Girl header pills read the
     /// leaderboard's last page (online users, server-rank percentile); before a page they say Loading.</summary>
     [Fact]
