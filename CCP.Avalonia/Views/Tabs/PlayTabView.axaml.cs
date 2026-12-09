@@ -111,6 +111,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// </summary>
         // WPF MainWindow/MainWindow.xaml.cs:2933 sizes Play hero decodes.
         // Chess stays full size as in WPF Views/Tabs/PlayTabView.xaml:447.
+        // The first six and Chess are plain pack:// ImageBrushes in WPF PlayTabView.xaml (:447-621) that no
+        // mod pass ever feeds (MainWindow.xaml.cs:3006 playHeroMap lists only Goon and the cards after it),
+        // so they paint the shipped art whatever mod is active (ShippedOnly in HeroPlateArt).
         private static readonly (string Plate, string Art, Stretch Fit, int? DecodeWidth)[] HeroPlates =
         {
             ("PlayBackRoomHeroPlate", "features/backroom.png", Stretch.UniformToFill, 512),
@@ -131,6 +134,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             ("PlayLoomHeroPlate",     "features/loom.png",              Stretch.UniformToFill, 512),
         };
 
+        /// <summary>The plates WPF binds straight to the pack (no mod override, no framing).</summary>
+        internal static bool ShippedOnly(string plate) => plate is "PlayBackRoomHeroPlate" or "PlayDtrhHeroPlate"
+            or "PlayArcademyHeroPlate" or "PlayRacingThoughtsClassicHeroPlate" or "PlayRacingThoughtsHeroPlate"
+            or "PlayWebAppHeroPlate" or "PlayChessHeroPlate";
+
         private void OnModChangedRepaintArt(object? sender, ModPackage? mod) =>
             Dispatcher.UIThread.Post(RefreshHeroArt);
 
@@ -147,12 +155,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 try
                 {
                     if (this.FindControl<Border>(plateName) is not { } plate) continue;
+                    if (ShippedOnly(plateName))
+                    {
+                        // Painted once: the shipped art never changes with the mod.
+                        if (plate.Background is ImageBrush) continue;
+                        if (ModArt.TryLoadBuiltIn(art, decodeWidth) is { } shipped) plate.Background = new ImageBrush(shipped) { Stretch = fit };
+                        continue;
+                    }
                     if (ModArt.TryLoad(art, out var modApplied, decodeWidth, downscaleOnly: true) is not { } bmp) continue;
                     var brush = new ImageBrush(bmp) { Stretch = fit };
-                    // WPF MainWindow.xaml.cs:2954-2989 maps only these Play surfaces.
+                    // WPF MainWindow.xaml.cs:3006-3032 frames only these Play surfaces.
                     string? surface = art switch
                     {
-                        "features/piecebypiece.png" or "features/dtrh.png" => null,
                         "features/remote_control.png" => ModArtFramingRegistry.SurfacePlayCardTall,
                         "features/loom.png" => ModArtFramingRegistry.SurfaceLoomStrip,
                         _ => ModArtFramingRegistry.SurfacePlayCard,
