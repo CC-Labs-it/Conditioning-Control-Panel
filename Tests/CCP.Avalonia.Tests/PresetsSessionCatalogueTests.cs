@@ -922,7 +922,9 @@ public sealed class PresetsSessionCatalogueTests
             Assert.True(r.Top >= -0.5 && r.Bottom <= toolbar.Bounds.Height + 0.5, $"control={r}, toolbar={toolbar.Bounds}");
         }
         Assert.Equal(150, search.Bounds.Width, 1);
-        Assert.Equal(s.Top, o.Top, 1);
+        // WPF PresetsTabView.xaml:909: Height 26 under the implicit combo's MinHeight 28 (Inputs.xaml:42) draws
+        // the sort 28 tall beside the 26 px search, both centred on the row: their middles line up, not their tops.
+        Assert.Equal(s.Center.Y, o.Center.Y, 1);
         Assert.True(o.Right <= s.Left + 0.5, $"sort={o}, search={s}");
         Assert.Equal(toolbar.Bounds.Width, s.Right, 1);
         if (oneLine == true)
