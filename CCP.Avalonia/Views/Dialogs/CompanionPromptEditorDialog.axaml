@@ -52,6 +52,15 @@
             <Setter Property="AcceptsReturn" Value="True"/>
             <Setter Property="TextWrapping" Value="Wrap"/>
             <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/>
+            <!-- WPF's keyed style has no template, so the stock Aero2 TextBox draws it: border #7EB4EA on
+                 hover, #569DE5 with keyboard focus (Aero2 TextBox.MouseOver.Border / TextBox.Focus.Border).
+                 Fluent would show a grey hover and the OS accent. -->
+            <Style Selector="^:pointerover /template/ Border#PART_BorderElement">
+                <Setter Property="BorderBrush" Value="#7EB4EA"/>
+            </Style>
+            <Style Selector="^:focus-within /template/ Border#PART_BorderElement">
+                <Setter Property="BorderBrush" Value="#569DE5"/>
+            </Style>
         </ControlTheme>
 
         <ControlTheme x:Key="ResetButton" TargetType="Button">
