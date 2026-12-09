@@ -662,8 +662,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             };
         }
 
+        // ActualThemeVariant is a UI-thread property; a library reload off it (tests, a background refresh) looks the
+        // brush up without a variant, which finds the same theme brushes (they live outside the theme dictionaries).
         private static IBrush RowBrush(string key, IBrush fallback) =>
-            global::Avalonia.Application.Current is { } app && app.TryGetResource(key, app.ActualThemeVariant, out var v) && v is IBrush b
+            global::Avalonia.Application.Current is { } app
+            && app.TryGetResource(key, Dispatcher.UIThread.CheckAccess() ? app.ActualThemeVariant : null, out var v) && v is IBrush b
                 ? b : fallback;
 
         private static DeeperLibraryRowVm BuildRow(EnhancementLibraryEntry entry)
