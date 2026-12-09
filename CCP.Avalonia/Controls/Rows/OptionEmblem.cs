@@ -40,6 +40,12 @@ namespace ConditioningControlPanel.Avalonia.Controls.Rows
                 RowHue.HueProperty, RowHue.EdgeProperty);
         }
 
+        public OptionEmblem()
+        {
+            // WPF holds PinkBrush by resource reference: a mod's retheme repaints the fallback hue.
+            ResourcesChanged += (_, _) => InvalidateVisual();
+        }
+
         public EmblemKind Kind { get => GetValue(KindProperty); set => SetValue(KindProperty, value); }
         public EmblemSubject Subject { get => GetValue(SubjectProperty); set => SetValue(SubjectProperty, value); }
         /// <summary>Drives Many (count), Most (count) and Often (0..1 of a full turn).</summary>

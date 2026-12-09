@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Data.Converters;
 using Avalonia.Media;
 using Avalonia.Media.Immutable;
 using ConditioningControlPanel.Emblems;
@@ -88,6 +89,14 @@ namespace ConditioningControlPanel.Avalonia.Controls.Rows
         internal static IBrush? FindBrush(Control part, string key)
             => part.TryFindResource(key, part.ActualThemeVariant, out var v) ? v as IBrush : null;
 
+        /// <summary>
+        /// The slider fill rule for the <c>PinkSlider</c> theme: the first brush bound that is set, i.e.
+        /// <see cref="SliderFillProperty"/> when a page opted in, else the slider's own Foreground
+        /// (PinkBrush). WPF does the same with a template trigger on SliderFill = null.
+        /// </summary>
+        public static readonly IMultiValueConverter FirstBrush = new FuncMultiValueConverter<object?, IBrush?>(
+            values => { foreach (var v in values) if (v is IBrush b) return b; return null; });
+
         internal static uint ToArgb(Color c) => ((uint)c.A << 24) | ((uint)c.R << 16) | ((uint)c.G << 8) | c.B;
         internal static Color ToColor(uint argb) => Color.FromArgb((byte)(argb >> 24), (byte)(argb >> 16), (byte)(argb >> 8), (byte)argb);
         internal static IImmutableSolidColorBrush Brush(uint argb) => new ImmutableSolidColorBrush(ToColor(argb));
@@ -109,5 +118,11 @@ namespace ConditioningControlPanel.Avalonia.Controls.Rows
         public const double UnitSize = 11;
         /// <summary>Emblem box beside a label.</summary>
         public const double EmblemSize = 34;
+        /// <summary>A door list entry's caption (<see cref="DoorLabel"/>): the row label's size.</summary>
+        public const double DoorSize = LabelSize;
+        /// <summary>A section's name (<c>OptionSection</c> header): 22 SemiBold Fredoka.</summary>
+        public const double SectionTitleSize = 22;
+        /// <summary>The least height of an option row Grid holding a RowLabel (the <c>OptionRow</c> theme).</summary>
+        public const double RowMinHeight = 46;
     }
 }

@@ -33,6 +33,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             {
                 if (!element.GetValue(ToolTipSavedProperty))
                 {
+                    // A row combo may wear RowComboFit's full-value tip: give the box its own tip back
+                    // first, so the box's own tip is what gets saved (WPF 7.4 review, wave 8).
+                    if (element is ComboBox fit) global::ConditioningControlPanel.Avalonia.Controls.Rows.RowComboFit.ReleaseTip(fit);
                     element.SetValue(SavedToolTipProperty, ToolTip.GetTip(element));
                     element.SetValue(ToolTipSavedProperty, true);
                 }
@@ -43,8 +46,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
                 ToolTip.SetTip(element, element.GetValue(SavedToolTipProperty));
                 element.ClearValue(SavedToolTipProperty);
                 element.ClearValue(ToolTipSavedProperty);
+                // A row combo whose value is trimmed right now shows it whole again over its own tip.
+                if (element is ComboBox fitted) global::ConditioningControlPanel.Avalonia.Controls.Rows.RowComboFit.Refresh(fitted);
             }
         }
+
+        /// <summary>True while a lock has borrowed this element's tool tip (RowComboFit stands aside).</summary>
+        internal static bool HoldsToolTip(AvaloniaObject element) => element.GetValue(ToolTipSavedProperty);
 
         /// <summary>Every marked control under <paramref name="root"/>, collapsed ones included
         /// (logical tree, so a hidden tab is still painted - WPF FindOwnedControls).</summary>
