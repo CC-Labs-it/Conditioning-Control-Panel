@@ -42,6 +42,10 @@ internal static partial class FriendsLanding
     /// <summary>WPF ActiveGameWindow: the active window when it is a game host's; tests replace it.</summary>
     internal static Func<Window?> ActiveGameWindow { get; set; } = () => GameWindow.ActiveOpen();
 
+    /// <summary>WPF FriendsLanding.NoticeAnchor (:159): where a corner notice that is not from a friend lands (the online
+    /// media meter's spent notice): the game in front, else the panel, else the launcher, else null (primary).</summary>
+    internal static Window? NoticeAnchor() => ActiveGameWindow() ?? Anchor();
+
     /// <summary>WPF EmiSays: Emi's desk line when she is out; tests replace it.</summary>
     internal static Action<string, string> EmiSays { get; set; } = DeskSays;
 
