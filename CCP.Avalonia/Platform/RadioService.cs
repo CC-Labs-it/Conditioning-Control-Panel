@@ -159,6 +159,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
             if (Settings is { } s) { _hookedSettings = s; s.PropertyChanged += OnSettingsChanged; }
             CoreMods.ModChanged += OnCoreModChanged;
+            // WPF Services/Radio/RadioService.cs:82: the season switching on or off repaints the pill (the Winter chip's place).
+            global::ConditioningControlPanel.Services.Season.WinterSeason.Changed += OnSeasonChanged;
             if (_useTimer)
             {
                 _watch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -315,10 +317,14 @@ namespace ConditioningControlPanel.Avalonia.Platform
             _generation++; _pausedForSession = false; IsLoading = false; _stopping = true;
             try { _watch?.Stop(); } catch { }
             CoreMods.ModChanged -= OnCoreModChanged;
+            global::ConditioningControlPanel.Services.Season.WinterSeason.Changed -= OnSeasonChanged;
             if (_hookedSettings != null) { _hookedSettings.PropertyChanged -= OnSettingsChanged; _hookedSettings = null; }
             try { _player.Dispose(); } catch (Exception ex) { Log.Debug("Radio: shutdown: {E}", ex.Message); }
             _stopping = false;
         }
+
+        // The season flips from the server answer or its own clock, off the UI thread at times: the repaint goes through the UI post.
+        private void OnSeasonChanged() => _postUi(() => Changed?.Invoke());
 
         private void PauseCore()
         {

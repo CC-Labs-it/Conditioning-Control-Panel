@@ -36,7 +36,8 @@ public sealed class ActivityIdleSourceTests
     {
         var src = Regex.Replace(File.ReadAllText(Path.Combine(Root(), "CCP.Avalonia", "App.axaml.cs")),
             @"//[^\n]*|/\*.*?\*/|@?""(?:[^""\\]|\\.)*""", " ", RegexOptions.Singleline);
-        Assert.Matches(@"Platform\.ActivityIdleSource\.Start\(\);\s*StartQuests\(\);\s*Platform\.CompanionHead\.Start\(\);\s*Platform\.BarkHead\.Start\(\);", src);
+        // The EMI Desk session moments attach between the quests and the two heads (they read the tracker's first-session count).
+        Assert.Matches(@"Platform\.ActivityIdleSource\.Start\(\);\s*StartQuests\(\);\s*(?:if \(Sessions != null\) [\w.]+\.EmiSessionMoments\.Attach\(Sessions\);\s*)?Platform\.CompanionHead\.Start\(\);\s*Platform\.BarkHead\.Start\(\);", src);
         Assert.Matches(@"Platform\.ActivityIdleSource\.Stop\(\);", src);
     }
 

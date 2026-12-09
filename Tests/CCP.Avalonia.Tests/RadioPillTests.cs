@@ -222,4 +222,64 @@ public sealed class RadioPillTests : IDisposable
             svc.Shutdown();
         }
     });
+
+    /// <summary>WPF Services/Radio/RadioService.cs:82 forwards <c>WinterSeason.Changed</c> to the radio's Changed, so an open
+    /// list re-orders the moment the season switches, with no manifest and no reopen.</summary>
+    [Fact]
+    public void An_open_list_follows_the_season_switching() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var settings = new AppSettings { OfflineMode = true };
+        var svc = MakeService(new FakePlayer(), settings, tracks: ("b1", "Bambi One", "bimbo"));
+        var clock = ConditioningControlPanel.Services.Season.WinterSeason.Clock;
+        ConditioningControlPanel.Services.Season.WinterSeason.Clock = () => new DateTime(2026, 12, 20, 12, 0, 0);
+        ConditioningControlPanel.Services.Season.WinterSeason.SetServer(false);
+        var pill = new RadioPill(svc, () => settings, () => { });
+        var host = new Window { Content = pill, Width = 600, Height = 500 };
+        try
+        {
+            host.Show(); Dispatcher.UIThread.RunJobs();
+            Press(pill._now, host); Dispatcher.UIThread.RunJobs();
+            string? First() => (string?)pill._chips.Children.OfType<Border>().First().Tag;
+            Assert.NotEqual(RadioCatalog.Winter, First());
+            ConditioningControlPanel.Services.Season.WinterSeason.SetServer(true); Dispatcher.UIThread.RunJobs();
+            Assert.Equal(RadioCatalog.Winter, First());
+            ConditioningControlPanel.Services.Season.WinterSeason.SetServer(false); Dispatcher.UIThread.RunJobs();
+            Assert.NotEqual(RadioCatalog.Winter, First());
+        }
+        finally
+        {
+            ConditioningControlPanel.Services.Season.WinterSeason.Clock = clock;
+            ConditioningControlPanel.Services.Season.WinterSeason.SetServer(true);
+            host.Close(); svc.Shutdown();
+        }
+    });
+
+    /// <summary>WPF RadioPill.cs:76 sets <c>IsMoveToPointEnabled = true</c> on the volume slider: a left press on the track
+    /// puts the thumb under the pointer (Track.ValueFromPoint, the thumb's half width off each end), not one page step.</summary>
+    [Fact]
+    public void A_press_on_the_volume_track_jumps_the_thumb_there() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var settings = new AppSettings { OfflineMode = true, RadioVolume = 0.2 };
+        var svc = MakeService(new FakePlayer(), settings, tracks: ("b1", "Bambi One", "bimbo"));
+        var pill = new RadioPill(svc, () => settings, () => { });
+        var host = new Window { Content = pill, Width = 600, Height = 500 };
+        try
+        {
+            host.Show(); Dispatcher.UIThread.RunJobs();
+            Press(pill._now, host);
+            var until = DateTime.UtcNow.AddMilliseconds(400);
+            while (DateTime.UtcNow < until) { Dispatcher.UIThread.RunJobs(); System.Threading.Thread.Sleep(20); }
+            var slider = pill._volume;
+            Assert.Equal(20, slider.Value, 0);
+            var w = slider.Bounds.Width;
+            Assert.True(w > 50, $"slider width {w}");
+            // 80 % of the way along the thumb's travel (14 px thumb, 7 px in from each end)
+            var x = 7 + (w - 14) * 0.8;
+            var at = global::Avalonia.VisualTree.VisualExtensions.TranslatePoint(slider,new global::Avalonia.Point(x, slider.Bounds.Height / 2), host)!.Value;
+            host.MouseDown(at, MouseButton.Left); host.MouseUp(at, MouseButton.Left); Dispatcher.UIThread.RunJobs();
+            Assert.InRange(slider.Value, 78, 82);
+            Assert.InRange(settings.RadioVolume, 0.78, 0.82);
+        }
+        finally { host.Close(); svc.Shutdown(); }
+    });
 }

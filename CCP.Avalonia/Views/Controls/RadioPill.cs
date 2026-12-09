@@ -50,6 +50,8 @@ public sealed class RadioPill : Border
         // WPF RadioPill.cs applies PinkSlider; resolve from the app because the popup lookup does not reach App.axaml.
         if (Application.Current?.TryFindResource("PinkSlider", out var pinkSlider) == true && pinkSlider is global::Avalonia.Styling.ControlTheme pinkTheme) _volume.Theme = pinkTheme;
         _volume.ValueChanged += (_, e) => { if (_wired && !_syncingVol) Radio.SetVolume(e.NewValue / 100.0); };
+        // WPF RadioPill.cs:76 IsMoveToPointEnabled: a left press on the track puts the thumb under the pointer, not one page step.
+        _volume.AddHandler(PointerPressedEvent, (_, e) => MoveVolumeToPoint(e), global::Avalonia.Interactivity.RoutingStrategies.Tunnel);
         _volume.AddHandler(PointerReleasedEvent, (_, _) => Radio.SaveVolume(), handledEventsToo: true);
         _volume.LostFocus += (_, _) => Radio.SaveVolume();
         _autoNote = new TextBlock { Foreground = Muted, FontSize = 11, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -131,6 +133,21 @@ public sealed class RadioPill : Border
     private void OnWindowPress(object? sender, PointerPressedEventArgs e) { if (!IsInside(e.Source)) _popup.IsOpen = false; }
     private void OnWindowDeactivated(object? sender, EventArgs e) { if (!_popup.IsPointerOver && _popup.Child?.IsPointerOver != true) _popup.IsOpen = false; }
     private bool IsInside(object? src) { for (var v = src as Visual; v != null; v = v.GetVisualParent()) if (ReferenceEquals(v, this) || ReferenceEquals(v, _popup.Child)) return true; return false; }
+
+    // WPF Track.ValueFromPoint: the thumb's centre travels from half a thumb in at each end, so that span maps onto the range.
+    // A press on the thumb itself is left to the thumb (it drags).
+    private void MoveVolumeToPoint(PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(_volume).Properties.IsLeftButtonPressed) return;
+        if (e.Source is Visual source && (source is Thumb || source.FindAncestorOfType<Thumb>() != null)) return;
+        if (_volume.FindDescendantOfType<Track>() is not { } track || track.Bounds.Width <= 0) return;
+        var thumb = track.Thumb?.Bounds.Width ?? 0;
+        var span = track.Bounds.Width - thumb;
+        if (span <= 0) return;
+        var t = Math.Clamp((e.GetPosition(track).X - thumb / 2) / span, 0, 1);
+        _volume.Value = _volume.Minimum + t * (_volume.Maximum - _volume.Minimum);
+        e.Handled = true;
+    }
 
     private void RenderList()
     {
