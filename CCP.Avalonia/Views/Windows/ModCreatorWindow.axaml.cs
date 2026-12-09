@@ -289,6 +289,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             LoadActiveModAsPreset();
             NavigateToSection("info");
             UpdateStatusBar();
+            InitDraft();
 
             if (_startWithTutorial)
             {
@@ -395,7 +396,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         protected override void OnClosed(EventArgs e)
         {
             if (ReferenceEquals(_openWindow, this)) _openWindow = null;
-            base.OnClosed(e);
             StopAudioPreview();
             // Null the field BEFORE closing, and do not Skip here. TutorialOverlay.OnClosed already
             // skips a still-running tour, and it also subscribes to CoreTutorial.Finished and closes
@@ -404,7 +404,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var overlay = _tutorialOverlay;
             _tutorialOverlay = null;
             overlay?.Close();
+            DisposeDraftOnClose();
             CleanupTempDir();
+            base.OnClosed(e);
         }
 
         // ─── Sidebar ────────────────────────────────────────────
@@ -498,6 +500,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         // panel's side files into the .ccpmod resources tree, let load repopulate the panels from
         // an extracted tree, and let reset clear them.
         private async Task WriteSideFilesTo(string resourcesDir) { var badBarkConditions = WriteBarksTo(resourcesDir); if (badBarkConditions.Count > 0) await MessageDialog.ShowAsync(this, Loc.Get("mod_barks_conditions_title"), Loc.GetF("mod_barks_conditions_invalid", string.Join(", ", badBarkConditions))); WriteEventAudioTo(resourcesDir); WriteEmotesTo(resourcesDir); WritePortraitsTo(resourcesDir); var skipped = WriteMantrasTo(resourcesDir); if (skipped.Count > 0) await MessageDialog.ShowAsync(this, Loc.Get("mod_mantra_skipped_title"), string.Join("\n", skipped)); }
+        /// <summary>Dialog-free synchronous side-file copy for draft saves and restore snapshots. Returns false if an emote copy failed.</summary>
+        private bool WriteSideFilesForDraft(string resourcesDir) { WriteBarksTo(resourcesDir); WriteMantrasTo(resourcesDir); WriteEventAudioTo(resourcesDir); WritePortraitsTo(resourcesDir); return WriteEmotesTo(resourcesDir); }
         private void LoadSideFilesFrom(string resourcesDir) { LoadBarksFrom(resourcesDir); _ = LoadMantrasFrom(resourcesDir); LoadEventAudioFrom(resourcesDir); LoadEmotesFrom(resourcesDir); LoadPortraitsFrom(resourcesDir); }
         private void ClearSideFileState() { ClearBarksSection(); ClearMantrasSection(); ClearEventAudioSection(); ClearEmotesSection(); ClearPortraitsSection(); }
 
@@ -1226,6 +1230,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private void SetAudioSlot(string key, string filePath)
         {
             _audioSlots[key] = filePath;
+            NoteDraftEdit();
             if (_audioFileLabels.TryGetValue(key, out var label))
             {
                 label.Text = Path.GetFileName(filePath);
@@ -1241,6 +1246,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private void ClearAudioSlot(string key)
         {
             _audioSlots[key] = null;
+            NoteDraftEdit();
             if (_audioFileLabels.TryGetValue(key, out var label))
             {
                 label.Text = Loc.Get("label_no_file");
@@ -1334,11 +1340,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 _voiceLinesPanel?.Children.Remove(capturedRow);
                 _voiceLines.RemoveAll(v => v.Row == capturedRow);
+                NoteDraftEdit();
                 UpdateStatusBar();
             };
             row.Children.Add(removeBtn);
 
             _voiceLines.Add((filePath, row));
+            NoteDraftEdit();
             _voiceLinesPanel?.Children.Add(row);
         }
 
@@ -1347,6 +1355,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal static void StopPreviewsForPanic()
         {
             foreach (var window in PreviewOwners.ToArray()) window.StopAudioPreview();
+            _openWindow?.StopDraftForPanic();
         }
         private Action? _stopPreview;
         private Button? _activePlayButton;
@@ -2009,6 +2018,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 _imageControls[key].Source = bitmap;
                 _imageControls[key].IsVisible = true;
                 _imageSlots[key] = filePath;
+                NoteDraftEdit();
 
                 if (_imageSlotParts.TryGetValue(key, out var parts))
                 {
@@ -2047,6 +2057,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _imageControls[key].Source = null;
             _imageControls[key].IsVisible = false;
             _imageSlots[key] = null;
+            NoteDraftEdit();
 
             // Framing goes with the image. Left behind, it would silently re-attach itself to
             // whatever the author picks next -- and to a manifest that no longer ships the file it
@@ -2509,23 +2520,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         // ─── Export ──────────────────────────────────────────────
         private async void BtnExport_Click()
         {
-            // Validate required fields
-            var name = GetTextBoxValue(_txtModName);
-            var author = GetTextBoxValue(_txtAuthor);
-            if (string.IsNullOrWhiteSpace(name))
-            {
-                await MessageDialog.ShowAsync(this, Loc.Get("title_validation_error"), Loc.Get("msg_mod_name_is_required"));
-                NavigateToSection("info");
-                _txtModName?.Focus();
-                return;
-            }
-            if (string.IsNullOrWhiteSpace(author))
-            {
-                await MessageDialog.ShowAsync(this, Loc.Get("title_validation_error"), Loc.Get("msg_author_is_required"));
-                NavigateToSection("info");
-                _txtAuthor?.Focus();
-                return;
-            }
+            if (!await ValidateExportFieldsAsync(showDialogs: true)) return;
 
             var manifest = BuildManifestFromForm();
 
@@ -2541,6 +2536,40 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var savePath = target?.TryGetLocalPath();
             if (string.IsNullOrEmpty(savePath)) return;
 
+            await ExportManifestToFileAsync(manifest, savePath!, showDialogs: true);
+        }
+
+        internal async Task<bool> ValidateExportFieldsAsync(bool showDialogs)
+        {
+            var name = GetTextBoxValue(_txtModName);
+            var author = GetTextBoxValue(_txtAuthor);
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                if (showDialogs)
+                    await MessageDialog.ShowAsync(this, Loc.Get("title_validation_error"), Loc.Get("msg_mod_name_is_required"));
+                NavigateToSection("info");
+                _txtModName?.Focus();
+                return false;
+            }
+            if (string.IsNullOrWhiteSpace(author))
+            {
+                if (showDialogs)
+                    await MessageDialog.ShowAsync(this, Loc.Get("title_validation_error"), Loc.Get("msg_author_is_required"));
+                NavigateToSection("info");
+                _txtAuthor?.Focus();
+                return false;
+            }
+            return true;
+        }
+
+        internal async Task<bool> ExportToFileAsync(string savePath, bool showDialogs = false)
+        {
+            if (!await ValidateExportFieldsAsync(showDialogs)) return false;
+            return await ExportManifestToFileAsync(BuildManifestFromForm(), savePath, showDialogs);
+        }
+
+        private async Task<bool> ExportManifestToFileAsync(ModManifest manifest, string savePath, bool showDialogs)
+        {
             try
             {
                 var tempDir = Path.Combine(Path.GetTempPath(), $"ccpmod_export_{Guid.NewGuid():N}");
@@ -2574,22 +2603,28 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 }
 
                 // Barks / mantras / event audio / portraits / emotes.
-                await WriteSideFilesTo(resourcesDir);
+                if (showDialogs) await WriteSideFilesTo(resourcesDir);
+                else WriteSideFilesForDraft(resourcesDir);
 
                 // Create ZIP
-                if (File.Exists(savePath)) File.Delete(savePath!);
-                ZipFile.CreateFromDirectory(tempDir, savePath!);
+                if (File.Exists(savePath)) File.Delete(savePath);
+                ZipFile.CreateFromDirectory(tempDir, savePath);
 
                 // Cleanup temp
                 try { Directory.Delete(tempDir, recursive: true); } catch { }
 
-                _txtStatus.Text = BarkExportStatus(Loc.GetF("mod_exported_filename", Path.GetFileName(savePath!)));
-                await MessageDialog.ShowAsync(this, Loc.Get("title_export_complete"),
-                    Loc.GetF("msg_mod_exported_successfully", savePath!));
+                await OnDraftExportedAsync();
+                _txtStatus.Text = BarkExportStatus(Loc.GetF("mod_exported_filename", Path.GetFileName(savePath)));
+                if (showDialogs)
+                    await MessageDialog.ShowAsync(this, Loc.Get("title_export_complete"),
+                        Loc.GetF("msg_mod_exported_successfully", savePath));
+                return true;
             }
             catch (Exception ex)
             {
-                await MessageDialog.ShowAsync(this, Loc.Get("title_export_error"), Loc.GetF("msg_export_failed", ex.Message));
+                if (showDialogs)
+                    await MessageDialog.ShowAsync(this, Loc.Get("title_export_error"), Loc.GetF("msg_export_failed", ex.Message));
+                return false;
             }
         }
 
@@ -2609,6 +2644,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             try
             {
+                await AwaitPendingDraftSaveAsync();
+                if (_draftClosed) return;
                 CleanupTempDir();
                 _loadedTempDir = Path.Combine(Path.GetTempPath(), $"ccpmod_load_{Guid.NewGuid():N}");
                 CcpmodArchive.Extract(picked[0], _loadedTempDir);
@@ -2634,6 +2671,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 foreach (var key in _imageSlots.Keys.ToList())
                     ClearImageSlot(key);
                 ClearSideFileState();
+                _draftSideDir = null;
 
                 PopulateFromManifest(manifest);
                 LoadResourcesFrom(Path.Combine(_loadedTempDir, "resources"));
@@ -2654,6 +2692,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 Loc.Get("msg_reset_all_fields_to_defaults_this_cannot_be_u"));
             if (!confirmed) return;
 
+            ResetForm();
+            NavigateToSection("info");
+            UpdateStatusBar();
+            _txtStatus.Text = Loc.Get("label_reset_to_defaults");
+        }
+
+        /// <summary>Clears every field and slot to the defaults. Shared by Reset and the draft restore.</summary>
+        private void ResetForm()
+        {
             // Clear all fields
             SetTextBoxValue(_txtModName, "");
             SetTextBoxValue(_txtAuthor, "");
@@ -2668,6 +2715,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (_txtPanelHex != null) _txtPanelHex.Text = "#252542";
             if (_txtSurfaceHex != null) _txtSurfaceHex.Text = "#1E1E3A";
             if (_txtFilterHex != null) _txtFilterHex.Text = "#FF69B4";
+            if (_txtMistHex != null) _txtMistHex.Text = FxRowDefault;
+            if (_txtParticleHex != null) _txtParticleHex.Text = FxRowDefault;
+            if (_txtGlowHex != null) _txtGlowHex.Text = FxRowDefault;
+            if (_txtFlashTintHex != null) _txtFlashTintHex.Text = FxRowDefault;
 
             // Clear identity
             SetTextBoxValue(_txtCompanionName, "");
@@ -2713,10 +2764,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             SetTextBoxValue(_txtRankSubject, "");
             ClearPanelSections();
             ClearSideFileState();
+            _draftSideDir = null;
 
-            NavigateToSection("info");
-            UpdateStatusBar();
-            _txtStatus.Text = Loc.Get("label_reset_to_defaults");
+            // Messages, browser, custom avatar sets: a restored draft must not inherit these from the active mod.
+            foreach (var tb in new[] { _txtAttentionFail, _txtAttentionMercy, _txtBubbleRetry, _txtBrowserUrl, _txtBrowserSiteName })
+                SetTextBoxValue(tb, "");
+            if (_chkShowBambiCloud != null) _chkShowBambiCloud.IsChecked = true;
+            _videoLinks.Clear();
+            _videoLinksPanel?.Children.Clear();
+            foreach (var cs in _customAvatarSets) _avatarSetsParent?.Children.Remove(cs.Container);
+            _customAvatarSets.Clear();
+            _nextCustomSetNum = 8;
+            foreach (var (setNum, cb) in _avatarSetCheckboxes) { cb.IsChecked = true; ToggleAvatarSet(setNum, true); }
         }
 
         // ─── Status Bar ──────────────────────────────────────────

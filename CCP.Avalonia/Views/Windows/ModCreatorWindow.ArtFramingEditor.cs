@@ -33,6 +33,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Bottom, Margin = new Thickness(2), IsVisible = false,
                 Tag = slot,
             };
+            ModCreatorEditSignal.MarkPassive(button);
             button.Click += async (_, _) => await OpenFramingEditor(slot);
             _frameButtons[slot] = button;
             return button;
@@ -66,6 +67,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (await dialog.ShowDialogSafe<bool>(this))
                 {
                     CommitFramingEdit(_artFraming, slot, working);
+                    NoteDraftEdit();
                     UpdateFrameButton(slot);
                     UpdateStatusBar();
                 }

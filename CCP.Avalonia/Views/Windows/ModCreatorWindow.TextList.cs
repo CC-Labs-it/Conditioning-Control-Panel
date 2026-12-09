@@ -37,6 +37,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 browser.Children.Add(new TextBlock { Text = Loc.Get("mod_text_browser_help"), FontSize = 11,
                     Foreground = Brush.Parse("#9A9AB8"), TextWrapping = TextWrapping.Wrap });
                 var search = new TextBox { PlaceholderText = Loc.Get("mod_text_search") };
+                ModCreatorEditSignal.MarkPassive(search);
                 var rows = new ListBox { Height = 220 };
                 rows.AddHandler(KeyDownEvent, (_, e) =>
                 {
@@ -44,6 +45,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     { PickOriginalText(entry.Text); e.Handled = true; }
                 }, RoutingStrategies.Tunnel);
                 var export = new Button { Content = Loc.Get("mod_text_export"), HorizontalAlignment = HorizontalAlignment.Left };
+                ModCreatorEditSignal.MarkPassive(export);
                 export.Click += async (_, _) => await ExportOriginalTexts(entries);
                 var bar = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
                 export.Margin = new global::Avalonia.Thickness(8, 0, 0, 0);
@@ -104,6 +106,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     row = _textReplacements.Last();
                 }
                 else row.From.Text = text;
+                NoteDraftEdit();
             }
             var target = row.To;
             Dispatcher.UIThread.Post(() => { target.BringIntoView(); target.Focus(); target.CaretIndex = target.Text?.Length ?? 0; });
