@@ -454,14 +454,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 });
             main.Children.Add(title);
 
-            // Active bonuses straight under the title (WPF ticket 2026-09-24). WPF skips the literal "Base", so its
-            // translated base chip leaks; this compares the localized label (CB review 2026-12-03).
+            // Active bonuses straight under the title (WPF ticket 2026-09-24), skipping only the literal "Base" as WPF does.
             var breakdown = SkillTreeRules.GetMultiplierBreakdown(settings, DateTime.Now.Hour, 0.0);
             if (breakdown.Count > 1)
             {
                 main.Children.Add(Text(Loc.Get("label_active_bonuses"), Rgb(176, 176, 176), 11, bottom: 6));
                 var wrap = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 9) };
-                foreach (var (source, value) in breakdown.Where(item => item.Source != Loc.Get("skill_mult_base")))
+                foreach (var (source, value) in breakdown.Where(item => item.Source != WpfSkippedBase))
                     wrap.Children.Add(Chip($"{mods?.MakeModAware(source) ?? source}: +{value:P0}", new Thickness(8, 3, 8, 3), new Thickness(0, 0, 6, 6)));
                 main.Children.Add(wrap);
             }
@@ -771,13 +770,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             };
         }
 
+        /// <summary>WPF MainWindow.Enhancements.cs:269,2025 skip the literal "Base", so the languages whose skill_mult_base
+        /// reads "Base" (en, es, fr, it, pt-BR) hide the base chip and the others show it (decision 2026-12-09).</summary>
+        internal const string WpfSkippedBase = "Base";
+
         /// <summary>RefreshActiveBonuses: the hidden ActiveBonusesPanel/List pair WPF keeps in step.</summary>
         private void RefreshActiveBonuses()
         {
             var breakdown = SkillTreeRules.GetMultiplierBreakdown(CoreSettings.Current, DateTime.Now.Hour, 0.0);
             ActiveBonusesPanel.IsVisible = breakdown.Count > 1;
             ActiveBonusesList.Children.Clear();
-            foreach (var (source, value) in breakdown.Where(item => item.Source != Loc.Get("skill_mult_base")))
+            foreach (var (source, value) in breakdown.Where(item => item.Source != WpfSkippedBase))
                 ActiveBonusesList.Children.Add(Chip($"{source}: +{value:P0}", new Thickness(10, 5, 10, 5), new Thickness(0, 0, 8, 8)));
         }
 

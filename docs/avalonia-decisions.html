@@ -2118,5 +2118,11 @@ WPF (WebView2 on Windows) has no counterpart. A user who needs it sets <code>NO_
 <li>Decision: <code>App.CreateAwarenessObserver</code> builds the shared Core <code>ReactionArbiter</code> with its WPF default, so a cancelled line request falls back to a bark exactly as WPF <code>ReactionArbiter.cs:161-163</code>. A bark is a recorded clip or text only, never synthetic speech. The panic surfaces that drop already queued avatar speech (<code>AvatarTubeWindow.InvalidateQueuedAwarenessSpeech</code>) are panic rules and stay. Same on Windows and Linux.</li>
 <li>Tests: <code>AwarenessObserverHostTests.SwitchStartsObserverCardShowsItsFrameAndPanicStopsIt</code> (the arbiter is built without <code>SilentOnCancel</code>), <code>ReactionArbiterCoreTests.WpfDefaultStillBarksWhenTheLineRequestIsCancelled</code>.</li>
 </ul>
+<h2 id="2026-12-09-active-bonus-base-chip-as-wpf">2026-12-09: The active-bonus chips skip only the literal &quot;Base&quot;, as WPF (wave H q5 item 9; owner 1 to 1)</h2>
+<ul>
+<li>Supersedes: CB review 2026-12-03 &quot;Active-bonus chips hide the localized base entry&quot;.</li>
+<li>Decision: the Enhancements header chips and the named active-bonus list skip the breakdown entry whose source is the literal <code>&quot;Base&quot;</code> (<code>EnhancementsTabView.WpfSkippedBase</code>), exactly WPF <code>MainWindow.Enhancements.cs:269,2025</code>, with WPF's shared key <code>skill_mult_base</code>. So the languages where that key reads &quot;Base&quot; (en, es, fr, it, pt-BR) hide the base chip, and de, ja, ko, ru and zh-CN show their &quot;skill_mult_base: +100%&quot; chip, as WPF does. Same on Windows and Linux.</li>
+<li>Tests: <code>EnhancementsTabTests.BaseChipShowsExactlyWhereWpfShowsIt</code> (all ten languages).</li>
+</ul>
 </body>
 </html>
