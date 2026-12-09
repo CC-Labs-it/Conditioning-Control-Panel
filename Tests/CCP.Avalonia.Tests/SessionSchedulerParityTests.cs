@@ -253,6 +253,22 @@ public sealed class SessionSchedulerParityTests
         return Task.CompletedTask;
     });
 
+    /// <summary>WPF SessionLock.ApplyLockToolTip: the locked (disabled) control shows its reason, and the
+    /// unlock hands back the old tip and the default disabled-tip behaviour.</summary>
+    [Fact]
+    public void ALockedControlShowsItsReasonWhileDisabled() => AvaloniaTestDispatcher.Run(() =>
+    {
+        EnsureApp();
+        var button = new Button();
+        ToolTip.SetTip(button, "own tip");
+        ConditioningControlPanel.Avalonia.Views.Features.SessionLock.ApplyLockToolTip(button, true, "the session owns this");
+        Assert.Equal("the session owns this", ToolTip.GetTip(button));
+        Assert.True(ToolTip.GetShowOnDisabled(button));
+        ConditioningControlPanel.Avalonia.Views.Features.SessionLock.ApplyLockToolTip(button, false, null);
+        Assert.Equal("own tip", ToolTip.GetTip(button));
+        Assert.False(ToolTip.GetShowOnDisabled(button));
+    });
+
     [Theory]
     [InlineData(false, false, true)]
     [InlineData(false, true, true)]

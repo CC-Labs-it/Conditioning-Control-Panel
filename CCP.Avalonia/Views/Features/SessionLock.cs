@@ -40,12 +40,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
                     element.SetValue(ToolTipSavedProperty, true);
                 }
                 ToolTip.SetTip(element, reason);
+                // WPF ToolTipService.SetShowOnDisabled(element, true): the sweep disables the control,
+                // and the reason is only worth anything if the player can read it on the greyed row.
+                ToolTip.SetShowOnDisabled(element, true);
             }
             else if (element.GetValue(ToolTipSavedProperty))
             {
                 ToolTip.SetTip(element, element.GetValue(SavedToolTipProperty));
                 element.ClearValue(SavedToolTipProperty);
                 element.ClearValue(ToolTipSavedProperty);
+                element.ClearValue(ToolTip.ShowOnDisabledProperty);
                 // A row combo whose value is trimmed right now shows it whole again over its own tip.
                 if (element is ComboBox fitted) global::ConditioningControlPanel.Avalonia.Controls.Rows.RowComboFit.Refresh(fitted);
             }
