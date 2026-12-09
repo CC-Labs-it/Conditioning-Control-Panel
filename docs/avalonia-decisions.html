@@ -2124,5 +2124,11 @@ WPF (WebView2 on Windows) has no counterpart. A user who needs it sets <code>NO_
 <li>Decision: the Enhancements header chips and the named active-bonus list skip the breakdown entry whose source is the literal <code>&quot;Base&quot;</code> (<code>EnhancementsTabView.WpfSkippedBase</code>), exactly WPF <code>MainWindow.Enhancements.cs:269,2025</code>, with WPF's shared key <code>skill_mult_base</code>. So the languages where that key reads &quot;Base&quot; (en, es, fr, it, pt-BR) hide the base chip, and de, ja, ko, ru and zh-CN show their &quot;skill_mult_base: +100%&quot; chip, as WPF does. Same on Windows and Linux.</li>
 <li>Tests: <code>EnhancementsTabTests.BaseChipShowsExactlyWhereWpfShowsIt</code> (all ten languages).</li>
 </ul>
+<h2 id="2026-12-09-dares-buttons-mouse-only">2026-12-09: Dares buttons are mouse-only, as WPF (wave H q5 item 10; owner 1 to 1)</h2>
+<ul>
+<li>Supersedes: the 2026-12-07 entry &quot;Dares card buttons keep keyboard focus&quot;.</li>
+<li>Decision: <code>DareLook.Bare</code> builds every chromeless Dares button (Accept, Pass, Pay, the slip's tiles and word stamps) with <code>Focusable = false</code>, exactly WPF <code>Controls/Dares/DareLook.cs:314-321</code>; the choice cards were already unfocusable. Same on Windows and Linux.</li>
+<li>Tests: <code>DareLookTests.BigActPressesAndOutlinedActTintsOnHover</code> (both act buttons unfocusable).</li>
+</ul>
 </body>
 </html>
