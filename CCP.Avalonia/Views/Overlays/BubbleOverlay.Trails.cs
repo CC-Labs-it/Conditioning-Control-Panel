@@ -18,6 +18,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             foreach (var b in Field.Bubbles) b.SteerToward(cursor.X / ScaleFor(b), cursor.Y / ScaleFor(b), Field.ChaosTimeScale);
         }
 
+        // WPF BubbleService.cs:536, :4299-4331: The Pull leans every chaos bubble at the cursor, Cam Girl's flee pushes it off
+        // (the run passes their difference, as WPF's cursorPull callback does). A frozen or held field does not move.
+        internal static void PullField()
+        {
+            var run = ChaosRunHost.State;
+            if (_chaosPopped == null || run == null || Field.HoldChaos || Field.FreezeChaos) return;
+            double pull = run.CursorPullStrength - run.CamGirlFlee;
+            if (pull == 0 || ReadCursorPx() is not { } cursor) return;
+            foreach (var b in Field.Bubbles)
+            {
+                if (b.AmbientTrigger) continue;
+                double s = ScaleFor(b);
+                b.ApplyCursorPull(pull, cursor.X / s, cursor.Y / s, Field.ChaosTimeScale);
+            }
+        }
+
         // WPF BubbleService.cs:1996-2013: the grown body mows while the field moves.
         // Compared in physical pixels: bubbles on monitors with different scales share no DIP space.
         internal static void TickDarterSweeps()

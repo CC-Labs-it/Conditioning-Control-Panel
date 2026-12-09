@@ -14,14 +14,11 @@ namespace CCP.Avalonia.Tests;
 
 public class ChaosRabbitSpawnOrderTests
 {
-    private sealed class BehavioralDice(bool missChaperone) : Random
+    // WPF rolls the Echo first (ChaosModeService.cs:1244), then the Chaperone: miss the Echo, and the Chaperone too for the tease slot.
+    private sealed class BehavioralDice(int misses) : Random
     {
-        private bool _first = true;
-        public override double NextDouble()
-        {
-            if (_first && missChaperone) { _first = false; return 0.99; }
-            return 0;
-        }
+        private int _rolls;
+        public override double NextDouble() => _rolls++ < misses ? 0.99 : 0;
         public override int Next(int minValue, int maxValue) => minValue;
     }
 
@@ -51,7 +48,7 @@ public class ChaosRabbitSpawnOrderTests
             state.HeavyDropEvery = 0;
             meta.RunsCompleted = slot == "ordinary" ? 0 : ChaosRanks.Thresholds[(int)ChaosRank.Slipping];
             meta.SeenChaperone = meta.SeenTease = true;
-            ChaosRunHost.Rng = new BehavioralDice(slot == "tease");
+            ChaosRunHost.Rng = new BehavioralDice(slot switch { "tease" => 2, "chaperone" => 1, _ => 0 });
             BubbleOverlay.Field.Bubbles.Clear();
             int cap = ChaosFieldMath.MaxConcurrent(state.RunIntensity, cfg.DifficultyMult);
             if (slot == "ordinary")

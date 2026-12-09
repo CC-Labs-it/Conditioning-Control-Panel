@@ -128,9 +128,9 @@ public static class ChaosFieldMath
     /// (<paramref name="invulnerable"/>) holds everything, else one resistance (heat -0.2), else
     /// a collar save holds the streak, else the combo and heat break.
     /// </summary>
-    public static Detonation ApplyDetonation(ChaosRunState s, bool invulnerable)
+    public static Detonation ApplyDetonation(ChaosRunState s, bool invulnerable, bool firedEffect = true)
     {
-        s.EffectsFired++;
+        if (firedEffect) s.EffectsFired++;   // WPF ChaosModeService.cs:2058-2065: an Echo splits instead and fires nothing
         s.Detonated++;
         if (invulnerable) return Detonation.SnapChainHeld;
         if (s.Shields >= 1)

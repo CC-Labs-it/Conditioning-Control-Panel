@@ -20,7 +20,8 @@ namespace CCP.Avalonia.Tests;
 
 public sealed class ChaosChaperoneTests
 {
-    private sealed class AlwaysHit : Random { public override double NextDouble() => 0; }
+    // Misses the Echo roll that WPF makes first (ChaosModeService.cs:1244), then hits everything.
+    private sealed class AlwaysHit : Random { private bool _echo = true; public override double NextDouble() { if (_echo) { _echo = false; return 0.99; } return 0; } }
 
     [Fact]
     public Task Spawned_escort_shields_live_and_shimmers_every_seventh_step() => AvaloniaTestDispatcher.RunAsync(() =>
