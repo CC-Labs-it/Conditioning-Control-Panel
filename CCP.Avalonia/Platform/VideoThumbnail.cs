@@ -14,6 +14,16 @@ internal static class VideoThumbnail
 {
     internal static Task<Bitmap?> LoadAsync(string path) => LoadAsync(path, TimeSpan.FromSeconds(5));
 
+    /// <summary>Test seams for <see cref="LoadForAssetsAsync"/>: the platform and the Windows shell read.</summary>
+    internal static Func<bool> IsWindows = OperatingSystem.IsWindows;
+    internal static Func<string, Bitmap?> Shell = path => ShellVideoThumbnail.Load(path, _ => null);
+    internal static Func<string, Task<Bitmap?>> Portable = LoadAsync;
+
+    /// <summary>The Assets tab's video tiles (audit-c23 item 12): on Windows the shell's own 100x100 thumbnail, the
+    /// frame Explorer shows, as WPF MainWindow.Assets.cs:799-807, 921-925; elsewhere one silent VLC frame.</summary>
+    internal static Task<Bitmap?> LoadForAssetsAsync(string path)
+        => IsWindows() ? Task.FromResult(Shell(path)) : Portable(path);
+
     // Per-call observation only: tests inspect the real player and sink without replacing decoding.
     internal static async Task<Bitmap?> LoadAsync(string path, TimeSpan timeout,
         Action<MediaPlayer, VlcFrameSink>? opened = null)

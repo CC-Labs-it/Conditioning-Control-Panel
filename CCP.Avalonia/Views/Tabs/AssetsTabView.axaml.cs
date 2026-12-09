@@ -58,7 +58,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         /// <summary>Every thumbnail decode started by the last folder load (tests await it).</summary>
         internal Task ThumbnailLoads { get; private set; } = Task.CompletedTask;
-        internal Func<string, Task<Bitmap?>> LoadVideoThumbnail = Platform.VideoThumbnail.LoadAsync;
+        internal Func<string, Task<Bitmap?>> LoadVideoThumbnail = Platform.VideoThumbnail.LoadForAssetsAsync;
         internal bool MediaLogPulsing => _mediaLogPulse is { IsCancellationRequested: false };
         internal IReadOnlyList<AssetTreeItem> AssetTree => _assetTree;
         internal IReadOnlyList<AssetThumbnailViewModel> CurrentFolderFiles => _currentFolderFiles;
