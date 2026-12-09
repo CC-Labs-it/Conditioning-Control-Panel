@@ -154,6 +154,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if ((TopLevel.GetTopLevel(host) ?? host) is Window hw) { _hostWindow = hw; hw.Closed += OnHostClosed; }
             _running = true;
             _last = null;
+            BrainDrainOverlay.ShowingChanged -= OnDrainShowingChanged;
+            BrainDrainOverlay.ShowingChanged += OnDrainShowingChanged;
             StartScrawl();
             for (var i = 0; i < Engine.Logos.Count; i++)
             {
@@ -192,7 +194,56 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         /// <summary>Show Over Videos keeps classic windows: the shared stage holds the spiral, tint and cards,
         /// which stay under a mandatory video (WPF BouncingTextService.cs:444-469 has its own windows).</summary>
-        private static bool WantsHosted(AppSettings s) => s.UnifiedOverlayHost && SharedOverlayHost.CanUseHost && !s.BouncingTextAlwaysOnTop;
+        /// While Brain Drain is up the words leave the stage too: the drain follows the stage (WPF draws it after the host),
+        /// and WPF's words are their own window re-raised over it every 0.5 s (BouncingTextService.cs:365-372).
+        private static bool WantsHosted(AppSettings s) => s.UnifiedOverlayHost && SharedOverlayHost.CanUseHost && !s.BouncingTextAlwaysOnTop
+            && !BrainDrainOverlay.IsShowing;
+
+        private static void OnDrainShowingChanged()
+        {
+            if (_running && _wantHosted != WantsHosted(CoreSettings.Current)) HandOver(WantsHosted(CoreSettings.Current));
+        }
+
+        /// <summary>Moves the running words between the stage and their own windows without restarting the engine, so
+        /// nothing jumps when a drain comes or goes. Own windows map at alpha 0 and show from the next painted frame,
+        /// as Start does; a paused run (a mandatory video) stays hidden.</summary>
+        internal static void HandOver(bool hosted)
+        {
+            if (!_running) return;
+            _wantHosted = hosted;
+            if (hosted == _hostedMode) return;
+            _chain++;   // the old mode's requested frame must not become a second chain
+            if (!hosted)
+            {
+                foreach (var w in Windows)
+                {
+                    w.ReleaseStage();
+                    w.HostedOnDemand = false;
+                    w.RestoreContent();
+                    if (!SkipPlatformChecksForTests && (!X11Overlay.SetClickThrough(w, true) || !X11Overlay.SetOpacity(w, 0) || !X11Overlay.SetOverrideRedirect(w, w.ScreenBounds)))
+                    {
+                        Log.Warning("Bouncing text: the platform refused a click-through topmost overlay window; rebuilding");
+                        Restart();
+                        return;
+                    }
+                    w.Show();
+                }
+            }
+            else
+            {
+                foreach (var w in Windows)
+                {
+                    w.Hide();
+                    w.HostedOnDemand = true;
+                    if (!_paused && w.HasVisibleContent && !w.SyncHost(true)) { Restart(); return; }
+                }
+            }
+            _hostedMode = hosted;
+            Log.Information("Bouncing text moved {Where}", hosted ? "back onto the shared stage" : "to its own windows over Brain Drain");
+            if (_paused) return;
+            _last = null;
+            if (!ManualFramesForTests) NextFrame();
+        }
 
         private static Window? _hostWindow;
         private static void OnHostClosed(object? sender, EventArgs e) => Stop();
@@ -203,6 +254,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             _running = false;
             _hostedMode = false;
+            BrainDrainOverlay.ShowingChanged -= OnDrainShowingChanged;
             _chain++;   // a frame a Restart's old run still has requested must not become a second chain
             if (_screenOwner != null) _screenOwner.Screens.Changed -= OnScreensChanged;
             _screenOwner = null;

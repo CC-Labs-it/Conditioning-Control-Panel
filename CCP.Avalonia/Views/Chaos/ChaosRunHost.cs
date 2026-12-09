@@ -1416,7 +1416,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             RaiseBubbles();
             ChaosGifCascadeOverlay.RaiseActive();
             ChaosFlashOverlay.RaiseActive(RaiseOverlayWindow);
-            FlashOverlay.RaiseAll(RaiseOverlayWindow);
+            // WPF FlashService.RaiseAllToFront (:366-370) raises every visible host, main then the capture-excluded Brain
+            // Drain surface: a raised stage takes the drain back over it.
+            FlashOverlay.RaiseAll(w => { RaiseOverlayWindow(w); if (w is SharedOverlayStageWindow) SharedOverlayHost.StagePlaced(); });
         }
 
         // WPF ChaosModeService.cs:745-757, 937-951: lift every visible DVD surface.

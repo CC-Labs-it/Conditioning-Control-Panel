@@ -40,7 +40,8 @@ internal static class OverlayZOrder
         var videos = MandatoryVideoOverlay.Instance.Windows;
         var bubbles = BubbleCountWindow.OpenWindows.Cast<Window>().ToArray();
         var effects = Effects(PinkFilterOverlay.Shown, SpiralOverlay.Shown, BrainDrainOverlay.Active,
-            CornerGifOverlay.ShownSlots.Select(CornerGifOverlay.WindowFor).OfType<Window>());
+            CornerGifOverlay.ShownSlots.Select(CornerGifOverlay.WindowFor).OfType<Window>(),
+            ConditioningControlPanel.CoreSettings.Current.UnifiedOverlayHost);
         Reconcile(effects, videos, bubbles, BubbleCountHost.Instance.Scheduler.HoldsEffects,
             DisplayChangeCoordinator.RenderQuiesced, Monitor,
             w => w.Screens.ScreenFromWindow(w)?.IsPrimary == true,
@@ -48,10 +49,14 @@ internal static class OverlayZOrder
             BrainDrainOverlay.SinkKeepClear, ref _hadAnchor, NeedsTopmostPin);
     }
 
-    // WPF ReassertZOrder: pink, spiral and Brain Drain first, corner GIFs last so the blur never covers them.
+    // WPF ReassertZOrder (OverlayService.cs:3213-3244): the legacy pink, spiral and Brain Drain windows first, then
+    // corner GIFs, then the compositor hosts with the capture-excluded Brain Drain surface last. So under the unified
+    // host the drain is placed after the corner GIFs and ends over them; with the host off its legacy windows go
+    // before them and the corner GIFs stay crisp.
     internal static IEnumerable<Window> Effects(IEnumerable<Window> pink, IEnumerable<Window> spiral,
-        IEnumerable<Window> brainDrain, IEnumerable<Window> cornerGifs) =>
-        pink.Concat(spiral).Concat(brainDrain).Concat(cornerGifs);
+        IEnumerable<Window> brainDrain, IEnumerable<Window> cornerGifs, bool unifiedHost = false) =>
+        unifiedHost ? pink.Concat(spiral).Concat(cornerGifs).Concat(brainDrain)
+            : pink.Concat(spiral).Concat(brainDrain).Concat(cornerGifs);
 
     // WPF OverlayService.cs:3221 ReassertOne: directly below the anchor, override-redirect or managed
     // (root-level configure on X11, SetWindowPos on Windows).

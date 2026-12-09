@@ -90,11 +90,22 @@ internal static class SharedOverlayHost
             StackBelow(stage, videos);
             if (!CoreSettings.Current.PinkFilterUnderEffects)
                 foreach (var tint in PinkFilterOverlay.Shown) StackBelow(tint, videos);
+            StagePlaced();
             return;
         }
         if (raise) Raise(stage);
         if (syncTint && !CoreSettings.Current.PinkFilterUnderEffects) PinkFilterOverlay.SyncOrder();
+        StagePlaced();
     }
+
+    /// <summary>Runs after every placement of a pinned stage. WPF draws Brain Drain on the compositor's second,
+    /// capture-excluded surface (CompositorEngine.cs:19-21, :510; BrainDrainLayer.ExcludeFromCapture), a window of its
+    /// own per monitor, so its layer number 55 orders it on that surface alone. ReassertZOrder walks the hosts main
+    /// first and excluded last (CompositorEngine.GetVisibleHostHandles :140-147), raising each or pinning each under
+    /// the video in turn, and forces that pass every 5 s (OverlayService.cs:950-957), as FlashService.RaiseAllToFront
+    /// does too (:366-370): the drain ends over every layer of the host. So the drain window follows the stage here,
+    /// and keep-clear still sinks it last (OverlayService.cs:3307).</summary>
+    internal static Action StagePlaced = BrainDrainOverlay.FollowStage;
 
     // WPF OverlayService.cs:64-95: a live Deeper overlay band IS the enhanced video's effect, so while
     // any band is open the overlays sit ABOVE a playing video instead of the #497 below-video pin.
