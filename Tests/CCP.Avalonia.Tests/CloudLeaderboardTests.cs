@@ -85,7 +85,8 @@ public sealed partial class AccountSeedTests
         var monthly = LeaderboardClient.Rank(page.Entries!, allTime: false);
         Assert.Equal(new[] { "u1", "u2", "u3", "u7" }, monthly.Select(e => e.UnifiedId));
         Assert.Equal(new[] { 1, 2, 3, 4 }, monthly.Select(e => e.Rank));
-        Assert.Equal(("120.0k", 31, 1, "I"), (monthly[0].XpColumnDisplay, monthly[0].LevelColumnValue, monthly[0].EffectivePatreonTier, monthly[0].PatreonTierRoman));
+        // The column formats with the machine culture, as WPF MainWindow.Leaderboard.cs:1430 does ("120,0k" on an Italian PC).
+        Assert.Equal(($"{120.0:F1}k", 31, 1, "I"), (monthly[0].XpColumnDisplay, monthly[0].LevelColumnValue, monthly[0].EffectivePatreonTier, monthly[0].PatreonTierRoman));
         // All-time: total XP earned, peak level in the Level column.
         var allTime = LeaderboardClient.Rank(page.Entries!, allTime: true);
         Assert.Equal(new[] { "u7", "u2", "u1", "u3" }, allTime.Select(e => e.UnifiedId));

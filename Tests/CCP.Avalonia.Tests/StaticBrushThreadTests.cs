@@ -198,7 +198,7 @@ public sealed class StaticBrushThreadTests
             typeof(FriendsDrawer), typeof(InvitePanel), typeof(LeashAskCard),
             typeof(LeashExplainWindow), typeof(LeashGateCard), typeof(LeashHolderCard),
             typeof(LeashSelfCard), typeof(SectionTabStrip));
-        Assert.Equal(57, collected.Brushes.Count);   // + FriendsDrawer.Ground (dare picker ground, immutable)
+        Assert.Equal(58, collected.Brushes.Count);   // + FriendsDrawer.Ground (dare picker ground, immutable), + LeashHolderCard.SheetBack (sheet card, immutable)
         Assert.Empty(collected.Pens);
         Assert.Empty(collected.Drawings);
         RenderCollectedOnDispatcher(collected, () =>

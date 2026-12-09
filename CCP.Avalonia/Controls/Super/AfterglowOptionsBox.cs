@@ -28,7 +28,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Super;
 /// </summary>
 public sealed class AfterglowOptionsBox : Border
 {
-    private static readonly IBrush Pink = new SolidColorBrush(Color.Parse("#FF4FA3"));
+    private static readonly IBrush Pink = new global::Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.Parse("#FF4FA3"));
 
     private bool _loading = true;   // no writes while the values load
     private readonly StackPanel _body;
