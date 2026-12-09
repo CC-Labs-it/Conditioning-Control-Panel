@@ -674,7 +674,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             => (TopLevel.GetTopLevel(this) as Windows.MainShellWindow)?.OpenAppSettingsSection("account");
 
         private void BtnOpenDeviceSettings_Click(object? sender, RoutedEventArgs e)
-            => (TopLevel.GetTopLevel(this) as Windows.MainShellWindow)?.OpenAppSettingsSection("devices");
+            => (TopLevel.GetTopLevel(this) as Windows.MainShellWindow)?.OpenDeviceSettings();
 
         /// <summary>WPF: the same consent dialog both ways (grant, or review when granted).</summary>
         internal void BtnBlinkTrainerManageConsent_Click(object? sender, RoutedEventArgs e) => GrantConsent();
