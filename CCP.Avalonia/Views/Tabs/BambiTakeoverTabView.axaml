@@ -49,6 +49,7 @@
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
              xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
+             xmlns:pv="using:ConditioningControlPanel.Controls.Preview"
              rows:RowHue.TintSliders="True"
              x:Class="ConditioningControlPanel.Avalonia.Views.Tabs.BambiTakeoverTabView"
              mc:Ignorable="d"
@@ -839,7 +840,9 @@
                              behind the preview. The preview measures to zero, so the card gets a fixed height. -->
                         <Border x:Name="TakeoverSideArt"
                                 CornerRadius="14" BorderThickness="2" BorderBrush="{StaticResource VelvetCardBorderBrush}"
-                                Background="#06050D" Height="300" MinHeight="200" MaxHeight="300" Margin="0,0,0,10"/>
+                                Background="#06050D" Height="300" MinHeight="200" MaxHeight="300" Margin="0,0,0,10">
+                            <pv:EffectPreview Scene="takeover"/>
+                        </Border>
 
                         <!-- Explanatory guide -->
                         <Border Theme="{StaticResource SettingCardStyle}">

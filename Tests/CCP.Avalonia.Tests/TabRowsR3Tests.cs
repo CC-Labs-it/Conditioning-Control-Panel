@@ -142,6 +142,30 @@ public sealed class TabRowsR3Tests
         return Task.CompletedTask;
     });
 
+    /// <summary>The side card is the Live Preview frame (WPF 7.4.5): dark ground, the scene host inside,
+    /// and the mod art parked in Tag so nothing shows behind the preview.</summary>
+    [Theory]
+    [InlineData("BambiTakeoverTabView", "TakeoverSideArt", "takeover", false)]
+    public Task Side_card_hosts_the_live_preview(string page, string card, string scene, bool wakes) => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Boot();
+        var view = Make(page);
+        var window = new Window { Width = 1100, Height = 780, Content = view };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var frame = view.FindControl<Border>(card)!;
+            var preview = Assert.IsType<global::ConditioningControlPanel.Controls.Preview.EffectPreview>(frame.Child);
+            Assert.Equal(scene, preview.Scene);
+            Assert.Equal(wakes, preview.WakeOnPageInput);
+            Assert.Equal(global::Avalonia.Media.Color.Parse("#06050D"), Assert.IsAssignableFrom<global::Avalonia.Media.ISolidColorBrush>(frame.Background).Color);
+            Assert.IsNotType<global::Avalonia.Media.ImageBrush>(frame.Background);
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+    });
+
     // WPF 04e98156d9: the editor's one option row (duration) is a Readable Row with the Long emblem.
     [Fact]
     public Task Session_editor_duration_is_a_readable_row() => AvaloniaTestDispatcher.RunAsync(() =>
