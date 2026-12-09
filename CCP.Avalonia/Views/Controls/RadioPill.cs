@@ -58,8 +58,11 @@ public sealed class RadioPill : Border
         var listCard = new Border { Background = ListBg, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(10), Width = 360, Margin = new Thickness(0, 4, 0, 0), Child = new StackPanel { Children = { _chips, volRow, scroll } } };
         listCard.PointerPressed += (_, e) => e.Handled = true;
         // Non-light-dismiss stays open in the title bar; caret toggle, outside press or window deactivation closes it.
-        _popup = new Popup { Child = listCard, PlacementTarget = this, Placement = PlacementMode.Bottom, IsLightDismissEnabled = false, Topmost = false, ShouldUseOverlayLayer = true };
-        _now.PointerPressed += (_, e) => { if (!IsLeft(_now, e)) return; e.Handled = true; _popup.IsOpen = !_popup.IsOpen; };
+        _popup = new FadePopup { Child = listCard, PlacementTarget = this, Placement = PlacementMode.Bottom, IsLightDismissEnabled = false, Topmost = false, ShouldUseOverlayLayer = true };
+        // WPF RadioPill.cs:102: PopupAnimation Fade when MotionFx.AllowTransitions holds as the pill is built (150 ms in and out).
+        if (AmbientFxCanvas.Env.AllowTransitions) PopupOpenFx.SetAnimation(_popup, PopupOpenFx.Motion.Fade);
+        // A list on its way out reads closed, as WPF's IsOpen does during its fade: a second press reopens it.
+        _now.PointerPressed += (_, e) => { if (!IsLeft(_now, e)) return; e.Handled = true; _popup.IsOpen = !FadePopup.IsUp(_popup); };
         _popup.Opened += (_, _) => { RenderList(); if (TopLevel.GetTopLevel(_popup.Child) is WindowBase wb && !ReferenceEquals(wb, TopLevel.GetTopLevel(this))) wb.Topmost = false; HookOutside(true); };
         _popup.Closed += (_, _) => HookOutside(false);
         Child = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Children = { _mute, _play, _next, _now, _popup } };

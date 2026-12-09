@@ -100,9 +100,10 @@ public sealed class RadioPillTests : IDisposable
             Assert.Equal(Loc.Get("radio_next_tip"), ToolTip.GetTip(pill._next));
             Assert.Equal(Loc.Get("radio_volume"), global::Avalonia.Automation.AutomationProperties.GetName(pill._volume));
             Assert.Equal(Loc.Get("radio_winter_empty"), Assert.IsType<TextBlock>(Assert.Single(pill._tracks.Children)).Text);
-            Press(pill._now, host); Assert.False(pill._popup.IsOpen);
-            Press(pill._now, host); Assert.True(pill._popup.IsOpen);
-            Press(outside, host); Assert.False(pill._popup.IsOpen);
+            // FadePopup.IsUp is WPF's IsOpen: a list on its way out (the 150 ms fade) already reads closed.
+            Press(pill._now, host); Assert.False(FadePopup.IsUp(pill._popup));
+            Press(pill._now, host); Assert.True(FadePopup.IsUp(pill._popup));
+            Press(outside, host); Assert.False(FadePopup.IsUp(pill._popup));
             Press(pill._now, host); Assert.True(pill._popup.IsOpen);
             ((StackPanel)host.Content!).Children.Remove(pill); Dispatcher.UIThread.RunJobs(); Assert.False(pill._popup.IsOpen);
             var tipAtDetach = ToolTip.GetTip(pill._next);
@@ -166,8 +167,38 @@ public sealed class RadioPillTests : IDisposable
             Assert.False(pill._popup.IsOpen);
             Press(pill._now, host); Dispatcher.UIThread.RunJobs(); Assert.True(pill._popup.IsOpen);
             Assert.Equal(winterFirst, (string?)pill._chips.Children.OfType<Border>().First().Tag == RadioCatalog.Winter);
-            typeof(WindowBase).GetMethod("HandleDeactivated", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(host, null); Dispatcher.UIThread.RunJobs(); Assert.False(pill._popup.IsOpen);
+            typeof(WindowBase).GetMethod("HandleDeactivated", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(host, null); Dispatcher.UIThread.RunJobs(); Assert.False(FadePopup.IsUp(pill._popup));
         }
         finally { host.Close(); svc.Shutdown(); }
+    });
+
+    /// <summary>WPF RadioPill.cs:102: the list fades in (and out) as a Popup with <c>PopupAnimation.Fade</c> when
+    /// MotionFx.AllowTransitions holds at build time, and opens at rest otherwise.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_list_fades_when_transitions_are_allowed(bool allowed) => AvaloniaTestDispatcher.Run(() =>
+    {
+        var settings = new AppSettings { OfflineMode = true };
+        var svc = MakeService(new FakePlayer(), settings, tracks: ("b1", "Bambi One", "bimbo"));
+        var live = ConditioningControlPanel.CoreSettings.Current;
+        var (oldLevel, oldGentle, oldProbe) = (live.MotionLevel, live.GentleVisuals, UiMotionPreference.OsProbe);
+        try
+        {
+            (UiMotionPreference.OsProbe, UiMotionPreference.CacheStamp, live.GentleVisuals) = (() => true, long.MinValue, false);
+            live.MotionLevel = allowed ? ConditioningControlPanel.Models.MotionLevel.Full : ConditioningControlPanel.Models.MotionLevel.Off;
+            AmbientFxCanvas.Env.RaiseMotionGateChanged();
+            Assert.Equal(allowed, AmbientFxCanvas.Env.AllowTransitions);
+            var pill = new RadioPill(svc, () => settings, () => { });
+            Assert.IsType<FadePopup>(pill._popup);
+            Assert.Equal(allowed ? PopupOpenFx.Motion.Fade : PopupOpenFx.Motion.None, PopupOpenFx.GetAnimation(pill._popup));
+        }
+        finally
+        {
+            (live.MotionLevel, live.GentleVisuals) = (oldLevel, oldGentle);
+            (UiMotionPreference.OsProbe, UiMotionPreference.CacheStamp) = (oldProbe, long.MinValue);
+            AmbientFxCanvas.Env.RaiseMotionGateChanged();
+            svc.Shutdown();
+        }
     });
 }
