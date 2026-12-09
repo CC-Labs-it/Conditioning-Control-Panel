@@ -1471,19 +1471,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             return false;
         }
 
-        private static string ChaosCuePath(string name) =>
-            ContentLocator.Resolve(Path.Combine("Resources", "sounds", "chaos", name + ".mp3"));   // as ChaosSfx
+        /// <summary>WPF ChaosSfx.ResolvePath (ChaosSfx.cs:51-59): ModResourceResolver.ResolveAudioPath("chaos/{name}.mp3").</summary>
+        internal static string ChaosCuePath(string name) => Platform.SoundPath.Resolve($"chaos/{name}.mp3");
 
-        /// <summary>WPF PlayChaosCue/PlayCue (BubbleService.cs:2049, :2058): the chaos cue at
-        /// (master x bubbles)^1.5 x scale, or the ambient pop when the cue is absent (or null).</summary>
+        /// <summary>WPF PlayChaosCue/PlayCue (BubbleService.cs:2135-2155): the chaos cue at
+        /// (master x bubbles)^1.5 x scale, or PlayPopSound(false) when the cue is absent (or null): the
+        /// plain pop through the mod resolver, never a skin's clip.</summary>
         internal static void PlayChaosCue(string? name, float scale)
         {
             var s = CoreSettings.Current;
             var vol = (float)Math.Pow(s.MasterVolume / 100f * (s.BubblesVolume / 100f), 1.5);
             var cue = name == null ? "" : ChaosCuePath(name);
             if (cue.Length > 0 && File.Exists(cue)) { CoreAudio.PlayOneShot(cue, Math.Min(vol * scale, 1f), "chaos-cue"); return; }
-            var pop = new[] { "Pop.mp3", "Pop2.mp3", "Pop3.mp3" }[Field.Random.Next(3)];
-            CoreAudio.PlayOneShot(Path.Combine(AppContext.BaseDirectory, "Resources", "sounds", "bubbles", pop), Math.Min(vol, 1f), "bubble-pop");
+            var pop = ResolvePopSound(false, false, Field.Random).Path;
+            if (File.Exists(pop)) CoreAudio.PlayOneShot(pop, Math.Min(vol, 1f), "bubble-pop");
         }
 
         /// <summary>WPF AwardAmbientPop, head half: sound, XP, quest credit.</summary>
@@ -1593,8 +1594,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static (string Path, bool Chime) ResolvePopSound(bool lucky, bool suppressed, Random random,
             string? skin = null, bool classicPop = false, bool winterPlaysBaubles = false)
         {
-            string Resolve(string cue) => CoreModArt.AudioOverridePath(cue)
-                ?? Path.Combine(AppContext.BaseDirectory, "Resources", "sounds", cue);
+            // WPF ModResourceResolver.ResolveAudioPath: the mod's cue, then the install folder, then a content pack.
+            static string Resolve(string cue) => Platform.SoundPath.Resolve(cue);
             if (lucky && !suppressed)
             {
                 var chime = Resolve($"chime{random.Next(1, 4)}.mp3");
