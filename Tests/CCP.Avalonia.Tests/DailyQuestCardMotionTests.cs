@@ -40,7 +40,8 @@ public sealed class DailyQuestCardMotionTests
             CoreSettings.Current.MotionLevel = level;
             bool on = level != MotionLevel.Off;
 
-            var card = new DailyQuestCard();
+            // one board seat at the board's 800 px cap: (800 - 2 * 14) / 3 = 257 wide, centred, so (5, 5) is off the card
+            var card = new DailyQuestCard { Width = 257, HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Center };
             w = new Window { Width = 400, Height = 500, Content = card };
             w.Show();
             Dispatcher.UIThread.RunJobs();
@@ -116,6 +117,26 @@ public sealed class DailyQuestCardMotionTests
             CoreSettings.ServiceProvider = oldSettings;
             DailyQuestCard.Time = TimeProvider.System;
         }
+        return Task.CompletedTask;
+    });
+
+    /// <summary>WPF DailyQuestCard.xaml carries no size cap of its own (257 x 320 is d:Design only): the board's star
+    /// columns size the card. Audit c4 item 4: this head capped it at 257 x 320.</summary>
+    [Fact]
+    public Task TheCardHasNoSizeCapOfItsOwn() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        var wpf = WpfMotionParityTests.Wpf("Views/Controls/DailyQuestCard.xaml");
+        Assert.Contains("d:DesignWidth=\"257\" d:DesignHeight=\"320\"", wpf);
+        var header = wpf[..wpf.IndexOf("d:DesignHeight=\"320\">", StringComparison.Ordinal)];
+        Assert.DoesNotContain("MaxWidth=", header);
+        Assert.DoesNotContain("MaxHeight=", header);
+        var card = new DailyQuestCard();
+        Assert.True(double.IsPositiveInfinity(card.MaxWidth));
+        Assert.True(double.IsPositiveInfinity(card.MaxHeight));
         return Task.CompletedTask;
     });
 
