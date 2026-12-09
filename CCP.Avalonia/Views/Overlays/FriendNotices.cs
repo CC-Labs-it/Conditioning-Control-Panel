@@ -50,6 +50,11 @@ internal sealed class FriendNotices : Window
     private long _enterStarted;
     /// <summary>WPF FriendNotices.cs:174: 140 ms; Gentle visuals only lengthen it.</summary>
     internal static double DismissFadeMs => GentleVisuals.FadeMs(140);
+    private static readonly IBrush LilacBar = new global::Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromArgb(0xCC, 0xB9, 0x9C, 0xFF));
+    private static readonly IBrush PinkBar = new global::Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromArgb(0xCC, 0xFF, 0x5F, 0xB4));
+    internal static readonly BoxShadows CardShadow = BoxShadows.Parse("0 5 18 0 #80000000");
+    /// <summary>WPF FriendNotices.cs:348: the time bar is lilac, pink only for a pink poke, both at 0xCC.</summary>
+    internal static IBrush BarBrush(NoticeKind kind, bool pink) => kind == NoticeKind.Poke && pink ? PinkBar : LilacBar;
     internal FriendNotices() {
         WindowDecorations = WindowDecorations.None;
         Background = Brushes.Transparent;
@@ -224,13 +229,15 @@ internal sealed class FriendNotices : Window
             var bar = new ScaleTransform(n.Fraction, 1);
             var body = new StackPanel();
             body.Children.Add(grid);
-            body.Children.Add(new Border { Height = 2, Margin = new Thickness(0, 9, 0, 0),
-                Background = FriendsDrawer.Pink, RenderTransform = bar,
+            // WPF :344-352: a 2 px rounded bar, lilac (pink for a pink poke) at 0xCC.
+            body.Children.Add(new Border { Height = 2, Margin = new Thickness(0, 9, 0, 0), CornerRadius = new CornerRadius(1),
+                Background = BarBrush(n.Kind, look.Pink), RenderTransform = bar,
                 RenderTransformOrigin = new RelativePoint(0, 0.5, RelativeUnit.Relative) });
             var card = new Border { Width = 300, Padding = new Thickness(11, 10, 9, 8),
                 Margin = new Thickness(16, 0, 0, 8), Background = new SolidColorBrush(Color.Parse("#F2221641")),
                 BorderBrush = FriendsDrawer.Line2, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12),
-                Child = body, RenderTransform = new TranslateTransform() };
+                Child = body, RenderTransform = new TranslateTransform(), Cursor = FriendsDrawer.Hand(),
+                BoxShadow = CardShadow };   // WPF :366-379: hand cursor, DropShadow blur 18, depth 5, 0.5
             // WPF card.MouseLeftButtonUp (FriendNotices.cs:386): left button only.
             card.PointerReleased += (_, e) =>
             {
@@ -244,6 +251,7 @@ internal sealed class FriendNotices : Window
         foreach (var card in _fades.Keys) _column.Children.Add(card);
         if (Stack.Hidden > 0) _column.Children.Add(new TextBlock {
             Text = string.Format(Loc.Get("friends_notice_more"), Stack.Hidden), Foreground = FriendsDrawer.Muted,
+            FontFamily = FriendsDrawer.Display, FontSize = 11.5, Margin = new Thickness(0, 0, 6, 0),   // WPF :250-256
             HorizontalAlignment = HorizontalAlignment.Right });
     }
     // WPF FriendNotices.cs:101-108,395-411: a new card fades and slides in; a repeat only nudges.
