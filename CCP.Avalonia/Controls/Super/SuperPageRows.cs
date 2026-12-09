@@ -48,11 +48,11 @@ public static class SuperPageRows
     {
         var r = new SuperOptionRows(SuperEffect.FlickerDeck, "DeckRows");
         r.Slider("super_deck_fewest", DeckOptions.RollMin, DeckOptions.RollMax, 1,
-            s => Roll(s).Min, (s, v) => SetRoll(s, R(v), null), s => Roll(s).Min.ToString());
+            s => Roll(s).Min, (s, v) => SetRoll(s, R(v), null), s => Roll(s).Min.ToString(), owned: true);
         r.Slider("super_deck_most", DeckOptions.RollMin, DeckOptions.RollMax, 1,
-            s => Roll(s).Max, (s, v) => SetRoll(s, null, R(v)), s => Roll(s).Max.ToString());
+            s => Roll(s).Max, (s, v) => SetRoll(s, null, R(v)), s => Roll(s).Max.ToString(), owned: true);
         r.Slider("super_deck_reach", DeckOptions.ReachMin, DeckOptions.ReachMax, 5,
-            s => s.DeckBreakReach, (s, v) => s.DeckBreakReach = DeckOptions.ClampReach(DeckOptions.SnapReach(v)), s => Pct(s.DeckBreakReach));
+            s => s.DeckBreakReach, (s, v) => s.DeckBreakReach = DeckOptions.ClampReach(DeckOptions.SnapReach(v)), s => Pct(s.DeckBreakReach), owned: true);
         return r;
     }
 
@@ -157,12 +157,12 @@ public static class SuperPageRows
     {
         var r = new SuperOptionRows(SuperEffect.LightsDown, "LightsDownRows");
         r.Slider("super_lights_darkness", LightsDownOptions.DarknessMin, LightsDownOptions.DarknessMax, 5,
-            s => s.LightsDownDarkness, (s, v) => s.LightsDownDarkness = LightsDownOptions.ClampDarkness(LightsDownOptions.Snap(v)), s => Pct(s.LightsDownDarkness));
+            s => s.LightsDownDarkness, (s, v) => s.LightsDownDarkness = LightsDownOptions.ClampDarkness(LightsDownOptions.Snap(v)), s => Pct(s.LightsDownDarkness), owned: true);
         r.Slider("super_lights_dim_speed", LightsDownOptions.DimSpeedMin, LightsDownOptions.DimSpeedMax, 5,
-            s => s.LightsDownDimSpeed, (s, v) => s.LightsDownDimSpeed = LightsDownOptions.ClampDimSpeed(LightsDownOptions.Snap(v)), s => Pct(s.LightsDownDimSpeed));
+            s => s.LightsDownDimSpeed, (s, v) => s.LightsDownDimSpeed = LightsDownOptions.ClampDimSpeed(LightsDownOptions.Snap(v)), s => Pct(s.LightsDownDimSpeed), owned: true);
         r.Slider("super_lights_return_speed", LightsDownOptions.ReturnSpeedMin, LightsDownOptions.ReturnSpeedMax, 5,
-            s => s.LightsDownReturnSpeed, (s, v) => s.LightsDownReturnSpeed = LightsDownOptions.ClampReturnSpeed(LightsDownOptions.Snap(v)), s => Pct(s.LightsDownReturnSpeed));
-        r.Toggle("super_lights_follow", s => s.LightsDownFollow, (s, v) => s.LightsDownFollow = v);
+            s => s.LightsDownReturnSpeed, (s, v) => s.LightsDownReturnSpeed = LightsDownOptions.ClampReturnSpeed(LightsDownOptions.Snap(v)), s => Pct(s.LightsDownReturnSpeed), owned: true);
+        r.Toggle("super_lights_follow", s => s.LightsDownFollow, (s, v) => s.LightsDownFollow = v, owned: true);
         return r;
     }
 
@@ -172,11 +172,11 @@ public static class SuperPageRows
     {
         var r = new SuperOptionRows(SuperEffect.Undertow, "UndertowRows");
         r.Slider("super_undertow_size", UndertowOptions.SizeMin, UndertowOptions.SizeMax, 5,
-            s => s.UndertowLensSize, (s, v) => s.UndertowLensSize = UndertowOptions.ClampSize(UndertowOptions.Snap(v)), s => Pct(s.UndertowLensSize));
+            s => s.UndertowLensSize, (s, v) => s.UndertowLensSize = UndertowOptions.ClampSize(UndertowOptions.Snap(v)), s => Pct(s.UndertowLensSize), owned: true);
         r.Slider("super_undertow_shrink", UndertowOptions.ShrinkMin, UndertowOptions.ShrinkMax, 5,
-            s => s.UndertowShrinkSpeed, (s, v) => s.UndertowShrinkSpeed = UndertowOptions.ClampShrink(UndertowOptions.Snap(v)), s => Pct(s.UndertowShrinkSpeed));
+            s => s.UndertowShrinkSpeed, (s, v) => s.UndertowShrinkSpeed = UndertowOptions.ClampShrink(UndertowOptions.Snap(v)), s => Pct(s.UndertowShrinkSpeed), owned: true);
         r.Slider("super_undertow_widen", UndertowOptions.WidenMin, UndertowOptions.WidenMax, 5,
-            s => s.UndertowClickWiden, (s, v) => s.UndertowClickWiden = UndertowOptions.ClampWiden(UndertowOptions.Snap(v)), s => Pct(s.UndertowClickWiden));
+            s => s.UndertowClickWiden, (s, v) => s.UndertowClickWiden = UndertowOptions.ClampWiden(UndertowOptions.Snap(v)), s => Pct(s.UndertowClickWiden), owned: true);
         return r;
     }
 }
