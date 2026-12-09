@@ -490,6 +490,153 @@ public sealed class StageOrderTests
             }
         })));
 
+    private static void MockDesktop(SkiaSharp.SKCanvas c, int w, int h)
+    {
+        using var sky = SkiaSharp.SKShader.CreateLinearGradient(new SkiaSharp.SKPoint(0, 0), new SkiaSharp.SKPoint(w, h),
+            new[] { new SkiaSharp.SKColor(0x2A, 0x24, 0x48), new SkiaSharp.SKColor(0x6B, 0x3A, 0x7A), new SkiaSharp.SKColor(0x1D, 0x5C, 0x78) },
+            SkiaSharp.SKShaderTileMode.Clamp);
+        using (var bg = new SkiaSharp.SKPaint { Shader = sky }) c.DrawRect(0, 0, w, h, bg);
+        using var p = new SkiaSharp.SKPaint { IsAntialias = true };
+        using var font = new SkiaSharp.SKFont(SkiaSharp.SKTypeface.Default, 20);
+        void Win(float x, float y, float ww, float hh, SkiaSharp.SKColor title)
+        {
+            p.Color = new SkiaSharp.SKColor(0xF4, 0xF1, 0xEA); c.DrawRoundRect(x, y, ww, hh, 8, 8, p);
+            p.Color = title; c.DrawRoundRect(x, y, ww, 34, 8, 8, p); c.DrawRect(x, y + 20, ww, 14, p);
+            p.Color = new SkiaSharp.SKColor(0x30, 0x30, 0x38);
+            for (float ty = y + 66; ty < y + hh - 14; ty += 28) c.DrawText("a desktop app the drain blurs", x + 18, ty, font, p);
+        }
+        Win(60, 60, 560, 330, new SkiaSharp.SKColor(0xE8, 0x5C, 0x9C));
+        Win(680, 120, 540, 300, new SkiaSharp.SKColor(0x4C, 0xA8, 0xE0));
+        Win(240, 430, 640, 230, new SkiaSharp.SKColor(0x7C, 0xC8, 0x6C));
+    }
+
+    private static SkiaSharp.SKBitmap Sk(Bitmap bitmap)
+    {
+        using var ms = new System.IO.MemoryStream();
+        bitmap.Save(ms);
+        ms.Position = 0;
+        return SkiaSharp.SKBitmap.Decode(ms);
+    }
+
+    // Proof stills (lane s7): a plain flash, a subliminal card, an ambient bubble, the spiral and the pink tint on the one
+    // stage, the real drain (its pump blurring a mock desktop, which is all the capture sees since our overlays are left
+    // out), and bouncing text, composited in the native order the code asked for. Default: the veil over the whole stage
+    // and the words crisp over it (WPF's excluded surface after the host, BouncingTextService's 0.5 s raise). Keep pictures
+    // clear: the veil under the stage. Written to C:/Projects/ccp-p9-proof/s7/ when C:/Projects exists.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Proof_still_brain_drain_against_the_stage(bool keepClear) => AvaloniaTestDispatcher.Run(() =>
+        WithStage((stage, screen, host) => WithDrain(events =>
+        {
+            if (!System.IO.Directory.Exists("C:/Projects")) return;
+            var s = CoreSettings.Current;
+            var saved = (BubbleOverlay.SkipPlatformChecksForTests, CoreAudio.PlayOneShotProvider, SpiralOverlay.SkipPlatformChecksForTests,
+                BouncingTextOverlay.SkipPlatformChecksForTests, BouncingTextOverlay.ManualFramesForTests,
+                s.SpiralEnabled, s.SpiralOpacity, s.PinkFilterOpacity, s.BouncingTextAlwaysOnTop, s.BrainDrainBlurStrength);
+            const int W = 1280, H = 720, Ds = 4;
+            try
+            {
+                (BubbleOverlay.SkipPlatformChecksForTests, SpiralOverlay.SkipPlatformChecksForTests,
+                    BouncingTextOverlay.SkipPlatformChecksForTests, BouncingTextOverlay.ManualFramesForTests) = (true, true, true, true);
+                CoreAudio.PlayOneShotProvider = (_, _, _, _, _) => { };
+                (s.SpiralEnabled, s.SpiralOpacity, s.PinkFilterOpacity, s.BouncingTextAlwaysOnTop, s.BrainDrainBlurStrength) = (true, 30, 25, false, 70);
+
+                using var desk = new SkiaSharp.SKBitmap(new SkiaSharp.SKImageInfo(W, H, SkiaSharp.SKColorType.Bgra8888, SkiaSharp.SKAlphaType.Opaque));
+                using (var dc = new SkiaSharp.SKCanvas(desk)) MockDesktop(dc, W, H);
+                using var small = desk.Resize(new SkiaSharp.SKImageInfo(W / Ds, H / Ds, SkiaSharp.SKColorType.Bgra8888, SkiaSharp.SKAlphaType.Opaque),
+                    SkiaSharp.SKFilterQuality.Medium);
+                var smallBytes = small.Bytes;
+                BrainDrainOverlay.CreatePump = (_, _, look) => new BrainDrainCapturePump(
+                    () => new BrainDrainCapturePump.Frame(W / Ds, H / Ds, (byte[])smallBytes.Clone()), TimeSpan.FromMilliseconds(15), Ds, look.Melt);
+
+                PinkFilterOverlay.Refresh(host);
+                Bitmap Art(string name) => new(global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.Open("features/" + name));
+                Assert.True(FlashOverlay.Show(Art("flash.png"), new PixelRect(90, 90, 380, 285), "flash.png", screen, 0.95, TimeSpan.Zero,
+                    TimeSpan.FromSeconds(30), false, ambient: false, hydraGeneration: 0));
+                // Run the fade-in steps at once; the 3 s first-frame guard and the fade-out (after the 30 s hold) never run.
+                Assert.True(SubliminalOverlay.ShowHosted(ScreenBounds, "CARD UNDER", 0.9, TimeSpan.FromSeconds(30),
+                    (a, d) => { if (d < TimeSpan.FromSeconds(2)) a(); }));
+                BubbleOverlay.Start(host);
+                var bw = Assert.Single(BubbleOverlay.OpenWindows);
+                BubbleOverlay.Field.Bubbles.Add(new AmbientBubble { Screen = 0, X = 930, Y = 430, Size = 170, Clickable = true });
+                bw.Sync();
+                SpiralOverlay.Refresh(host);
+                for (var until = DateTime.UtcNow.AddSeconds(30); !SpiralOverlay.IsShowing && DateTime.UtcNow < until;)
+                {
+                    System.Threading.Thread.Sleep(50);
+                    global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                }
+                Assert.True(SpiralOverlay.IsShowing, "the spiral decoded onto the stage");
+
+                BrainDrainOverlay.Start(host);
+                var drain = Assert.Single(BrainDrainOverlay.Active);
+                BouncingTextOverlay.Start(host);
+                Assert.False(BouncingTextOverlay.OnStage);   // a drain is up: the words have their own window
+                var words = Assert.Single(BouncingTextOverlay.OpenWindows);
+                var st = stage()!;
+                for (var until = DateTime.UtcNow.AddSeconds(2.5); DateTime.UtcNow < until;)
+                {
+                    System.Threading.Thread.Sleep(15);
+                    BouncingTextOverlay.Advance(0.015);
+                    BrainDrainOverlay.PresentFrames();
+                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                    global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                }
+                var veil = Assert.IsType<UndertowCanvas>(drain.Content);
+                Assert.NotNull(veil.FirstFrameByte());
+
+                if (keepClear)
+                {
+                    BrainDrainOverlay.OwnWindows = () => new Window[] { st };
+                    BrainDrainOverlay.Handle = w => ReferenceEquals(w, drain) ? (IntPtr)1 : ReferenceEquals(w, st) ? (IntPtr)2 : IntPtr.Zero;
+                    BrainDrainOverlay.ReadBand = _ => new[] { new BrainDrainKeepClear.BandEntry((IntPtr)1, true, false), new BrainDrainKeepClear.BandEntry((IntPtr)2, true, false) };
+                    s.BrainDrainKeepPicturesClear = true;
+                }
+                events.Clear();
+                SharedOverlayHost.RecoverPinnedStages();   // the 5 s pass decides the order shown
+                bool veilOverStage = !events.Contains("drain under stage") && events.LastIndexOf("raise drain") > events.LastIndexOf("raise stage");
+                Assert.Equal(!keepClear, veilOverStage);
+
+                using var surface = SkiaSharp.SKSurface.Create(new SkiaSharp.SKImageInfo(W, H, SkiaSharp.SKColorType.Bgra8888, SkiaSharp.SKAlphaType.Premul));
+                var c = surface.Canvas;
+                c.DrawBitmap(desk, 0, 0);
+                using var stageShot = Sk(Snapshot(st, new Size(W, H)));
+                using var veilSurface = SkiaSharp.SKSurface.Create(new SkiaSharp.SKImageInfo(W, H, SkiaSharp.SKColorType.Bgra8888, SkiaSharp.SKAlphaType.Premul));
+                veilSurface.Canvas.Clear(SkiaSharp.SKColors.Transparent);
+                Assert.True(veil.Draw(veilSurface.Canvas));
+                using var veilShot = veilSurface.Snapshot();
+                using var veilPaint = new SkiaSharp.SKPaint { Color = SkiaSharp.SKColors.White.WithAlpha((byte)Math.Round(drain.Opacity * 255)) };
+                if (veilOverStage) { c.DrawBitmap(stageShot, 0, 0); c.DrawImage(veilShot, 0, 0, veilPaint); }
+                else { c.DrawImage(veilShot, 0, 0, veilPaint); c.DrawBitmap(stageShot, 0, 0); }
+                using var wordShot = Sk(Snapshot(words, new Size(W, H)));
+                c.DrawBitmap(wordShot, 0, 0);
+                using (var label = new SkiaSharp.SKPaint { Color = SkiaSharp.SKColors.White, IsAntialias = true })
+                using (var back = new SkiaSharp.SKPaint { Color = new SkiaSharp.SKColor(0, 0, 0, 170) })
+                using (var font = new SkiaSharp.SKFont(SkiaSharp.SKTypeface.Default, 17))
+                {
+                    c.DrawRect(0, H - 34, W, 34, back);
+                    c.DrawText(keepClear
+                        ? "Keep pictures clear: veil under the stage (flash, card, bubble, spiral, tint crisp), words crisp"
+                        : "Default (WPF 7.4.5): veil over the whole stage (flash, card, bubble, spiral, tint), words crisp over it",
+                        12, H - 11, font, label);
+                }
+                var dir = "C:/Projects/ccp-p9-proof/s7";
+                System.IO.Directory.CreateDirectory(dir);
+                using var png = surface.Snapshot().Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+                System.IO.File.WriteAllBytes(System.IO.Path.Combine(dir, keepClear ? "drain-keep-clear.png" : "drain-over-stage.png"), png.ToArray());
+            }
+            finally
+            {
+                BouncingTextOverlay.Stop();
+                SpiralOverlay.CloseAll();
+                BubbleOverlay.Stop();
+                (BubbleOverlay.SkipPlatformChecksForTests, CoreAudio.PlayOneShotProvider, SpiralOverlay.SkipPlatformChecksForTests,
+                    BouncingTextOverlay.SkipPlatformChecksForTests, BouncingTextOverlay.ManualFramesForTests,
+                    s.SpiralEnabled, s.SpiralOpacity, s.PinkFilterOpacity, s.BouncingTextAlwaysOnTop, s.BrainDrainBlurStrength) = saved;
+            }
+        })));
+
     private static Window MockVideo()
     {
         var picture = new Bitmap(global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.Open("features/breakout.png"));
