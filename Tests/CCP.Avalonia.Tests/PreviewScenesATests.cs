@@ -230,6 +230,115 @@ public class PreviewScenesATests
         KeepsToItself(nameof(BouncingTextPreviewScene));
     }
 
+    // ---------------------------------------------------------------- Bubbles
+
+    private static AppSettings BubbleSettings() => new()
+    {
+        BubblesFrequency = 60, BubbleSpeedBoost = 0, BubblesSize = 100, BubblesClickable = true,
+        BubbleMotionStyle = BubbleMotionStyle.FloatUp,
+    };
+
+    private static BubblesPreviewScene Bubbles(AppSettings s, MotionLevel level = MotionLevel.Full, bool froth = false, int seed = 5, SKRect? visible = null, Func<string, bool>? owns = null)
+        => Laid(new BubblesPreviewScene(() => s, () => level, () => false, owns ?? (_ => false), () => froth, new Random(seed)) { Particles = () => true }, visible);
+
+    [Fact]
+    public void Bubbles_wake_on_a_watched_setting_and_sleep_after_the_window()
+    {
+        var s = BubbleSettings();
+        using var scene = Bubbles(s);
+        WakesAndSleeps(scene, nameof(AppSettings.BubblesFrequency), nameof(AppSettings.FlashFrequency));
+        using var off = Bubbles(s, MotionLevel.Off);
+        OffNeverAnimates(off, nameof(AppSettings.BubblesSize));
+        Assert.True(off.OnScreen > 0);   // the settled still has bubbles in it
+    }
+
+    [Fact]
+    public void Bubbles_rise_in_the_visible_band_never_past_the_limit_and_per_min_sets_the_pace()
+    {
+        var s = BubbleSettings();
+        var band = new SKRect(0, 400, 378, 960);
+        using var scene = Bubbles(s, visible: band);
+        scene.Start();
+        for (int i = 0; i < 600; i++)
+        {
+            scene.Tick(1 / 30.0);
+            Assert.True(scene.OnScreen <= BubblesPreviewScene.MaxBubbles);
+            Assert.All(scene.Items, it => Assert.InRange(it.CenterYPx, band.Top - it.SizeDip, band.Bottom + it.SizeDip));
+        }
+        Assert.True(scene.OnScreen >= 4);
+
+        // 1 a minute: far fewer in the same time.
+        s.BubblesFrequency = 1;
+        using var slow = Bubbles(s);
+        slow.Start();
+        Run(slow, 4);
+        Assert.InRange(slow.OnScreen, 1, 2);
+
+        // Speed boost: the same bubble climbs further in a second.
+        var fast = BubbleSettings(); fast.BubbleSpeedBoost = 400; fast.BubblesFrequency = 1;
+        var calm = BubbleSettings(); calm.BubblesFrequency = 1;
+        using var plainRise = Bubbles(calm, seed: 9);
+        using var fastRise = Bubbles(fast, seed: 9);
+        plainRise.Start(); fastRise.Start();
+        Run(plainRise, 0.6); Run(fastRise, 0.6);
+        Assert.True(fastRise.Items.Single().CenterYPx < plainRise.Items.Single().CenterYPx - 50);
+    }
+
+    [Fact]
+    public void Rain_falls_only_when_owned()
+    {
+        var s = BubbleSettings(); s.BubbleMotionStyle = BubbleMotionStyle.Rain; s.BubblesFrequency = 1;
+        using var owned = Bubbles(s, owns: id => id == ConditioningControlPanel.Services.Prizes.PrizeGrants.BubbleRain);
+        owned.Start();
+        Run(owned, 0.2);
+        double y0 = owned.Items.Single().CenterYPx;
+        Run(owned, 0.5);
+        Assert.True(owned.Items.Single().CenterYPx > y0 + 10, "an owned Rain bubble falls");
+        using var unowned = Bubbles(s);
+        unowned.Start();
+        Run(unowned, 0.2);
+        y0 = unowned.Items.Single().CenterYPx;
+        Run(unowned, 0.5);
+        Assert.True(unowned.Items.Single().CenterYPx < y0 - 10, "without the prize it floats up");
+    }
+
+    [Fact]
+    public void A_bubble_pops_on_a_click_only_while_clickable_and_froth_merges_touching_bubbles()
+    {
+        var s = BubbleSettings(); s.BubblesFrequency = 1;
+        using var scene = Bubbles(s);
+        scene.Start();
+        Run(scene, 0.8);
+        var item = scene.Items.Single();
+        s.BubblesClickable = false;
+        scene.Click(new SKPoint((float)item.CenterXPx, (float)item.CenterYPx));
+        Assert.Equal(1, scene.OnScreen);
+        s.BubblesClickable = true;
+        scene.Click(new SKPoint((float)item.CenterXPx, (float)item.CenterYPx));
+        Assert.Equal(0, scene.OnScreen);
+
+        // Froth lit: a busy field grows merged bubbles, never past the gold box's biggest size.
+        var f = BubbleSettings(); f.BubblesSize = 150; f.FrothMaxSize = 2.5;
+        using var froth = Bubbles(f, froth: true, visible: new SKRect(0, 0, 378, 300));
+        froth.Start();
+        Run(froth, 14);
+        Assert.True(froth.Merged > 0);
+        Assert.All(froth.Items, i => Assert.True(i.FrothScale <= 2.5f + 1e-3));
+        using var plain = Bubbles(f, froth: false, visible: new SKRect(0, 0, 378, 300));
+        plain.Start();
+        Run(plain, 14);
+        Assert.Equal(0, plain.Merged);
+    }
+
+    [Fact]
+    public void Bubbles_are_found_by_their_id_and_keep_to_themselves()
+    {
+        using var scene = ById("bubbles");
+        Assert.IsType<BubblesPreviewScene>(scene);
+        KeepsToItself(nameof(BubblesPreviewScene));
+        KeepsToItself(nameof(PreviewBubbleGlass));
+    }
+
     // ---------------------------------------------------------------- renders
 
     [Fact]
@@ -244,6 +353,18 @@ public class PreviewScenesATests
 
         var ts = TextSettings(); ts.BouncingTextSecondText = true; ts.BouncingTextOutline = true; ts.BouncingTextSize = 140;
         Shoot("bouncingtext", new BouncingTextPreviewScene(() => ts, () => MotionLevel.Full, () => false, () => true, new Random(6)), 7.0, dir);
+
+        Assert.NotNull(PreviewBubbleGlass.GlassSprite());   // the shipped sprite, not the fallback disc
+        var bs = BubbleSettings(); bs.BubblesSize = 120;
+        var bubbles = new BubblesPreviewScene(() => bs, () => MotionLevel.Full, () => false, _ => false, () => true, new Random(8)) { Particles = () => true };
+        Shoot("bubbles", bubbles, 0, dir, () =>
+        {
+            Run(bubbles, 6.2);
+            // A pop mid-burst: the real ChaosFxLayer sparks over the field.
+            var hit = bubbles.Items.OrderBy(i => Math.Abs(i.CenterYPx - 600)).First();
+            bubbles.Click(new SKPoint((float)hit.CenterXPx, (float)hit.CenterYPx));
+            Run(bubbles, 0.1);
+        });
     });
 
     private static void Shoot(string name, IPreviewScene scene, double seconds, string? dir, Action? advance = null, float height = 1078, int minDiff = 2000)
