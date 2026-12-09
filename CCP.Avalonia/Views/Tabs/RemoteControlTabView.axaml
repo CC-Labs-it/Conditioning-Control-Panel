@@ -545,7 +545,7 @@
 
                                 <!-- Edit popup. Lives in the visual tree (zero-size when IsOpen=false).
                                      Placement target + tag-bound preset set in BtnEmoteEdit_Click. -->
-                                <Popup x:Name="EmoteEditPopup" Placement="Bottom" IsLightDismissEnabled="True">
+                                <Popup x:Name="EmoteEditPopup" Placement="Bottom" IsLightDismissEnabled="True" fx:PopupOpenFx.Animation="Fade">
                                     <Border Background="{DynamicResource SurfaceBgBrush}"
                                             BorderBrush="{StaticResource VelvetCardBorderBrush}"
                                             BorderThickness="2" CornerRadius="12"

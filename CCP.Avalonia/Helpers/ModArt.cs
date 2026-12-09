@@ -224,10 +224,31 @@ namespace ConditioningControlPanel.Avalonia.Helpers
         private static string ShopPath(ConditioningControlPanel.Services.ShopProfileItem item) =>
             Path.Combine(AppContext.BaseDirectory, "Resources", "cosmetics", item.File.Replace('/', Path.DirectorySeparatorChar));
 
-        internal static Bitmap? ShopFrame(string? id)
+        /// <summary>WPF CosmeticsCatalog.GetFrameImage: the art for a Prize Counter frame id, or null (unknown, missing, or
+        /// none worn). A drawn frame (Core ProfileFrames) comes back as its still picture for a canvas about
+        /// <paramref name="canvasPx"/> pixels wide (small rows get the simpler drawing); anything else is its shop PNG.
+        /// A surface where WPF's frame lives (profile card, customize picker, Year One card) calls <see cref="WearFrame"/>.</summary>
+        internal static IImage? ShopFrame(string? id, double canvasPx = 133)
         {
             var item = ConditioningControlPanel.Services.ShopCosmeticsRegistry.Find(id);
             if (item is not { IsFrame: true }) return null;
+            return ProfileFrameArt.Still(item.Id, canvasPx) ?? ShopFramePng(item);
+        }
+
+        /// <summary>WPF AdornedAvatar.ApplyFrame (:217-233): a drawn frame lives on <paramref name="host"/> (ProfileFrameArt:
+        /// the shared beat, only while showing); anything else is its PNG. False when nothing shows.</summary>
+        internal static bool WearFrame(Image host, string? id, double canvasPx)
+        {
+            var known = ConditioningControlPanel.Services.ShopCosmeticsRegistry.Find(id) is { IsFrame: true };
+            if (known && ProfileFrameArt.Attach(host, id, double.IsFinite(canvasPx) && canvasPx > 0 ? canvasPx : 133)) return true;
+            ProfileFrameArt.Detach(host);
+            host.Source = ShopFrame(id, canvasPx);
+            return host.Source != null;
+        }
+
+        private static Bitmap? ShopFramePng(ConditioningControlPanel.Services.ShopProfileItem item)
+        {
+            var id = item.Id;
             lock (WardrobeCache)
             {
                 var key = "frame:" + id;

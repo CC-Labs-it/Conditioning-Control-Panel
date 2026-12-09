@@ -21,7 +21,7 @@
                                                    popup open and hand-rolled "close when the
                                                    click lands outside its bounds"; that IS light
                                                    dismiss, so the handler goes away.
-       PopupAnimation="Fade"                    -> dropped; Avalonia has no popup animation hint
+       PopupAnimation="Fade"                    -> fx:PopupOpenFx.Animation="Fade" (the 150 ms open fade)
        Click= / MouseLeftButtonDown= / Drag*=   -> wired in the constructor
        Text="{loc:Str …}" dropped on TxtSessionName / TxtDifficulty / TxtXP / TxtDuration /
                                                    TxtDurationValue. Every one of the five is
@@ -286,7 +286,7 @@
         </Border>
 
         <!-- Popup overlay for settings -->
-        <Popup x:Name="SettingsPopup" Placement="Pointer">
+        <Popup x:Name="SettingsPopup" Placement="Pointer" fx:PopupOpenFx.Animation="Fade">
             <local:FeatureSettingsPopup x:Name="FeatureSettings"/>
         </Popup>
 

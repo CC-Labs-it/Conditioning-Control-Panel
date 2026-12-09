@@ -11,9 +11,23 @@ public sealed class BackEaseOutAmplitude : Easing
 {
     public double Amplitude { get; set; } = 1.0;
 
-    public override double Ease(double progress)
+    public override double Ease(double progress) => Out(progress, Amplitude);
+
+    /// <summary>The same curve as a function, for a hand-stepped beat.</summary>
+    public static double Out(double progress, double amplitude)
     {
         double t = 1 - progress;
-        return 1 - (t * t * t - Amplitude * t * System.Math.Sin(System.Math.PI * t));
+        return 1 - (t * t * t - amplitude * t * System.Math.Sin(System.Math.PI * t));
     }
+}
+
+/// <summary>
+/// An easing played backwards in time, as WPF's <c>AutoReverse</c> plays the return half of a timeline:
+/// value(p) = 1 - inner(1 - p) on the way back.
+/// </summary>
+public sealed class ReversedEasing : Easing
+{
+    private readonly Easing _inner;
+    public ReversedEasing(Easing inner) => _inner = inner;
+    public override double Ease(double progress) => 1 - _inner.Ease(1 - progress);
 }

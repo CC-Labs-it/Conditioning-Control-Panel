@@ -82,6 +82,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
                 Focusable = false,
                 ShouldUseOverlayLayer = true,
             };
+            PopupOpenFx.SetAnimation(_popup, PopupOpenFx.Motion.Fade);   // WPF PopupAnimation.Fade (HelpPopover.cs:111)
             _popup.Closed += OnPopupClosed;
             ((ISetLogicalParent)_popup).SetParent(_button);
 

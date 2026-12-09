@@ -6,7 +6,7 @@
        ToolTip="..."                   -> ToolTip.Tip="..."
        FontFamily="/Fonts/#Fredoka, …" -> FontFamily="Fredoka, Segoe UI" (by name; renders
                                           where the font is installed)
-       DropShadowEffect on the title   -> dropped (Avalonia has no per-element bitmap effects)
+       DropShadowEffect on the title   -> fx:GlowTextBlock, the same glow (BlurRadius 16, opacity 0.6) baked once
        Click="..."                     -> wired in the ctor
 
      Buttons carry a TextBlock child rather than Content: Avalonia parses "_" in Content as an
@@ -14,6 +14,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
+        xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
         x:Class="ConditioningControlPanel.Avalonia.Views.Dialogs.ProfileCustomizeDialog"
         Title="{loc:Str profile_customize_title}"
         Width="620" Height="740" MinWidth="520" MinHeight="460"
@@ -46,9 +47,9 @@
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0" Margin="0,0,0,14">
-            <TextBlock Text="{loc:Str profile_customize_title}"
+            <fx:GlowTextBlock Text="{loc:Str profile_customize_title}"
                        FontFamily="Fredoka, Segoe UI" FontWeight="SemiBold"
-                       FontSize="22" Foreground="White"/>
+                       FontSize="22" Foreground="White" GlowColor="#FF69B4" GlowRadius="16" GlowOpacity="0.6"/>
             <TextBlock Text="{loc:Str profile_customize_sub}" Foreground="#9A93B8" FontSize="12"
                        TextWrapping="Wrap" Margin="0,4,0,0"/>
         </StackPanel>

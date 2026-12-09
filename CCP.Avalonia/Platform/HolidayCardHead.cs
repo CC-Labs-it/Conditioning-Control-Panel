@@ -21,6 +21,11 @@ internal sealed class HolidayCardModel
     public bool StartOnPresent { get; init; }
     public Action? PresentShown { get; init; }
     public Func<IImageBrushSource?> AvatarImage { get; init; } = () => null;
+    /// <summary>A picture for the Year One Deck preview (WPF HolidayCardModel.DeckFace); the live card keeps its plain card,
+    /// as WPF's does (previews never show the player's media), a render or test hands one in.</summary>
+    public Func<string?> DeckFace { get; init; } = () => null;
+    /// <summary>The preview's picture came from Scrolller: draw the Deck's own "via Scrolller" mark inside the band.</summary>
+    public bool DeckFaceCredit { get; init; }
     public Func<DateTime> Today { get; init; } = () => DateTime.Now;
     public Func<WinterGiftStatus?> Status { get; init; } = () => WinterGiftHead.Status;
     public Action Claim { get; init; } = WinterGiftHead.Claim;

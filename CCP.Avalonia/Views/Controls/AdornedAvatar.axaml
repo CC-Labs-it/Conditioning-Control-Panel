@@ -4,14 +4,16 @@
        x:Name on the ImageBrush     -> dropped (AVLN2000: only a StyledElement can be named);
                                        the code-behind casts AvatarRing.Background instead
        Visibility="Collapsed"       -> IsVisible="False"
-       SnapsToDevicePixels          -> dropped (no Avalonia equivalent; UseLayoutRounding kept) -->
+       SnapsToDevicePixels          -> dropped (no Avalonia equivalent; UseLayoutRounding kept)
+       ClipToBounds="False"         -> set: an Avalonia UserControl clips to its box, a WPF one never does, and the
+                                       frame (box / FrameWindowRatio) and the hats overflow it -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="ConditioningControlPanel.Avalonia.Views.Controls.AdornedAvatar"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              mc:Ignorable="d" d:DesignHeight="104" d:DesignWidth="104"
-             UseLayoutRounding="True">
+             UseLayoutRounding="True" ClipToBounds="False">
 
     <!-- ================================================================
          ADORNED AVATAR — the wardrobe render surface (redesign Phase 3)

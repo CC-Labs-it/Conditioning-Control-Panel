@@ -42,6 +42,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private Grid? _emi;
         private Bitmap? _emiBody;
         private EmiFace? _emiFace;
+        private double _lastBlink;
+
+        /// <summary>WPF StepHoliday's idle blink interval (PromoCardWindow.Holiday.cs:342).</summary>
+        internal const double HolidayBlinkSeconds = 4.2;
         private DispatcherTimer? _holidayLeave;
         private double _messageSize = 15;
 
@@ -283,6 +287,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         /// <summary>The IN beats after the drop (only when the card moves at all): EMI pops up, then the stamp lands.</summary>
+        /// <summary>WPF StepHoliday (PromoCardWindow.Holiday.cs:338-345), on the card's ambient clock so it holds still
+        /// whenever ambient loops are off: the Year One deck steps, and EMI blinks every 4.2 s while she idles.</summary>
+        internal void StepHoliday(double seconds)
+        {
+            StepYearOne(seconds);
+            if (_emiFace == null || _holidayFace is HolidayFace.Opened or HolidayFace.YearOne || seconds - _lastBlink < HolidayBlinkSeconds) return;
+            _lastBlink = seconds;
+            try { _emiFace.Blink(); } catch { }
+        }
+
         private void PlayHolidayIn()
         {
             if (_emi != null) PopIn(_emi, 240, 0.7);
@@ -292,10 +306,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             DispatcherTimer.RunOnce(() =>
             {
                 if (_leaving) return;
-                TagStamp.Transitions = Fade(260, new QuadraticEaseIn());
+                TagStamp.Transitions = Fade(StampLandMs, new QuadraticEaseIn(), StampFadeMs);
                 TagStamp.RenderTransform = TransformOperations.Parse("rotate(-4deg) scale(1)");
                 TagStamp.Opacity = 1;
-            }, TimeSpan.FromMilliseconds(620));
+            }, TimeSpan.FromMilliseconds(StampAtMs));
         }
     }
 }
