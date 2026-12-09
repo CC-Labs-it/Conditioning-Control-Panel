@@ -323,11 +323,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             return true;
         }
 
+        /// <summary>WPF FontPickerHelper.BundledFredoka: the stored value that means the Fredoka face bundled with the app.</summary>
+        internal const string BundledFredoka = "Fredoka (bundled)";
+
         /// <summary>The word and Scrawl stamp face: the picked font, then Segoe UI (Windows), then the bundled
         /// CCP Sans (Selawik with Segoe UI's line height), so Linux never falls to whatever fontconfig picks.</summary>
         internal static FontFamily Family()
         {
             var f = CoreSettings.Current.BouncingTextFont;
+            // WPF FontPickerHelper.Resolve: the "Fredoka (bundled)" sentinel is the app's own Fredoka face.
+            if (string.Equals(f?.Trim(), BundledFredoka, StringComparison.OrdinalIgnoreCase)) return new FontFamily(AppFonts.Fredoka);
             return new FontFamily(string.IsNullOrWhiteSpace(f) || !FontLetters.HasLetters(f) ? $"Segoe UI, {AppFonts.UiSans}" : $"{f}, Segoe UI, {AppFonts.UiSans}");
         }
 
