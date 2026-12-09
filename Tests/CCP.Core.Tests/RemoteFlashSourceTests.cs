@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using ConditioningControlPanel.Services.Fyp;
@@ -226,5 +227,43 @@ public sealed class RemoteFlashSourceTests
             Assert.Equal(0, RemoteFlashSource.ReadyCount);
         }
         finally { ScrolllerDiskCache.RemoteConsent = consent; }
+    });
+    /// <summary>Lane s12: WPF's session log names a remote flash by its URL (its FlashImage.FilePath is the URL,
+    /// FlashService.cs:1669-1680), so this head's log entry for an online pick carries the URL, never the device-cache
+    /// copy it showed; a local flash keeps its path. The log holds the link only, never media.</summary>
+    [Fact]
+    public Task SessionLogNamesAnOnlinePickByItsUrlAndALocalFlashByItsPath() => WithSource(async () =>
+    {
+        var dir = Directory.CreateTempSubdirectory("ccp-session-url-").FullName;
+        var id = "s12-" + Guid.NewGuid().ToString("N");
+        using var service = new SessionLogService();
+        Assert.StartsWith(Path.GetTempPath(), service.LogsFolder);   // never the real session_logs
+        try
+        {
+            var clip = Path.Combine(dir, "0f3c9d7e.mp4");
+            var poster = Path.Combine(dir, "a1b2c3d4e5.jpg");
+            File.WriteAllBytes(clip, new byte[] { 1, 2, 3 });
+            File.WriteAllBytes(poster, new byte[] { 4 });
+            RemoteFlashSource.Download = (url, _, _) => Task.FromResult<string?>(url == Clip.Url ? clip : poster);
+            RemoteFlashSource.EnsurePrefetch();
+            await RemoteFlashSource.Prefetching;
+            var item = RemoteFlashSource.TryTake(new Random(1))!.Value;
+            var local = Path.Combine(dir, "mine.jpg");
+
+            SessionLog? ready = null;
+            service.LogReady += (_, e) => ready = e.Log;
+            service.BeginSession(new Session { Id = id, Name = "Test" });
+            service.RecordImages(new[] { item.PosterPath, item.ClipPath, local });
+            service.EndSession(true, TimeSpan.FromSeconds(5), 0);
+
+            Assert.NotNull(ready);
+            Assert.Equal(new[] { Clip.Url, Clip.Url, local }, ready!.Media.Select(m => m.FilePath));
+            Assert.DoesNotContain(ready.Media, m => m.FilePath.StartsWith(dir, StringComparison.OrdinalIgnoreCase) && m.FilePath != local);
+        }
+        finally
+        {
+            foreach (var f in Directory.GetFiles(service.LogsFolder, "*_" + id + ".json")) File.Delete(f);
+            Directory.Delete(dir, recursive: true);
+        }
     });
 }
