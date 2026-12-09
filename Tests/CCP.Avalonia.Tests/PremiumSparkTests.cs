@@ -200,7 +200,7 @@ public sealed class PremiumSparkTests
     }
 
     [Fact]
-    public async Task SparkRidesTheSharedBeatAndParksWhenWindowDeactivatesOrMinimizes()
+    public async Task SparkRidesTheSharedBeatThroughFocusLossAndParksWhenMinimized()
     {
         await AvaloniaTestDispatcher.RunAsync(() =>
         {
@@ -228,14 +228,15 @@ public sealed class PremiumSparkTests
                 BeatLoop.StepAll();
                 Assert.NotEqual(sheenBefore, spark.SheenX);
 
-                // Deactivating the window parks the spark on the shared beat.
+                // Audit c10 item 8 (WPF PremiumSpark.xaml.cs:541-549): a window that only lost focus keeps the
+                // card running on the shared beat; WPF parks it only when hidden or minimised.
                 var deactivated = typeof(global::Avalonia.Platform.IWindowBaseImpl).GetProperty("Deactivated",
                     BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!;
                 Assert.IsType<Action>(deactivated.GetValue(w.PlatformImpl))();
                 Dispatcher.UIThread.RunJobs();
                 Assert.False(w.IsActive);
-                Assert.False(spark.LoopsRunning);
-                Assert.False(spark.IsTicking);
+                Assert.True(spark.LoopsRunning);
+                Assert.True(spark.IsTicking);
 
                 w.Activate();
                 Dispatcher.UIThread.RunJobs();

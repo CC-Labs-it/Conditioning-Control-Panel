@@ -313,8 +313,10 @@ namespace ConditioningControlPanel.Avalonia.Controls
 
         private double Now => _watch.Elapsed.TotalSeconds;
 
+        // WPF Parked (PremiumSpark.xaml.cs:541-549): hidden or minimised only. A window that merely lost
+        // focus keeps its card alive.
         private bool Parked => !_attached || !IsEffectivelyVisible
-            || _window is { WindowState: WindowState.Minimized } or { IsActive: false };
+            || _window is { WindowState: WindowState.Minimized };
 
         private void UpdateParking()
         {
@@ -398,8 +400,6 @@ namespace ConditioningControlPanel.Avalonia.Controls
             if (_window != null)
             {
                 _window.PropertyChanged += OnWindowProperty;
-                _window.Activated += OnWindowActivation;
-                _window.Deactivated += OnWindowActivation;
             }
             _visibilityWatch = EffectiveVisibility.Watch(this, UpdateParking);
             AmbientFxCanvas.Env.MotionGateChanged += OnGate;
@@ -419,8 +419,6 @@ namespace ConditioningControlPanel.Avalonia.Controls
             if (_window != null)
             {
                 _window.PropertyChanged -= OnWindowProperty;
-                _window.Activated -= OnWindowActivation;
-                _window.Deactivated -= OnWindowActivation;
             }
             _window = null;
             _visibilityWatch?.Dispose(); _visibilityWatch = null;
@@ -442,10 +440,8 @@ namespace ConditioningControlPanel.Avalonia.Controls
 
         private void OnWindowProperty(object? sender, AvaloniaPropertyChangedEventArgs e)
         {
-            if (e.Property == Window.WindowStateProperty || e.Property == WindowBase.IsActiveProperty) UpdateParking();
+            if (e.Property == Window.WindowStateProperty) UpdateParking();
         }
-
-        private void OnWindowActivation(object? sender, EventArgs e) => UpdateParking();
 
         private void OnTierRaised(int tier) => Dispatcher.UIThread.Post(() =>
         {
