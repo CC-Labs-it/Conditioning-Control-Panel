@@ -81,16 +81,20 @@ public sealed class DashboardBrowserFxTests
             BeatLoop.StepAll();
             Assert.Equal(0.375, brush.GradientStops[0].Offset, 3); // next cycle, 15.2 s
 
-            // Hidden WebHost or folded browser must stop the loading status pulse.
+            // WPF MainWindow.DashboardFx.cs:894-920 never asks the fold or the web host: the status sits in the
+            // card header, so a hidden host or a folded card keeps the Loading pulse on screen.
             host.IsVisible = false;
-            Assert.Equal(1, status.Opacity);
-            Assert.DoesNotContain(BeatLoop.Running, l => l.Owner == status);
-            host.IsVisible = true;
+            Dispatcher.UIThread.RunJobs();
             Assert.Contains(BeatLoop.Running, l => l.Owner == status);
+            host.IsVisible = true;
             settings.DashboardBrowserCollapsed = true;
             Env.RaiseMotionGateChanged();
-            Assert.Equal(1, status.Opacity);
-            Assert.DoesNotContain(BeatLoop.Running, l => l.Owner == status);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(shell.BrowserFolded);
+            tab.FindControl<Border>("BrowserFoldBody")!.IsVisible = false;   // the folded face: header only
+            Assert.True(status.IsEffectivelyVisible);
+            tab.FindControl<Border>("BrowserFoldBody")!.IsVisible = true;
+            Assert.Contains(BeatLoop.Running, l => l.Owner == status);
             settings.DashboardBrowserCollapsed = false;
             Env.RaiseMotionGateChanged();
             Assert.Contains(BeatLoop.Running, l => l.Owner == status);
