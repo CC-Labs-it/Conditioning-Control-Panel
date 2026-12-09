@@ -40,12 +40,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     ///    original's.
     ///  - Categories, history, trend and fallback content are Core's <see cref="QuizStore"/>; only
     ///    the AI round trip of <c>QuizService</c> stays head-side (see StartQuizAsync).
-    ///  - The drone loop rewinds decoded PCM sequentially through one LibVLC player. The desktop effects and avatar
-    ///    remain head-side. ShowResult raises <c>QuizService.RaiseQuizCompleted</c> as WPF does and
+    ///  - The drone loop rewinds decoded PCM sequentially through one LibVLC player. An answer rolls WPF's desktop
+    ///    effect through <see cref="RollRandomEffect"/> (flash, bubbles, subliminal, Mind Wipe). ShowResult raises <c>QuizService.RaiseQuizCompleted</c> as WPF does and
     ///    feeds the quiz achievements through <c>AchievementEngine.TrackQuizCompleted</c>, this head's
     ///    <c>GamificationBridge.OnQuizCompleted</c>; WPF awards no quiz XP there, so neither does this.
     ///  - <c>Microsoft.Win32.SaveFileDialog</c> -> Avalonia's <c>IStorageProvider</c> is available,
-    ///    but there is no session to export while the generator is stubbed, so the handler is too.
+    ///    but there is no session to export without the AI generator, so the handler is inert too.
+    ///    Both follow docs/avalonia-decisions.html 2026-09-29 (two rows): this head's quiz is the
+    ///    offline one, and its entry button stays hidden as WPF's does ("pending removal",
+    ///    WPF GradedIntakeTabView.xaml:140), so no player reaches this window on either head.
     ///  - WPF <c>Storyboard</c>/<c>DoubleAnimation</c> -> Avalonia <c>Animation</c>, run against the
     ///    control (fade) or against its <c>Transform</c> (score pulse, surrender shake).
     ///  - <c>Visibility</c> -> <c>IsVisible</c>; <c>FontWeights.X</c> -> <c>FontWeight.X</c>;
@@ -936,11 +939,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 PlayRandomChime();
             }
-            // ponytail: TriggerRandomEffect - App.Flash.TriggerFlashOnce / App.Bubbles.SpawnOnce /
-            // App.Subliminal.FlashSubliminal for the four-way roll, plus App.MindWipe.AudioFileCount
-            // and TriggerOnce for the independent ~25% mindwipe. All four are desktop-wide overlay
-            // windows on ConditioningControlPanel/App.xaml.cs with no seam and no Avalonia twin;
-            // porting one branch alone would make the roll silently uneven rather than absent.
+            TriggerRandomEffect();
 
             var questionNum = _questionNumber;
 
@@ -1056,9 +1055,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private void BtnPlayAgain_Click()
         {
-            // ponytail: needs QuizService.Reset() from
-            // ConditioningControlPanel/Services/Quiz/QuizService.cs to clear the AI conversation
-            // history; the local counters below are its stand-in for everything this window owns.
+            // WPF QuizService.Reset() also clears the AI conversation history; this head's quiz is the
+            // offline one (docs/avalonia-decisions.html 2026-09-29), so the counters below are all it holds.
             _totalScore = 0;
             _questionNumber = 0;
             _currentCategoryDefinition = null;
@@ -1176,13 +1174,80 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private static void PlayResultSound() => PlaySound("result.mp3", 1f);
 
-        // ============ QUIZ SERVICE STUBS ============
+        /// <summary>The four desktop effects an answer can roll (tests pass their own).</summary>
+        internal sealed record QuizEffects(Action Flash, Action Bubble, Action Subliminal, Func<int> MindWipeClips, Action MindWipe,
+                                           Func<bool> Silenced);
+
+        /// <summary>This head's effects, each through the entry point its own feature uses, so every
+        /// guard those already make (Gentle Visuals, the display-change hold, the bubble cap, the
+        /// remote-media consent of the flash sources, a muted endpoint) stays in force.</summary>
+        internal static readonly QuizEffects HeadEffects = new(
+            Flash: () => CoreFlash.ShowProvider?.Invoke(),   // WPF App.Flash.TriggerFlashOnce()
+            Bubble: () =>                                      // WPF App.Bubbles.SpawnOnce()
+            {
+                if (MainShellWindow.Current is { } host) Overlays.BubbleOverlay.SpawnOnce(host);
+            },
+            Subliminal: () =>                                  // WPF App.Subliminal.FlashSubliminal()
+            {
+                if (CoreSubliminal.ShowProvider != null && CoreSubliminal.PickPhrase() is { } phrase)
+                    Overlays.SubliminalWhisperShow.Phrase(phrase, mayRest: false);
+            },
+            MindWipeClips: () => CoreMindWipe.ClipCount,      // WPF App.MindWipe.AudioFileCount
+            MindWipe: CoreMindWipe.TriggerOnce,
+            Silenced: ConditioningControlPanel.Services.Safety.PanicAftermath.TriggersSilenced);
+
+        /// <summary>The effect roll's own dice, apart from <see cref="_random"/> so the trick-question
+        /// and surrender rolls a seeded run relies on are not shifted (settable for tests).</summary>
+        internal static Random _effectRandom = new();
+
+        private static void TriggerRandomEffect() => RollRandomEffect(_effectRandom, HeadEffects);
+
+        /// <summary>
+        /// WPF TriggerRandomEffect (QuizWindow.xaml.cs:1160-1186), the same rolls in the same order:
+        /// one of four (a flash burst, two or three bubbles, a subliminal, or nothing), then an
+        /// independent one-in-four Mind Wipe that only plays when clips are loaded, so a quiz roll
+        /// never reaches the no-clips path. Stricter here: nothing rolls inside the quiet a panic
+        /// leaves (PanicAftermath), which WPF does not check.
+        /// </summary>
+        internal static void RollRandomEffect(Random rng, QuizEffects fx)
+        {
+            try
+            {
+                if (fx.Silenced()) return;
+
+                switch (rng.Next(4))
+                {
+                    case 0: // Flash burst from active image set
+                        fx.Flash();
+                        break;
+                    case 1: // Bubble burst (2-3 bubbles)
+                        var bubbleCount = rng.Next(2, 4);
+                        for (int i = 0; i < bubbleCount; i++)
+                            fx.Bubble();
+                        break;
+                    case 2: // Subliminal from active pool
+                        fx.Subliminal();
+                        break;
+                    // case 3: nothing - keeps it unpredictable
+                }
+
+                // Independent mindwipe roll (~25%)
+                if (rng.Next(4) == 0 && fx.MindWipeClips() > 0)
+                    fx.MindWipe();
+            }
+            catch (Exception ex)
+            {
+                Log.Debug("TriggerRandomEffect failed: {Error}", ex.Message);
+            }
+        }
+
+        // ============ QUIZ SERVICE (offline: docs/avalonia-decisions.html 2026-09-29) ============
 
         private static List<QuizCategoryDefinition> GetAllCategories() => QuizStore.GetAllCategories();
 
         /// <summary>
-        /// ponytail: the AI round trip (QuizService.CallAiAsync: proxy or Ollama, SafetyComposer,
-        /// moderation) is not on this head. WPF with no AI never gets here (the CoreAi gate, or the
+        /// The AI round trip (QuizService.CallAiAsync: proxy or Ollama, SafetyComposer, moderation) is
+        /// not on this head by decision (docs/avalonia-decisions.html 2026-09-29, offline only). WPF with no AI never gets here (the CoreAi gate, or the
         /// error screen on a null reply); this head serves WPF's "reply unusable" branch instead - a
         /// QuizStore fallback question (QuizService.cs:116/140/177) and the fallback profile
         /// (QuizService.cs:223) - which only the fake-AI test reaches while the button stays hidden.
