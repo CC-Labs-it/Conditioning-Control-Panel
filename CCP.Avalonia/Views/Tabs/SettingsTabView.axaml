@@ -1533,19 +1533,6 @@
           <Button x:Name="HelpBtnQuickLinks" Grid.Column="2"
                   Theme="{StaticResource HelpButtonStyle}" Tag="QuickLinks"
                   VerticalAlignment="Center" Margin="10,0,0,0"/>
-
-          <!-- Diagnostics (this head only): a developer affordance, so one muted glyph, last.
-               It lived in the quick-toggles row, which WPF acd51fcf9 gave back to the mosaic. -->
-          <Button Grid.Column="3" x:Name="BtnOpenDiagnostics"
-                  VerticalAlignment="Center" Margin="4,0,0,0" Padding="2" FontSize="11" Opacity="0.6"
-                  Background="Transparent" BorderThickness="0" Cursor="Hand"
-                  Foreground="{DynamicResource TextMutedBrush}"
-                  Click="BtnOpenDiagnostics_Click"
-                  ToolTip.Tip="Open the Linux head's diagnostics window"
-                  AutomationProperties.Name="Open the Linux head's diagnostics window">
-            <fx:IconGlyph Kind="WrenchScrewdriver" Size="12"/>
-
-          </Button>
         </Grid>
       </Border>
     </Grid>

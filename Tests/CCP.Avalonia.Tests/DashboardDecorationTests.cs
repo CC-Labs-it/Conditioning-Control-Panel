@@ -90,6 +90,20 @@ public sealed class DashboardDecorationTests
         Assert.False(shadow.IsInset);
     });
 
+    // WPF SettingsTabView.xaml:1936-2084: the account strip is three columns (faces, bubble bar, "?")
+    // with no diagnostics door; the Linux head's wrench is gone with its handler.
+    [Fact]
+    public Task AccountStripCarriesNoDiagnosticsWrench() => WithShell((shell, tab, time) =>
+    {
+        Assert.Null(tab.FindControl<Button>("BtnOpenDiagnostics"));
+        var grid = Assert.IsType<Grid>(tab.FindControl<Border>("AccountStrip")!.Child);
+        Assert.Equal(3, grid.ColumnDefinitions.Count);
+        Assert.Equal(3, Grid.GetColumnSpan(tab.FindControl<Border>("AccountStripSheen")!));
+        Assert.DoesNotContain(grid.GetLogicalDescendants().OfType<IconGlyph>(), g => g.Kind.ToString() == "WrenchScrewdriver");
+        Assert.Null(typeof(SettingsTabView).GetMethod("BtnOpenDiagnostics_Click",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic));
+    });
+
     [Fact]
     public Task MysteryRevealUsesDailyFeatureAndPremiumTierRules() => WithShell((shell, tab, time) =>
     {
