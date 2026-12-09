@@ -1,0 +1,145 @@
+<!-- Lane R0 proof page (test-only, never shipped): the Lock Card page's row block and side card written
+     against the WPF names exactly as a page lane will write them, so the names compile in XAML and render.
+     Not a port of the real page (lane R2 owns LockCardFeatureControl). -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization;assembly=CCP.Avalonia"
+             xmlns:feat="clr-namespace:ConditioningControlPanel.Avalonia.Views.Features;assembly=CCP.Avalonia"
+             xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows;assembly=CCP.Avalonia"
+             xmlns:pv="clr-namespace:ConditioningControlPanel.Controls.Preview;assembly=CCP.Avalonia"
+             x:Class="CCP.Avalonia.Tests.Proof.R0ProofPage"
+             rows:RowHue.TintSliders="True">
+    <Grid Grid.IsSharedSizeScope="True">
+        <StackPanel>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="3*" MaxWidth="780"/>
+                    <ColumnDefinition Width="2*"/>
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0">
+                    <Border Theme="{StaticResource SettingCardStyle}">
+                        <Grid>
+                            <Border Background="{StaticResource SectionHueStudioWashBrush}" CornerRadius="11"/>
+                            <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
+                                    Background="{StaticResource SectionHueStudioBrush}"/>
+                            <StackPanel Margin="16,8,16,8">
+
+                                <feat:OptionSection x:Name="SecBasics" Title="{loc:Str studio_section_basics}" Theme="Main">
+                                    <Grid Theme="{StaticResource OptionRow}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto" MinWidth="56"/>
+                                        </Grid.ColumnDefinitions>
+                                        <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_per_hour}" Emblem="Often">
+                                            <rows:RowLabel.Value>
+                                                <MultiBinding Converter="{x:Static rows:RowFraction.Instance}">
+                                                    <Binding Path="Value" ElementName="SliderFreq"/>
+                                                    <Binding Path="Maximum" ElementName="SliderFreq"/>
+                                                </MultiBinding>
+                                            </rows:RowLabel.Value>
+                                        </rows:RowLabel>
+                                        <Slider Grid.Column="1" x:Name="SliderFreq" feat:OptionSection.Setting="LockCardFrequency"
+                                                Minimum="1" Maximum="10" Value="2" VerticalAlignment="Center" Margin="10,0"/>
+                                        <rows:RowValue Grid.Column="2" x:Name="TxtFreq" Text="2" Unit="{loc:Str row_unit_an_hour}"/>
+                                    </Grid>
+
+                                    <Grid Theme="{StaticResource OptionRow}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto" MinWidth="56"/>
+                                        </Grid.ColumnDefinitions>
+                                        <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_repeats}" Emblem="Card"/>
+                                        <Slider Grid.Column="1" x:Name="SliderRepeats" feat:OptionSection.Setting="LockCardRepeats"
+                                                Minimum="1" Maximum="10" Value="3" VerticalAlignment="Center" Margin="10,0"/>
+                                        <rows:RowValue Grid.Column="2" Text="3x"/>
+                                    </Grid>
+
+                                    <Grid Theme="{StaticResource OptionRow}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_lock_card_random_repeats}" Emblem="Random"
+                                                       IsOn="{Binding #ChkRandomRepeats.IsChecked}"/>
+                                        <CheckBox Grid.Column="1" x:Name="ChkRandomRepeats" IsChecked="True"
+                                                  Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                                    </Grid>
+
+                                    <Grid Theme="{StaticResource OptionRow}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto" MinWidth="56"/>
+                                        </Grid.ColumnDefinitions>
+                                        <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_per_hour}" Emblem="Often">
+                                            <rows:RowLabel.Value>
+                                                <MultiBinding Converter="{x:Static rows:RowFraction.Inverse}">
+                                                    <Binding Path="Value" ElementName="SliderEvery"/>
+                                                    <Binding Path="Maximum" ElementName="SliderEvery"/>
+                                                    <Binding Path="Minimum" ElementName="SliderEvery"/>
+                                                </MultiBinding>
+                                            </rows:RowLabel.Value>
+                                        </rows:RowLabel>
+                                        <Slider Grid.Column="1" x:Name="SliderEvery" Minimum="10" Maximum="60" Value="20"
+                                                VerticalAlignment="Center" Margin="10,0"/>
+                                        <rows:RowValue Grid.Column="2" Text="20s"/>
+                                    </Grid>
+                                </feat:OptionSection>
+
+                                <feat:OptionSection x:Name="SecLook" Title="{loc:Str studio_section_basics}" Theme="Look">
+                                    <Grid Theme="{StaticResource OptionRow}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_lock_card_random_repeats}" Emblem="Random"/>
+                                        <ComboBox Grid.Column="1" x:Name="CmbMonitor" Theme="{StaticResource RowComboBoxStyle}"
+                                                  Width="120" SelectedIndex="1">
+                                            <ComboBoxItem Content="Primary"/>
+                                            <ComboBoxItem Content="Default (follow multi-monitor)"/>
+                                        </ComboBox>
+                                    </Grid>
+                                    <feat:MoreFold x:Name="FoldMore" IsOpen="True">
+                                        <Grid Theme="{StaticResource OptionRow}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto" MinWidth="56"/>
+                                            </Grid.ColumnDefinitions>
+                                            <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_repeats}" Emblem="Card"/>
+                                            <Slider Grid.Column="1" Minimum="1" Maximum="10" Value="7" VerticalAlignment="Center" Margin="10,0"/>
+                                            <rows:RowValue Grid.Column="2" Text="7x"/>
+                                        </Grid>
+                                    </feat:MoreFold>
+                                </feat:OptionSection>
+
+                                <feat:OptionSection x:Name="SecSound" Title="{loc:Str studio_section_basics}" Theme="Sound" DefaultOpen="False">
+                                    <Grid Theme="{StaticResource OptionRow}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_repeats}" Emblem="Card"/>
+                                        <CheckBox Grid.Column="1" IsChecked="True" Theme="{StaticResource ToggleStyle}"/>
+                                    </Grid>
+                                </feat:OptionSection>
+
+                                <!-- A door caption as a door list draws it. -->
+                                <rows:DoorLabel x:Name="Door" Text="{loc:Str studio_section_basics}" HueKey="SectionHueAudioBrush" Margin="0,8,0,0"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </StackPanel>
+
+                <Border Grid.Column="1" Margin="10,0,0,0" CornerRadius="14"
+                        BorderThickness="2" BorderBrush="{StaticResource VelvetCardBorderBrush}"
+                        Background="#06050D" VerticalAlignment="Stretch" MinHeight="200">
+                    <pv:EffectPreview x:Name="Preview" Scene="lockcard"/>
+                </Border>
+            </Grid>
+        </StackPanel>
+    </Grid>
+</UserControl>
