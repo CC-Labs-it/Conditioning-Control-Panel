@@ -314,6 +314,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         internal const string ChromiumCompositionArguments =
             "--disable-direct-composition-video-overlays --disable-features=CalculateNativeWinOcclusion";
 
+        /// <summary>WPF ExtraBrowserArguments for the room and the four games that ride the hosted profile here: the Back Room
+        /// and Breakout (one host, BackRoomHostService.cs:30,370,376), Racing Thoughts Classic (CaucusHostService.cs:194,207),
+        /// Glassroad (GlassroadHostService.cs:114,121) and Goon (GoonHostService.cs:293,309-312), whose match is a live shared
+        /// clock Chromium must not throttle behind another window. Windows only: WebKitGTK plays without a gesture by default
+        /// (media-playback-requires-user-gesture FALSE, website-policies autoplay ALLOW, and the 12.1 adapter sets neither).
+        /// Each string is a constant and has its own folder, because WebView2 refuses a folder reopened with other
+        /// arguments (AGENTS.md).</summary>
+        internal static (string Arguments, string Folder)? HostedBrowserOptions(string id) => id switch
+        {
+            BackRoomId or "breakout" or BreakoutDemoId => (AutoplayArgument, "browser_data_avalonia_backroom"),
+            "raceclassic" => (AutoplayArgument, "browser_data_avalonia_race"),
+            GlassroadId => (AutoplayArgument, "browser_data_avalonia_glassroad"),
+            GoonId => (AutoplayArgument, "browser_data_avalonia_goon"),
+            _ => null,
+        };
+
+        internal const string AutoplayArgument = "--autoplay-policy=no-user-gesture-required";
+
         internal static void ConfigureHostedPageMotion(WebViewEnvironmentRequestedEventArgs args)
         {
             args.EnableDevTools = false;   // WPF ChaosWebViewHost.cs:1527, every engine
@@ -356,6 +374,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 var motion = CoreSettings.Current.MotionLevel == ConditioningControlPanel.Models.MotionLevel.Off ? "reduce" : "motion";
                 Web.WindowsUserDataFolder = System.IO.Path.Combine(CorePaths.UserData, "browser_data_avalonia_dtrh_" + motion);
                 Web.BrowserProcessFailed += () => RecoverDtrh("process-failed");
+            }
+            if (HostedBrowserOptions(spec.Id) is { } hosted)
+            {
+                Web.WindowsBrowserArguments = hosted.Arguments;
+                Web.WindowsUserDataFolder = System.IO.Path.Combine(CorePaths.UserData, hosted.Folder);
             }
             if (spec.Id == "arcademy") WireArcademy();
             if (IsTc) WireTc();   // own profile and autoplay, before the native view (GameWindow.Tc.cs)
