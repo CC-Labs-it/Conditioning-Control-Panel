@@ -164,7 +164,7 @@
              segmented bar, flavour as six cards, everything finer behind one Fine-tune row. Rows,
              cards and switches are built and painted in AssetsTabView.MediaPicker.cs. The ✓ and the
              chevron are plain glyphs: Segoe MDL2 does not exist on Linux. -->
-        <Border x:Name="RemoteMediaBlock" Grid.Row="1" Theme="{StaticResource SectionPanel}" Padding="12">
+        <Border x:Name="RemoteMediaBlock" Grid.Row="1" VerticalAlignment="Top" Theme="{StaticResource SectionPanel}" Padding="12">
             <Border.Resources>
                 <!-- One segment of the source bar. Lit = solid Pink, dark text. -->
                 <ControlTheme x:Key="RemoteSourceSegment" TargetType="ToggleButton">
@@ -646,7 +646,6 @@
                         <TextBlock Text="{loc:Str label_preset_2}" Foreground="{DynamicResource TextMutedBrush}"
                                    FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
                         <ComboBox x:Name="CmbAssetPresets" Width="180" FontSize="11"
-                                  Theme="{StaticResource DarkComboBoxStyle}"
                                   SelectionChanged="CmbAssetPresets_SelectionChanged">
                             <ComboBox.ItemTemplate>
                                 <DataTemplate x:DataType="models:AssetPreset">
