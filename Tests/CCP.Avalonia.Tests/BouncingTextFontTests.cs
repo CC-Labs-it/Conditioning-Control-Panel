@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Media;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
@@ -39,6 +40,28 @@ public sealed class BouncingTextFontTests
             Assert.Equal("Fredoka (bundled)", first.Content);
             Assert.Equal("Fredoka (bundled)", first.Tag);
             Assert.Same(first, cmb.SelectedItem);
+
+            if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } evidence)
+            {
+                System.IO.Directory.CreateDirectory(evidence);
+                host.Width = 720; host.Height = 1400;
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                using (var frame = host.CaptureRenderedFrame())
+                    frame?.Save(System.IO.Path.Combine(evidence, "BouncingTextCard-fredoka.png"));
+                host.Content = new Border
+                {
+                    Background = Brushes.Black,
+                    Child = new TextBlock
+                    {
+                        Text = "GOOD GIRL", FontSize = 96, FontWeight = FontWeight.Bold, Foreground = Brushes.HotPink,
+                        FontFamily = BouncingTextOverlay.Family(), Margin = new global::Avalonia.Thickness(40),
+                    },
+                };
+                host.Width = 720; host.Height = 220;
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                using (var frame = host.CaptureRenderedFrame())
+                    frame?.Save(System.IO.Path.Combine(evidence, "BouncingText-fredoka-word.png"));
+            }
         }
         finally
         {
