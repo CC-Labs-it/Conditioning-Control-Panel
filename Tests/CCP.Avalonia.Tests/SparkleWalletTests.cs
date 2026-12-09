@@ -15,6 +15,8 @@ using ConditioningControlPanel.Avalonia.Views.Controls;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Prizes;
+using ConditioningControlPanel.Avalonia.Views.Games;
 using Xunit;
 using AvApp = ConditioningControlPanel.Avalonia.App;
 
@@ -94,6 +96,43 @@ public sealed class SparkleWalletTests
             shell?.Close();
             (s.SkillPoints, s.MotionLevel, s.PerformanceMode) = old;
             BeatLoop.Time = TimeProvider.System;
+        }
+    });
+
+    [Fact]
+    public void AFlightForTheAwardKeepsTheBadgeQuietEvenAfterALaterCredit() => AvaloniaTestDispatcher.Run(() =>
+    {
+        // WPF MainWindow.SparkleWallet.cs:118 asks the flight about the award's own balance: a later credit
+        // that lands before this award is presented must not bring the "+N" badge out beside the stars.
+        Platform();
+        var s = CoreSettings.Current;
+        var old = (s.SkillPoints, s.MotionLevel, s.PerformanceMode);
+        var oldStop = CoreAudio.PlayStoppableProvider;
+        MainShellWindow? shell = null;
+        try
+        {
+            CoreAudio.PlayStoppableProvider = (_, _, _, _, done) => { done?.Invoke(); return () => { }; };
+            (s.SkillPoints, s.MotionLevel, s.PerformanceMode) = (1000, MotionLevel.Full, false);
+            shell = new MainShellWindow { Width = 1400, Height = 900 };
+            shell.Show();
+            shell.Activate();
+            Dispatcher.UIThread.RunJobs();
+            var wallet = shell.Named<SparkleWallet>("HeaderSparkleWallet")!;
+            SparklesLedger.Write(s, 1100, SparkleSource.Place);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(SparkleFlightDirector.Covers(1100));
+            s.SkillPoints = 1150;   // a second credit already in the ledger
+            SparklePointRewards.PublishCredit(1000, 1100, SparklePointSource.Place);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(wallet.RewardShowing);
+        }
+        finally
+        {
+            SparkleFlightDirector.Stop();
+            Dispatcher.UIThread.RunJobs();
+            shell?.Close();
+            CoreAudio.PlayStoppableProvider = oldStop;
+            (s.SkillPoints, s.MotionLevel, s.PerformanceMode) = old;
         }
     });
 
