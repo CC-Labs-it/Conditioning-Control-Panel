@@ -259,8 +259,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 // The Linux race shell's session window is never shown, so the shell's focus stands in for IsActive.
                 var game = Games.GameWindow.EscapePauseInFront() ?? Games.LinuxRaceHost.InFrontWindow;
-                // The counter sheet in its door window keeps Escape as its back, as the counter window does (WPF :1583).
-                bool sheet = game == null && Games.PrizeSheetHost.InFront;
+                // The counter sheet in its door window keeps Escape as its back, as the counter window does (WPF :1583); over a
+                // game it comes first too (PanicPolicy.KeptEscapeGoesTo: the counter before every game), never the game's pause.
+                bool sheet = Games.PrizeSheetHost.InFront;
                 var page = sheet ? PanicPolicy.KeptEscapePage.Counter : game?.KeptEscapePage ?? PanicPolicy.KeptEscapePage.None;
                 bool ready = sheet ? Games.PrizeSheetHost.IsReady : game?.KeptEscapeReady == true;
                 var intake = game == null && !sheet ? IntakeHostWindow.InFront() : null;

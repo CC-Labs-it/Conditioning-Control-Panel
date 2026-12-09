@@ -67,7 +67,7 @@ public sealed partial class GameWindowTests
             handler.StockBody = "{\"tabs\":[{\"id\":\"chess\",\"later\":[]}]}";
             frames.Clear();
             w.HandleMessage("{\"type\":\"open-prize-counter\",\"tab\":\"chess\"}");
-            GameWindow.OpenForTests(GameWindow.PrizeCounterId)!.CloseFor("back");
+            CounterUnderTest.Now()!.CloseFor("back");   // the sheet over the board (WPF GameCounterSheet)
             FinishEquip(w.PbpStockPending);
             Assert.Equal(2, handler.StockCalls);
             Assert.Empty((JArray)frames.Single(f => (string?)f["type"] == "pbp:stock")["later"]!);
