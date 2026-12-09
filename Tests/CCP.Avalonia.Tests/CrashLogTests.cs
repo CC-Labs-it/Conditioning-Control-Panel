@@ -332,6 +332,39 @@ public class CrashLogTests
         finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
     }
 
+    /// <summary>WPF App.xaml.cs:6150-6271: the report reads line for line as WPF's, Application State block and the
+    /// suppressed wording included.</summary>
+    [Fact]
+    public void ReportAndSuppressedLineReadAsWpf()
+    {
+        Exception ex;
+        try { try { throw new ArgumentException("inner"); } catch (Exception i) { throw new InvalidOperationException("outer", i); } }
+        catch (Exception e) { ex = e; }
+        var at = new DateTime(2026, 12, 9, 21, 5, 7);
+        var nl = Environment.NewLine;
+        var sep = new string('=', 80);
+        var text = CrashLog.Report(at, "7.4.5", "DISPATCHER", 2, ex, appRunning: true, dispatcherShutdown: false, renderBlock: "");
+        var expected = nl + sep + nl
+            + "CRASH REPORT - 2026-12-09 21:05:07" + nl + sep + nl
+            + "App Version: 7.4.5" + nl
+            + "Source: DISPATCHER" + nl
+            + "Occurrence: 2 of at most 5 logged this session for this signature" + nl
+            + "Exception Type: System.InvalidOperationException" + nl
+            + "Message: outer" + nl + nl
+            + "Stack Trace:" + nl + ex.StackTrace + nl + nl
+            + "Inner Exception: inner" + nl
+            + "Inner Stack Trace:\n" + ex.InnerException!.StackTrace + nl + nl
+            + "Application State:" + nl
+            + "- IsRunning: True" + nl
+            + "- Dispatcher Shutdown: False" + nl
+            + sep + nl;
+        Assert.Equal(expected, text);
+        Assert.Contains("- Dispatcher Shutdown: True", CrashLog.Report(at, "1", "TASK", 1, new Exception("x"), false, false, ""));
+        Assert.Contains("Inner Exception: None" + nl + nl + nl + "Application State:", CrashLog.Report(at, "1", "TASK", 1, new Exception("x"), true, false, ""));
+        Assert.Equal("\n[2026-12-09 21:05:07] The crash above repeated more than 5 times — further identical reports are suppressed for this session.\n",
+            CrashLog.SuppressedLine(at));
+    }
+
     [Fact]
     public void DomainFaultLogsAndFlushesOnlyWhenTerminating()
     {
