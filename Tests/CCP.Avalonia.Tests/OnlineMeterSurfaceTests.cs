@@ -374,6 +374,8 @@ public sealed class OnlineMeterSurfaceTests
         {
             shell.Show();
             var tab = shell.FindControl<AssetsTabView>("AssetsTab")!;
+            // The meter card sits inside RemoteMediaDetails (WPF AssetsTabView.xaml:350), shown once remote media is in play.
+            tab.RemoteMediaDetails.IsVisible = true;
             tab.PaintOnlineMeter(State(42), DateTime.Now, DateTime.Now.AddHours(1));
             shell.OpenOnlineHelp();
             Dispatcher.UIThread.RunJobs();

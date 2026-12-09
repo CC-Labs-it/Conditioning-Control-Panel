@@ -28,8 +28,14 @@ public sealed class Y20ProofStillsTests
         Directory.CreateDirectory(ProofDir);
         var w = Math.Max(1, (int)Math.Ceiling(c.Bounds.Width));
         var h = Math.Max(1, (int)Math.Ceiling(c.Bounds.Height));
+        // The app's dark ground under the control, so white-on-glass text reads as it does in the panel.
         using var rtb = new RenderTargetBitmap(new PixelSize(w, h));
-        rtb.Render(c);
+        using (var ctx = rtb.CreateDrawingContext())
+        {
+            ctx.FillRectangle(new global::Avalonia.Media.SolidColorBrush(global::Avalonia.Media.Color.Parse("#0D0D1A")), new Rect(0, 0, w, h));
+            ctx.FillRectangle(new global::Avalonia.Media.VisualBrush(c) { Stretch = global::Avalonia.Media.Stretch.None,
+                AlignmentX = global::Avalonia.Media.AlignmentX.Left, AlignmentY = global::Avalonia.Media.AlignmentY.Top }, new Rect(0, 0, w, h));
+        }
         rtb.Save(Path.Combine(ProofDir, name));
     }
 
@@ -91,12 +97,13 @@ public sealed class Y20ProofStillsTests
     });
 
     [Fact]
-    public Task CreditChipAndOnlineBlockStills() => Run(() =>
+    public Task CreditChipAndOnlineBlockStills() => Run(async () =>
     {
         var badge = new ScrolllerCreditBadge();
         var host = new Window { Width = 200, Height = 60, Content = badge };
         host.Show();
         badge.SetShown(true);
+        await Task.Delay(ScrolllerCreditBadge.FadeMs * 3);   // past the fade-in
         Dispatcher.UIThread.RunJobs();
         Save(badge, "ScrolllerCreditBadge.png");
         host.Close();
@@ -108,9 +115,10 @@ public sealed class Y20ProofStillsTests
         tab.FindControl<Control>("RemoteMediaDetails")!.IsVisible = true;
         tab.OnlineMeterCard.IsVisible = true;
         Dispatcher.UIThread.RunJobs();
+        tab.OnlineMeterCard.IsVisible = true;   // the meter paint may fold it again with no live state; this still is about its place
+        Dispatcher.UIThread.RunJobs();
         Save(tab.FindControl<Control>("OnlineOfficialNote")!, "OnlineOfficialNote-stamp.png");
         Save(tab.FindControl<Control>("RemoteMediaDetails")!, "RemoteMediaDetails-meter-first.png");
         win.Close();
-        return Task.CompletedTask;
     });
 }
