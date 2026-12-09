@@ -145,7 +145,7 @@ public sealed class ChasterSweepParityTests
     {
         internal long Now = 1_000_000;
         public override long GetTimestamp() => Now;
-        public override long TimestampFrequency => System.TimeSpan.TicksPerSecond;
+        public override long TimestampFrequency => global::System.TimeSpan.TicksPerSecond;
     }
 
     /// <summary>WPF ChasterTabView.xaml.cs:954 + xaml:366: a frozen lock reads "❄ 2h" in the 12 px Consolas line, so one
@@ -164,7 +164,8 @@ public sealed class ChasterSweepParityTests
         var row = Assert.IsType<StackPanel>(flake.Parent);
         row.Measure(Size.Infinity);
         row.Arrange(new Rect(row.DesiredSize));
-        Assert.InRange(left.Bounds.X - flake.Bounds.Right, 6.5, 6.7);
+        // Layout rounding snaps the 6.6 px to the nearest whole pixel; the old -4 margin gave 4.
+        Assert.InRange(left.Bounds.X - flake.Bounds.Right, 6.5, 7.0);
         Assert.Equal(8, flake.Bounds.X - lockName.Bounds.Right, 1);
     });
 
