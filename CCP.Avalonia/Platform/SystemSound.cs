@@ -15,11 +15,14 @@ namespace ConditioningControlPanel.Avalonia.Platform;
 /// </summary>
 internal static class SystemSound
 {
-    /// <summary>The MessageBeep types WPF's SystemSounds use: MB_ICONASTERISK and MB_ICONEXCLAMATION.</summary>
+    /// <summary>The MessageBeep types WPF's SystemSounds use (MB_ICONASTERISK, MB_ICONEXCLAMATION), plus the two
+    /// a native MessageBox sounds for its Error and Question icons (MB_ICONHAND, MB_ICONQUESTION).</summary>
     internal enum Kind : uint
     {
         Asterisk = 0x40,
         Exclamation = 0x30,
+        Hand = 0x10,
+        Question = 0x20,
     }
 
     [DllImport("user32.dll")]
