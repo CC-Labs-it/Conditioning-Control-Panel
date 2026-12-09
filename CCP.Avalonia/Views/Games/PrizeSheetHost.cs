@@ -97,6 +97,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             return true;
         }
 
+        /// <summary>WPF Launch (:336): a wallet press with no counter open while a modal holds the door only nudges its
+        /// chip (the sheet would open under the dialog). True = the press is spent.</summary>
+        internal static bool NudgeIfBusy(string from)
+        {
+            if (_counter != null) return false;
+            try { return DoorView(from)?.NudgeIfBusy() == true; }
+            catch (Exception ex) { Log.Debug("PrizeCounter: nudge check: {E}", ex.Message); return false; }
+        }
+
         /// <summary>Pin the opener and hand the sheet's page to this open (a sign-in or a new tab loads it again).</summary>
         private static void Reload(CounterSheetView view, int session, string? opener)
         {

@@ -188,6 +188,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             _scrim.IsHitTestVisible = true;
             ShowCard();
             ShowPage(false);
+            PressChip(true);   // WPF :600
             AnimateTo(1);
             return _session;
         }
@@ -202,6 +203,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             _scrim.IsHitTestVisible = false;
             ShowPage(false);
             ShowCard();
+            PressChip(false);   // WPF :620: the chip pops back as the close starts
             if (animate) AnimateTo(0); else Finish(0);
         }
 
@@ -248,6 +250,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             ShowEdge(false);
             _down = false;
             IsVisible = false;
+            PressChip(false);   // WPF :669
             HideAdorners(false);
             KeepPage();
             try { if (DoorWindow.IsActive) DoorWindow.Focus(); } catch (Exception ex) { Log.Debug("PrizeSheet: refocus: {E}", ex.Message); }
@@ -352,6 +355,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             var ask = _wantsClose;
             _disposed = true;
             _clock.Stop();
+            PressChip(false);
             DropPage();
             ask?.Invoke("door-closed");
         }
