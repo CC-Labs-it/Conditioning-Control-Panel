@@ -198,7 +198,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             try
             {
                 var s = CoreSettings.Current;
-                if (delivery == null && await TryShowRemix(s, screens, durationMs, ambient && amount == null, generation, suppressHaptic)) return;
+                if (delivery == null && await TryShowRemix(s, screens, durationMs, ambient && amount == null, generation, suppressHaptic, owner)) return;
                 if (generation != _generation || _closed || owner?.IsCancellationRequested == true) return;
                 var primary = Math.Max(0, screens.ToList().FindIndex(x => x.IsPrimary));
                 var targets = PinkFilterOverlay.ResolveScreenIndices(Services.UI.MonitorTarget.FollowGlobal, s.GlobalTargetMonitor, s.DualMonitorEnabled, screens.Count, primary);
@@ -431,9 +431,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     if (latest.HasValue) ScheduleUnduck(latest.Value);
                 }
             }
-            if (didStart) Views.AvatarTube.AvatarTubeWindow.Live?.ShowFlashVoice(Path.GetFileNameWithoutExtension(path));
+            if (didStart) FlashVoiceText(Path.GetFileNameWithoutExtension(path));
             return length;
         }
+
+        /// <summary>WPF FlashAudioPlaying: the tube's speech bubble shows the clip's line (tests swap it).</summary>
+        internal static Action<string> FlashVoiceText = text => Views.AvatarTube.AvatarTubeWindow.Live?.ShowFlashVoice(text);
 
         /// <summary>Spawn each placed picture on its own dispatcher timer: Task.Delay continuations
         /// were measured landing 1.7 s late here (thread-pool timer), dispatcher timers stayed on time.
@@ -461,13 +464,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 var (bmp, rect, path, screen) = flashes[i];
                 var last = i == flashes.Count - 1;
                 var lead = i == 0 ? delivery : null;
+                var index = i;
                 After(() =>
                 {
                     try
                     {
                         // WPF FlashService.cs:1705-1711 reads the current cap at each spawn.
                         if (refused || _closed || generation != _generation || owner?.IsCancellationRequested == true || OnScreen >= Cap(CoreSettings.Current, ambient)) { Drop(bmp); return; }
-                        refused = !ShowOwned(bmp, rect, path, screen, alpha, fade, timing?.Current ?? lifetime, clickable, ambient, hydraGeneration, inheritMotion, !notified, timing, owner, suppressHaptic, flashes.Count, lead, look);
+                        refused = !ShowOwned(bmp, rect, path, screen, alpha, fade, timing?.Current ?? lifetime, clickable, ambient, hydraGeneration, inheritMotion, !notified, timing, owner, suppressHaptic, flashes.Count, lead, look, index);
                         notified |= !refused;
                     }
                     catch (Exception ex) { refused = true; Log.Error(ex, "Flash: spawn failed"); }
@@ -489,18 +493,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         }
 
         private static bool ShowOwned(Bitmap bmp, PixelRect rect, string path, Screen screen, double alpha, TimeSpan fade,
-            TimeSpan lifetime, bool clickable, bool ambient, int hydraGeneration, FlashMotionStyle? inheritMotion, bool notify, BurstLifetime? timing, CancellationTokenSource? owner, bool suppressHaptic, int batchCount = 1, Delivered? delivery = null, BurstLook? look = null)
+            TimeSpan lifetime, bool clickable, bool ambient, int hydraGeneration, FlashMotionStyle? inheritMotion, bool notify, BurstLifetime? timing, CancellationTokenSource? owner, bool suppressHaptic, int batchCount = 1, Delivered? delivery = null, BurstLook? look = null, int index = 0)
         {
             var generation = Volatile.Read(ref _generation);
             var preview = look?.PreviewV2 == true;
             var s = CoreSettings.Current;
             if (OnScreen >= Cap(s, ambient)) { Drop(bmp); return false; }
-            var multiplier = FlashFxRules.RollLucky(SkillTreeRules.HasSkill(s, FlashFxRules.LuckySkillId), hydraGeneration, remixMirror: false, Rng);
+            // A Jackpot Remix is one flash shown once per targeted monitor (WPF TryShowRemixAsync :1098-1108): every
+            // copy after the first is a mirror, which never rolls lucky or Natasha and pays nothing (:1874, :1884, :2211).
+            RemixFrames.TryGetValue(bmp, out var remix);
+            var mirror = remix != null && index > 0;
+            var multiplier = FlashFxRules.RollLucky(SkillTreeRules.HasSkill(s, FlashFxRules.LuckySkillId), hydraGeneration, remixMirror: mirror, Rng);
             if (multiplier > 1) LuckyProc(App.Mods?.GetLuckyFlashLabel() ?? ConditioningControlPanel.Localization.Loc.Get("skill_lucky_flash"), multiplier);
             var isClickable = MouseClickable(s, clickable || preview);   // WPF FlashService.cs:1788: a v2 preview always takes the mouse
             // WPF FlashService.cs:1878-1890: about 1 in 10 clickable flashes turns red when ChasterFlashDodge is on and Natasha can be booked.
-            // Never a v2 preview (:1884).
-            var natasha = hydraGeneration == 0 && !preview
+            // Never a v2 preview, a remix mirror or a picture a bubble delivered (:1884-1885).
+            var natasha = hydraGeneration == 0 && !preview && !mirror && delivery == null
                 && NatashasFavourite.FlashMayRoll(s.ChasterFlashDodge, isClickable, IdleSeconds())
                 && ChasterHead.Service?.CanBook(NatashasFavourite.EventId) == true
                 && NatashasFavourite.Roll(Rng);
@@ -511,7 +519,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             // An owned burst (Deeper one-shot) stays a window so StopOwned can close it; hosted items carry no owner.
             // A lit Whirlpool drags every still flash (FlashOverlay.Stage rides the windows): those stay windows too.
             // A picture flying out of its bubble moves its window, so it never rides the shared stage.
-            if (owner == null && delivery == null && look == null && !PoolOn() && CanHost(s, clickable, glow.HasGlow, inheritMotion, path, GazeFocus.Instance.IsActive) && !GifFrames.TryGetValue(bmp, out _)
+            // A remix's copies share one decode, which only windows know how to release.
+            if (owner == null && delivery == null && look == null && remix == null && !PoolOn() && CanHost(s, clickable, glow.HasGlow, inheritMotion, path, GazeFocus.Instance.IsActive) && !GifFrames.TryGetValue(bmp, out _)
                 && ShowHosted(bmp, rect, screen, lifetime, timing))
             {
                 if (!suppressHaptic)
@@ -523,14 +532,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 Paid(path, s, hydraGeneration, multiplier);
                 return true;
             }
-            var w = new FlashOverlayWindow(bmp, path, scrolller: IsRemoteLead(delivery))
+            var w = new FlashOverlayWindow(bmp, path, ownsPicture: remix == null, scrolller: IsRemoteLead(delivery))
             {
                 HydraGeneration = hydraGeneration, Ambient = ambient, Lifetime = lifetime, FlashOwner = owner,
                 SpawnedAt = Clock.GetTimestamp(), SpawnScreen = screen, InheritMotion = inheritMotion, Delivery = delivery,
-                IsNatasha = natasha, PreviewV2 = preview,
+                IsNatasha = natasha, PreviewV2 = preview, IsRemix = remix != null,
             };
             // WPF FlashService.cs:1774-1776 + heartbeat :3328-3340: an animated flash plays at the GIF speed slider.
-            if (GifFrames.TryGetValue(bmp, out var gif))
+            if (remix != null)
+            {
+                w.Closed += (_, _) => remix.Release();
+                w.Animate(remix.Frames, GifFrameDelay(remix.Delay, s.FlashGifSpeedMultiplier), ownsFrames: false);
+            }
+            else if (GifFrames.TryGetValue(bmp, out var gif))
             {
                 GifFrames.Remove(bmp);
                 w.Animate(gif.Frames, GifFrameDelay(gif.Delay, s.FlashGifSpeedMultiplier));
@@ -545,7 +559,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }
             timing?.Track(w.SetVoiceLifetime);
             if (notify) { LastDisplayedCount = Math.Max(1, batchCount); Displayed?.Invoke(); }
-            Paid(path, s, hydraGeneration, multiplier);
+            Paid(path, s, hydraGeneration, multiplier, mirror);
             return true;
         }
 
@@ -670,10 +684,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// log and history, the lucky chime, XP (a hydra child with
         /// independent timing pays less; x10 lucky), and the achievement + quest tick, which a linked
         /// hydra child skips only when timing is independent.</summary>
-        internal static void Paid(string path, AppSettings s, int hydraGeneration, int multiplier)
+        internal static void Paid(string path, AppSettings s, int hydraGeneration, int multiplier, bool remixMirror = false)
         {
             App.Sessions?.SessionLog.RecordImages(new[] { path });
             App.MediaHistory?.RecordImages(new[] { path });   // WPF MediaHistoryService.OnFlashDisplayed
+            // WPF FlashService.cs:2210-2211: a remix is ONE flash, its copies on the other monitors pay and count nothing
+            // (ShowImages still logs every copy's path, :1671-1680).
+            if (remixMirror) return;
             if (multiplier > 1 && !s.SuppressPerkNotifications) LuckyChime(s);   // WPF :4441 PerkNotificationsSuppressed
             CoreProgression.AddXP(FlashFxRules.Xp(soundPlaying: Volatile.Read(ref _voiceAttempted) != 0, s.HydraLinkedTiming, hydraGeneration, multiplier), "Flash");
             if (s.HydraLinkedTiming || hydraGeneration == 0)
@@ -705,6 +722,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <summary>A picture that will not be shown, with any animation frames it carries.</summary>
         private static void Drop(Bitmap bmp)
         {
+            if (RemixFrames.TryGetValue(bmp, out var remix)) { remix.Release(); return; }
             if (GifFrames.TryGetValue(bmp, out var gif))
             {
                 GifFrames.Remove(bmp);

@@ -256,7 +256,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private void SwapFace(Bitmap next, System.Collections.Generic.List<Bitmap>? nextFrames, TimeSpan frameDelay, bool keepOld = false)
         {
             _gifTimer?.Stop(); _gifTimer = null;
-            if (_gifFrames is { } frames) for (var i = 1; i < frames.Count; i++) frames[i].Dispose();
+            if (_gifFrames is { } frames && _ownsGifFrames) for (var i = 1; i < frames.Count; i++) frames[i].Dispose();
             _gifFrames = null;
             GifFrameIndex = 0;
             _image.Source = next;

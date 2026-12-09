@@ -14,6 +14,7 @@ using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services.Remix;
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Haptics.Core;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -33,6 +34,7 @@ public class JackpotRemixFlowTests
         var look = (s.FlashGlowEnabled, s.FlashMotionStyle, s.LighterEffects, s.PerformanceMode, s.AutoPerformanceMode);
         var hadLucky = s.UnlockedSkills.Contains("lucky_bimbo");
         var (rng, proc, chime) = (FlashOverlay.Rng, FlashOverlay.LuckyProc, FlashOverlay.LuckyChime);
+        var (after, lead, audio, perks) = (FlashOverlay.After, FlashOverlay.VoiceLead, s.FlashAudioEnabled, s.PerkEffects);
         var dir = Directory.CreateTempSubdirectory("ccp-remix-flow-").FullName;
         var fixture = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Here())!, "..", "..", "Assets/web/dtrh/assets/bubbles/effects/spirals/sp6.gif"));
         var cached = Path.Combine(dir, "remix-fixture.gif");
@@ -46,6 +48,9 @@ public class JackpotRemixFlowTests
         {
             PrizeOwnership.IsGranted = _ => true;
             s.JackpotRemixEnabled = false;
+            // The remix rides the ordinary show path: no wait for the lead, spawns at once, no voice here.
+            FlashOverlay.After = (action, _) => action(); FlashOverlay.VoiceLead = () => Task.CompletedTask;
+            s.FlashAudioEnabled = false; s.PerkEffects = PerkEffectsMode.Full;
             shell.Show();
             // Refresh after the ownership grant, as the purchase row does.
             shell.Close();
@@ -103,6 +108,7 @@ public class JackpotRemixFlowTests
             (s.FlashGlowEnabled, s.FlashMotionStyle, s.LighterEffects, s.PerformanceMode, s.AutoPerformanceMode) = look;
             if (!hadLucky) s.UnlockedSkills.Remove("lucky_bimbo");
             (FlashOverlay.Rng, FlashOverlay.LuckyProc, FlashOverlay.LuckyChime) = (rng, proc, chime);
+            (FlashOverlay.After, FlashOverlay.VoiceLead, s.FlashAudioEnabled, s.PerkEffects) = (after, lead, audio, perks);
             (s.JackpotRemixEnabled, s.MotionLevel, s.FlashClickable, s.CorruptionMode, s.HydraLimit, s.FlashStayUntilPopped, s.GlobalTargetMonitor) = old;
             Directory.Delete(dir, true);
         }
@@ -120,6 +126,7 @@ public class JackpotRemixFlowTests
             var s = CoreSettings.Current;
             var old = (s.GlobalTargetMonitor, s.FlashClickable, s.FlashStayUntilPopped, s.HydraLimit);
             var saved = (CoreHaptics.Service, FlashOverlay.SetLuminance, FlashOverlay.Present, CoreProgression.AddXPProvider);
+            var flow = (FlashOverlay.After, FlashOverlay.VoiceLead, s.FlashAudioEnabled);
             var warning = typeof(FlashOverlay).GetField("_warnedUnavailable", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
             var warned = (bool)warning.GetValue(null)!;
             var settings = new HapticSettings { LuminanceSyncEnabled = true, LuminanceSyncIntensity = 0.6 };
@@ -133,6 +140,8 @@ public class JackpotRemixFlowTests
             try
             {
                 CoreHaptics.Service = haptics;
+                FlashOverlay.After = (action, _) => action(); FlashOverlay.VoiceLead = () => Task.CompletedTask;
+                s.FlashAudioEnabled = false;
                 FlashOverlay.SetLuminance = (value, ms) => calls.Add((value, ms));
                 var (frames, _) = SpiralOverlay.Decode(path, maxFrames: 60);
                 Assert.True(frames.Count > 1);
@@ -162,6 +171,7 @@ public class JackpotRemixFlowTests
                 warning.SetValue(null, warned);
                 host.Close();
                 (CoreHaptics.Service, FlashOverlay.SetLuminance, FlashOverlay.Present, CoreProgression.AddXPProvider) = saved;
+                (FlashOverlay.After, FlashOverlay.VoiceLead, s.FlashAudioEnabled) = flow;
                 (s.GlobalTargetMonitor, s.FlashClickable, s.FlashStayUntilPopped, s.HydraLimit) = old;
                 Directory.Delete(dir, true);
             }
@@ -182,6 +192,105 @@ public class JackpotRemixFlowTests
     }
 
     private sealed class LuckyRandom : Random { public override double NextDouble() => 0; }
+
+    /// <summary>WPF TryShowRemixAsync (FlashService.cs:1094-1116) hands the remix to ShowImages with GetNextSound's
+    /// line, so it plays the voice, ducks, raises the tube's bubble, buzzes the decay haptic per copy (:2092) and pays
+    /// the sound bonus once (8 XP, mirrors pay nothing, :2211); Perk effects Off drops the lucky gold (:1909-1914).</summary>
+    [Theory]
+    [InlineData(PerkEffectsMode.Full)]
+    public Task RemixTakesTheOrdinaryShowPath(PerkEffectsMode perks) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var cache = new FlashLuminanceCacheIsolation();
+        var s = CoreSettings.Current;
+        var old = (s.GlobalTargetMonitor, s.FlashClickable, s.FlashStayUntilPopped, s.HydraLimit, s.FlashAudioEnabled, s.MasterVolume,
+            s.AvatarMuted, s.CompanionVoiceLinesMuted, s.AudioDuckingEnabled, s.DuckingLevel, s.HydraLinkedTiming, s.PerkEffects);
+        var look = (s.FlashGlowEnabled, s.FlashMotionStyle, s.LighterEffects, s.PerformanceMode, s.AutoPerformanceMode);
+        var seams = (FlashOverlay.After, FlashOverlay.VoiceLead, FlashOverlay.AfterVoice, FlashOverlay.Present, FlashOverlay.FlashVoiceText,
+            CoreProgression.AddXPProvider, CoreHaptics.Service, FlashOverlay.Rng, FlashOverlay.LuckyProc, FlashOverlay.LuckyChime);
+        var audio = (CoreAudio.PlayStoppableProvider, CoreAudio.DuckProvider, CoreAudio.UnduckProvider, CoreAudio.DuckGenerationProvider);
+        var mods = (CoreMods.ActiveModPackageProvider, CoreMods.ActiveModIdProvider);
+        var hadLucky = s.UnlockedSkills.Contains("lucky_bimbo");
+        var dir = Directory.CreateTempSubdirectory("ccp-remix-show-").FullName;
+        var fixture = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Here())!, "..", "..", "Assets/web/dtrh/assets/bubbles/effects/spirals/sp6.gif"));
+        var cached = Path.Combine(dir, "remix-fixture.gif");
+        File.Copy(fixture, cached);
+        var voices = Directory.CreateDirectory(Path.Combine(dir, "mod", "resources", "sounds", "flashes_audio")).FullName;
+        var line = Path.Combine(voices, "good line.mp3");
+        File.WriteAllText(line, "test");
+        var settings = new HapticSettings { Enabled = true, FlashDisplayEnabled = true };
+        settings.EnsureV2Migrated();
+        settings.V2.Provider("lovense").Enabled = false;
+        settings.V2.Provider("mock").Enabled = true;
+        settings.V2.Rule(HapticEventKind.FlashDecay).Enabled = true;
+        using var haptics = new HapticService(settings);
+        var buzzes = new List<string>();
+        haptics.HapticTriggered += (_, label) => buzzes.Add(label);
+        var host = new Window();
+        try
+        {
+            var played = new List<string>(); var ducks = new List<int>(); var said = new List<string>(); var xp = new List<double>();
+            CoreAudio.PlayStoppableProvider = (path, _, tag, start, _) => { played.Add(tag + ":" + path); start!(TimeSpan.FromSeconds(4)); return () => { }; };
+            CoreAudio.DuckProvider = n => ducks.Add(n); CoreAudio.UnduckProvider = _ => { }; CoreAudio.DuckGenerationProvider = () => 7;
+            CoreMods.ActiveModIdProvider = () => "custom";
+            CoreMods.ActiveModPackageProvider = () => new ModPackage(new ModManifest(), Path.Combine(dir, "mod"), false);
+            FlashOverlay.After = (action, _) => action(); FlashOverlay.VoiceLead = () => Task.CompletedTask;
+            FlashOverlay.AfterVoice = (_, _) => { }; FlashOverlay.Present = (_, _, _) => true;
+            FlashOverlay.FlashVoiceText = said.Add;
+            CoreProgression.AddXPProvider = (amount, _) => xp.Add(amount);
+            CoreHaptics.Service = haptics;
+            var procs = 0; FlashOverlay.LuckyProc = (_, _) => procs++; FlashOverlay.LuckyChime = _ => { };
+            FlashOverlay.Rng = new LuckyRandom();
+            if (!hadLucky) s.UnlockedSkills.Add("lucky_bimbo");
+            (s.GlobalTargetMonitor, s.FlashClickable, s.FlashStayUntilPopped, s.HydraLimit, s.FlashAudioEnabled, s.MasterVolume,
+                s.AvatarMuted, s.CompanionVoiceLinesMuted, s.AudioDuckingEnabled, s.DuckingLevel, s.HydraLinkedTiming, s.PerkEffects)
+                = (ConditioningControlPanel.Services.UI.MonitorTarget.All, false, false, 20, true, 100, false, false, true, 64, true, perks);
+            (s.FlashGlowEnabled, s.FlashMotionStyle, s.LighterEffects, s.PerformanceMode, s.AutoPerformanceMode)
+                = (true, FlashMotionStyle.Still, LighterEffectsMode.Off, false, false);
+            FlashOverlay._remix = new JackpotRemixDirector(() => new[] { cached }, () => false, () => false,
+                () => true, dir, () => true, () => MotionLevel.Full, () => false,
+                (_, _, _) => Task.FromResult<string?>(null), () => ulong.MaxValue, odds: 1);
+            var screen = host.Screens.All[0];
+            var burst = FlashOverlay.BeginBurst();
+            Assert.True(await FlashOverlay.TryShowRemix(s, new[] { screen, screen }, 2000, true, burst));
+            FlashOverlay.FinishBurst(burst);
+
+            Assert.Equal(new[] { "flash-voice:" + line }, played);         // GetNextSound's line, once per remix
+            Assert.Equal(new[] { 64 }, ducks);                               // ducked for the clip
+            Assert.Equal(new[] { "good line" }, said);                       // the tube's speech bubble
+            Assert.Equal(2, FlashOverlay.Active.Count);                      // one copy per targeted monitor
+            Assert.All(FlashOverlay.Active, a => Assert.True(a.Window.IsRemix));
+            Assert.Equal(2, buzzes.Count(label => label.StartsWith("Flash", StringComparison.Ordinal)));   // decay per copy
+            Assert.Equal(new[] { 80.0 }, xp);                                // 8 (voice playing) x10 lucky, the mirror pays nothing
+            Assert.Equal(1, procs);                                          // only the first copy rolls lucky
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();   // the clip length lands through the UI queue
+            // The voice sets the lifetime: 4 s clip + 1 s (WPF :1573), not the 2 s override.
+            Assert.All(FlashOverlay.Active, a => Assert.Equal(TimeSpan.FromSeconds(5), a.Window.Lifetime));
+            // Perk effects Off: no lucky gold on the copy that rolled it (the 10x is paid either way).
+            var lead = FlashOverlay.Active[0].Window;
+            if (perks == PerkEffectsMode.Off) Assert.Equal(0, lead.GlowPadPx); else Assert.True(lead.GlowPadPx > 0);
+            Assert.Equal(0, FlashOverlay.Active[1].Window.GlowPadPx);
+            var shared = FlashOverlay.RemixOf((global::Avalonia.Media.Imaging.Bitmap)lead.Picture!);
+            Assert.NotNull(shared);
+            FlashOverlay.Active[1].Window.Close();
+            Assert.False(shared!.Released);                                  // the lead still shows the shared decode
+            FlashOverlay.CloseAll(false);
+            Assert.True(shared.Released);
+        }
+        finally
+        {
+            FlashOverlay.CloseAll(false);
+            host.Close();
+            (FlashOverlay.After, FlashOverlay.VoiceLead, FlashOverlay.AfterVoice, FlashOverlay.Present, FlashOverlay.FlashVoiceText,
+                CoreProgression.AddXPProvider, CoreHaptics.Service, FlashOverlay.Rng, FlashOverlay.LuckyProc, FlashOverlay.LuckyChime) = seams;
+            (CoreAudio.PlayStoppableProvider, CoreAudio.DuckProvider, CoreAudio.UnduckProvider, CoreAudio.DuckGenerationProvider) = audio;
+            (CoreMods.ActiveModPackageProvider, CoreMods.ActiveModIdProvider) = mods;
+            if (!hadLucky) s.UnlockedSkills.Remove("lucky_bimbo");
+            (s.GlobalTargetMonitor, s.FlashClickable, s.FlashStayUntilPopped, s.HydraLimit, s.FlashAudioEnabled, s.MasterVolume,
+                s.AvatarMuted, s.CompanionVoiceLinesMuted, s.AudioDuckingEnabled, s.DuckingLevel, s.HydraLinkedTiming, s.PerkEffects) = old;
+            (s.FlashGlowEnabled, s.FlashMotionStyle, s.LighterEffects, s.PerformanceMode, s.AutoPerformanceMode) = look;
+            Directory.Delete(dir, true);
+        }
+    });
 
     [Fact]
     public void ProfileSnapshotAndRevocationRefreshTheToggle() => AvaloniaTestDispatcher.Run(() =>
