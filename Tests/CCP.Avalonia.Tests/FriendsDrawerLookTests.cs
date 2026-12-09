@@ -72,7 +72,8 @@ public sealed class FriendsDrawerLookTests
         foreach (var drawer in new[] { popup, page })
         {
             var head = HeaderOf(drawer);
-            var grad = Assert.IsType<LinearGradientBrush>(head.Background);
+            // Immutable since lane F2 (2026-12-09): a shared static brush must not belong to the thread that first touched it.
+            var grad = Assert.IsType<global::Avalonia.Media.Immutable.ImmutableLinearGradientBrush>(head.Background);
             Assert.Equal(new RelativePoint(0, 0, RelativeUnit.Relative), grad.StartPoint);
             Assert.Equal(new RelativePoint(0, 1, RelativeUnit.Relative), grad.EndPoint);
             Assert.Equal(2, grad.GradientStops.Count);

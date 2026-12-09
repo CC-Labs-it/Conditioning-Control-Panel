@@ -35,7 +35,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private static readonly Color Ink = Color.Parse("#1B1A17"), Pink = Color.Parse("#FF4FA8"), Violet = Color.Parse("#7B5CFF"),
             Gold = Color.Parse("#FFD23F"), Paper = Color.Parse("#F7F5EF"), Plum = Color.Parse("#2A0A1C"), Stamp = Color.Parse("#A3232B"),
             Slate = Color.Parse("#5C5A52");
-        private static readonly IBrush HardShadow = new SolidColorBrush(Color.FromArgb(0x38, 0, 0, 0));
+        // Immutable: a static brush is made on whichever thread first touches this class, and a mutable one is tied
+        // to that thread, so a card drawn after an off-thread first touch threw in the render pass and froze every
+        // window after it (lane F2, 2026-12-09: CI windows shard 2 lost help, help loops and the rail to it).
+        private static readonly IBrush HardShadow = new global::Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromArgb(0x38, 0, 0, 0));
         private static readonly FontFamily Round = new(Platform.AppFonts.PromoRound), Mono = new(Platform.AppFonts.PromoMono);
 
         private readonly string _id;

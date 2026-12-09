@@ -121,6 +121,35 @@ public sealed class PromoCardWindowTests
         return Task.CompletedTask;
     });
 
+    /// <summary>A static brush or pen is built on whichever thread first touches its class; a mutable one belongs to that
+    /// thread, so when a test or a background path touched PromoCardWindow first, the next card threw inside the render
+    /// pass and every window after it stopped drawing and taking clicks (CI windows shard 2, 2026-12-09: help, help loops
+    /// and the rail went red behind it). Shared statics are immutable, which no thread owns.</summary>
+    [Fact]
+    public void SharedStaticBrushesAndPensAreImmutable()
+    {
+        var dir = new System.IO.DirectoryInfo(AppContext.BaseDirectory);
+        while (dir.Parent is not null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "ConditioningControlPanel.sln"))) dir = dir.Parent;
+        var head = System.IO.Path.Combine(dir.FullName, "CCP.Avalonia");
+        var decl = new System.Text.RegularExpressions.Regex(
+            @"static\s+readonly\s+[\w.?]+\s+\w+\s*=\s*new\s+(SolidColorBrush|LinearGradientBrush|RadialGradientBrush|ConicGradientBrush|Pen)\b");
+        var bad = System.IO.Directory.EnumerateFiles(head, "*.cs", System.IO.SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{System.IO.Path.DirectorySeparatorChar}obj{System.IO.Path.DirectorySeparatorChar}")
+                     && !f.Contains($"{System.IO.Path.DirectorySeparatorChar}bin{System.IO.Path.DirectorySeparatorChar}"))
+            .SelectMany(f =>
+            {
+                var text = System.IO.File.ReadAllText(f);
+                return decl.Matches(text).Select(m =>
+                {
+                    var end = text.IndexOf(';', m.Index);
+                    var statement = text[m.Index..end].TrimEnd();
+                    return statement.EndsWith(".ToImmutable()", StringComparison.Ordinal) ? null : $"{System.IO.Path.GetFileName(f)}: {m.Value}";
+                });
+            })
+            .Where(s => s is not null).ToList();
+        Assert.Empty(bad);
+    }
+
     [Fact]
     public Task NotNowAnswersTheAnnouncementAndPanicAnswersNothing() => Run(async () =>
     {
