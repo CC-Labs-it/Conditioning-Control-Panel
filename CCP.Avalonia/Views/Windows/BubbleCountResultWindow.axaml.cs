@@ -174,6 +174,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal static int? LastAnswer { get; private set; }
         internal static void ClearLastAnswers() => (LastCorrectAnswer, LastAnswer) = (null, null);
 
+        /// <summary>WPF BubbleCountResultWindow.xaml.cs:334: with no mod mercy phrases the card says the vocab's collective
+        /// name ("SWEETIES PAY ATTENTION" on vanilla), never a fixed gendered phrase.</summary>
+        internal static string MercyFallbackPhrase() =>
+            $"{ConditioningControlPanel.Localization.VocabTokens.Collective.ToUpperInvariant()} PAY ATTENTION";
+
         public static void ShowOnAllMonitors(int correctAnswer, bool strictMode, Action<bool> onComplete)
         {
             LastCorrectAnswer = correctAnswer;
@@ -432,7 +437,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
 
             // Mod-aware mercy phrases (no answer included!)
-            var mercyPhrases = CoreMods.GetPhrases("BubbleCountMercy") ?? new[] { "GOOD GIRLS PAY ATTENTION" };
+            var mercyPhrases = CoreMods.GetPhrases("BubbleCountMercy")
+                ?? new[] { MercyFallbackPhrase() };
 
             var phrase = mercyPhrases[Random.Shared.Next(mercyPhrases.Length)];
 
