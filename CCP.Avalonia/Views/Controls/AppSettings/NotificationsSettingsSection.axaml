@@ -8,7 +8,9 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
+             xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
              x:Class="ConditioningControlPanel.Avalonia.Views.Controls.AppSettings.NotificationsSettingsSection"
+             rows:RowHue.TintSliders="True"
              d:DesignWidth="760"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -19,17 +21,14 @@
         <TextBlock Text="{loc:Str set2_section_notifications}" Theme="{StaticResource SectionHeader}"/>
 
         <Border Theme="{StaticResource SectionPanel}" Padding="0" Margin="0,0,0,12"
-                BorderBrush="{StaticResource SectionHueNotificationsBorderBrush}">
+                BorderBrush="{StaticResource SectionHueNotificationsBorderBrush}" rows:RowHue.Hue="{StaticResource SectionHueNotifications}">
             <Grid>
                 <Border CornerRadius="11" Background="{StaticResource SectionHueNotificationsWashBrush}"/>
                 <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
                         Background="{StaticResource SectionHueNotificationsBrush}"/>
                 <StackPanel Margin="15,12,15,12">
-                    <Grid MinHeight="34" ColumnDefinitions="*,Auto" ToolTip.Tip="{loc:Str tooltip_intake_nudge_enabled}">
-                        <TextBlock Grid.Column="0" Theme="{StaticResource SettingLabel}"
-                                   Foreground="{StaticResource SectionHueNotificationsBrush}"
-                                   Text="{loc:Str label_intake_nudge_enabled}"
-                                   Margin="0,0,14,0" TextTrimming="CharacterEllipsis"/>
+                    <Grid Theme="{StaticResource OptionRow}" ColumnDefinitions="*,Auto" ToolTip.Tip="{loc:Str tooltip_intake_nudge_enabled}">
+                        <rows:RowLabel Grid.Column="0" Text="{loc:Str label_intake_nudge_enabled}" Emblem="Bell" IsOn="{Binding #ChkIntakeNudge.IsChecked}" Margin="0,0,14,0"/>
                         <CheckBox Grid.Column="1" x:Name="ChkIntakeNudge"
                                   Theme="{StaticResource ToggleStyle}" IsChecked="True"
                                   VerticalAlignment="Center"/>
@@ -38,15 +37,12 @@
                                Foreground="{DynamicResource TextMutedBrush}" FontSize="11"
                                TextWrapping="Wrap" Margin="0,2,0,0"/>
 
-                    <Grid MinHeight="34" Margin="0,10,0,0" ColumnDefinitions="*,Auto"
+                    <Grid Theme="{StaticResource OptionRow}" Margin="0,10,0,0" ColumnDefinitions="*,Auto"
                           ToolTip.Tip="{loc:Str tooltip_suppress_perk_notifications}">
-                        <TextBlock Grid.Column="0" Theme="{StaticResource SettingLabel}"
-                                   Foreground="{StaticResource SectionHueNotificationsBrush}"
-                                   Text="{loc:Str label_suppress_perk_notifications}"
-                                   Margin="0,0,14,0" TextTrimming="CharacterEllipsis"/>
+                        <rows:RowLabel Grid.Column="0" Text="{loc:Str label_suppress_perk_notifications}" Emblem="Bell" Margin="0,0,14,0"/>
                         <!-- WPF 7.2.3 296207d57: Perk effects Full / No cards / Off, index = PerkEffectsMode. -->
-                        <ComboBox Grid.Column="1" x:Name="CmbPerkEffects" Width="130" FontSize="11"
-                                  Theme="{StaticResource DarkComboBoxStyle}" VerticalAlignment="Center">
+                        <ComboBox Grid.Column="1" x:Name="CmbPerkEffects" Width="130"
+                                  Theme="{StaticResource RowComboBoxStyle}" VerticalAlignment="Center">
                             <ComboBoxItem><TextBlock Text="{loc:Str perk_effects_full}"/></ComboBoxItem>
                             <ComboBoxItem><TextBlock Text="{loc:Str perk_effects_no_cards}"/></ComboBoxItem>
                             <ComboBoxItem><TextBlock Text="{loc:Str perk_effects_off}"/></ComboBoxItem>
@@ -57,12 +53,9 @@
                                TextWrapping="Wrap" Margin="0,2,0,0"/>
 
                     <!-- WPF NotificationsSettingsSection.xaml:100-115: the header banner's pool beat. -->
-                    <Grid MinHeight="34" Margin="0,10,0,0" ColumnDefinitions="*,Auto"
+                    <Grid Theme="{StaticResource OptionRow}" Margin="0,10,0,0" ColumnDefinitions="*,Auto"
                           ToolTip.Tip="{loc:Str tooltip_banner_pool_enabled}">
-                        <TextBlock Grid.Column="0" Theme="{StaticResource SettingLabel}"
-                                   Foreground="{StaticResource SectionHueNotificationsBrush}"
-                                   Text="{loc:Str banner_pool_enabled}"
-                                   Margin="0,0,14,0" TextTrimming="CharacterEllipsis"/>
+                        <rows:RowLabel Grid.Column="0" Text="{loc:Str banner_pool_enabled}" Emblem="Words" IsOn="{Binding #ChkBannerPool.IsChecked}" Margin="0,0,14,0"/>
                         <CheckBox Grid.Column="1" x:Name="ChkBannerPool"
                                   Theme="{StaticResource ToggleStyle}" IsChecked="True"
                                   VerticalAlignment="Center"/>

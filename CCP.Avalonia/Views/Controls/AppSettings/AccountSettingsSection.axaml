@@ -13,9 +13,11 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
+             xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
              xmlns:tabs="clr-namespace:ConditioningControlPanel.Avalonia.Views.Tabs"
-             x:Class="ConditioningControlPanel.Avalonia.Views.Controls.AppSettings.AccountSettingsSection">
+             x:Class="ConditioningControlPanel.Avalonia.Views.Controls.AppSettings.AccountSettingsSection"
+             rows:RowHue.TintSliders="True">
 
     <StackPanel>
 
@@ -24,7 +26,7 @@
         <!-- Net-new: who you are, and which bar you clear. Painted by RefreshTierBadge(). -->
         <Border x:Name="AccountTierCard" CornerRadius="12" Padding="0" Margin="0,0,0,12"
                 Background="{DynamicResource ElevatedSurfaceBrush}"
-                BorderBrush="{StaticResource SectionHueAccountBorderBrush}" BorderThickness="1">
+                BorderBrush="{StaticResource SectionHueAccountBorderBrush}" BorderThickness="1" rows:RowHue.Hue="{StaticResource SectionHueAccount}">
             <Grid>
                 <Border CornerRadius="11" Background="{StaticResource SectionHueAccountWashBrush}"/>
                 <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
@@ -202,7 +204,7 @@
 
         <!-- Starts hidden; MainWindow.Patreon.cs:UpdateAccountLinkingUI owns it on WPF. -->
         <Border x:Name="AccountLinkingSection" Background="{DynamicResource DarkerBgBrush}" CornerRadius="12" Padding="0" Margin="0,0,0,12"
-                BorderBrush="{StaticResource SectionHueAccountBorderBrush}" BorderThickness="1" IsVisible="False">
+                BorderBrush="{StaticResource SectionHueAccountBorderBrush}" BorderThickness="1" IsVisible="False" rows:RowHue.Hue="{StaticResource SectionHueAccount}">
             <Grid>
                 <Border CornerRadius="11" Background="{StaticResource SectionHueAccountWashBrush}"/>
                 <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
@@ -244,7 +246,7 @@
 
         <!-- Starts hidden; shown only with a cloud identity. -->
         <Border x:Name="CloudSettingsBackupSection" Background="{DynamicResource DarkerBgBrush}" CornerRadius="12" Padding="0" Margin="0,0,0,12"
-                BorderBrush="{StaticResource SectionHueAccountBorderBrush}" BorderThickness="1" IsVisible="False">
+                BorderBrush="{StaticResource SectionHueAccountBorderBrush}" BorderThickness="1" IsVisible="False" rows:RowHue.Hue="{StaticResource SectionHueAccount}">
             <Grid>
                 <Border CornerRadius="11" Background="{StaticResource SectionHueAccountWashBrush}"/>
                 <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
@@ -281,7 +283,7 @@
         </Border>
 
         <Border x:Name="DataPrivacySection" Background="{DynamicResource DarkerBgBrush}" CornerRadius="12" Padding="0" Margin="0,0,0,12"
-                BorderBrush="{StaticResource SectionHueAccountBorderBrush}" BorderThickness="1" IsVisible="False">
+                BorderBrush="{StaticResource SectionHueAccountBorderBrush}" BorderThickness="1" IsVisible="False" rows:RowHue.Hue="{StaticResource SectionHueAccount}">
             <Grid>
                 <Border CornerRadius="11" Background="{StaticResource SectionHueAccountWashBrush}"/>
                 <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
@@ -294,11 +296,8 @@
                                Foreground="{DynamicResource TextMutedBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,10"/>
 
                     <!-- The same switch as the friends drawer header (WPF FRIENDS PRESENCE row). -->
-                    <Grid MinHeight="34" ColumnDefinitions="*,Auto" ToolTip.Tip="{loc:Str friends_presence_toggle_tip}">
-                        <TextBlock Grid.Column="0" Theme="{StaticResource SettingLabel}"
-                                   Foreground="{StaticResource SectionHueAccountBrush}"
-                                   Text="{loc:Str friends_presence_setting}"
-                                   Margin="0,0,14,0" TextTrimming="CharacterEllipsis"/>
+                    <Grid Theme="{StaticResource OptionRow}" ColumnDefinitions="*,Auto" ToolTip.Tip="{loc:Str friends_presence_toggle_tip}">
+                        <rows:RowLabel Grid.Column="0" Text="{loc:Str friends_presence_setting}" Emblem="Safe" IsOn="{Binding #ChkFriendsPresence.IsChecked}" Margin="0,0,14,0"/>
                         <CheckBox Grid.Column="1" x:Name="ChkFriendsPresence"
                                   Theme="{StaticResource ToggleStyle}" IsChecked="False"
                                   VerticalAlignment="Center"
@@ -332,7 +331,7 @@
 
         <Border x:Name="SupportDevelopmentCard" CornerRadius="12" Padding="0" Margin="0,0,0,12"
                 Background="{DynamicResource ElevatedSurfaceBrush}"
-                BorderBrush="{StaticResource SectionHueAccountBorderBrush}" BorderThickness="1">
+                BorderBrush="{StaticResource SectionHueAccountBorderBrush}" BorderThickness="1" rows:RowHue.Hue="{StaticResource SectionHueAccount}">
             <Grid>
                 <Border CornerRadius="11" Background="{StaticResource SectionHueAccountWashBrush}"/>
                 <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"

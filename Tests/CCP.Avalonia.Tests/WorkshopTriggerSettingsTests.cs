@@ -35,7 +35,7 @@ public class WorkshopTriggerSettingsTests
             var toggle = cell.FindControl<CheckBox>("ChkTriggerModeCompanion")!;
             var panel = cell.FindControl<StackPanel>("TriggerSettingsPanelCompanion")!;
             var slider = cell.FindControl<Slider>("SliderTriggerIntervalCompanion")!;
-            var label = cell.FindControl<TextBlock>("TxtTriggerIntervalCompanion")!;
+            var label = cell.FindControl<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtTriggerIntervalCompanion")!;
             Assert.True(toggle.IsChecked);
             Assert.True(panel.IsVisible);
             Assert.Equal(42, slider.Value);

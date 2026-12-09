@@ -23,8 +23,10 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:vm="clr-namespace:ConditioningControlPanel.Avalonia.Views.Controls.Companion.Runtime"
+             xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
              x:Class="ConditioningControlPanel.Avalonia.Views.Controls.Companion.Runtime.WorkshopTriggersCell"
              x:DataType="vm:WorkshopTriggersCellViewModel"
+             rows:RowHue.TintSliders="True"
              mc:Ignorable="d" d:DesignWidth="312">
 
     <!-- ================================================================
@@ -45,7 +47,7 @@
     <StackPanel>
         <Grid Margin="0,0,0,4">
             <StackPanel Margin="0,0,44,0">
-                <TextBlock Text="{Binding LocTriggerMode}" Theme="{StaticResource CmpCellLabelStyle}"/>
+                <rows:RowLabel Text="{Binding LocTriggerMode}" Emblem="Words" IsOn="{Binding #ChkTriggerModeCompanion.IsChecked}"/>
                 <TextBlock Text="{Binding LocRandomPhrasesHint}" Theme="{StaticResource CmpCellHintStyle}"/>
             </StackPanel>
             <CheckBox x:Name="ChkTriggerModeCompanion" Theme="{DynamicResource ToggleStyle}"
@@ -53,10 +55,10 @@
         </Grid>
 
         <StackPanel x:Name="TriggerSettingsPanelCompanion" IsVisible="False" Margin="0,0,0,9">
-            <Grid>
-                <TextBlock Text="{Binding LocInterval}" Theme="{StaticResource CmpCellLabelStyle}"/>
-                <TextBlock x:Name="TxtTriggerIntervalCompanion" Text="{Binding LocIntervalValue}"
-                           Theme="{StaticResource CmpCellValueStyle}" Foreground="#9370DB"/>
+            <Grid Theme="{StaticResource OptionRow}">
+                <rows:RowLabel Text="{Binding LocInterval}" Emblem="Often" HorizontalAlignment="Left"/>
+                <rows:RowValue x:Name="TxtTriggerIntervalCompanion" Text="{Binding LocIntervalValue}"
+                               HorizontalAlignment="Right" VerticalAlignment="Center"/>
             </Grid>
             <Slider x:Name="SliderTriggerIntervalCompanion" Theme="{DynamicResource PinkSlider}"
                     Minimum="10" Maximum="600" Value="60" Margin="0,4,0,6"/>

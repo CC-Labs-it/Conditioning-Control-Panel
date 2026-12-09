@@ -46,7 +46,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion.Runtime
             var toggle = this.FindControl<CheckBox>("ChkTriggerModeCompanion")!;
             var panel = this.FindControl<StackPanel>("TriggerSettingsPanelCompanion")!;
             var slider = this.FindControl<Slider>("SliderTriggerIntervalCompanion")!;
-            var intervalText = this.FindControl<TextBlock>("TxtTriggerIntervalCompanion")!;
+            var intervalText = this.FindControl<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtTriggerIntervalCompanion")!;
 
             toggle.IsCheckedChanged += (_, _) =>
             {
@@ -121,7 +121,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion.Runtime
                 this.FindControl<CheckBox>("ChkTriggerModeCompanion")!.IsChecked = settings.TriggerModeEnabled;
                 this.FindControl<StackPanel>("TriggerSettingsPanelCompanion")!.IsVisible = settings.TriggerModeEnabled;
                 this.FindControl<Slider>("SliderTriggerIntervalCompanion")!.Value = settings.TriggerIntervalSeconds;
-                this.FindControl<TextBlock>("TxtTriggerIntervalCompanion")!.Text = $"{settings.TriggerIntervalSeconds}s";
+                this.FindControl<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtTriggerIntervalCompanion")!.Text = $"{settings.TriggerIntervalSeconds}s";
             }
             finally { _loading = false; }
         }

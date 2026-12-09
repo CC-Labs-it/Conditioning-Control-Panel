@@ -315,7 +315,7 @@ public sealed class ControlsLocTests
                 var (aware, lib, acc) = ((WorkshopAwarenessCell)panel.Children[0], (WorkshopLibraryCell)panel.Children[1], (WorkshopAccordion)panel.Children[2]);
                 var triggers = ((WorkshopRuntimeVm)acc.DataContext!).Parts.Triggers;
                 SwitchLang("de");
-                Assert.Equal(Loc.Get("label_cooldown_off"), aware.FindControl<TextBlock>("TxtAwarenessCooldownMax")!.Text);
+                Assert.Equal(Loc.Get("label_cooldown_off"), aware.FindControl<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtAwarenessCooldownMax")!.Text);
                 Assert.Equal(Loc.Get("btn_click_to_reveal"), aware.FindControl<TextBlock>("TxtPrivacySpoiler")!.Text);
                 Assert.Equal(Loc.Get("modpicker_name_ccp_default"), lib.FindControl<TextBlock>("TxtHypnotubeModeLabel")!.Text);
                 Press(triggers, "BtnSavePhrasePreset"); var saveDlg = Assert.Single(host.OwnedWindows);

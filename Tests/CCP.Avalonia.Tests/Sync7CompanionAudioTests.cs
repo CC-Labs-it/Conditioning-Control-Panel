@@ -50,11 +50,11 @@ public sealed class Sync7CompanionAudioTests
             Assert.True(service.HasPendingSave);
             service.SaveImmediate();
             Assert.Equal(91, new SettingsService().Current.CompanionVoiceLevel);
-            Assert.Equal("91", cell.FindControl<TextBlock>("TxtVoiceLevelCompanion")!.Text);
+            Assert.Equal("91", cell.FindControl<ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtVoiceLevelCompanion")!.Text);
             service.Current.CompanionVoiceLevel = 22;
             cell.SyncFromSettings();
             Assert.Equal(22, slider.Value);
-            Assert.Equal("22", cell.FindControl<TextBlock>("TxtVoiceLevelCompanion")!.Text);
+            Assert.Equal("22", cell.FindControl<ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtVoiceLevelCompanion")!.Text);
         }
         finally { CoreSettings.ServiceProvider = provider; }
     });
