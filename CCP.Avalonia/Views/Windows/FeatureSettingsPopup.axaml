@@ -3,10 +3,11 @@
 
        Image + {StaticResource EmojiToImageSource} -> plain TextBlock (CLAUDE.md trap 3; Avalonia
                                                       renders colour emoji natively)
-       Button.Template + IsMouseOver trigger       -> the shared DangerButton / ActionButton
-                                                      ControlThemes from Theme/Styles.xaml, the
-                                                      same shape in the app palette (Avalonia has
-                                                      no triggers)
+       Button.Template + IsMouseOver trigger       -> WpfFaceButton (Theme/Styles.xaml) with WPF's
+                                                      radius 5 and fill. The template trigger sets
+                                                      the button's own Background, which loses to
+                                                      the local Background in WPF, so neither button
+                                                      changes on hover there; none here either.
        ValueChanged= / Click=                      -> wired in the constructor, per convention
        Slider (WPF implicit style)                 -> Theme="{StaticResource PinkSlider}"
        ScrollViewer (row-filling by default)       -> VerticalAlignment="Top" + right Padding, see
@@ -63,12 +64,13 @@
 
             <!-- Buttons -->
             <Grid Grid.Row="3" Margin="0,15,0,0" ColumnDefinitions="Auto,*,Auto">
-                <Button x:Name="BtnDelete"
-                        Theme="{StaticResource DangerButton}" Padding="15,8" Cursor="Hand">
+                <Button x:Name="BtnDelete" Theme="{StaticResource WpfFaceButton}" CornerRadius="5"
+                        Background="#F44336" Foreground="White" Padding="15,8" Cursor="Hand">
                     <TextBlock Text="{loc:Str btn_delete}"/>
                 </Button>
-                <Button Grid.Column="2" x:Name="BtnDone"
-                        Theme="{StaticResource ActionButton}" Padding="20,8" Cursor="Hand">
+                <Button Grid.Column="2" x:Name="BtnDone" Theme="{StaticResource WpfFaceButton}" CornerRadius="5"
+                        Background="{DynamicResource PinkBrush}" Foreground="White" Padding="20,8"
+                        FontWeight="SemiBold" Cursor="Hand">
                     <TextBlock Text="{loc:Str btn_done}"/>
                 </Button>
             </Grid>

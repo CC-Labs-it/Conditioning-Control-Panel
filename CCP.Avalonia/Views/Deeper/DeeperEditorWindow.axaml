@@ -210,6 +210,13 @@
             <Setter Property="Margin" Value="0,0,0,8"/>
             <Setter Property="CaretBrush" Value="{DynamicResource TextLightBrush}"/>
             <Setter Property="SelectionBrush" Value="{DynamicResource DeeperAccentTransparent40Brush}"/>
+            <!-- WPF DeeperEditorWindow.xaml:338-346: no hover trigger; keyboard focus turns the border DeeperAccent. -->
+            <Style Selector="^:pointerover /template/ Border#PART_BorderElement">
+                <Setter Property="BorderBrush" Value="{Binding BorderBrush, RelativeSource={RelativeSource TemplatedParent}}"/>
+            </Style>
+            <Style Selector="^:focus-within /template/ Border#PART_BorderElement">
+                <Setter Property="BorderBrush" Value="{DynamicResource DeeperAccentBrush}"/>
+            </Style>
         </ControlTheme>
 
         <!-- TextBlock is not templated, so property-only is safe here (trap 4 does not apply). -->

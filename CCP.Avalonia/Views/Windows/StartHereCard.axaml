@@ -18,7 +18,7 @@
         <StackPanel Margin="26,22,26,22">
             <Grid>
                 <TextBlock Text="{loc:Str starthere_title}" FontSize="24" FontWeight="ExtraBold" Foreground="{DynamicResource PinkBrush}"/>
-                <Button x:Name="BtnX" HorizontalAlignment="Right" VerticalAlignment="Top" AutomationProperties.Name="{loc:Str btn_close}"
+                <Button x:Name="BtnX" Theme="{StaticResource Aero2Button}" HorizontalAlignment="Right" VerticalAlignment="Top" AutomationProperties.Name="{loc:Str btn_close}"
                         Background="Transparent" Foreground="#99FFFFFF" BorderThickness="0" Padding="4,0" Cursor="Hand">
                     <fx:IconGlyph Kind="Dismiss" Size="13"/>
                 </Button>

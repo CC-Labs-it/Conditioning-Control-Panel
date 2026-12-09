@@ -33,26 +33,26 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             var add = this.FindControl<Button>("BtnAdd")!;
             var cancel = this.FindControl<Button>("BtnCancel")!;
 
-            add.Click += (_, _) => Accept();
+            add.Click += async (_, _) => await AcceptAsync();
             cancel.Click += (_, _) => Close();
 
             // WPF focused in the constructor; on Avalonia the window is not shown yet at that point.
             Opened += (_, _) => this.FindControl<TextBox>("TxtUrl")!.Focus();
         }
 
-        private void Accept()
+        // WPF KnowledgeLinkEditorDialog.xaml.cs:24-44: a failed field answers with a "Validation Error"
+        // message box, then takes the focus back.
+        private async System.Threading.Tasks.Task AcceptAsync()
         {
             var txtUrl = this.FindControl<TextBox>("TxtUrl")!;
             var txtTitle = this.FindControl<TextBox>("TxtTitle")!;
             var txtDescription = this.FindControl<TextBox>("TxtDescription")!;
-            var error = this.FindControl<TextBlock>("TxtError")!;
 
             // Validate URL
             var url = txtUrl.Text?.Trim();
             if (string.IsNullOrWhiteSpace(url))
             {
-                error.Text = Loc.Get("msg_enter_url");
-                error.IsVisible = true;
+                await MessageDialog.ShowAsync(this, "Validation Error", Loc.Get("msg_enter_url"));
                 txtUrl.Focus();
                 return;
             }
@@ -61,13 +61,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             var title = txtTitle.Text?.Trim();
             if (string.IsNullOrWhiteSpace(title))
             {
-                error.Text = Loc.Get("msg_enter_title");
-                error.IsVisible = true;
+                await MessageDialog.ShowAsync(this, "Validation Error", Loc.Get("msg_enter_title"));
                 txtTitle.Focus();
                 return;
             }
 
-            error.IsVisible = false;
 
             // Create the link
             Result = new KnowledgeBaseLink

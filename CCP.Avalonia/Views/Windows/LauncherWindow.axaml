@@ -274,6 +274,13 @@
                     <!-- account chip: a click opens the panel's account settings -->
                     <Button x:Name="AccountChipButton" Theme="{StaticResource LauncherBarPill}" Padding="4,0,12,0"
                             Margin="0,0,6,0" Click="AccountChip_Click">
+                        <!-- WPF's account chip is a plain Border inside a bare ContentPresenter button
+                             (LauncherWindow.xaml:412-421): the pill's look, but no hover fill. -->
+                        <Button.Styles>
+                            <Style Selector="Button#AccountChipButton:pointerover /template/ Border#Bg">
+                                <Setter Property="Background" Value="{DynamicResource SurfaceBgBrush}"/>
+                            </Style>
+                        </Button.Styles>
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Border Width="26" Height="26" CornerRadius="13" Background="{DynamicResource AccentGradientBrush}">
                                 <TextBlock x:Name="AvatarInitial" Text="-" Foreground="White" FontFamily="Fredoka, Segoe UI"
@@ -353,10 +360,12 @@
                 <Grid RowDefinitions="190,Auto,*,Auto">
                     <Panel x:Name="PanelArtPlate" Grid.Row="0">
                         <Image Source="avares://CCP.Avalonia/Resources/features/ccp_banner.png" Stretch="UniformToFill"/>
+                        <!-- WPF PanelArtFade (LauncherWindow.xaml.cs:437-442): SurfaceBg at alpha 0, 0x40 at 0.55, then solid. -->
                         <Border IsHitTestVisible="False">
                             <Border.Background>
                                 <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
-                                    <GradientStop Color="Transparent" Offset="0.5"/>
+                                    <GradientStop Color="#00181830" Offset="0"/>
+                                    <GradientStop Color="#40181830" Offset="0.55"/>
                                     <GradientStop Color="{DynamicResource SurfaceBg}" Offset="1"/>
                                 </LinearGradientBrush>
                             </Border.Background>
@@ -420,13 +429,15 @@
             <!-- Declutter 2026-11-15 (WPF feat/declutter-doors): the column opens on two door cards and no
                  tiles; a door's page wears Back and the door's name over the old scroller and grid. -->
             <Grid x:Name="GamesColumn" Grid.Column="2" RowDefinitions="Auto,*">
-                <StackPanel x:Name="DoorPageHeader" Orientation="Horizontal" IsVisible="False" Margin="0,0,0,6">
+                <StackPanel x:Name="DoorPageHeader" Orientation="Horizontal" IsVisible="False">
                     <Button x:Name="DoorBack" Theme="{StaticResource LauncherLink}" VerticalAlignment="Center"
-                            Margin="3,0,6,0" Click="DoorBack_Click">
+                            Margin="5,-3,6,0" Click="DoorBack_Click">
                         <TextBlock x:Name="DoorBackText" FontFamily="Fredoka, Segoe UI" FontSize="15"/>
                     </Button>
-                    <TextBlock x:Name="GamesEyebrow" Text="{loc:Str launcher_section_games}" VerticalAlignment="Center"
-                               FontFamily="Fredoka, Segoe UI" FontSize="22" FontWeight="SemiBold" Margin="6,0,0,0"/>
+                    <!-- WPF LauncherWindow.xaml:593-596: the eyebrow keeps its 9,0,0,4 margin and stretches; the door
+                         page sets the 22 px display face and the hue in code (LauncherWindow.Doors.cs:63-70). -->
+                    <TextBlock x:Name="GamesEyebrow" Text="{loc:Str launcher_section_games}"
+                               FontFamily="Fredoka, Segoe UI" FontSize="22" FontWeight="SemiBold" Margin="9,0,0,4"/>
                 </StackPanel>
                 <ScrollViewer x:Name="GamesScroller" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                               IsVisible="False">

@@ -2,8 +2,7 @@
      Structure, order, spacing and every x:Name preserved. Deviations, all forced:
        Style="{StaticResource X}"  -> Theme="{StaticResource X}"   (local ControlThemes below)
        ChkAgeConfirm (implicit WPF CheckBox = dark dot)
-                                   -> local DlgCheckbox, a copy of Theme/Styles.xaml:DotCheckBoxStyle
-                                      with a Grid so the long label wraps
+                                   -> local DlgCheckbox BasedOn InputCheckBoxTheme (the implicit CheckBox twin)
        ResizeMode="NoResize"       -> CanResize="False"
        Hyperlink                   -> HyperlinkButton NavigateUri (native; replaces Process.Start)
        Click/Checked/Unchecked     -> wired in the constructor
@@ -49,11 +48,8 @@
                     </Border>
                 </ControlTemplate>
             </Setter>
-            <!-- WPF had no disabled trigger here; a disabled Accept looked identical to enabled.
-                 Keeping that would hide the gate on screen, so the fade is added deliberately. -->
-            <Style Selector="^:disabled">
-                <Setter Property="Opacity" Value="0.35"/>
-            </Style>
+            <!-- WPF 7.4.5 has no disabled trigger here (ExplicitContentAcknowledgementDialog.xaml:28-45):
+                 a disabled Accept looks like an enabled one and only refuses the click. Same here. -->
         </ControlTheme>
         <ControlTheme x:Key="DlgPrimaryButton" TargetType="Button" BasedOn="{StaticResource DlgButton}">
             <Setter Property="Background" Value="{StaticResource PinkBrush}"/>
@@ -61,29 +57,11 @@
         <ControlTheme x:Key="DlgSecondaryButton" TargetType="Button" BasedOn="{StaticResource DlgButton}">
             <Setter Property="Background" Value="#3A3A52"/>
         </ControlTheme>
-        <ControlTheme x:Key="DlgCheckbox" TargetType="CheckBox">
+        <!-- WPF ExplicitContentAcknowledgementDialog.xaml:97-103: ChkAgeConfirm wears the implicit Inputs.xaml CheckBox (the house 18px dot) with
+             Foreground #E8E8E8 and FontSize 13 set on the box; InputCheckBoxTheme is that style's twin. -->
+        <ControlTheme x:Key="DlgCheckbox" TargetType="CheckBox" BasedOn="{StaticResource InputCheckBoxTheme}">
             <Setter Property="Foreground" Value="#E8E8E8"/>
             <Setter Property="FontSize" Value="13"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <ControlTemplate TargetType="CheckBox">
-                    <Grid ColumnDefinitions="Auto,*" Background="Transparent">
-                        <Border x:Name="dot" Width="16" Height="16" CornerRadius="8" Margin="0,0,10,0"
-                                Background="#3A3A48" BorderBrush="#5A5A6A" BorderThickness="1"
-                                VerticalAlignment="Center"/>
-                        <ContentPresenter Grid.Column="1" Content="{TemplateBinding Content}"
-                                          ContentTemplate="{TemplateBinding ContentTemplate}"
-                                          VerticalAlignment="Center"/>
-                    </Grid>
-                </ControlTemplate>
-            </Setter>
-            <Style Selector="^:checked /template/ Border#dot">
-                <Setter Property="Background" Value="{DynamicResource PinkBrush}"/>
-                <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
-            </Style>
-            <Style Selector="^:pointerover /template/ Border#dot">
-                <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
-            </Style>
         </ControlTheme>
     </Window.Resources>
 

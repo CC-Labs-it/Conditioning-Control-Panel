@@ -14,6 +14,7 @@
                                           Shape-for-shape: the local Foreground on the button
                                           outranks it, so it was already dead in WPF and is dead
                                           here for the same reason. Kept so the two still diff.
+       BtnClose (stock WPF template)   -> Theme Aero2Button: Aero2's blue plate on hover, Padding 1
 
      The close button carries a TextBlock child rather than Content: Avalonia parses "_" in
      Content as an access key. See the porting notes in CLAUDE.md. -->
@@ -80,9 +81,9 @@
             </StackPanel>
 
             <!-- Close Button -->
-            <Button x:Name="BtnClose" Grid.Column="1" Classes="closeGlyph"
+            <Button x:Name="BtnClose" Grid.Column="1" Classes="closeGlyph" Theme="{StaticResource Aero2Button}"
                     HorizontalAlignment="Right" VerticalAlignment="Top"
-                    Width="24" Height="24" Margin="0,-5,-5,0" Padding="0"
+                    Width="24" Height="24" Margin="0,-5,-5,0"
                     HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                     Background="Transparent" Foreground="{DynamicResource TextMutedBrush}"
                     BorderThickness="0" Cursor="Hand"

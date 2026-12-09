@@ -3,9 +3,10 @@
      diff cleanly. Deviations, all forced:
 
        WindowStyle="None" / ResizeMode="NoResize"  -> SystemDecorations="None" / CanResize="False"
-       AllowsTransparency="True"                   -> TransparencyLevelHint="Transparent" plus
-                                                      Background="Transparent" (the outer Border
-                                                      still paints DarkerBgBrush)
+       AllowsTransparency="True"                   -> TransparencyLevelHint="Transparent"; the window
+                                                      keeps WPF's DarkerBgBrush fill, so the card's
+                                                      12 px corners sit on the same colour (square)
+       Buttons with no style in WPF                -> Aero2Button, WPF's stock template and hover
        Visibility="Collapsed"                      -> IsVisible="False"
        Content="{loc:Str ...}" on a Button         -> a TextBlock child (CLAUDE.md trap 1: Avalonia
                                                       parses "_" in Content as an access key and
@@ -23,7 +24,7 @@
         WindowStartupLocation="CenterOwner"
         SystemDecorations="None"
         TransparencyLevelHint="Transparent"
-        Background="Transparent"
+        Background="{DynamicResource DarkerBgBrush}"
         CanResize="False">
 
     <!-- Wizard v2: this used to be a read-only slideshow. It now WRITES the v2 provider
@@ -39,7 +40,7 @@
                     <TextBlock x:Name="TxtTitle" Text="{loc:Str dialog_haptics_setup_guide}"
                                Foreground="{DynamicResource PinkBrush}" FontSize="18" FontWeight="Bold"/>
                 </StackPanel>
-                <Button x:Name="BtnClose" Grid.Column="1" Width="30" Height="30"
+                <Button x:Name="BtnClose" Theme="{StaticResource Aero2Button}" Grid.Column="1" Width="30" Height="30"
                         Background="Transparent" Foreground="{DynamicResource TextMutedBrush}"
                         BorderThickness="0" FontSize="14" Cursor="Hand"
                         HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
@@ -60,7 +61,7 @@
                                    FontSize="12" TextAlignment="Center" TextWrapping="Wrap"
                                    HorizontalAlignment="Center" MaxWidth="380" Margin="0,0,0,22"/>
 
-                        <Button x:Name="BtnSelectLovense" Width="330" Height="76" Margin="0,8" HorizontalAlignment="Center"
+                        <Button x:Name="BtnSelectLovense" Theme="{StaticResource Aero2Button}" Width="330" Height="76" Margin="0,8" HorizontalAlignment="Center"
                                 Background="#2D2D4A" BorderBrush="{DynamicResource PinkBrush}" BorderThickness="2"
                                 Cursor="Hand" HorizontalContentAlignment="Left">
                             <StackPanel Margin="14,0">
@@ -71,7 +72,7 @@
                             </StackPanel>
                         </Button>
 
-                        <Button x:Name="BtnSelectButtplug" Width="330" Height="76" Margin="0,8" HorizontalAlignment="Center"
+                        <Button x:Name="BtnSelectButtplug" Theme="{StaticResource Aero2Button}" Width="330" Height="76" Margin="0,8" HorizontalAlignment="Center"
                                 Background="#2D2D4A" BorderBrush="{DynamicResource SecondaryBrush}" BorderThickness="2"
                                 Cursor="Hand" HorizontalContentAlignment="Left">
                             <StackPanel Margin="14,0">
@@ -82,7 +83,7 @@
                             </StackPanel>
                         </Button>
 
-                        <Button x:Name="BtnSelectMock" Width="330" Height="76" Margin="0,8" HorizontalAlignment="Center"
+                        <Button x:Name="BtnSelectMock" Theme="{StaticResource Aero2Button}" Width="330" Height="76" Margin="0,8" HorizontalAlignment="Center"
                                 Background="#2D2D4A" BorderBrush="#4A4A6A" BorderThickness="2"
                                 Cursor="Hand" HorizontalContentAlignment="Left">
                             <StackPanel Margin="14,0">
@@ -204,7 +205,7 @@
                             </StackPanel>
                         </Border>
 
-                        <Button x:Name="BtnWizardTestBuzz" IsVisible="False"
+                        <Button x:Name="BtnWizardTestBuzz" Theme="{StaticResource Aero2Button}" IsVisible="False"
                                 HorizontalAlignment="Left" Margin="0,16,0,0"
                                 Background="{DynamicResource PinkBrush}" Foreground="White" BorderThickness="0"
                                 Padding="18,9" FontSize="13" FontWeight="Bold" Cursor="Hand">
@@ -217,7 +218,7 @@
             <!-- Footer -->
             <Grid Grid.Row="2" Background="{DynamicResource PanelBgBrush}" ColumnDefinitions="*,Auto,*">
 
-                <Button x:Name="BtnPrevious"
+                <Button x:Name="BtnPrevious" Theme="{StaticResource Aero2Button}"
                         Grid.Column="0" HorizontalAlignment="Left"
                         Background="#353555" Foreground="White"
                         BorderThickness="0" Padding="20,10" Margin="15,10"
@@ -233,7 +234,7 @@
                     <Ellipse x:Name="Dot3" Width="10" Height="10" Fill="{DynamicResource PanelAccentBrush}" Margin="5,0"/>
                 </StackPanel>
 
-                <Button x:Name="BtnNext"
+                <Button x:Name="BtnNext" Theme="{StaticResource Aero2Button}"
                         Grid.Column="2" HorizontalAlignment="Right"
                         Background="{DynamicResource PinkBrush}" Foreground="White"
                         BorderThickness="0" Padding="20,10" Margin="15,10"
@@ -241,7 +242,7 @@
                     <TextBlock Text="{loc:Str btn_next}"/>
                 </Button>
 
-                <Button x:Name="BtnConnect"
+                <Button x:Name="BtnConnect" Theme="{StaticResource Aero2Button}"
                         Grid.Column="2" HorizontalAlignment="Right"
                         Background="{DynamicResource PinkBrush}" Foreground="White"
                         BorderThickness="0" Padding="20,10" Margin="15,10"
@@ -249,7 +250,7 @@
                     <TextBlock Text="{loc:Str btn_connect}"/>
                 </Button>
 
-                <Button x:Name="BtnDone"
+                <Button x:Name="BtnDone" Theme="{StaticResource Aero2Button}"
                         Grid.Column="2" HorizontalAlignment="Right"
                         Background="#00AA00" Foreground="White"
                         BorderThickness="0" Padding="20,10" Margin="15,10"

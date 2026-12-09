@@ -58,8 +58,9 @@
     </Window.Resources>
 
     <Window.Styles>
-        <!-- The WPF <Style.Triggers> IsMouseOver setter on the ✕ button. -->
-        <Style Selector="Button.closeX:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <!-- The WPF <Style.Triggers> IsMouseOver setter on the ✕ button; dead there and here because the local
+             Foreground outranks it. The button keeps WPF's stock template (Aero2Button), whose blue plate is the hover. -->
+        <Style Selector="Button.closeX:pointerover">
             <Setter Property="Foreground" Value="White"/>
         </Style>
     </Window.Styles>
@@ -131,12 +132,11 @@
             </Border>
 
             <!-- Close button -->
-            <Button x:Name="BtnCloseX" Classes="closeX"
+            <Button x:Name="BtnCloseX" Classes="closeX" Theme="{StaticResource Aero2Button}"
                     AutomationProperties.Name="{loc:Str btn_close}"
                     Grid.Column="1"
                     HorizontalAlignment="Right" VerticalAlignment="Top"
                     Width="28" Height="28" Margin="0,8,12,0"
-                    Padding="0"
                     HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                     Background="Transparent" Foreground="{DynamicResource TextMutedBrush}"
                     BorderThickness="0" Cursor="Hand"
@@ -149,7 +149,7 @@
                     <fx:IconGlyph Kind="Calendar" Size="21" Foreground="{DynamicResource PinkBrush}" VerticalAlignment="Center"/>
                     <TextBlock Text="{loc:Str programs_browse_header}"
                                Foreground="{DynamicResource PinkBrush}"
-                               FontWeight="Bold" FontSize="21"
+                               FontWeight="Bold" FontSize="23"
                                TextWrapping="Wrap" VerticalAlignment="Center"/>
                 </StackPanel>
 

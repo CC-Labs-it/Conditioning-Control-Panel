@@ -23,14 +23,13 @@
         Topmost="True">
 
     <Window.Styles>
-        <Style Selector="Button.close:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <!-- WPF 7.4.5 keeps the stock Aero2 template on all three buttons and adds a Style trigger
+             (RoadmapDiaryDialog.xaml:38/131/145). Aero2's own hover sets its inner border blue by
+             TargetName, so the Background triggers (#FF1493, PanelAccentHover) never show there, and the
+             close mark's Foreground trigger loses to its local Foreground (dead in WPF, dead here the same
+             way; kept so the two diff). Aero2Button is that template. -->
+        <Style Selector="Button.close:pointerover">
             <Setter Property="Foreground" Value="{StaticResource PinkBrush}"/>
-        </Style>
-        <Style Selector="Button.save:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="#FF1493"/>
-        </Style>
-        <Style Selector="Button.cancel:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource PanelAccentHoverBrush}"/>
         </Style>
     </Window.Styles>
 
@@ -53,7 +52,7 @@
                     <TextBlock x:Name="TxtStepTitle" Text="{loc:Str label_the_blank_slate}"
                                Foreground="{StaticResource PinkBrush}" FontSize="20" FontWeight="Bold"/>
                 </StackPanel>
-                <Button x:Name="BtnCloseX" Classes="close" Content="X" HorizontalAlignment="Right" VerticalAlignment="Top"
+                <Button x:Name="BtnCloseX" Classes="close" Theme="{StaticResource Aero2Button}" Content="X" HorizontalAlignment="Right" VerticalAlignment="Top"
                         Background="Transparent" Foreground="{DynamicResource TextMutedBrush}"
                         BorderThickness="0" FontSize="16" FontWeight="Bold"
                         Cursor="Hand" Padding="5"/>
@@ -134,13 +133,13 @@
             <!-- Buttons -->
             <StackPanel Grid.Row="5" Orientation="Horizontal"
                         HorizontalAlignment="Center" Margin="0,15,0,0">
-                <Button x:Name="BtnSaveNote" Classes="save" Background="{StaticResource PinkBrush}"
+                <Button x:Name="BtnSaveNote" Classes="save" Theme="{StaticResource Aero2Button}" Background="{StaticResource PinkBrush}"
                         Foreground="White" Padding="20,10"
                         BorderThickness="0" Cursor="Hand" Margin="0,0,10,0"
                         FontWeight="Bold">
                     <TextBlock x:Name="TxtSaveNote" Text="{loc:Str btn_save_note}"/>
                 </Button>
-                <Button x:Name="BtnClose" Classes="cancel" Background="{DynamicResource PanelAccentBrush}"
+                <Button x:Name="BtnClose" Classes="cancel" Theme="{StaticResource Aero2Button}" Background="{DynamicResource PanelAccentBrush}"
                         Foreground="White" Padding="20,10"
                         BorderThickness="0" Cursor="Hand">
                     <TextBlock Text="{loc:Str btn_close}"/>

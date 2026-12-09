@@ -256,7 +256,8 @@
                         <StackPanel Grid.Row="1" Margin="0,12,0,0">
                             <TextBlock x:Name="PreviewName" Foreground="White" FontSize="14" FontWeight="Bold"
                                        TextTrimming="CharacterEllipsis"/>
-                            <SelectableTextBlock x:Name="PreviewPath" Foreground="#7A7A90" FontSize="11" Margin="0,4,0,0"
+                            <SelectableTextBlock x:Name="PreviewPath" Foreground="#9A9AB0" FontSize="11" Margin="0,4,0,0"
+                                       SelectionBrush="{DynamicResource PinkBrush}"
                                        TextWrapping="Wrap" MaxHeight="54"/>
                         </StackPanel>
 
