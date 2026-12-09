@@ -49,7 +49,8 @@ public sealed class HeaderLevelLiveTests
             // XP row's LVL chip is a filled pill that carries the label.
             Assert.Null(shell.FindControl<TextBlock>("TxtLevel"));
             Assert.Null(shell.FindControl<TextBlock>("TxtHeaderVersion"));
-            Assert.Same(shell.FindControl<Border>("LevelChip"), shell.FindControl<TextBlock>("TxtLevelLabel")!.Parent);
+            // WPF MainWindow.xaml:1878-1886: the label rides a Grid inside the chip, over its sheen and drop band.
+            Assert.Same(shell.FindControl<Border>("LevelChip"), (shell.FindControl<TextBlock>("TxtLevelLabel")!.Parent as Grid)?.Parent);
             Assert.Equal("LVL 10", Text("TxtLevelLabel"));
             Assert.Equal($"5 / {(int)Need(10)} XP", Text("TxtXP"));
             var bar = shell.FindControl<Border>("XPBar")!;
