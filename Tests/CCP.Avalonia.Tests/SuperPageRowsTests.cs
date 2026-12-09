@@ -110,6 +110,9 @@ public sealed class SuperPageRowsTests
             Assert.Equal(words.IsChecked, service.Current.SteamWordsInFog);
             var creep = rows.GetLogicalDescendants().OfType<ComboBox>().Single();
             Assert.Equal(3, creep.Items.Count);
+            // WPF PinkFilterFeatureControl.Creep.cs:57-64: every row carries a local TextLight Foreground.
+            var light = global::Avalonia.Application.Current!.FindResource("TextLightBrush");
+            Assert.All(creep.Items.OfType<ComboBoxItem>(), i => Assert.Same(light, i.Foreground));
             creep.SelectedIndex = 2;
             Assert.Equal(CreepSpeed.Fast, service.Current.SuperCreepSpeed);
         }

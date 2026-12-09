@@ -9,10 +9,8 @@
        TextBox.Resources <Style TargetType=     -> CornerRadius="8" on the TextBox itself; the WPF
          "Border"> CornerRadius hack               hack existed because WPF's TextBox has no such
                                                    property, Avalonia's does
-       ComboBox.ItemContainerStyle              -> <ComboBox.Styles> with a ComboBoxItem selector;
-         + Trigger IsHighlighted                   the trigger becomes ComboBoxItem:pointerover.
-                                                   A Style (not a ControlTheme) only sets
-                                                   properties, so trap 4 in CLAUDE.md does not bite
+       ComboBox.ItemContainerStyle              -> a local ItemContainerTheme carrying the stock
+         + Trigger IsHighlighted                   Aero2 row WPF falls back to (see the combo)
        SystemColors.WindowBrushKey override     -> dropped; that resource key is WPF-only and the
                                                    dropdown popup is already dark in this theme
        ComboBoxItem IsSelected="True"           -> SelectedIndex="0" on the ComboBox
@@ -33,6 +31,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
+        xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
         x:Class="ConditioningControlPanel.Avalonia.Views.Windows.QuizCategoryEditorWindow"
         Title="{loc:Str dialog_custom_quiz_category}"
         Width="700" Height="750"
@@ -104,17 +103,67 @@
                     <ComboBox x:Name="CboTemplate" FontSize="13" Foreground="White"
                               Background="#20FFFFFF" BorderBrush="#30FFFFFF" BorderThickness="1"
                               Padding="8,6" SelectedIndex="0" HorizontalAlignment="Stretch">
-                        <ComboBox.Styles>
-                            <Style Selector="ComboBoxItem">
+                        <!-- WPF's ItemContainerStyle (QuizCategoryEditorWindow.xaml:97-109) is keyless with no
+                             BasedOn, so it replaces the implicit Inputs.xaml row and the rows fall back to the
+                             stock Aero2 ComboBoxItem template: square 1px-bordered rows with the system blue
+                             tints, no accent dot. Its IsHighlighted pink never shows, because Aero2's template
+                             triggers set the row border's Background directly and outrank the item's own. The
+                             six states below are Aero2's MultiTriggers; WPF focuses the row under the pointer
+                             (ComboBox.NotifyComboBoxItemMouseEnter), hence FocusOnPointerEntry. -->
+                        <ComboBox.ItemContainerTheme>
+                            <ControlTheme TargetType="ComboBoxItem">
                                 <Setter Property="Foreground" Value="White"/>
                                 <Setter Property="Background" Value="{DynamicResource DarkerBgBrush}"/>
+                                <Setter Property="BorderBrush" Value="Transparent"/>
+                                <Setter Property="BorderThickness" Value="1"/>
                                 <Setter Property="Padding" Value="8,6"/>
-                            </Style>
-                            <Style Selector="ComboBoxItem:pointerover">
-                                <Setter Property="Background" Value="#30FF69B4"/>
-                                <Setter Property="Foreground" Value="White"/>
-                            </Style>
-                        </ComboBox.Styles>
+                                <Setter Property="Cursor" Value="Hand"/>
+                                <Setter Property="FocusAdorner" Value="{x:Null}"/>
+                                <Setter Property="fx:InputFx.FocusOnPointerEntry" Value="True"/>
+                                <Setter Property="HorizontalContentAlignment" Value="Left"/>
+                                <Setter Property="VerticalContentAlignment" Value="Center"/>
+                                <Setter Property="Template">
+                                    <ControlTemplate TargetType="ComboBoxItem">
+                                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                                BorderBrush="{TemplateBinding BorderBrush}"
+                                                BorderThickness="{TemplateBinding BorderThickness}"
+                                                Padding="{TemplateBinding Padding}">
+                                            <ContentPresenter x:Name="PART_ContentPresenter"
+                                                              Content="{TemplateBinding Content}"
+                                                              ContentTemplate="{TemplateBinding ContentTemplate}"
+                                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+                                        </Border>
+                                    </ControlTemplate>
+                                </Setter>
+                                <Style Selector="^:not(:selected):pointerover:not(:focus) /template/ Border#Bd">
+                                    <Setter Property="Background" Value="#1F26A0DA"/>
+                                    <Setter Property="BorderBrush" Value="#A826A0DA"/>
+                                </Style>
+                                <Style Selector="^:selected:not(:pointerover):focus /template/ Border#Bd">
+                                    <Setter Property="Background" Value="#3D26A0DA"/>
+                                    <Setter Property="BorderBrush" Value="#FF26A0DA"/>
+                                </Style>
+                                <Style Selector="^:selected:pointerover /template/ Border#Bd">
+                                    <Setter Property="Background" Value="#2E0080FF"/>
+                                    <Setter Property="BorderBrush" Value="#99006CD9"/>
+                                </Style>
+                                <Style Selector="^:selected:not(:pointerover):not(:focus) /template/ Border#Bd">
+                                    <Setter Property="Background" Value="#3DDADADA"/>
+                                    <Setter Property="BorderBrush" Value="#FFDADADA"/>
+                                </Style>
+                                <Style Selector="^:not(:selected):not(:pointerover):focus /template/ Border#Bd">
+                                    <Setter Property="BorderBrush" Value="#FF26A0DA"/>
+                                </Style>
+                                <Style Selector="^:not(:selected):pointerover:focus /template/ Border#Bd">
+                                    <Setter Property="Background" Value="#5426A0DA"/>
+                                    <Setter Property="BorderBrush" Value="#FF26A0DA"/>
+                                </Style>
+                                <Style Selector="^:disabled /template/ Border#Bd">
+                                    <Setter Property="TextElement.Foreground" Value="#FF6D6D6D"/>
+                                </Style>
+                            </ControlTheme>
+                        </ComboBox.ItemContainerTheme>
                         <ComboBoxItem Content="{loc:Str btn_blank_write_your_own}" Tag=""/>
                         <ComboBoxItem Content="{loc:Str btn_copy_from_sissy}" Tag="sissy"/>
                         <ComboBoxItem Content="{loc:Str btn_copy_from_bambi}" Tag="bambi"/>

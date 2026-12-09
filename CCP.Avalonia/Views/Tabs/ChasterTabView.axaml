@@ -403,7 +403,11 @@
                                TextWrapping="Wrap" MaxWidth="480" HorizontalAlignment="Left" Margin="0,8,0,12" PointerReleased="SetupHint_PointerReleased"/>
                     <WrapPanel x:Name="HeroPills" Margin="0,10,0,0"/>
                     <StackPanel x:Name="LockRow" Orientation="Horizontal" Margin="0,8,0,0" IsVisible="False">
-                        <ComboBox x:Name="CmbLock" FontSize="16" Width="320" MinHeight="48" SelectionChanged="CmbLock_SelectionChanged"/>
+                        <!-- ChasterTabView.xaml:591-593: WPF paints this one picker white with black text inline over the
+                                             implicit Inputs.xaml chrome (r8 field, grey border, accent on hover and open), and
+                                             FillLockPicker gives every row a local black Foreground, which outranks the item
+                                             template's light text on hover and selection, so the dark dropdown lists black rows. -->
+                                        <ComboBox x:Name="CmbLock" FontSize="16" Foreground="Black" Background="White" Width="320" MinHeight="48" SelectionChanged="CmbLock_SelectionChanged"/>
                         <Border x:Name="UseLockPill" IsVisible="{Binding #BtnUseLock.IsVisible}" BorderBrush="#99E0B052" BorderThickness="1.5"
                                 CornerRadius="12" MinHeight="48" Background="#E0B052" ToolTip.Tip="{loc:Str chaster_lock_use_tip}">
                         <Button x:Name="BtnUseLock" Theme="{StaticResource CirceCta}" Padding="20,0" Height="48" Background="#E0B052"
