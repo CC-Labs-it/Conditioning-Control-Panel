@@ -204,10 +204,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     Loc.Get("tiergate_see_tiers"), () => ShowVaultGate(null, verdict.Required >= Models.PatreonTier.Level2 ? 2 : 1));
         }
 
+        /// <summary>WPF TcHostService.OpenTierCard (:319-331): a game's "nudge" calls StartPatreonReconnectFromGate or
+        /// ShowVaultGate(null, tier) straight, with no Lockdown check (WPF ShowVaultGate has none), so the T&amp;C tier card
+        /// opens during Lockdown too. The shell's own padlocks and toasts keep their P05 refusals.</summary>
+        internal void OpenTierCardFromGame(int tier)
+        {
+            if (TierGate.ReconnectIsTheAnswer()) { _ = ReconnectFromGate(); return; }
+            ShowVaultGateCore(null, tier);
+        }
+
         /// <summary>WPF ShowVaultGate. Null feature = the tier as a whole (the TierGate toast's "See tiers").</summary>
         internal void ShowVaultGate(string? featureKey, int tier)
         {
             if (LockdownActive) return;   // P05: the toast's "See tiers" is a door too
+            ShowVaultGateCore(featureKey, tier);
+        }
+
+        private void ShowVaultGateCore(string? featureKey, int tier)
+        {
             try { Dialogs.VaultGateDialog.ShowOffer(this, featureKey, tier, () => OpenAppSettingsSection("account")); }
             catch (System.Exception ex)
             {

@@ -228,20 +228,38 @@ public sealed partial class GameWindowTests
         finally { (s.PanicKey, s.PanicKeyEnabled) = (oldKey, oldEnabled); }
     });
 
-    [Fact]
-    public void Tc_NudgeDuringLockdownOpensNoDoorAndHoldsNothing() => RunTc("small", (_, w, sent) =>
+    // WPF TcHostService.OpenTierCard (:319-331): the nudge holds the run (suspend focus) and opens the tier card, with no
+    // Lockdown check there or in ShowVaultGate; docs/avalonia-decisions.html records no owner decision against it.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Tc_NudgeHoldsTheRunAndOpensTheTierCardAsWpfDoesInLockdownToo(bool lockdown) => RunTc("small", (shell, w, sent) =>
     {
         var old = LockdownService.Current;
+        var oldShell = GameWindow.TcShell;
+        GameWindow.TcShell = () => shell;
+        var oldReconnect = TierGate.ReconnectIsTheAnswerProvider;
+        TierGate.ReconnectIsTheAnswerProvider = () => false;
         var ld = LockdownService.Current = new LockdownService();
         try
         {
-            ld.Activate(TimeSpan.FromMinutes(30));
+            if (lockdown) ld.Activate(TimeSpan.FromMinutes(30));
             w.HandleMessage("{\"type\":\"nudge\",\"where\":\"ending\",\"want\":\"upgrade\"}");
             Dispatcher.UIThread.RunJobs();
-            Assert.Empty(sent);   // no suspend(focus): the run is never held behind a door that cannot open
+            var hold = Assert.Single(sent, f => (string?)f["type"] == "suspend");
+            Assert.Equal(TcHostRules.Suspend(true, TcHostRules.ReasonFocus).ToString(Newtonsoft.Json.Formatting.None),
+                hold.ToString(Newtonsoft.Json.Formatting.None));
+            Assert.NotNull(ConditioningControlPanel.Avalonia.Views.Dialogs.VaultGateDialog.Open);
             Assert.True(GameWindow.IsAnyOpen());
         }
-        finally { ld.Deactivate(); LockdownService.Current = old; }
+        finally
+        {
+            ConditioningControlPanel.Avalonia.Views.Dialogs.VaultGateDialog.Open?.Close();
+            ld.Deactivate();
+            LockdownService.Current = old;
+            GameWindow.TcShell = oldShell;
+            TierGate.ReconnectIsTheAnswerProvider = oldReconnect;
+        }
     });
 
     private const string TcPulse = "{\"type\":\"haptic\",\"level\":0.6,\"ms\":2000}";
