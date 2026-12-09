@@ -82,9 +82,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         {
             if (previewFullscreen) return key is Key.Escape or Key.F11; // WPF xaml.cs:836-843: the rest goes to the page
             if ((mods & KeyModifiers.Alt) != 0) return false;
+            // Every Ctrl chord is a WebView2 accelerator, and WPF's KeyDown (xaml.cs:5041-5160) checks no modifier on
+            // Space, Home, End, the arrows, the brackets, R and H, so Ctrl plus any of them acts as the bare key there.
             if ((mods & KeyModifiers.Control) != 0)
                 return key is Key.D0 or Key.NumPad0 or Key.Z or Key.Y or Key.V or Key.A or Key.S or Key.E
-                    || (hasSetSelection && key is Key.C or Key.X) || (hasAnySelection && key == Key.D);
+                    or Key.Space or Key.Home or Key.End or Key.Left or Key.Right or Key.OemOpenBrackets or Key.OemCloseBrackets
+                    or Key.R or Key.H
+                    || (hasSetSelection && key is Key.C or Key.X) || (hasAnySelection && key is Key.D or Key.Delete or Key.Escape);
             if ((mods & KeyModifiers.Shift) != 0) return key is Key.Left or Key.Right;
             return key is Key.Home or Key.End or Key.Left or Key.Right
                 || (hasAnySelection && key is Key.Delete or Key.Escape);
