@@ -71,6 +71,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         /// <summary>Slide progress, 0 up and 1 down (tests).</summary>
         internal double Progress => _p;
 
+        /// <summary>The scrim, so a game sheet's strip over the window's top edge dims with it (WPF ScrimLayer).</summary>
+        internal Border ScrimLayer => _scrim;
+
+        /// <summary>The sheet is fully up again (WPF Retracted): a game sheet thaws its game here.</summary>
+        internal event Action? Retracted;
+
+        /// <summary>WPF FocusDoorOnClose: a game sheet leaves the keyboard to the game's own close hook.</summary>
+        internal bool FocusDoorOnClose { get; set; } = true;
+
         private CounterSheetView(Window door, Control bar, string from, Func<Control?>? walletChip)
         {
             DoorWindow = door; _bar = bar; _from = from; _walletChip = walletChip;
@@ -119,6 +128,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                 else if (!_down) ScheduleWarm();   // WPF OnDoorVisibleChanged: a hidden door warms when it shows
             };
             door.Closed += (_, _) => OnDoorClosed();
+            AmbientFxCanvas.Env.MotionGateChanged += OnAmbientChanged;
         }
 
         /// <summary>RenderProof sample (--render-all builds every view): the sheet down over an empty door with its
@@ -181,6 +191,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             UpdateLayout();
             if (!PlaceSlot()) { if (!_down) IsVisible = false; return 0; }
             EnsurePage();
+            ShowPageToBrowser(true);   // WPF Open: the slot shows again (the waiting card covers the first paint)
             _session = ++_sessions;
             _wantsClose = wantsClose;
             _down = true;
@@ -253,7 +264,35 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             PressChip(false);   // WPF :669
             HideAdorners(false);
             KeepPage();
-            try { if (DoorWindow.IsActive) DoorWindow.Focus(); } catch (Exception ex) { Log.Debug("PrizeSheet: refocus: {E}", ex.Message); }
+            ShowPageToBrowser(CounterSheetRulesHead.PageShownToBrowser(down: false, AmbientFxCanvas.Env.PanelQuiet));   // WPF Finish :666
+            try { if (FocusDoorOnClose && DoorWindow.IsActive) DoorWindow.Focus(); } catch (Exception ex) { Log.Debug("PrizeSheet: refocus: {E}", ex.Message); }
+            try { Retracted?.Invoke(); } catch (Exception ex) { Log.Debug("PrizeSheet: retracted hook: {E}", ex.Message); }
+        }
+
+        // ============================== the closed page and the browser (WPF OnAmbientChanged :833-840) ==============================
+
+        /// <summary>How the page is shown to its engine (tests swap it; the default tells the WebHost).</summary>
+        internal static Action<Control, bool> PageBrowserVisibility { get; set; } =
+            (page, shown) => (page as WebHost)?.SetPageShownToBrowser(shown);
+
+        /// <summary>What the page was last told (null: never told, the engine's own default of shown).</summary>
+        internal bool? PageShownToBrowserNow { get; private set; }
+
+        private void ShowPageToBrowser(bool shown)
+        {
+            if (_page is not { } page || PageShownToBrowserNow == shown) return;
+            PageShownToBrowserNow = shown;
+            try { PageBrowserVisibility(page, shown); }
+            catch (Exception ex) { Log.Debug("PrizeSheet: page visibility: {E}", ex.Message); }
+        }
+
+        /// <summary>While the engine, a session or a Lockdown runs the closed sheet's page is hidden to its browser, which then
+        /// stops painting it (a kept page is a live compositor beside the overlays); it comes back warm when the show ends,
+        /// and an open shows it at once.</summary>
+        private void OnAmbientChanged()
+        {
+            if (_disposed || _down || _page == null) return;
+            ShowPageToBrowser(CounterSheetRulesHead.PageShownToBrowser(down: false, AmbientFxCanvas.Env.PanelQuiet));
         }
 
         /// <summary>The slab down-right: IN once the sheet has landed (a short fade, Gentle's floor), OUT at once.</summary>
@@ -292,8 +331,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                 double sd = CounterSheetRules.ShadowDip, gap = CounterSheetRules.GapUnderBarDip;
                 _shadow.Margin = new Thickness(f.Left + sd, f.Top + gap + sd, 0, 0);
                 (_shadow.Width, _shadow.Height) = (f.Width, Math.Max(0, f.Height - gap));
-                // From the bar's top down (the rail and header too), with a hole where the wallet chip is.
-                double top = Math.Max(0, tl.Y);
+                // From the bar's top down (the rail and header too), with a hole where the wallet chip is. A game sheet's
+                // strip dims itself, so its scrim starts under it (WPF PlaceSlot :760).
+                double top = _walletChip == null ? Math.Max(0, f.Top) : Math.Max(0, tl.Y);
                 _scrim.Margin = new Thickness(0, top, 0, 0);
                 var all = new RectangleGeometry(new Rect(0, 0, Math.Max(0, w), Math.Max(0, h - top)));
                 _scrim.Clip = WalletChipRect() is { } chip
@@ -354,6 +394,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         {
             var ask = _wantsClose;
             _disposed = true;
+            AmbientFxCanvas.Env.MotionGateChanged -= OnAmbientChanged;
             _clock.Stop();
             PressChip(false);
             DropPage();

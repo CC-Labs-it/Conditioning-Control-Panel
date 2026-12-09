@@ -302,6 +302,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             _pageUrl = null;
             (_pageReady, _fresh, _live, _used, _resetting, _earlyReady) = (false, false, false, false, false, false);
             _resetWatch.Stop();
+            PageShownToBrowserNow = null;
             if (page == null) return;
             _pageSlot.Children.Remove(page);
             (page as IDisposable)?.Dispose();

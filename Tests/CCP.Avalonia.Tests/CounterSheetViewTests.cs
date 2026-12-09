@@ -131,6 +131,51 @@ public sealed class CounterSheetViewTests
         });
     });
 
+    /// <summary>WPF CounterSheetView.cs:666 and :833-840: a closed sheet keeps its page for the next press, and while the engine,
+    /// a session or a Lockdown runs that page is hidden to its browser, which stops painting it; the show's end shows it again
+    /// and an open always shows it at once.</summary>
+    [Fact]
+    public void AClosedSheetsPageStopsPaintingWhileTheShowRuns() => AvaloniaTestDispatcher.Run(() =>
+    {
+        Platform();
+        WithMotion(MotionLevel.Off, () =>
+        {
+            var (oldTell, oldPage) = (CounterSheetView.PageBrowserVisibility, CounterSheetView.PageFactory);
+            var told = new List<bool>();
+            var d = MakeDoor();
+            try
+            {
+                CounterSheetView.PageFactory = _ => new Border();
+                CounterSheetView.PageBrowserVisibility = (_, shown) => told.Add(shown);
+                var sheet = CounterSheetView.Mount(d.Window, d.Root, d.Bar, CounterSheetRules.FromLauncher, () => d.Chip);
+                int s1 = sheet.Open(_ => { });
+                Assert.Equal(new[] { true }, told);
+                sheet.Close(s1, animate: true);
+                Assert.Equal(new[] { true }, told);   // no show running: the closed page stays warm, as WPF keeps it
+                ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.SetShowRunning(true);
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(new[] { true, false }, told);   // the engine started: the closed page stops painting
+                Assert.False(sheet.PageShownToBrowserNow);
+                int s2 = sheet.Open(_ => { });
+                Assert.Equal(new[] { true, false, true }, told);   // an open shows it at once
+                sheet.Close(s2, animate: true);
+                Assert.Equal(new[] { true, false, true, false }, told);   // closed while the show runs: hidden again
+                ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.SetShowRunning(false);
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(new[] { true, false, true, false, true }, told);   // the show ended: warm again
+                Assert.True(CounterSheetRulesHead.PageShownToBrowser(down: true, panelQuiet: true));
+                Assert.False(CounterSheetRulesHead.PageShownToBrowser(down: false, panelQuiet: true));
+                Assert.True(CounterSheetRulesHead.PageShownToBrowser(down: false, panelQuiet: false));
+            }
+            finally
+            {
+                ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.SetShowRunning(false);
+                (CounterSheetView.PageBrowserVisibility, CounterSheetView.PageFactory) = (oldTell, oldPage);
+                d.Window.Close();
+            }
+        });
+    });
+
     /// <summary>Headless render evidence (CCP_TEST_EVIDENCE_DIR): nobody has seen this sheet in the real app.</summary>
     internal static void ShootIf(Window w, string name)
     {
