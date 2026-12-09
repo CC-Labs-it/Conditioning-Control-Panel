@@ -224,6 +224,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 chosen.BannerId ?? "none", chosen.Accent ?? "none", chosen.TitleId ?? "none",
                 chosen.PinnedAchievements.Count, chosen.AvatarDeco ?? "none", chosen.Charms.Count);
             ApplyOwnProfileWardrobe();
+            RefreshProfileBubble();   // WPF OnOwnLookChanged (MainWindow.ProfileCosmetics.cs:509-517): the account chip too
             if (Platform.AccountSeed.Sync is { } sync) _ = sync.PushCosmeticsAsync(chosen);
         }
     }
