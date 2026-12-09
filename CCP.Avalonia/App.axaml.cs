@@ -695,7 +695,10 @@ namespace ConditioningControlPanel.Avalonia
                 {
                     case "pink_filter": Views.Overlays.PinkFilterOverlay.ShowTimed(host, duration, opacity); break;
                     case "spiral": Views.Overlays.SpiralOverlay.ShowTimed(host, duration, opacity); break;
-                    case "braindrain": Views.Overlays.ChaosFlashOverlay.Show(host); break;
+                    case "braindrain":
+                        var (washMs, washOpacity) = Views.Overlays.ChaosFlashOverlay.WashFor(overlay.BraindrainOpacity, duration);
+                        Views.Overlays.ChaosFlashOverlay.Show(host, washMs, washOpacity);
+                        break;
                 }
                 return;
             }

@@ -59,6 +59,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private static bool CanShow =>
             SkipPlatformChecksForTests || (!_refused && X11Overlay.IsAvailable && X11Overlay.IsCompositing);
 
+        /// <summary>WPF EffectPayloadFiring.Overlay (:55-59): a pop that carries its own opacity (the glitch bubble, 30 %)
+        /// washes for the payload's scaled duration at it; a Chaos braindrain takes the wash's defaults.</summary>
+        internal static (int DurationMs, double Opacity) WashFor(double? payloadOpacity, int payloadDurationMs) =>
+            payloadOpacity is double o ? (payloadDurationMs, o) : (ChaosFlashWash.DefaultDurationMs, ChaosFlashWash.DefaultOpacity);
+
         /// <summary>WPF Show: wash a random flash-pool image for <paramref name="durationMs"/> at
         /// <paramref name="opacity"/>. Silent no-op with an empty pool or no composited overlay.
         /// <paramref name="host"/> is any attached visual, used to reach the screens.</summary>
