@@ -82,6 +82,53 @@ public sealed class SuperCornerTileTests
             Assert.IsAssignableFrom<global::Avalonia.Media.ISolidColorBrush>(tip.BorderBrush).Color);
     });
 
+    /// <summary>The slip under the LIVE tooltip theme (Theme/Styles.xaml:104-121, the WPF MainWindow.xaml:22 twin): the
+    /// slip's own glass, gold edge and padding win over the theme's pink defaults, and the theme's square corner is the
+    /// one a WPF player sees (a shadowless tip sits in a non-layered popup, which draws CornerRadius as square).</summary>
+    [Fact]
+    public void TheCornerTipKeepsItsLookUnderTheLiveTooltipTheme() => AvaloniaTestDispatcher.Run(() =>
+    {
+        ShellTestPlatform.Ensure();
+        var oldLanguage = global::ConditioningControlPanel.Localization.LocalizationManager.Instance.CurrentLanguage;
+        global::ConditioningControlPanel.Localization.LocalizationManager.Instance.SetLanguage("en");
+        Window? w = null;
+        try
+        {
+            var tip = Assert.IsType<ToolTip>(new SuperCorner(SuperEffect.Scrawl, bottomRight: false).BuildTip());
+            tip.HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Left;
+            tip.VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Top;
+            tip.Margin = new Thickness(20);
+            w = new Window
+            {
+                Width = 320, Height = 200, Content = tip,
+                Background = new global::Avalonia.Media.Immutable.ImmutableSolidColorBrush(global::Avalonia.Media.Color.FromRgb(0x24, 0x20, 0x30)),
+            };
+            w.Show();
+            Dispatcher.UIThread.RunJobs();
+            var chrome = global::Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(tip).OfType<global::Avalonia.Controls.Border>().First();
+            Assert.Equal(global::Avalonia.Media.Color.FromArgb(0xF5, 0x1A, 0x1A, 0x2E),
+                Assert.IsAssignableFrom<global::Avalonia.Media.ISolidColorBrush>(chrome.Background).Color);
+            Assert.Equal(global::Avalonia.Media.Color.FromRgb(0xFF, 0xCF, 0x6B),
+                Assert.IsAssignableFrom<global::Avalonia.Media.ISolidColorBrush>(chrome.BorderBrush).Color);
+            Assert.Equal(new Thickness(1), chrome.BorderThickness);
+            Assert.Equal(new Thickness(10, 8, 10, 8), chrome.Padding);
+            Assert.Equal(new CornerRadius(0), chrome.CornerRadius);
+            Assert.True(chrome.Bounds.Width > 100 && chrome.Bounds.Width <= 252, $"the slip wraps at 250: {chrome.Bounds.Width}");
+            if (Environment.GetEnvironmentVariable("CCP_Y27_PROOF") is { Length: > 0 } dir)
+            {
+                System.IO.Directory.CreateDirectory(dir);
+                using var rtb = new global::Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(320, 200), new Vector(96, 96));
+                rtb.Render(w);
+                rtb.Save(System.IO.Path.Combine(dir, "corner-tip-live-theme.png"));
+            }
+        }
+        finally
+        {
+            w?.Close();
+            global::ConditioningControlPanel.Localization.LocalizationManager.Instance.SetLanguage(oldLanguage);
+        }
+    });
+
     [Fact]
     public void TheCornerIsTheCutTriangleOnly() => AvaloniaTestDispatcher.Run(() =>
     {
