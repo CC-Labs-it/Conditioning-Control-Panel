@@ -34,10 +34,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         private bool _monitorPopulating;
         private AppSettings? _hooked;
 
+        private readonly global::ConditioningControlPanel.Avalonia.Views.Controls.FogTwoToneBlock _fogTwoTone;
+
         public PinkFilterFeatureControl()
         {
             InitializeComponent(); // generated: loads the XAML and fills the x:Name fields
-            SuperBoxMain.Body = global::ConditioningControlPanel.Avalonia.Controls.Super.SuperPageRows.Steam();   // the gold box's own rows (WPF SuperRows)
+            // Two-tone fog sits at the top of the Creep box, outside the fog's own rows, and mixes with the
+            // colour picked on this page (WPF PinkFilterFeatureControl.xaml:161, .cs:18); then the gold
+            // box's own rows (WPF SuperRows).
+            _fogTwoTone = new global::ConditioningControlPanel.Avalonia.Views.Controls.FogTwoToneBlock { OwnColour = EffectiveColor };
+            SuperBoxMain.Body = new StackPanel
+            {
+                Children =
+                {
+                    _fogTwoTone,
+                    global::ConditioningControlPanel.Avalonia.Controls.Super.SuperPageRows.Steam(),
+                },
+            };
 
             ChkEnable.IsCheckedChanged += ChkEnable_Changed;
             ChkUnderEffects.IsCheckedChanged += ChkUnderEffects_Changed;
@@ -247,6 +260,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         {
             var (r, g, b) = EffectiveColor();
             ColorSwatch.Background = new SolidColorBrush(Color.FromRgb(r, g, b));
+            if (_fogTwoTone is { IsLoaded: true } block) block.Rebuild();   // the "too close" line follows the colour (WPF .cs:250)
         }
 
         /// <summary>The colour the tint renders. One copy, on the host that paints it.</summary>

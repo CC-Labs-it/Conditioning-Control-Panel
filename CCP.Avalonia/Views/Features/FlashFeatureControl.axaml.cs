@@ -34,7 +34,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             // InitializeComponent, not AvaloniaXamlLoader.Load: only the generated one assigns the
             // x:Name fields, and everything below reads them.
             InitializeComponent();
-            SuperBoxMain.Body = global::ConditioningControlPanel.Avalonia.Controls.Super.SuperPageRows.Deck();   // the gold box's own rows (WPF SuperRows)
+            // The gold box's own rows (WPF SuperRows), then the Deck's looks: the card frame and the word
+            // behind the card live with the Deck's other options (WPF FlashFeatureControl.xaml:515-516).
+            SuperBoxMain.Body = new StackPanel
+            {
+                Children =
+                {
+                    global::ConditioningControlPanel.Avalonia.Controls.Super.SuperPageRows.Deck(),
+                    new global::ConditioningControlPanel.Avalonia.Views.Controls.LookRow { Slot = "card" },
+                    new global::ConditioningControlPanel.Avalonia.Views.Controls.LookRow { Slot = "behind" },
+                },
+            };
 
             ChkEnable.IsCheckedChanged += ChkEnable_Changed;
             BtnTestFlash.Click += (_, _) => Overlays.FlashOverlay.TriggerOnce(this);
