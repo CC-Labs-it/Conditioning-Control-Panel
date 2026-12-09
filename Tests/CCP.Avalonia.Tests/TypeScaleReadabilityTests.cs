@@ -33,7 +33,7 @@ public sealed class TypeScaleReadabilityTests
         // A Fluent-icon heading reads {loc:StrBare key} beside its own IconGlyph (fluent-icons 2026-10-10).
         var bare = global::ConditioningControlPanel.Avalonia.Controls.IconText.Bare(text);
         return root.GetLogicalDescendants().OfType<TextBlock>().First(t => t.Text == text
-            || (t.Text == bare && t.Theme != null && t.Theme == t.FindResource("SectionHeader")));
+            || (t.Text == bare && t.Theme != null && (t.Theme == t.FindResource("SectionHeader") || t.Theme == t.FindResource("SettingsCardTitle"))));
     }
 
     [Fact]
@@ -68,11 +68,11 @@ public sealed class TypeScaleReadabilityTests
                 Assert.Equal(13.5, subtitle.FontSize);                   // Type.PageSubtitle
                 Assert.Equal(TextSecondary, Ink(subtitle));
 
-                // SectionHeader is the eyebrow now: 11 Bold Consolas, no local 14 (the Settings door
+                // A Settings card title wears SettingsCardTitle, 22 SemiBold like WPF 7.4.5 (the Settings door
                 // sections keep their own SectionHue ink, as in WPF).
-                var eyebrow = ByText(page, "section_audio");
-                Assert.Equal(11, eyebrow.FontSize);
-                Assert.Equal(FontWeight.Bold, eyebrow.FontWeight);
+                var audioTitle = ByText(page, "section_audio");
+                Assert.Equal(22, audioTitle.FontSize);
+                Assert.Equal(FontWeight.SemiBold, audioTitle.FontWeight);
 
                 shell.ShowTab("playeyes");
                 Dispatcher.UIThread.RunJobs();
