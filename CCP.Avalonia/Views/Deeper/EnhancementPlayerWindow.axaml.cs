@@ -361,7 +361,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             _btnChange.Click += (_, _) => BtnChange_Click();
             _btnCreateNewEnhancement.Click += (_, _) => BtnCreateNewEnhancement_Click();
             _btnUnloadEnhancement.Click += (_, _) => Unload();
-            this.FindControl<Button>("BtnEyeTracking")!.Click += (_, _) => BtnEyeTracking_Click();
             AddHandler(KeyDownEvent, OnVideoHostKeyDown, global::Avalonia.Interactivity.RoutingStrategies.Tunnel); Deactivated += (_, _) => _pressed.Clear();
             AddHandler(KeyUpEvent, OnPlayerKeyUp, global::Avalonia.Interactivity.RoutingStrategies.Tunnel);
             _videoBrowser.NavigationCompleted += OnVideoNavigationCompleted;
@@ -1101,14 +1100,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             UpdatePlayhead(0);
             _txtStatus.Text = Loc.Get("deeper_player_status_stopped");
             UpdateStatusPill();
-        }
-
-        private void BtnEyeTracking_Click()
-        {
-            // The eye-tracking toggle itself is EyeTracking_Click in EnhancementPlayerWindow.Webcam.cs (the XAML's
-            // Click): WebcamTracker start and stop, the awaited consent gate and WPF's prompts. This second
-            // handler on the same button only notes the press in the debug log.
-            Log.Debug("EnhancementPlayer(Avalonia): eye tracking pressed");
         }
 
         private void AdjustVideoZoom(double delta)

@@ -188,6 +188,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             InitDashboardBrowserFold(); // MainShellWindow.DashboardFold.cs (WPF MainWindow.xaml.cs:3505)
             InitializeRememberButton(); // MainShellWindow.Remember.cs (WPF MainWindow.xaml.cs:3508)
             InitializeMicActivePill(); // MainShellWindow.SheListening.cs (WPF MainWindow.xaml.cs:3594 WireMicActivePill)
+            InitializeTakeoverVoiceUi(); // MainShellWindow.TakeoverUi.cs (WPF MainWindow.TakeoverUi.cs:22 InitTakeoverVoiceUi)
             InitializeStatPills(); // MainShellWindow.UiUpdates.cs (WPF MainWindow.xaml.cs:3726 StartStatPillUpdateTimer)
             InitializeWebcamActivePill(); // MainShellWindow.SafetyPills.cs (WPF LabTab.cs:134 WireWebcamActivePill)
             InitializeFocusGaze();        // MainShellWindow.LabTab.cs (WPF MainWindow.xaml.cs:262 HookFocusGazeService)

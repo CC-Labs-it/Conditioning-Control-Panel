@@ -278,6 +278,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var sp = VoiceSpeech;
             if (sp?.IsAvailable != true || _avatarTubeWindow == null) return;
             if (Interlocked.CompareExchange(ref _voiceBusyFlag, 1, 0) != 0) return;
+            // The Takeover orb and readout follow every capture (TakeoverUi.cs); an engine seeded late is picked up here.
+            if (Dispatcher.UIThread.CheckAccess()) HookTakeoverVoiceUi(); else Dispatcher.UIThread.Post(HookTakeoverVoiceUi);
             var cts = new CancellationTokenSource();
             _voicePromptCts = cts;
             _userVoiceTurn = allowCommands;
@@ -291,13 +293,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     if (!CoreSettings.Current.SpokenMantrasEnabled) return;
                 }
                 if (cts.IsCancellationRequested) return;
-                // WPF OnSpeechPartial / OnSpeechLevel, for this prompt only.
-                EventHandler<string> partial = (_, t) => Dispatcher.UIThread.Post(() => ShowVoiceHeard(t));
-                EventHandler<double> level = (_, l) => Dispatcher.UIThread.Post(() => SetVoiceLevel(l));
-                sp.PartialTranscript += partial;
-                sp.LevelChanged += level;
-                try { await SpokenMantra.RunAsync(App.MantraVoice, MantraHost(sp, cts.Token), cts.Token).ConfigureAwait(false); }
-                finally { sp.PartialTranscript -= partial; sp.LevelChanged -= level; }
+                await SpokenMantra.RunAsync(App.MantraVoice, MantraHost(sp, cts.Token), cts.Token).ConfigureAwait(false);
             }
             catch (Exception ex) { Log.Warning(ex, "RequestVoiceCommand failed"); }
             finally

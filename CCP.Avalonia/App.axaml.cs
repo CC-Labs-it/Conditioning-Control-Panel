@@ -744,6 +744,15 @@ namespace ConditioningControlPanel.Avalonia
                     media.OnMediaStopped("chaos-browser-unavailable");
                 return;
             }
+            // WPF EffectPayloadFiring.cs:20 BrainDrainMelt (:70-98): ten seconds of the melt, or nothing when a drain is
+            // already up or the blur dial is at 0 (a keyword trigger's "Brain Drain" lands here, ccp-bugs #1214).
+            // Panic ends it through the "brain-drain" and "bubble-host" rows.
+            if (payload is Services.Chaos.BrainDrainMeltPayload)
+            {
+                if ((host ?? (Visual?)Views.Overlays.BubblePayloadHost.HostProvider()) is { } meltHost)
+                    Views.Overlays.BubblePayloadHost.BrainDrainMelt(meltHost);
+                return;
+            }
             Serilog.Log.Information("Chaos payload {Payload} not fired: no effect runner on this head yet", payload.DisplayName);
         }
 
