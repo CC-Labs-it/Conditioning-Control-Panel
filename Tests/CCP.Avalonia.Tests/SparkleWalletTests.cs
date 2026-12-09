@@ -15,6 +15,8 @@ using ConditioningControlPanel.Avalonia.Views.Controls;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Prizes;
+using ConditioningControlPanel.Avalonia.Views.Games;
 using Xunit;
 using AvApp = ConditioningControlPanel.Avalonia.App;
 
@@ -97,6 +99,43 @@ public sealed class SparkleWalletTests
         }
     });
 
+    [Fact]
+    public void AFlightForTheAwardKeepsTheBadgeQuietEvenAfterALaterCredit() => AvaloniaTestDispatcher.Run(() =>
+    {
+        // WPF MainWindow.SparkleWallet.cs:118 asks the flight about the award's own balance: a later credit
+        // that lands before this award is presented must not bring the "+N" badge out beside the stars.
+        Platform();
+        var s = CoreSettings.Current;
+        var old = (s.SkillPoints, s.MotionLevel, s.PerformanceMode);
+        var oldStop = CoreAudio.PlayStoppableProvider;
+        MainShellWindow? shell = null;
+        try
+        {
+            CoreAudio.PlayStoppableProvider = (_, _, _, _, done) => { done?.Invoke(); return () => { }; };
+            (s.SkillPoints, s.MotionLevel, s.PerformanceMode) = (1000, MotionLevel.Full, false);
+            shell = new MainShellWindow { Width = 1400, Height = 900 };
+            shell.Show();
+            shell.Activate();
+            Dispatcher.UIThread.RunJobs();
+            var wallet = shell.Named<SparkleWallet>("HeaderSparkleWallet")!;
+            SparklesLedger.Write(s, 1100, SparkleSource.Place);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(SparkleFlightDirector.Covers(1100));
+            s.SkillPoints = 1150;   // a second credit already in the ledger
+            SparklePointRewards.PublishCredit(1000, 1100, SparklePointSource.Place);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(wallet.RewardShowing);
+        }
+        finally
+        {
+            SparkleFlightDirector.Stop();
+            Dispatcher.UIThread.RunJobs();
+            shell?.Close();
+            CoreAudio.PlayStoppableProvider = oldStop;
+            (s.SkillPoints, s.MotionLevel, s.PerformanceMode) = old;
+        }
+    });
+
     private static bool AwardSubscribed(object target) =>
         (typeof(SparklePointRewards).GetField(nameof(SparklePointRewards.Awarded),
             System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
@@ -165,6 +204,65 @@ public sealed class SparkleWalletTests
             (s.MotionLevel, s.PerformanceMode) = old;
             BeatLoop.Time = TimeProvider.System;
         }
+    });
+
+    [Fact]
+    public void AClickOutsideAnOpenCardClosesItAndStillLands() => AvaloniaTestDispatcher.Run(() =>
+    {
+        // WPF StaysOpen=false (SparkleWallet.xaml:73, :94): the press outside closes the card and the
+        // control under it still gets its click; a press on the card's own opener only closes it
+        // (_dismissedByWalletPress / _dismissedByHelpPress, SparkleWallet.xaml.cs:55-86).
+        Platform();
+        Window? w = null;
+        try
+        {
+            var wallet = new SparkleWallet { HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Left,
+                VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Top };
+            var other = new Button { Content = "x", Width = 60, Height = 30,
+                HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Right,
+                VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Bottom };
+            int otherClicks = 0;
+            other.Click += (_, _) => otherClicks++;
+            var grid = new Grid();
+            grid.Children.Add(wallet);
+            grid.Children.Add(other);
+            // Tall enough that the 360 px help card opens below the pill, as under the panel header (a short window
+            // pushes it up over the "?").
+            w = new Window { Width = 700, Height = 1000, Content = grid };
+            w.Show();
+            Dispatcher.UIThread.RunJobs();
+            var walletButton = wallet.FindControl<Button>("WalletButton")!;
+            var help = wallet.FindControl<Button>("HelpButton")!;
+            void Click(Control c)
+            {
+                var p = c.TranslatePoint(new Point(c.Bounds.Width / 2 - (c == walletButton ? 30 : 0), c.Bounds.Height / 2), w)!.Value;
+                w.MouseDown(p, MouseButton.Left);
+                w.MouseUp(p, MouseButton.Left);
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            Click(walletButton);
+            Assert.True(wallet.InviteOpen);
+            Click(other);
+            Assert.False(wallet.InviteOpen);
+            Assert.Equal(1, otherClicks);
+
+            Click(walletButton);
+            Assert.True(wallet.InviteOpen);
+            Click(walletButton);
+            Assert.False(wallet.InviteOpen);
+            Click(walletButton);
+            Assert.True(wallet.InviteOpen);
+            Click(other);
+
+            Click(help);
+            Assert.True(wallet.HelpOpen);
+            Click(help);
+            Assert.False(wallet.HelpOpen);
+            Click(help);
+            Assert.True(wallet.HelpOpen);
+        }
+        finally { w?.Close(); }
     });
 
     [Fact]
@@ -312,5 +410,31 @@ public sealed class SparkleWalletTests
             Assert.Equal("41", points.Text);
         }
         finally { w?.Close(); CoreSettings.ServiceProvider = oldProvider; }
+    });
+
+    /// <summary>Audit c10 item 14 (WPF SparkleWallet.xaml.cs:118): while the Sparkles flight holds an older
+    /// number on screen, the screen reader still hears the real balance.</summary>
+    [Fact]
+    public void TheAccessibleNameReadsTheBalanceNeverTheHeldNumber() => AvaloniaTestDispatcher.Run(() =>
+    {
+        Platform();
+        Window? w = null;
+        try
+        {
+            var wallet = new SparkleWallet();
+            w = new Window { Width = 300, Height = 100, Content = wallet };
+            w.Show();
+            Dispatcher.UIThread.RunJobs();
+            var button = wallet.FindControl<Button>("WalletButton")!;
+            wallet.SetBalance(1500);
+            wallet.HoldShown(1200);
+            wallet.SetBalance(1500);
+            var expected = ConditioningControlPanel.Localization.Loc.GetF("sparkle_wallet_balance",
+                1500.ToString("N0", System.Globalization.CultureInfo.CurrentCulture));
+            Assert.Equal(expected, global::Avalonia.Automation.AutomationProperties.GetName(button));
+            wallet.ReleaseShown();
+            Assert.Equal(expected, global::Avalonia.Automation.AutomationProperties.GetName(button));
+        }
+        finally { w?.Close(); }
     });
 }

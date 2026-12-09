@@ -98,8 +98,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (!_sparkleWalletActive || !ReferenceEquals(CoreSettings.Current, creditedSettings)) return;
                 // Read the current ledger: another purchase or award may have occurred while queued.
                 RefreshSparkleWalletBalance();
-                // WPF :92: a flight showing (or owed) this credit wins over the "+N" badge.
-                if (IsVisible && WindowState != WindowState.Minimized && !Games.SparkleFlightDirector.Covers(CoreSettings.Current.SkillPoints))
+                // WPF :118: a flight showing (or owed) this credit wins over the "+N" badge; asked by the award's own balance.
+                if (IsVisible && WindowState != WindowState.Minimized && !Games.SparkleFlightDirector.Covers(award.Balance))
                     HeaderWallet?.ShowReward(award.Amount);
             }
             if (Dispatcher.UIThread.CheckAccess()) Present();
