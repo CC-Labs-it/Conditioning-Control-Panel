@@ -229,14 +229,85 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 motion = PrizeCounterRules.MotionWire(s.MotionLevel, GentleVisuals.On),
                 gentle = GentleVisuals.On, reducedMotion = !UiMotionPreference.AnimationsEnabled,   // WPF :535 ClientAreaAnimation
                 tab = !RainV2Gate.On && PrizeCounterRules.IsRainId(Tab) ? null : Tab,
-                from = From, wears = GameWindow.CounterWearsFor(From), goes = ShownPlaces.Goes(From, s.EmiDeskEnabled), platform = "desktop",
+                from = From, wears = GameWindow.CounterWearsFor(From),
+                // WPF :659: what the account wears now in the in-place families (the sheet's Wearing marks).
+                worn = WornNow(),
+                goes = ShownPlaces.Goes(From, s.EmiDeskEnabled), platform = "desktop",
                 companion = CompanionName.ForActiveMod(), rainV2 = RainV2Gate.On,
             });
             // WPF BuildInit (:606): a Studio look row's locked chip (CONTRACT "Studio doors"): the page opens on that
             // item, this open only.
             if (Pick is { } pick) { init["pick"] = pick; Pick = null; }
             DecorateInit?.Invoke(init);
+            // WPF :617-622: the active mod's Disco hues (CONTRACT.md, sheet additions), the desktop ball's own palette.
+            try
+            {
+                var pal = DiscoPaletteNow();
+                var rgb = new uint[pal.Count];
+                for (int i = 0; i < rgb.Length; i++) rgb[i] = pal[i];
+                if (SheetHostRules.DiscoWire(rgb) is { } disco) init["disco"] = new JArray(disco);
+            }
+            catch (Exception ex) { Log.Debug("PrizeCounter: disco hues: {E}", ex.Message); }
+            // WPF :626: the colour the pink filter draws (CONTRACT.md, sheet additions): the Two-tone preview's colour one.
+            try { init["fogColour"] = SheetHostRules.FogColourWire(s.PinkFilterColor, FilterRgbNow()); }
+            catch (Exception ex) { Log.Debug("PrizeCounter: fog colour: {E}", ex.Message); }
             return init;
+        }
+
+        /// <summary>WPF DiscoPaletteSource.Current: the active mod's hues, as the desktop ball wears them (settable for tests).</summary>
+        internal static Func<ConditioningControlPanel.BubbleCore.DiscoPalette> DiscoPaletteNow { get; set; } =
+            ConditioningControlPanel.Avalonia.Views.Overlays.BubbleOverlay.DiscoPaletteNow;
+
+        /// <summary>WPF <c>App.Mods?.GetFilterColorRgb()</c>: the active mod's filter colour, the one the pink tint
+        /// overlay falls back to (<c>PinkFilterOverlay</c>) when the player picked none (settable for tests).</summary>
+        internal static Func<(byte R, byte G, byte B)?> FilterRgbNow { get; set; } = () => CoreMods.GetFilterColorRgb();
+
+        /// <summary>WPF WornNow (:671): the ids worn now in the families the counter wears in place: the own profile
+        /// frame and picture, and EMI's desk hat and toy (the real account only: a preview Wear never reaches the desk).
+        /// Never throws.</summary>
+        internal static string[] WornNow()
+        {
+            var ids = new List<string>();
+            try
+            {
+                var own = OwnLookNow();
+                if (own.FrameId != null) ids.Add(own.FrameId);
+                if (own.AvatarId != null) ids.Add(own.AvatarId);
+            }
+            catch (Exception ex) { Log.Debug("PrizeCounter: worn profile: {E}", ex.Message); }
+#if DEBUG
+            if (GameWindow.CounterPreviewOn()) return ids.ToArray();
+#endif
+            try
+            {
+                var desk = Windows.EmiDesk.EmiDeskWindow.CurrentDeskItems();
+                if (desk.Hat != null) ids.Add(desk.Hat);
+                if (desk.Toy != null) ids.Add(desk.Toy);
+            }
+            catch (Exception ex) { Log.Debug("PrizeCounter: worn desk: {E}", ex.Message); }
+            return ids.ToArray();
+        }
+
+        /// <summary>WPF OwnProfileLook.Current: the real account's sanitized frame and picture; in the DEBUG shop preview,
+        /// the preview's own frame and picture over them (a preview that wears no picture keeps the account's).</summary>
+        private static ConditioningControlPanel.Services.ProfileEquip.ProfileSlots OwnLookNow()
+        {
+            var real = ConditioningControlPanel.Services.ProfileEquip.ProfileSlots.Of(
+                Windows.MainShellWindow.SanitizeOwnWardrobe(CoreSettings.Current.ProfileCosmetics));
+#if DEBUG
+            if (GameWindow.CounterPreviewOn())
+            {
+                var p = GameWindow.CounterPreview();
+                var (frame, avatar) = p.ProfileWorn();
+                string? Known(string? id, bool isFrame)
+                {
+                    if (string.IsNullOrWhiteSpace(id) || ShopCosmeticsRegistry.Find(id) is not { } item || (isFrame ? !item.IsFrame : !item.IsAvatar)) return null;
+                    return p.Owns(id) ? id : null;
+                }
+                return new(Known(frame, true), Known(avatar, false) ?? real.AvatarId);
+            }
+#endif
+            return real;
         }
     }
 }
