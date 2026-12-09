@@ -337,6 +337,28 @@ public sealed class BrainDrainMeltWiringTests
         return Task.CompletedTask;
     });
 
+    /// <summary>WPF BrainDrainLayer.Pulse (:296-302): the slam moves the blur radius and the draw alpha only, and the
+    /// pump keeps the melt amplitude SetIntensity last set (<c>_pump?.SetBlur(Sigma, _meltAmplitude)</c>); the gentle
+    /// pulse goes through SetIntensity, so there the warp follows the eased strength.</summary>
+    [Fact]
+    public Task APulseSlamKeepsTheMeltAmplitude() => Run((owner, pumps) =>
+    {
+        CoreSettings.Current.BrainDrainBlurStrength = 40;
+        BrainDrainOverlay.Start(owner);
+        Assert.All(pumps, p => Assert.True(p.Melt));
+        BrainDrainOverlay.SetPulse(1, slam: true);
+        Assert.Equal(80, BrainDrainOverlay.PulseIntensity);
+        Assert.All(pumps, p => Assert.Equal(BrainDrainLook.Sigma(80, 4), p.Sigma, 5));
+        Assert.All(pumps, p => Assert.Equal(BrainDrainLook.MeltAmplitude(40, 4), p.MeltAmplitude, 5));
+        Assert.Equal(1.0, BrainDrainOverlay.Active[0].Opacity, 6);
+        BrainDrainOverlay.SetPulse(1, slam: false);   // gentle peak: SetIntensity(80) moves the warp too
+        Assert.All(pumps, p => Assert.Equal(BrainDrainLook.MeltAmplitude(80, 4), p.MeltAmplitude, 5));
+        BrainDrainOverlay.SetPulse(null, slam: false);
+        Assert.All(pumps, p => Assert.Equal(BrainDrainLook.Sigma(40, 4), p.Sigma, 5));
+        Assert.All(pumps, p => Assert.Equal(BrainDrainLook.MeltAmplitude(40, 4), p.MeltAmplitude, 5));
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task DrainFollowsTheShowContentOnPick() => Run((owner, pumps) =>
     {

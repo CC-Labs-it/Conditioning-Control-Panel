@@ -34,11 +34,15 @@ internal sealed class BrainDrainCapturePump
     internal bool Melt { get; }
     // 200: the overlay pulse's doubled strength (WPF BrainDrainLayer melt clamp, the legacy ceiling).
     // WPF BrainDrainLayer.SetIntensity / Pulse: sigma and melt amplitude both follow the intensity.
-    internal void SetBlur(int strength)
+    internal void SetBlur(int strength) => SetBlur(strength, strength);
+
+    /// <summary>WPF BrainDrainCapturePump.SetBlur(sigma, meltAmplitude): the blur from <paramref name="strength"/> and
+    /// the melt warp from <paramref name="meltStrength"/>, which differ only during a pulse slam (WPF
+    /// BrainDrainLayer.Pulse keeps the amplitude SetIntensity last set).</summary>
+    internal void SetBlur(int strength, int meltStrength)
     {
-        int i = Math.Clamp(strength, 1, 200);
-        _sigma = BrainDrainLook.Sigma(i, Downscale);
-        _meltAmplitude = BrainDrainLook.MeltAmplitude(i, Downscale);
+        _sigma = BrainDrainLook.Sigma(Math.Clamp(strength, 1, 200), Downscale);
+        _meltAmplitude = BrainDrainLook.MeltAmplitude(Math.Clamp(meltStrength, 1, 200), Downscale);
     }
 
     internal BrainDrainCapturePump(PixelRect bounds, TimeSpan interval, int downscale = 4, bool melt = false)
