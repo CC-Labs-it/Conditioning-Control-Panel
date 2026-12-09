@@ -318,6 +318,27 @@ public sealed class WallpaperRemotePoolTests : IDisposable
         Assert.Equal(before, offers);
     }
 
+    /// <summary>WPF NeutralWallpaperPath :663: Windows' own default picture covers an online picture first; the dark
+    /// file is only the fallback.</summary>
+    [Fact]
+    public async Task TheSystemDefaultPictureIsTheFirstNeutralCover()
+    {
+        var stock = Path.Combine(_dir, "img0.jpg");
+        File.WriteAllText(stock, "fixture");
+        var remote = Remote("cover.jpg");
+        var desktop = new Desktop { RestoreWorks = false, Neutral = stock };
+        var host = Host(desktop, Once(remote), new());
+        Assert.False(await host.ShuffleAsync());
+        await host.LastFill;
+        await host.WhenIdle;
+        Assert.Equal(remote, desktop.Applied.Single());
+        Assert.False(await host.DeactivateAsync());
+        Assert.Equal(stock, desktop.Applied[^1]);
+        Assert.False(host.IsActive);
+        Assert.Equal("wallpaper-neutral.bmp", Path.GetFileName(WallpaperHost.NeutralPath(Path.Combine(_dir, "gone.jpg"), _dir)));
+        Assert.Null(WallpaperHost.NeutralPath(null, null));
+    }
+
     [Fact]
     public async Task AFailedOnlineApplyWithNoOriginalLeavesTheNeutralCover()
     {
