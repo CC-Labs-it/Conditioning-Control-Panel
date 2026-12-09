@@ -88,7 +88,18 @@ public sealed class RadioPill : Border
 
     private void OnSettingsChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) { if (e.PropertyName == nameof(AppSettingsModel.WinterSoundsMuted)) Repaint(); }
     private void OnLanguageChanged(object? sender, EventArgs e) => Repaint();
-    private void ToggleMute() { if (_settings() is not { } s) return; s.WinterSoundsMuted = !s.WinterSoundsMuted; _saveSettings(); }
+    // WPF RadioPill.cs:50 flips the one shared mute, whose setter saves and raises MutedChanged: winter shots in
+    // flight stop, an unmute plays its tink, and the launcher speaker and the Winter settings card follow at once.
+    private void ToggleMute()
+    {
+        if (_settings() is not { } s) return;
+        if (ReferenceEquals(s, global::ConditioningControlPanel.CoreSettings.Current))
+        {
+            global::ConditioningControlPanel.Services.Season.WinterAudio.Muted = !global::ConditioningControlPanel.Services.Season.WinterAudio.Muted;
+            return;
+        }
+        s.WinterSoundsMuted = !s.WinterSoundsMuted; _saveSettings();   // a pill handed its own settings object (tests)
+    }
 
     private void Repaint()
     {
