@@ -354,6 +354,94 @@ public sealed class LauncherWindowTests
     });
 
     [Fact]
+    public void LobbyGoonJoinForwardsCodeHonorsLeashSignInAndOfflineAndReturnsAfterClose() => Run(shell =>
+    {
+        var root = System.IO.Directory.CreateTempSubdirectory("launcher-goon-join-").FullName;
+        using var server = new ConditioningControlPanel.Avalonia.Platform.WebAssetServer(root);
+        var oldServer = ConditioningControlPanel.Avalonia.Views.Games.GameWindow.Server;
+        var oldDue = MainShellWindow.LeashGateDueProvider;
+        var oldPresent = MainShellWindow.PresentLeashGateProvider;
+        var oldOffline = CoreSettings.Current.OfflineMode;
+        var due = true; var presented = 0; var signedIn = true;
+        ConditioningControlPanel.Avalonia.Views.Games.GameWindow.Server = () => server;
+        MainShellWindow.LeashGateDueProvider = () => due;
+        MainShellWindow.PresentLeashGateProvider = _ => presented++;
+        CoreSettings.Current.OfflineMode = false;
+        var launcher = new LauncherWindow();
+        typeof(LauncherWindow).GetField("_panel", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(launcher, shell);
+        launcher.ReadLobbyGates = () => LobbyGates.From(signedIn, false, false);
+        launcher.CreateLobby = () => new LobbyPoll(new LobbyTimer(), () => signedIn, () => Array.Empty<Friend>(),
+            () => Task.FromResult(PbpLobbyReply.Empty),
+            () => Task.FromResult(new OpenTablesReply(false, true, new[] { new OpenTable("XY98ZT", "Host", 5, null, false, null, true, 45, true, 10) }, null)),
+            () => Task.FromResult(((IReadOnlyList<RemoteSeat>)Array.Empty<RemoteSeat>(), true)));
+        void PressJoin()
+        {
+            var chip = launcher.FindControl<Button>("LobbyChip")!;
+            chip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var join = JoinButton((MenuItem)chip.ContextMenu!.Items[0]!);
+            Assert.True(join.IsEnabled);
+            join.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
+        try
+        {
+            // Leash gate blocks Goon join from launcher.
+            shell.Hide(); launcher.Show(); PressJoin();
+            Assert.Equal(1, presented);
+            Assert.Null(ConditioningControlPanel.Avalonia.Views.Games.GameWindow.OpenForTests(ConditioningControlPanel.Avalonia.Views.Games.GameWindow.GoonId));
+
+            // Signing out after the drop opens routes the Goon Join click to sign-in instead of launching.
+            due = false;
+            shell.Hide(); launcher.Show();
+            var chip = launcher.FindControl<Button>("LobbyChip")!;
+            chip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var join = JoinButton((MenuItem)chip.ContextMenu!.Items[0]!);
+            signedIn = false;
+            join.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Null(ConditioningControlPanel.Avalonia.Views.Games.GameWindow.OpenForTests(ConditioningControlPanel.Avalonia.Views.Games.GameWindow.GoonId));
+            Assert.True(LoginOpen(launcher));
+            foreach (var dialog in launcher.OwnedWindows.Concat(shell.OwnedWindows).ToArray()) dialog.Close();
+            signedIn = true;
+
+            // Invalid or empty key refuses without launching.
+            var joinMethod = typeof(LauncherWindow).GetMethod("JoinLobbyRow", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            joinMethod.Invoke(launcher, new object[] { new LobbyRow { Game = LobbyGame.Goon, State = LobbyRowState.Open, Key = "" } });
+            joinMethod.Invoke(launcher, new object[] { new LobbyRow { Game = LobbyGame.Goon, State = LobbyRowState.Open, Key = "bad@code" } });
+            Assert.Null(ConditioningControlPanel.Avalonia.Views.Games.GameWindow.OpenForTests(ConditioningControlPanel.Avalonia.Views.Games.GameWindow.GoonId));
+
+            // OfflineMode refuses Goon join and keeps launcher visible.
+            CoreSettings.Current.OfflineMode = true;
+            shell.Hide(); launcher.Show(); PressJoin();
+            Assert.Null(ConditioningControlPanel.Avalonia.Views.Games.GameWindow.OpenForTests(ConditioningControlPanel.Avalonia.Views.Games.GameWindow.GoonId));
+            Assert.True(launcher.IsVisible);
+
+            // Online and signed in: default OpenLobbyGame opens Goon with row.Key, hides launcher, and returns on close.
+            CoreSettings.Current.OfflineMode = false;
+            PressJoin();
+            var goon = ConditioningControlPanel.Avalonia.Views.Games.GameWindow.OpenForTests(ConditioningControlPanel.Avalonia.Views.Games.GameWindow.GoonId);
+            Assert.NotNull(goon);
+            Assert.False(launcher.IsVisible);
+            var frames = new List<Newtonsoft.Json.Linq.JObject>();
+            goon!.Posted += json => frames.Add(Newtonsoft.Json.Linq.JObject.Parse(json));
+            goon.HandleMessage("{\"type\":\"ready\"}");
+            var init = Assert.Single(frames, f => (string?)f["type"] == "init");
+            Assert.Equal("XY98ZT", (string?)init["joinCode"]);
+            goon.Close();
+            Assert.True(launcher.IsVisible);
+        }
+        finally
+        {
+            foreach (var dialog in launcher.OwnedWindows.Concat(shell.OwnedWindows).ToArray()) dialog.Close();
+            ConditioningControlPanel.Avalonia.Views.Games.GameWindow.CloseAllForPanic();
+            MainShellWindow.LeashGateDueProvider = oldDue;
+            MainShellWindow.PresentLeashGateProvider = oldPresent;
+            CoreSettings.Current.OfflineMode = oldOffline;
+            ConditioningControlPanel.Avalonia.Views.Games.GameWindow.Server = oldServer;
+            launcher.Close();
+            try { System.IO.Directory.Delete(root, true); } catch { }
+        }
+    });
+
+    [Fact]
     public void LobbyJoinAfterSignOutOpensSignInOverLauncher() => Run(shell =>
     {
         var launcher = new LauncherWindow();

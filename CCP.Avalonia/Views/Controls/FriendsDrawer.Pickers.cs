@@ -3,8 +3,7 @@
 // each opens inline in the card, over IFriendsService.
 // The action buttons carry WPF's MDL2 glyphs as Fluent icons (E8A7/E7C9/E714, fluent-icons 2026-10-10).
 // WPF FriendsDrawer.cs:714,1144: action click and send-result cues.
-// The Goon tile stays shut here: GoonHostService is WPF-only, so this head
-// cannot open a Goon room. Chess challenges use the shared game host.
+// Both Goon and Chess invites use the shared game host (GameWindow.Goon / GameWindow.Pbp.Friends).
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
@@ -124,12 +123,20 @@ public sealed partial class FriendsDrawer
                 ToolTip.SetShowOnDisabled(tile, true);
                 ToolTip.SetTip(tile, Loc.Get(blocked));
             }
+            else if (id == InviteDestination.Goon && string.IsNullOrEmpty(FriendsInviteCodes.ReadGoonCode()))
+            {
+                ToolTip.SetTip(tile, Loc.Get("friends_invite_goon_tip"));
+            }
             tile.Click += async (_, _) =>
             {
-                PlayLinkFx(tile, false, Lilac);
-                if (id == InviteDestination.Goon) await InviteAsync(f.Id, id, FriendsInviteCodes.GoonCode());
-                else if (id == InviteDestination.Chess) await InviteToChessAsync(f.Id);
-                else await InviteAsync(f.Id, id, null);
+                try
+                {
+                    PlayLinkFx(tile, false, Lilac);
+                    if (id == InviteDestination.Goon) await InviteToGoonAsync(f.Id);
+                    else if (id == InviteDestination.Chess) await InviteToChessAsync(f.Id);
+                    else await InviteAsync(f.Id, id, null);
+                }
+                catch (Exception ex) { Serilog.Log.Debug("[Friends] invite click failed: {E}", ex.Message); }
             };
             grid.Children.Add(tile);
         }
@@ -171,6 +178,47 @@ public sealed partial class FriendsDrawer
         }
         catch (Exception ex) { Serilog.Log.Debug("[Friends] invite art {File}: {E}", file, ex.Message); }
         return ArtCache[file] = bmp;
+    }
+
+    private bool _openingGoonRoom;
+
+    /// <summary>WPF InviteToGoonAsync: send the live room code, or open a room first and send its code
+    /// the moment the game reports it. One tap either way.</summary>
+    internal async Task<SendResult?> InviteToGoonAsync(string friendId)
+    {
+        var code = FriendsInviteCodes.ReadGoonCode();
+        if (string.IsNullOrEmpty(code))
+        {
+            if (!FriendsInviteCodes.ReadCanHostGoon())
+            {
+                var primeText = Loc.Get("friends_invite_goon_prime");
+                ShowTimed(friendId, primeText, false);
+                if (!_isOpen) Say(primeText, false);
+                return null;
+            }
+            if (_openingGoonRoom) return null;
+            _openingGoonRoom = true;
+            var panicBefore = ConditioningControlPanel.Services.Safety.PanicAftermath.PanicCount;
+            ShowNote(friendId, "friends_invite_goon_opening");
+            (string? Code, bool Busy) opened;
+            try { opened = await FriendsInviteCodes.OpenGoonRoom(TimeSpan.FromSeconds(45)); }
+            catch { opened = (null, false); }
+            finally { _openingGoonRoom = false; }
+            if (ConditioningControlPanel.Services.Safety.PanicAftermath.PanicCount != panicBefore)
+            {
+                ClearNote(friendId);
+                return null;
+            }
+            if (string.IsNullOrEmpty(opened.Code))
+            {
+                var failText = Loc.Get(opened.Busy ? "friends_invite_goon_busy" : "friends_invite_goon_failed");
+                ShowTimed(friendId, failText, false);
+                if (!_isOpen) Say(failText, false);
+                return null;
+            }
+            code = opened.Code;
+        }
+        return await InviteAsync(friendId, InviteDestination.Goon, code);
     }
 
     private bool _openingChess;
@@ -340,23 +388,35 @@ public sealed partial class FriendsDrawer
     private void ShowNote(string friendId, string key)
     {
         if (_resultTimers.Remove(friendId, out var previous)) previous.Dispose();
+        if (_unsubscribed) { _results.Remove(friendId); return; }
         _results[friendId] = (Loc.Get(key), true);
         Render();
     }
+
+    private void ClearNote(string friendId)
+    {
+        if (_resultTimers.Remove(friendId, out var previous)) previous.Dispose();
+        if (_results.Remove(friendId) && !_unsubscribed) Render();
+    }
 }
 
-/// <summary>WPF InviteCodes + CatalogueWatches. Chess uses the game host; Goon waits for its host.</summary>
+/// <summary>WPF InviteCodes + CatalogueWatches. Both Goon and Chess use the shared game host.</summary>
 internal static class FriendsInviteCodes
 {
-    public static Func<string?> GoonCode { get; set; } = () => ConditioningControlPanel.Avalonia.Views.Games.GameWindow.GoonRoomCode;
+    public static Func<string?> GoonCode { get; set; } = () => { try { return ConditioningControlPanel.Avalonia.Views.Games.GameWindow.GoonRoomCode; } catch { return null; } };
+    public static Func<bool> CanHostGoon { get; set; } = () => { try { return ConditioningControlPanel.Avalonia.Views.Games.GameWindow.GoonCanHost; } catch { return false; } };
+    public static Func<TimeSpan, Task<(string? Code, bool Busy)>> OpenGoonRoom { get; set; } = ConditioningControlPanel.Avalonia.Views.Games.GameWindow.OpenGoonRoomForInviteAsync;
     public static Func<string, TimeSpan, Task<string?>> ChallengeFriend { get; set; } = ConditioningControlPanel.Avalonia.Views.Games.GameWindow.ChallengePbpFriend;
     public static Func<bool> HostsChess { get; set; } = () => true;
     public static Func<IReadOnlyList<(string Id, string Title)>> CatalogueWatches { get; set; } = () => Array.Empty<(string, string)>();
 
+    internal static string? ReadGoonCode() { try { return GoonCode(); } catch { return null; } }
+    internal static bool ReadCanHostGoon() { try { return CanHostGoon(); } catch { return false; } }
+
     /// <summary>The loc key of why a tile is shut, or null when it can be sent.</summary>
     internal static string? BlockedKey(string destination) => destination switch
     {
-        InviteDestination.Goon when string.IsNullOrEmpty(GoonCode()) => "exclusives_not_on_this_build",
+        InviteDestination.Goon when string.IsNullOrEmpty(ReadGoonCode()) && !ReadCanHostGoon() => "friends_invite_goon_prime",
         InviteDestination.Chess when !HostsChess() => "exclusives_not_on_this_build",
         _ => null,
     };

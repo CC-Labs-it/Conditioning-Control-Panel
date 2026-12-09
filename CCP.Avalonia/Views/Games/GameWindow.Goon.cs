@@ -122,13 +122,16 @@ internal sealed partial class GameWindow
     private long? _goonPaint;
     private bool _goonRetried;
     private static int _goonPanicEpoch;
-    // WPF GoonHostService.cs:111-112,148-155: waiting room code and host-busy signals for friends invites.
+    // WPF GoonHostService.cs:110-112,148-158: waiting room code, pending join/auto-host and host-busy signals.
     private static string? _goonRoomCode;
+    private static string? _goonPendingJoinCode;
     private static bool _goonPendingAutoHost;
     private static event Action? GoonWindowClosed;
-    internal static string? GoonRoomCode => _goonRoomCode;
+    internal static string? GoonRoomCode => CoreSettings.Current.OfflineMode ? null : _goonRoomCode;
     internal static event Action? GoonRoomCodeChanged;
     internal static event Action? GoonHostBusy;
+    internal static bool GoonCanHost => !CoreSettings.Current.OfflineMode && GoonHostRules.HostingAllowed();
+    internal static bool GoonJoiningAllowed => !CoreSettings.Current.OfflineMode && GoonHostRules.JoiningAllowed();
 
     private static GameWindow? LiveGoonWindow() { lock (Open) return Open.FirstOrDefault(w => string.Equals(w.Spec.Id, "goon", StringComparison.OrdinalIgnoreCase) && !w._closing); }
 
@@ -138,41 +141,99 @@ internal sealed partial class GameWindow
         foreach (Action h in handlers.GetInvocationList()) try { h(); } catch (Exception ex) { Diag.Swallowed(ex); }
     }
 
-    // WPF GoonHostService.cs:163-175: ask a live window for a room, else launch with autoHost pending.
-    internal static bool LaunchGoonToHost()
+    // WPF GoonHostService.cs:235-254: launch straight into joining a table code, or post join-code to a live window.
+    internal static GameWindow? LaunchGoon(bool duckMainWindow = true, string? joinCode = null, Windows.MainShellWindow? panel = null)
     {
+        string? code = null;
+        if (joinCode != null)
+        {
+            if (CoreSettings.Current.OfflineMode) return null;
+            code = GoonJoinCode.Normalize(joinCode);
+            if (code == null) return null;
+        }
         if (LiveGoonWindow() is { } live)
         {
-            try { live.Post(new { type = "host-now" }); } catch (Exception ex) { Diag.Swallowed(ex); }
-            live.Activate();
+            if (code != null)
+            {
+                if (live.IsReady)
+                {
+                    try { live.Post(new { type = "join-code", code }); }
+                    catch (Exception ex) { Log.Debug("GoonHostService: join-code post: {E}", ex.Message); }
+                }
+                else
+                {
+                    _goonPendingJoinCode = code;
+                    _goonPendingAutoHost = false;
+                }
+            }
+            if (live.WindowState == WindowState.Minimized) live.WindowState = WindowState.Normal;
+            ActivateAndFocusWeb(live, live.Web);
+            return live;
+        }
+        _goonPendingJoinCode = code;
+        _goonPendingAutoHost = false;
+        GameWindow? opened;
+        try { opened = Launch(GoonId, panel: panel, duckMainWindow: duckMainWindow); }
+        catch { _goonPendingJoinCode = null; throw; }
+        if (opened == null) _goonPendingJoinCode = null;
+        return opened;
+    }
+
+    // WPF GoonHostService.cs:163-175: ask a live window for a room, else launch with autoHost pending.
+    internal static bool LaunchGoonToHost(bool duckMainWindow = true, Windows.MainShellWindow? panel = null)
+    {
+        if (CoreSettings.Current.OfflineMode) return false;
+        if (LiveGoonWindow() is { } live)
+        {
+            if (live.IsReady)
+            {
+                try { live.Post(new { type = "host-now" }); } catch (Exception ex) { Diag.Swallowed(ex); }
+            }
+            else
+            {
+                _goonPendingJoinCode = null;
+                _goonPendingAutoHost = true;
+            }
+            if (live.WindowState == WindowState.Minimized) live.WindowState = WindowState.Normal;
+            ActivateAndFocusWeb(live, live.Web);
             return true;
         }
+        _goonPendingJoinCode = null;
         _goonPendingAutoHost = true;
-        var opened = Launch("goon");
+        GameWindow? opened;
+        try { opened = Launch(GoonId, panel: panel, duckMainWindow: duckMainWindow); }
+        catch { _goonPendingAutoHost = false; throw; }
         if (opened == null) _goonPendingAutoHost = false;
         return opened != null;
     }
 
-    // WPF GoonHostService.cs:1169-1174: consume the one-shot autoHost flag on the first init.
+    // WPF GoonHostService.cs:1169-1181: consume the one-shot autoHost and joinCode flags on the first init.
     internal static bool TakeGoonPendingAutoHost() { var a = _goonPendingAutoHost; _goonPendingAutoHost = false; return a; }
+    internal static string? TakeGoonPendingJoinCode() { var c = _goonPendingJoinCode; _goonPendingJoinCode = null; return c; }
 
     // WPF GoonHostService.cs:179-200: reuse a waiting room code, else ask the page and wait for room-code or host-busy.
     internal static async Task<(string? Code, bool Busy)> OpenGoonRoomForInviteAsync(TimeSpan timeout)
     {
-        if (!string.IsNullOrEmpty(_goonRoomCode)) return (_goonRoomCode, false);
+        if (CoreSettings.Current.OfflineMode) return (null, false);
+        if (GoonRoomCode is { Length: > 0 } existing) return (existing, false);
         var tcs = new TaskCompletionSource<(string?, bool)>(TaskCreationOptions.RunContinuationsAsynchronously);
-        void OnCode() { var c = _goonRoomCode; if (!string.IsNullOrEmpty(c)) tcs.TrySetResult((c, false)); }
+        void OnCode()
+        {
+            if (CoreSettings.Current.OfflineMode) { tcs.TrySetResult((null, false)); return; }
+            var c = _goonRoomCode;
+            if (!string.IsNullOrEmpty(c)) tcs.TrySetResult((c, false));
+        }
         void OnBusy() => tcs.TrySetResult((null, true));
         void OnClosed() => tcs.TrySetResult((null, false));
         GoonRoomCodeChanged += OnCode; GoonHostBusy += OnBusy; GoonWindowClosed += OnClosed;
         try
         {
             if (!LaunchGoonToHost()) return (null, false);
-            if (tcs.Task.IsCompleted) return tcs.Task.Result;
+            if (tcs.Task.IsCompleted) return CoreSettings.Current.OfflineMode ? (null, false) : tcs.Task.Result;
             using var delayCts = new CancellationTokenSource();
             var done = await Task.WhenAny(tcs.Task, Task.Delay(timeout < TimeSpan.Zero ? TimeSpan.Zero : timeout, delayCts.Token)).ConfigureAwait(false);
             delayCts.Cancel();
-            return done == tcs.Task ? tcs.Task.Result : (null, false);
+            return done == tcs.Task && !CoreSettings.Current.OfflineMode ? tcs.Task.Result : (null, false);
         }
         finally { GoonRoomCodeChanged -= OnCode; GoonHostBusy -= OnBusy; GoonWindowClosed -= OnClosed; }
     }
@@ -180,6 +241,7 @@ internal sealed partial class GameWindow
     // WPF GoonHostService.cs:202-216: update room code, friends hosting activity, and listeners.
     private static void SetGoonRoomCode(string? code, bool again)
     {
+        if (CoreSettings.Current.OfflineMode) code = null;
         if (code == _goonRoomCode && !again) return;
         _goonRoomCode = code;
         try
@@ -189,6 +251,14 @@ internal sealed partial class GameWindow
         }
         catch (Exception ex) { Diag.Swallowed(ex); }
         RaiseSafe(GoonRoomCodeChanged);
+    }
+
+    private static void ClearGoonPendingForPanic()
+    {
+        _goonPendingJoinCode = null;
+        _goonPendingAutoHost = false;
+        SetGoonRoomCode(null, again: false);
+        RaiseSafe(GoonWindowClosed);
     }
     private Windows.MainShellWindow? _goonDuckPanel;
     private WindowState? _goonDuckedFrom;
@@ -283,9 +353,16 @@ internal sealed partial class GameWindow
             case "room-code": // WPF GoonHostService.cs:834-840: waiting room code for friends invite
                 if (!_closing)
                 {
-                    var raw = message["code"]?.Type == JTokenType.String ? (string?)message["code"] : null;
-                    var code = string.IsNullOrEmpty(raw) ? null : GoonJoinCode.Normalize(raw);
-                    SetGoonRoomCode(code, again: code != null);
+                    if (CoreSettings.Current.OfflineMode)
+                    {
+                        SetGoonRoomCode(null, again: true);
+                    }
+                    else
+                    {
+                        var raw = message["code"]?.Type == JTokenType.String ? (string?)message["code"] : null;
+                        var code = string.IsNullOrEmpty(raw) ? null : GoonJoinCode.Normalize(raw);
+                        SetGoonRoomCode(code, again: code != null);
+                    }
                 }
                 handled = true;
                 break;
@@ -676,6 +753,8 @@ internal sealed partial class GameWindow
     {
         var settings = CoreSettings.Current;
         var consent = new ConsentSheetMsg();   // the engine's own defaults
+        var pendingJoinCode = TakeGoonPendingJoinCode();
+        var pendingAutoHost = TakeGoonPendingAutoHost();
         return new
         {
             type = "init",
@@ -697,15 +776,15 @@ internal sealed partial class GameWindow
                 spiral = true,
                 camera = false,
                 video = true,
-                mediaTransfer = GoonHostRules.TransferAllowed(),
-                canHost = GoonHostRules.HostingAllowed(),
-                canJoin = GoonHostRules.JoiningAllowed(),
+                mediaTransfer = !settings.OfflineMode && GoonHostRules.TransferAllowed(),
+                canHost = !settings.OfflineMode && GoonHostRules.HostingAllowed(),
+                canJoin = !settings.OfflineMode && GoonHostRules.JoiningAllowed(),
                 // Fail closed: no compression workers run on this head (WPF :269 TransferCompressionService.Initialize),
                 // so the Assets screen shows its own unavailable state (goon/ui/assetsStore.js) (#5489).
                 assetCache = false,
             },
-            joinCode = "",
-            autoHost = TakeGoonPendingAutoHost(),   // WPF :494, spent on the first init
+            joinCode = settings.OfflineMode ? "" : (pendingJoinCode ?? ""),   // WPF :494, spent on the first init
+            autoHost = !settings.OfflineMode && pendingAutoHost,              // WPF :496, spent on the first init
             consent = new { liveDurationSec = consent.LiveDurationSec, toyCap = consent.ToyCap, payloadMinGapMs = consent.PayloadMinGapMs },
             fullscreen = WindowState == WindowState.FullScreen,
             plans = ConditioningControlPanel.Services.Vault.PlanCatalog.ToWire(ConditioningControlPanel.Services.Vault.PlanCatalog.Current),
@@ -772,7 +851,8 @@ internal sealed partial class GameWindow
 
     private void StopGoonWatch()
     {
-        // WPF GoonHostService.cs:2113-2118,2228-2235: clear room code, friends presence and match pause on close.
+        // WPF GoonHostService.cs:2113-2118,2228-2235: clear room code, pending launch flags, friends presence and match pause on close.
+        _goonPendingJoinCode = null;
         _goonPendingAutoHost = false;
         SetGoonRoomCode(null, again: false);
         try
