@@ -552,6 +552,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             timer = DispatcherTimer.RunOnce(Finish, duration);
         }
 
+        /// <summary>WPF RecreateOverlays (OverlayService.cs:3519-3546) for the spiral: its own windows are closed and built
+        /// again on the same run (the pick, the minute clock and every hold kept). Hosted spirals are left to the stage.</summary>
+        internal static void RecreateWindows()
+        {
+            if (Windows.Count == 0 || _owner is not { } owner) return;
+            CloseWindows();
+            Refresh(owner);
+        }
+
         /// <summary>Cut active and fading windows immediately, including their media.</summary>
         public static void CloseAll()
         {
@@ -828,6 +837,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private Rect[] _tileRects = Array.Empty<Rect>();
         private WhirlpoolCanvas? _pool;
         private PixelRect _px;
+        /// <summary>The monitor rect this window was placed on, in device pixels (WPF ReassertBoundsFor's expected rect).</summary>
+        internal PixelRect TargetPx => _px;
         private double _scale = 1;
 
         internal readonly Image Spiral = new()

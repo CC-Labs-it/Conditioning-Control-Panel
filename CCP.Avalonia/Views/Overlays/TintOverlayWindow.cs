@@ -44,6 +44,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private readonly Border _flat;
         private SteamCanvas? _steam;
         private PixelRect _px;
+        /// <summary>The monitor rect this window was placed on, in device pixels (WPF ReassertBoundsFor's expected rect).</summary>
+        internal PixelRect TargetPx => _px;
         private double _scale = 1;
 
         public TintOverlayWindow()

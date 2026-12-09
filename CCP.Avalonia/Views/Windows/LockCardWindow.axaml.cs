@@ -1230,6 +1230,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>Whether a lock card is on screen. BubbleCountResultWindow's mercy flow polls
         /// this every 500 ms to learn when the card has been solved.</summary>
         public static bool IsAnyOpen() => _allWindows.Count > 0;
+        /// <summary>Every open card, mirrors included: the z-order reconciler raises them back over a forced pass.</summary>
+        internal static IReadOnlyList<LockCardWindow> OpenCards => _allWindows;
 
         /// <summary>WPF sizes each card to its screen's full bounds (:380-396). Maximized alone is
         /// not enough: KWin will not maximize a CanResize=False window, which left the live card a

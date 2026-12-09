@@ -276,6 +276,26 @@ public sealed class BrainDrainMeltWiringTests
         Assert.Equal(hosts, BrainDrainOverlay.Active);
     });
 
+    // WPF RecreateOverlays (OverlayService.cs:3519-3546) after 3 s of topmost loss: new host windows, same run.
+    [Fact]
+    public Task RecreatingTheHostsKeepsTheRunAndItsHolds() => Run((owner, pumps) =>
+    {
+        CoreSession.IsEngineRunningProvider = () => false;
+        Assert.True(BrainDrainOverlay.ShowTimed(owner, 70, melt: true, durationMs: 60_000));
+        var before = BrainDrainOverlay.Active.ToArray();
+        int pumpsBefore = pumps.Count;
+        BrainDrainOverlay.RecreateHosts();
+        Assert.Equal(before.Length, BrainDrainOverlay.Active.Count);
+        Assert.All(BrainDrainOverlay.Active, w => Assert.DoesNotContain(w, before));   // rebuilt
+        Assert.All(before, w => Assert.False(w.IsVisible));
+        Assert.True(BrainDrainOverlay.TimedActive);                                    // the hold survives
+        Assert.True(BrainDrainOverlay.RunMelt);
+        Assert.Equal(70, BrainDrainOverlay.LiveIntensity);
+        Assert.Equal(pumpsBefore + before.Length, pumps.Count);
+        Assert.All(pumps.Skip(pumpsBefore), p => Assert.True(p.Melt));
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task DeeperBandHoldsRampsAndReleases() => Run((owner, pumps) =>
     {

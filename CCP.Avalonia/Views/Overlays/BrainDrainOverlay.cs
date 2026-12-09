@@ -373,7 +373,7 @@ internal static class BrainDrainOverlay
         var targets = PinkFilterOverlay.ResolveScreenIndices(Services.UI.MonitorTarget.FollowGlobal, s.GlobalTargetMonitor,
             s.DualMonitorEnabled, screens.Count, primary).Select(i => screens[i]).ToArray();
         if (targets.Length == 0 && screens.Count > 0) targets = new[] { screens[0] };
-        bool fresh = Hosts.Count == 0;
+        bool fresh = Hosts.Count == 0 && !_recreating;
         _runMelt ??= s.BrainDrainMeltEnabled;   // a run the player's own feature starts takes the Melting switch
         // WPF OverlayService.cs:2985-3023: retain full physical bounds and scaling.
         if (Hosts.Count != targets.Length || Hosts.Where((w, i) => i < targets.Length && (!Equals(w.Tag, targets[i]) || w.Position != targets[i].Bounds.Position)).Any())
@@ -638,6 +638,18 @@ internal static class BrainDrainOverlay
         foreach (var w in Hosts) w.Close();
         Hosts.Clear(); _clear = null;
         AnnounceShowing();
+    }
+    private static bool _recreating;
+    /// <summary>WPF RecreateOverlays (OverlayService.cs:3519-3546): the hosts are closed and built again inside the same
+    /// run, so the strength, the melt pick, the fade and every hold carry on (WPF restarted only the player's own drain).</summary>
+    internal static void RecreateHosts()
+    {
+        if (Hosts.Count == 0 || _fadingOut || _owner == null) return;
+        TearDownHosts();
+        _retryAfterUtc = DateTime.MinValue;
+        _recreating = true;
+        try { Reconcile(); }
+        finally { _recreating = false; }
     }
     internal static void CloseAll()
     {
