@@ -441,6 +441,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             return cell;
         }
 
+        /// <summary>WPF MainWindow.QuestStamps.cs:871 + MainWindow.QuestsTab.cs:161-165: "{gift} {xp} XP  {bonus}" with TWO
+        /// spaces before the first bonus and one between bonuses ("+N%{fire} +M%{sync}").</summary>
+        internal static string QuestStampBonusText(int percent, bool first) => (first ? "  +" : " +") + percent.ToString(System.Globalization.CultureInfo.InvariantCulture) + "%";
+
         private static string QuestStampText(string localized, string plain)
         {
             var text = QuestStampRules.Text(localized, plain);
@@ -647,11 +651,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 new InlineUIContainer(new IconGlyph { Kind = IconKind.Gift, Size = 11, Foreground = accent }),
                 new Run($" {xp} XP"),
             };
+            bool firstBonus = true;
             if (streak > 0) AddBonus(streak, IconKind.Fire);
             if (reroll > 0) AddBonus(reroll, IconKind.ArrowSync);
             void AddBonus(int percent, IconKind kind)
             {
-                _stampPopXp.Inlines.Add(new Run($" +{percent}%"));
+                _stampPopXp.Inlines.Add(new Run(QuestStampBonusText(percent, firstBonus)));
+                firstBonus = false;
                 _stampPopXp.Inlines.Add(new InlineUIContainer(new IconGlyph { Kind = kind, Size = 11, Foreground = accent }));
             }
             _stampPopXp.Foreground = accent;
