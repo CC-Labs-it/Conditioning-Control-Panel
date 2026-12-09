@@ -56,6 +56,7 @@ internal static class BrainDrainOverlay
             var frame = source.Capture(bounds, 4);
             if (frame != null && System.Threading.Volatile.Read(ref pump) is { } p)
                 BrainDrainCapturePump.Blur(frame.Pixels, frame.Width, frame.Height, p.Sigma);
+            if (frame != null) source.Shown(bounds, frame);   // what the host will draw (the Wayland stream sees it)
             return frame;
         }, interval);
         return pump;
@@ -85,7 +86,17 @@ internal static class BrainDrainOverlay
     // WPF OverlayCaptureAffinity.cs:44-57 swallows a missing exclusion call. X11 and Wayland have no call that keeps one window
     // out of other apps' screen captures, so there the drain shows (our own frames still leave it out, DesktopFrames.Adopt).
     internal static Func<Window, uint, bool> Capture = (w, affinity) => !DesktopFrames.OnWindows() || Win32Overlay.SetCaptureAffinity(w, affinity);
-    internal static Action<Window, double> Alpha = (w, a) => X11Overlay.SetOpacity(w, a);
+    /// <summary>The blur's alpha. X11 carries it in the window opacity (as Windows does); a Wayland compositor need not
+    /// honour an XWayland window's <c>_NET_WM_WINDOW_OPACITY</c> (sway ignores it), so there the canvas draws the frame
+    /// at that alpha into a per-pixel transparent window, which every compositor blends.</summary>
+    internal static Action<Window, double> Alpha = (w, a) => { if (!PixelAlpha(w.Content, a)) X11Overlay.SetOpacity(w, a); };
+    internal static bool PixelAlpha(object? content, double alpha)
+    {
+        if (!DesktopFrames.PixelAlpha() || content is not UndertowCanvas canvas) return false;
+        canvas.Alpha = (byte)Math.Round(Math.Clamp(alpha, 0, 1) * 255);
+        InvalidateFrame(canvas);
+        return true;
+    }
     internal static Action<Window> Raise = w => X11Overlay.Raise(w);
     internal static Action<Window, Window> Below = (w, a) => X11Overlay.InsertBelow(w, a);
     internal static Func<Window, IReadOnlyList<(PixelRect Bounds, double Scaling, bool IsPrimary)>> Screens =
@@ -100,6 +111,7 @@ internal static class BrainDrainOverlay
         Timer.Tick += (_, _) => Reconcile();
         FirstFrameWatchdog.Tick += (_, _) => {
             FirstFrameWatchdog.Stop();
+            if (Frames.Count > 0 && !_receivedFrame && DesktopFrames.Pending()) { FirstFrameWatchdog.Start(); return; }   // the share dialog is open
             if (Frames.Count > 0 && !_receivedFrame) NotifyNoFrames();
         };
 
@@ -150,6 +162,9 @@ internal static class BrainDrainOverlay
             return;
         }
         _blurUnavailableLogged = false;
+        // Hosts built for our own frames, but the desktop has since refused them (the share dialog was cancelled):
+        // rebuild on what is left (KWin's blur where there is one).
+        if (Frames.Count > 0 && !FramesAvailable()) CloseHosts();
         if (utcNow < _retryAfterUtc) return;
         var screens = Screens(_owner);
         if (screens.Count == 0) { CloseHosts(); NotifyNoFrames(); return; } // WPF OverlayService.cs:2324-2330.
@@ -237,7 +252,11 @@ internal static class BrainDrainOverlay
         foreach (var entry in Frames.Values) entry.Pump.SetBlur(intensity);
         double alpha = _pulseIntensity != null && _pulseSlam ? 1.0 : AlphaFor(intensity);
         foreach (var w in Hosts) Alpha(w, alpha);
+        ShownAlpha = alpha;
     }
+    /// <summary>The hosts' opacity now (worker threads read it: the Wayland stream takes our host back out with it).</summary>
+    internal static volatile float ShownAlphaValue;
+    internal static double ShownAlpha { get => ShownAlphaValue; set => ShownAlphaValue = (float)value; }
     internal static double AlphaFor(int intensity) => Math.Round((.10 + .75 * Math.Pow((Math.Clamp(intensity, 1, 100) - 1) / 99.0, .66)) * 255) / 255;
     // WPF OverlayService.cs:3199-3215: sink after the rest of the z-order sweep.
     internal static void SinkKeepClear()

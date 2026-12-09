@@ -1,8 +1,10 @@
 using System;
 using System.Diagnostics;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using Avalonia;
+using CCP.Avalonia.Testing;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
 using Xunit;
 
@@ -212,6 +214,116 @@ public sealed class DesktopFramesTests
             Assert.False(DesktopFrames.Available);
             Assert.Equal(1, probes);
         });
+    }
+
+    // ---- the Wayland ScreenCast source ----
+
+    [Fact]
+    public void Unblend_leaves_the_undertow_lens_alone()
+    {
+        // 4x1 frame, lens centred on pixel 0, radius 0.9: pixel 0 is already the desktop, the rest is blended.
+        var overlay = new byte[16];
+        var screen = new byte[16];
+        for (int p = 0; p < 4; p++) { overlay[p * 4] = 240; overlay[p * 4 + 3] = 255; screen[p * 4] = (byte)(p == 0 ? 50 : Math.Round(.5 * 240 + .5 * 50)); screen[p * 4 + 3] = 255; }
+        Assert.True(DesktopFrameRules.Unblend(screen, overlay, .5, 4, 1, (0.5, 0.5, 0.9)));
+        for (int p = 0; p < 4; p++) Assert.InRange(screen[p * 4], 48, 52);
+    }
+
+    [Theory]
+    [InlineData(0, 0)]     // left monitor
+    [InlineData(2560, 1)]  // right monitor
+    public void Each_monitor_reads_the_stream_at_its_own_place(int monitorX, int expected)
+    {
+        // The portal reports logical pixels (a 2x scaled 2560 wide left screen is 1280 wide), Avalonia device pixels.
+        var streams = new[] { (0, 0, 1280, 720), (1280, 0, 1920, 1080) };
+        var monitors = new[] { (0, 0, 2560, 1440), (2560, 0, 1920, 1080) };
+        var monitor = monitors.First(m => m.Item1 == monitorX);
+        Assert.Equal(expected, DesktopFrameRules.MatchStream(streams, monitor, monitors));
+        Assert.Equal(0, DesktopFrameRules.MatchStream(new[] { (0, 0, 10, 10) }, monitor, monitors));
+        Assert.Equal(-1, DesktopFrameRules.MatchStream(Array.Empty<(int, int, int, int)>(), monitor, monitors));
+    }
+
+    [Fact]
+    public void The_stream_asks_for_raw_shared_memory_video_and_reads_the_negotiated_format()
+    {
+        var enumFormat = SpaPods.EnumFormat();
+        Assert.Equal(0, enumFormat.Length % 8);
+        Assert.Equal(enumFormat.Length - 8, BitConverter.ToInt32(enumFormat, 0));
+        Assert.Equal(15, BitConverter.ToInt32(enumFormat, 4));                      // SPA_TYPE_Object
+        Assert.Equal((1920, 1080, false), SpaPods.ReadVideoFormat(enumFormat));     // the choice defaults: BGRx at 1920x1080
+        var buffers = SpaPods.ShmBuffers();
+        Assert.Equal(0x40004, BitConverter.ToInt32(buffers, 8));                    // SPA_TYPE_OBJECT_ParamBuffers
+        Assert.Equal((1 << 1) | (1 << 2), BitConverter.ToInt32(buffers, buffers.Length - 8)); // MemPtr | MemFd only
+        Assert.Null(SpaPods.ReadVideoFormat(new byte[] { 8, 0, 0, 0, 4, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0 }));
+    }
+
+    private sealed class PendingSource : IDesktopFrameSource
+    {
+        public bool IsPending = true, IsUsable = true;
+        public string Name => "pending";
+        public bool Usable => IsUsable;
+        public bool Pending => IsPending;
+        public BrainDrainCapturePump.Frame? Capture(PixelRect monitor, int downscale) => null;
+    }
+
+    [Fact]
+    public void An_open_share_dialog_is_pending_and_a_cancelled_one_falls_back()
+    {
+        var source = new PendingSource();
+        WithLinux(source, seeThrough: true, _ =>
+        {
+            Assert.True(BrainDrainOverlay.FramesAvailable());
+            Assert.True(DesktopFrames.Pending());           // the first-frame watchdog waits, no toast
+            source.IsPending = false; source.IsUsable = false;
+            Assert.False(DesktopFrames.Pending());
+            Assert.False(DesktopFrames.Available);          // cancelled: the drain falls back (KWin's blur or the toast)
+            Assert.False(BrainDrainOverlay.FramesAvailable());
+            Assert.False(UndertowOverlay.HostedHere);
+        });
+    }
+
+    [Fact]
+    public System.Threading.Tasks.Task A_wayland_session_carries_the_blur_alpha_in_its_pixels() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        var (getEnv, onWindows, invalidate) = (DesktopFrames.GetEnv, DesktopFrames.OnWindows, BrainDrainOverlay.InvalidateFrame);
+        try
+        {
+            int invalidated = 0;
+            BrainDrainOverlay.InvalidateFrame = _ => invalidated++;
+            DesktopFrames.OnWindows = () => false;
+            DesktopFrames.GetEnv = n => n switch { "WAYLAND_DISPLAY" => "wayland-0", "XDG_SESSION_TYPE" => "wayland", "DISPLAY" => ":1", _ => null };
+            Assert.True(DesktopFrames.PixelAlpha());   // sway ignores an XWayland window's opacity; pixels blend everywhere
+            var canvas = new UndertowCanvas();
+            Assert.True(BrainDrainOverlay.PixelAlpha(canvas, 0.5));
+            Assert.Equal(128, canvas.Alpha);
+            Assert.Equal(1, invalidated);
+            DesktopFrames.GetEnv = n => n switch { "XDG_SESSION_TYPE" => "x11", "DISPLAY" => ":1", _ => null };
+            Assert.False(DesktopFrames.PixelAlpha());  // X11 keeps the window opacity, as Windows does
+            Assert.False(BrainDrainOverlay.PixelAlpha(canvas, 0.3));
+            Assert.Equal(128, canvas.Alpha);
+        }
+        finally { (DesktopFrames.GetEnv, DesktopFrames.OnWindows, BrainDrainOverlay.InvalidateFrame) = (getEnv, onWindows, invalidate); }
+        return System.Threading.Tasks.Task.CompletedTask;
+    });
+
+    [Fact]
+    public void The_pipewire_stream_reads_a_live_video_node()
+    {
+        // Opt-in: a private PipeWire with a known BGRx test source, e.g.
+        //   gst-launch-1.0 videotestsrc pattern=solid-color foreground-color=0xff2080c0 ! video/x-raw,format=BGRx,width=640,height=360 ! pipewiresink mode=provide
+        // and CCP_TEST_PIPEWIRE_NODE set to its node id (never the developer's own screen share).
+        if (!uint.TryParse(Environment.GetEnvironmentVariable("CCP_TEST_PIPEWIRE_NODE"), out var node))
+            Assert.Skip("Set CCP_TEST_PIPEWIRE_NODE to a private PipeWire video test source");
+        using var pw = new PipeWireStream.Connection(-1);
+        var stream = pw.Open(node);
+        var small = new byte[160 * 90 * 4];
+        Assert.True(SpinWait.SpinUntil(() => stream.TakeSmall(small, 160, 90), TimeSpan.FromSeconds(10)), "no frame within 10 s");
+        Assert.Equal((640, 360), stream.Size);
+        // 0xff2080c0 is ARGB: R 0x20, G 0x80, B 0xC0; the small frame is BGRA.
+        Assert.InRange(small[0], 0xC0 - 4, 0xC0 + 4);
+        Assert.InRange(small[1], 0x80 - 4, 0x80 + 4);
+        Assert.InRange(small[2], 0x20 - 4, 0x20 + 4);
+        Assert.Equal(255, small[3]);
     }
 
     // ---- the X11 composer against a disposable X server (CI: xvfb-run; never the developer's desktop) ----

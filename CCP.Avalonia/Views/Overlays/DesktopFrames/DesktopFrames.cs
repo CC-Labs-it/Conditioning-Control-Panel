@@ -45,7 +45,13 @@ internal static class DesktopFrames
     }
 
     /// <summary>True when this head has Linux desktop frames to blur (Windows answers through its own pump).</summary>
-    internal static bool Available => Source != null;
+    internal static bool Available => Source is { } s && s.Usable;
+
+    /// <summary>True while the source waits on the desktop (the share dialog) rather than having failed.</summary>
+    internal static Func<bool> Pending = () => { lock (Gate) return _probed && _source is { Pending: true }; };
+
+    /// <summary>The drain carries its alpha in its pixels, not the window opacity (a Wayland session: see BrainDrainOverlay.Alpha).</summary>
+    internal static Func<bool> PixelAlpha = () => !OnWindows() && Session == FrameSession.Wayland;
 
     /// <summary>
     /// X11 draws a window see-through only under a compositing manager (EWMH <c>_NET_WM_CM_S0</c> owned). Without

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace ConditioningControlPanel.Avalonia.Views.Overlays;
 
@@ -117,6 +118,58 @@ internal static class DesktopFrameRules
                 screen[i + c] = (byte)Math.Clamp((int)Math.Round(v), 0, 255);
             }
         return true;
+    }
+
+    /// <summary>
+    /// <see cref="Unblend(byte[], byte[], double, int)"/> with the Undertow lens left alone: inside the lens circle
+    /// (small-frame pixels) the host draws no blur, so the screen there already is the desktop.
+    /// </summary>
+    internal static bool Unblend(byte[] screen, byte[]? overlay, double alpha, int width, int height, (double X, double Y, double R)? clear)
+    {
+        if (clear is not { } c || c.R <= 0) return Unblend(screen, overlay, alpha, width * height * 4);
+        if (overlay == null || alpha <= 0.001) return true;
+        if (alpha >= 0.97) return false;
+        double inv = 1 / (1 - alpha), r2 = c.R * c.R;
+        for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                double dx = x + .5 - c.X, dy = y + .5 - c.Y;
+                if (dx * dx + dy * dy <= r2) continue;
+                int i = (y * width + x) * 4;
+                for (int k = 0; k < 3; k++)
+                    screen[i + k] = (byte)Math.Clamp((int)Math.Round((screen[i + k] - alpha * overlay[i + k]) * inv), 0, 255);
+            }
+        return true;
+    }
+
+    /// <summary>
+    /// Which ScreenCast stream shows <paramref name="monitor"/>: the portal reports stream positions in its own
+    /// (logical) pixels, Avalonia the monitors in device pixels, so each is placed by its centre inside the union of its
+    /// own set and the nearest wins. -1 when there are no streams.
+    /// </summary>
+    internal static int MatchStream(IReadOnlyList<(int X, int Y, int W, int H)> streams, (int X, int Y, int W, int H) monitor,
+        IReadOnlyList<(int X, int Y, int W, int H)> monitors)
+    {
+        if (streams.Count == 0) return -1;
+        if (streams.Count == 1) return 0;
+        static (double, double) Centre((int X, int Y, int W, int H) r, IReadOnlyList<(int X, int Y, int W, int H)> set)
+        {
+            int l = int.MaxValue, t = int.MaxValue, rr = int.MinValue, b = int.MinValue;
+            foreach (var s in set) { l = Math.Min(l, s.X); t = Math.Min(t, s.Y); rr = Math.Max(rr, s.X + s.W); b = Math.Max(b, s.Y + s.H); }
+            double w = Math.Max(1, rr - l), h = Math.Max(1, b - t);
+            return ((r.X + r.W / 2.0 - l) / w, (r.Y + r.H / 2.0 - t) / h);
+        }
+        var set = monitors.Count == 0 ? new[] { monitor } : monitors;
+        var (mx, my) = Centre(monitor, set);
+        int best = 0;
+        double bestD = double.MaxValue;
+        for (int i = 0; i < streams.Count; i++)
+        {
+            var (sx, sy) = Centre(streams[i], streams);
+            double d = (sx - mx) * (sx - mx) + (sy - my) * (sy - my);
+            if (d < bestD) { bestD = d; best = i; }
+        }
+        return best;
     }
 
     /// <summary>A box shrink of a full-size BGRx frame to 1/ds (the GDI HALFTONE average), for the portal stream.</summary>
