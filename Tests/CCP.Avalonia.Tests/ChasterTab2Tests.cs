@@ -161,6 +161,33 @@ public sealed class ChasterTab2Tests
         return Task.CompletedTask;
     }));
 
+    /// <summary>WPF ChasterTabView.xaml.cs:96-97: the one-second clock tick rewrites the hero's digits only; the
+    /// account chip repaints in RefreshHero (:251), on the page tick and the service's events.</summary>
+    [Fact]
+    public Task TheSecondTickLeavesTheAccountChipToThePageTick() => AvaloniaTestDispatcher.RunAsync(() => Run((_, _, _) =>
+    {
+        var tab = new ChasterTabView();
+        var w = new Window { Width = 1200, Height = 800, Content = tab };
+        w.Show();
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            var chip = tab.FindControl<TextBlock>("TxtAccountLock")!;
+            chip.Text = "sentinel";
+            var clockTick = (DispatcherTimer)typeof(ChasterTabView).GetField("_tick",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(tab)!;
+            var raise = (EventHandler?)typeof(DispatcherTimer).GetField("Tick",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(clockTick);
+            Assert.NotNull(raise);
+            raise!(clockTick, EventArgs.Empty);
+            Assert.Equal("sentinel", chip.Text);
+            tab.PageTick();
+            Assert.NotEqual("sentinel", chip.Text);
+        }
+        finally { w.Close(); }
+        return Task.CompletedTask;
+    }));
+
     // WPF ChasterTabView.xaml.cs:99: the ticks run only while the page is on screen.
     [Fact]
     public Task HidingTheTabStopsBothTicksAndShowingResumesThem() => AvaloniaTestDispatcher.RunAsync(() => Run((_, _, _) =>

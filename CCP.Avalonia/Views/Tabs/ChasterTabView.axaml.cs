@@ -52,7 +52,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             InitializeComponent();
             HookLinkComet();
             InitializeCalendarFx();
-            _tick.Tick += (_, _) => { PaintHeroClock(); PaintChasterChip(ChasterHead.Service); };
+            // WPF :96-97: the second tick rewrites the clock's digits only; the account chip repaints with the hero
+            // (RefreshHero on the page tick, which itself runs each second while a safety hold counts down).
+            _tick.Tick += (_, _) => PaintHeroClock();
             SlowTick.Tick += (_, _) => PageTick();
             // WPF (:99) only listens and ticks while the page is on screen; the shell hides tabs with IsVisible.
             AttachedToVisualTree += (_, _) => { _attached = true; Subscribe(IsVisible); };
