@@ -28,28 +28,28 @@ public sealed class BubbleBaublesSkinTests
 {
     private const string Soap = "fx.bubble.soap";
 
-    /// <summary>Swaps the wardrobe's settings and the WornLooks/BubbleSkinChoice wiring for one test.</summary>
-    private static void WithWardrobe(Func<string, string?> account, Action<AppSettings> body)
+    /// <summary>Swaps the wardrobe's settings, its store and the WornLooks/BubbleSkinChoice wiring for one test.</summary>
+    private static void WithWardrobe(LookRowSlotsTests.FakeStore store, Action<AppSettings> body)
     {
         var s = new AppSettings();
-        var old = (LookWardrobe.Settings, LookWardrobe.Save, WornLooks.Source, BubbleSkinChoice.Worn);
+        var old = (LookWardrobe.Settings, LookWardrobe.Save, LookWardrobe.Store, WornLooks.Source, BubbleSkinChoice.Worn);
         try
         {
             LookWardrobe.Settings = () => s;
             LookWardrobe.Save = () => { };
-            WornLooks.Source = account;
+            LookWardrobe.Store = store;
             LookWardrobe.Wire();
             WornLooks.Wire();
             body(s);
         }
-        finally { (LookWardrobe.Settings, LookWardrobe.Save, WornLooks.Source, BubbleSkinChoice.Worn) = old; }
+        finally { (LookWardrobe.Settings, LookWardrobe.Save, LookWardrobe.Store, WornLooks.Source, BubbleSkinChoice.Worn) = old; }
     }
 
     [Fact]
     public void BaublesIsWornOverSoapOnlyAndSoapTakesItOff()
     {
-        string? bought = null;
-        WithWardrobe(_ => bought, s =>
+        var store = new LookRowSlotsTests.FakeStore();
+        WithWardrobe(store, s =>
         {
             string? raised = null;
             Action<string> heard = slot => raised = slot;
@@ -62,17 +62,22 @@ public sealed class BubbleBaublesSkinTests
                 Assert.Equal(WornLooks.Bubble, raised);
                 Assert.Equal(BubbleSkinIds.Baubles, BubbleSkinChoice.Current());
                 var row = LookWardrobe.Choices(WornLooks.Bubble);
-                Assert.Equal(new[] { Soap, LookWardrobe.FreeBaubles }, row.Select(c => c.Id));
-                Assert.Equal(new[] { false, true }, row.Select(c => c.Worn));
+                Assert.Equal(new[] { Soap, LookWardrobe.FreeBaubles }, row.Take(2).Select(c => c.Id));
+                Assert.Equal(new[] { false, true }, row.Take(2).Select(c => c.Worn));
+                Assert.All(row.Skip(2), c => Assert.False(c.Owned));   // the bought skins stay listed, locked
 
-                bought = "fx.bubble.heart";   // WPF Worn: a worn bought skin wins over the free pick
+                store.Owned.Add("fx.bubble.heart");
+                Assert.True(LookWardrobe.Wear(WornLooks.Bubble, "fx.bubble.heart"));   // a bought skin takes Baubles off
+                Assert.False(s.BubbleBaubles);
                 Assert.Equal("fx.bubble.heart", WornLooks.Get(WornLooks.Bubble));
-                bought = null;
+                Assert.True(LookWardrobe.Wear(WornLooks.Bubble, LookWardrobe.FreeBaubles));
+                Assert.Equal((WornLooks.Bubble, (string?)null), store.Equips[^1]);      // the bought skin came off, nothing named baubles goes up
+                Assert.Equal(BubbleSkinIds.Baubles, BubbleSkinChoice.Current());
 
                 Assert.True(LookWardrobe.Wear(WornLooks.Bubble, Soap));
                 Assert.False(s.BubbleBaubles);
                 Assert.Equal(BubbleSkinIds.Soap, BubbleSkinChoice.Current());
-                Assert.False(LookWardrobe.Wear(WornLooks.Bubble, "fx.bubble.heart"));   // no shop equip on this head
+                Assert.False(LookWardrobe.Wear(WornLooks.Bubble, "fx.bubble.disco"));   // not owned
                 Assert.False(LookWardrobe.Wear(WornLooks.Card, LookWardrobe.FreeBaubles));
             }
             finally { WornLooks.Changed -= heard; }
@@ -213,20 +218,20 @@ public sealed class BubbleBaublesSkinTests
     public void TheLookRowOffersSoapAndBaublesAndWearsOnClick() => AvaloniaTestDispatcher.Run(() =>
     {
         EnsureApp();
-        WithWardrobe(_ => null, s =>
+        WithWardrobe(new LookRowSlotsTests.FakeStore(), s =>
         {
             var row = new LookRow { Slot = WornLooks.Bubble };
-            var host = new Window { Content = row };
+            var host = new Window { Content = row, Width = 900 };
             try
             {
                 host.Show();
-                var chips = row.GetVisualDescendants().OfType<Button>().ToList();
-                Assert.Equal(2, chips.Count);
-                Assert.Equal(new object?[] { true, false }, chips.Select(c => c.Tag));   // Soap is worn
+                var chips = row.Children.OfType<TwoLinePanel>().Single().Children.OfType<Button>().ToList();
+                Assert.Equal(new object?[] { LookChips.State.Worn, LookChips.State.Owned }, chips.Take(2).Select(c => c.Tag));   // Soap is worn
                 chips[1].RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
                 Assert.True(s.BubbleBaubles);
                 global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
-                Assert.Equal(new object?[] { false, true }, row.GetVisualDescendants().OfType<Button>().Select(c => c.Tag));
+                Assert.Equal(new object?[] { LookChips.State.Owned, LookChips.State.Worn },
+                    row.Children.OfType<TwoLinePanel>().Single().Children.OfType<Button>().Take(2).Select(c => c.Tag));
             }
             finally { host.Close(); }
         });

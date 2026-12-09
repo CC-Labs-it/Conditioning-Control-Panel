@@ -1328,13 +1328,21 @@ namespace ConditioningControlPanel.Avalonia
                 // WPF ConditioningControlPanel/App.xaml.cs:3494-3503: never auto-start.
                 MantraChant.StopAndDisarm();
                 Services.Prizes.WornLooks.Wire();
-                new Services.Prizes.AccountLooks.AccountLookStore(() =>
-                {
-                    var current = Settings?.Current;
-                    return current == null || string.IsNullOrWhiteSpace(current.UnifiedId)
-                        || string.IsNullOrWhiteSpace(current.AuthToken) ? null : current.UnifiedId;
-                }).Wire();
-                Platform.LookWardrobe.Wire();   // WPF LookWardrobe.Worn: the free Baubles pick rides on the account's looks
+                // WPF AccountLookStore.Shared + Wire (App.xaml.cs:2999): the account's worn looks, /v2/equip family
+                // looks, cached on this PC in looks-equip.json; a Studio wear lands at once and is pushed behind.
+                var looks = new Services.Prizes.AccountLooks.AccountLookStore(
+                    new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(10) },
+                    () =>
+                    {
+                        var current = Settings?.Current;
+                        return current == null || string.IsNullOrWhiteSpace(current.UnifiedId)
+                            || string.IsNullOrWhiteSpace(current.AuthToken) ? null : current.UnifiedId;
+                    },
+                    Services.BackRoom.BackRoomApi.AppIdentity,
+                    Platform.PrizeOwnership.KnownGrant,
+                    System.IO.Path.Combine(CorePaths.UserData, Services.Prizes.AccountLooks.AccountLookStore.FileName));
+                looks.Wire();
+                Platform.LookWardrobe.Wire(looks);   // WPF LookWardrobe.Worn: owned checked, the free Baubles pick on top
                 // Core RacingAccess asks this head's prize store (WPF seeds PrizeGrants.IsGranted in App()).
                 global::ConditioningControlPanel.Services.Race.RacingAccess.IsGrantedProvider = id => Platform.PrizeOwnership.IsGranted(id);
                 CorePaths.EffectiveAssetsProvider = ResolveEffectiveAssetsPath;

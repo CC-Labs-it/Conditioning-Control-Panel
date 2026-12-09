@@ -73,6 +73,13 @@ internal static class PrizeOwnership
     }
     internal static void WatchShutdown() => Dispatcher.UIThread.ShutdownStarted += (_, _) => _shutdown = true;
     internal static bool Held(string id) => Service.Grants.Contains(id);
+    /// <summary>WPF AccountLookStore.LiveGrant: owned, not owned, or null while no grants snapshot is held yet (the
+    /// look store then answers from the looks it last saw owned on this PC).</summary>
+    internal static bool? KnownGrant(string grant)
+    {
+        if (IsGranted(grant)) return true;
+        return Service.Revision > 0 || Service.Grants.Count > 0 ? false : null;
+    }
     /// <summary>The held grant ids, for the Racing Thoughts garage's kart rows (WPF GlassroadHostService init.grants).</summary>
     internal static string[] Grants => Service.Grants.ToArray();
     internal static void ApplySnapshot(string accountId, long revision, IEnumerable<string> grants)

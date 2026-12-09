@@ -208,6 +208,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 wearId.StartsWith("profile.avatar.", StringComparison.Ordinal) ||
                 wearId.StartsWith("prime.frame.", StringComparison.Ordinal));
 
+        /// <summary>WPF PrizeCounterHostService._pick: the item the next init opens on (<see cref="GameWindow.LaunchPrizeCounterOn"/>); null = none.</summary>
+        internal static string? Pick { get; set; }
+
         /// <summary>WPF BuildInit (:531, :639). Never the token.</summary>
         internal JObject Init()
         {
@@ -229,6 +232,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 from = From, wears = GameWindow.CounterWearsFor(From), goes = ShownPlaces.Goes(From, s.EmiDeskEnabled), platform = "desktop",
                 companion = CompanionName.ForActiveMod(), rainV2 = RainV2Gate.On,
             });
+            // WPF BuildInit (:606): a Studio look row's locked chip (CONTRACT "Studio doors"): the page opens on that
+            // item, this open only.
+            if (Pick is { } pick) { init["pick"] = pick; Pick = null; }
             DecorateInit?.Invoke(init);
             return init;
         }

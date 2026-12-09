@@ -101,6 +101,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             }
         }
 
+        /// <summary>WPF LaunchOn (:320): a Studio look row's door, the counter opens (from the panel's wallet door) on
+        /// <paramref name="itemId"/>. An open counter closes first, so the item always lands in a fresh open.</summary>
+        internal static void LaunchPrizeCounterOn(string itemId)
+        {
+            if (string.IsNullOrWhiteSpace(itemId)) return;
+            if (PrizeSheetHost.IsOpen) PrizeSheetHost.CloseFor(PrizeCounterRules.CloseBack);
+            OpenCounterWindow()?.CloseFor(PrizeCounterRules.CloseBack);
+            PrizeCounterSession.Pick = itemId.Trim();
+            LaunchPrizeCounter("wallet");
+        }
+
         /// <summary>WPF App.OnExit (:6433) CloseFor(CloseAppExit).</summary>
         internal static void CloseCounterForExit()
         {
