@@ -43,7 +43,12 @@ public sealed class FeaturePlateArtTests
             Assert.Equal(before + 1, ModChangedCount());
 
             var hero = Assert.IsType<ImageBrush>(card.FindControl<Border>("HeroArt")!.Background);
-            var side = Assert.IsType<ImageBrush>(card.FindControl<Border>("SideArt")!.Background);
+            var side = Assert.IsType<ImageBrush>(card.FindControl<Border>("SideArtPlate")!.Background);
+            // WPF 7.4.5: the side card is the live preview on a plain backdrop; the art is parked in its Tag.
+            var sideCard = card.FindControl<Border>("SideArt")!;
+            Assert.Same(card.FindControl<Border>("SideArtPlate"), sideCard.Tag);
+            Assert.Equal("lockcard", Assert.IsType<global::ConditioningControlPanel.Controls.Preview.EffectPreview>(sideCard.Child).Scene);
+            Assert.Equal(Color.Parse("#06050D"), Assert.IsAssignableFrom<ISolidColorBrush>(sideCard.Background).Color);
             Assert.Equal(0.9, hero.Opacity);
             Assert.Equal(AlignmentX.Right, hero.AlignmentX);
             Assert.Equal(Stretch.UniformToFill, side.Stretch);
@@ -62,7 +67,7 @@ public sealed class FeaturePlateArtTests
                 CoreMods.RaiseModChanged(null, new ModPackage(new ModManifest(), null, false));
                 Dispatcher.UIThread.RunJobs();
                 Assert.Equal(400, Height((ImageBrush)card.FindControl<Border>("HeroArt")!.Background!));
-                Assert.Equal(400, Height((ImageBrush)card.FindControl<Border>("SideArt")!.Background!));
+                Assert.Equal(400, Height((ImageBrush)card.FindControl<Border>("SideArtPlate")!.Background!));
 
                 window.Content = null; // off screen: unsubscribed
                 Assert.Equal(before, ModChangedCount());

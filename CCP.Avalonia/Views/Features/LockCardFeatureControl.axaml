@@ -16,6 +16,8 @@
        Checked/Unchecked/Click/...       -> wired in the constructor -->
 <UserControl xmlns:sideart="using:ConditioningControlPanel.Avalonia.Helpers" xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:feat="using:ConditioningControlPanel.Avalonia.Views.Features"
+             xmlns:pv="using:ConditioningControlPanel.Controls.Preview"
              xmlns:sessionLock="using:ConditioningControlPanel.Avalonia.Views.Features"
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
@@ -75,7 +77,7 @@
                             <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
                                     Background="{StaticResource SectionHueStudioBrush}"/>
                             <StackPanel Margin="16,8,16,8">
-
+                                <feat:OptionSection Key="lockcard.basics" Title="{loc:Str studio_section_basics}" Theme="Main">
                                 <!-- Per hour -->
                                 <Grid Theme="{StaticResource OptionRow}" ToolTip.Tip="{loc:Str tooltip_lock_card_frequency_1_10_per_hour}">
                                     <Grid.ColumnDefinitions>
@@ -91,7 +93,7 @@
                                             </MultiBinding>
                                         </rows:RowLabel.Value>
                                     </rows:RowLabel>
-                                    <Slider Grid.Column="1" Theme="{StaticResource PinkSlider}" x:Name="SliderFreq" sessionLock:SessionLock.Owned="True" Minimum="1" Maximum="10" Value="2"
+                                    <Slider Grid.Column="1" Theme="{StaticResource PinkSlider}" x:Name="SliderFreq" feat:OptionSection.Setting="LockCardFrequency" sessionLock:SessionLock.Owned="True" Minimum="1" Maximum="10" Value="2"
                                             VerticalAlignment="Center" Margin="10,0"/>
                                     <rows:RowValue Grid.Column="2" x:Name="TxtFreq" Text="2" Unit="{loc:Str row_unit_an_hour}"/>
                                 </Grid>
@@ -104,7 +106,7 @@
                                         <ColumnDefinition Width="Auto" MinWidth="56"/>
                                     </Grid.ColumnDefinitions>
                                     <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_repeats}" Emblem="Card"/>
-                                    <Slider Grid.Column="1" Theme="{StaticResource PinkSlider}" x:Name="SliderRepeats" sessionLock:SessionLock.Owned="True" Minimum="1" Maximum="10" Value="3"
+                                    <Slider Grid.Column="1" Theme="{StaticResource PinkSlider}" x:Name="SliderRepeats" feat:OptionSection.Setting="LockCardRepeats" sessionLock:SessionLock.Owned="True" Minimum="1" Maximum="10" Value="3"
                                             VerticalAlignment="Center" Margin="10,0"/>
                                     <rows:RowValue Grid.Column="2" x:Name="TxtRepeats" Text="3x"/>
                                 </Grid>
@@ -128,7 +130,7 @@
                                         <ColumnDefinition Width="Auto" MinWidth="56"/>
                                     </Grid.ColumnDefinitions>
                                     <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_lock_card_fewest_repeats}" Emblem="Card"/>
-                                    <Slider Grid.Column="1" Theme="{StaticResource PinkSlider}" x:Name="SliderRepeatsMin" sessionLock:SessionLock.Owned="True" Minimum="1" Maximum="10" Value="1"
+                                    <Slider Grid.Column="1" Theme="{StaticResource PinkSlider}" x:Name="SliderRepeatsMin" feat:OptionSection.Setting="LockCardRepeatsMin" sessionLock:SessionLock.Owned="True" Minimum="1" Maximum="10" Value="1"
                                             VerticalAlignment="Center" Margin="10,0"/>
                                     <rows:RowValue Grid.Column="2" x:Name="TxtRepeatsMin" Text="1x"/>
                                 </Grid>
@@ -149,7 +151,7 @@
                                         <ColumnDefinition Width="Auto" MinWidth="56"/>
                                     </Grid.ColumnDefinitions>
                                     <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_lock_card_target_characters}" Emblem="Words"/>
-                                    <Slider Grid.Column="1" Theme="{StaticResource PinkSlider}" x:Name="SliderTargetLength" sessionLock:SessionLock.Owned="True" Minimum="20" Maximum="600" Value="120" TickFrequency="10" IsSnapToTickEnabled="True"
+                                    <Slider Grid.Column="1" Theme="{StaticResource PinkSlider}" x:Name="SliderTargetLength" feat:OptionSection.Setting="LockCardTargetLength" sessionLock:SessionLock.Owned="True" Minimum="20" Maximum="600" Value="120" TickFrequency="10" IsSnapToTickEnabled="True"
                                             VerticalAlignment="Center" Margin="10,0"/>
                                     <rows:RowValue Grid.Column="2" x:Name="TxtTargetLength" Text="120"/>
                                 </Grid>
@@ -160,13 +162,14 @@
                                         <ColumnDefinition Width="Auto" MinWidth="56"/>
                                     </Grid.ColumnDefinitions>
                                     <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_lock_card_length_variance}" Emblem="Random"/>
-                                    <Slider Grid.Column="1" Theme="{StaticResource PinkSlider}" x:Name="SliderTargetVariance" sessionLock:SessionLock.Owned="True" Minimum="0" Maximum="200" Value="20" TickFrequency="5" IsSnapToTickEnabled="True"
+                                    <Slider Grid.Column="1" Theme="{StaticResource PinkSlider}" x:Name="SliderTargetVariance" feat:OptionSection.Setting="LockCardTargetLengthVariance" sessionLock:SessionLock.Owned="True" Minimum="0" Maximum="200" Value="20" TickFrequency="5" IsSnapToTickEnabled="True"
                                             VerticalAlignment="Center" Margin="10,0"/>
                                     <rows:RowValue Grid.Column="2" x:Name="TxtTargetVariance" Text="&#177;20"/>
                                 </Grid>
 
-                                <Border Height="1" Margin="0,6" Background="{DynamicResource GlassBorderBrush}"/>
+                                </feat:OptionSection>
 
+                                <feat:OptionSection Key="lockcard.rules" Title="{loc:Str studio_section_rules}" Theme="Interaction">
                                 <!-- Strict lock -->
                                 <Grid Theme="{StaticResource OptionRow}" ToolTip.Tip="{loc:StrBare tooltip_cannot_escape_must_complete_typing}">
                                     <Grid.ColumnDefinitions>
@@ -211,6 +214,7 @@
                                     </Grid>
                                 </sessionLock:MoreFold>
 
+                                </feat:OptionSection>
                             </StackPanel>
                         </Grid>
                     </Border>
@@ -238,18 +242,17 @@
                     </Grid>
                 </StackPanel>
 
-                <!-- SIDE ART. Background painted from code (ModArt.BindFeaturePlates); scrim kept verbatim. -->
+                <!-- SIDE ART -> LIVE PREVIEW (WPF 7.4.5, owner 2026-11-24): the card is a framed slice of a desktop
+                     where the effect plays with fake content (Controls/Preview/EffectPreview.cs). The mod art is still
+                     painted (ModArt), but into the plate parked in Tag, so nothing shows behind the preview; the card
+                     keeps its name, size and its AdaptiveSideArt collapse. -->
                 <Border Grid.Column="1" x:Name="SideArt" Margin="10,0,0,0" CornerRadius="14"
                         BorderThickness="2" BorderBrush="{StaticResource VelvetCardBorderBrush}"
-                        VerticalAlignment="Stretch" MinHeight="200">
-                    <Border CornerRadius="12">
-                        <Border.Background>
-                            <LinearGradientBrush StartPoint="0%,100%" EndPoint="0%,0%">
-                                <GradientStop Color="#66000000" Offset="0"/>
-                                <GradientStop Color="#00000000" Offset="0.45"/>
-                            </LinearGradientBrush>
-                        </Border.Background>
-                    </Border>
+                        Background="#06050D" VerticalAlignment="Stretch" MinHeight="200">
+                    <Border.Tag>
+                        <Border x:Name="SideArtPlate"/>
+                    </Border.Tag>
+                    <pv:EffectPreview Scene="lockcard"/>
                 </Border>
             </Grid>
 
