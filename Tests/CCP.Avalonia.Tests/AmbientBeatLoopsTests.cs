@@ -415,6 +415,18 @@ public sealed class AmbientBeatLoopsTests
                 double y = drift.Y;
                 Step(time, 2);
                 Assert.NotEqual(y, drift.Y);
+                // WPF DeeperFx.cs:103-111: an inactive window pauses the drift where it is and resumes from there.
+                var held = (drift.X, drift.Y);
+                typeof(WindowBase).GetMethod("HandleDeactivated", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(shell, null);
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(shell.DeeperGlyphDrifting);
+                Step(time, 3);
+                Assert.Equal(held, (drift.X, drift.Y));
+                typeof(WindowBase).GetMethod("HandleActivated", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(shell, null);
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(shell.DeeperGlyphDrifting);
+                Assert.Equal(held.Y, drift.Y, 1);   // resumed from its place, not from -3 dip
+                Assert.Equal(held.X, drift.X, 1);
                 shell.ShowTab("settings");
                 Dispatcher.UIThread.RunJobs();
                 Assert.False(shell.DeeperGlyphDrifting);

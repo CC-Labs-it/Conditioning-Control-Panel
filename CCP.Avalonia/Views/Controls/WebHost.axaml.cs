@@ -82,6 +82,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         private IDisposable? _keyWatch;
         internal void OnNativeKeyDown(global::Avalonia.Input.Key key, global::Avalonia.Input.KeyModifiers mods) => NativeKeyDown?.Invoke(key, mods);
         internal void OnNativeFullscreenExited() => NativeFullscreenExited?.Invoke();
+        /// <summary>The engine's name for why the last top-level load failed (WPF WebErrorStatus; Platform/WebNavigationErrorSignal).
+        /// Cleared when the next navigation starts; null where the engine gives none.</summary>
+        internal string? LastNavigationError { get; private set; }
+        internal event Action<string>? NavigationErrorNamed;
+        private IDisposable? _errorWatch;
+        internal void OnNativeNavigationError(string name) { LastNavigationError = name; NavigationErrorNamed?.Invoke(name); }
+        private void AttachErrorWatch(IPlatformHandle? handle)
+        {
+            if (NavigationErrorNamed == null || _errorWatch != null || handle == null) return;
+            try { _errorWatch = Platform.WebNavigationErrorSignal.Attach(handle, OnNativeNavigationError); }
+            catch (Exception ex) { Log.Debug(ex, "Navigation error signal subscription failed"); }
+        }
         internal IDisposable? PreserveForMove() => _web?.BeginReparenting();
 
         /// <summary>Per-host WebView2 options, set before attachment. Other adapters ignore these.</summary>
@@ -654,6 +666,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             try { _failureWatch?.Dispose(); } catch (Exception ex) { Log.Debug(ex, "Browser failure cleanup failed"); } finally { _failureWatch = null; }
             try { _fullscreenWatch?.Dispose(); } catch (Exception ex) { Log.Debug(ex, "Fullscreen signal cleanup failed"); } finally { _fullscreenWatch = null; }
             try { _keyWatch?.Dispose(); } catch (Exception ex) { Log.Debug(ex, "Key signal cleanup failed"); } finally { _keyWatch = null; }
+            try { _errorWatch?.Dispose(); } catch (Exception ex) { Log.Debug(ex, "Navigation error signal cleanup failed"); } finally { _errorWatch = null; }
         }
 
         private void ApplyNativeSettings(NativeWebView native, IPlatformHandle? handle)
@@ -757,6 +770,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                         }
                         ApplyNativeSettings(native, onUiThread ? e.TryGetPlatformHandle() : null);
                         AttachFailureWatch(native, false);
+                        // Before the first navigation, so its failure is named too.
+                        if (onUiThread) AttachErrorWatch(e.TryGetPlatformHandle());
                         if (onUiThread) ZoomAdapterCreated(native, () => e.TryGetPlatformHandle());
                         else TryBrowserZoomAdapterReady();
                         if ((Source != null || _pendingNavigation != null)
@@ -780,6 +795,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                     if (NativeKeyFilter is { } wants && _keyWatch == null)
                         try { _keyWatch = Platform.WebKeySignal.Attach(native.TryGetPlatformHandle(), wants, OnNativeKeyDown); }
                         catch (Exception ex) { Log.Debug(ex, "Key signal subscription failed"); }
+                    AttachErrorWatch(native.TryGetPlatformHandle());
                     OnNavigationCompleted(e.Request ?? native?.Source, e.IsSuccess);
                 };
                 native.NewWindowRequested += (_, e) => { if (SuppressNewWindows) e.Handled = true; else e.Handled = OnBrowserPopup(e.Request); };
@@ -811,6 +827,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         internal void OnNavigationStarted(object? sender, WebViewNavigationStartingEventArgs e)
         {
             NavigationStarting?.Invoke();
+            LastNavigationError = null;
             var target = e.Request;
             if (ActiveNavigation is { } replaced) RememberReplacedNavigation(replaced);
             else if (!_awaitingReplacementStart) _replacedNavigations.Clear();

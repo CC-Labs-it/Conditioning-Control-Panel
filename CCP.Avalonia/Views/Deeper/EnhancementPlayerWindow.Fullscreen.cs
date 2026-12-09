@@ -20,6 +20,7 @@ public partial class EnhancementPlayerWindow {
     function fs(){return document.fullscreenElement||document.webkitFullscreenElement;}
     function any(){return fs()||window._ccpForcedFs;}
     function enter(){var v=null,area=0;document.querySelectorAll('video').forEach(function(x){var r=x.getBoundingClientRect(),a=r.width*r.height;if(a>area){v=x;area=a;}});if(!v)return false;try{var p=v.requestFullscreen?v.requestFullscreen():v.webkitRequestFullscreen();if(p&&p.catch)p.catch(function(){});}catch(_){}return true;}
+    function page(){var d=document.documentElement;try{var p=d.requestFullscreen?d.requestFullscreen():d.webkitRequestFullscreen();if(p&&p.catch)p.catch(function(){});return true;}catch(_){return false;}}
     function exit(n){if(!fs()||!n)return;try{var p=document.exitFullscreen?document.exitFullscreen():document.webkitExitFullscreen();if(p&&p.then)p.then(function(){exit(n-1);},function(){setTimeout(function(){exit(n-1);},30);});else setTimeout(function(){exit(n-1);},30);}catch(_){setTimeout(function(){exit(n-1);},30);}}
     function dbl(e){if(any()){e.preventDefault();e.stopImmediatePropagation();exit(5);post('ccp_exit_fullscreen');}else if(enter()){e.preventDefault();e.stopImmediatePropagation();}}
     document.addEventListener('dblclick',dbl,true);document.addEventListener('dblclick',dbl,false);window.addEventListener('dblclick',dbl,true);
@@ -29,7 +30,7 @@ public partial class EnhancementPlayerWindow {
     document.addEventListener('fullscreenchange',change);document.addEventListener('webkitfullscreenchange',change);
     function key(e){return e.code==='Space'||e.key===' '?'Space':({ArrowLeft:'Left',ArrowRight:'Right',ArrowUp:'Up',ArrowDown:'Down',Escape:'Escape',F11:'F11',m:'M',M:'M',f:'F',F:'F'})[e.key];}
     window.addEventListener('keydown',function(e){var k=key(e);if(e.target&&(e.target.isContentEditable||/^(INPUT|TEXTAREA)$/.test(e.target.tagName))){if((k==='Escape'||k==='F11')&&any())post('ccp_exit_fullscreen');return;}if(!k)return;
-        if(k==='F'&&!e.repeat&&!any()&&enter()){e.preventDefault();return;}
+        if(k==='F'&&!e.repeat&&!any()&&(enter()||page())){e.preventDefault();return;}
         post('ccp_key:'+k+':'+(e.shiftKey?1:0)+':'+(e.repeat?1:0));if(k!=='Escape'&&document.querySelector('video')){e.preventDefault();e.stopImmediatePropagation();}},true);
     window.addEventListener('keyup',function(e){if(key(e)==='Escape')post('ccp_keyup:Escape');},true);
     window.addEventListener('wheel',function(e){if(!e.ctrlKey)return;e.preventDefault();if(e.deltaY<0)post('ccp_zoom_in');else if(e.deltaY>0)post('ccp_zoom_out');},{capture:true,passive:false});
@@ -52,7 +53,9 @@ public partial class EnhancementPlayerWindow {
         message = message.Trim().Trim('"');
         if (message.StartsWith("ccp_key:", StringComparison.Ordinal)) {
             var p = message.Split(':');
-            // A relayed F may leave fullscreen, never enter it: the page's F enters through requestFullscreen.
+            // A relayed F may leave fullscreen, never enter it: the page's F enters through requestFullscreen, on its
+            // largest video or, with none (WPF xaml.cs:1663, 2903-2908 then takes the forced fullscreen), on the page
+            // itself, so the engine's native signal still carries the user's gesture into EnterVideoFullscreen.
             if (p.Length == 4 && Enum.TryParse<Key>(p[1], out var key) && (key != Key.F || _videoFullscreenWindow != null)) PlayerKey(key, p[2] == "1", p[3] == "1");
         }
         if (message == "ccp_keyup:Escape") EscapeUp();
@@ -126,13 +129,13 @@ public partial class EnhancementPlayerWindow {
                 _lastEscape = InputNow();
                 if (!repeat && _changePopup.IsOpen) { _changePopup.IsOpen = false; _escapeConsumed = true; return true; }
                 if (!repeat) { _escapeConsumed = _videoFullscreenWindow != null; ExitVideoFullscreen();
-                    if (!StrictInput && IsSessionActive) { _escapeStart = InputNow(); ShowHoldEscHint(0); } }
+                    if (!StrictInput && IsSessionActive) { _escapeStart = InputNow(); ShowHoldEscHint(0); StartEscHoldBeat(); } }
                 return true;
             case Key.F11: ExitVideoFullscreen(); return true;
             case Key.F: if (!repeat) { if (_videoFullscreenWindow != null) ExitVideoFullscreen(); else if (_isVideoMode && _videoNavigated) EnterVideoFullscreen(); } return true;
             case Key.Space: if (!repeat) { OfferWebcamBeforePlay(); BtnPlayPause_Click(); } return true;
             case Key.Left: case Key.Right:
-                if (!_isVideoMode) { _currentSec = Math.Clamp(_currentSec + (key == Key.Left ? -1 : 1) * (shift ? 30 : 5), 0, Math.Max(0, _durationSec)); if (_localAudio != null) { _localAudio.PositionSeconds = _currentSec; TickDeeper(); } UpdatePlayhead(Fraction()); return true; }
+                if (!_isVideoMode) { _currentSec = Math.Clamp(_currentSec + (key == Key.Left ? -1 : 1) * (shift ? 30 : 5), 0, Math.Max(0, _durationSec)); if (_localAudio != null) { _audioHeldAtEnd = false; _localAudio.PositionSeconds = _currentSec; TickDeeper(); } UpdatePlayhead(Fraction()); return true; }
                 _ = _videoBrowser.InvokeScriptAsync(DeeperPreview.Invoke("l.currentTime=Math.max(0,Math.min(isFinite(l.duration)&&l.duration>0?l.duration:Infinity,l.currentTime+(" + ((key == Key.Left ? -1 : 1) * (shift ? 30 : 5)) + "));")); return true;
             // WPF player:2811-2889: in both modes the keys move the slider, and the slider drives the
             // page's <video>.volume (SliderVolume_PropertyChanged), so the two never disagree.
@@ -154,18 +157,30 @@ public partial class EnhancementPlayerWindow {
     }
     private void ArmCursor() { _cursorDue = InputNow().AddSeconds(2); if (_videoFullscreenWindow != null) _videoFullscreenWindow.Cursor = null; _ = _videoBrowser.InvokeScriptAsync("document.documentElement.style.cursor='';"); }
     private void OnVideoPointerMoved(object? sender, PointerEventArgs e) => ArmCursor();
-    private void CancelEscHold() { _escapeStart = null; if (this.FindControl<StackPanel>("HoldEscHint") is { } hint) hint.IsVisible = false; }
+    private void CancelEscHold() { _escapeStart = null; _escHoldBeat?.Stop(); if (this.FindControl<StackPanel>("HoldEscHint") is { } hint) hint.IsVisible = false; }
+    // WPF xaml.cs:2944: the hold runs on its own 50 ms timer while Esc is down, so the bar fills smoothly and the stop
+    // lands within 50 ms of the 3 s mark (the player's 100 ms tick still reads it too). On the window's shared beat.
+    internal const int EscHoldStepMs = 50;
+    private Helpers.BeatLoop? _escHoldBeat;
+    internal Helpers.BeatLoop? EscHoldBeat => _escHoldBeat;
+    private void StartEscHoldBeat() =>
+        (_escHoldBeat ??= new Helpers.BeatLoop(this, _ => TickEscHold(), TimeSpan.FromMilliseconds(EscHoldStepMs), pauseWhenInactive: false)).Start();
     private void ShowHoldEscHint(double fraction) {
         if (this.FindControl<StackPanel>("HoldEscHint") is { } hint && this.FindControl<ProgressBar>("HoldEscProgress") is { } progress) { progress.Value = Math.Clamp(fraction, 0, 1); hint.IsVisible = true; }
     }
-    internal void TickPlayerInput() {
+    private void TickEscHold() {
+        if (_escapeStart == null) { _escHoldBeat?.Stop(); return; }
         var now = InputNow();
-        if (_escapeStart != null && (StrictInput || (now - _lastEscape).TotalSeconds > 1.5)) CancelEscHold();
+        if (StrictInput || (now - _lastEscape).TotalSeconds > 1.5) { CancelEscHold(); return; }
         if (_escapeStart is { } held) ShowHoldEscHint((now - held).TotalSeconds / 3);
         if (_escapeStart is { } start && (now - start).TotalSeconds >= 3) {
             CancelEscHold(); _escapeConsumed = true; ExitVideoFullscreen(); BtnStop_Click();
             _txtStatus.Text = ConditioningControlPanel.Localization.Loc.Get("deeper_player_status_escape_stopped");
         }
+    }
+    internal void TickPlayerInput() {
+        var now = InputNow();
+        TickEscHold();
         if (_videoFullscreenWindow != null) { ReassertEffects(); if (_cursorDue <= now) {
             _cursorDue = null; _videoFullscreenWindow.Cursor = new Cursor(StandardCursorType.None);
             _ = _videoBrowser.InvokeScriptAsync("document.documentElement.style.cursor='none';"); } }
