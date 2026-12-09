@@ -53,7 +53,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         public MandatoryVideoScheduler Scheduler   // tests swap in a fixed library
         {
             get => _scheduler;
-            internal set { if (_scheduler != null) _scheduler.NoVideos -= ShowNoVideos; _scheduler = value; value.NoVideos += ShowNoVideos; }
+            internal set
+            {
+                if (_scheduler != null)
+                {
+                    _scheduler.NoVideos -= ShowNoVideos;
+                    _scheduler.VideoCancelled -= CancelPendingCreditLinks;
+                }
+                _scheduler = value;
+                value.NoVideos += ShowNoVideos;
+                value.VideoCancelled += CancelPendingCreditLinks;
+            }
         }
 
         private Action? _refreshFloating;
@@ -407,6 +417,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _userMuted = muted;   // the output heal replays the same clip: its mute button state stays
             (_path, _strict) = (path, strict);
             ResetCreditBadges();
+            WatchForLocks();
             _sinceShow.Restart();
             _sinceReady.Reset();
             _sinceFrame.Reset();
@@ -568,7 +579,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     if (len > 0 && _cutClock == null) Interlocked.Exchange(ref _watchedMs, len);
                     // WPF OnEnded: a clip that really played to its end earns Circe's "video" note.
                     if (Scheduler.IsPlaying && FirstFrameMs >= 0) App.ChasterNote("video");
-                    OnNaturalVideoEnd();
+                    OnPrimaryPictureEnded();
                 });
             };
             _player.EncounteredError += (_, _) => Dispatcher.UIThread.Post(() => { if (_player == live) EndPrimary("player error"); });
@@ -694,6 +705,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var buttons = inst == null ? new VideoButtons(ToggleUserMute, CloseFromButton)
                 : new VideoButtons(ToggleUserMute,   // WPF VideoService.Controls.cs:67,157-159: the shared mute; a lock refuses and hides the X
                     () => { if (!CloseAllowed) HideCloseButtons(); else CloseInstance(inst, "close button"); });
+            var creditClip = inst?.Clip ?? _source;
+            var creditButton = CreditButton(creditClip, inst, out var creditBadge);
+            var outroCard = BuildCreditOutro(creditClip, creditBadge, creditButton, inst);
+            WatchForLocks();
+            var root = new Panel { ClipToBounds = true, Children = { picture } };
+            if (outroCard != null) root.Children.Add(outroCard);
+            root.Children.Add(layer);
+            root.Children.Add(buttons.Row);
+            root.Children.Add(creditButton);
             var w = new Window
             {
                 Title = "CCP Video",
@@ -702,13 +722,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 ShowInTaskbar = false,
                 CanResize = false,
                 Background = Brushes.Black,
-                // The WPF browser player credits Scrolller during playback (VideoService.Browser.cs:158).
-                Content = new Panel { ClipToBounds = true, Children = { picture, layer, buttons.Row, CreditButton(inst?.Clip ?? _source, inst) } },
+                // The WPF browser player credits Scrolller during playback (VideoService.Browser.cs:158) and on the end card (player.css:73,182).
+                Content = root,
             };
             var floating = Floating || inst != null;
             // A floating window can be smaller than the 360x200 card: its card opens in its own window (WPF VideoService.cs:6440).
-            if (!floating) ((Panel)w.Content).Children.Insert(2, grace);
-            if (inst == null) CoverGentleEntrance((Panel)w.Content!);
+            if (!floating) root.Children.Insert(root.Children.IndexOf(layer) + 1, grace);
+            if (inst == null) CoverGentleEntrance(root);
             if (floating)
             {
                 // WPF: a floating window never takes focus from what is under it (panic and Esc reach
@@ -945,7 +965,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         private bool GracePause(bool fromPanicKey)
         {
-            if (!OnScreen) return false;
+            var primaryHoldingOrGone = (_playback == null && _surfaces.Count == 0) || _creditOutroHolding;
+            if (!OnScreen || (primaryHoldingOrGone && _floaters.All(f => f.OutroHolding))) return false;
             if (!ConditioningControlPanel.Services.Safety.PanicPolicy.AllowGracePause(fromPanicKey,
                     ConditioningControlPanel.Services.Safety.PanicPolicy.OverrideEnabled(CoreSettings.Current))) return false;
             var now = Now;
@@ -1044,6 +1065,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (!_gracePaused) return;
             _gracePaused = false;
             SafetyDeadline.ResumeFromGrace(Now);
+            if (_creditOutroShownTs != null) _creditOutroPausedMs += Math.Max(0, (long)(Now - _gracePausedAt).TotalMilliseconds);
             _stallSince = Now;   // WPF VideoService.cs:6636 (#735): the pause never eats the stall grace
             _graceConsumed = true;   // spent whether it ended by hand or by timeout
             _graceTimer?.Stop();
@@ -1064,7 +1086,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal void GuardTick()
         {
             // The injected decoder (tests) has no windows: a live playback is the clip to guard (#3822).
-            if (_gracePaused || _playback == null || !Scheduler.IsPlaying) return;
+            if (_gracePaused || _creditOutroHolding || _playback == null || !Scheduler.IsPlaying) return;
             // WPF StartSafetyTimer (VideoService.cs:6838-6870): once the length is known, length + 5 s of
             // wall clock; the timer keeps running through a voice pause, so a held clip still ends.
             // WPF VideoService.cs:6953-6957: a loop or fill run is every pass or planned clip, or the guillotine cuts it.
@@ -1105,6 +1127,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     == ConditioningControlPanel.Services.Video.MandatoryVideoPresentation.FirstFrameVerdict.Skip) return;
             var played = (framed ? _sinceFrame.Elapsed.TotalSeconds : Elapsed) + PlayedSkew;
             var remote = VideoSelectionRules.IsRemoteMediaPath(_source);
+            if (framed)
+            {
+                var playedMs = (long)Math.Round((_capSpent + (_cutClock == null ? played : _cutClock.PlayedMs / 1000.0 + PlayedSkew)) * 1000.0);
+                var durationMs = _playback.Length > 0 ? _playback.Length : (long)Math.Round(GetPrimaryDurationSeconds() * 1000.0);
+                UpdatePrimaryCreditOutro(_playback.Time, playedMs, durationMs);
+            }
             // The played-time "overran" guard is the same length guillotine: the deadline above owns it then.
             var why = MandatoryVideoScheduler.Guard(Elapsed, played, framed,
                 _playback.HasVideo, enhanced ? double.PositiveInfinity : runLength,
@@ -1245,7 +1273,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         private void SetupAttention()
         {
-            if (!_attention || !Scheduler.IsPlaying || _surfaces.Count == 0) return;
+            if (_creditOutroHolding || !_attention || !Scheduler.IsPlaying || _surfaces.Count == 0) return;
             var s = CoreSettings.Current;
             var total = MandatoryVideoScheduler.AttentionTargetCount(s.AttentionDensity, s.RandomizeAttentionTargets, _random);
             _spawnTimes = MandatoryVideoScheduler.AttentionSpawnTimes(total, (_playback?.Length ?? 0) / 1000.0, _random, s.AttentionLifespan);
@@ -1671,6 +1699,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <summary>Every window of the run, joined floating windows first (WPF CloseFloatingInstances), then the run's clip.</summary>
         public double CloseAll() => Dispatcher.UIThread.Invoke(() =>
         {
+            if (!Scheduler.CleanEnd && !Scheduler.NaturalEnding) CancelPendingCreditLinks();
             // WPF OnVideoTeardown (VideoService.cs:7616), before decoder teardown: a full-screen dim goes now,
             // a floating one fades; the panic key's own lights-down surface closes it at once.
             LightsDownOverlay.EndOfVideo();
