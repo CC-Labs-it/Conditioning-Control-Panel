@@ -114,6 +114,54 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             EmiDeskService.Instance.Fire("askAnswered", new { answer = index == 0 ? "yes" : "no" });
             SpeakLine(index == 0 ? ask.Yes : ask.No, engine);
             EmiOffers.Run(index == 0 ? ask.Effect : ask.EffectNo, fromAsk: true);
+            ReleaseParked();   // WPF Bubble.cs:796
+        }
+
+        // WPF Bubble.cs:99,518-523,857-864: a line that arrives while a question waits PARKS (one slot, newest
+        // wins) and gets its turn 900 ms after the question resolves; she does not talk over her own offer.
+        private (LineDraw Line, EmiLineEngine Engine)? _parked;
+        private DispatcherTimer? _parkTimer;
+        private Action? _parkStep;
+        internal LineDraw? ParkedLine => _parked?.Line;
+        internal bool ParkReleasePending => _parkTimer != null;
+        internal void ParkLine(LineDraw line, EmiLineEngine engine) => _parked = (line, engine);
+        private void ReleaseParked()
+        {
+            var parked = _parked;
+            _parked = null;
+            if (parked is not { } p) return;
+            StopParkTimer();
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
+            _parkTimer = timer;
+            _parkStep = () => SpeakParked(p.Line, p.Engine);
+            timer.Tick += (_, _) => { if (ReferenceEquals(_parkTimer, timer)) AdvanceParkRelease(); };
+            timer.Start();
+        }
+        /// <summary>The release beat (the timer's, and the headless tests').</summary>
+        internal void AdvanceParkRelease()
+        {
+            var step = _parkStep;
+            StopParkTimer();
+            step?.Invoke();
+        }
+        private void SpeakParked(LineDraw line, EmiLineEngine engine)
+        {
+            // Stricter than WPF: a hold armed meanwhile (panic's silence, the avatar talking) drops the line
+            // instead of letting it speak through the hold.
+            if (engine.HoldActive || AskLive || PresentationActive || !IsVisible) return;
+            SpeakLine(line, engine);
+        }
+        private void StopParkTimer()
+        {
+            _parkTimer?.Stop();
+            _parkTimer = null;
+            _parkStep = null;
+        }
+        /// <summary>Panic and tear-down: the parked line never speaks.</summary>
+        internal void DropParked()
+        {
+            _parked = null;
+            StopParkTimer();
         }
         internal void CancelAsk(bool visual = true)
         {
@@ -139,6 +187,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                     HideBubble();
                     DrawFace(EmiChains.RestFace);
                     RestartIdleBeats();
+                    ReleaseParked();   // WPF Bubble.cs:844
                 });
             });
         }

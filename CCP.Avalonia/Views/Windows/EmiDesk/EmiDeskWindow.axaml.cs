@@ -2788,6 +2788,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 StopChromeGrace();
                 TearDownReactions();
                 CancelAsk(visual: false);
+                DropParked();   // WPF TearDownBubble :942
                 TearDownVox();
                 CancelChain();
                 CancelHold();
@@ -2807,6 +2808,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             {
                 _closingForGood = true;
                 CancelAsk(visual: false);
+                DropParked();
                 StopGlassWatch();
                 _player.Dispose();
                 UnhookDeskItems();
