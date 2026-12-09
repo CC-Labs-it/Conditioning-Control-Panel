@@ -2086,5 +2086,11 @@ WPF (WebView2 on Windows) has no counterpart. A user who needs it sets <code>NO_
 <li>Decision: <code>MainShellWindow.BuildAgeGateDialog</code> shows WPF's title and body verbatim (<code>App.xaml.cs:4353-4360</code>, &quot;By clicking &quot;Yes&quot;&quot;), with the buttons labelled by WPF's keys <code>btn_yes</code> / <code>btn_no</code>, Yes before No as WPF's <code>MessageBoxButton.YesNo</code>, and No as the default (Enter answers No, <code>MessageBoxResult.No</code>). Same on Windows and Linux.</li>
 <li>Tests: <code>FirstRunGateDeadClickTests.WelcomedButNeverAccepted_AsksTheAppLevelGate</code>. Still: <code>C:/Projects/ccp-p9-proof/q5/AgeGate.png</code>.</li>
 </ul>
+<h2 id="2026-12-09-shell-viewbox-fill">2026-12-09: The shell scales with Stretch Fill at every window shape, as WPF (wave H q5 item 4; owner 1 to 1)</h2>
+<ul>
+<li>Supersedes: the 2026-09-29 table row &quot;Shell Viewbox stretch when the window aspect differs from the 1585:901 design canvas&quot; (Uniform with bands beyond 15% off the design shape).</li>
+<li>Decision: <code>ShellViewbox</code> is <code>Stretch=&quot;Fill&quot;</code> with no alignment and nothing switches it, exactly WPF <code>MainWindow.xaml:146</code> (an unnamed Viewbox, always Fill, no code touches it); the design canvas covers the whole window at every shape, including a portrait maximize, and the window keeps WPF's <code>MinWidth=1131</code> / <code>MinHeight=620</code>. <code>CanvasAspect</code>, <code>FillTolerance</code>, <code>StretchFor</code> and <code>UpdateShellStretch</code> are gone from <code>MainShellWindow.WindowChrome.cs</code>. Same on Windows and Linux.</li>
+<li>Tests: <code>ShellResizeMaximizeTests.CanvasFillsTheWindowAtEveryShapeAsWpf</code> (1600x910, 1920x1080, 1680x1050, 1024x768, 2560x1080, 1113x1979, 1131x620), <code>EdgesStayAtTheWindowEdge</code>. Stills: <code>C:/Projects/ccp-p9-proof/q5/ShellScale-*.png</code>.</li>
+</ul>
 </body>
 </html>
