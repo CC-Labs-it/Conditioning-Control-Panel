@@ -117,6 +117,8 @@ public sealed partial class FlickerDeckOverlayTests
         {
             Tick(clock, 0.02);
             puff |= w.DeckSparkLayer != null;
+            // WPF FlashLayer.DrawDeckPuff :1357: the puff's white dots are added light (the crack's dust is not).
+            if (w.DeckSparkLayer is { Count: > 0 } layer) Assert.All(layer.Dots.ToArray(), d => Assert.True(d.Additive));
             minWidth = Math.Min(minWidth, Scale(w).ScaleX);
             maxRise = Math.Min(maxRise, Shift(w).Y);
         }
@@ -153,7 +155,10 @@ public sealed partial class FlickerDeckOverlayTests
         Assert.False(w.IsHitTestVisible);
         var shards = w.DeckShards!.Children.OfType<Border>().ToArray();
         Assert.Equal(FlickerShatter.ShardCount, shards.Length);
-        Assert.Equal(FlickerShatter.WhiteSparks + FlickerShatter.PinkSparks, w.DeckShards.Children.Count - shards.Length);
+        Assert.Equal(shards.Length, w.DeckShards.Children.Count);
+        // WPF FlashLayer.cs:1409-1418: the white and pink sparks are added light over the shards.
+        Assert.Equal(FlickerShatter.WhiteSparks + FlickerShatter.PinkSparks, w.DeckShardSparks!.Count);
+        Assert.All(w.DeckShardSparks.Dots.ToArray(), d => Assert.True(d.Additive));
         clock.Now += TimeSpan.TicksPerSecond / 5;
         w.ExitFrame();
         Assert.Contains(shards, b => ((TranslateTransform)((TransformGroup)b.RenderTransform!).Children[1]).Y != 0);

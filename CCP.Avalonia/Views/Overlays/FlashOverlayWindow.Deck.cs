@@ -50,8 +50,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <summary>Test seams: the crack strokes, the sheen band, the puff and the break.</summary>
         internal Path? CrackLine { get; private set; }
         internal Rectangle? DeckSheen { get; private set; }
-        internal Canvas? DeckSparkLayer { get; private set; }
+        internal DeckSparkDots? DeckSparkLayer { get; private set; }
         internal Canvas? DeckShards { get; private set; }
+        /// <summary>The break's sparks, drawn additive over <see cref="DeckShards"/>.</summary>
+        internal DeckSparkDots? DeckShardSparks { get; private set; }
         internal Border? DeckShadow { get; private set; }
 
         /// <summary>WPF MotionFx.Level: the setting capped by the OS and Gentle Visuals (FlashLayer reads it per frame).</summary>
@@ -376,36 +378,34 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             CrackLine.Opacity = Math.Clamp(0.55 * amount, 0, 1);
         }
 
-        // shortcut: plain white dots, not WPF's additive (SKBlendMode.Plus) blend; upgrade if the puff reads dim over bright pictures.
         private void BuildSparkLayer()
         {
             if (DeckSparkLayer != null) _root.Children.Remove(DeckSparkLayer);
             DeckSparkLayer = null;
             if (DeckSparks is not { Length: > 0 } sparks) return;
-            DeckSparkLayer = new Canvas { IsHitTestVisible = false };
-            foreach (var sp in sparks)
-                DeckSparkLayer.Children.Add(new Ellipse { Fill = new SolidColorBrush(sp.Mote ? SparkDust : Colors.White) });
+            DeckSparkLayer = new DeckSparkDots(sparks.Length);
             _root.Children.Add(DeckSparkLayer);
         }
 
-        /// <summary>WPF FlashLayer.DrawDeckPuff :1061: dots about the card's resting centre, unmoved by its pose.</summary>
+        private static SkiaSharp.SKColor Sk(Color c, double alpha) =>
+            new(c.R, c.G, c.B, (byte)Math.Clamp(alpha * 255, 0, 255));
+
+        /// <summary>WPF FlashLayer.DrawDeckPuff :1354: white dots ADDED about the card's resting centre, unmoved by its
+        /// pose; the crack's dust is painted over at 0.55, grit not light. Sizes are the layer's device pixels.</summary>
         private void DrawDeckSparks()
         {
             if (DeckSparks is not { } sparks || DeckSparkLayer is not { } layer) return;
             var k = DesktopScaling > 0 ? DesktopScaling : 1;
             var b = _card.Bounds;
             double cx = b.X + b.Width / 2, cy = b.Y + b.Height / 2;
-            for (var i = 0; i < sparks.Length; i++)
+            layer.Clear();
+            foreach (var sp in sparks)
             {
-                var sp = sparks[i];
-                var r = sp.Mote ? 0.8 + 0.7 * sp.Alpha : 1 + 2.2 * sp.Alpha;
-                var dot = layer.Children[i];
-                dot.IsVisible = sp.Alpha > 0;
-                dot.Width = dot.Height = 2 * r;
-                dot.Opacity = Math.Clamp(sp.Mote ? sp.Alpha * 0.55 : sp.Alpha, 0, 1);
-                Canvas.SetLeft(dot, cx + sp.X / k - r);
-                Canvas.SetTop(dot, cy + sp.Y / k - r);
+                if (sp.Alpha <= 0) continue;
+                if (sp.Mote) layer.Add(cx + sp.X / k, cy + sp.Y / k, (0.8 + 0.7 * sp.Alpha) / k, Sk(SparkDust, sp.Alpha * 0.55), additive: false);
+                else layer.Add(cx + sp.X / k, cy + sp.Y / k, (1 + 2.2 * sp.Alpha) / k, Sk(Colors.White, sp.Alpha), additive: true);
             }
+            layer.InvalidateVisual();
         }
 
         private void DropDeckSparks()
@@ -472,9 +472,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 Canvas.SetTop(shard, state.CenterY / scale - h / 2);
                 DeckShards.Children.Add(shard);
             }
-            foreach (var sp in state.Sparks)
-                DeckShards.Children.Add(new Ellipse { Fill = new SolidColorBrush(sp.Pink ? SparkPink : Colors.White) });
             _root.Children.Add(DeckShards);
+            // WPF FlashLayer.cs:1409-1418: the break's white and pink sparks are added light over the shards.
+            DeckShardSparks = new DeckSparkDots(state.Sparks.Length);
+            _root.Children.Add(DeckShardSparks);
             DeckShatterFrame(0);
             StartExitClock();
             return true;
@@ -499,16 +500,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 ((TranslateTransform)t.Children[1]).Y = sh.Y / k;
                 shard.Opacity = alpha;
             }
-            for (var i = 0; i < s.Sparks.Length; i++)
+            if (DeckShardSparks is { } dots)
             {
-                var sp = s.Sparks[i];
-                var dot = panel.Children[s.Shards.Length + i];
-                var r = 1 + 2.2 * sp.Alpha;
-                dot.IsVisible = sp.Alpha > 0;
-                dot.Width = dot.Height = 2 * r;
-                dot.Opacity = Math.Clamp(sp.Alpha, 0, 1);
-                Canvas.SetLeft(dot, (s.CenterX + sp.X) / k - r);
-                Canvas.SetTop(dot, (s.CenterY + sp.Y) / k - r);
+                dots.Clear();
+                foreach (var sp in s.Sparks)
+                    if (sp.Alpha > 0)
+                        dots.Add((s.CenterX + sp.X) / k, (s.CenterY + sp.Y) / k, (1 + 2.2 * sp.Alpha) / k,
+                            Sk(sp.Pink ? SparkPink : Colors.White, sp.Alpha), additive: true);
+                dots.InvalidateVisual();
             }
             SetDisplayedAlpha(_alpha);
             if (s.Done) { _exitTimer?.Stop(); _exitTimer = null; Close(); }
