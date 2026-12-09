@@ -1,4 +1,4 @@
-<!-- PORTED from ConditioningControlPanel/Features/VideoFeatureControl.xaml.
+<!-- PORTED from ConditioningControlPanel/Features/VideoFeatureControl.xaml (7.4.5, Readable Rows).
      Structure, order, spacing, every x:Name and every loc key are preserved so the two diff
      directly. Deviations, all forced by real WPF/Avalonia differences:
        Style="{StaticResource X}"        ->  Theme="{StaticResource X}"
@@ -10,6 +10,8 @@
        ImageBrush HeroArtBrush/SideArtBrush -> named Border backgrounds, painted by ModArt
        feat:AdaptiveSideArt.CollapseBelow -> sideart:AdaptiveSideArt (Helpers/AdaptiveSideArt.cs), same threshold as WPF
        feat:SessionLock.Owned            -> sessionLock:SessionLock.Owned (Views/Features/SessionLock.cs)
+       feat:MercyRow (its own UserControl) -> the same row inline in the More fold (CmbMercyAfter / ChkMercy)
+       PanelFloatingOptions              -> FloatingSizeRow + FloatingExtraRows + TxtFloatingNoChecks (code shows all three)
        all event handlers                ->  wired in code-behind (porting convention) -->
 <UserControl xmlns:sideart="using:ConditioningControlPanel.Avalonia.Helpers" xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -17,11 +19,14 @@
              xmlns:sessionLock="using:ConditioningControlPanel.Avalonia.Views.Features"
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+             xmlns:rows="using:ConditioningControlPanel.Avalonia.Controls.Rows"
+             rows:RowHue.TintSliders="True"
              x:Class="ConditioningControlPanel.Avalonia.Views.Features.VideoFeatureControl">
 
     <!-- Velvet Kit 2 density pass. The root stays a StackPanel: MainWindow.SessionFeatureLock.cs
-         inserts the session-lock banner at index 0 of this panel. -->
-    <StackPanel>
+         inserts the session-lock banner at index 0 of this panel. Readable Rows: slider rows share
+         one label column (SharedSizeGroup RowLabel). -->
+    <StackPanel Grid.IsSharedSizeScope="True">
 
         <!-- HERO -->
         <Border Height="72" CornerRadius="16" Background="{DynamicResource SurfaceBgBrush}"
@@ -69,61 +74,64 @@
                                 Background="{StaticResource SectionHueStudioBrush}"/>
                         <StackPanel Margin="16,8,16,8">
 
-                            <Grid Height="36" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_videos_per_hour}">
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_videos_per_hour}">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" MinWidth="120"/>
+                                    <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto" MinWidth="56"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str setting_per_hour}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_per_hour}" Emblem="Often">
+                                    <rows:RowLabel.Value>
+                                        <MultiBinding Converter="{x:Static rows:RowFraction.Instance}">
+                                            <Binding Path="Value" ElementName="SliderPerHour"/>
+                                            <Binding Path="Maximum" ElementName="SliderPerHour"/>
+                                        </MultiBinding>
+                                    </rows:RowLabel.Value>
+                                </rows:RowLabel>
                                 <Slider Grid.Column="1" x:Name="SliderPerHour" sessionLock:SessionLock.Owned="True" Minimum="1" Maximum="20" Value="2"
                                         VerticalAlignment="Center" Margin="14,0"/>
-                                <TextBlock Grid.Column="2" x:Name="TxtPerHour" Text="2" HorizontalAlignment="Right"
-                                           VerticalAlignment="Center" Foreground="{DynamicResource PinkBrush}"
-                                           FontSize="13" FontWeight="Bold"/>
+                                <rows:RowValue Grid.Column="2" x:Name="TxtPerHour" Text="2" Unit="{loc:Str row_unit_an_hour}"/>
                             </Grid>
 
-                            <!-- Duration filter: min -> max on one row. -->
-                            <Grid Height="36" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_duration_filter}">
+                            <!-- Duration filter: min -> max on one row. The two values grow like every other
+                                 row's value (Auto). MinWidth 80 holds the widest text, "29m 59s", so the sliders
+                                 keep their width while dragging (WPF ccp-bugs #1761). -->
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_duration_filter}">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="130"/>
+                                    <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
                                     <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="56"/>
+                                    <ColumnDefinition Width="Auto" MinWidth="80"/>
                                     <ColumnDefinition Width="24"/>
                                     <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="56"/>
+                                    <ColumnDefinition Width="Auto" MinWidth="80"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str setting_duration_filter}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_duration_filter}" Emblem="Long"/>
                                 <Slider Grid.Column="1" x:Name="SliderVideoMinDur" sessionLock:SessionLock.Owned="True" Minimum="0" Maximum="600" Value="0"
                                         VerticalAlignment="Center" Margin="14,0,8,0"/>
-                                <TextBlock Grid.Column="2" x:Name="TxtVideoMinDur" Text="{loc:Str chaster_switch_off}" HorizontalAlignment="Right"
-                                           VerticalAlignment="Center" Foreground="{DynamicResource PinkBrush}"
-                                           FontSize="13" FontWeight="Bold"/>
+                                <rows:RowValue Grid.Column="2" x:Name="TxtVideoMinDur" Text="{loc:Str chaster_switch_off}"/>
                                 <fx:IconGlyph Grid.Column="3" Kind="ArrowRight" HorizontalAlignment="Center" VerticalAlignment="Center"
                                               Foreground="{StaticResource TextDimBrush}" Size="11"/>
                                 <Slider Grid.Column="4" x:Name="SliderVideoMaxDur" sessionLock:SessionLock.Owned="True" Minimum="0" Maximum="1800" Value="0"
                                         VerticalAlignment="Center" Margin="8,0,8,0"/>
-                                <TextBlock Grid.Column="5" x:Name="TxtVideoMaxDur" Text="{loc:Str chaster_switch_off}" HorizontalAlignment="Right"
-                                           VerticalAlignment="Center" Foreground="{DynamicResource PinkBrush}"
-                                           FontSize="13" FontWeight="Bold"/>
+                                <rows:RowValue Grid.Column="5" x:Name="TxtVideoMaxDur" Text="{loc:Str chaster_switch_off}"/>
                             </Grid>
 
-                            <Grid Height="34" ColumnDefinitions="*,Auto" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_video_loop_short}">
-                                <TextBlock Text="{loc:Str setting_video_loop_short}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                            <Grid Theme="{StaticResource OptionRow}" ColumnDefinitions="*,Auto" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_video_loop_short}">
+                                <rows:RowLabel Text="{loc:Str setting_video_loop_short}" Emblem="Loop"
+                                               IsOn="{Binding #ChkVideoLoopShort.IsChecked}"/>
                                 <CheckBox Grid.Column="1" x:Name="ChkVideoLoopShort" sessionLock:SessionLock.Owned="True" Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                             </Grid>
                             <TextBlock Text="{loc:Str tooltip_video_loop_short}" FontSize="11" Foreground="{StaticResource TextDimBrush}" TextWrapping="Wrap" Margin="0,0,0,4"/>
-                            <Grid Height="34" ColumnDefinitions="*,Auto" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_video_fill_short}">
-                                <TextBlock Text="{loc:Str setting_video_fill_short}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                            <Grid Theme="{StaticResource OptionRow}" ColumnDefinitions="*,Auto" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_video_fill_short}">
+                                <rows:RowLabel Text="{loc:Str setting_video_fill_short}" Emblem="Link"
+                                               IsOn="{Binding #ChkVideoFillShort.IsChecked}"/>
                                 <CheckBox Grid.Column="1" x:Name="ChkVideoFillShort" sessionLock:SessionLock.Owned="True" Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                             </Grid>
                             <TextBlock Text="{loc:Str tooltip_video_fill_short}" FontSize="11" Foreground="{StaticResource TextDimBrush}" TextWrapping="Wrap" Margin="0,0,0,4"/>
 
-                            <Grid Height="34" ColumnDefinitions="*,Auto" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_video_cut_random_start}">
-                                <TextBlock Text="{loc:Str setting_video_cut_random_start}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                            <Grid Theme="{StaticResource OptionRow}" ColumnDefinitions="*,Auto" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_video_cut_random_start}">
+                                <rows:RowLabel Text="{loc:Str setting_video_cut_random_start}" Emblem="Random"
+                                               IsOn="{Binding #ChkVideoCutRandomStart.IsChecked}"/>
                                 <CheckBox Grid.Column="1" x:Name="ChkVideoCutRandomStart"
                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                             </Grid>
@@ -132,64 +140,74 @@
 
                             <Border Height="1" Background="{DynamicResource GlassBorderBrush}" Margin="0,6"/>
 
-                            <Grid Height="34" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_strict_mode_videos_cannot_be_skipped_must_wat}">
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_strict_mode_videos_cannot_be_skipped_must_wat}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <fx:IconLabel Grid.Column="0" Key="setting_strict" TextElement.Foreground="#FFB347" TextElement.FontSize="13" TextElement.FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_strict}" Emblem="Lock"
+                                               IsOn="{Binding #ChkStrict.IsChecked}"/>
                                 <CheckBox Grid.Column="1" x:Name="ChkStrict"
                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                             </Grid>
 
                             <!-- Shows as: full screen (default) or a floating window. A strict video
                                  stays full screen (MandatoryVideoPresentation.ShouldFloat). -->
-                            <Grid Height="36" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_video_appearance}">
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_video_appearance}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str setting_video_appearance}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_video_appearance}" Emblem="Colour"/>
                                 <ComboBox Grid.Column="1" x:Name="CmbAppearance"
                                           Width="180" VerticalAlignment="Center"
-                                          Theme="{DynamicResource DarkComboBoxStyle}"/>
+                                          Theme="{StaticResource RowComboBoxStyle}"/>
                             </Grid>
-                            <Grid x:Name="FloatingSizeRow" IsVisible="False" Height="36" Background="Transparent"
+                            <!-- Floating only (progressive disclosure): size, drift speed, and the most at once. -->
+                            <Grid x:Name="FloatingSizeRow" IsVisible="False" Theme="{StaticResource OptionRow}" Background="Transparent"
                                   ToolTip.Tip="{loc:Str tooltip_video_appearance_size}">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" MinWidth="120"/>
+                                    <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto" MinWidth="56"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str setting_video_appearance_size}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center" Margin="14,0,0,0"/>
-                                <Slider Grid.Column="1" x:Name="SliderFloatingSize" Minimum="15" Maximum="60"
-                                        VerticalAlignment="Center" Margin="14,0"/>
-                                <TextBlock Grid.Column="2" x:Name="TxtFloatingSize" HorizontalAlignment="Right"
-                                           VerticalAlignment="Center" Foreground="{DynamicResource PinkBrush}"
-                                           FontSize="13" FontWeight="Bold"/>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_video_appearance_size}" Emblem="Big" Margin="14,0,0,0"/>
+                                <Slider Grid.Column="1" x:Name="SliderFloatingSize" Minimum="15" Maximum="60" Value="33"
+                                        VerticalAlignment="Center" Margin="14,0"
+                                        ToolTip.Tip="{loc:Str tooltip_video_appearance_size}"/>
+                                <rows:RowValue Grid.Column="2" x:Name="TxtFloatingSize" Text="33%"/>
                             </Grid>
                             <StackPanel x:Name="FloatingExtraRows" IsVisible="False">
-                                <Grid Height="36" ToolTip.Tip="{loc:Str tooltip_video_appearance_speed}" ColumnDefinitions="Auto,*,Auto">
-                                    <TextBlock Grid.Column="0" MinWidth="120" Margin="14,0,0,0" VerticalAlignment="Center" Text="{loc:Str setting_video_appearance_speed}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextLightBrush}"/>
-                                    <Slider Grid.Column="1" x:Name="SliderFloatingSpeed" Minimum="10" Maximum="100" Margin="14,0" VerticalAlignment="Center"/>
-                                    <TextBlock Grid.Column="2" x:Name="TxtFloatingSpeed" MinWidth="56" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource PinkBrush}" FontSize="13" FontWeight="Bold"/>
+                                <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_video_appearance_speed}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto" MinWidth="56"/>
+                                    </Grid.ColumnDefinitions>
+                                    <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_video_appearance_speed}" Emblem="Fast" Margin="14,0,0,0"/>
+                                    <Slider Grid.Column="1" x:Name="SliderFloatingSpeed" Minimum="10" Maximum="100" Value="35"
+                                            VerticalAlignment="Center" Margin="14,0"
+                                            ToolTip.Tip="{loc:Str tooltip_video_appearance_speed}"/>
+                                    <rows:RowValue Grid.Column="2" x:Name="TxtFloatingSpeed" Text="35%"/>
                                 </Grid>
-                                <Grid Height="36" ToolTip.Tip="{loc:Str tooltip_video_appearance_count}" ColumnDefinitions="*,Auto">
-                                    <TextBlock Margin="14,0,0,0" VerticalAlignment="Center" Text="{loc:Str setting_video_appearance_count}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextLightBrush}"/>
-                                    <ComboBox Grid.Column="1" x:Name="CmbFloatingCount" Width="180" VerticalAlignment="Center" Theme="{DynamicResource DarkComboBoxStyle}"/>
+                                <Grid Theme="{StaticResource OptionRow}" ColumnDefinitions="*,Auto" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_video_appearance_count}">
+                                    <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_video_appearance_count}" Emblem="Most" Margin="14,0,0,0"/>
+                                    <ComboBox Grid.Column="1" x:Name="CmbFloatingCount" Width="180" VerticalAlignment="Center" Theme="{StaticResource RowComboBoxStyle}"/>
                                 </Grid>
-                                <Grid Height="34" ToolTip.Tip="{loc:Str tooltip_video_float_together}" ColumnDefinitions="*,Auto">
-                                    <TextBlock Margin="14,0,0,0" VerticalAlignment="Center" Text="{loc:Str setting_video_float_together}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextLightBrush}"/>
+                                <!-- One trigger fills every free slot at once (MandatoryVideoPresentation.WindowsToOpen). -->
+                                <Grid Theme="{StaticResource OptionRow}" ColumnDefinitions="*,Auto" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_video_float_together}">
+                                    <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_video_float_together}" Emblem="When" Margin="14,0,0,0"
+                                                   IsOn="{Binding #ChkFloatingTogether.IsChecked}"/>
                                     <CheckBox Grid.Column="1" x:Name="ChkFloatingTogether" Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                                 </Grid>
-                                <Grid Height="34" ToolTip.Tip="{loc:Str tooltip_video_float_keep_sound}" ColumnDefinitions="*,Auto">
-                                    <TextBlock Margin="14,0,0,0" VerticalAlignment="Center" Text="{loc:Str setting_video_float_keep_sound}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextLightBrush}"/>
+                                <!-- A new window joins muted while another has the sound (FloatingAudioFocus.Join). -->
+                                <Grid Theme="{StaticResource OptionRow}" ColumnDefinitions="*,Auto" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_video_float_keep_sound}">
+                                    <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_video_float_keep_sound}" Emblem="Loud" Margin="14,0,0,0"
+                                                   IsOn="{Binding #ChkFloatingKeepSound.IsChecked}"/>
                                     <CheckBox Grid.Column="1" x:Name="ChkFloatingKeepSound" Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                                 </Grid>
                             </StackPanel>
-                            <!-- WPF VideoFeatureControl.xaml:230: floating windows skip the attention checks. -->
+                            <!-- WPF VideoFeatureControl.xaml:260: floating windows skip the attention checks. -->
                             <TextBlock x:Name="TxtFloatingNoChecks" Text="{loc:Str video_appearance_no_checks_note}" FontSize="11"
                                        Foreground="{StaticResource TextDimBrush}" TextWrapping="Wrap" Margin="14,0,0,2"
                                        IsVisible="False"/>
@@ -198,34 +216,33 @@
                                        IsVisible="False"/>
 
                             <!-- Power-user rows, folded (WPF MoreFold, house rule: progressive disclosure),
-                                 last in the card after "Shows as" (WPF VideoFeatureControl.xaml:238). -->
+                                 last in the card after "Shows as". -->
                             <sessionLock:MoreFold x:Name="FoldMore">
                                 <StackPanel>
-                                <!-- Which monitor the videos play on (ccp-bugs #1154). Default follows the
-                                     global "Show content on" pick, exactly as before. -->
-                                <Grid Height="36" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_effect_monitor}">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="{loc:Str setting_effect_monitor}" FontSize="13" FontWeight="SemiBold"
-                                               Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
-                                    <ComboBox Grid.Column="1" x:Name="CmbMonitor"
-                                              Width="180" VerticalAlignment="Center"
-                                              Theme="{DynamicResource DarkComboBoxStyle}"/>
-                                </Grid>
-                                    <!-- Mercy (ccp-bugs #1145) for strict videos AND strict Bubble Count, shown once
-                                         here (WPF MercyRow). The picker only shows while Mercy is on. -->
-                                    <Grid Height="34" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_mercy}">
+                                    <!-- Which monitor the videos play on (ccp-bugs #1154). Default follows the
+                                         global "Show content on" pick, exactly as before. -->
+                                    <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_effect_monitor}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_effect_monitor}" Emblem="Screens"/>
+                                        <ComboBox Grid.Column="1" x:Name="CmbMonitor"
+                                                  Width="180" VerticalAlignment="Center"
+                                                  Theme="{StaticResource RowComboBoxStyle}"/>
+                                    </Grid>
+                                    <!-- WPF feat:MercyRow (ccp-bugs #1145): Mercy for strict videos AND strict Bubble
+                                         Count, shown once here. The picker only shows while Mercy is on. -->
+                                    <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_mercy}">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="{loc:Str setting_mercy}" FontSize="13" FontWeight="SemiBold"
-                                                   Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                        <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_mercy}" Emblem="Safe"
+                                                       IsOn="{Binding #ChkMercy.IsChecked}"/>
                                         <ComboBox Grid.Column="1" x:Name="CmbMercyAfter" Width="130" Margin="0,0,10,0"
-                                                  VerticalAlignment="Center" Theme="{DynamicResource DarkComboBoxStyle}"/>
+                                                  VerticalAlignment="Center" Theme="{StaticResource RowComboBoxStyle}"/>
                                         <CheckBox Grid.Column="2" x:Name="ChkMercy"
                                                   Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                                     </Grid>
@@ -253,8 +270,8 @@
                                           HorizontalAlignment="Right" VerticalAlignment="Center"
                                           ToolTip.Tip="{loc:Str tooltip_enable_attention_check_targets}"/>
                             </Grid>
-                            <!-- WPF VideoFeatureControl.xaml:316-321: floating videos have no mini game, so the row greys out
-                                 and reads as off while Floating is the pick (MandatoryVideoPresentation.MiniGameShownOn). -->
+                            <!-- Floating videos have no mini game: the row greys out and reads as off while
+                                 Floating is the pick (MandatoryVideoPresentation.MiniGameShownOn). -->
                             <TextBlock x:Name="TxtMiniGameFloatNote" Text="{loc:Str video_minigame_floating_note}" FontSize="11"
                                        Foreground="{StaticResource TextDimBrush}" TextWrapping="Wrap" Margin="0,0,0,4" IsVisible="False"/>
 
@@ -262,15 +279,15 @@
 
                             <StackPanel x:Name="SectionMiniGame">
                             <!-- Targets (the dice toggle randomises the count, so it rides the label) -->
-                            <Grid Height="36" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_number_of_targets_to_click_per_video}">
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_number_of_targets_to_click_per_video}">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" MinWidth="120"/>
+                                    <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto" MinWidth="56"/>
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock Text="{loc:Str label_targets}" FontSize="13" FontWeight="SemiBold"
-                                               Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                    <rows:RowLabel Text="{loc:Str label_targets}" Emblem="Target"
+                                                   Value="{Binding #SliderTargets.Value}"/>
                                     <CheckBox x:Name="ChkRandomize" sessionLock:SessionLock.Owned="True" AutomationProperties.Name="{loc:StrBare tooltip_randomize_target_count_1_to_max}" Margin="8,0,0,0" VerticalAlignment="Center"
                                               ToolTip.Tip="{loc:Str tooltip_randomize_target_count_1_to_max}">
                                         <fx:IconGlyph Kind="ArrowShuffle" Size="12"/>
@@ -279,50 +296,44 @@
                                 <Slider Grid.Column="1" x:Name="SliderTargets" sessionLock:SessionLock.Owned="True" Minimum="1" Maximum="10" Value="3"
                                         VerticalAlignment="Center" Margin="14,0"
                                         ToolTip.Tip="{loc:Str tooltip_number_of_targets_to_click_per_video}"/>
-                                <TextBlock Grid.Column="2" x:Name="TxtTargets" Text="3" HorizontalAlignment="Right"
-                                           VerticalAlignment="Center" Foreground="{DynamicResource PinkBrush}"
-                                           FontSize="13" FontWeight="Bold"/>
+                                <rows:RowValue Grid.Column="2" x:Name="TxtTargets" Text="3"/>
                             </Grid>
 
-                            <Grid Height="36" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_seconds_each_target_stays_visible}">
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_seconds_each_target_stays_visible}">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" MinWidth="120"/>
+                                    <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto" MinWidth="56"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str setting_duration}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_duration}" Emblem="Long"/>
                                 <Slider Grid.Column="1" x:Name="SliderDuration" sessionLock:SessionLock.Owned="True" Minimum="1" Maximum="30" Value="12"
                                         VerticalAlignment="Center" Margin="14,0"
                                         ToolTip.Tip="{loc:Str tooltip_seconds_each_target_stays_visible}"/>
-                                <TextBlock Grid.Column="2" x:Name="TxtDuration" Text="12" HorizontalAlignment="Right"
-                                           VerticalAlignment="Center" Foreground="{DynamicResource PinkBrush}"
-                                           FontSize="13" FontWeight="Bold"/>
+                                <rows:RowValue Grid.Column="2" x:Name="TxtDuration" Text="12"/>
                             </Grid>
 
-                            <Grid Height="36" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_target_button_size_in_pixels}">
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_target_button_size_in_pixels}">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" MinWidth="120"/>
+                                    <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto" MinWidth="56"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str setting_size}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_size}" Emblem="Big"/>
                                 <Slider Grid.Column="1" x:Name="SliderTargetSize" sessionLock:SessionLock.Owned="True" Minimum="30" Maximum="150" Value="70"
                                         VerticalAlignment="Center" Margin="14,0"
                                         ToolTip.Tip="{loc:Str tooltip_target_button_size_in_pixels}"/>
-                                <TextBlock Grid.Column="2" x:Name="TxtTargetSize" Text="70" HorizontalAlignment="Right"
-                                           VerticalAlignment="Center" Foreground="{DynamicResource PinkBrush}"
-                                           FontSize="13" FontWeight="Bold"/>
+                                <rows:RowValue Grid.Column="2" x:Name="TxtTargetSize" Text="70"/>
                             </Grid>
 
-                            <Grid Height="34" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_video_replay_failed_check}">
+                            <!-- Off: a failed check still counts, the video just ends. Strict and
+                                 Lockdown always replay (MandatoryVideoPresentation.ReplaysAfterCheck). -->
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_video_replay_failed_check}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str setting_video_replay_failed_check}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_video_replay_failed_check}" Emblem="After"
+                                               IsOn="{Binding #ChkReplayFailedCheck.IsChecked}"/>
                                 <CheckBox Grid.Column="1" x:Name="ChkReplayFailedCheck" sessionLock:SessionLock.Owned="True"
                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"
                                           AutomationProperties.Name="{loc:StrBare setting_video_replay_failed_check}"/>
@@ -331,14 +342,14 @@
 
                             <Border Height="1" Background="{DynamicResource GlassBorderBrush}" Margin="0,6"/>
 
-                            <!-- WPF VideoFeatureControl.xaml:363-372. -->
-                            <Grid x:Name="VideoGazeRow" Height="34" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_stare_to_click}">
+                            <!-- Gaze click: copy passed the 6.9.4 voice sweep. -->
+                            <Grid x:Name="VideoGazeRow" Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_stare_to_click}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" x:Name="VideoGazeLabel" Text="{loc:Str setting_stare_to_click}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                <rows:RowLabel Grid.Column="0" x:Name="VideoGazeLabel" Text="{loc:Str setting_stare_to_click}" Emblem="Eye"
+                                               IsOn="{Binding #ChkVideoGazeClick.IsChecked}"/>
                                 <CheckBox Grid.Column="1" x:Name="ChkVideoGazeClick"
                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                             </Grid>
