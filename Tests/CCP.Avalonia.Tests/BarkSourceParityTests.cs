@@ -379,6 +379,70 @@ public sealed class BarkSourceParityTests
         Assert.Empty(heard.Rules);                           // neither has a shipped rule (WPF the same)
     });
 
+    /// <summary>
+    /// The five desk moments that reach EMI only through the bark mirror (Core EmiBarkBridge, rows equal to WPF
+    /// 7.4.5 ConditioningControlPanel/Services/EmiDesk/EmiBarkBridge.cs): each head source, raised for real, ends
+    /// in WPF's moment id with WPF's payload fields. The mirror runs at the top of Raise, before any rule.
+    /// </summary>
+    [Fact]
+    public void DeskMomentsFedByTheBarkMirrorReachTheDesk() => Run(s =>
+    {
+        var fired = new List<(string Moment, Dictionary<string, object?> Ctx)>();
+        // Stop (inside Wired) unseeds the bridge, so the capture is put back after every wiring.
+        void Arm() => ConditioningControlPanel.Services.EmiDesk.EmiBarkBridge.DeskFire = () => (moment, payload) =>
+            fired.Add((moment, payload == null ? new() : ConditioningControlPanel.Services.EmiDesk.EmiLineEngine.ToCtx(payload)
+                .ToDictionary(k => k.Key, k => (object?)k.Value)));
+        Wired("builtin-ccp-default", new Heard());
+        Arm();
+
+        var (oldWash, oldPerks) = (PinkRushHost.Wash, s.PerkEffects);
+        var seat = typeof(AccountSeed).GetProperty("Patreon", AnyStatic)!;
+        var oldPatreon = seat.GetValue(null);
+        var running = typeof(BlinkTrainerSession).GetProperty(nameof(BlinkTrainerSession.IsRunning))!;
+        var patreon = new ProviderSubscription("patreon", () => s);
+        try
+        {
+            PinkRushHost.Wash = () => { };
+            s.PerkEffects = PerkEffectsMode.NoCards;
+            PinkRushHost.Begin();
+            PinkRushHost.End();
+            Assert.Equal(new[] { "pinkRushStarted", "pinkRushEnded" }, fired.Select(f => f.Moment));
+            Assert.All(fired, f => Assert.Empty(f.Ctx));   // WPF: no {minutes}, a rush is a flat 60 s
+
+            fired.Clear();
+            seat.SetValue(null, patreon);
+            Wired("builtin-ccp-default", new Heard());
+            Arm();
+            patreon.NotifyEntitlementRaised(PatreonTier.Level2);
+            patreon.NotifyEntitlementRaised(PatreonTier.None);
+            Assert.Equal(new[] { "tierUp", "tierLapse" }, fired.Select(f => f.Moment));
+            Assert.Equal("level2", fired[0].Ctx["target"]);
+            Assert.Equal("none", fired[1].Ctx["target"]);
+
+            fired.Clear();
+            running.SetValue(null, true);
+            Wired("builtin-ccp-default", new Heard());     // wiring reads the trainer as running
+            Arm();
+            running.SetValue(null, false);
+            FireEvent(typeof(BlinkTrainerSession), "StateChanged", null);
+            Assert.Empty(fired);                            // the off edge is not a moment (WPF Pick)
+            running.SetValue(null, true);
+            FireEvent(typeof(BlinkTrainerSession), "StateChanged", null);
+            FireEvent(typeof(BlinkTrainerSession), "StateChanged", null);   // a refused re-start: no second fire
+            var started = Assert.Single(fired);
+            Assert.Equal("blinkTrainerStarted", started.Moment);
+            Assert.Equal(true, started.Ctx["running"]);
+        }
+        finally
+        {
+            running.SetValue(null, false);
+            seat.SetValue(null, oldPatreon);
+            patreon.Dispose();
+            (PinkRushHost.Wash, s.PerkEffects) = (oldWash, oldPerks);
+            PinkRushHost.Stop();
+        }
+    });
+
     [Fact]
     public void AllSkillsUnlockedReadsTheSkillTree() => Run(s =>
     {
