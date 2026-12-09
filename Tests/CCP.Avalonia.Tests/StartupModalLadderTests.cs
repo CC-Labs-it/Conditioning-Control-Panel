@@ -7,6 +7,7 @@ using Avalonia.Headless;
 using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
+using ConditioningControlPanel.Avalonia;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Services.Startup;
@@ -246,6 +247,33 @@ public sealed class StartupModalLadderTests
             }
         }
         finally { StartupLadder.ResetForTests(); }
+    });
+
+    // WPF StartupPresenter.cs:402-409: "window ready" is the owner's IsLoaded, true in the tray, so a panel started
+    // minimised still gets its startup dialogs; with nothing on screen to own one, it keeps its own taskbar entry.
+    [Fact]
+    public Task ATrayStartedPanelIsReadyAndItsDialogStaysReachable() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        Setup();
+        var shell = new MainShellWindow();
+        global::Avalonia.Controls.Window? dialog = null;
+        try
+        {
+            Assert.False(shell.LadderReady);   // never opened: WPF IsLoaded false
+            shell.Show();
+            shell.Hide();                      // StartMinimized: opened, then into the tray
+            Assert.True(shell.LadderReady);
+            dialog = new global::Avalonia.Controls.Window { ShowInTaskbar = false };
+            var closed = dialog.ShowDialogSafe(shell);
+            Assert.True(dialog.IsVisible);
+            Assert.Null(dialog.Owner);
+            Assert.True(dialog.ShowInTaskbar);
+            dialog.Close();
+            await closed;
+            shell.Close();
+            Assert.False(shell.LadderReady);
+        }
+        finally { dialog?.Close(); shell.Close(); StartupLadder.ResetForTests(); }
     });
 
     [Fact]

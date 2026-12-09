@@ -276,6 +276,67 @@ public sealed class AppUpdaterTests
         });
     }
 
+    // WPF App.xaml.cs:5627 + StartupPresenter.cs:402-409: a panel started in the tray is loaded, so the update offer
+    // still comes up; with no window on screen it opens ownerless, on its own taskbar entry.
+    [Fact]
+    public async Task ATrayStartStillOffersTheUpdate()
+    {
+        var (installed, offered, latest, beta) = (AppUpdater.Installed, AppUpdater._offered, AppUpdater.Latest, AppUpdater.BetaInstall);
+        var (offline, motion, accepted, version) = (CoreSettings.Current.OfflineMode, CoreSettings.Current.MotionLevel,
+            CoreSettings.Current.HasAcceptedAgeVerification, CoreReleaseContent.AppVersionProvider);
+        await AvaloniaTestDispatcher.RunAsync(async () =>
+        {
+            if (Application.Current is null)
+                AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                    .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                    .SetupWithoutStarting();
+            StartupLadder.ResetForTests();
+            AppUpdater.Installed = () => true;
+            AppUpdater.BetaInstall = () => true;
+            AppUpdater._offered = false;
+            AppUpdater.Latest = null;
+            AppUpdater.Handler = new FakeFeed();
+            Environment.SetEnvironmentVariable("CCP_UPDATE_API_URL", "http://127.0.0.1:9/api");
+            CoreSettings.Current.OfflineMode = false;
+            CoreSettings.Current.MotionLevel = ConditioningControlPanel.Models.MotionLevel.Off;
+            CoreSettings.Current.HasAcceptedAgeVerification = true;
+            CoreReleaseContent.AppVersionProvider = () => "6.11.3";
+            ReleaseFeed.ClearSkippedUpdateVersion(CorePaths.UserData);
+            var shell = new MainShellWindow();
+            try
+            {
+                StartupLadder.ModalWindowReady = () => shell.LadderReady;
+                shell.Show();
+                shell.Hide();   // StartMinimized
+                var startup = AppUpdater.StartupAsync(shell);
+                Assert.Same(startup, await Task.WhenAny(startup, Task.Delay(5000)));   // never waits for a visible panel
+                for (var i = 0; i < 100 && AppUpdater.OpenDialog is null; i++)
+                {
+                    global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    ((StartupLadder.TestClock)StartupLadder.Time).Advance(StartupLadder.ModalSettle);
+                    await Task.Delay(20);
+                }
+                var dialog = Assert.IsAssignableFrom<Window>(AppUpdater.OpenDialog);
+                Assert.Null(dialog.Owner);
+                Assert.True(dialog.ShowInTaskbar);
+                dialog.FindControl<Button>("BtnLater")!.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                for (var i = 0; i < 100 && AppUpdater.OpenDialog is not null; i++) await Task.Delay(20);
+            }
+            finally
+            {
+                AppUpdater.OpenDialog?.Close();
+                shell.Close();
+                StartupLadder.ResetForTests();
+                AppUpdater.Handler = null;
+                ReleaseFeed.ClearSkippedUpdateVersion(CorePaths.UserData);
+                Environment.SetEnvironmentVariable("CCP_UPDATE_API_URL", null);
+                (AppUpdater.Installed, AppUpdater._offered, AppUpdater.Latest, AppUpdater.BetaInstall) = (installed, offered, latest, beta);
+                (CoreSettings.Current.OfflineMode, CoreSettings.Current.MotionLevel, CoreSettings.Current.HasAcceptedAgeVerification) = (offline, motion, accepted);
+                CoreReleaseContent.AppVersionProvider = version;
+            }
+        });
+    }
+
     [Fact]
     public async Task UninstalledWindowsCheckStaysOffline()
     {

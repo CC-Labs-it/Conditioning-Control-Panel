@@ -242,11 +242,13 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 if (info?.IsNewer != true) return;
                 shell.ShowUpdatePill(info.Version);
 
-                while (!closed && (!CoreSettings.Current.HasAcceptedAgeVerification || !shell.IsVisible))
+                // Stricter than WPF (App.xaml.cs:5627 queues at once): held while the age gate is unanswered. Not held
+                // for a hidden panel: WPF's ladder reads IsLoaded, so a tray start gets the offer (ShowDialogSafe).
+                while (!closed && !CoreSettings.Current.HasAcceptedAgeVerification)
                     await Task.Delay(500);
                 if (!closed) StartupLadder.EnqueueModal("update-available", 80, async () =>
                 {
-                    if (shell.IsVisible && CoreSettings.Current.HasAcceptedAgeVerification && !_busy && !_offered)
+                    if (CoreSettings.Current.HasAcceptedAgeVerification && !_busy && !_offered)
                         await OfferAsync(shell, info);
                 });
             }
@@ -275,11 +277,11 @@ namespace ConditioningControlPanel.Avalonia.Platform
             try
             {
                 if (!NeedsBrowserResetNotice(UserData, OnWindows)) return;
-                while (!closed() && (!CoreSettings.Current.HasAcceptedAgeVerification || !shell.IsVisible))
+                while (!closed() && !CoreSettings.Current.HasAcceptedAgeVerification)
                     await Task.Delay(500);
                 if (!closed()) StartupLadder.EnqueueModal("browser-reset-notice", 20, async () =>
                 {
-                    if (shell.IsVisible && CoreSettings.Current.HasAcceptedAgeVerification)
+                    if (CoreSettings.Current.HasAcceptedAgeVerification)
                         await ShowBrowserResetNoticeAsync(shell, UserData);
                 });
             }
@@ -325,11 +327,11 @@ namespace ConditioningControlPanel.Avalonia.Platform
             try
             {
                 if (!HomeProfileNoticeOwed) return;
-                while (!closed() && (!CoreSettings.Current.HasAcceptedAgeVerification || !shell.IsVisible))
+                while (!closed() && !CoreSettings.Current.HasAcceptedAgeVerification)
                     await Task.Delay(500);
                 if (!closed()) StartupLadder.EnqueueModal("home-profile-notice", 25, async () =>
                 {
-                    if (shell.IsVisible && CoreSettings.Current.HasAcceptedAgeVerification)
+                    if (CoreSettings.Current.HasAcceptedAgeVerification)
                         await ShowHomeProfileNoticeAsync(shell);
                 });
             }

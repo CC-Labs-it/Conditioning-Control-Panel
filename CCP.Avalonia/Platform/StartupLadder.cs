@@ -45,7 +45,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
         private static bool _modalPumpRunning, _modalUp;
         private static int _modalGeneration;
         private static CancellationTokenSource _modalCancellation = new();
-        internal static Func<bool> ModalWindowReady = () => Views.Windows.MainShellWindow.Current?.IsVisible == true;
+        // WPF StartupPresenter.cs:402-409: the owner is loaded, true in the tray, so a tray start still gets its dialogs.
+        internal static readonly Func<bool> ShellLoaded = () => Views.Windows.MainShellWindow.Current?.LadderReady == true;
+        internal static Func<bool> ModalWindowReady = ShellLoaded;
         internal static readonly TimeSpan ModalSettle = TimeSpan.FromMilliseconds(750);
         internal static readonly TimeSpan ModalPoll = TimeSpan.FromMilliseconds(500);
         internal static readonly TimeSpan ModalMaxWait = TimeSpan.FromMinutes(5);
@@ -282,7 +284,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             _modalQueue.Clear();
             _modalShows.Clear();
             _modalPumpRunning = _modalUp = false;
-            ModalWindowReady = () => Views.Windows.MainShellWindow.Current?.IsVisible == true;
+            ModalWindowReady = ShellLoaded;
             _firstLaunchUntilUtc = null;
             _lastPassiveUtc = null;
             CancelDeferred();
