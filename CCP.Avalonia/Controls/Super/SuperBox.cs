@@ -25,8 +25,8 @@ namespace ConditioningControlPanel.Avalonia.Controls.Super;
 /// <summary>
 /// The gold V2 box at the foot of a feature page, ported from WPF Controls/SuperBox.cs. The BASIC
 /// sign (free accounts), the star (the only control since WPF folded the three-way pick away at
-/// :226), the effect's name with its v2 tag and help, one plain line, the weekly try corner, then
-/// <see cref="Body"/>. LIT when <see cref="SuperAccess.IsUnlocked"/>, DIM otherwise (WPF Paint :319).
+/// :226), the effect's name with its v2 tag and help, one plain line, the weekly try corner, the labelled
+/// "Use new version (V2)" switch row (WPF :228-239), then <see cref="Body"/>. LIT when <see cref="SuperAccess.IsUnlocked"/>, DIM otherwise (WPF Paint :319).
 /// The sign's rare sheen (WPF :119-122, :388-435) is here too, as an ambient loop. Not ported: the folded picker.
 /// </summary>
 public sealed class SuperBox : Border
@@ -65,6 +65,13 @@ public sealed class SuperBox : Border
     private readonly IconGlyph _starGlyph = new() { Kind = IconKind.Star, Variant = IconVariant.Filled, Size = 24 };
     private static readonly IBrush StarOn = new ImmutableSolidColorBrush(Gold);
     private static readonly IBrush StarOff = new ImmutableSolidColorBrush(Color.FromArgb(0x59, 0xFF, 0xFF, 0xFF));
+    // WPF :101-107: the plain, labelled on/off for the V2 (ccp-bugs #1635: testers read the star as
+    // "expand"). Same state as the star and the dashboard corner.
+    private readonly CheckBox _v2Toggle = new() { VerticalAlignment = VerticalAlignment.Center, Cursor = new Cursor(StandardCursorType.Hand) };
+    private readonly TextBlock _v2ToggleLabel = new() { FontSize = 13, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _v2ToggleLine = new() { FontSize = 11.5, Opacity = 0.7, Foreground = Brushes.White, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 1, 0, 0) };
+    private readonly Grid _v2Row = new() { MinHeight = 36, Margin = new Thickness(0, 2, 0, 2), ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+    private bool _syncingToggle;
     private readonly StackPanel _corner = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) };
     private readonly ContentPresenter _body = new();
     private readonly Arc _ringArc = new()
@@ -140,7 +147,15 @@ public sealed class SuperBox : Border
         row.Children.Add(text);
         row.Children.Add(_corner);
 
-        var root = new StackPanel { Margin = new Thickness(16, 4, 16, 6), Children = { _head, row, _baseOff, _body } };
+        // The labelled switch row, laid out like the page's own option rows: words left, toggle right (WPF :228-239).
+        if (Application.Current?.TryFindResource("ToggleStyle", out var toggleTheme) == true && toggleTheme is ControlTheme tt) _v2Toggle.Theme = tt;
+        _v2Toggle.Click += (_, _) => OnToggleClicked();
+        var toggleText = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0), Children = { _v2ToggleLabel, _v2ToggleLine } };
+        Grid.SetColumn(_v2Toggle, 1);
+        _v2Row.Children.Add(toggleText);
+        _v2Row.Children.Add(_v2Toggle);
+
+        var root = new StackPanel { Margin = new Thickness(16, 4, 16, 6), Children = { _head, row, _v2Row, _baseOff, _body } };
         Child = new Grid { Children = { _stripe, root } };
 
         Loaded += (_, _) =>
@@ -204,6 +219,31 @@ public sealed class SuperBox : Border
         if (!SuperDoor.Press(Kind)) Shake(_signHost);
         Refresh();
     }
+
+    /// <summary>WPF :308: the labelled toggle was clicked, same rule as the star. A free account gets the
+    /// refusal and the toggle springs back.</summary>
+    internal void OnToggleClicked()
+    {
+        if (_syncingToggle) return;
+        OnStarPressed();
+        SyncToggle();
+    }
+
+    private void SyncToggle()
+    {
+        _syncingToggle = true;
+        try { _v2Toggle.IsChecked = StarLit; }
+        finally { _syncingToggle = false; }
+    }
+
+    /// <summary>The labelled "Use new version (V2)" toggle (tests and hosts).</summary>
+    public CheckBox V2Toggle => _v2Toggle;
+
+    /// <summary>The line under the toggle's label: what the switch does now (tests).</summary>
+    internal string? V2ToggleLine => _v2ToggleLine.Text;
+
+    /// <summary>The toggle label's opacity: dimmed for an account the V2 is locked to (tests).</summary>
+    internal double V2ToggleLabelOpacity => _v2ToggleLabel.Opacity;
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
@@ -384,6 +424,12 @@ public sealed class SuperBox : Border
         _starGlyph.Variant = StarLit ? IconVariant.Filled : IconVariant.Regular;
         _starGlyph.Foreground = StarLit ? StarOn : StarOff;
         AutomationProperties.SetName(_star, name);
+        _v2ToggleLabel.Text = Loc.Get("super_v2_toggle");
+        _v2ToggleLine.Text = Loc.Get(StarLit ? "super_v2_toggle_on" : "super_v2_toggle_off");
+        _v2ToggleLabel.Opacity = unlocked ? 1.0 : DimOpacity;
+        _v2Toggle.IsEnabled = hosted;   // as the star: an effect with no lane on this head cannot be switched
+        AutomationProperties.SetName(_v2Toggle, _v2ToggleLabel.Text);
+        SyncToggle();
         _head.IsVisible = !paid;
         _baseOff.Text = Loc.Get("super_base_off");
         _baseOff.IsVisible = !baseOn && (trying || (unlocked && SuperAccess.IsSwitchedOn(effect)));

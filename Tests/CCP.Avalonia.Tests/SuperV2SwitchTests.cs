@@ -96,6 +96,71 @@ public sealed class SuperV2SwitchTests
         Assert.False(SuperAccess.IsSwitchedOn(SuperEffect.FlickerDeck));
     });
 
+    // ---- item 1: the labelled switch row ----
+
+    [Fact]
+    public void The_switch_row_says_what_runs_and_flips_the_v2() => WithBox(SuperEffect.Creep, premium: true, (box, _, refusals) =>
+    {
+        SuperAccess.Set(SuperEffect.Creep, true);
+        box.Refresh();
+        Assert.True(box.V2Toggle.IsChecked);
+        Assert.Equal(Loc.Get("super_v2_toggle_on"), box.V2ToggleLine);
+        Assert.Equal(1.0, box.V2ToggleLabelOpacity);
+        Assert.Equal("Use new version (V2)", global::Avalonia.Automation.AutomationProperties.GetName(box.V2Toggle));
+
+        box.V2Toggle.IsChecked = false;   // what a click does to a ToggleButton first
+        box.V2Toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(SuperAccess.IsSwitchedOn(SuperEffect.Creep));
+        Assert.False(box.V2Toggle.IsChecked);
+        Assert.False(box.StarLit);
+        Assert.Equal(Loc.Get("super_v2_toggle_off"), box.V2ToggleLine);
+        Assert.Equal(0, refusals());
+
+        // The star flips the toggle with it: one state.
+        Click(box.Star);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(box.V2Toggle.IsChecked);
+    });
+
+    [Fact]
+    public void A_free_account_sees_the_row_dimmed_and_gets_the_refusal() => WithBox(SuperEffect.Creep, premium: false, (box, _, refusals) =>
+    {
+        Assert.False(box.V2Toggle.IsChecked);
+        Assert.Equal(0.5, box.V2ToggleLabelOpacity);
+        Assert.Equal(Loc.Get("super_v2_toggle_off"), box.V2ToggleLine);
+
+        box.V2Toggle.IsChecked = true;
+        box.V2Toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(1, refusals());
+        Assert.False(box.V2Toggle.IsChecked);   // springs back
+        Assert.False(SuperAccess.IsOn(SuperEffect.Creep));
+    });
+
+    /// <summary>Proof stills for the box (items 1 and 2): free and Prime, on and off, 1100 px wide, into
+    /// C:/Projects/ccp-p9-proof/j1/ when C:/Projects exists.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public void Proof_still_of_the_box(bool premium, bool on) => WithBox(SuperEffect.Creep, premium, (box, _, _) =>
+    {
+        SuperAccess.Set(SuperEffect.Creep, on);
+        box.Refresh();
+        Assert.Equal(premium && on, box.StarLit);
+        Assert.Equal(premium && on, box.V2Toggle.IsChecked);
+        if (!System.IO.Directory.Exists("C:/Projects")) return;
+        var window = (Window)TopLevel.GetTopLevel(box)!;
+        window.Content = null;
+        window.Content = new Border { Background = new global::Avalonia.Media.SolidColorBrush(global::Avalonia.Media.Color.Parse("#1A1A32")), Padding = new global::Avalonia.Thickness(24), Child = box };
+        window.Width = 1100;
+        Dispatcher.UIThread.RunJobs();
+        window.Height = box.Bounds.Height + 60;
+        Dispatcher.UIThread.RunJobs();
+        ProofStill.Save(window, $"j1/SuperBox-{(premium ? "prime" : "free")}-{(on ? "on" : "off")}.png");
+    });
+
     // ---- item 2: the star's shape and tip ----
 
     [Fact]
