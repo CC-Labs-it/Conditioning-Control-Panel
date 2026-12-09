@@ -222,6 +222,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             public double Strength;
             public string? Font;
             public bool SteamOn;
+            /// <summary>Two-tone (shop look, WPF SteamLayer.cs:123-137): this slot's own mix grid and colour ramp,
+            /// filled on the UI tick, read by the render thread only after the slot is handed over.</summary>
+            public bool TwoTone;
+            public readonly FogMixField Mix = new();
+            public (byte R, byte G, byte B)[]? Ramp;
         }
 
         private readonly PixelRect _px;
@@ -242,6 +247,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private long _drawnVersion = -1;
         private SKColor _drawnColour;
         private double _drawnStrength = -1;
+        private bool _drawnTwoTone;
         private string[]? _poolSeen;
         private string? _fontName;
         private SKTypeface? _wordFace;
@@ -333,7 +339,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var look = SteamOverlay.Look;
             double showAlpha = SteamOverlay.ShowAlpha;
             double strength = PinkComfortLimit.FogStrength(SteamOptions.Strength(look.Opacity)) * showAlpha;
-            var colour = new SKColor(look.R, look.G, look.B);
+            // WPF SteamLayer.cs:122-137: the filter's own colour always (the shop sells no fog colours); the worn
+            // Two-tone adds its second colour, moving through the fog on the mix's shared clock (still at motion Off,
+            // half at Reduced and under Gentle visuals, whose level cap the motion level already carries). The worn
+            // look comes from the account's worn looks (WornFog reads WornLooks, owned rows only).
+            var worn = ConditioningControlPanel.Services.Prizes.WornFog.Shown((look.R, look.G, look.B));
+            var colour = new SKColor(worn.Main.R, worn.Main.G, worn.Main.B);
+            slot.TwoTone = worn.TwoTone;
+            if (worn.TwoTone)
+            {
+                double aspect = rect.Width / (double)Math.Max(1, rect.Height);
+                slot.Mix.Fill(48, Math.Clamp((int)Math.Round(48 / aspect), 12, 64), aspect,
+                    ConditioningControlPanel.Services.Prizes.WornFog.MixTime(
+                        ConditioningControlPanel.Services.Prizes.WornFog.MixSpeed(SuperStepAside.LevelProvider())));
+                slot.Ramp = FogMix.Ramp(worn.Main, worn.Second);
+            }
 
             if (slot.Field == null || slot.Field.W != field.W || slot.Field.H != field.H)
                 slot.Field = new SteamField(rect.Width, rect.Height);
@@ -400,6 +420,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 || slot.DirtyEpoch != _drawnDirtyEpoch
                 || slot.Colour != _drawnColour
                 || Math.Abs(slot.Strength - _drawnStrength) > 1e-4
+                || slot.TwoTone != _drawnTwoTone
                 || !_fog.HasCachedImage;
 
             lock (_drawGate)
@@ -414,11 +435,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     canvas.Translate(-rect.X, -rect.Y);
                     if (rebuildFog)
                     {
-                        _fog.Draw(canvas, bounds, slot.Field, slot.Colour, slot.Strength, Array.Empty<string>(), null, Face, slot.T);
+                        _fog.Draw(canvas, bounds, slot.Field, slot.Colour, slot.Strength, Array.Empty<string>(), null, Face, slot.T,
+                            slot.TwoTone ? slot.Mix : null, slot.TwoTone ? slot.Ramp : null);
                         _drawnVersion = slot.StepVersion;
                         _drawnDirtyEpoch = slot.DirtyEpoch;
                         _drawnColour = slot.Colour;
                         _drawnStrength = slot.Strength;
+                        _drawnTwoTone = slot.TwoTone;
                     }
                     else
                     {
