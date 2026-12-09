@@ -198,6 +198,7 @@ public class JackpotRemixFlowTests
     /// the sound bonus once (8 XP, mirrors pay nothing, :2211); Perk effects Off drops the lucky gold (:1909-1914).</summary>
     [Theory]
     [InlineData(PerkEffectsMode.Full)]
+    [InlineData(PerkEffectsMode.Off)]
     public Task RemixTakesTheOrdinaryShowPath(PerkEffectsMode perks) => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         using var cache = new FlashLuminanceCacheIsolation();
