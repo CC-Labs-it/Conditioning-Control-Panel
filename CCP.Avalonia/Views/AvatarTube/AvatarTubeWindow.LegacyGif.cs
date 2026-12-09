@@ -76,7 +76,6 @@ public partial class AvatarTubeWindow
         if (!player.IsReady) { Log.Warning("Failed to load animated avatar {Set}: not decodable", setNumber); FallbackFromLegacyGif(); return; }
         _poseTimer.Stop(); _imgAvatar.IsVisible = false;
         image.Transitions = null; image.Tag = null; image.Opacity = 1; image.IsVisible = true;
-        UpdateAnimatedAvatarGlow();
         ApplyTubeLayoutOffsets(); SyncLegacyGifPause();
         Log.Information("Loaded animated avatar: animated{Set}_1.gif", setNumber);
     }
@@ -100,7 +99,6 @@ public partial class AvatarTubeWindow
         _legacyGifPlayer?.Dispose(); _legacyGifPlayer = null;
         if (this.FindControl<Image>("ImgAvatarAnimated") is { } animated) { animated.IsVisible = false; animated.Source = null; }
         _imgAvatar.IsVisible = true;
-        UpdateAnimatedAvatarGlow();
     }
 
     private void ReleaseLegacyGif() { PropertyChanged -= OnLegacyGifVisibilityPropertyChanged; if (_parentWindow != null) _parentWindow.PropertyChanged -= OnLegacyGifVisibilityPropertyChanged; StopLegacyGif(); }

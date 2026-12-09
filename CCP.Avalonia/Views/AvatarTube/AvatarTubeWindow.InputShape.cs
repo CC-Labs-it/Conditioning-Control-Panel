@@ -57,6 +57,13 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             // (AvatarTubeWindow.SpeechWindow.cs), so it never appears in this one.
             LayoutUpdated += (_, _) => RequestInputShape();
             Opened += (_, _) => { ApplyStacking(); RequestInputShape(); };
+            // An animated layer's clip union only grows a few times a clip (AvatarGlowImage.UnionCellsChanged).
+            foreach (var name in new[] { "ImgAvatarAnimated", "ImgAvatarAnimatedB" })
+                if (this.FindControl<AvatarGlowImage>(name) is { } layer)
+                {
+                    AvatarGlowUnderlay.Mount(layer);   // its glow, painted just under it
+                    layer.UnionCellsChanged += RequestInputShape;
+                }
             Win32Overlay.HookTube(this, () => IsVisible ? InputRects : null, OnTubeZOrderMoved);   // the tube's only native hook (see HookTube)
             if (_parentWindow != null) _parentWindow.Activated += OnParentActivated;
             GameActivity.HostActiveChanged += OnHostActiveChanged;
@@ -95,9 +102,19 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// raised by Windows with its owner). Restacks the tube only; it never activates.</summary>
         internal void OnParentActivated(object? sender, EventArgs e)
         {
-            if (!_isAttached || !IsVisible || _parentWindow == null) return;
+            if (_parentWindow is not { } main || _avatarSetsClosed) return;
+            // WPF ParentWindow_Activated (Windowing.cs:1387-1413): no z-order work over a quiz; under a game
+            // host the attached tube goes back to main's level; otherwise she is shown and placed, so a tube
+            // ShowTube refused while another app was in front (or one hidden for a fullscreen app) comes back
+            // with main. A Story run's hide is the run's (WPF would show her over it; kept hidden here).
+            if (Windows.PopQuizWindow.IsOpen || Windows.QuizWindow.IsOpen) return;
             if (SuppressSelfRaiseForGameHost) { SinkToMainZOrder(); return; }
-            RestackAboveOwner(_parentWindow);
+            if (main.WindowState == WindowState.Minimized || !main.IsVisible || !CoreSettings.Current.AvatarEnabled) return;
+            if (!IsVisible && !_hiddenForChaos) Show();
+            if (!IsVisible) return;
+            UpdatePosition();
+            if (!_isAttached) return;
+            RestackAboveOwner(main);
             KeepBubbleAboveTube();
         }
 
@@ -233,19 +250,59 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         }
 
         /// <summary>The avatar Border is margin-sized (most of the canvas), so it is her drawn layers
-        /// that count, not the Border.</summary>
+        /// that count, not the Border. WPF's layered tube takes a click on every painted pixel of her, her
+        /// pink glow included, and passes the rest: each picture layer is masked per pixel as the tube art
+        /// is (alpha above <see cref="TubeArtMask.Floor"/>), on cells of about 2 DIP (AvatarGlow.Bake). An
+        /// animated layer gives the union of the clip's frames so far, so the shape is rebuilt only when
+        /// that union grows, never per frame.</summary>
         private void AddAvatar(List<PixelRect> rects, double s)
         {
             if (!_avatarBorder.IsVisible || _avatarBorder.Child is not Panel host) return;
-            // The click-squash wrapper holds AvatarBounceHost (and the non-hit-testable AnimatedAvatarGlow);
-            // her layers (with their own scale) sit inside AvatarBounceHost.
+            // The click-squash wrapper holds AvatarBounceHost; her layers (with their own scale) sit inside it.
             if (host.Name == "ClickBounceHost" && this.FindControl<Panel>("AvatarBounceHost") is { } bounce) host = bounce;
             foreach (var layer in host.Children)
             {
-                if (!layer.IsVisible || layer is Image { Source: null }) continue;
+                if (!layer.IsVisible || layer is Image { Source: null } || layer is AvatarGlowUnderlay) continue;   // the glow counts in its layer's cells
                 if (layer is Panel { Children.Count: 0 }) continue;
-                if (WindowBox(layer, s) is { } box) TubeInputShape.AddBox(rects, box);
+                if (layer is Image image && AvatarLayerCells(image) is { } cells && LayerFrame(image) is { } frame
+                    && WindowRect(image, cells.GridRect(frame), s) is { } grid)
+                {
+                    TubeInputShape.AddArt(rects, cells.Mask, grid);
+                    continue;
+                }
+                if (WindowBox(layer, s) is not { } box) continue;
+                if (layer.Name == "MistOverlay") TubeInputShape.AddEllipse(rects, box);
+                else TubeInputShape.AddBox(rects, box);
             }
+        }
+
+        /// <summary>The hit cells of one avatar picture layer, or null (then its whole box counts).</summary>
+        private static AvatarGlowCells? AvatarLayerCells(Image image)
+        {
+            if (image is AvatarGlowImage animated) return animated.UnionCells ?? animated.FrameCells;
+            if (image.Source is not Bitmap art || art is WriteableBitmap) return null;
+            var ps = art.PixelSize;
+            double radius = image.Effect is global::Avalonia.Media.DropShadowEffect shadow ? shadow.BlurRadius : 0;
+            return AvatarGlow.ForStill(art, AvatarGlow.LayoutScale(image, ps.Width, ps.Height), radius, AvatarGlow.StaticOpacity);
+        }
+
+        /// <summary>Where an Image draws its picture in its own space (Stretch Uniform, centred).</summary>
+        private static Rect? LayerFrame(Image image)
+        {
+            if (image is AvatarGlowImage animated) return animated.FrameRect() is { Width: > 0 } r ? r : null;
+            if (image.Source is not { } source || !(image.Bounds.Width > 0) || !(image.Bounds.Height > 0)) return null;
+            return TubeInputShape.UniformFit(source.Size, new Rect(image.Bounds.Size));
+        }
+
+        /// <summary>A rect in <paramref name="control"/>'s space mapped into window px (axis-aligned bounds).</summary>
+        private Rect? WindowRect(Visual control, Rect local, double s)
+        {
+            if (control.TransformToVisual(this) is not { } m) return null;
+            var a = local.TopLeft.Transform(m); var b = local.TopRight.Transform(m);
+            var c = local.BottomLeft.Transform(m); var d = local.BottomRight.Transform(m);
+            double x0 = Math.Min(Math.Min(a.X, b.X), Math.Min(c.X, d.X)), x1 = Math.Max(Math.Max(a.X, b.X), Math.Max(c.X, d.X));
+            double y0 = Math.Min(Math.Min(a.Y, b.Y), Math.Min(c.Y, d.Y)), y1 = Math.Max(Math.Max(a.Y, b.Y), Math.Max(c.Y, d.Y));
+            return new Rect(x0 * s, y0 * s, (x1 - x0) * s, (y1 - y0) * s);
         }
 
         /// <summary>A control's laid-out box mapped into the px of <paramref name="root"/> (this tube

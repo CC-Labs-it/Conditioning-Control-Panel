@@ -61,7 +61,7 @@ public sealed class AvatarTubeLegacyGifTests
             var animated = tube.FindControl<Image>("ImgAvatarAnimated")!;
             var player = Assert.IsType<RainClipPlayer>(tube.LegacyGifPlayer);
             Assert.True(tube.IsLegacyGifActive && animated.IsVisible && !tube.FindControl<Image>("ImgAvatar")!.IsVisible);
-            Assert.True(tube.FindControl<Control>("AnimatedAvatarGlow")!.IsVisible);
+            Assert.True((tube.FindControl<AvatarGlowImage>("ImgAvatarAnimated")!.HasGlow || tube.FindControl<AvatarGlowImage>("ImgAvatarAnimatedB")!.HasGlow));
             Assert.False(tube.IsPoseRotating); tube.StartPoseAnimation(); Assert.False(tube.IsPoseRotating);
             Assert.Equal(2, player.FrameCount); Assert.Equal((0, 0, 255), Pixel(animated));
 
@@ -106,7 +106,7 @@ public sealed class AvatarTubeLegacyGifTests
             Assert.True(tube.SelectAvatarSet(2)); // set 2 has no animated2_1.gif -> static
             Assert.False(tube.IsLegacyGifActive); Assert.Null(tube.LegacyGifPlayer); Assert.False(refreshed.IsReady);
             Assert.False(tube.FindControl<Image>("ImgAvatarAnimated")!.IsVisible); Assert.True(tube.FindControl<Image>("ImgAvatar")!.IsVisible);
-            Assert.False(tube.FindControl<Control>("AnimatedAvatarGlow")!.IsVisible);
+            Assert.False((tube.FindControl<AvatarGlowImage>("ImgAvatarAnimated")!.HasGlow || tube.FindControl<AvatarGlowImage>("ImgAvatarAnimatedB")!.HasGlow));
             for (int i = 0; i < 4; i++) tube.HandleAvatarClick();
             Assert.Null(tube.LegacyGifPlayer);
 
@@ -114,7 +114,7 @@ public sealed class AvatarTubeLegacyGifTests
             Assert.True(tube.SelectAvatarSet(1)); await tube.LegacyGifLoadTask;
             Assert.False(tube.IsLegacyGifActive); Assert.Null(tube.LegacyGifPlayer);
             Assert.True(tube.FindControl<Image>("ImgAvatar")!.IsVisible); Assert.False(tube.FindControl<Image>("ImgAvatarAnimated")!.IsVisible);
-            Assert.False(tube.FindControl<Control>("AnimatedAvatarGlow")!.IsVisible);
+            Assert.False((tube.FindControl<AvatarGlowImage>("ImgAvatarAnimated")!.HasGlow || tube.FindControl<AvatarGlowImage>("ImgAvatarAnimatedB")!.HasGlow));
         } finally { tube.Close(); }
     });
 
@@ -148,7 +148,7 @@ public sealed class AvatarTubeLegacyGifTests
             "{\"idleEmotion\":\"idle\",\"skins\":[{\"id\":\"default\",\"title\":\"Default\",\"dir\":\".\"}],\"emotions\":{\"idle\":{\"portraits\":[{\"file\":\"idle.png\"}]}}}");
     }, async res => {
         var portraitTube = new AvatarTubeWindow(null);
-        try { portraitTube.Show(); await portraitTube.LegacyGifLoadTask; Assert.True(portraitTube.IsPortraitMode); Assert.False(portraitTube.IsLegacyGifActive); Assert.False(portraitTube.FindControl<Image>("ImgAvatarAnimated")!.IsVisible); Assert.False(portraitTube.FindControl<Control>("AnimatedAvatarGlow")!.IsVisible); }
+        try { portraitTube.Show(); await portraitTube.LegacyGifLoadTask; Assert.True(portraitTube.IsPortraitMode); Assert.False(portraitTube.IsLegacyGifActive); Assert.False(portraitTube.FindControl<Image>("ImgAvatarAnimated")!.IsVisible); Assert.False(portraitTube.FindControl<AvatarGlowImage>("ImgAvatarAnimated")!.HasGlow); }
         finally { portraitTube.Close(); }
 
         File.Delete(Path.Combine(res, "sounds", "companion_audio", "avatar_manifest.json"));

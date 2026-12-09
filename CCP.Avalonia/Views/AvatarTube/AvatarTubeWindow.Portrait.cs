@@ -63,7 +63,6 @@ public partial class AvatarTubeWindow
         this.FindControl<Control>("MistOverlay")!.IsVisible = true;
         (_imgAvatar.MaxHeight, second.MaxHeight, _imgAvatar.MaxWidth, second.MaxWidth) = (306 * 0.88, 306 * 0.88, 198 * 0.88, 198 * 0.88);
         _avatarBorder.RenderTransform = new TranslateTransform(10, -30);
-        UpdateAnimatedAvatarGlow();
         UpdatePortraitTitle();
         return true;
     }
@@ -71,7 +70,9 @@ public partial class AvatarTubeWindow
     private void UpdatePortraitTitle()
     {
         var skin = _portrait!.Manifest.Skins[Math.Clamp(_currentAvatarSet - 1, 0, _portrait.Manifest.Skins.Count - 1)];
-        _txtAvatarTitle.Text = string.IsNullOrWhiteSpace(skin.Title) ? skin.Id : skin.Title;
+        // WPF Avatar.cs:553-561: the skin title goes through the mod's terms and reads upper-cased.
+        var title = string.IsNullOrWhiteSpace(skin.Title) ? skin.Id : skin.Title;
+        _txtAvatarTitle.Text = CoreMods.MakeModAware(title ?? "").ToUpperInvariant();
         _txtAvatarLevel.IsVisible = false;
     }
 

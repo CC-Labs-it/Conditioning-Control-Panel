@@ -84,7 +84,7 @@ public class RainPlaybackTests
             // The V1 clips are GIFs (WPF ResolveEmoteClipUri, CirceEmotes.cs:1238): the tube swaps to them once decoded.
             for (var i = 0; i < 100 && tube.RainActivePlayer?.IsReady != true; i++) await Task.Delay(50);
             Assert.True(tube.RainActivePlayer!.IsReady); Assert.True(tube.RainActivePlayer.FrameCount > 1); Assert.False(tube.FindControl<Image>("ImgAvatar")!.IsVisible);
-            Assert.True(tube.FindControl<Control>("AnimatedAvatarGlow")!.IsVisible);
+            Assert.True((tube.FindControl<AvatarGlowImage>("ImgAvatarAnimated")!.HasGlow || tube.FindControl<AvatarGlowImage>("ImgAvatarAnimatedB")!.HasGlow));
             Assert.False(tube.IsFloating);
             // The Locked mod's first pose is Circe's embedded set (WPF registry row, ConditioningControlPanel.csproj:404).
             CoreMods.ActiveModIdProvider = () => "builtin-locked"; await tube.RefreshRainPlayback();
@@ -92,13 +92,13 @@ public class RainPlaybackTests
             // A mod with no registry row keeps the static poses.
             CoreMods.ActiveModIdProvider = () => "no-emote-row-mod"; await tube.RefreshRainPlayback();
             Assert.Null(tube.RainFolder); Assert.True(tube.FindControl<Image>("ImgAvatar")!.IsVisible);
-            Assert.False(tube.FindControl<Control>("AnimatedAvatarGlow")!.IsVisible);
+            Assert.False((tube.FindControl<AvatarGlowImage>("ImgAvatarAnimated")!.HasGlow || tube.FindControl<AvatarGlowImage>("ImgAvatarAnimatedB")!.HasGlow));
             Assert.True(tube.IsFloating);
             CoreMods.ActiveModIdProvider = () => "builtin-bambisleep";
             service.Current.AvatarGeneration = "v2"; await tube.RefreshRainPlayback();
             Assert.Equal(folder, tube.RainFolder);
             Assert.True(tube.FindControl<Image>("ImgAvatarAnimated")!.IsVisible || tube.FindControl<Image>("ImgAvatarAnimatedB")!.IsVisible);
-            Assert.True(tube.FindControl<Control>("AnimatedAvatarGlow")!.IsVisible);
+            Assert.True((tube.FindControl<AvatarGlowImage>("ImgAvatarAnimated")!.HasGlow || tube.FindControl<AvatarGlowImage>("ImgAvatarAnimatedB")!.HasGlow));
             File.Delete(Path.Combine(folder, "manifest.json"));
             await tube.RefreshRainPlayback();
             Assert.Equal("rain_emotes", tube.RainFolder); Assert.True(tube.RainActivePlayer!.IsReady);

@@ -44,8 +44,9 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         }
 
         /// <summary>Row runs of alpha &gt; <paramref name="floor"/>, merged downwards while a run
-        /// repeats unchanged on the next row. <paramref name="alphaOffset"/> is 3 for BGRA/RGBA.</summary>
-        internal static TubeArtMask FromPixels(byte[] px, int width, int height, int stride, byte floor = Floor, int alphaOffset = 3)
+        /// repeats unchanged on the next row. <paramref name="alphaOffset"/> is 3 for BGRA/RGBA;
+        /// <paramref name="step"/> is the bytes per pixel (1 for a plain alpha or cell grid).</summary>
+        internal static TubeArtMask FromPixels(byte[] px, int width, int height, int stride, byte floor = Floor, int alphaOffset = 3, int step = 4)
         {
             var done = new List<MaskRun>();
             // run (x0,x1) -> first row it was seen in, for the runs still open on the previous row
@@ -57,7 +58,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 if (y < height)
                 {
                     int start = -1, o = y * stride + alphaOffset;
-                    for (int x = 0; x < width; x++, o += 4)
+                    for (int x = 0; x < width; x++, o += step)
                     {
                         bool on = px[o] > floor;
                         if (on && start < 0) start = x;
@@ -138,6 +139,23 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             int x0 = (int)Math.Floor(box.X), y0 = (int)Math.Floor(box.Y);
             int x1 = (int)Math.Ceiling(box.Right), y1 = (int)Math.Ceiling(box.Bottom);
             if (x1 > x0 && y1 > y0) into.Add(new PixelRect(x0, y0, x1 - x0, y1 - y0));
+        }
+
+        /// <summary>An ellipse inscribed in <paramref name="box"/> as horizontal bands (the portrait mist: WPF's
+        /// layered window takes clicks on the painted ellipse, not on its corners).</summary>
+        internal static void AddEllipse(List<PixelRect> into, Rect box, int bands = 24)
+        {
+            if (!(box.Width > 0) || !(box.Height > 0)) return;
+            double rx = box.Width / 2, ry = box.Height / 2, cx = box.X + rx;
+            for (int i = 0; i < bands; i++)
+            {
+                double y0 = box.Y + box.Height * i / bands, y1 = box.Y + box.Height * (i + 1) / bands;
+                // the band's widest row: the one nearest the centre line
+                double dy = Math.Max(0, Math.Min(Math.Abs(y0 - (box.Y + ry)), Math.Abs(y1 - (box.Y + ry))));
+                if (y0 < box.Y + ry && y1 > box.Y + ry) dy = 0;
+                double half = rx * Math.Sqrt(Math.Max(0, 1 - dy * dy / (ry * ry)));
+                AddBox(into, new Rect(cx - half, y0, 2 * half, y1 - y0));
+            }
         }
 
         /// <summary>Where a Stretch=Uniform picture of <paramref name="source"/> px lands inside

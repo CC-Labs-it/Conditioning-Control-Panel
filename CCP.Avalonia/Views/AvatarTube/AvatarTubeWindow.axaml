@@ -475,22 +475,6 @@
                      so transform drivers live in code. Floating.cs now bobs ImgAvatar independently
                      of the reply bounce; portrait breathing and animated layers remain part B. -->
                 <Grid x:Name="ClickBounceHost" RenderTransformOrigin="50%,100%">
-                <!-- Static soft pink glow behind AvatarBounceHost: replaces per-frame DropShadowEffect
-                     blurs on the animated Rain/emote layers (ImgAvatar retains its DropShadowEffect). -->
-                <Ellipse x:Name="AnimatedAvatarGlow"
-                         IsHitTestVisible="False"
-                         IsVisible="False"
-                         MaxHeight="306"
-                         MaxWidth="198"
-                         Opacity="0.35">
-                    <Ellipse.Fill>
-                        <RadialGradientBrush GradientOrigin="50%,50%" Center="50%,50%" RadiusX="50%" RadiusY="50%">
-                            <GradientStop Color="#99FF69B4" Offset="0.0"/>
-                            <GradientStop Color="#44FF69B4" Offset="0.55"/>
-                            <GradientStop Color="#00FF69B4" Offset="1.0"/>
-                        </RadialGradientBrush>
-                    </Ellipse.Fill>
-                </Ellipse>
                 <Grid x:Name="AvatarBounceHost" RenderTransformOrigin="50%,100%">
                     <!-- Static PNG avatar (default) / emotive-portrait crossfade layer A -->
                     <Image x:Name="ImgAvatar" Classes="avatar-layer"
@@ -522,8 +506,12 @@
                             </RadialGradientBrush>
                         </Ellipse.Fill>
                     </Ellipse>
-                    <!-- The animated avatar layer; V2 Rain playback uses this and the second layer. -->
-                    <Image x:Name="ImgAvatarAnimated"
+                    <!-- The animated avatar layer; V2 Rain playback uses this and the second layer. WPF puts a pink
+                         DropShadowEffect (BlurRadius 10, Opacity 0.6) on both; here it is baked per clip frame and
+                         drawn under the frame by AvatarGlowImage (no live Effect under the clip's frame loop). Baked Rain
+                         frames are 2x the layer: a filtered downscale, as WPF EmoteLayers.cs:94-95 (HighQuality). -->
+                    <at:AvatarGlowImage x:Name="ImgAvatarAnimated"
+                           RenderOptions.BitmapInterpolationMode="HighQuality"
                            Stretch="Uniform"
                            MaxHeight="306"
                            MaxWidth="198"
@@ -531,7 +519,8 @@
                            RenderTransformOrigin="50%,50%"/>
                     <!-- Second animated layer: crossfade target for Circe WebP emotes
                          (AvatarTubeWindow.CirceEmotes.cs). Mirrors ImgAvatarAnimated. -->
-                    <Image x:Name="ImgAvatarAnimatedB"
+                    <at:AvatarGlowImage x:Name="ImgAvatarAnimatedB"
+                           RenderOptions.BitmapInterpolationMode="HighQuality"
                            Stretch="Uniform"
                            MaxHeight="306"
                            MaxWidth="198"
