@@ -145,6 +145,61 @@ public class CrashLogTests
         Assert.False(CrashLog.IsRenderFailure(new Exception("render failed")));
     }
 
+    /// <summary>WPF App.xaml.cs:6227-6230 + Services/Diagnostics/RenderFailureReport.cs: a render failure's report
+    /// carries the GPU, monitor and window block; any other crash, and out-of-memory, does not.</summary>
+    [Fact]
+    public void RenderFailureReportCarriesTheDiagnosticsBlockOnlyForRenderFaults()
+    {
+        var dir = NewDir();
+        var source = RenderFailureReport.AdapterSource;
+        try
+        {
+            RenderFailureReport.ResetForTests();
+            RenderFailureReport.AdapterSource = () => "Test GPU (vendor 0x10DE, 8192 MB dedicated)";
+            var log = new CrashLog(dir, "1", _ => { });
+            log.Write("DISPATCHER", new RenderFailure());
+            log.Write("DISPATCHER", new InvalidOperationException("plain"));
+            log.Write("DISPATCHER", new OutOfMemoryException());
+            var text = File.ReadAllText(Path.Combine(dir, "crash.log"));
+            Assert.Equal(1, text.Split("Render diagnostics:").Length - 1);
+            Assert.Contains("- GPU: Test GPU (vendor 0x10DE, 8192 MB dedicated)", text);
+            Assert.Contains("- Private memory: ", text);
+            Assert.True(text.IndexOf("Render diagnostics:", StringComparison.Ordinal) > text.IndexOf("+RenderFailure", StringComparison.Ordinal));   // after the exception, as WPF
+        }
+        finally
+        {
+            RenderFailureReport.AdapterSource = source;
+            RenderFailureReport.ResetForTests();
+            if (Directory.Exists(dir)) Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public void RenderFailureReportFormatsLikeWpfAndReadsLinuxCardsFromSysfs()
+    {
+        Assert.Equal("GPU X (vendor 0x1002, 4096 MB dedicated)", RenderFailureReport.FormatAdapter(" GPU X ", 0x1002, 4096UL * 1024 * 1024));
+        Assert.Equal("- Monitors: 2560x1440 at (0,0), scale 1.50 primary; 1920x1080 at (2560,0), scale 1.00",
+            RenderFailureReport.FormatMonitors(new[] { new RenderFailureReport.MonitorRow(2560, 1440, 0, 0, 1.5, true), new RenderFailureReport.MonitorRow(1920, 1080, 2560, 0, 1, false) }));
+        var rows = Enumerable.Range(0, RenderFailureReport.MaxWindows + 2)
+            .Select(i => new RenderFailureReport.WindowRow(i == 3 ? "BigWindow" : "W", i == 3 ? 1920 : 100, i == 3 ? 1080 : 100, 1, "Normal", i == 3, i == 3)).ToList();
+        var windows = RenderFailureReport.FormatWindows(rows);
+        Assert.StartsWith("- Visible windows: 26" + Environment.NewLine + "  - BigWindow 1920x1080 px, dpi 1.00, Normal, transparent, topmost", windows);
+        Assert.EndsWith("  - (2 more)", windows);
+
+        var root = Path.Combine(Path.GetTempPath(), "ccp-drm-" + Guid.NewGuid());
+        try
+        {
+            var dev = Directory.CreateDirectory(Path.Combine(root, "card0", "device")).FullName;
+            File.WriteAllText(Path.Combine(dev, "vendor"), "0x1002\n");
+            File.WriteAllText(Path.Combine(dev, "device"), "0x73bf\n");
+            File.WriteAllText(Path.Combine(dev, "uevent"), "DRIVER=amdgpu\nPCI_ID=1002:73BF\n");
+            Directory.CreateDirectory(Path.Combine(root, "card0-HDMI-A-1"));   // a connector, never listed
+            Assert.Equal(new[] { "card0 driver amdgpu (vendor 0x1002, device 0x73bf)" }, RenderFailureReport.LinuxAdapters(root));
+            Assert.Empty(RenderFailureReport.LinuxAdapters(Path.Combine(root, "missing")));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     [Fact]
     public async Task FatalDispatcherFaultExitsOnceAndNeverShowsDialog()
     {

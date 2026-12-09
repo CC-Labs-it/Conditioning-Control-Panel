@@ -34,6 +34,7 @@ internal sealed class CrashLog
     {
         Current = new CrashLog(Path.Combine(CorePaths.UserData, "logs"), CoreReleaseContent.AppVersion, ShowError);
         Current.Rotate();
+        RenderFailureReport.WarmAdapters();   // WPF App.xaml.cs:2540: the crash path only prints the list
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Current?.DomainFault(e, Serilog.Log.CloseAndFlush);
         TaskScheduler.UnobservedTaskException += Current.TaskFault;
     }
@@ -155,6 +156,9 @@ internal sealed class CrashLog
         {
             var top = (ex.StackTrace ?? "").Split('\n')[0].Trim();
             var signature = $"{source}|{ex.GetType().FullName}|{ex.Message}|{top}";
+            // WPF App.xaml.cs:6227-6230: a render failure never names its window or device, so its report
+            // carries the GPU, monitors and visible windows (not for out-of-memory, which is no render fault).
+            bool render = IsRenderFailure(ex) && ex is not OutOfMemoryException;
             int count;
             lock (_gate)
             {
@@ -162,8 +166,9 @@ internal sealed class CrashLog
                 _counts[signature] = ++count;
                 if (count > 6) return;
                 Directory.CreateDirectory(_directory);
+                var block = render && count < 6 ? RenderFailureReport.Build() : "";
                 var report = count == 6 ? "Further identical reports are suppressed for this session.\n" :
-                    $"\nCRASH REPORT - {DateTime.Now:yyyy-MM-dd HH:mm:ss}\nApp Version: {_version}\nSource: {source}\nOccurrence: {count}\n{ex}\n";
+                    $"\nCRASH REPORT - {DateTime.Now:yyyy-MM-dd HH:mm:ss}\nApp Version: {_version}\nSource: {source}\nOccurrence: {count}\n{ex}\n{block}";
                 File.AppendAllText(Path.Combine(_directory, "crash.log"), LogRedactor.Redact(report));
             }
             // WPF App.xaml.cs LogCrashDetails: a full report gets the ring beside it, the minutes before the crash.

@@ -51,7 +51,7 @@ internal static class DxgiAdapters
                 {
                     hr = Slot<GetDesc1Fn>(adapter, GetDesc1Slot)(adapter, out var d);
                     if (hr < 0) return hr == RenderBudget.DxgiErrorNotFound ? EFail : hr;
-                    a = new RenderBudget.DxgiAdapter(d.Description ?? "", d.VendorId, d.DeviceId, d.Flags);
+                    a = new RenderBudget.DxgiAdapter(d.Description ?? "", d.VendorId, d.DeviceId, d.Flags, (ulong)d.DedicatedVideoMemory);
                     return 0;
                 }
                 finally { Marshal.Release(adapter); }
