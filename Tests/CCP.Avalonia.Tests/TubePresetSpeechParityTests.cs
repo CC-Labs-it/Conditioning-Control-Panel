@@ -125,6 +125,58 @@ public sealed class TubePresetSpeechParityTests
         }
         return Task.CompletedTask;
     });
+    // WPF Speech.cs:2451-2457 + Reactions.cs:315-328: both canned giggle cues (giggle5-8 for a requested
+    // giggle, giggle1-4 for a clip-less preset) ask ModAudioPolicy.SuppressesGiggleSfx, which silences
+    // them on the gender-neutral CCP Default and on Bambi Sleep and plays them everywhere else.
+    [Theory]
+    [InlineData("builtin-ccp-default", false)]
+    [InlineData("builtin-bambisleep", false)]
+    [InlineData("builtin-sissyhypno", true)]
+    [InlineData("drone-mode", true)]
+    [InlineData("builtin-locked", true)]
+    [InlineData("infection-control", true)]
+    public Task GiggleCuesFollowTheSharedModAudioPolicy(string modId, bool plays) => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        var s = CoreSettings.Current;
+        s.AvatarEnabled = true; s.AvatarMuted = false; s.MasterVolume = 100;
+        var old = (CoreMods.ActiveModIdProvider, CoreModArt.AudioOverridePathProvider, CoreModArt.OverridePathProvider,
+            CoreAudio.PlayOneShotProvider, CoreAudio.PlayStoppableProvider);
+        var path = Path.GetTempFileName();
+        var tags = new List<string>();
+        CoreMods.ActiveModIdProvider = () => modId;
+        CoreModArt.AudioOverridePathProvider = _ => path;
+        CoreModArt.OverridePathProvider = _ => path;
+        CoreAudio.PlayOneShotProvider = (_, _, tag, _, _) => tags.Add(tag);
+        CoreAudio.PlayStoppableProvider = (_, _, tag, _, _) => { tags.Add(tag); return static () => { }; };
+        PanicAftermath.EndQuiet();
+        var tube = new AvatarTubeWindow(null);
+        try
+        {
+            tube.Show();
+            tube.SpeechDelayScheduler = static (_, fire) => { fire(); return static () => { }; };   // past the preset lead-in
+            Assert.Equal(!plays, ModAudioPolicy.SuppressesGiggleSfx(modId));
+            tube.GigglePriority("requested giggle", playSound: true, aiGenerated: false);
+            Assert.Equal(plays ? new[] { "giggle" } : Array.Empty<string>(), tags.Where(t => t.StartsWith("giggle")).ToArray());
+            tube.EndSpeechBubble();
+            tags.Clear();
+            for (var i = 0; i < 5 && !tags.Contains("bubble-fallback"); i++)   // 4 in 5 presets take the quiet cue
+            {
+                tube.Giggle("clip-less preset " + i);
+                tube.EndSpeechBubble();
+            }
+            Assert.Equal(plays, tags.Contains("bubble-fallback"));
+        }
+        finally
+        {
+            tube.Close();
+            (CoreMods.ActiveModIdProvider, CoreModArt.AudioOverridePathProvider, CoreModArt.OverridePathProvider,
+                CoreAudio.PlayOneShotProvider, CoreAudio.PlayStoppableProvider) = old;
+            File.Delete(path);
+        }
+        return Task.CompletedTask;
+    });
+
     // WPF Reactions.cs:145-152, Speech.cs:280,489-511, CompanionIdleVoice.cs:60-71.
     [Theory]
     [InlineData(0)] // real awareness reaction, engine off

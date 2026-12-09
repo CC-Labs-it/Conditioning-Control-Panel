@@ -1814,8 +1814,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         }
 
         /// <summary>
-        /// One of giggle5-8. Bambi Sleep suppresses the canned "hehehe" outright - it sounds cheap
-        /// next to that mod's real voiceline barks, so a clip-less bubble there stays silent.
+        /// One of giggle5-8. ModAudioPolicy.SuppressesGiggleSfx keeps it silent on Bambi Sleep (real voiceline
+        /// barks) and on the gender-neutral CCP Default (the giggle is feminine-coded), as WPF.
         ///
         /// <para>A MOD's override wins, else the shipped Resources/sounds copy. File.Exists means a
         /// miss is silence rather
@@ -1834,7 +1834,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
 
         private void PlayGiggleSound(float curvedVolume, string? soundCaller = null)
         {
-            if (CoreMods.ActiveModId.Contains("bambi", StringComparison.OrdinalIgnoreCase)) return;
+            // WPF PlayGiggleSound (Speech.cs:2451-2457) asks the shared policy: silent on CCP Default and every Bambi mod.
+            if (ConditioningControlPanel.Services.ModAudioPolicy.SuppressesGiggleSfx(CoreMods.ActiveModId)) return;
 
             var name = $"giggle{5 + _random.Next(4)}.mp3";
             var path = CoreModArt.OverridePath($"sounds/{name}")
