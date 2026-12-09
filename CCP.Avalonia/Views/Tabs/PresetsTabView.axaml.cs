@@ -626,6 +626,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             CoreSettings.Save();
             CoreEngine.Reconcile();
             Controls.AppSettings.AudioSettingsBinder.RaiseChanged(); // WPF LoadSettings mirrors audio to Home.
+            TakeoverVoiceHint.NoteSettingsReloaded();   // WPF LoadSettings -> RefreshAutonomyVoiceHint
             RefreshPresetsList();
             Serilog.Log.Information("Loaded preset: {Name}", preset.Name);
             return true;

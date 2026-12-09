@@ -95,6 +95,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         runner.Stopped += OnRemoteStartedSessionStopped;
                     }
                     Views.Controls.AppSettings.AudioSettingsBinder.RaiseChanged(); // WPF ApplySessionSettings -> LoadSettings
+                    Tabs.TakeoverVoiceHint.NoteSettingsReloaded();   // LoadSettings -> RefreshAutonomyVoiceHint
                     if (!engineWasRunning && CoreEngine.IsRunning)
                     {
                         EmiEngineStarted(false); // WPF Presets.cs:1619
