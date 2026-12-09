@@ -142,6 +142,18 @@
                                         VerticalAlignment="Center" Margin="14,0"/>
                                 <rows:RowValue Grid.Column="2" x:Name="TxtVolume" Text="50%"/>
                             </Grid>
+
+                            <!-- Classic pop sound: every bubble plays the original pop, whatever skin it wears. -->
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_bubble_classic_pop}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_bubble_classic_pop}" Emblem="Loud"
+                                               IsOn="{Binding #ChkClassicPop.IsChecked}"/>
+                                <CheckBox Grid.Column="1" x:Name="ChkClassicPop"
+                                          Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                            </Grid>
                             </feat:OptionSection>
 
                             <!-- Bubble skin: the looks the shop sells, worn here (Controls/LookRow, Services/Prizes/LookWardrobe). -->
