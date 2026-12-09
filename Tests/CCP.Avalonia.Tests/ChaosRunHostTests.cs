@@ -1826,7 +1826,7 @@ public sealed class ChaosRunHostTests
                     .RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
                 global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
                 Assert.True(ChaosRunHost.IsActive);
-                Assert.Equal(ChaosPlayMode.Story, ChaosRunHost.State!.Config.PlayMode);
+                Assert.Equal(ChaosPlayMode.FreeDesktop, ChaosRunHost.State!.Config.PlayMode);   // WPF ChaosModeService.cs:316-318: Story ships off
                 Assert.False(ChaosRunHost.State.Config.ScriptedFirstRun);
                 Assert.False(ChaosRunHost.State.Config.BoonDraftEnabled);
 

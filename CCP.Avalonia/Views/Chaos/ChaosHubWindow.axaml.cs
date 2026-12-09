@@ -290,7 +290,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             SetupMenuMotion();   // before ShowMenuView, which starts the menu art
             ShowMenuView();      // the main menu is the landing view; the dollhouse waits behind it
             _uiSoundsReady = true;
-            Opened += (_, _) => IntroShown = OnHubOpenedReveals();   // WPF ChaosHubWindow.xaml.cs:81 Loaded
+            Opened += (_, _) => { IntroShown = OnHubOpenedReveals(); FireHubGreeting(); };   // WPF ChaosHubWindow.xaml.cs:81 Loaded
         }
 
         private bool _dollhouseBeatsFired;
@@ -335,10 +335,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             RunRevealFlashes();
         }
 
-        /// <summary>Stand-in for <c>Services.Chaos.ChaosModeService.StoryModeEnabled</c>, which is
-        /// hard-false in the head until story content ships.
-        /// ponytail: needs ChaosModeService, wired when it moves to Core.</summary>
-        private const bool StoryModeEnabled = false;
+        /// <summary>WPF <c>ChaosModeService.StoryModeEnabled</c> (false in 7.4.5): one switch for both heads' run and hub.</summary>
+        private static bool StoryModeEnabled => ChaosRunHost.StoryModeEnabled;
+
+        /// <summary>WPF FireHubGreeting (ChaosHubWindow.xaml.cs:87-106): the Madam's hub-return card, a short beat after
+        /// the hub paints. Silent while Story is off or the player has the narrative off.</summary>
+        private void FireHubGreeting()
+        {
+            try
+            {
+                if (!StoryModeEnabled) return;
+                if (CoreSettings.Current?.NarrativeModeEnabled != true) return;
+                DispatcherTimer.RunOnce(() =>
+                {
+                    if (!ReferenceEquals(Current, this)) return;   // the hub closed in the meantime
+                    ChaosNarrativeHooks.OnHubMoment("hub_return", new ChaosNarrativeContext { RankIndex = (int)ChaosMeta.RankIndex });
+                }, TimeSpan.FromMilliseconds(350));
+            }
+            catch (Exception ex) { Log.Debug("ChaosHub.FireHubGreeting: {E}", ex.Message); }
+        }
 
         /// <summary>Avalonia's <c>IObservable.Subscribe</c> wants an observer; this is the
         /// smallest one that calls back. (Avalonia's own ReactiveUI helpers are not referenced.)</summary>
