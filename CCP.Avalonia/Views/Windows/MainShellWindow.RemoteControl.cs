@@ -420,9 +420,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             b.IsEnabled = !connected;
             if (!connected) { UpdateStartButton(force: true); return; }
             b.Bind(BackgroundProperty, new Binding { Source = new SolidColorBrush(Color.FromRgb(0x00, 0xFF, 0x88)) });
-            if (Named<TextBlock>("TxtStartIcon") is { } icon) icon.Text = "\U0001F3AE";
-            Named<TextBlock>("TxtStartLabel")?.Bind(TextBlock.TextProperty,
-                (Binding)new Localization.StrExtension("label_remote_connected").ProvideValue(null!));
+            // WPF StartStop.cs:1060-1066: a 24-wide icon with an 8 gap, the label at 14 and its natural width.
+            PaintStartContent("\U0001F3AE", 24, new global::Avalonia.Thickness(0, 0, 8, 0), "label_remote_connected", 14, double.NaN);
             ApplyStartHeroState();
         }
 

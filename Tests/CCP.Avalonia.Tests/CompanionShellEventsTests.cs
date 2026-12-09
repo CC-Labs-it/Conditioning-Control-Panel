@@ -121,6 +121,10 @@ public sealed class CompanionShellEventsTests
         try
         {
             s.MasterVolume = 50;
+            // WPF's balloon needs its tray icon, which is up only with the panel tucked away (or leashed):
+            // HeroMomentsTests pins the on-screen case, this one runs from the tray.
+            shell.Hide();
+            Dispatcher.UIThread.RunJobs();
             s.ActiveCompanionProgress.Level = 8;
             CompanionCore.AddCompanionXP(s.ActiveCompanionProgress.XPForNextLevel, "test");
             Dispatcher.UIThread.RunJobs();

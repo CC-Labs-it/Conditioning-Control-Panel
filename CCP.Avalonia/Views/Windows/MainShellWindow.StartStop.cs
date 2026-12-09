@@ -250,7 +250,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             Platform.MemoryTrim.Trim("engine-stop", compactLoh: true);
         }
 
-        /// <summary>WPF UpdateStartButton: red ■ Stop while running, the accent ▶ Start otherwise.</summary>
+        /// <summary>WPF UpdateStartButton (StartStop.cs:1002-1050): red ■ Stop while running, solid PinkBrush ▶ Start
+        /// otherwise (ApplyStartHeroState then lays the idle charge over it).</summary>
         internal void UpdateStartButton(bool force = false)
         {
             if (!force && RemoteControllerConnected) return;   // WPF :941 keeps the remote label
@@ -258,17 +259,37 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (Named<Button>("BtnStart") is { } b)
             {
                 if (running) b.Bind(BackgroundProperty, new Binding { Source = new SolidColorBrush(Color.FromRgb(255, 107, 107)) });
-                else b.Bind(BackgroundProperty, b.GetResourceObservable("AccentGradientBrush"));
+                else b.Bind(BackgroundProperty, b.GetResourceObservable("PinkBrush"));   // WPF :1028 FindResource("PinkBrush")
             }
-            if (Named<TextBlock>("TxtStartIcon") is { } icon) icon.Text = running ? "■" : "▶";
-            Named<TextBlock>("TxtStartLabel")?.Bind(TextBlock.TextProperty,
-                (Binding)new StrExtension(running ? "label_stop" : "label_start").ProvideValue(null!));
+            // The session name and clock (OnSessionTick, below) keep their natural width: WPF writes them into the XAML
+            // label its own UpdateStartButton has already swapped out (Presets.cs:1898 vs StartStop.cs:1010), so there
+            // they never show at all; this head shows them and must not clip them to 60.
+            var sessionLabel = running && App.Sessions?.IsRunning == true;
+            PaintStartContent(running ? "■" : "▶", 20, new global::Avalonia.Thickness(0, 0, 10, 0), running ? "label_stop" : "label_start", 18,
+                sessionLabel ? double.NaN : 60);
             RefreshBarStatus();
             if (App.Sessions?.IsRunning == true) OnSessionTick();
             // Cosmetic, and also reached from OnEngineStopped (panic, stop): a throw here must not skip the
             // pause-button / session-label / RefreshSessionFeatureLock steps that follow it there.
             try { ApplyStartHeroState(); }
             catch (System.Exception ex) { Serilog.Log.Debug(ex, "[Shell] start hero state"); }
+        }
+
+        /// <summary>The Start button's icon and label as WPF builds them each time (StartStop.cs:1010-1019, 1029-1038,
+        /// 1060-1066): Start and Stop hold the label at Width 60 and FontSize 18 behind a 20-wide icon with a 10 gap;
+        /// the remote label is FontSize 14 at its natural width behind a 24-wide icon with an 8 gap.</summary>
+        internal void PaintStartContent(string glyph, double iconWidth, global::Avalonia.Thickness iconMargin, string labelKey, double labelSize, double labelWidth)
+        {
+            if (Named<TextBlock>("TxtStartIcon") is { } icon)
+            {
+                icon.Text = glyph;
+                icon.Width = iconWidth;
+                icon.Margin = iconMargin;
+            }
+            if (Named<TextBlock>("TxtStartLabel") is not { } label) return;
+            label.Bind(TextBlock.TextProperty, (Binding)new StrExtension(labelKey).ProvideValue(null!));
+            label.FontSize = labelSize;
+            label.Width = labelWidth;
         }
     }
 }
