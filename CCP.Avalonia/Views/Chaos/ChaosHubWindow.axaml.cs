@@ -36,14 +36,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
     ///    switch / bench buy spend and save it with WPF's prices and gates (see <c>Shelf</c>).
     ///    The constructor reloads the save via <c>ChaosMeta.Init</c>, except under
     ///    <c>RenderProof.Rendering</c>, where it draws the in-memory state and writes nothing.
-    ///    Mantras and the codex read Core discovery state and catalogues; the bench's
-    ///    remaining ChaosSfx cues are not ported. Lesson/script locks and unlock cards are
+    ///    Mantras and the codex read Core discovery state and catalogues; every hub and bench
+    ///    ChaosSfx cue (click, tick, equip, unequip, denied, deepen, unlock, reveal chime) plays
+    ///    through <c>PlayCue</c>. Lesson/script locks and unlock cards are ported
     ///    (<see cref="ChaosUnlockCardLayer"/>).
     ///  - <c>BuildBench</c> is inlined over Core <c>ChaosBench</c>; first-open reveal flashes
     ///    live in ChaosHubWindow.Reveals.cs; reveal visibility clamps are <c>ApplyReveals</c>, and
     ///    the CCP_CHAOS_DEBUG strip remains unported.
-    ///  - The menu flipbook and motion live in ChaosHubWindow.Menu.cs. The Skia fog,
-    ///    per-frame glint masks and blooms remain unported; the menu music lives in ChaosHubWindow.Music.cs.
+    ///  - The menu flipbook and WPF's ApplyBreath motion live in ChaosHubWindow.Menu.cs; the Skia fog,
+    ///    per-frame glint masks, blooms, sheen and twinkles draw in <see cref="ChaosHubMenuFx"/> and the
+    ///    logo's in <see cref="ChaosHubLogoFx"/>, both behind Enhanced FX as in WPF and held still at
+    ///    motion Off; the menu music lives in ChaosHubWindow.Music.cs.
     ///  - <c>Visibility</c> -> <c>IsVisible</c>; <c>DragMove()</c> -> <c>BeginMoveDrag(e)</c>;
     ///    <c>MouseLeftButtonDown</c> -> <c>PointerPressed</c>; <c>StateChanged</c> ->
     ///    <c>GetObservable(WindowStateProperty)</c>; <c>ToolTip =</c> -> <c>ToolTip.SetTip</c>;

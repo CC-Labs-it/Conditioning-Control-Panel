@@ -26,7 +26,7 @@ internal sealed class ChaosHubMenuFx : Control
     private readonly Puff[] _fog = new Puff[14];
     private float _clock, _accum, _glowI = 1, _glowF = 1, _twinkleI = 1, _twinkleF = 1, _sheenI = 1, _sheenF = 1;
     private int _baseFrame, _topFrame;
-    private float _fade, _scale = 1, _angle, _offset;
+    private float _fade, _scale = 1, _angle, _offset, _dx, _dy;
     private static readonly SKShader FogGlow = ChaosHubLogoFx.UnitRadial(new SKColor(0xE8, 0x43, 0x93));
     private ChaosHubLogoFx.FxCache? _skia;
     private SKPaint? _fogPaint;
@@ -69,7 +69,9 @@ internal sealed class ChaosHubMenuFx : Control
     {
         _baseFrame = baseFrame; _topFrame = topFrame; _fade = (float)Math.Clamp(fade, 0, 1); InvalidateVisual();
     }
-    internal void SetMotion(double scale, double angle, double offset) { _scale = (float)scale; _angle = (float)angle; _offset = (float)offset; }
+    /// <summary>The art's breath (WPF ApplyBreath): scale, degrees, the intro lift and the drift, the last three as fractions of the surface.</summary>
+    internal void SetMotion(double scale, double angle, double offset, double dx = 0, double dy = 0)
+    { _scale = (float)scale; _angle = (float)angle; _offset = (float)offset; _dx = (float)dx; _dy = (float)dy; }
     private Frame GetFrame(int i) => i >= 0 && i < 6 && _frames[i].Mask != null ? _frames[i] : _frames[6];
     private void Load()
     {
@@ -194,7 +196,7 @@ internal sealed class ChaosHubMenuFx : Control
         if (_clip == null || _clipW != w || _clipH != h) { _clip?.Dispose(); _clip = new SKRoundRect(new SKRect(0, 0, w, h), 22, 22); _clipW = w; _clipH = h; }
         var canvas = sk.Recorder.BeginRecording(new SKRect(0, 0, w, h));
         canvas.ClipRoundRect(_clip, antialias: true);
-        canvas.Save(); canvas.Translate(w / 2, h / 2); canvas.Scale(_scale); canvas.RotateDegrees(_angle); canvas.Translate(-w / 2, -h / 2 + h * _offset);
+        canvas.Save(); canvas.Translate(w / 2, h / 2); canvas.Scale(_scale); canvas.RotateDegrees(_angle); canvas.Translate(-w / 2 + w * _dx, -h / 2 + h * (_offset + _dy));
         DrawFrame(canvas, GetFrame(_baseFrame), 1 - _fade, w, h); if (_fade > 0) DrawFrame(canvas, GetFrame(_topFrame), _fade, w, h);
         var frame = GetFrame(_baseFrame);
         if (frame.Width > 0)
