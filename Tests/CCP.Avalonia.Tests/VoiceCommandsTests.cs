@@ -176,14 +176,25 @@ public sealed class VoiceCommandsTests
         Assert.False(engine.IsListening);
     });
 
-    /// <summary>"what can I say" and the tab's list name only what this head can run.</summary>
+    /// <summary>"what can I say" speaks WPF's authored help line (Core VoiceCommands help intent, WPF's
+    /// host never builds its own); the tab's list names only what this head can run.</summary>
     [Fact]
-    public Task HelpAndTheTabNameOnlyRunnableCommands() => RunUi(async shell =>
+    public Task HelpSpeaksTheAuthoredLineAndTheTabNamesOnlyRunnableCommands() => RunUi(async shell =>
     {
-        var help = shell.VoiceCmds.HelpLine();
-        Assert.Contains("take over", help);
-        Assert.Contains("spiral", help);
-        Assert.Equal(shell.VoiceCmds.Available.Any(i => i.Name == "quiz_once"), help.Contains("quiz"));
+        var host = shell.VoiceCmds.Host;
+        var (say, mod) = (host.Say, host.ActiveModId);
+        string? said = null;
+        try
+        {
+            host.Say = (text, _) => said = text;
+            host.ActiveModId = () => null;   // the neutral pack
+            Assert.True(shell.VoiceCmds.TryHandleInlineCommand("hey bambi what can i say", new[] { "hey bambi" }));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(ConditioningControlPanel.Localization.VocabTokens.Apply(
+                "you can ask for: bubbles, flash me, a video, the spiral, deeper, quiz me, lock me, pause, quieter, or say red and i'll stop everything, {petname}~"),
+                said);
+        }
+        finally { (host.Say, host.ActiveModId) = (say, mod); }
         shell.ShowTab("shelistening");
         Dispatcher.UIThread.RunJobs();
         var rows = global::Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(shell.SheListeningPage!)

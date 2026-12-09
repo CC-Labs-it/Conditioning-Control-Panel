@@ -29,7 +29,6 @@ public sealed class VoiceDeeperCommandTests
             CoreSettings.Current.BrainDrainEnabled = true;
             Assert.Contains(shell.VoiceCmds.Available, i => i.Name == "deeper");
             Assert.Contains("deeper", shell.VoiceCmds.Grammar());
-            Assert.Contains("deeper", shell.VoiceCmds.HelpLine());
             shell.ShowTab("shelistening");
             Dispatcher.UIThread.RunJobs();
             var row = shell.SheListeningPage!.GetLogicalDescendants().OfType<IconLabel>()
