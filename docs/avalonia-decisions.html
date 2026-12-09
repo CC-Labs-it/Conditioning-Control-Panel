@@ -2112,5 +2112,11 @@ WPF (WebView2 on Windows) has no counterpart. A user who needs it sets <code>NO_
 <li>Decision (upload): on Windows the upload is WPF's, this machine's paths included, with no read of the slot first. On Linux the slot is shared with frozen WPF, which restores the whole blob, so a Windows path already in the slot still rides along unchanged (review R3, <code>CarryPathFields</code>), and every path that leaves empty is filled from this machine (<code>FillOwnPaths</code>), so a Linux backup restored on Linux brings its paths back.</li>
 <li>Tests: <code>CloudSettingsBackupTests</code> (<code>PathFieldsFromTheSameSystemComeBackAndForeignOnesKeepThisMachines</code>, <code>RootedItemPathsComeBackOnlyWhereThisSystemCanOpenThem</code>, <code>TwoBackupsThenRestoreBringBackTheBackedUpPaths</code>, <code>BackupUploadsThisMachinesPathsButNoExcludedProperty</code>, each on both systems through <code>CloudSettingsBackup.OnWindows</code>), <code>AccountSettingsSectionTests.CloudRestoreAsksFirstAndKeepsThisMachinesPaths</code>, <code>WelcomeBackRestoreTests</code>.</li>
 </ul>
+<h2 id="2026-12-09-awareness-cancel-barks-as-wpf">2026-12-09: A cancelled Awareness v2 request falls back to a bark, as WPF (wave H q5 item 8; owner 1 to 1)</h2>
+<ul>
+<li>Supersedes: the 2026-11-29 entry &quot;Awareness v2 cancelled request stays silent on Avalonia&quot; (<code>SilentOnCancel</code> set by this head).</li>
+<li>Decision: <code>App.CreateAwarenessObserver</code> builds the shared Core <code>ReactionArbiter</code> with its WPF default, so a cancelled line request falls back to a bark exactly as WPF <code>ReactionArbiter.cs:161-163</code>. A bark is a recorded clip or text only, never synthetic speech. The panic surfaces that drop already queued avatar speech (<code>AvatarTubeWindow.InvalidateQueuedAwarenessSpeech</code>) are panic rules and stay. Same on Windows and Linux.</li>
+<li>Tests: <code>AwarenessObserverHostTests.SwitchStartsObserverCardShowsItsFrameAndPanicStopsIt</code> (the arbiter is built without <code>SilentOnCancel</code>), <code>ReactionArbiterCoreTests.WpfDefaultStillBarksWhenTheLineRequestIsCancelled</code>.</li>
+</ul>
 </body>
 </html>
