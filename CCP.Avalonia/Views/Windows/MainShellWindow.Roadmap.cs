@@ -44,6 +44,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private static RoadmapService CreateRoadmap()
         {
             var roadmap = new RoadmapService();
+            // WPF BarkService.cs:824-832 wires App.Roadmap at startup; this head builds the service on
+            // first use, so the bark hooks on here, before the step popup's own handler (as WPF's order).
+            Platform.BarkHead.AttachRoadmap(roadmap);
             roadmap.StepCompleted += OnRoadmapStepCompleted;
             return roadmap;
         }
