@@ -277,7 +277,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             // Windows title bars are tinted globally by Win32Window (WPF App.xaml.cs:2075); Linux keeps native decoration.
             // RestoreOwnerOnClose:
             Opened += (_, _) => OpenPlayers.Add(this);
-            Closed += (_, _) => { OpenPlayers.Remove(this); OwnerRestore.OnClosed(this); };
+            Closed += (_, _) => { OpenPlayers.Remove(this); OwnerRestore.OnClosed(this); _escHoldBeat?.Stop(); };
             // WPF EnhancementPlayerWindow.xaml.cs:111-114: friends see "in Deeper" while the player is on
             // screen. Loaded/Closed rather than the constructor, so a window that never shows never publishes.
             Loaded += (_, _) => { try { Platform.FriendsHead.Service?.EnterActivity(ConditioningControlPanel.Services.Friends.PresenceActivity.Deeper); } catch (Exception ex) { Log.Debug(ex, "[Friends] enter Deeper"); } };

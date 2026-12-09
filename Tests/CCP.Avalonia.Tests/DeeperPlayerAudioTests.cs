@@ -411,6 +411,48 @@ public sealed class DeeperPlayerAudioTests
         }
         finally { win.Close(); DeeperLocalAudio.Open = open; }
     });
+    // WPF EnhancementPlayerWindow.xaml.cs:2934-2960: a held Esc runs its own 50 ms timer (progress bar and the 3 s stop)
+    // that starts with the press and ends with the release; the player's 100 ms tick is not what drives it.
+    [Fact]
+    public Task HeldEscapeRunsOnItsOwnFiftyMillisecondBeat() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        var open = DeeperLocalAudio.Open;
+        var strict = CoreSettings.Current.StrictLockEnabled;
+        CoreSettings.Current.StrictLockEnabled = false;
+        var audio = new Audio();
+        DeeperLocalAudio.Open = _ => Task.FromResult<IDeeperLocalAudio?>(audio);
+        var now = DateTimeOffset.UtcNow;
+        var win = new EnhancementPlayerWindow(null, null) { LoadWaveformPeaks = NoPeaks, InputNow = () => now };
+        var step = typeof(ConditioningControlPanel.Avalonia.Helpers.BeatLoop).GetMethod("Step", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        try
+        {
+            win.Show();
+            win.OpenLocalMediaFile("hold.mp3");
+            Assert.Null(win.EscHoldBeat);
+            win.PlayerKey(Key.Escape);
+            Assert.NotNull(win.EscHoldBeat);
+            Assert.True(win.EscHoldBeat!.IsRunning);
+            Assert.Equal(TimeSpan.FromMilliseconds(50), win.EscHoldBeat.Interval);
+            Invoke(win, "EscapeUp");
+            Assert.False(win.EscHoldBeat.IsRunning);
+            win.PlayerKey(Key.Escape);
+            now = now.AddSeconds(1.2);
+            win.PlayerKey(Key.Escape, repeat: true);
+            step.Invoke(win.EscHoldBeat, null);
+            Assert.Equal(0.4, win.FindControl<ProgressBar>("HoldEscProgress")!.Value, 2);
+            now = now.AddSeconds(1.0);
+            win.PlayerKey(Key.Escape, repeat: true);
+            now = now.AddSeconds(0.9);
+            step.Invoke(win.EscHoldBeat, null);
+            Assert.True(audio.Disposed);
+            Assert.False(win.EscHoldBeat.IsRunning);
+            Assert.Equal(Loc.Get("deeper_player_status_escape_stopped"), win.FindControl<TextBlock>("TxtStatus")!.Text);
+        }
+        finally { win.Close(); DeeperLocalAudio.Open = open; CoreSettings.Current.StrictLockEnabled = strict; }
+        return Task.CompletedTask;
+    });
+
     // WPF EnhancementPlayerWindow.Mission3.cs:707: an audio enhancement's mini-timeline ignores a press until the
     // clip's length is known; once the clip is open the same press seeks.
     [Fact]

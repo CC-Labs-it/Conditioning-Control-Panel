@@ -129,7 +129,7 @@ public partial class EnhancementPlayerWindow {
                 _lastEscape = InputNow();
                 if (!repeat && _changePopup.IsOpen) { _changePopup.IsOpen = false; _escapeConsumed = true; return true; }
                 if (!repeat) { _escapeConsumed = _videoFullscreenWindow != null; ExitVideoFullscreen();
-                    if (!StrictInput && IsSessionActive) { _escapeStart = InputNow(); ShowHoldEscHint(0); } }
+                    if (!StrictInput && IsSessionActive) { _escapeStart = InputNow(); ShowHoldEscHint(0); StartEscHoldBeat(); } }
                 return true;
             case Key.F11: ExitVideoFullscreen(); return true;
             case Key.F: if (!repeat) { if (_videoFullscreenWindow != null) ExitVideoFullscreen(); else if (_isVideoMode && _videoNavigated) EnterVideoFullscreen(); } return true;
@@ -157,18 +157,30 @@ public partial class EnhancementPlayerWindow {
     }
     private void ArmCursor() { _cursorDue = InputNow().AddSeconds(2); if (_videoFullscreenWindow != null) _videoFullscreenWindow.Cursor = null; _ = _videoBrowser.InvokeScriptAsync("document.documentElement.style.cursor='';"); }
     private void OnVideoPointerMoved(object? sender, PointerEventArgs e) => ArmCursor();
-    private void CancelEscHold() { _escapeStart = null; if (this.FindControl<StackPanel>("HoldEscHint") is { } hint) hint.IsVisible = false; }
+    private void CancelEscHold() { _escapeStart = null; _escHoldBeat?.Stop(); if (this.FindControl<StackPanel>("HoldEscHint") is { } hint) hint.IsVisible = false; }
+    // WPF xaml.cs:2944: the hold runs on its own 50 ms timer while Esc is down, so the bar fills smoothly and the stop
+    // lands within 50 ms of the 3 s mark (the player's 100 ms tick still reads it too). On the window's shared beat.
+    internal const int EscHoldStepMs = 50;
+    private Helpers.BeatLoop? _escHoldBeat;
+    internal Helpers.BeatLoop? EscHoldBeat => _escHoldBeat;
+    private void StartEscHoldBeat() =>
+        (_escHoldBeat ??= new Helpers.BeatLoop(this, _ => TickEscHold(), TimeSpan.FromMilliseconds(EscHoldStepMs), pauseWhenInactive: false)).Start();
     private void ShowHoldEscHint(double fraction) {
         if (this.FindControl<StackPanel>("HoldEscHint") is { } hint && this.FindControl<ProgressBar>("HoldEscProgress") is { } progress) { progress.Value = Math.Clamp(fraction, 0, 1); hint.IsVisible = true; }
     }
-    internal void TickPlayerInput() {
+    private void TickEscHold() {
+        if (_escapeStart == null) { _escHoldBeat?.Stop(); return; }
         var now = InputNow();
-        if (_escapeStart != null && (StrictInput || (now - _lastEscape).TotalSeconds > 1.5)) CancelEscHold();
+        if (StrictInput || (now - _lastEscape).TotalSeconds > 1.5) { CancelEscHold(); return; }
         if (_escapeStart is { } held) ShowHoldEscHint((now - held).TotalSeconds / 3);
         if (_escapeStart is { } start && (now - start).TotalSeconds >= 3) {
             CancelEscHold(); _escapeConsumed = true; ExitVideoFullscreen(); BtnStop_Click();
             _txtStatus.Text = ConditioningControlPanel.Localization.Loc.Get("deeper_player_status_escape_stopped");
         }
+    }
+    internal void TickPlayerInput() {
+        var now = InputNow();
+        TickEscHold();
         if (_videoFullscreenWindow != null) { ReassertEffects(); if (_cursorDue <= now) {
             _cursorDue = null; _videoFullscreenWindow.Cursor = new Cursor(StandardCursorType.None);
             _ = _videoBrowser.InvokeScriptAsync("document.documentElement.style.cursor='none';"); } }
