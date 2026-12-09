@@ -90,8 +90,10 @@ internal static class Win32Input
         int pauseVk = VirtualKeys.Of(s.PauseKey);
         if (vk == 0 || vk != pauseVk || _pauseDown) return false;
         _pauseDown = true;
+        // WPF MainWindow.xaml.cs:999: with the panic off, the panic key under a leash is the leash's
+        // way out (LeashPanicKeyWhilePanicOff returns before the pause branch), never a grace pause.
         if (PanicPolicy.PauseKeyIsShadowedByPanicKey(s.PanicKey, s.PanicKeyEnabled, s.PauseKey)
-            || (s.PanicKeyEnabled && pauseVk == VirtualKeys.Of(s.PanicKey))
+            || (pauseVk == VirtualKeys.Of(s.PanicKey) && (s.PanicKeyEnabled || X11PanicKey.Leashed()))
             || MainShellWindow.CapturingPanicKey || MainShellWindow.LockdownActive
             || Views.Controls.AppSettings.DevicesSettingsSection.CapturingPauseKey)
             return false;
