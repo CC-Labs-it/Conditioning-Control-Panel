@@ -237,7 +237,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 _hud = new ChaosHudWindow(_state);
                 _hud.Show();
                 RefreshSidebarLoadout();   // WPF ChaosModeService.cs:342, countdown loadout
-                _overlay = ChaosOverlayWindow.ForRun();
+                _overlay = NewRunOverlay();
                 _overlay.OnRunAgain = RunAgain;
                 _overlay.OnDismissed = OnOverlayClosed;
                 _overlay.Show();
@@ -252,8 +252,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                 Log.Error(ex, "ChaosRunHost.StartRun failed");
                 if (!_active) ChaosHubWindow.SetCompanionActive(false);
                 ForceShutdown();
+                // WPF ChaosModeService.cs:356-361: a run that cannot open says so, never a silent no.
+                ShowStartFailed(Loc.Get("title_rabbit_hole"), Loc.Get("msg_rabbit_hole_open_failed") + ex);
             }
         }
+
+        /// <summary>The run's countdown/recap window. Tests swap it to make the open fail.</summary>
+        internal static Func<ChaosOverlayWindow> NewRunOverlay = () => ChaosOverlayWindow.ForRun();
+
+        /// <summary>WPF ChaosModeService.cs:359-360's warning box. Tests capture it.</summary>
+        internal static Action<string, string> ShowStartFailed = (title, body) =>
+        {
+            Window? owner = ChaosHubWindow.Current is { IsVisible: true } hub ? hub : Views.Windows.MainShellWindow.Current;
+            _ = new Views.Dialogs.MessageDialog(title, body, showCancel: false).ShowDialogSafe<bool?>(owner);
+        };
 
         /// <summary>The countdown's completion. WPF BeginRun also applies the start boon and
         /// lifetime boons and builds the toys; the clock, lifetime boons and toy buttons are here.</summary>
