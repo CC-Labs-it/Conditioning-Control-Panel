@@ -5,7 +5,7 @@
 // waits for init with no timeout). Hard exits (panic, title-bar X, a dead page, the watchdog) close the window at once;
 // the page's own exit ends on its exit-done or at 800 ms. Escape is its pause (GameWindow.Escape.cs); panic closes it
 // with every other game (PanicSurfaces "games"). The save carry is in GameWindow.Tc.Save.cs; toy pulses and live settings
-// in GameWindow.Tc.Feel.cs. Pictures, the library and the Sparkles medal: GameWindow.Tc.Media.cs, where app setting
+// in GameWindow.Tc.Feel.cs; sticker Sparkles in GameWindow.Tc.Stickers.cs. Pictures, the library and the Sparkles medal: GameWindow.Tc.Media.cs, where app setting
 // changes that move the pictures (Offline Mode, source, consent) are live. The Llama Expo download is GameWindow.Tc.Expo.cs.
 using System;
 using System.IO;
@@ -76,6 +76,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             if (_tcOpen) return;
             _tcOpen = true;
             _tcEdition = TcReadEdition();
+            ResetTcStickers();
             TcExpoOnLaunch();
             _tcFocusHeld = false;
             _tcCloseAskedUtc = null;
@@ -213,6 +214,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                         break;
                     case "fuzz-ended":
                         OnTcRunEnded(f);
+                        break;
+                    case "achievement":
+                        OnTcAchievement(f);   // sticker Sparkles (GameWindow.Tc.Stickers.cs)
                         break;
                     case "tab":
                         // WPF 55feb664cd: the Disguised Tab's title frame, about once a minute; the window title is ours,
