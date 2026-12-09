@@ -98,6 +98,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("chaos", _ => Chaos.ChaosRunHost.ForceShutdown(), () => Chaos.ChaosRunHost.IsDescending),
             new("chaos-hub-music", _ => Chaos.ChaosHubWindow.StopMenuMusicForPanic()),
             new("chaos-flash", _ => Overlays.ChaosFlashOverlay.CloseActive()),   // WPF ForceShutdown :3175; a run-less glitch wash too
+            new("backroom-overlays", _ => BackRoom.RoomOverlays.StopAll()),   // the room's wash, gif-from, Loom spiral and tunnel, gone at once
             // WPF ChaosModeService.ForceShutdown (:3176) closes the rain; it also runs outside a run (trigger bubble, Emi, BackRoom).
             new("gif-cascade", _ => Chaos.ChaosGifCascadeOverlay.CloseActive()),
             // WPF ForceShutdown :3177 ChaosAnnouncerOverlay.CloseActive: queue dropped, window closed, run or not.
