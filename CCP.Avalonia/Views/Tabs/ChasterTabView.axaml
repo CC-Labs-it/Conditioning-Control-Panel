@@ -40,15 +40,21 @@
                 </ControlTemplate>
             </Setter>
         </ControlTheme>
-        <!-- WPF ChasterTabView.xaml:444-491: plain paper with no hover or pressed fill. -->
+        <!-- WPF ChasterTabView.xaml:444-491: plain paper with no hover or pressed fill, hung on the 14 px string up to the
+             lock (:458) with the paper 12 px lower (:459). WPF's DropShadowEffect on the paper (:460-462: blur 14, depth 4
+             at 315 degrees, 0.45 black) is a BoxShadow here, drawn with the border and never an Effect under the swing. -->
         <ControlTheme x:Key="CircePaperTag" TargetType="Button">
             <Setter Property="Template">
                 <ControlTemplate>
-                    <Border Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}"
-                            Padding="{TemplateBinding Padding}">
-                        <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
-                                          ContentTemplate="{TemplateBinding ContentTemplate}"/>
-                    </Border>
+                    <Panel>
+                        <Line StartPoint="0,0" EndPoint="0,14" Stroke="#B0F3EAD9" StrokeThickness="1.4"
+                              HorizontalAlignment="Center" VerticalAlignment="Top"/>
+                        <Border Margin="0,12,0,0" Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}"
+                                Padding="{TemplateBinding Padding}" BoxShadow="2.83 2.83 14 0 #73000000">
+                            <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                                              ContentTemplate="{TemplateBinding ContentTemplate}"/>
+                        </Border>
+                    </Panel>
                 </ControlTemplate>
             </Setter>
         </ControlTheme>
