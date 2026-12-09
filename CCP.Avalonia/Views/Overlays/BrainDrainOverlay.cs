@@ -170,16 +170,41 @@ internal static class BrainDrainOverlay
         // WPF OverlayService.cs:2814-2823,3786: creation, live change and replacement.
         foreach (var w in Hosts) if (!Capture(w, affinity)) { CloseHosts(); _retryAfterUtc = utcNow.AddSeconds(_retrySeconds); _retrySeconds = Math.Min(_retrySeconds * 2, 60); return; } _retryAfterUtc = DateTime.MinValue; _retrySeconds = 5;
         // WPF BrainDrainLayer.cs:240-256: source-space sigma, independent of monitor DPI.
-        foreach (var entry in Frames.Values)
-            entry.Pump.SetBlur(Math.Clamp(s.BrainDrainBlurStrength, 1, 100));
-        // WPF Compositor/BrainDrainLayer.cs:296-301, rounded alpha at 1..100 strength.
-        foreach (var w in Hosts) Alpha(w, Math.Round((.10 + .75 * Math.Pow((Math.Clamp(s.BrainDrainBlurStrength, 1, 100) - 1) / 99.0, .66)) * 255) / 255);
+        // WPF Compositor/BrainDrainLayer.cs:296-301, rounded alpha at 1..100 strength; a running pulse rides on top.
+        ApplyLook(s);
         // Forced off transition raises the blur again. Ordinary ticks only repair an actual drift.
         if (_clear != s.BrainDrainKeepPicturesClear)
             foreach (var w in Hosts) Raise(w);
         _clear = s.BrainDrainKeepPicturesClear;
         SinkKeepClear();
     }
+    internal static bool IsShowing => Hosts.Count > 0;
+    private static int? _pulseIntensity;
+    private static bool _pulseSlam;
+    internal static int? PulseIntensity => _pulseIntensity;
+    /// <summary>WPF OverlayService.PulseOverlays (:675-688) and its gentle twin (:747-783): the overlay pulse (gaze
+    /// reward) doubles the blur strength, capped at 200, for a second. <paramref name="weight"/> 1 with
+    /// <paramref name="slam"/> is WPF BrainDrainLayer.Pulse (boosted blur at full draw alpha); Gentle Visuals eases
+    /// the intensity along the envelope on the usual alpha curve; null restores the live setting.</summary>
+    internal static void SetPulse(double? weight, bool slam)
+    {
+        if (weight is not { } k) { _pulseIntensity = null; _pulseSlam = false; }
+        else
+        {
+            int steady = Math.Clamp(CoreSettings.Current.BrainDrainBlurStrength, 1, 100), peak = Math.Min(steady * 2, 200);
+            _pulseIntensity = (int)Math.Round(steady + (peak - steady) * Math.Clamp(k, 0, 1));
+            _pulseSlam = slam;
+        }
+        if (Hosts.Count > 0) ApplyLook(CoreSettings.Current);
+    }
+    private static void ApplyLook(AppSettings s)
+    {
+        int intensity = _pulseIntensity ?? Math.Clamp(s.BrainDrainBlurStrength, 1, 100);
+        foreach (var entry in Frames.Values) entry.Pump.SetBlur(intensity);
+        double alpha = _pulseIntensity != null && _pulseSlam ? 1.0 : AlphaFor(intensity);
+        foreach (var w in Hosts) Alpha(w, alpha);
+    }
+    internal static double AlphaFor(int intensity) => Math.Round((.10 + .75 * Math.Pow((Math.Clamp(intensity, 1, 100) - 1) / 99.0, .66)) * 255) / 255;
     // WPF OverlayService.cs:3199-3215: sink after the rest of the z-order sweep.
     internal static void SinkKeepClear()
     {

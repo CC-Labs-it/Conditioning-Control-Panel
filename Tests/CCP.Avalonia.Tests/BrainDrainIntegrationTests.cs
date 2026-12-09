@@ -561,4 +561,66 @@ public sealed class BrainDrainIntegrationTests
         Assert.All(blur, w => Assert.True(band.IndexOf(owner) < band.IndexOf(w)));
         return Task.CompletedTask;
     });
+    /// <summary>WPF OverlayService.PulseOverlays (:675-688): the gaze reward's overlay pulse also doubles an active
+    /// Brain Drain (strength x2, capped 200) for a second at full draw alpha, then the live setting comes back; under
+    /// Gentle Visuals it eases along the envelope instead of slamming. The pulse never writes the setting.</summary>
+    [Theory]
+    [InlineData(40, false)]
+    [InlineData(100, false)]
+    [InlineData(40, true)]
+    public Task OverlayPulseDoublesAnActiveBrainDrainForOneSecond(int strength, bool gentle) => Run(owner =>
+    {
+        var provider = CoreSettings.ServiceProvider;
+        var service = new SettingsService(); CoreSettings.ServiceProvider = () => service;   // GentleVisuals.On reads the service
+        var s = service.Current;
+        s.BrainDrainEnabled = true; s.DualMonitorEnabled = true; s.BrainDrainKeepPicturesClear = false;
+        var old = (s.PinkFilterEnabled, s.SpiralEnabled, s.GentleVisuals, s.GentleFadeSeconds, OverlayPulse.Clock);
+        var clock = new PulseClock();
+        try
+        {
+            (s.PinkFilterEnabled, s.SpiralEnabled, s.GentleVisuals, s.GentleFadeSeconds) = (false, false, gentle, 0.3);
+            s.BrainDrainBlurStrength = strength;
+            OverlayPulse.Clock = clock;
+            BrainDrainOverlay.Start(owner);
+            var host = BrainDrainOverlay.Active[0];
+            Assert.Equal(BrainDrainOverlay.AlphaFor(strength), host.Opacity);
+
+            OverlayPulse.PulseOverlays();
+            Assert.True(OverlayPulse.IsPulsing);
+            if (!gentle)
+            {
+                Assert.Equal(Math.Min(strength * 2, 200), BrainDrainOverlay.PulseIntensity);
+                Assert.Equal(1.0, host.Opacity);
+            }
+            else
+            {
+                Assert.Equal(strength, BrainDrainOverlay.PulseIntensity);   // eases up from the steady value
+                clock.Now += TimeSpan.FromMilliseconds(500);
+                OverlayPulse.Tick();
+                Assert.InRange(BrainDrainOverlay.PulseIntensity!.Value, strength + 1, strength * 2);
+                Assert.True(host.Opacity < 1.0, "gentle never slams to full");
+            }
+            Assert.Equal(strength, s.BrainDrainBlurStrength);
+
+            clock.Now += TimeSpan.FromSeconds(3);
+            OverlayPulse.Tick();
+            Assert.False(OverlayPulse.IsPulsing);
+            Assert.Null(BrainDrainOverlay.PulseIntensity);
+            Assert.Equal(BrainDrainOverlay.AlphaFor(strength), host.Opacity);
+        }
+        finally
+        {
+            OverlayPulse.Cancel();
+            (s.PinkFilterEnabled, s.SpiralEnabled, s.GentleVisuals, s.GentleFadeSeconds, OverlayPulse.Clock) = old;
+            BrainDrainOverlay.CloseAll();
+            CoreSettings.ServiceProvider = provider;
+        }
+        return Task.CompletedTask;
+    });
+
+    private sealed class PulseClock : TimeProvider
+    {
+        public DateTimeOffset Now = new(2026, 12, 9, 12, 0, 0, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
 }
