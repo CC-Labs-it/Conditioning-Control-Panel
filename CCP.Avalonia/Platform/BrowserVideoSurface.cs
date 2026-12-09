@@ -66,6 +66,8 @@ internal sealed class BrowserVideoSurface : IDisposable
     internal event Action<bool>? Failed;
     internal bool Playing { get; private set; }
     internal bool ProcessFailed { get; private set; }
+    /// <summary>The player page navigated: the engine came up, whatever happened to the clip afterwards.</summary>
+    internal bool PageLoaded => _loaded;
     internal double Volume { get; private set; }
     private readonly Func<string, Task<string?>> _execute;
     private readonly string _id = Guid.NewGuid().ToString("N");
