@@ -20,7 +20,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Super;
 /// WPF Controls/SuperRows: how a gold box's option rows show (owner rule: what Basic buys stays
 /// visible, locked). Lit: live. Free account: shown faded, no input. Unlocked but switched off:
 /// folded away. One head-only addition (owner call 2026-11-25): an effect this head does not host
-/// yet (see <see cref="SuperBox.HostedOnThisHead"/>, Undertow until a Brain Drain blur lands)
+/// (see <see cref="SuperBox.HostedOnThisHead"/>: Undertow on Linux, where Brain Drain has no frames to cut)
 /// keeps its rows folded while its box says "coming soon", so nobody tunes an effect that cannot
 /// draw here.
 /// </summary>
