@@ -228,6 +228,26 @@ public sealed partial class GameWindowTests
     }
 
     [Fact]
+    public void Arcademy_OpenTucksThePanelIntoTheTrayAndCloseBringsItBack() => Run((shell, launcher) =>
+    {
+        var old = GameWindow.ArcademyPanel;
+        GameWindow.ArcademyPanel = () => shell;
+        var w = new GameWindow(GameWindow.Games["arcademy"]);
+        try
+        {
+            launcher.Hide();
+            shell.ClearTrayHide();
+            shell.Show(); Dispatcher.UIThread.RunJobs();
+            Assert.True(shell.IsVisible);
+            w.Show(); Dispatcher.UIThread.RunJobs();
+            Assert.False(shell.IsVisible);   // WPF ArcademyHostService.cs:341-351 MinimizeToTrayForChaos
+            w.Close(); Dispatcher.UIThread.RunJobs();
+            Assert.True(shell.IsVisible);    // WPF DisposeAll :6070-6075 ShowFromTray
+        }
+        finally { w.Close(); GameWindow.ArcademyPanel = old; }
+    });
+
+    [Fact]
     public void Arcademy_PageServer_AnswersModAudioClipsOnly()
     {
         var mod = Directory.CreateTempSubdirectory("arc-mod-").FullName;

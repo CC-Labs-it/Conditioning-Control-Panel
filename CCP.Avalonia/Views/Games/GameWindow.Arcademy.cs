@@ -367,6 +367,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         private DateTime _arcademyLastBeat, _arcademyBeatChecked;
         private bool _arcademyClassActive, _arcademyRecovering;
         internal bool ArcademyWatchRunning => _arcademyWatch?.IsEnabled == true;
+        /// <summary>The control panel the Arcademy tucks into the tray (WPF Application.Current.MainWindow). Tests hand theirs.</summary>
+        internal static Func<Windows.MainShellWindow?> ArcademyPanel = () => Windows.MainShellWindow.Current;
+        private Windows.MainShellWindow? _arcademyTuckedPanel;
 
         private void StartArcademyWatch()
         {
@@ -374,6 +377,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             _arcademyWatch = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
             _arcademyWatch.Tick += (_, _) => ArcademyWatchTick(ArcademyUtcNow());
             _arcademyWatch.Start();
+            // WPF ArcademyHostService.cs:341-351: tuck the control panel away while the Arcademy owns the screen;
+            // StopArcademyWatch puts it back on every close path (the DtRH shape, GameWindow.Dtrh.cs:604).
+            try
+            {
+                if (ArcademyPanel() is { } panel)
+                {
+                    panel.MinimizeToTrayForChaos();
+                    _arcademyTuckedPanel = panel;
+                    Activate();
+                    Web.FocusPage();
+                }
+            }
+            catch (Exception ex) { Log.Debug("[Arcademy] minimize main window failed: {E}", ex.Message); }
             // WPF ArcademyHostService.cs:354: the friends list shows "in the Arcademy" while the window is up.
             try { Platform.FriendsHead.Service?.EnterActivity(ConditioningControlPanel.Services.Friends.PresenceActivity.Arcademy); }
             catch (Exception ex) { Log.Debug("[Arcademy] presence enter: {E}", ex.Message); }
@@ -426,6 +442,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             ArcademyWalletSyncService.Detach();
             ArcademyPresenceService.Detach();   // WPF ArcademyHostService.cs:6106
             _arcademyMeta?.FlushSave();
+            // WPF DisposeAll :6070-6075: the panel comes back from the tray if this window tucked it.
+            var tucked = _arcademyTuckedPanel;
+            _arcademyTuckedPanel = null;
+            try { tucked?.ShowFromTray(); } catch (Exception ex) { Log.Debug("[Arcademy] restore main window failed: {E}", ex.Message); }
             // WPF DisposeAll :6081, the partner of the enter on open.
             try { Platform.FriendsHead.Service?.LeaveActivity(ConditioningControlPanel.Services.Friends.PresenceActivity.Arcademy); }
             catch (Exception ex) { Log.Debug("[Arcademy] presence leave: {E}", ex.Message); }
