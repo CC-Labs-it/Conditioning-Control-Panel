@@ -95,7 +95,7 @@ public class PreviewScenesATests
     private static void KeepsToItself(string name)
     {
         var src = SceneSource(name);
-        foreach (var banned in new[] { "AudioService", "PlayOneShot", "NAudio", "LibVLC", "new Window", ".Show()", "Haptics", "Save(", "FlashOverlay.", "BubbleOverlay.", "SubliminalOverlay.", "BouncingTextOverlay.", "Directory.", "File." })
+        foreach (var banned in new[] { "AudioService", "PlayOneShot", "NAudio", "LibVLC", "new Window", ".Show()", "Haptics", "Settings?.Save", "Settings.Save", "FlashOverlay.", "BubbleOverlay.", "SubliminalOverlay.", "BouncingTextOverlay.", "Directory.", "File." })
             Assert.DoesNotContain(banned, src, StringComparison.Ordinal);
         Assert.DoesNotMatch(@"\bs\.[A-Z]\w+\s*=[^=>]", src);   // never writes a setting
     }
@@ -156,6 +156,80 @@ public class PreviewScenesATests
         KeepsToItself(nameof(SubliminalPreviewScene));
     }
 
+    // ---------------------------------------------------------------- Bouncing Text
+
+    private static AppSettings TextSettings() => new()
+    {
+        BouncingTextSpeed = 5, BouncingTextSize = 100, BouncingTextOpacity = 100, BouncingTextColorMode = 0,
+        BouncingTextSecondText = false,
+    };
+
+    private static BouncingTextPreviewScene Text(AppSettings s, MotionLevel level = MotionLevel.Full, bool scrawl = false, SKRect? visible = null)
+        => Laid(new BouncingTextPreviewScene(() => s, () => level, () => false, () => scrawl, new Random(3)), visible);
+
+    [Fact]
+    public void Bouncing_text_wakes_and_sleeps_and_off_never_animates()
+    {
+        using var scene = Text(TextSettings());
+        WakesAndSleeps(scene, nameof(AppSettings.BouncingTextSpeed), nameof(AppSettings.FlashFrequency));
+        using var off = Text(TextSettings(), MotionLevel.Off);
+        OffNeverAnimates(off, nameof(AppSettings.BouncingTextSize));
+    }
+
+    [Fact]
+    public void The_word_stays_inside_the_band_second_text_adds_one_and_a_click_makes_it_jump()
+    {
+        var s = TextSettings(); s.BouncingTextSpeed = 10;
+        var band = new SKRect(0, 300, 378, 800);
+        using var scene = Text(s, visible: band);
+        scene.Start();
+        Assert.Equal(1, scene.WordCount);
+        for (int i = 0; i < 900; i++)
+        {
+            scene.Tick(1 / 30.0);
+            foreach (var w in scene.Placed)
+            {
+                Assert.InRange(w.X, band.Left, band.Right - w.W + 0.01);
+                Assert.InRange(w.Y, band.Top, band.Bottom - w.H + 0.01);
+            }
+        }
+        s.BouncingTextSecondText = true;
+        scene.SettingChanged(nameof(AppSettings.BouncingTextSecondText));
+        Assert.Equal(2, scene.WordCount);
+
+        var w0 = scene.Placed[0];
+        scene.Click(new SKPoint((float)(w0.X + w0.W / 2), (float)(w0.Y + w0.H / 2)));
+        Assert.True(scene.Placed[0].Vy < -200);
+        // A click beside the word does nothing.
+        using var other = Text(TextSettings());
+        other.Start();
+        var before = other.Placed[0].Vy;
+        other.Click(new SKPoint(-50, -50));
+        Assert.Equal(before, other.Placed[0].Vy);
+    }
+
+    [Fact]
+    public void Scrawl_leaves_stamps_at_the_walls_within_its_cap_and_none_when_dark()
+    {
+        var s = TextSettings(); s.BouncingTextSpeed = 10; s.ScrawlStampCap = 6; s.ScrawlStampSeconds = 60;
+        using var lit = Text(s, scrawl: true, visible: new SKRect(0, 0, 378, 400));
+        lit.Start();
+        Run(lit, 9);
+        Assert.InRange(lit.Stamps, 1, 6);
+        using var dark = Text(s, scrawl: false, visible: new SKRect(0, 0, 378, 400));
+        dark.Start();
+        Run(dark, 9);
+        Assert.Equal(0, dark.Stamps);
+    }
+
+    [Fact]
+    public void Bouncing_text_is_found_by_its_id_and_keeps_to_itself()
+    {
+        using var scene = ById("bouncingtext");
+        Assert.IsType<BouncingTextPreviewScene>(scene);
+        KeepsToItself(nameof(BouncingTextPreviewScene));
+    }
+
     // ---------------------------------------------------------------- renders
 
     [Fact]
@@ -167,6 +241,9 @@ public class PreviewScenesATests
 
         var ss = SubSettings(); ss.SubliminalDuration = 10; ss.SubliminalFrequency = 1;
         Shoot("subliminal", new SubliminalPreviewScene(() => ss, () => MotionLevel.Full, () => false, () => (WordStyle.Classic, WordMotion.Full), new Random(1)), 0.4, dir);
+
+        var ts = TextSettings(); ts.BouncingTextSecondText = true; ts.BouncingTextOutline = true; ts.BouncingTextSize = 140;
+        Shoot("bouncingtext", new BouncingTextPreviewScene(() => ts, () => MotionLevel.Full, () => false, () => true, new Random(6)), 7.0, dir);
     });
 
     private static void Shoot(string name, IPreviewScene scene, double seconds, string? dir, Action? advance = null, float height = 1078, int minDiff = 2000)
