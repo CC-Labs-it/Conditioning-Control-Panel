@@ -181,6 +181,9 @@ public sealed class SuperBox : Border
     {
         _body.Content = body;
         _body.IsVisible = body != null;
+        // Hand the body to the logical tree now, not at the first measure: page sweeps that walk logical
+        // descendants (the session lock's SessionLock.Owned dials, the v2 motion picker) reach it unmeasured.
+        _body.UpdateChild();
     }
 
     private void OnAccessChanged(SuperEffect e) { if (e == Kind) Ui(Refresh); }
