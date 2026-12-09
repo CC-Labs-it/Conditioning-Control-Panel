@@ -577,15 +577,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 else if (ReferenceEquals(sender, TxtRuleBandStart)
                          && double.TryParse(TxtRuleBandStart.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var s))
                 {
-                    region.Start = Math.Max(0, s);
+                    // WPF DeeperEditorWindow.xaml.cs:3052-3062: both ends clamp to 0..duration (no Start<End while
+                    // typing; the validator flags an inverted band), and the pin lane redraws with the band.
+                    region.Start = Math.Clamp(s, 0, _totalSeconds > 0 ? _totalSeconds : double.MaxValue);
                 }
                 else if (ReferenceEquals(sender, TxtRuleBandEnd)
                          && double.TryParse(TxtRuleBandEnd.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var en))
                 {
-                    region.End = en;
+                    region.End = Math.Clamp(en, 0, _totalSeconds > 0 ? _totalSeconds : double.MaxValue);
                 }
                 MarkDirty();
                 RebuildRegionVisuals();
+                RebuildRuleVisuals();
                 ScheduleValidation();
             }
             catch (Exception ex)
