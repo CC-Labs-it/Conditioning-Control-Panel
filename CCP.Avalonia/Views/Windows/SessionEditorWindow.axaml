@@ -88,14 +88,13 @@
                                 </ControlTemplate>
                             </Button.Template>
                         </Button>
-                        <Button x:Name="BtnMinimize" Width="24" Height="24" Padding="0"
-                                HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                        <!-- WPF leaves both title buttons on the stock Aero2 template (SessionEditorWindow.xaml:58-63). -->
+                        <Button x:Name="BtnMinimize" Width="24" Height="24" Theme="{StaticResource Aero2Button}"
                                 Background="Transparent" Foreground="{DynamicResource TextMutedBrush}" FontSize="14"
                                 BorderThickness="0" Cursor="Hand" Margin="4,0,0,0" AutomationProperties.Name="{loc:Str titlebar_minimize_tip}">
                             <fx:IconGlyph Kind="Subtract" Size="12"/>
                         </Button>
-                        <Button x:Name="BtnClose" Width="24" Height="24" Padding="0"
-                                HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                        <Button x:Name="BtnClose" Width="24" Height="24" Theme="{StaticResource Aero2Button}"
                                 Background="Transparent" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"
                                 BorderThickness="0" Cursor="Hand" AutomationProperties.Name="{loc:Str btn_close}">
                             <fx:IconGlyph Kind="Dismiss" Size="12"/>
@@ -312,7 +311,7 @@
                             <Grid>
                                 <fx:IconLabel Key="label_how_to_use_the_session_editor" TextElement.Foreground="{DynamicResource PinkBrush}" TextElement.FontSize="18" TextElement.FontWeight="Bold"
                                            HorizontalAlignment="Center"/>
-                                <Button x:Name="BtnTutorialClose" AutomationProperties.Name="{loc:Str btn_close}"
+                                <Button x:Name="BtnTutorialClose" Theme="{StaticResource Aero2Button}" AutomationProperties.Name="{loc:Str btn_close}"
                                         HorizontalAlignment="Right" VerticalAlignment="Top"
                                         Background="Transparent" Foreground="{DynamicResource TextMutedBrush}" FontSize="14"
                                         BorderThickness="0" Cursor="Hand" Margin="0,-5,-5,0">
