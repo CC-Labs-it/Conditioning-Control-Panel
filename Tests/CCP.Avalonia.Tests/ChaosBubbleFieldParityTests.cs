@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Headless;
+using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Views.Chaos;
@@ -205,6 +206,31 @@ public sealed class ChaosBubbleFieldParityTests
             CoreSettings.Current.ChaosAnnouncerEnabled = announcer;
             FreshMeta();
         }
+    });
+
+    // WPF BubbleLayer.cs:371-376 (the Echo's ghost ring) and BubbleService.cs:5300-5340 (the verb pill), drawn by the
+    // overlay. CCP_Q7_PROOF=<dir> also writes the frame there for a human look.
+    [Fact]
+    public Task Echo_ring_and_verb_pill_draw() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup(); FreshMeta();
+        var window = new BubbleOverlayWindow(0, new PixelRect(0, 0, 520, 360), 1) { Width = 520, Height = 360 }; window.Show();
+        var echo = AmbientBubble.SpawnChaos(new Random(1), 0, 0, 0, 520, 360, 1, ChaosBubbleVariants.BuildEcho(0.5));
+        var live = AmbientBubble.SpawnChaos(new Random(2), 0, 0, 0, 520, 360, 1, Live("spiral"));
+        echo.X = 40; echo.Y = 60; echo.Angle = 0; live.X = 290; live.Y = 60; live.Angle = 0;
+        BubbleOverlay.Field.Bubbles.Add(echo); BubbleOverlay.Field.Bubbles.Add(live);
+        try
+        {
+            Assert.Equal("chaos_hint_echo", BubbleOverlay.HintKey(echo));
+            Assert.Equal("chaos_hint_live", BubbleOverlay.HintKey(live));
+            window.Sync(); Dispatcher.UIThread.RunJobs();
+            using var frame = window.CaptureRenderedFrame()!;
+            var dir = Environment.GetEnvironmentVariable("CCP_Q7_PROOF");
+            if (!string.IsNullOrEmpty(dir)) { System.IO.Directory.CreateDirectory(dir); frame.Save(System.IO.Path.Combine(dir, "echo-ring-and-verb-pills.png")); }
+            Assert.Equal(new PixelSize(520, 360), frame.PixelSize);
+        }
+        finally { BubbleOverlay.Field.Bubbles.Remove(echo); BubbleOverlay.Field.Bubbles.Remove(live); window.Close(); FreshMeta(); }
+        return Task.CompletedTask;
     });
 
     // WPF ChaosModeService.cs:883-927, :1223.
