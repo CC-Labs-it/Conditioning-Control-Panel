@@ -44,7 +44,7 @@ public sealed class ScrawlOverlayTests
         var provider = CoreSettings.ServiceProvider;
         var service = new SettingsService();
         var saved = (BouncingTextOverlay.SkipPlatformChecksForTests, BouncingTextOverlay.ManualFramesForTests, BouncingTextOverlay.ScrawlOn,
-            BouncingTextOverlay.ClickOverOwnWindow, BouncingTextOverlay.RaiseAll, BouncingTextOverlay.CornerHit,
+            BouncingTextOverlay.ProbeClickTarget, BouncingTextOverlay.RaiseAll, BouncingTextOverlay.CornerHit,
             CoreEntitlement.HasPremiumProvider, SuperAccess.TryingProvider, ScreenList.QueryOverride);
         var all = Environment.GetEnvironmentVariable("CCP_SUPER_ALL");
         var host = new Window();
@@ -63,7 +63,7 @@ public sealed class ScrawlOverlayTests
             BouncingTextOverlay.SkipPlatformChecksForTests = true;
             BouncingTextOverlay.ManualFramesForTests = true;
             BouncingTextOverlay.ScrawlOn = () => SuperAccess.IsOn(SuperEffect.Scrawl);   // the shipped switch
-            BouncingTextOverlay.ClickOverOwnWindow = (_, _) => false;
+            BouncingTextOverlay.ProbeClickTarget = (_, _) => (false, false);
             BouncingTextOverlay.RaiseAll = () => { };
             BouncingTextOverlay.CornerHit = () => { };
             host.Show();
@@ -78,7 +78,7 @@ public sealed class ScrawlOverlayTests
             host.Close();
             Environment.SetEnvironmentVariable("CCP_SUPER_ALL", all);
             (BouncingTextOverlay.SkipPlatformChecksForTests, BouncingTextOverlay.ManualFramesForTests, BouncingTextOverlay.ScrawlOn,
-                BouncingTextOverlay.ClickOverOwnWindow, BouncingTextOverlay.RaiseAll, BouncingTextOverlay.CornerHit,
+                BouncingTextOverlay.ProbeClickTarget, BouncingTextOverlay.RaiseAll, BouncingTextOverlay.CornerHit,
                 CoreEntitlement.HasPremiumProvider, SuperAccess.TryingProvider, ScreenList.QueryOverride) = saved;
             CoreSettings.ServiceProvider = provider;
         }

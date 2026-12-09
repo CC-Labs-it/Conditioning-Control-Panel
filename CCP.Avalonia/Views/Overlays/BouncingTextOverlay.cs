@@ -304,6 +304,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             Log.Information("Bouncing text {State} for a mandatory video", pause ? "paused" : "resumed");
             if (pause)
             {
+                ClearScrawlInput();   // WPF :213 hidden words cannot be slammed
                 foreach (var w in Windows)
                     if (w.HostedOnDemand) w.SyncHost(false);
                     else X11Overlay.SetOpacity(w, 0);
@@ -384,6 +385,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             TickScrawl(dt);   // WPF ticks the stamps after the words moved
             if (_hostedMode)
                 foreach (var w in Windows) w.SyncHost(!_paused && w.HasVisibleContent);
+            ApplyScrawlInput();   // Linux: the slammable words take the press over their own boxes
         }
 
         private static void Sample(double dt)
@@ -537,6 +539,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal void ReleaseStage()
         {
             if (_stage is not { } lease) return;
+            ReleaseScrawlInput();
             if (StageWindow != null) StageWindow.Closed -= OnStageClosed;
             (_stage, StageWindow) = (null, null);
             lease.Canvas.Children.Remove(Canvas);

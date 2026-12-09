@@ -58,7 +58,7 @@ public sealed class BouncingTextScrawlTests
                     .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
             var settings = CoreSettings.Current;
             var old = (BouncingTextOverlay.SkipPlatformChecksForTests, BouncingTextOverlay.ManualFramesForTests,
-                BouncingTextOverlay.ScrawlOn, BouncingTextOverlay.ClickOverOwnWindow, BouncingTextOverlay.RaiseAll,
+                BouncingTextOverlay.ScrawlOn, BouncingTextOverlay.ProbeClickTarget, BouncingTextOverlay.RaiseAll,
                 settings.ScrawlStampCap, settings.MotionLevel, settings.ScrawlSlam);
             bool on = false;
             var host = new Window();
@@ -68,7 +68,7 @@ public sealed class BouncingTextScrawlTests
                 BouncingTextOverlay.SkipPlatformChecksForTests = true;
                 BouncingTextOverlay.ManualFramesForTests = true;
                 BouncingTextOverlay.ScrawlOn = () => on;
-                BouncingTextOverlay.ClickOverOwnWindow = (_, _) => false;
+                BouncingTextOverlay.ProbeClickTarget = (_, _) => (false, false);
                 BouncingTextOverlay.RaiseAll = () => { };
                 settings.ScrawlStampCap = 6; settings.MotionLevel = MotionLevel.Full; settings.ScrawlSlam = 100;
                 BouncingTextOverlay.Start(host);
@@ -88,10 +88,10 @@ public sealed class BouncingTextScrawlTests
                 scene.Tick(60, MotionLevel.Full);
                 Assert.Empty(scene.Stamps);
                 l.PosX = engine.MinX + 100; l.PosY = engine.MinY + 100;
-                BouncingTextOverlay.ClickOverOwnWindow = (_, _) => true;
+                BouncingTextOverlay.ProbeClickTarget = (_, _) => (true, false);
                 BouncingTextOverlay.ScrawlClick((int)(l.PosX + 1), (int)(l.PosY + 1));
                 Assert.Equal(-1, l.SlamT);
-                BouncingTextOverlay.ClickOverOwnWindow = (_, _) => false;
+                BouncingTextOverlay.ProbeClickTarget = (_, _) => (false, false);
                 settings.ScrawlSlam = 0;
                 BouncingTextOverlay.ScrawlClick((int)(l.PosX + 1), (int)(l.PosY + 1));
                 Assert.Equal(-1, l.SlamT);
@@ -125,7 +125,7 @@ public sealed class BouncingTextScrawlTests
             {
                 BouncingTextOverlay.Stop(); host.Close();
                 (BouncingTextOverlay.SkipPlatformChecksForTests, BouncingTextOverlay.ManualFramesForTests,
-                    BouncingTextOverlay.ScrawlOn, BouncingTextOverlay.ClickOverOwnWindow, BouncingTextOverlay.RaiseAll,
+                    BouncingTextOverlay.ScrawlOn, BouncingTextOverlay.ProbeClickTarget, BouncingTextOverlay.RaiseAll,
                     settings.ScrawlStampCap, settings.MotionLevel, settings.ScrawlSlam) = old;
             }
             return Task.CompletedTask;
@@ -147,7 +147,7 @@ public sealed class BouncingTextScrawlTests
                     .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
             var saved = (BouncingTextOverlay.SkipPlatformChecksForTests, BouncingTextOverlay.ManualFramesForTests,
                 BouncingTextOverlay.ScrawlListenWhenTesting, BouncingTextOverlay.ScrawlOn, BouncingTextOverlay.ScrawlListen);
-            var host = new Window(); var listener = new BlockingListener(); Action<int, int>? click = null;
+            var host = new Window(); var listener = new BlockingListener(); Func<int, int, bool>? click = null;
             try
             {
                 host.Show(); BouncingTextOverlay.SkipPlatformChecksForTests = true; BouncingTextOverlay.ManualFramesForTests = true;
@@ -160,7 +160,7 @@ public sealed class BouncingTextScrawlTests
                 Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2));
                 Assert.False(BouncingTextOverlay.IsRunning); Assert.Null(BouncingTextOverlay.Scrawl);
                 Assert.True(listener.Entered.Wait(TimeSpan.FromSeconds(2)));
-                click!(1, 1); Dispatcher.UIThread.RunJobs();
+                Assert.False(click!(1, 1)); Dispatcher.UIThread.RunJobs();
                 Assert.Null(BouncingTextOverlay.Scrawl);
             }
             finally

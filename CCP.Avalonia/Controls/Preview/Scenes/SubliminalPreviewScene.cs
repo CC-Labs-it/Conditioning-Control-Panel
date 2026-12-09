@@ -4,6 +4,7 @@ using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Looks;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services.Compositor;
+using ConditioningControlPanel.Services.Looks;
 using ConditioningControlPanel.Services.Safety;
 using SkiaSharp;
 
@@ -18,8 +19,8 @@ namespace ConditioningControlPanel.Controls.Preview.Scenes
     /// Only the timer is the preview's: a compressed pace from the frequency (1 a minute = a gap of 4 s,
     /// 30 = 1.1 s) and the hold from Duration (frames x 17 ms, doubled so a 100 ms card can be seen at all).
     /// Neutral words only, never the user's list or a mod's. Gentle visuals: no card behind the word and
-    /// the gentle fades, as the real card does. The look is Classic by default because this head's real
-    /// card (<c>SubliminalOverlayWindow.Build</c>) does not wear a word style; the seam takes one for tests.
+    /// the gentle fades, as the real card does. The card wears the worn word style and its motion
+    /// (WornWordStyle, as WPF's scene and this head's real card under the unified host); the seam takes one for tests.
     /// Options it does not show (Solid mode, Steal focus, the word list, Afterglow) do nothing here.
     /// </summary>
     public sealed class SubliminalPreviewScene : IPreviewScene
@@ -59,7 +60,7 @@ namespace ConditioningControlPanel.Controls.Preview.Scenes
             _settings = settings ?? (() => App.Settings?.Current);
             _level = level ?? (() => global::ConditioningControlPanel.Avalonia.Platform.UiMotionPreference.ResolveLevel(App.Settings?.Current?.MotionLevel ?? MotionLevel.Full, global::ConditioningControlPanel.Avalonia.Platform.UiMotionPreference.AnimationsEnabled, GentleVisuals.On));
             _gentle = gentle ?? (() => GentleVisuals.On);
-            _look = look ?? (() => (WordStyle.Classic, WordMotion.Full));
+            _look = look ?? (() => (WornWordStyle.Current, WornWordStyle.Motion));
             _rng = rng ?? new Random();
             SubliminalLayer.BundledFaceStream ??= SteamOverlay.BundledFace;
             // A draw list stepped by the preview host only: nothing to wake.
