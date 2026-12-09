@@ -22,4 +22,38 @@ public static class RaceShellProtocol
         if (line.Length > MaxLineLength) throw new System.FormatException("Race frame too large");
         return JObject.Parse(line);
     }
+
+    /// <summary>The shell's media host, WPF's own (GlassroadOwnMediaRules.MediaOrigin): the shell serves
+    /// <c>https://ccp.assets/&lt;rel&gt;</c> from the asset server's <c>/ccp.assets/&lt;rel&gt;</c> with the run's token
+    /// (main.js), because the page there sits on <c>ccp-race://game</c> and the loopback origin is not its own.</summary>
+    public const string MediaOrigin = "https://ccp.assets";
+    private const string AssetsPath = "/ccp.assets/";
+
+    /// <summary>A host frame as the shell's page must see it: every library or Scrolller copy url on the asset server
+    /// (<paramref name="serverOrigin"/> + <c>/ccp.assets/</c>) moves to <see cref="MediaOrigin"/>, the init's own-media
+    /// cap names that origin, and a Scrolller cap says it too (boot.js: rows off that one origin are refused, as on
+    /// WPF). Nothing else changes; the frame is copied, never edited in place.</summary>
+    public static JObject ToShell(JObject frame, string serverOrigin)
+    {
+        var copy = (JObject)frame.DeepClone();
+        Rewrite(copy, serverOrigin.TrimEnd('/') + AssetsPath);
+        if ((string?)copy["type"] == "init" && copy["caps"] is JObject caps)
+        {
+            if (caps["ownMedia"] is JObject own && own["mediaOrigin"] != null) own["mediaOrigin"] = MediaOrigin;
+            if (caps["scrolller"] is JObject scrolller) scrolller["mediaOrigin"] = MediaOrigin;
+        }
+        return copy;
+    }
+
+    private static void Rewrite(JToken token, string assetsPrefix)
+    {
+        switch (token)
+        {
+            case JObject o: foreach (var p in o.Properties()) Rewrite(p.Value, assetsPrefix); break;
+            case JArray a: foreach (var t in a) Rewrite(t, assetsPrefix); break;
+            case JValue { Type: JTokenType.String } v when ((string)v!).StartsWith(assetsPrefix, System.StringComparison.Ordinal):
+                v.Value = MediaOrigin + "/" + ((string)v!).Substring(assetsPrefix.Length);
+                break;
+        }
+    }
 }

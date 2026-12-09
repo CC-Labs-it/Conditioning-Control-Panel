@@ -33,7 +33,7 @@ public sealed partial class GameWindowTests
         var s = CoreSettings.Current;
         var old = (s.GlassroadPictures, s.MediaSource, s.RemoteMediaConsented, s.FypOnlineConsented, s.OfflineMode);
         var (factory, oldHost) = (GameWindow.GlassroadPoolFactory, GlassroadHostRules.LinuxHostOverride);
-        GlassroadHostRules.LinuxHostOverride = false;   // the WPF rule, whichever OS runs the suite (B2: Linux offers no Scrolller)
+        GlassroadHostRules.LinuxHostOverride = false;   // the WPF rule, whichever OS runs the suite (an ungated Linux view offers no Scrolller)
         var pools = new List<PicturePool>();
         try
         {
@@ -111,7 +111,7 @@ public sealed partial class GameWindowTests
         var s = CoreSettings.Current;
         var old = (s.GlassroadPictures, s.MediaSource, s.RemoteMediaConsented, s.FypOnlineConsented, s.OfflineMode);
         var (factory, oldHost) = (GameWindow.GlassroadPoolFactory, GlassroadHostRules.LinuxHostOverride);
-        GlassroadHostRules.LinuxHostOverride = false;   // the WPF rule, whichever OS runs the suite (B2: Linux offers no Scrolller)
+        GlassroadHostRules.LinuxHostOverride = false;   // the WPF rule, whichever OS runs the suite (an ungated Linux view offers no Scrolller)
         var pools = new List<PicturePool>();
         try
         {
@@ -139,21 +139,22 @@ public sealed partial class GameWindowTests
         }
     });
 
-    /// <summary>B2 (owner 2026-10-29): on the Linux host the strongest Windows yes (own press, app consent, online
-    /// source) still offers no Scrolller: the init caps say false, the page's niche pick and its own press start no
-    /// pool and ask no consent, a settings flip starts nothing, no feed row ever leaves. The same settings on a
-    /// Windows host start the pool (the WPF rule).</summary>
+    /// <summary>B2 (owner 2026-10-29): on a Linux host whose race view has no Scrolller gate the strongest Windows yes
+    /// (own press, app consent, online source) still offers no Scrolller: the init caps say false, the page's niche pick
+    /// and its own press start no pool and ask no consent, a settings flip starts nothing, no feed row ever leaves. The
+    /// same settings on the shipped Linux host (both race views gated, owner 2026-11-11) start the pool as WPF does.</summary>
     [Fact]
-    public void GlassroadPictures_LinuxHostNeverOffersOrStartsScrolller() => RunGlassroad("1", (_, _, _) =>
+    public void GlassroadPictures_UngatedLinuxViewNeverOffersOrStartsScrolller() => RunGlassroad("1", (_, _, _) =>
     {
         var s = CoreSettings.Current;
         var old = (s.GlassroadPictures, s.MediaSource, s.RemoteMediaConsented, s.FypOnlineConsented, s.OfflineMode);
-        var (factory, oldHost) = (GameWindow.GlassroadPoolFactory, GlassroadHostRules.LinuxHostOverride);
+        var (factory, oldHost, oldGate) = (GameWindow.GlassroadPoolFactory, GlassroadHostRules.LinuxHostOverride, GlassroadHostRules.LinuxRaceViewGated);
         var pools = new List<PicturePool>();
         try
         {
             (s.GlassroadPictures, s.MediaSource, s.RemoteMediaConsented, s.FypOnlineConsented, s.OfflineMode) = (true, "online", true, false, false);
             GlassroadHostRules.LinuxHostOverride = true;
+            GlassroadHostRules.LinuxRaceViewGated = false;
             GameWindow.GlassroadPoolFactory = cb => { var p = new PicturePool(cb); pools.Add(p); return p; };
             var w = GameWindow.Launch(GameWindow.GlassroadId)!;
             Dispatcher.UIThread.RunJobs();
@@ -185,16 +186,19 @@ public sealed partial class GameWindowTests
             Assert.Empty(pools);
             Assert.All(sent.Where(o => (string?)o["type"] == "setting"), o => Assert.False((bool)o["value"]!));
             Assert.All(sent.Where(o => (string?)o["type"] == "scrolller-feed"), o => Assert.Empty((JArray)o["rows"]!));
-            // The same settings on a Windows host: the WPF rule holds and the pool starts.
-            GlassroadHostRules.LinuxHostOverride = false;
+            // The same settings on the shipped Linux host (its view gated): the WPF rule holds and the pool starts.
+            GlassroadHostRules.LinuxRaceViewGated = true;
             w.HandleMessage("{\"type\":\"scrolller-niches\",\"niches\":[\"hypno\"]}");
             Assert.Contains("EroticHypnosis", Assert.Single(pools).Channels);
+            w.PostGlassroadInit();
+            Assert.Equal("device", (string?)sent.Last(o => (string?)o["type"] == "init")["caps"]!["scrolller"]!["origin"]);
         }
         finally
         {
             GameWindow.CloseAllForPanic();
             GameWindow.GlassroadPoolFactory = factory;
             GlassroadHostRules.LinuxHostOverride = oldHost;
+            GlassroadHostRules.LinuxRaceViewGated = oldGate;
             (s.GlassroadPictures, s.MediaSource, s.RemoteMediaConsented, s.FypOnlineConsented, s.OfflineMode) = old;
         }
     });

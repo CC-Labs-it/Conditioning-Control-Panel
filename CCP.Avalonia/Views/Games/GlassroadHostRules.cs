@@ -29,9 +29,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// consent ask, the stills pool) goes through <see cref="RemotePicturesOffered"/>, never its own OS check.</summary>
         internal static bool LinuxHost => LinuxHostOverride ?? OperatingSystem.IsLinux();
 
+        /// <summary>Both Linux race views refuse scrolller.com themselves: the Electron shell's request filter
+        /// (Assets/web/glassroad-shell/main.js allowedRequest) and the WebKit content filter every WebHost carries
+        /// (ScrolllerWebKitFilter). Test seam: false = a Linux view with no gate, which offers no Scrolller.</summary>
+        internal static bool LinuxRaceViewGated = true;
+
         /// <summary>Whether this host may offer Scrolller pictures at all
         /// (<see cref="GlassroadPictures.HostOffersRemote"/>). My files and Off stay on every host.</summary>
-        internal static bool RemotePicturesOffered => GlassroadPictures.HostOffersRemote(LinuxHost);
+        internal static bool RemotePicturesOffered => GlassroadPictures.HostOffersRemote(LinuxHost, LinuxRaceViewGated);
 
         /// <summary>The host init frame (glassroad CONTRACT.md section 7). <c>caps.net</c> is always true on the
         /// desktop: a signed-out player gets <c>identity: null</c> and the lobby asks them to sign in. <c>songs</c>
@@ -54,8 +59,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     ["trackPick"] = false, ["canSurface"] = false, ["mediaControls"] = false, ["songs"] = new JArray(),
                     ["friendInvite"] = true,
                     // B2: a host that offers no Scrolller pictures says so outright (boot.js: `init.caps.scrolller ? feed : null`,
-                    // the Options card then has My files / Off). The Linux shell's request gate is a 7.2.x follow-up.
-                    // Non-Linux hosts match WPF (clips: true), omitting mediaOrigin so boot.js uses the loopback page origin.
+                    // the Options card then has My files / Off). Every gated host matches WPF (clips: true), omitting
+                    // mediaOrigin so boot.js uses the loopback page origin; the Linux race shell names its own
+                    // (RaceShellProtocol.ToShell: https://ccp.assets, WPF's media host).
                     ["scrolller"] = RemotePicturesOffered
                         ? (JToken)new JObject { ["consent"] = picturesOn, ["origin"] = "device", ["clips"] = true }
                         : new JValue(false),
