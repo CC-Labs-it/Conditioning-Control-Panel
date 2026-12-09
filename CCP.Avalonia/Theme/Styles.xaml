@@ -1236,7 +1236,7 @@
                             ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
                             HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                             VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
-          <Popup x:Name="PART_Popup" WindowManagerAddShadowHint="False"
+          <Popup x:Name="PART_Popup" WindowManagerAddShadowHint="False" fx:PopupOpenFx.Animation="Slide"
                  IsOpen="{TemplateBinding IsDropDownOpen, Mode=TwoWay}"
                  MinWidth="{Binding Bounds.Width, RelativeSource={RelativeSource TemplatedParent}}"
                  PlacementTarget="Background" IsLightDismissEnabled="True" InheritsTransform="True">
