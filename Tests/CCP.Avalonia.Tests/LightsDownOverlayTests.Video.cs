@@ -184,6 +184,33 @@ public partial class LightsDownOverlayTests
         Assert.Equal(0, LightsDownOverlay.Count);
     });
 
+    /// <summary>WPF TryStart (LightsDownService.cs:78-82) opens the floating dim on every video screen at VideoStarted,
+    /// before a frame and before any float is revealed. On Windows this head does the same; X11 waits for the first
+    /// revealed float (the test above, where the headless backend is not Win32).</summary>
+    [Fact]
+    public void On_windows_the_floating_dim_opens_at_video_start_as_wpf()
+    {
+        var opens = LightsDownOverlay.OpensAtStart;
+        LightsDownOverlay.OpensAtStart = _ => true;
+        try
+        {
+            Video(true, (o, s) =>
+            {
+                Assert.True(LightsDownOverlay.Running);
+                Assert.Equal(1, LightsDownOverlay.Count);   // up at the posted start, no frame yet
+                var layer = Assert.Single(LightsDownOverlay.Layers);
+                Assert.Empty(layer.Screen.Holes.Current);   // no hole before the first frame reads the floats
+                Frames(1);
+                Assert.Equal(1, LightsDownOverlay.Count);   // the frame opens nothing more
+                Frames(80, 0.25);
+                var hole = Assert.Single(layer.Screen.Holes.Current);   // the dim this start opened is the one that paints
+                Assert.Equal(o.Windows.Single().Position.X, hole.Rect.X);
+                Assert.True(layer.CanvasForTest.At(0, 0).A > 60);
+            });
+        }
+        finally { LightsDownOverlay.OpensAtStart = opens; }
+    }
+
     [Fact]
     public void Follow_is_off_by_default_and_when_on_an_unwatched_floating_video_never_dims() => Video(true, (o, s) =>
     {

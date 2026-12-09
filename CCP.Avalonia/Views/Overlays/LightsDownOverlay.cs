@@ -65,6 +65,9 @@ internal static class LightsDownOverlay
     internal static Func<Window, IReadOnlyList<TopLevel>, LightsDownStack> Stack = X11Overlay.StackUnder;
     internal static Func<MandatoryVideoOverlay, Window, IReadOnlyList<(PixelRect Bounds, double Scale)>> FloatScreens =
         (v, reference) => v.LightsDownScreens(reference);
+    /// <summary>Whether a floating dim can open at the video's start, as WPF's does: on Windows (a window under the video
+    /// in the topmost band needs no mapped video). X11 waits for the first revealed float.</summary>
+    internal static Func<Window, bool> OpensAtStart = w => X11Overlay.BackendOf(w.TryGetPlatformHandle()) == OverlayBackend.Win32;
 
     internal static bool Running => _run != null;
     internal static LightsDownRun? RunForTest => _run;
@@ -151,6 +154,12 @@ internal static class LightsDownOverlay
         _guard = new LightsDownStackGuard();
         Refused = null;
         if (!floating && !OpenLayers(video)) { Stop(); return; }
+        // WPF TryStart (LightsDownService.cs:78-82) opens a floating dim on every video screen at VideoStarted, before any
+        // floating window is revealed, so the edges start dimming at once and the holes open as the windows appear. On
+        // Windows that is had here, against the (not yet revealed) video window; X11 waits for the first revealed float in
+        // Frame, because its compositing check and the restack need a mapped video window.
+        if (floating && video.LightsDownReference is { } reference && OpensAtStart(reference)
+            && !OpenFloating(video, reference)) { Refuse("the dim window could not open safely"); return; }
         Clock.Restart();
         _last = 0;
         _due = LightsDownRun.FrameSeconds(false);   // the first frame a step in, as WPF's
@@ -204,6 +213,8 @@ internal static class LightsDownOverlay
             if (!OpenDim(reference, bounds, scale, view) || Windows.Count == before) return false;
             Dims.Add(new Dim(ld, view, Windows[^1], null));
         }
+        Screens.Clear();
+        foreach (var d in Dims) Screens.Add(d.Screen);
         return Dims.Count > 0;
     }
 
@@ -303,11 +314,10 @@ internal static class LightsDownOverlay
         if (run.Floating)
         {
             v.CopyLightsDownFloats(Floats);
-            if (Dims.Count == 0 && Floats.Count > 0)
+            if (Dims.Count == 0 && Floats.Count > 0 && !OpenFloating(v, Floats[0].Window))
             {
-                if (!OpenFloating(v, Floats[0].Window)) { Refuse("the dim window could not open safely"); return; }
-                Screens.Clear();
-                foreach (var d in Dims) Screens.Add(d.Screen);
+                Refuse("the dim window could not open safely");
+                return;
             }
             Videos.Clear();
             foreach (var (w, px) in Floats)

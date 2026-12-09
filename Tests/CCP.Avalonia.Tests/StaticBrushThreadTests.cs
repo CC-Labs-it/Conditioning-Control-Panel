@@ -252,7 +252,10 @@ public sealed class StaticBrushThreadTests
         // tests draw live bubbles, so its entries are counted as they stand (the count was order-dependent before).
         var fuseCache = (System.Collections.IDictionary)typeof(BubbleOverlayWindow)
             .GetField("FuseCache", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
-        Assert.Equal(5 + fuseCache.Count, collected.Pens.Count);
+        // The echo ring's pen cache fills the same way when an earlier test drew an echo bubble (seen red in a batch, green alone).
+        var echoPens = (System.Collections.IDictionary)typeof(BubbleOverlayWindow).GetNestedType("Layer", BindingFlags.NonPublic)!
+            .GetField("EchoPens", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        Assert.Equal(5 + fuseCache.Count + echoPens.Count, collected.Pens.Count);
         Assert.Empty(collected.Drawings);
 
         RenderCollectedOnDispatcher(collected, () =>

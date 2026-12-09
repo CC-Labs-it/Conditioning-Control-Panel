@@ -258,6 +258,152 @@ public sealed class FlashSharedStageTests
             Assert.False(st.IsVisible);
         }));
 
+    // WPF FlashLayer.DrawCredit (FlashLayer.cs:790-805): a compositor flash's "via Scrolller" is bare words in white at
+    // 75 % over a dark copy one DIP down and right, 8 DIP from the right edge; the pill is the classic window's
+    // (FlashService.cs:2057-2067), which legacy solid mode keeps (WPF !useLayer).
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_staged_scrolller_flash_wears_the_compositor_credit(bool unified) => AvaloniaTestDispatcher.Run(() =>
+        WithStage((_, _) =>
+        {
+            (CoreSettings.Current.UnifiedOverlayHost, CoreSettings.Current.FlashSolidMode) = (unified, !unified);
+            Assert.True(FlashOverlay.Show(Picture(), new PixelRect(100, 100, 400, 300), "https://images.scrolller.com/picture.jpg",
+                new Window().Screens.All[0], 0.6, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(5), false, ambient: false, hydraGeneration: 0));
+            var (w, _) = FlashOverlay.Active[^1];
+            Assert.True(w.Staged);
+            var mark = Assert.IsType<ConditioningControlPanel.Avalonia.Controls.ScrolllerCreditBadge>(w.CreditMark);
+            Assert.True(mark.Shown);
+            Assert.Equal(0.75, mark.Opacity);
+            Assert.Equal(unified, mark.LayerLook);
+            if (!unified)
+            {
+                Assert.NotNull(mark.Background);
+                Assert.Equal(new Thickness(0, 0, 6, 4), mark.Margin);
+                return;
+            }
+            Assert.Null(mark.Background);
+            Assert.Equal(new Thickness(0, 0, 7, 3), mark.Margin);
+            var words = Assert.IsType<Panel>(mark.Child).Children.OfType<TextBlock>().ToList();
+            Assert.Equal(2, words.Count);
+            Assert.All(words, t => Assert.Equal("via Scrolller", t.Text));
+            Assert.All(words, t => Assert.Equal(11, t.FontSize));
+            Assert.Equal(Colors.Black, Assert.IsAssignableFrom<ISolidColorBrush>(words[0].Foreground).Color);
+            Assert.Equal(0.8, words[0].Opacity);
+            Assert.Equal(new Thickness(1, 1, 0, 0), words[0].Margin);
+            Assert.Equal(Colors.White, Assert.IsAssignableFrom<ISolidColorBrush>(words[1].Foreground).Color);
+        }));
+
+    // WPF FlashLayer.DrawDodgeRing (FlashLayer.cs:809-823): on a compositor flash Natasha's dial is sized by the picture
+    // (radius 6 % of the short side, 12-22 px, stroke 0.24 of it, at least 3), round-capped, its disc 3 px past the ring,
+    // centred r + 10 px in from the top-right corner. The classic window keeps WPF's 34 DIP dial.
+    [Fact]
+    public void A_staged_natasha_flash_wears_the_compositor_dial() => AvaloniaTestDispatcher.Run(() =>
+        WithStage((_, _) =>
+        {
+            Assert.Equal((18.0, 18 * 0.24), FlashOverlayWindow.LayerDialSize(400, 300));
+            Assert.Equal((12.0, 3.0), FlashOverlayWindow.LayerDialSize(120, 90));
+            Assert.Equal((22.0, 22 * 0.24), FlashOverlayWindow.LayerDialSize(1200, 900));
+            CoreSettings.Current.FlashClickable = true;
+            Assert.True(ShowOne(clickable: true));
+            var (w, _) = FlashOverlay.Active[^1];
+            Assert.True(w.Staged && w.OnCompositor);
+            w.AttachNatashaRing();
+            var ring = Assert.IsAssignableFrom<Panel>(w.NatashaDodgeRing);
+            var arc = Assert.Single(ring.Children.OfType<global::Avalonia.Controls.Shapes.Arc>());
+            Assert.Equal(PenLineCap.Round, arc.StrokeLineCap);
+            var r = (arc.Width - arc.StrokeThickness) / 2;
+            Assert.InRange(r, 12, 22);
+            Assert.Equal(Math.Max(3, r * 0.24), arc.StrokeThickness, 6);
+            Assert.Equal(2 * (r + 3), ring.Width, 6);
+            Assert.Equal(new Thickness(7), ring.Margin);
+        }));
+
+    // WPF FlashLayer.cs:765-775: on a compositor flash Natasha's cue is a red wash across the picture (peak 0.12, two
+    // 90 ms pulses every 2.7 s) and the halo holds still. Gentle Visuals keeps the wash dark (a flicker), stricter here.
+    [Fact]
+    public void A_staged_natasha_flash_blinks_a_red_wash_across_the_picture() => AvaloniaTestDispatcher.Run(() =>
+        WithStage((_, _) =>
+        {
+            var beat = global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop.Time;
+            var gentle = CoreSettings.Current.GentleVisuals;
+            try
+            {
+                global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop.Time = new StageClock();
+                CoreSettings.Current.GentleVisuals = false;
+                CoreSettings.Current.FlashClickable = true;
+                Assert.True(ShowOne(clickable: true));
+                var (w, _) = FlashOverlay.Active[^1];
+                Assert.True(w.OnCompositor);
+                w.IsNatasha = true;
+                w.StartLuckyPulse();
+                var wash = Assert.IsType<Border>(w.NatashaWash);
+                Assert.Equal(Color.FromRgb(0xE0, 0x2A, 0x4A), Assert.IsAssignableFrom<ISolidColorBrush>(wash.Background).Color);
+                Assert.False(wash.IsHitTestVisible);
+                _now = TimeSpan.FromSeconds(0.045);
+                global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop.StepAll();
+                Assert.InRange(wash.Opacity, 0.10, 0.12);
+                _now = TimeSpan.FromSeconds(1.0);
+                global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop.StepAll();
+                Assert.Equal(0, wash.Opacity);
+                // GentleVisuals reads the live service's settings (CoreSettings.Service), not the fallback.
+                var provider = CoreSettings.ServiceProvider;
+                var service = new global::ConditioningControlPanel.Services.SettingsService();
+                try
+                {
+                    CoreSettings.ServiceProvider = () => service;
+                    service.Current.GentleVisuals = true;
+                    _now = TimeSpan.FromSeconds(2.7 + 0.045);
+                    global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop.StepAll();
+                    Assert.Equal(0, wash.Opacity);
+                    service.Current.GentleVisuals = false;
+                    _now = TimeSpan.FromSeconds(5.4 + 0.045);
+                    global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop.StepAll();
+                    Assert.InRange(wash.Opacity, 0.10, 0.12);   // the next blink, Gentle off again
+                }
+                finally { CoreSettings.ServiceProvider = provider; service.SealForReset(); }
+                Assert.True(w.Pulsing);   // the wash keeps the beat for the flash's whole life, not the dial's 4 s
+            }
+            finally
+            {
+                global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop.Time = beat;
+                CoreSettings.Current.GentleVisuals = gentle;
+            }
+        }));
+
+    /// <summary>Lane y27 proof stills (only with CCP_Y27_PROOF and the private picture kit): a staged Scrolller flash with
+    /// a real picture, the compositor look (bare credit, picture-sized dial, the wash at its peak) beside the legacy
+    /// solid mode's pill and fixed dial, which is what every staged flash wore before.</summary>
+    [Fact]
+    public void Proof_stills_of_the_compositor_credit_and_dial() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var dir = Environment.GetEnvironmentVariable("CCP_Y27_PROOF");
+        const string pic = "C:/tc-ad/pics/2026-11-26/stills/BikiniBodies_131968572.jpeg";
+        if (string.IsNullOrEmpty(dir) || !System.IO.File.Exists(pic)) return;
+        foreach (var unified in new[] { true, false })
+            WithStage((timers, _) =>
+            {
+                (CoreSettings.Current.UnifiedOverlayHost, CoreSettings.Current.FlashSolidMode, CoreSettings.Current.FlashClickable) = (unified, !unified, true);
+                Assert.True(FlashOverlay.Show(new Bitmap(pic), new PixelRect(100, 100, 480, 360), "https://images.scrolller.com/picture.jpg",
+                    new Window().Screens.All[0], 1.0, TimeSpan.FromSeconds(0.2), TimeSpan.FromSeconds(30), true, ambient: false, hydraGeneration: 0));
+                var (w, _) = FlashOverlay.Active[^1];
+                w.IsNatasha = true;
+                w.AttachNatashaRing();
+                w.StartLuckyPulse();
+                if (w.NatashaWash is { } wash) wash.Opacity = 0.12;   // the blink's peak
+                Advance(timers, TimeSpan.FromSeconds(1));
+                var slot = Assert.IsAssignableFrom<Control>(w.StageSlot);
+                // The still shows the look, not the fade: the stage is a fake that never maps, so the slot is lit by hand.
+                (slot.Opacity, slot.IsVisible) = (1, true);
+                slot.Measure(new Size(480, 360));
+                slot.Arrange(new Rect(0, 0, 480, 360));
+                using var rtb = new RenderTargetBitmap(new PixelSize(480, 360), new Vector(96, 96));
+                rtb.Render(slot);
+                System.IO.Directory.CreateDirectory(dir);
+                rtb.Save(System.IO.Path.Combine(dir, unified ? "flash-compositor-credit-dial-wash.png" : "flash-solid-mode-pill-dial.png"));
+            });
+    });
+
     [Fact]
     public void A_refused_stage_falls_back_to_the_classic_window() => AvaloniaTestDispatcher.Run(() =>
         WithStage((_, stage) =>

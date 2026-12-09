@@ -620,6 +620,40 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 Children = { new global::Avalonia.Controls.Shapes.Ellipse { Fill = new SolidColorBrush(Color.FromArgb(0x99, 0x10, 0x06, 0x0C)) }, _dodgeArc },
             };
             _card.Children.Add(_dodgeRing);
+            if (OnCompositor)
+            {
+                // WPF FlashLayer.DrawDodgeRing (FlashLayer.cs:809-823) on a compositor flash: the dial is sized by the
+                // picture, round-capped, its dark disc 3 px past the ring. Sized again as the picture lays out.
+                _dodgeArc.StrokeLineCap = PenLineCap.Round;
+                _dodgeArc.HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Center;
+                _dodgeArc.VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center;
+                _image.PropertyChanged += (_, e) => { if (e.Property == BoundsProperty) SizeLayerDodgeRing(); };
+                SizeLayerDodgeRing();
+            }
+        }
+
+        /// <summary>WPF FlashLayer.cs:815, 820, in device px: radius 6 % of the picture's short side, held to 12-22, stroke
+        /// 0.24 of it, at least 3.</summary>
+        internal static (double Radius, double Stroke) LayerDialSize(double fitW, double fitH)
+        {
+            var r = Math.Clamp(Math.Min(fitW, fitH) * 0.06, 12, 22);
+            return (r, Math.Max(3, r * 0.24));
+        }
+
+        /// <summary>The layer dial for the picture's fit, in DIPs (WPF draws in px at the same numbers, dpi 1 = DIP).</summary>
+        private void SizeLayerDodgeRing()
+        {
+            if (_dodgeRing is not { } ring || _dodgeArc is not { } arc) return;
+            var fit = _image.Source is { } src && _image.Bounds.Width > 0 && _image.Bounds.Height > 0
+                ? Stretch.Uniform.CalculateSize(_image.Bounds.Size, src.Size) : _image.Bounds.Size;
+            // WPF's layer works in device pixels: size there, then back to this card's DIPs.
+            var k = LookScale;
+            var (r, stroke) = LayerDialSize(fit.Width * k, fit.Height * k);
+            (r, stroke) = (r / k, stroke / k);
+            arc.StrokeThickness = stroke;
+            arc.Width = arc.Height = 2 * r + stroke;   // the arc's stroke is centred on radius r
+            ring.Width = ring.Height = 2 * (r + 3 / k);
+            ring.Margin = new Thickness(7 / k);          // centre r + 10 px in from the corner, as cx = fit.Right - r - 10
         }
 
         internal void HideDodgeRing() { if (_dodgeRing != null) _dodgeRing.IsVisible = false; }
@@ -628,11 +662,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// Natasha's two-pulse red halo blink, and the 4 s draining dodge ring on the shared BeatLoop.</summary>
         internal void StartLuckyPulse()
         {
-            if ((!_look.LuckyPulse && !_look.NatashaBlink && _dodgeArc == null) || _pulse != null) return;
+            // WPF FlashLayer.cs:765-775: a compositor flash's Natasha cue is a red wash blinking ACROSS the picture for
+            // its whole life (with or without a halo), and the halo holds still; the classic window blinks the halo.
+            var wash = OnCompositor && IsNatasha;
+            if ((!_look.LuckyPulse && !_look.NatashaBlink && _dodgeArc == null && !wash) || _pulse != null) return;
+            if (wash && _natashaWash == null)
+            {
+                _natashaWash = new Border { Background = NatashaWashBrush, Opacity = 0, IsHitTestVisible = false };
+                _picture.Children.Insert(_picture.Children.IndexOf(_whiten) + 1, _natashaWash);
+            }
             _pulse = new ConditioningControlPanel.Avalonia.Helpers.BeatLoop(_glow, t =>
             {
+                if (_natashaWash != null)
+                    // Gentle Visuals: two 90 ms pulses are a flicker, so the wash stays dark (the halo and dial still show her).
+                    _natashaWash.Opacity = Exit != null || global::ConditioningControlPanel.Services.Safety.GentleVisuals.On
+                        ? 0 : NatashasFavourite.WashAlphaAt(t);
                 if (_look.LuckyPulse) { var (blur, opacity) = FlashFxRules.LuckyPulseAt(_look.BlurRadius, t); SetGlow(blur, opacity); }
-                else if (_look.NatashaBlink)
+                else if (_look.NatashaBlink && !wash)
                 {
                     var rest = _look.Opacity;
                     var peak = Math.Min(1.0, rest + 2.0 * NatashasFavourite.WashPeak);
@@ -646,13 +692,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                         _dodgeArc.SweepAngle = 360 * left;
                         if (left <= 0) _dodgeRing.IsVisible = false;
                     }
-                    if (_dodgeRing is not { IsVisible: true } && !_look.LuckyPulse && !_look.NatashaBlink) _pulse?.Stop();
+                    if (_dodgeRing is not { IsVisible: true } && !_look.LuckyPulse && !_look.NatashaBlink && !wash) _pulse?.Stop();
                 }
             });
             _pulse.Start();   // the shared 30 fps beat; it stops itself when the window closes
         }
 
         internal bool Pulsing => _pulse?.IsRunning == true;
+
+        private Border? _natashaWash;
+        /// <summary>The compositor flash's red wash (tests).</summary>
+        internal Border? NatashaWash => _natashaWash;
+        private static readonly IBrush NatashaWashBrush = new global::Avalonia.Media.Immutable.ImmutableSolidColorBrush(
+            Color.FromRgb(NatashasFavourite.R, NatashasFavourite.G, NatashasFavourite.B));
 
         /// <summary>The corner radius (DIPs) from Core <see cref="FlashCorners"/>: WPF rounds the glow card
         /// and clips the picture to it (FlashService.cs:1956-1966, 2020-2040, ApplyCornerClip :2411).</summary>
