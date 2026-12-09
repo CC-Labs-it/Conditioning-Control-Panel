@@ -372,7 +372,8 @@ public sealed class SuperBox : Border
         bool hosted = HostedOnThisHead.Contains(effect);
 
         Paint(lit: unlocked);
-        StarLit = hosted && unlocked && SuperAccess.IsSwitchedOn(effect);
+        // IsShownOn (WPF :457): a V2 blocked by another setting (the Deck with Click off) reads off.
+        StarLit = hosted && unlocked && SuperAccess.IsShownOn(effect);
         _star.IsEnabled = hosted;
         ToolTip.SetTip(_star, hosted ? null : Loc.Get("label_coming_soon"));
         _starGlyph.Foreground = StarLit ? StarOn : StarOff;
