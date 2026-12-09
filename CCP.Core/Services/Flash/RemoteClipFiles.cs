@@ -36,6 +36,16 @@ internal sealed class RemoteClipFiles
 
     public bool Contains(string url) { lock (_gate) return _byUrl.ContainsKey(url); }
 
+    /// <summary>The clip URL whose file or poster is <paramref name="file"/> (no use mark), or null.</summary>
+    public string? UrlOf(string file)
+    {
+        lock (_gate)
+            foreach (var (url, e) in _byUrl)
+                if (string.Equals(e.Path, file, StringComparison.OrdinalIgnoreCase) || string.Equals(e.Poster, file, StringComparison.OrdinalIgnoreCase))
+                    return url;
+        return null;
+    }
+
     /// <summary>Look up a clip and mark it used now, so a trim leaves it alone for a while.</summary>
     public bool TryUse(string url, long nowMs, out string path, out string poster)
     {
