@@ -13,6 +13,7 @@ public partial class EmiDeskWindow
     private AskDraw? _rainAsk;
     private EmiLineEngine? _rainAskEngine;
     internal bool RainAskLive => _rainAsk != null;
+    private Border? _rainOfferBubble;
 
     // WPF EmiDeskService.Speak: one draw, then consume its pending ask.
     internal void FireRainOffer(EmiLineEngine? engine = null, string moment = "glassOffer")
@@ -41,20 +42,35 @@ public partial class EmiDeskWindow
         _rainAsk = ask; _rainAskEngine = engine;
         engine.Ack(ask.Id);
         DrawFace(ask.Face);
-        var panel = new StackPanel { Spacing = 6 };
-        panel.Children.Add(new TextBlock { Text = ask.Question, TextWrapping = TextWrapping.Wrap, Foreground = Brush.Parse("#FF69B4") });
-        var buttons = new StackPanel { Orientation = global::Avalonia.Layout.Orientation.Horizontal, Spacing = 6 };
+        // WPF has no separate rain offer: glassOffer goes through Speak -> ShowAsk, so the question wears the speech
+        // bubble's look (Bubble.cs:244-258, 652-755). Same fill, pink edge, pixel ink and chips here; this layer keeps
+        // its own lifecycle and safety gates (RainAskLive).
+        double bw = BodyWidth, fs = Math.Max(BubbleFontFloor, Math.Round(BubbleFontAtDefaultWidth * bw / BubbleFontRefWidth));
+        var panel = new StackPanel { Spacing = 8 };
+        panel.Children.Add(new TextBlock
+        {
+            Text = ask.Question, TextWrapping = TextWrapping.Wrap, Foreground = BubbleInk, FontFamily = PixelFont,
+            FontSize = fs, LineHeight = Math.Round(fs * 1.4)
+        });
+        var buttons = new StackPanel { Orientation = global::Avalonia.Layout.Orientation.Horizontal };
         for (int i = 0; i < 2; i++)
         {
             int index = i;
-            var button = new Button { Content = ask.Chips[i], Name = i == 0 ? "RainOfferYes" : "RainOfferNo" };
-            button.Click += (_, _) => AnswerRainOffer(index);
+            var button = MakeChip(ask.Chips[i]);
+            button.Name = i == 0 ? "RainOfferYes" : "RainOfferNo";
+            button.Click += (_, e) => { e.Handled = true; AnswerRainOffer(index); };
             buttons.Children.Add(button);
         }
         panel.Children.Add(buttons);
-        var bubble = new Border { Background = Brush.Parse("#181832"), Padding = new Thickness(8), Width = 220, Child = panel };
+        var bubble = new Border
+        {
+            Background = BubbleFill, BorderBrush = BubbleInk, BorderThickness = new Thickness(1),
+            Padding = new Thickness(8, 8, 10, 8), MaxWidth = Math.Max(BubbleMinWidth, Math.Min(BubbleMaxWidth, bw * BubbleWidthOfBody)),
+            Child = panel
+        };
         Canvas.SetLeft(bubble, OverlayPadX + _bodyRoot.Width * 0.58);
         Canvas.SetTop(bubble, Math.Max(0, OverlayPad - 80));
+        _rainOfferBubble = bubble;
         _bubbleCanvas.Children.Add(bubble);
         _bubbleCanvas.IsHitTestVisible = true;
         KeyDown += OnRainOfferKey;
@@ -88,6 +104,9 @@ public partial class EmiDeskWindow
     {
         _rainAsk = null; _rainAskEngine = null;
         KeyDown -= OnRainOfferKey;
-        _bubbleCanvas.Children.Clear(); _bubbleCanvas.IsHitTestVisible = false;
+        // Only its own bubble: a Children.Clear() here took the speech bubble, its tail and the chip row off the
+        // layer for good (EnsureBubble keeps the old, detached ones), so she never showed a line again.
+        if (_rainOfferBubble != null) { _bubbleCanvas.Children.Remove(_rainOfferBubble); _rainOfferBubble = null; }
+        _bubbleCanvas.IsHitTestVisible = AskLive;
     }
 }

@@ -282,6 +282,31 @@ public sealed class EmiDeskY3ParityTests
         Shot("05-rage-poke");
     });
 
+    // Rest-of-desk read: the rain glass's own offer wears the speech bubble's look (WPF routes glassOffer through
+    // ShowAsk) and, closing, takes only its own bubble off the layer, so her next line still shows.
+    [Fact]
+    public Task TheRainOfferWearsTheBubbleLookAndLeavesTheSpeechBubbleBehind() => Glass(desk =>
+    {
+        desk.SpeakLine(new LineDraw("y3say", "test", "hi", "^_^", null, 3, false, 0), EmiLineEngine.FromJson(Lines));
+        var speech = desk.BubbleHost.Children.OfType<Border>().Single();
+        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        typeof(EmiDeskWindow).GetMethod("ShowRainOffer", flags)!.Invoke(desk, new object[] { Ask("rain on you?"), EmiLineEngine.FromJson(Lines) });
+        Assert.True(desk.RainAskLive);
+        var offer = desk.BubbleHost.Children.OfType<Border>().Single(b => !ReferenceEquals(b, speech));
+        Assert.Equal(Color.FromRgb(0x18, 0x18, 0x32), ((ISolidColorBrush)offer.Background!).Color);
+        Assert.Equal(Color.FromRgb(0xFF, 0x69, 0xB4), ((ISolidColorBrush)offer.BorderBrush!).Color);
+        var panel = Assert.IsType<StackPanel>(offer.Child);
+        Assert.Contains("Press Start 2P", Assert.IsType<TextBlock>(panel.Children[0]).FontFamily.ToString());
+        var chip = Assert.IsType<Button>(((StackPanel)panel.Children[1]).Children[1]);
+        Assert.IsType<Border>(chip.Content);
+        typeof(EmiDeskWindow).GetMethod("CancelRainOffer", flags)!.Invoke(desk, null);
+        Assert.False(desk.RainAskLive);
+        Assert.DoesNotContain(offer, desk.BubbleHost.Children);
+        Assert.Contains(speech, desk.BubbleHost.Children);
+        Assert.Contains(desk.AskChipRow!, desk.BubbleHost.Children);
+        Assert.False(desk.BubbleHost.IsHitTestVisible);
+    });
+
     private sealed class StepClock : TimeProvider
     {
         public DateTimeOffset Now = new(2026, 12, 9, 12, 0, 0, TimeSpan.Zero);
