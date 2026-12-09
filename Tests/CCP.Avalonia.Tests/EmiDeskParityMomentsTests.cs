@@ -29,11 +29,13 @@ public sealed class EmiDeskParityMomentsTests
 {
     private static object? Get(object? ctx, string name) => ctx?.GetType().GetProperty(name)?.GetValue(ctx);
 
-    private static EmiLineEngine ShippedEngine() => EmiLineEngine.FromJson(File.ReadAllText(
+    private static readonly Lazy<string> ShippedJson = new(() => File.ReadAllText(
         Path.Combine(AppContext.BaseDirectory, "Resources", "emi", "desk-lines.json")));
+    private static EmiLineEngine ShippedEngine() => EmiLineEngine.FromJson(ShippedJson.Value);
 
     /// <summary>A line is dealt from the moment's own shipped pool with this payload, and the moment
-    /// pipeline draws a line for it (odds below 1 are rolled until one lands).</summary>
+    /// pipeline draws a line for it. A lost odds roll still spends a per-run or per-launch limit, so
+    /// each roll gets a fresh engine, as a fresh run or launch would.</summary>
     internal static void AssertShippedLine(string moment, object? payload)
     {
         var engine = ShippedEngine();
@@ -41,7 +43,7 @@ public sealed class EmiDeskParityMomentsTests
         Assert.True(engine.PoolSizeForTests(moment) > 0, moment + " has no pool in desk-lines.json");
         Assert.NotNull(engine.DealForTests(moment, ctx));
         LineDraw? line = null;
-        for (int i = 0; i < 400 && line == null; i++) line = engine.Draw(moment, ctx);
+        for (int i = 0; i < 80 && line == null; i++) line = ShippedEngine().Draw(moment, ctx);
         Assert.NotNull(line);
         Assert.False(line!.Hold);
         Assert.False(string.IsNullOrWhiteSpace(line.Text) && string.IsNullOrEmpty(line.Chain), moment + " drew an empty line");
