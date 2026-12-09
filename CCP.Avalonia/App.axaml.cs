@@ -1987,6 +1987,8 @@ namespace ConditioningControlPanel.Avalonia
                 {
                     try { Views.Games.GameWindow.LaunchDtrhFromArgs(desktop.Args); }
                     catch (Exception ex) { Serilog.Log.Warning(ex, "--dtrh launch failed"); }
+                    // WPF App.xaml.cs:4105-4234, after --dtrh: --race, --race-track, --race-cloud, --goon, --fyp, --arcademy.
+                    Views.Games.GameWindow.LaunchShortcutsFromArgs(desktop.Args);
                 }, DispatcherPriority.ApplicationIdle);
                 var boot = Views.Windows.LauncherWindow.Boot;
                 bool panelHidden = Services.Launcher.LauncherBoot.PanelStartsHidden(boot, Views.Windows.MainShellWindow.LockdownActive);
