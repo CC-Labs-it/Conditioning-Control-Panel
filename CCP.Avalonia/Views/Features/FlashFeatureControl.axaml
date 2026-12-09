@@ -11,7 +11,7 @@
        feat:AdaptiveSideArt.CollapseBelow -> sideart:AdaptiveSideArt (Helpers/AdaptiveSideArt.cs), same threshold as WPF
        feat:SessionLock.Owned            -> sessionLock:SessionLock.Owned (Views/Features/SessionLock.cs)
        all event handlers                ->  wired in code-behind (porting convention)
-     Head-only: BtnTestFlash in the hero pill (WPF has no manual trigger on this card). -->
+     The hero pill holds Enable alone, as WPF (no manual trigger on this card; 2026-12-09, owner 1 to 1). -->
 <UserControl xmlns:sideart="using:ConditioningControlPanel.Avalonia.Helpers" xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:super="using:ConditioningControlPanel.Avalonia.Controls.Super"
@@ -51,12 +51,6 @@
                 <Border HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,16,0" CornerRadius="99"
                         Background="#8C131320" BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1" Padding="12,5,8,5">
                     <StackPanel Orientation="Horizontal">
-                        <!-- Head-only: WPF has no manual trigger on this card. One burst on the desktop,
-                             exactly as a scheduled flash would draw it (Views/Overlays/FlashOverlay). -->
-                        <Button x:Name="BtnTestFlash" Theme="{DynamicResource OutlineButton}" Margin="0,0,10,0"
-                                VerticalAlignment="Center">
-                            <fx:IconLabel Key="btn_test_2"/>
-                        </Button>
                         <TextBlock Text="{loc:Str btn_enable}" FontSize="11.5" FontWeight="SemiBold"
                                    Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
                         <CheckBox x:Name="ChkEnable" sessionLock:SessionLock.Owned="True"

@@ -2092,5 +2092,11 @@ WPF (WebView2 on Windows) has no counterpart. A user who needs it sets <code>NO_
 <li>Decision: <code>ShellViewbox</code> is <code>Stretch=&quot;Fill&quot;</code> with no alignment and nothing switches it, exactly WPF <code>MainWindow.xaml:146</code> (an unnamed Viewbox, always Fill, no code touches it); the design canvas covers the whole window at every shape, including a portrait maximize, and the window keeps WPF's <code>MinWidth=1131</code> / <code>MinHeight=620</code>. <code>CanvasAspect</code>, <code>FillTolerance</code>, <code>StretchFor</code> and <code>UpdateShellStretch</code> are gone from <code>MainShellWindow.WindowChrome.cs</code>. Same on Windows and Linux.</li>
 <li>Tests: <code>ShellResizeMaximizeTests.CanvasFillsTheWindowAtEveryShapeAsWpf</code> (1600x910, 1920x1080, 1680x1050, 1024x768, 2560x1080, 1113x1979, 1131x620), <code>EdgesStayAtTheWindowEdge</code>. Stills: <code>C:/Projects/ccp-p9-proof/q5/ShellScale-*.png</code>.</li>
 </ul>
+<h2 id="2026-12-09-flash-no-test-button">2026-12-09: The Flash page has no Test button, as WPF (wave H q5 item 5; owner 1 to 1)</h2>
+<ul>
+<li>Supersedes: the head-only <code>BtnTestFlash</code> in the Flash hero pill (no earlier entry recorded it).</li>
+<li>Decision: the pill holds the Enable label and switch only, exactly WPF <code>Features/FlashFeatureControl.xaml:42-50</code>. WPF fires one flash by hand nowhere a player reaches from the Flash page (its other one-shot paths are the stress harness and the voice command), so the button and its handler lines are gone; <code>FlashOverlay.TriggerOnce</code> stays for its other callers. Same on Windows and Linux.</li>
+<li>Tests: <code>StudioRowsR1Tests.Flash_hero_pill_has_no_test_button_as_WPF</code>.</li>
+</ul>
 </body>
 </html>
