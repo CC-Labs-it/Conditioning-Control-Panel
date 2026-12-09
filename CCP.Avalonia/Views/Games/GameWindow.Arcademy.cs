@@ -242,6 +242,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 settings = ArcademySettingsBag(Parse(s.ArcademySettingsJson)), keybinds = Parse(s.ArcademyKeybindsJson),
                 hideTutorial = s.ArcademyHideTutorial, meta = _arcademyMeta?.Snapshot() ?? new JObject(),
                 panicKey = s.PanicKey, panicKeyEnabled = s.PanicKeyEnabled, profile = ArcademyProfile(s),
+                subject = ArcademySubject(s),   // WPF :797, the annex terminal's subject file
             };
         }
 

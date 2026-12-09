@@ -127,6 +127,59 @@ public sealed partial class GameWindowTests
     }
 
     [Fact]
+    public void Arcademy_SubjectFile_CarriesWpfFieldsAndStableCredentials()
+    {
+        var oldProgress = GameWindow.ArcademySubjectProgress;
+        try
+        {
+            var progress = new AchievementProgress
+            {
+                TotalXPEarned = 1234.5, TotalVideoMinutes = 12, TotalSpiralMinutes = 3, TotalSessionsStarted = 7,
+                TotalFlashImages = 40, TotalBubblesPopped = 99, TotalLockCardsCompleted = 2, KeywordTriggersFired = 5,
+            };
+            progress.UnlockedAchievements.Add("a"); progress.UnlockedAchievements.Add("b");
+            var frames = ArcademyReadyFrames(() =>
+            {
+                GameWindow.ArcademySubjectProgress = () => progress;
+                var s = CoreSettings.Current;
+                s.UnifiedId = "user-123"; s.InstallDate = "2026-01-02"; s.PlayerLevel = 9;
+            });
+            var subject = (JObject)ArcademyInitOf(frames)["subject"]!;
+            // WPF ArcademyHostService.cs:1101-1133, field for field.
+            Assert.Equal(new[] { "code", "password", "date", "level", "xp", "minutes", "videoMinutes", "spiralMinutes", "achievements",
+                "appStreak", "appStreakBest", "sessionsStarted", "flashes", "bubbles", "lockCards", "keywordTriggers" },
+                subject.Properties().Select(p => p.Name));
+            Assert.Equal("2026-01-02", (string?)subject["date"]);
+            Assert.Equal(9, (int)subject["level"]!);
+            Assert.Equal(1234.5, (double)subject["xp"]!);
+            Assert.Equal(2, (int)subject["achievements"]!);
+            Assert.Equal(99, (int)subject["bubbles"]!);
+            Assert.Matches("^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$", (string?)subject["code"]);
+            Assert.Matches("^[a-z]+-[a-z]+-[0-9]{2}$", (string?)subject["password"]);
+            // One install, one code: the same identity always derives the same pair (WPF :1161).
+            var again = GameWindow.ArcademySubjectCredentials(new AppSettings { UnifiedId = "user-123" });
+            Assert.Equal(((string?)subject["code"], (string?)subject["password"]), again);
+        }
+        finally { GameWindow.ArcademySubjectProgress = oldProgress; }
+    }
+
+    [Fact]
+    public void Arcademy_SubjectCredentials_MatchTheWpfDerivation()
+    {
+        // HMACSHA256("ccp-annex-subject-2026", identity): first six bytes as hex, then two nibble-indexed words and a
+        // two-digit number. Computed independently here so a drift in either head's copy shows.
+        var identity = "offline:2026-03-04:Kit";
+        using var mac = new System.Security.Cryptography.HMACSHA256(System.Text.Encoding.UTF8.GetBytes("ccp-annex-subject-2026"));
+        var h = mac.ComputeHash(System.Text.Encoding.UTF8.GetBytes(identity));
+        var hex = Convert.ToHexString(h, 0, 6);
+        string[] words = { "paper", "drawer", "folder", "carbon", "staple", "filing", "copier", "binder",
+            "archive", "cabinet", "printer", "lamp", "stamp", "memo", "index", "teal" };
+        var (code, password) = GameWindow.ArcademySubjectCredentials(new AppSettings { InstallDate = "2026-03-04", OfflineUsername = "Kit" });
+        Assert.Equal(hex[..4] + "-" + hex[4..8] + "-" + hex[8..12], code);
+        Assert.Equal(words[h[6] & 0x0F] + "-" + words[h[7] & 0x0F] + "-" + (h[8] % 100).ToString("00"), password);
+    }
+
+    [Fact]
     public void Arcademy_PageServer_AnswersModAudioClipsOnly()
     {
         var mod = Directory.CreateTempSubdirectory("arc-mod-").FullName;
