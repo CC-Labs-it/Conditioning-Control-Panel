@@ -14,6 +14,7 @@ using ConditioningControlPanel.Avalonia.Views.Dialogs.Dares;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services.Dares;
+using ConditioningControlPanel.Services.Friends;
 using Newtonsoft.Json.Linq;
 using Xunit;
 
@@ -54,6 +55,7 @@ public sealed class FriendsDrawerDaresTests
     public Task Strip_lists_the_bets_and_its_cards_close_on_panic() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         PanicSurfacesTests.EnsureApp();
+        FriendsFold.UseMemory();
         Assert.Null(DareHead.Service);
         var api = new Api();
         var host = new DarePanicTests.Host();
@@ -71,7 +73,10 @@ public sealed class FriendsDrawerDaresTests
             await dares.RefreshAsync();
             d.Render();
             Assert.True(d.DaresStrip.IsVisible);
-            Assert.Equal(new[] { "o1", "b1" }, d.DareRowIds);   // WPF StripOrder: the offer leads, then what I owe
+            Assert.Equal(new[] { "o1" }, d.DareRowIds);   // folded: WPF DareFolded puts the most pressing bet on top
+            Assert.True(Has(d.DaresStrip, "dares-more"));
+            d.ToggleDares();
+            Assert.Equal(new[] { "b1", "o1" }, d.DareRowIds);   // open: WPF DaresChrono lists every bet, newest first
             // WPF FriendsDrawer.Dares.cs:151,201: the "what" and the owed stake are small handwritten chips with the kind's help.
             Assert.NotNull(ToolTip.GetTip(Tagged<Control>(d, "dares-chip:What")));
             var owe = Tagged<Control>(d, "dares-owe");
@@ -95,6 +100,7 @@ public sealed class FriendsDrawerDaresTests
             DareHead.Service = null;
             DareHead.Resume();
             (DareDebtCard.RunsAtStartup, DareIntro.Seen, DareIntro.MarkSeen) = saved;
+            FriendsFold.UseMemory();
             svc.Dispose();
         }
     });
@@ -149,6 +155,7 @@ public sealed class FriendsDrawerDaresTests
     public Task Pay_in_the_strip_opens_the_debt_card_beside_the_main_window_not_over_it() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         PanicSurfacesTests.EnsureApp();
+        FriendsFold.UseMemory();
         var host = new DarePanicTests.Host();
         using var dares = new DaresService(new Api(), host, new DareMeter(), new DareLockdownKeeper(host, new DareLockdownKeeper.MemoryStore()));
         var saved = (DareDebtCard.RunsAtStartup, DareIntro.Seen, DareIntro.MarkSeen);
@@ -164,6 +171,7 @@ public sealed class FriendsDrawerDaresTests
             DareHead.Service = dares;
             await dares.RefreshAsync();
             d.Render();
+            d.ToggleDares();
 
             Press(d, "dares-pay");   // WPF FriendsDrawer.Dares: DareDebtCard.Present, never ShowDialog
             var card = Assert.IsType<DareDebtCard>(DareDebtCard.Open);
@@ -182,6 +190,7 @@ public sealed class FriendsDrawerDaresTests
             DareHead.Service = null;
             DareHead.Resume();
             (DareDebtCard.RunsAtStartup, DareIntro.Seen, DareIntro.MarkSeen) = saved;
+            FriendsFold.UseMemory();
             main.Close();
             svc.Dispose();
         }
@@ -241,6 +250,7 @@ public sealed class FriendsDrawerDaresTests
     public Task Rows_show_my_camera_share_and_the_friends_photo() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         PanicSurfacesTests.EnsureApp();
+        FriendsFold.UseMemory();
         var running = Owed.Replace("\"b1\"", "\"r1\"").Replace("\"settled\"", "\"running\"").Replace("\"camera\":false", "\"camera\":true,\"camera_seen\":{\"from\":90,\"to\":41}")
             .Replace("\"winner\":\"from\"", "\"winner\":null").Replace("\"debt\":{\"state\":\"owed\"}", "\"debt\":null")
             .Replace("\"name\":\"Fen\"", "\"name\":\"Fen\",\"avatar\":\"/av/fen.png\"").Replace("2026-11-18T13:00:00Z", "2099-01-01T00:00:00Z");
@@ -259,6 +269,7 @@ public sealed class FriendsDrawerDaresTests
             DareHead.Service = dares;
             await dares.RefreshAsync();
             d.Render();
+            d.ToggleDares();
 
             var run = Tagged<Border>(d, "dares-row:r1");
             var below = Tagged<Control>(run, "dares-camera-seen:below");
@@ -293,6 +304,7 @@ public sealed class FriendsDrawerDaresTests
             global::ConditioningControlPanel.Avalonia.Views.Overlays.KnockCard.FetchPicture = oldFetch;
             DareHead.Service = null;
             DareHead.Resume();
+            FriendsFold.UseMemory();
             svc.Dispose();
         }
     });

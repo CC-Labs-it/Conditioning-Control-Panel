@@ -131,6 +131,12 @@ public sealed partial class FriendsDrawer
         };
     }
 
+    private void StopLinkNoteTimer()
+    {
+        _linkNoteTimer?.Stop();
+        _linkNoteTimer = null;
+    }
+
     private void SetLinkNote(string text, bool good)
     {
         (_linkNoteText, _linkNoteGood, _linkNoteFresh) = (text, good, true);
@@ -156,6 +162,7 @@ public sealed partial class FriendsDrawer
 
     // WPF FriendsSfx Click / Accepted / Denied, through FriendsLanding's master-volume and gap gate.
     private readonly Canvas _linkFx = new() { IsHitTestVisible = false, ClipToBounds = false };
+    internal int LinkFxCount => _linkFx.Children.Count;
     internal Action<string> LinkSound { get; set; } = cue => FriendsLanding.Sfx("chaos/" +
         (cue == "click" ? "ui_click.mp3" : cue == "accepted" ? "ui_unlock.mp3" : "ui_denied.mp3"),
         cue == "click" ? .12f : cue == "accepted" ? .18f : .14f, "friends-" + cue);
@@ -164,7 +171,7 @@ public sealed partial class FriendsDrawer
     internal void PlayLinkFx(Control from, bool wave, IBrush? color = null, int? sparks = null)
     {
         var k = FeedMotionAmount;
-        if (k == 0 || TopLevel.GetTopLevel(this) == null) return; // closed drawer: a detached BeatLoop would wait in Live forever
+        if (k == 0 || TopLevel.GetTopLevel(this) is not { PlatformImpl: not null }) return; // closed drawer: a detached BeatLoop would wait in Live forever
         var fx = new LinkBurst(from, wave, k, from.TranslatePoint(new Point(from.Bounds.Width / 2, from.Bounds.Height / 2), _linkFx) ?? default, color, sparks);
         _linkFx.Children.Add(fx);
         global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop? beat = null;

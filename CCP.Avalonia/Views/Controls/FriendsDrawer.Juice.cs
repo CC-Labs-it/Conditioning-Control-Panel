@@ -3,6 +3,7 @@
 // Every move reads FeedMotionAmount: Full plays it, Reduced at half the size, Off leaves everything at rest.
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Avalonia;
 using Avalonia.Animation.Easings;
 using Avalonia.Controls;
@@ -22,6 +23,7 @@ public sealed partial class FriendsDrawer
     private readonly Dictionary<string, Control> _avatars = new();
     private FriendsSnapshot _last = FriendsSnapshot.Empty;
     private BeatLoop? _breath;
+    private readonly HashSet<Action> _loops = new();
 
     /// <summary>WPF Juice.cs:34-56: up from the chip with a little overshoot, then the rows stagger in.</summary>
     private void PlayEntrance()
@@ -44,7 +46,7 @@ public sealed partial class FriendsDrawer
     }
 
     /// <summary>WPF MotionFx.StaggerIn: 40 ms apart (capped at six), a 220 ms fade and a 10 px, 260 ms rise.</summary>
-    private static void StaggerIn(IReadOnlyList<Control> items)
+    private void StaggerIn(IReadOnlyList<Control> items)
     {
         if (!AmbientFxCanvas.Env.AllowTransitions) return;
         for (int i = 0; i < items.Count; i++)
@@ -63,22 +65,40 @@ public sealed partial class FriendsDrawer
     private static double QuadOut(double p) { p = Math.Clamp(p, 0, 1); return 1 - (1 - p) * (1 - p); }
 
     /// <summary>Steps <paramref name="step"/> (elapsed ms) on a BeatLoop and settles it at <paramref name="total"/>,
-    /// also when the owner is parked or leaves the tree.</summary>
-    private static void Play(Control owner, double total, Action<double> step)
+    /// also when the owner is parked, leaves the tree, or the drawer closes.</summary>
+    private void Play(Control owner, double total, Action<double> step, Action? onDone = null)
     {
-        if (TopLevel.GetTopLevel(owner) == null) { step(total); return; }
-        BeatLoop? beat = null;
-        void Settle()
+        if (TopLevel.GetTopLevel(this) is not { PlatformImpl: not null })
         {
-            if (beat is not { IsRunning: true }) return;
-            beat.Stop();
+            step(total);
+            onDone?.Invoke();
+            return;
+        }
+        BeatLoop? beat = null;
+        Action? cancel = null;
+        bool settled = false;
+        void Finish(bool completed)
+        {
+            if (settled) return;
+            settled = true;
+            beat?.Stop();
+            if (cancel != null) _loops.Remove(cancel);
             owner.DetachedFromVisualTree -= Detached;
             step(total);
+            if (completed) onDone?.Invoke();
         }
-        void Detached(object? s, VisualTreeAttachmentEventArgs e) => Settle();
-        beat = new BeatLoop(owner, s => { if (s * 1000 >= total) Settle(); else step(s * 1000); }) { OnParked = Settle };
+        void Detached(object? s, VisualTreeAttachmentEventArgs e) => Finish(false);
+        cancel = () => Finish(false);
+        beat = new BeatLoop(owner, s => { if (s * 1000 >= total) Finish(true); else step(s * 1000); }) { OnParked = cancel };
+        _loops.Add(cancel);
         owner.DetachedFromVisualTree += Detached;
         beat.Start();
+    }
+
+    private void StopLoops()
+    {
+        foreach (var cancel in _loops.ToArray()) cancel();
+        _loops.Clear();
     }
 
     /// <summary>WPF Juice.cs:63-89: every online dot in the list breathes 0.45 to 1 over 1.8 s, ambient (Full only).</summary>

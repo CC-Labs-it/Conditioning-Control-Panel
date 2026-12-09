@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
+using ConditioningControlPanel.Services.Dares;
 using ConditioningControlPanel.Services.Friends;
 using ConditioningControlPanel.Services.Leash;
 using Xunit;
@@ -68,5 +71,132 @@ public class FriendsFoldTests
         FriendsFold.Update(s => s.FeedOpen = true);
         Assert.True(FriendsFold.State.FeedOpen);
         FriendsFold.UseMemory();
+    }
+
+    private static DareBet Bet(string id, DareSide me = DareSide.From, DareState state = DareState.Running,
+        DateTimeOffset? at = null, DateTimeOffset? settledAt = null)
+    {
+        var when = at ?? N0;
+        return new DareBet(id, me, new DareFriend("f", "Fen", null), DareType.Cant,
+            new DareWhat(DareKind.Pics, "100"), DareDeadline.ThreeHours, when.AddHours(3), false,
+            new DareStake(DareStakeKind.Sp, 50), new DareStake(DareStakeKind.Sp, 50),
+            Array.Empty<DareSeal>(), state, null, 0, 0, null, null, null, when, when, settledAt, null);
+    }
+
+    [Fact]
+    public void Dare_fold_rules_pick_top_row_chrono_open_and_only_settled_dismiss()
+    {
+        var bets = new[]
+        {
+            Bet("off", me: DareSide.To, state: DareState.Sent, at: N0.AddMinutes(-10)),
+            Bet("run", at: N0.AddHours(-2)),
+            Bet("s0", state: DareState.Passed, at: N0.AddHours(-5), settledAt: N0.AddHours(-1)),
+            Bet("s1", state: DareState.Passed, at: N0.AddHours(-6), settledAt: N0.AddHours(-3)),
+        };
+        var snap = new DaresSnapshot(true, new DaresMe(null, true, true, 0), bets);
+        var none = new HashSet<string>();
+        Assert.Equal("off", FriendsFold.DareFolded(snap, none)!.Id);
+        Assert.Equal(new[] { "off", "s0", "run", "s1" }, FriendsFold.DaresChrono(snap, none).Select(b => b.Id));
+        Assert.Equal(new[] { "off", "run", "s1" }, FriendsFold.DaresChrono(snap, new HashSet<string> { "s0" }).Select(b => b.Id));
+        Assert.False(FriendsFold.CanDismiss(bets[0]));
+        Assert.False(FriendsFold.CanDismiss(bets[1]));
+        Assert.True(FriendsFold.CanDismiss(bets[2]));
+    }
+
+    [Fact]
+    public void SaveFile_and_LoadFile_round_trip_atomically_in_temp_dir()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "ccp-friends-fold-core-" + Guid.NewGuid().ToString("N"));
+        var foldFile = Path.Combine(tempDir, "friends_folds.json");
+        var realProfile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "ConditioningControlPanel", "friends_folds.json");
+        DateTime? realBefore = File.Exists(realProfile) ? File.GetLastWriteTimeUtc(realProfile) : null;
+
+        var saved = (FriendsFold.FilePath, FriendsFold.Load, FriendsFold.Save);
+        try
+        {
+            FriendsFold.FilePath = () => foldFile;
+            FriendsFold.Load = FriendsFold.LoadFile;
+            FriendsFold.Save = FriendsFold.SaveFile;
+            FriendsFold.ClearCache();
+
+            FriendsFold.Update(s =>
+            {
+                s.LeashOpen = true;
+                s.FeedOpen = true;
+                s.DaresOpen = true;
+                s.FeedClearedUtc = T0;
+                s.DaresDismissed.AddRange(new[] { "b1", "b2" });
+                s.LeashSeen = new List<string> { "a:1", "p:2" };
+            });
+
+            Assert.True(File.Exists(foldFile));
+            Assert.Empty(Directory.GetFiles(tempDir, "*.tmp"));
+
+            FriendsFold.ClearCache();
+            var reloaded = FriendsFold.State;
+            Assert.True(reloaded.LeashOpen);
+            Assert.True(reloaded.FeedOpen);
+            Assert.True(reloaded.DaresOpen);
+            Assert.Equal(T0, reloaded.FeedClearedUtc);
+            Assert.Equal(new[] { "b1", "b2" }, reloaded.DaresDismissed);
+            Assert.Equal(new[] { "a:1", "p:2" }, reloaded.LeashSeen);
+
+            DateTime? realAfter = File.Exists(realProfile) ? File.GetLastWriteTimeUtc(realProfile) : null;
+            Assert.Equal(realBefore, realAfter);
+        }
+        finally
+        {
+            (FriendsFold.FilePath, FriendsFold.Load, FriendsFold.Save) = saved;
+            FriendsFold.ClearCache();
+            try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task Concurrent_Update_calls_stay_thread_safe_and_produce_valid_file()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "ccp-friends-fold-race-" + Guid.NewGuid().ToString("N"));
+        var foldFile = Path.Combine(tempDir, "friends_folds.json");
+        var saved = (FriendsFold.FilePath, FriendsFold.Load, FriendsFold.Save);
+        try
+        {
+            FriendsFold.FilePath = () => foldFile;
+            FriendsFold.Load = FriendsFold.LoadFile;
+            FriendsFold.Save = FriendsFold.SaveFile;
+            FriendsFold.ClearCache();
+
+            var tasks = Enumerable.Range(0, 8).Select(worker => Task.Run(() =>
+            {
+                for (int i = 0; i < 40; i++)
+                {
+                    int w = worker, idx = i;
+                    FriendsFold.Update(s =>
+                    {
+                        s.DaresOpen = (idx & 1) == 0;
+                        s.DaresDismissed.Add($"w{w}-d{idx}");
+                        s.LeashSeen ??= new List<string>();
+                        s.LeashSeen.Add($"w{w}-l{idx}");
+                    });
+                }
+            })).ToArray();
+
+            await Task.WhenAll(tasks);
+
+            Assert.True(File.Exists(foldFile));
+            Assert.Empty(Directory.GetFiles(tempDir, "*.tmp"));
+
+            FriendsFold.ClearCache();
+            var reloaded = FriendsFold.State;
+            Assert.Equal(FriendsFold.KeepMax, reloaded.DaresDismissed.Count);
+            Assert.NotNull(reloaded.LeashSeen);
+            Assert.Equal(FriendsFold.KeepMax, reloaded.LeashSeen!.Count);
+        }
+        finally
+        {
+            (FriendsFold.FilePath, FriendsFold.Load, FriendsFold.Save) = saved;
+            FriendsFold.ClearCache();
+            try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true); } catch { }
+        }
     }
 }

@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using ConditioningControlPanel.Controls.Dares;
+using ConditioningControlPanel.Services.Dares;
 using ConditioningControlPanel.Services.Leash;
 
 namespace ConditioningControlPanel.Services.Friends;
@@ -44,6 +46,11 @@ public static class FriendsFold
     /// <summary>Remembered ids are capped; the oldest go first.</summary>
     public const int KeepMax = 300;
 
+    private static readonly object _gate = new();
+
+    /// <summary>Where the fold file lives. Swappable for the suite.</summary>
+    internal static Func<string> FilePath { get; set; } = () => Path.Combine(CorePaths.UserData, "friends_folds.json");
+
     internal static Func<FriendsFoldState> Load { get; set; } = LoadFile;
     internal static Action<FriendsFoldState> Save { get; set; } = SaveFile;
 
@@ -53,31 +60,52 @@ public static class FriendsFold
     {
         get
         {
-            if (_state != null) return _state;
-            try { _state = Load() ?? new FriendsFoldState(); }
-            catch { _state = new FriendsFoldState(); }
-            return _state;
+            lock (_gate) return EnsureStateLocked();
         }
+    }
+
+    private static FriendsFoldState EnsureStateLocked()
+    {
+        if (_state != null) return _state;
+        try { _state = Load() ?? new FriendsFoldState(); }
+        catch { _state = new FriendsFoldState(); }
+        return _state;
     }
 
     /// <summary>Changes the state, trims it and saves it. Never throws. Every drawer reads the state
     /// fresh when it draws, so a second drawer picks the change up on its next open.</summary>
     public static void Update(Action<FriendsFoldState> change)
     {
-        var s = State;
-        change(s);
-        Trim(s.DaresDismissed);
-        if (s.LeashSeen != null) Trim(s.LeashSeen);
-        try { Save(s); } catch { /* a lost fold switch is cosmetic; WPF only logs it */ }
+        lock (_gate)
+        {
+            var s = EnsureStateLocked();
+            change(s);
+            Trim(s.DaresDismissed);
+            if (s.LeashSeen != null) Trim(s.LeashSeen);
+            try { Save(s); } catch { /* a lost fold switch is cosmetic; WPF only logs it */ }
+        }
     }
 
     /// <summary>For the suite: a fresh in-memory state, nothing on disk.</summary>
     internal static void UseMemory()
     {
-        _state = new FriendsFoldState();
-        OffersFoldedOver.Clear();
-        Load = () => new FriendsFoldState();
-        Save = _ => { };
+        lock (_gate)
+        {
+            _state = new FriendsFoldState();
+            OffersFoldedOver.Clear();
+            Load = () => new FriendsFoldState();
+            Save = _ => { };
+        }
+    }
+
+    /// <summary>Drops the cached state so the next read reloads from <see cref="Load"/> (tests).</summary>
+    internal static void ClearCache()
+    {
+        lock (_gate)
+        {
+            _state = null;
+            OffersFoldedOver.Clear();
+        }
     }
 
     private static void Trim(List<string> list)
@@ -85,16 +113,34 @@ public static class FriendsFold
         if (list.Count > KeepMax) list.RemoveRange(0, list.Count - KeepMax);
     }
 
-    private static string PathOf => Path.Combine(CorePaths.UserData, "friends_folds.json");
-
-    private static FriendsFoldState LoadFile()
+    internal static FriendsFoldState LoadFile()
     {
-        var p = PathOf;
+        var p = FilePath();
         if (!File.Exists(p)) return new FriendsFoldState();
         return JsonSerializer.Deserialize<FriendsFoldState>(File.ReadAllText(p)) ?? new FriendsFoldState();
     }
 
-    private static void SaveFile(FriendsFoldState s) => File.WriteAllText(PathOf, JsonSerializer.Serialize(s));
+    internal static void SaveFile(FriendsFoldState s)
+    {
+        lock (_gate)
+        {
+            var p = FilePath();
+            var dir = Path.GetDirectoryName(p);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            var json = JsonSerializer.Serialize(s);
+            var tmp = p + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                File.WriteAllText(tmp, json);
+                File.Move(tmp, p, overwrite: true);
+            }
+            catch
+            {
+                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+                throw;
+            }
+        }
+    }
 
     // ---- what happened --------------------------------------------------------------------
 
@@ -107,7 +153,22 @@ public static class FriendsFold
             .Take(FeedPreview)
             .ToList();
 
-    // shortcut: the dare fold rules (CanDismiss, DareFolded, DaresChrono) wait for the dares port in Core.
+    // ---- dares ----------------------------------------------------------------------------
+
+    /// <summary>A settled bet with nothing left to do can be dismissed; an open one cannot.</summary>
+    public static bool CanDismiss(DareBet b) => DareCardRules.RowState(b) is not (DareRowState.Offer or DareRowState.IOwe
+        or DareRowState.TheyOwe or DareRowState.Running or DareRowState.Writing or DareRowState.Waiting);
+
+    /// <summary>Folded: the one row on top of the strip (the most pressing open bet, else the newest settled one).</summary>
+    public static DareBet? DareFolded(DaresSnapshot s, ICollection<string> dismissed)
+        => DareCardRules.StripOrder(s).FirstOrDefault(b => !dismissed.Contains(b.Id));
+
+    /// <summary>Open: every bet not dismissed, newest activity first.</summary>
+    public static IReadOnlyList<DareBet> DaresChrono(DaresSnapshot s, ICollection<string> dismissed)
+        => !s.Available ? Array.Empty<DareBet>()
+            : s.Bets.Where(b => !dismissed.Contains(b.Id))
+                .OrderByDescending(b => b.SettledAt ?? b.AcceptedAt ?? b.At)
+                .ToList();
 
     // ---- leash ----------------------------------------------------------------------------
 
@@ -168,4 +229,11 @@ public static class FriendsFold
         }
         return parts;
     }
+
+    /// <summary>Every loc key the folds draw, for the ten-languages check.</summary>
+    public static IReadOnlyList<string> AllKeys { get; } = new[]
+    {
+        "friends_leash_section", "friends_leash_held_by", "friends_leash_holding", "friends_fold_open", "friends_fold_close",
+        "friends_feed_clear", "dares_dismiss",
+    };
 }
