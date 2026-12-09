@@ -5032,7 +5032,7 @@
   "btn_yes_stop_session": "Yes, stop session",
   "btn_keep_going": "Keep going",
   "chk_dont_ask_again": "Don't ask me again",
-  "deeper_nudge_title": "Enhanced videos detected",
+  "deeper_nudge_title": "✨ Enhanced videos detected",
   "deeper_nudge_intro": "Some videos in your mandatory video folder have enhancements (synced flashes, haptics, overlays and more).",
   "deeper_nudge_enhance_off": "• Video enhancement is currently turned OFF, so they won't play.",
   "deeper_nudge_webcam_off": "• Some use webcam tracking (gaze / blink), but the webcam engine isn't running.",

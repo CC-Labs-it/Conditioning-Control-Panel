@@ -72,11 +72,31 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _nudgeDialog?.Close();
         }
 
+        /// <summary>WPF DeeperTab.cs:449 titles the nudge "✨ Enhanced videos detected". The sparkle is an icon-emoji, which
+        /// this head draws as its Fluent icon (docs/avalonia-decisions.html, fluent-icons 2026-10-10): the header becomes
+        /// an IconLabel over the same loc value, in the header's own colour, size and weight.</summary>
+        internal static ConditioningControlPanel.Avalonia.Controls.IconLabel UseNudgeTitleIcon(MessageDialog dialog)
+        {
+            var header = dialog.FindControl<TextBlock>("TxtTitle")!;
+            var label = ConditioningControlPanel.Avalonia.Controls.IconLabel.ForKey("deeper_nudge_title");
+            label.Name = "NudgeTitle";
+            label.Margin = header.Margin;
+            label.Label.TextWrapping = global::Avalonia.Media.TextWrapping.Wrap;
+            global::Avalonia.Controls.Documents.TextElement.SetForeground(label, header.Foreground);
+            global::Avalonia.Controls.Documents.TextElement.SetFontSize(label, header.FontSize);
+            global::Avalonia.Controls.Documents.TextElement.SetFontWeight(label, header.FontWeight);
+            Grid.SetRow(label, Grid.GetRow(header));
+            header.IsVisible = false;
+            ((Panel)header.Parent!).Children.Add(label);
+            return label;
+        }
+
         private static async Task<(bool, bool)> ShowVideoEnhanceNudgeAsync(Window? owner, string body, string yes)
         {
             if (owner == null) return (false, false);
-            var dialog = _nudgeDialog = new MessageDialog(Loc.Get("deeper_nudge_title"), body, showCancel: true,
-                okText: yes, cancelText: Loc.Get("companion_ask_not_now"));
+            var dialog = _nudgeDialog = new MessageDialog(ConditioningControlPanel.Avalonia.Controls.IconText.BareLoc("deeper_nudge_title"), body,
+                showCancel: true, okText: yes, cancelText: Loc.Get("companion_ask_not_now"));
+            UseNudgeTitleIcon(dialog);
             var dontAsk = new CheckBox { Content = new TextBlock { Text = Loc.Get("chk_dont_ask_again") }, VerticalAlignment = VerticalAlignment.Center };
             ((Panel)dialog.FindControl<Button>("BtnOk")!.Parent!).Children.Add(dontAsk);   // footer column 0
             try
