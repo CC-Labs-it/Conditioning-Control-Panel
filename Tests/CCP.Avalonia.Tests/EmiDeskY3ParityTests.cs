@@ -40,6 +40,99 @@ public sealed class EmiDeskY3ParityTests
             new LineDraw("reply", "test", "ok", "^_^", null, 3, false, 0),
             new LineDraw("reply", "test", "ok", "^_^", null, 3, false, 0), "none", null);
 
+    // WPF EmiDeskWindow.Bubble.cs:40-42, 63-64, 244-258, 652-755: the chips are their own row on the bubble layer,
+    // 12 DIP under the bubble, pixel font in pink on the bubble's fill with a pink edge, a 0x33 pink hover tint,
+    // a bare button (no theme chrome), and they answer from the pointer and from the keyboard.
+    [Fact]
+    public Task QuestionChipsSitInTheirOwnRowUnderTheBubbleInTheBubbleLook() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        EnsureApp();
+        using var scope = new EmiTestScope();
+        var desk = new EmiDeskWindow { AlivePointer = () => null };
+        try
+        {
+            desk.Show(); Dispatcher.UIThread.RunJobs();
+            var engine = EmiLineEngine.FromJson(Lines);
+            desk.ShowAsk(Ask(), engine);
+            for (int i = 0; i < 3; i++) desk.AdvanceAskTimer();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(desk.AskLive);
+
+            var row = desk.AskChipRow!;
+            Assert.Contains(row, desk.BubbleHost.Children);
+            var bubble = desk.BubbleHost.Children.OfType<Border>().Single();
+            Assert.IsType<TextBlock>(bubble.Child);   // the bubble holds the words only
+            Assert.False(bubble.IsHitTestVisible);
+            Assert.True(desk.BubbleHost.IsHitTestVisible);
+            Assert.True(row.IsVisible);
+            Assert.Equal(2, row.Children.Count);
+
+            double bubbleBottom = Canvas.GetTop(bubble) + Math.Max(bubble.DesiredSize.Height, bubble.Bounds.Height);
+            Assert.InRange(Canvas.GetTop(row), Math.Round(bubbleBottom + 12) - 1, Math.Round(bubbleBottom + 12) + 1);
+            Assert.InRange(Canvas.GetLeft(row), Canvas.GetLeft(bubble) - 1, Canvas.GetLeft(bubble) + 1);   // unflipped: left-aligned
+
+            double fs = Math.Max(9, Math.Round(9 * desk.BodyWidth / 220.0));
+            var labels = new List<string>();
+            foreach (var chip in row.Children.Cast<Button>())
+            {
+                Assert.Equal(new Thickness(0, 0, 5, 0), chip.Margin);
+                Assert.NotNull(chip.Cursor);
+                var shell = Assert.IsType<Border>(chip.Content);
+                Assert.Equal(Color.FromRgb(0x18, 0x18, 0x32), ((ISolidColorBrush)shell.Background!).Color);
+                Assert.Equal(Color.FromRgb(0xFF, 0x69, 0xB4), ((ISolidColorBrush)shell.BorderBrush!).Color);
+                Assert.Equal(new Thickness(1), shell.BorderThickness);
+                var text = Assert.IsType<TextBlock>(shell.Child);
+                Assert.Equal(fs, text.FontSize);
+                Assert.Contains("Press Start 2P", text.FontFamily.ToString());
+                Assert.Equal(new Thickness(7, 4, 7, 4), text.Margin);
+                Assert.Equal(Color.FromRgb(0xFF, 0x69, 0xB4), ((ISolidColorBrush)text.Foreground!).Color);
+                labels.Add(text.Text!);
+            }
+            Assert.Equal(new[] { "yes", "no" }, labels);
+
+            // Hover tints the chip and leaving gives the fill back (WPF :717-718).
+            var no = (Button)row.Children[1];
+            var noShell = (Border)no.Content!;
+            var centre = no.TranslatePoint(new Point(no.Bounds.Width / 2, no.Bounds.Height / 2), desk)!.Value;
+            desk.MouseMove(centre);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(Color.FromArgb(0x33, 0xFF, 0x69, 0xB4), ((ISolidColorBrush)noShell.Background!).Color);
+            desk.MouseMove(new Point(1, 1));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(Color.FromRgb(0x18, 0x18, 0x32), ((ISolidColorBrush)noShell.Background!).Color);
+
+            // A real click on the chip answers the question and shuts the layer again.
+            desk.MouseDown(centre, MouseButton.Left);
+            desk.MouseUp(centre, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(desk.AskLive);
+            Assert.False(row.IsVisible);
+            Assert.False(desk.BubbleHost.IsHitTestVisible);
+
+            // The keyboard answers too: Enter on a chip.
+            desk.ShowAsk(Ask(), engine);
+            for (int i = 0; i < 3; i++) desk.AdvanceAskTimer();
+            var yes = (Button)desk.AskChipRow!.Children[0];
+            yes.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            Assert.False(desk.AskLive);
+
+            // The row moves with the bubble when she is resized: still 12 DIP under it, at the scaled font.
+            desk.ApplyBodyWidth(desk.BodyWidth * 1.6);
+            desk.ShowAsk(Ask(), engine);
+            for (int i = 0; i < 3; i++) desk.AdvanceAskTimer();
+            Dispatcher.UIThread.RunJobs();
+            bubble = desk.BubbleHost.Children.OfType<Border>().Single();
+            row = desk.AskChipRow!;
+            bubbleBottom = Canvas.GetTop(bubble) + Math.Max(bubble.DesiredSize.Height, bubble.Bounds.Height);
+            Assert.InRange(Canvas.GetTop(row), Math.Round(bubbleBottom + 12) - 1, Math.Round(bubbleBottom + 12) + 1);
+            double scaled = Math.Max(9, Math.Round(9 * desk.BodyWidth / 220.0));
+            Assert.Equal(scaled, ((TextBlock)((Border)((Button)row.Children[0]).Content!).Child!).FontSize);
+            desk.CancelAsk(visual: false);
+        }
+        finally { desk.ShutDown(); }
+        return Task.CompletedTask;
+    });
+
     // WPF EmiDeskWindow.Glass.cs:411-412, 466-490: the untouched 10 s expiry is a channel exit like any other, so
     // the once-a-session wrong channel can ride it, behind the effectDeclined hold.
     [Fact]
