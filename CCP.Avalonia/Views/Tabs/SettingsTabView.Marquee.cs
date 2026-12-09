@@ -79,10 +79,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// <summary>WPF: "Speed: 80 pixels per second".</summary>
         internal const double PixelsPerSecond = 80;
 
-        /// <summary>Owner decision (lane perf, 2026-11-06; Wave 3 harmonic alignment): on the CPU path
-        /// (the lighter-effects tier) the strip steps at 15 fps (2x the 30 fps shared beat so it never
-        /// wakes the render thread out of phase).</summary>
-        internal static readonly TimeSpan CpuPathInterval = TimeSpan.FromSeconds(1.0 / 15);
+        /// <summary>Owner decision (lane perf, 2026-11-06): on the CPU path (the lighter-effects tier) the
+        /// strip steps at 20 fps; every frame there costs a whole-window present. Wave 3 had lowered it to
+        /// 15 fps for beat alignment, which the owner never chose (lane h8 put his 20 back).</summary>
+        internal static readonly TimeSpan CpuPathInterval = TimeSpan.FromSeconds(1.0 / 20);
         internal static readonly TimeSpan BeatInterval = TimeSpan.FromSeconds(1.0 / 30);
 
         /// <summary>WPF: 10 spaces between repetitions.</summary>
