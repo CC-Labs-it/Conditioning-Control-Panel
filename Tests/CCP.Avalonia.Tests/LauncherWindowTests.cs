@@ -817,12 +817,21 @@ public sealed class LauncherWindowTests
             Raise(w, "WhatsNewLink");
             Dispatcher.UIThread.RunJobs();
             var notes = Assert.Single(w.OwnedWindows.OfType<ConditioningControlPanel.Avalonia.Views.Dialogs.WhatsNewDialog>());
-            Assert.Equal("Was ist neu in v7.1.5", notes.FindControl<TextBlock>("TxtTitle")!.Text);
+            Assert.Equal("Neu in v7.1.5", notes.FindControl<TextBlock>("TxtTitle")!.Text);
             Assert.Equal("Launcher release notes", notes.FindControl<TextBlock>("TxtNotes")!.Text);
             Assert.False(shell.IsVisible);
             PanicSurfaces.All.Single(s => s.Id == "launcher-notes").Stop(shell);
             Dispatcher.UIThread.RunJobs();
             Assert.False(notes.IsVisible);
+
+            // WPF LauncherWindow.xaml.cs:727: "What's New in v" + the version, word for word in English.
+            LocalizationManager.Instance.SetLanguage("en");
+            Raise(w, "WhatsNewLink");
+            Dispatcher.UIThread.RunJobs();
+            var english = Assert.Single(w.OwnedWindows.OfType<ConditioningControlPanel.Avalonia.Views.Dialogs.WhatsNewDialog>(), d => d.IsVisible);
+            Assert.Equal("What's New in v7.1.5", english.FindControl<TextBlock>("TxtTitle")!.Text);
+            PanicSurfaces.All.Single(s => s.Id == "launcher-notes").Stop(shell);
+            Dispatcher.UIThread.RunJobs();
         }
         finally { CoreReleaseContent.AppVersionProvider = oldVersion; CoreReleaseContent.PatchNotesProvider = oldNotes; LocalizationManager.Instance.SetLanguage(oldLanguage); }
     });
