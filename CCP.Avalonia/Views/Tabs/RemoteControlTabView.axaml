@@ -27,6 +27,8 @@
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
              xmlns:models="clr-namespace:ConditioningControlPanel.Models;assembly=CCP.Core"
+             xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
+             rows:RowHue.TintSliders="True"
              x:Class="ConditioningControlPanel.Avalonia.Views.Tabs.RemoteControlTabView"
              mc:Ignorable="d"
              d:DesignHeight="450" d:DesignWidth="800">
@@ -111,7 +113,8 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <!-- Root grid: the gate is its LAST sibling so the scrim covers the hero AND the console
              (a free user must not be able to drive the pairing console around the edge of it). -->
-        <Grid Margin="36,28,36,28" MaxWidth="1280" HorizontalAlignment="Center">
+        <Grid Margin="36,28,36,28" MaxWidth="1280" HorizontalAlignment="Center"
+              Grid.IsSharedSizeScope="True" rows:RowHue.Hue="#5ED4E8">
             <StackPanel>
 
                 <!-- ============================ HERO ============================
@@ -327,8 +330,9 @@
                                 <CheckBox x:Name="ChkOptIntoDirectory"
                                           Foreground="{StaticResource TextLightBrush}" FontSize="13.5"
                                           FontWeight="Bold"
-                                          IsCheckedChanged="ChkOptIntoDirectory_Changed">
-                                    <TextBlock Text="{loc:Str chk_optin_directory}" TextWrapping="Wrap"/>
+                                          IsCheckedChanged="ChkOptIntoDirectory_Changed" VerticalContentAlignment="Center">
+                                    <rows:RowLabel Text="{loc:Str chk_optin_directory}" Emblem="Link"
+                                                   IsOn="{Binding #ChkOptIntoDirectory.IsChecked}"/>
                                 </CheckBox>
                                 <TextBlock Foreground="{DynamicResource TextMutedBrush}" FontSize="12"
                                            Text="{loc:Str desc_optin_directory_consent}" TextWrapping="Wrap"
@@ -379,8 +383,9 @@
 
                                     <CheckBox x:Name="ChkRememberOptInDetails"
                                               Foreground="{StaticResource TextLightBrush}" FontSize="12"
-                                              Margin="0,10,0,0">
-                                        <TextBlock Text="{loc:Str chk_remember_optin_details}" TextWrapping="Wrap"/>
+                                              Margin="0,10,0,0" VerticalContentAlignment="Center">
+                                        <rows:RowLabel Text="{loc:Str chk_remember_optin_details}" Emblem="Stay"
+                                                       IsOn="{Binding #ChkRememberOptInDetails.IsChecked}"/>
                                     </CheckBox>
 
                                     <TextBlock x:Name="TxtOptInFeedback"
@@ -599,11 +604,10 @@
                                     Background="{StaticResource TabHueBrush}"/>
                             <StackPanel Margin="16,8,16,8">
 
-                                <Grid Height="34" Background="Transparent" ColumnDefinitions="*,Auto"
+                                <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ColumnDefinitions="*,Auto"
                                       ToolTip.Tip="{loc:Str desc_remote_stop_on_disconnect}">
-                                    <TextBlock Grid.Column="0" Text="{loc:Str label_remote_stop_on_disconnect}"
-                                               FontSize="13" FontWeight="SemiBold"
-                                               Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                    <rows:RowLabel Grid.Column="0" Text="{loc:Str label_remote_stop_on_disconnect}" Emblem="Safe"
+                                                   IsOn="{Binding #ChkStopEffectsOnRemoteDisconnect.IsChecked}"/>
                                     <CheckBox Grid.Column="1" x:Name="ChkStopEffectsOnRemoteDisconnect"
                                               Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"
                                               Margin="16,0,0,0"
@@ -612,11 +616,10 @@
 
                                 <Border Height="1" Background="{DynamicResource GlassBorderBrush}" Margin="0,6"/>
 
-                                <Grid Height="34" Background="Transparent" ColumnDefinitions="*,Auto"
+                                <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ColumnDefinitions="*,Auto"
                                       ToolTip.Tip="{loc:Str desc_remote_share_avatar}">
-                                    <TextBlock Grid.Column="0" Text="{loc:Str label_remote_share_avatar}"
-                                               FontSize="13" FontWeight="SemiBold"
-                                               Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                    <rows:RowLabel Grid.Column="0" Text="{loc:Str label_remote_share_avatar}" Emblem="Safe"
+                                                   IsOn="{Binding #ChkRemoteShareAvatar.IsChecked}"/>
                                     <CheckBox Grid.Column="1" x:Name="ChkRemoteShareAvatar"
                                               Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"
                                               Margin="16,0,0,0"
@@ -625,11 +628,10 @@
 
                                 <Border Height="1" Background="{DynamicResource GlassBorderBrush}" Margin="0,6"/>
 
-                                <Grid Height="34" Background="Transparent" ColumnDefinitions="*,Auto"
+                                <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ColumnDefinitions="*,Auto"
                                       ToolTip.Tip="{loc:Str desc_remote_share_media_sources}">
-                                    <TextBlock Grid.Column="0" Text="{loc:Str label_remote_share_media_sources}"
-                                               FontSize="13" FontWeight="SemiBold"
-                                               Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                    <rows:RowLabel Grid.Column="0" Text="{loc:Str label_remote_share_media_sources}" Emblem="Safe"
+                                                   IsOn="{Binding #ChkRemoteShareMediaSources.IsChecked}"/>
                                     <CheckBox Grid.Column="1" x:Name="ChkRemoteShareMediaSources"
                                               Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"
                                               Margin="16,0,0,0"
