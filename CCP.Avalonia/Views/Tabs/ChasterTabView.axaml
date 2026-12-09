@@ -6,6 +6,7 @@
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
              xmlns:p="using:Avalonia.Controls.Primitives"
              xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
+             xmlns:feat="using:ConditioningControlPanel.Avalonia.Views.Features"
              rows:RowHue.TintSliders="True"
              x:Class="ConditioningControlPanel.Avalonia.Views.Tabs.ChasterTabView">
     <UserControl.Resources>
@@ -686,6 +687,18 @@
                                                Foreground="{DynamicResource TextSecondaryBrush}"/>
                                 </StackPanel>
                             </Grid>
+                            <!-- ccp-bugs #1566: red lands on trigger bubbles more often (WPF ChasterTabView.xaml:955-967).
+                                 Folded: opens by itself when the weight is off its default of 1. -->
+                            <feat:MoreFold x:Name="NatashaFold" Margin="2,0,8,4">
+                                <Grid Theme="{StaticResource OptionRow}" Margin="0,2,0,2" ColumnDefinitions="Auto,*,Auto"
+                                      ToolTip.Tip="{loc:Str chaster_natasha_trigger_weight_hint}">
+                                    <rows:RowLabel Text="{loc:Str chaster_natasha_trigger_weight}" Emblem="Often"/>
+                                    <Slider Grid.Column="1" x:Name="SliderNatashaTriggerWeight" Minimum="1" Maximum="10" Value="1"
+                                            IsSnapToTickEnabled="True" TickFrequency="1" VerticalAlignment="Center" Margin="10,0"
+                                            ValueChanged="SliderNatashaTriggerWeight_Changed"/>
+                                    <rows:RowValue Grid.Column="2" x:Name="TxtNatashaTriggerWeight" Text="1x"/>
+                                </Grid>
+                            </feat:MoreFold>
                         </StackPanel>
                     </Border>
                     <Border x:Name="EarnBoard" Grid.Column="2" Theme="{StaticResource CirceCard}" Padding="14,12,6,6" BorderBrush="#665FFFD0">
