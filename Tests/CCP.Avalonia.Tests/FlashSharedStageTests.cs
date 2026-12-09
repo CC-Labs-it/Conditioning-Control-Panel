@@ -346,10 +346,22 @@ public sealed class FlashSharedStageTests
                 _now = TimeSpan.FromSeconds(1.0);
                 global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop.StepAll();
                 Assert.Equal(0, wash.Opacity);
-                CoreSettings.Current.GentleVisuals = true;
-                _now = TimeSpan.FromSeconds(2.7 + 0.045);
-                global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop.StepAll();
-                Assert.Equal(0, wash.Opacity);
+                // GentleVisuals reads the live service's settings (CoreSettings.Service), not the fallback.
+                var provider = CoreSettings.ServiceProvider;
+                var service = new global::ConditioningControlPanel.Services.SettingsService();
+                try
+                {
+                    CoreSettings.ServiceProvider = () => service;
+                    service.Current.GentleVisuals = true;
+                    _now = TimeSpan.FromSeconds(2.7 + 0.045);
+                    global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop.StepAll();
+                    Assert.Equal(0, wash.Opacity);
+                    service.Current.GentleVisuals = false;
+                    _now = TimeSpan.FromSeconds(5.4 + 0.045);
+                    global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop.StepAll();
+                    Assert.InRange(wash.Opacity, 0.10, 0.12);   // the next blink, Gentle off again
+                }
+                finally { CoreSettings.ServiceProvider = provider; service.SealForReset(); }
                 Assert.True(w.Pulsing);   // the wash keeps the beat for the flash's whole life, not the dial's 4 s
             }
             finally
@@ -358,6 +370,37 @@ public sealed class FlashSharedStageTests
                 CoreSettings.Current.GentleVisuals = gentle;
             }
         }));
+
+    /// <summary>Lane y27 proof stills (only with CCP_Y27_PROOF and the private picture kit): a staged Scrolller flash with
+    /// a real picture, the compositor look (bare credit, picture-sized dial, the wash at its peak) beside the legacy
+    /// solid mode's pill and fixed dial, which is what every staged flash wore before.</summary>
+    [Fact]
+    public void Proof_stills_of_the_compositor_credit_and_dial() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var dir = Environment.GetEnvironmentVariable("CCP_Y27_PROOF");
+        const string pic = "C:/tc-ad/pics/2026-11-26/stills/BikiniBodies_131968572.jpeg";
+        if (string.IsNullOrEmpty(dir) || !System.IO.File.Exists(pic)) return;
+        foreach (var unified in new[] { true, false })
+            WithStage((timers, _) =>
+            {
+                (CoreSettings.Current.UnifiedOverlayHost, CoreSettings.Current.FlashSolidMode, CoreSettings.Current.FlashClickable) = (unified, !unified, true);
+                Assert.True(FlashOverlay.Show(new Bitmap(pic), new PixelRect(100, 100, 480, 360), "https://images.scrolller.com/picture.jpg",
+                    new Window().Screens.All[0], 1.0, TimeSpan.FromSeconds(0.2), TimeSpan.FromSeconds(30), true, ambient: false, hydraGeneration: 0));
+                var (w, _) = FlashOverlay.Active[^1];
+                w.IsNatasha = true;
+                w.AttachNatashaRing();
+                w.StartLuckyPulse();
+                if (w.NatashaWash is { } wash) wash.Opacity = 0.12;   // the blink's peak
+                Advance(timers, TimeSpan.FromSeconds(1));
+                var slot = Assert.IsAssignableFrom<Control>(w.StageSlot);
+                slot.Measure(new Size(480, 360));
+                slot.Arrange(new Rect(0, 0, 480, 360));
+                using var rtb = new RenderTargetBitmap(new PixelSize(480, 360), new Vector(96, 96));
+                rtb.Render(slot);
+                System.IO.Directory.CreateDirectory(dir);
+                rtb.Save(System.IO.Path.Combine(dir, unified ? "flash-compositor-credit-dial-wash.png" : "flash-solid-mode-pill-dial.png"));
+            });
+    });
 
     [Fact]
     public void A_refused_stage_falls_back_to_the_classic_window() => AvaloniaTestDispatcher.Run(() =>

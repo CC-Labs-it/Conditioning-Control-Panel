@@ -16,8 +16,9 @@ namespace CCP.Avalonia.Tests;
 /// sprite's breathe, channel shrink and pop scale never touch it (BubbleService.cs:4444-4457 scales only the image).</summary>
 public sealed class BubbleFuseRingWpfTests
 {
-    private static bool IsRingYellow(byte b, byte g, byte r, byte a) =>
-        a > 200 && r > 235 && g is > 185 and < 230 && b < 90;
+    // The capture may be Bgra or Rgba: a yellow has one outer channel high and the other low either way.
+    private static bool IsRingYellow(byte c0, byte g, byte c2, byte a) =>
+        a > 200 && Math.Max(c0, c2) > 235 && g is > 185 and < 230 && Math.Min(c0, c2) < 90;
 
     [Fact]
     public void Ring_pens_carry_wpf_widths()

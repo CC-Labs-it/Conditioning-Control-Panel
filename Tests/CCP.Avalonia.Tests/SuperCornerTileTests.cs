@@ -113,7 +113,8 @@ public sealed class SuperCornerTileTests
             Assert.Equal(new Thickness(1), chrome.BorderThickness);
             Assert.Equal(new Thickness(10, 8, 10, 8), chrome.Padding);
             Assert.Equal(new CornerRadius(0), chrome.CornerRadius);
-            Assert.True(chrome.Bounds.Width > 100 && chrome.Bounds.Width <= 252, $"the slip wraps at 250: {chrome.Bounds.Width}");
+            // The text wraps at 250; the slip adds its 10 + 10 padding and the 1 + 1 edge.
+            Assert.True(chrome.Bounds.Width > 100 && chrome.Bounds.Width <= 272.5, $"the slip wraps at 250 + 22: {chrome.Bounds.Width}");
             if (Environment.GetEnvironmentVariable("CCP_Y27_PROOF") is { Length: > 0 } dir)
             {
                 System.IO.Directory.CreateDirectory(dir);
