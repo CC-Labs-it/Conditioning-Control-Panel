@@ -68,7 +68,7 @@ public sealed class LauncherFxTests
                 // Declutter 2026-11-15: the launcher opens on its doors; these tests drive the Games page's tiles.
                 launcher.SeatDoorPage(global::ConditioningControlPanel.Services.Launcher.LauncherDoor.Games);
                 launcher.UpdateLayout();
-                // Seven Games tiles (T&C, WPF LauncherCatalogue.cs:262) overflow 800 px, so seating grows the
+                // Eight Games tiles (T&C, WPF LauncherCatalogue.cs:262; Goon :330) overflow 800 px, so seating grows the
                 // window once (WPF Windows/Launcher/LauncherWindow.xaml.cs:611,624); settle that resize before the body.
                 Dispatcher.UIThread.RunJobs();
                 launcher.UpdateLayout();

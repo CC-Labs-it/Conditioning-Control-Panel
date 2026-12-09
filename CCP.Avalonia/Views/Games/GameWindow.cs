@@ -169,6 +169,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     ev => App.FeatureDayLog?.Note(ev), DateTime.UtcNow); }
                 catch (Exception ex) { Diag.Swallowed(ex); }
             }
+            if (spec.Id == GoonId)
+            {
+                try { RaceNoteUsage(GoonId); }   // WPF GoonHostService.cs:258 NoteOpen("goon")
+                catch (Exception ex) { Log.Debug(ex, "[Game] goon usage failed"); }
+            }
             if (spec.Id == "arcademy")
             {
                 try { ConditioningControlPanel.Services.EmiDesk.EmiState.NoteUsage("arcademy"); }
@@ -395,6 +400,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             }
             if (spec.Id == "goon")
             {
+                WireGoon();
                 Web.NavigationStarting += () => _goonEarlyReady = false;
                 Web.NavigationBeginning += () => { _goonNavigationConfirmed = false; IsReady = false; System.Threading.Interlocked.Increment(ref _goonInboxGeneration); };
                 Web.NavigationFinished += (url, ok) =>
@@ -647,6 +653,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     // The page winds down and answers exit-done; WPF's ArmExitWatchdog closes it anyway.
                     _backRoomFx?.CancelAll();
                     if (IsBreakout) StopBreakoutHaptic();
+                    if (Spec.Id == GoonId) ConditioningControlPanel.Services.GoonGame.GoonToyCues.Close();
                     _shellExiting = true;   // on its way out: it no longer keeps an Escape (GameWindow.Escape.cs)
                     DispatcherTimer.RunOnce(Close, TimeSpan.FromMilliseconds(1200));
                     break;
@@ -690,13 +697,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 breakout = BreakoutEntitlementFor(Spec.Id),
                 breakoutStandalone = Spec.Id.StartsWith("breakout", StringComparison.OrdinalIgnoreCase),
             };
-            if (Spec.Id == "goon")
-            {
-                var goon = JObject.FromObject(init);
-                goon["identity"]!["displayName"] = CoreSettings.Current.UserDisplayName ?? "";
-                goon["media"] = JObject.FromObject(GoonMediaBlock());
-                return WithGoonInit(goon);   // #6027: discord block + last opponent
-            }
+            if (Spec.Id == GoonId) return WithGoonInit(GoonInitMessage());   // #6027: discord block + last opponent
             if (!IsBreakout) return init;
             // WPF BackRoomHostService.cs:589-607: the page must know Off before it starts.
             var frame = JObject.FromObject(init);

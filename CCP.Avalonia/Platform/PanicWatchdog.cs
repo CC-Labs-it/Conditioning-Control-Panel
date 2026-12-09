@@ -133,6 +133,7 @@ internal static class PanicWatchdog
     {
         Step("race engine download", RaceEngineDownload.Cancel);
         Step("Linux race", () => Views.Games.LinuxRaceHost.Current?.Kill());
+        Step("goon toys", ConditioningControlPanel.Services.GoonGame.GoonToyCues.Close); // WPF MainWindow.xaml.cs:1170, before PanicStop
         Step("haptics", () => CoreHaptics.Service?.PanicStop());
         Step("remote haptics", RemoteCommands.StopHaptics);
         // WPF RunEmergencyPanicTeardown (main 7e14c2870): the hold the real handler would open first; thread-safe.

@@ -1727,8 +1727,8 @@ them by DevTools byte counts). The download is single-flight per url and charged
 cached and plays from disk, so a replay is free. A clip the user skips before it lands is still paid in full.</li>
 <li>Not covered: a page that fetches Scrolller ITSELF from script. None of the pages this head hosts does (fyp, intake,
 dtrh incl. race, piecebypiece, breakout demo, first-show; race/feedGroup.js is web-only and inert here, the host
-sends no remoteCatalog); <code>ScrolllerRelayServerTests.No_page_this_head_hosts_fetches_scrolller_itself</code> fails if one starts. Goon and Arcademy (which do) have
-no host on this head yet: their hosts must keep this rule. The in-app browser loading scrolller.com while the
+sends no remoteCatalog); <code>ScrolllerRelayServerTests.No_page_this_head_hosts_fetches_scrolller_itself</code> fails if one starts. Goon
+carries a browser-only fetcher (<code>net/webMedia.js</code>); hosted, the page never installs it (<code>bridge.js</code>) and the host sends local files (2026-12-08). The Arcademy's host must keep this rule too. The in-app browser loading scrolller.com while the
 switch is on is the user's own browsing (no app fetch); owner call if that must change.</li>
 <li>Advisor: lane D (fix wave 2026-10-23); owner rule &quot;Scrolller on par with WPF 7.1.14 on Windows and Linux&quot;.</li>
 </ul>
@@ -1741,7 +1741,7 @@ the leash part while leashed (WPF <code>LeashPanicKeyWhilePanicOff</code>); the 
 Core <code>VoiceCommandHost.RunFor</code>: an intent with its own safety rule returns false to keep its confirmation unsaid.</li>
 <li>Escape pause (owner 2026-10-12, WPF 251b60807): the race, the board, the Breakout demo, DtRH and the Graded Intake keep a
 first Escape as their pause (<code>GameWindow.Escape.cs</code>, <code>IntakeHostWindow.KeptEscapeReady</code>) only once their page is up; a
-booting page's Escape is a full panic. Not hosted here yet: the full Breakout, the Arcademy, the Back Room room, Goon.</li>
+booting page's Escape is a full panic. Not hosted here yet: the full Breakout, the Arcademy, the Back Room room. Goon is hosted since 2026-12-08 and pauses the same way.</li>
 <li>A preset or recalled config loaded mid-Lockdown never changes the panic key (Core <code>LockdownPanicHold</code>); the Lockdown
 padlock never covers a running lockdown, and an unreadable recovery file fails open (Core <code>LockdownExitRule</code>).</li>
 </ul>
@@ -2033,6 +2033,13 @@ WPF (WebView2 on Windows) has no counterpart. A user who needs it sets <code>NO_
 <li>Why: live Release profiling on idle Home showed <code>SectionEdgeLift@42ms</code> as the sole non-33 ms clock on <code>MainShellWindow</code>, creating a second out-of-phase beat stream that nearly doubled window frame requests and compositor wakes.</li>
 <li>Deviation from WPF: WPF sets <code>DesiredFrameRate = 24</code> on its lift storyboard (<code>MainWindow.SectionEdge.cs</code>). Motion here is elapsed-time based, so the 12 s clockwise lap speed and positions are unchanged.</li>
 <li>Tests: <code>SectionEdgeLiftTests.LiftSharesTheShellThirtyFpsBeat</code>.</li>
+<h2 id="2026-12-08-goon-host">2026-12-08: The Goon host registers; every stop reaches its toy cues (#5489, #5743; area-c-goon-1207)</h2>
+<ul>
+<li>Decision: <code>CCP.Core/Services/GoonGame/GoonToyCues.cs</code> is WPF's <code>GoonToyDirector</code> under another name, because the WPF head sees both assemblies. Closing the window, panic, the panic watchdog and the Haptics page's stop button end the cue and refuse later ones until the page loads again. The remote stop and the blink stop end the running cue only, as WPF <code>KillAllAudio</code>.</li>
+<li>Deviation from WPF: panic closes the window at once. WPF asks the page to wind down first and forces it after 1.2 s (<code>GoonHostService.CloseActive</code>). Stricter.</li>
+<li>Deviation from WPF: <code>caps.assetCache</code> is false, because no compression workers run on this head. The Assets screen shows its own unavailable state.</li>
+<li>Not here: opening Goon straight into a join code (open tables, launcher lobby). <code>joinCode</code> is always empty in init.</li>
+<li>Tests: <code>GameWindowTests.Goon_EveryStopEndsTheToyCue</code>, <code>Goon_ToyCuesPlayOnAConnectedToyAndStopWithTheWindow</code>, <code>Goon_EscapePausesOnceUp_ASecondEscapeClosesIt</code>, <code>GoonToyCuesTests</code>.</li>
 </ul>
 </body>
 </html>
