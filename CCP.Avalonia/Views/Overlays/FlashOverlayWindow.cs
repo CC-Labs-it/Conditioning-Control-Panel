@@ -662,11 +662,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// Natasha's two-pulse red halo blink, and the 4 s draining dodge ring on the shared BeatLoop.</summary>
         internal void StartLuckyPulse()
         {
-            if ((!_look.LuckyPulse && !_look.NatashaBlink && _dodgeArc == null) || _pulse != null) return;
+            // WPF FlashLayer.cs:765-775: a compositor flash's Natasha cue is a red wash blinking ACROSS the picture for
+            // its whole life (with or without a halo), and the halo holds still; the classic window blinks the halo.
+            var wash = OnCompositor && IsNatasha;
+            if ((!_look.LuckyPulse && !_look.NatashaBlink && _dodgeArc == null && !wash) || _pulse != null) return;
+            if (wash && _natashaWash == null)
+            {
+                _natashaWash = new Border { Background = NatashaWashBrush, Opacity = 0, IsHitTestVisible = false };
+                _picture.Children.Insert(_picture.Children.IndexOf(_whiten) + 1, _natashaWash);
+            }
             _pulse = new ConditioningControlPanel.Avalonia.Helpers.BeatLoop(_glow, t =>
             {
+                if (_natashaWash != null)
+                    // Gentle Visuals: two 90 ms pulses are a flicker, so the wash stays dark (the halo and dial still show her).
+                    _natashaWash.Opacity = Exit != null || global::ConditioningControlPanel.Services.Safety.GentleVisuals.On
+                        ? 0 : NatashasFavourite.WashAlphaAt(t);
                 if (_look.LuckyPulse) { var (blur, opacity) = FlashFxRules.LuckyPulseAt(_look.BlurRadius, t); SetGlow(blur, opacity); }
-                else if (_look.NatashaBlink)
+                else if (_look.NatashaBlink && !wash)
                 {
                     var rest = _look.Opacity;
                     var peak = Math.Min(1.0, rest + 2.0 * NatashasFavourite.WashPeak);
@@ -680,13 +692,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                         _dodgeArc.SweepAngle = 360 * left;
                         if (left <= 0) _dodgeRing.IsVisible = false;
                     }
-                    if (_dodgeRing is not { IsVisible: true } && !_look.LuckyPulse && !_look.NatashaBlink) _pulse?.Stop();
+                    if (_dodgeRing is not { IsVisible: true } && !_look.LuckyPulse && !_look.NatashaBlink && !wash) _pulse?.Stop();
                 }
             });
             _pulse.Start();   // the shared 30 fps beat; it stops itself when the window closes
         }
 
         internal bool Pulsing => _pulse?.IsRunning == true;
+
+        private Border? _natashaWash;
+        /// <summary>The compositor flash's red wash (tests).</summary>
+        internal Border? NatashaWash => _natashaWash;
+        private static readonly IBrush NatashaWashBrush = new global::Avalonia.Media.Immutable.ImmutableSolidColorBrush(
+            Color.FromRgb(NatashasFavourite.R, NatashasFavourite.G, NatashasFavourite.B));
 
         /// <summary>The corner radius (DIPs) from Core <see cref="FlashCorners"/>: WPF rounds the glow card
         /// and clips the picture to it (FlashService.cs:1956-1966, 2020-2040, ApplyCornerClip :2411).</summary>

@@ -319,6 +319,46 @@ public sealed class FlashSharedStageTests
             Assert.Equal(new Thickness(7), ring.Margin);
         }));
 
+    // WPF FlashLayer.cs:765-775: on a compositor flash Natasha's cue is a red wash across the picture (peak 0.12, two
+    // 90 ms pulses every 2.7 s) and the halo holds still. Gentle Visuals keeps the wash dark (a flicker), stricter here.
+    [Fact]
+    public void A_staged_natasha_flash_blinks_a_red_wash_across_the_picture() => AvaloniaTestDispatcher.Run(() =>
+        WithStage((_, _) =>
+        {
+            var beat = global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop.Time;
+            var gentle = CoreSettings.Current.GentleVisuals;
+            try
+            {
+                global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop.Time = new StageClock();
+                CoreSettings.Current.GentleVisuals = false;
+                CoreSettings.Current.FlashClickable = true;
+                Assert.True(ShowOne(clickable: true));
+                var (w, _) = FlashOverlay.Active[^1];
+                Assert.True(w.OnCompositor);
+                w.IsNatasha = true;
+                w.StartLuckyPulse();
+                var wash = Assert.IsType<Border>(w.NatashaWash);
+                Assert.Equal(Color.FromRgb(0xE0, 0x2A, 0x4A), Assert.IsAssignableFrom<ISolidColorBrush>(wash.Background).Color);
+                Assert.False(wash.IsHitTestVisible);
+                _now = TimeSpan.FromSeconds(0.045);
+                global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop.StepAll();
+                Assert.InRange(wash.Opacity, 0.10, 0.12);
+                _now = TimeSpan.FromSeconds(1.0);
+                global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop.StepAll();
+                Assert.Equal(0, wash.Opacity);
+                CoreSettings.Current.GentleVisuals = true;
+                _now = TimeSpan.FromSeconds(2.7 + 0.045);
+                global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop.StepAll();
+                Assert.Equal(0, wash.Opacity);
+                Assert.True(w.Pulsing);   // the wash keeps the beat for the flash's whole life, not the dial's 4 s
+            }
+            finally
+            {
+                global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop.Time = beat;
+                CoreSettings.Current.GentleVisuals = gentle;
+            }
+        }));
+
     [Fact]
     public void A_refused_stage_falls_back_to_the_classic_window() => AvaloniaTestDispatcher.Run(() =>
         WithStage((_, stage) =>
