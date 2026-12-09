@@ -45,6 +45,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
             // WipeConfirm never raises a change, so a later assignment leaves them bound to null.
             WipeConfirm = new MemoryForgetConfirm();
             AvaloniaXamlLoader.Load(this);
+            // WPF AwarenessPrivacyView.xaml.cs:33-35: under v2 (every shipped build) the "Train 2"
+            // preview tag never shows, dormant or not.
+            if (global::ConditioningControlPanel.Services.Companion.CompanionExperience.IsV2Enabled
+                && this.FindControl<Border>("PreviewTrainTag") is { } previewTag)
+            {
+                previewTag.IsVisible = false;
+            }
             DataContext = new AwarenessPrivacyViewModel(
                 () => TopLevel.GetTopLevel(this) as MainShellWindow,
                 // Under v2 the card sits on the Awareness tab, not in the (collapsed) room.

@@ -241,7 +241,7 @@
                         IsVisible="{Binding !IsDormant}">
                     <TextBlock Text="{loc:Str companion_tag_live}" Theme="{StaticResource CmpTrainTagLiveTextStyle}"/>
                 </Border>
-                <Border Grid.Column="2" Theme="{StaticResource CmpTrainTagStyle}"
+                <Border x:Name="PreviewTrainTag" Grid.Column="2" Theme="{StaticResource CmpTrainTagStyle}"
                         IsVisible="{Binding IsDormant}">
                     <TextBlock Text="{loc:Str companion_tag_train2}" Theme="{StaticResource CmpTrainTagTextStyle}"/>
                 </Border>
