@@ -5,6 +5,7 @@ using Avalonia.Controls.Shapes;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Services.Fyp.Online;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services.Flash;
 
@@ -74,6 +75,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <summary>The window's own first picture: the old face of the first flip (the window owns and frees it).</summary>
         private Bitmap? _deckOriginal;
         private string? _pendingPath;
+        /// <summary>The waiting face's clip (an online moving face), or null.</summary>
+        private string? _pendingClip;
         private System.Collections.Generic.List<Bitmap>? _pendingFrames;
         private TimeSpan _pendingDelay;
         private Canvas? _deckFx;
@@ -171,13 +174,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <summary>A picture for the flip in flight, with its animation frames (<paramref name="frames"/>[0] is
         /// <paramref name="picture"/>) when it has them; false (caller disposes) when the flip no longer wants it.</summary>
         internal bool OfferDeckPicture(FlickerDeckState deck, Bitmap picture, string path,
-            System.Collections.Generic.List<Bitmap>? frames = null, TimeSpan frameDelay = default)
+            System.Collections.Generic.List<Bitmap>? frames = null, TimeSpan frameDelay = default, string? clipPath = null)
         {
             if (_closed || IsFadingOut || Exit != null || !ReferenceEquals(Deck, deck) || deck is not { Busy: true, Swapped: false })
                 return false;
             DropDeckPending();
             DeckPending = picture;
-            (_pendingPath, _pendingFrames, _pendingDelay) = (path, frames, frameDelay);
+            (_pendingPath, _pendingFrames, _pendingDelay, _pendingClip) = (path, frames, frameDelay, clipPath);
             return true;
         }
 
@@ -201,6 +204,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             if (_pendingFrames is { } frames) for (var i = 1; i < frames.Count; i++) frames[i].Dispose();
             _pendingFrames = null;
+            _pendingClip = null;
             DeckPending?.Dispose();
             DeckPending = null;
         }
@@ -257,6 +261,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// the old, whose GIF stops, and an animated face plays from its first frame.</summary>
         private void SwapFace(Bitmap next, System.Collections.Generic.List<Bitmap>? nextFrames, TimeSpan frameDelay, bool keepOld = false)
         {
+            // WPF ApplyDeckSwap (FlashService.cs:3012-3014): the old face's clip stops before the new face goes up.
+            FlashOverlay.StopClip(this);
+            var clip = _pendingClip;
+            _pendingClip = null;
             _gifTimer?.Stop(); _gifTimer = null;
             if (_gifFrames is { } frames && _ownsGifFrames) for (var i = 1; i < frames.Count; i++) frames[i].Dispose();
             _gifFrames = null;
@@ -268,8 +276,27 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             else _deckFace?.Dispose();
             _deckFace = next;
             SourcePath = _pendingPath;
+            SyncFaceCredit();
             ClipCorners();
             LayoutDeckFx();
+            // WPF :3015 ClipPath = data.ClipPath: a moving online face plays its clip on the card, the still as its poster.
+            FlashOverlay.StartClip(this, next, clip, DeckRect.Width, CoreSettings.Current.FlashGifSpeedMultiplier);
+        }
+
+        /// <summary>The "via Scrolller" mark follows the face the card shows now. WPF sets its credit once, at spawn
+        /// (FlashService.cs:2609 LayerItem.Credit), so a card that flipped to an online face showed none: the Scrolller
+        /// rule wins here (every Scrolller picture carries the mark, and a local face does not).</summary>
+        private void SyncFaceCredit()
+        {
+            var on = ScrolllerCreditRules.IsScrolllerMedia(SourcePath);
+            if (CreditMark == null)
+            {
+                if (!on) return;
+                CreditMark = new ConditioningControlPanel.Avalonia.Controls.ScrolllerCreditBadge { Margin = new Thickness(0, 0, 6, 4) };
+                _card.Children.Add(CreditMark);
+            }
+            CreditMark.SetShown(on);
+            SyncCreditToLook();
         }
 
         /// <summary>WPF FlashLayer.SwapPuff :982: the flip's puff, plus dust from the crack's impact point when it deepens.</summary>

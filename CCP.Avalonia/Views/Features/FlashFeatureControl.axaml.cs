@@ -34,17 +34,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             // InitializeComponent, not AvaloniaXamlLoader.Load: only the generated one assigns the
             // x:Name fields, and everything below reads them.
             InitializeComponent();
-            // The gold box's own rows (WPF SuperRows), then the Deck's looks: the card frame and the word
-            // behind the card live with the Deck's other options (WPF FlashFeatureControl.xaml:515-516).
-            SuperBoxMain.Body = new StackPanel
-            {
-                Children =
-                {
-                    global::ConditioningControlPanel.Avalonia.Controls.Super.SuperPageRows.Deck(),
-                    new global::ConditioningControlPanel.Avalonia.Views.Controls.LookRow { Slot = "card" },
-                    new global::ConditioningControlPanel.Avalonia.Views.Controls.LookRow { Slot = "behind" },
-                },
-            };
+            // The gold box's own rows (WPF SuperRows), then the Deck's looks: the card frame and the word behind the
+            // card sit INSIDE DeckRows (WPF FlashFeatureControl.xaml:474-516), so they fold, dim and lock with them
+            // (SuperRows.Apply(DeckRows, FlickerDeck), FlashFeatureControl.Deck.cs:40).
+            var deckRows = global::ConditioningControlPanel.Avalonia.Controls.Super.SuperPageRows.Deck();
+            deckRows.Children.Add(new global::ConditioningControlPanel.Avalonia.Views.Controls.LookRow { Slot = "card" });
+            deckRows.Children.Add(new global::ConditioningControlPanel.Avalonia.Views.Controls.LookRow { Slot = "behind" });
+            SuperBoxMain.Body = deckRows;
 
             ChkEnable.IsCheckedChanged += ChkEnable_Changed;
             SliderFrequency.ValueChanged += SliderFrequency_Changed;

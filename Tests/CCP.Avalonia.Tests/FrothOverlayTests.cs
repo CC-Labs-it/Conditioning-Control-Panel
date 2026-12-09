@@ -117,6 +117,22 @@ public sealed class FrothOverlayTests
         finally { BubbleOverlay.Popped -= counted; }
     });
 
+    /// <summary>WPF <c>BubbleService.Froth.cs:44</c>: Froth needs <c>Bubble.UseCompositor</c> = <c>App.CompositorEnabled</c>,
+    /// the "Unified overlay renderer" switch. Off: overlapping bubbles stay apart; on again: they merge.</summary>
+    [Fact]
+    public void The_unified_renderer_switch_off_keeps_froth_off() => Run((host, s) =>
+    {
+        s.UnifiedOverlayHost = false;
+        Begin(host, Plain(300, 300), Plain(300, 300));
+        Frame();
+        Frame();
+        Assert.Equal(2, BubbleOverlay.Field.Bubbles.Count);
+        Assert.All(BubbleOverlay.Field.Bubbles, b => Assert.Equal(1, b.FrothPartCount));
+        s.UnifiedOverlayHost = true;
+        Frame();
+        Assert.Equal(2, Assert.Single(BubbleOverlay.Field.Bubbles).FrothPartCount);
+    });
+
     [Fact]
     public void Every_blast_holds_the_steam_gate_and_a_card_break_sets_froth_off() => Run((host, s) =>
     {

@@ -95,8 +95,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (Dispatcher.UIThread.CheckAccess()) a();
                 else Dispatcher.UIThread.Post(a);
             };
-            // This head has no compositor engine: a Super surface is up when its base overlay is.
-            SuperStageHost.EngineUp = () => PinkFilterOverlay.IsShowing || SpiralOverlay.IsShowing;
+            // This head has no compositor engine: a Super surface is up when its base overlay is, and only
+            // under the "Unified overlay renderer" switch, as WPF SuperStageWpf.cs:20 asks App.CompositorEnabled
+            // (App.xaml.cs:1140: the setting; the engine always exists there). Switch off: no Steam, no Whirlpool.
+            SuperStageHost.EngineUp = () => CoreSettings.Current.UnifiedOverlayHost
+                && (PinkFilterOverlay.IsShowing || SpiralOverlay.IsShowing);
             // WPF SuperStageWpf.cs: the cursor and the restless pool's click, Win32 or X11.
             SuperStageHost.CursorProvider = SuperPointer.Cursor;
             SuperStageHost.ClickProvider = SuperPointer.Click;
