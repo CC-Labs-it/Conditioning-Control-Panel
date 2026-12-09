@@ -91,6 +91,11 @@
          system libvlc (libvlc.so.5); only Windows needs the bundled natives. -->
     <PackageReference Include="LibVLCSharp" Version="3.10.1" />
     <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+    <!-- Studio > Wallpaper > Dynamic on Windows (Platform/WindowsDynamicWallpaper.cs): the DirectComposition visual
+         behind the desktop icons, the same Vortice packages and calls as WPF 7.4.5 (only ever called on Windows). -->
+    <PackageReference Include="Vortice.Direct3D11" Version="3.6.2" />
+    <PackageReference Include="Vortice.Direct2D1" Version="3.6.2" />
+    <PackageReference Include="Vortice.DirectComposition" Version="3.6.2" />
     <!-- Pure managed MP3 decoding for WPF-style sequential quiz loops. -->
     <PackageReference Include="NLayer" Version="1.16.0" />
     <Content Include="ThirdPartyNotices\NLayer.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

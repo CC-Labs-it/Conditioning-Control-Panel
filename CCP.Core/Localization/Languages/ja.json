@@ -1590,6 +1590,7 @@
   "hint_wallpaper_desktop_kept": "デスクトップはスライドショー、Spotlight、または画面ごとに違う画像を使っています。スタティックと自分の画像はそれを終わらせるのでオフのままです。ダイナミックは影響しません。",
   "hint_wallpaper_dynamic_perf": "パフォーマンスモードがオンの間、ダイナミックはオフです。スタティックと自分の画像は使えます。",
   "hint_wallpaper_dynamic_unavailable": "このPCではダイナミックを実行できないため、次の起動までスタティックを使います。",
+  "hint_wallpaper_desktop_unsupported": "このデスクトップ（{0}）にはCCPが変更して元に戻せる壁紙設定がないため、ここではスタティックと自分の画像はオフのままです。GNOME、KDE Plasma、XFCE、Cinnamon、MATEでは動作します。",
   "setting_wallpaper_fit": "調整",
   "tooltip_wallpaper_fit": "各画面での画像の収まり方です。Windows の設定はあなたの設定をそのまま使います。壁紙が止まると元の設定に戻ります。",
   "wallpaper_fit_windows": "Windows の設定",

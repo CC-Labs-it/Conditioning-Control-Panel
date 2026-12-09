@@ -18,9 +18,8 @@
      lock painter finds it by name). Every control a session owns is marked.
      Readable Rows: no OptionSection here, so the labels wear the default hue.
 
-     THIS HEAD: no wallpaper engine for this feature (no collage composer, no Dynamic, no Own-image writer), and
-     the owner keeps the door off Avalonia (2026-11-01, 2026-11-11): the Studio rack lists this page only when
-     SettingsPaletteIndex.WallpaperDoorAvailableProvider says yes. See the code-behind. -->
+     THIS HEAD (lane h5, 2026-12-09): the engine is Platform/WallpaperHead (Core WallpaperHost + the Win32 or
+     Linux desktop setter), and the door is open on Windows and Linux (owner: the full 1 to 1). See the code-behind. -->
 <UserControl xmlns:sideart="using:ConditioningControlPanel.Avalonia.Helpers" xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:sessionLock="using:ConditioningControlPanel.Avalonia.Views.Features"

@@ -1590,6 +1590,7 @@
   "hint_wallpaper_desktop_kept": "Votre bureau utilise un diaporama, Spotlight ou une image par écran. Statique et Image perso y mettraient fin, ils restent donc éteints. Dynamique n'y touche pas.",
   "hint_wallpaper_dynamic_perf": "Dynamique est éteint tant que le mode Performance est actif. Statique et Image perso fonctionnent.",
   "hint_wallpaper_dynamic_unavailable": "Dynamique n'a pas pu fonctionner sur ce PC : Statique le remplace jusqu'au prochain démarrage.",
+  "hint_wallpaper_desktop_unsupported": "Ce bureau ({0}) n'a aucun réglage de fond d'écran que CCP peut changer puis remettre, donc Statique et Image perso restent éteints ici. GNOME, KDE Plasma, XFCE, Cinnamon et MATE fonctionnent.",
   "setting_wallpaper_fit": "Ajustement",
   "tooltip_wallpaper_fit": "La façon dont l'image occupe chaque écran. Réglage Windows garde le vôtre. Le vôtre revient quand le fond d'écran s'arrête.",
   "wallpaper_fit_windows": "Réglage Windows",

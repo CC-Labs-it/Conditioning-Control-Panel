@@ -26,7 +26,7 @@ namespace CCP.Avalonia.Tests;
 /// Lane W of the parity push (2026-12-09): the Studio Wallpaper page ported from WPF 7.4.5
 /// (Views/Controls/Studio/WallpaperFeatureControl.xaml(.cs)). It loads and writes the same Collage* settings,
 /// shows the same rows per mode, keeps Run with CCP behind its warning, places the "wallpaper" preview where WPF
-/// does, never reaches a desktop writer, and stays out of the Studio rack while the owner keeps the door closed.
+/// does, and reaches the desktop only through the engine (lane h5: Platform/WallpaperHead, door open 2026-12-09).
 /// Proof renders (1100 px wide) go to C:/Projects/ccp-p9-proof/w/ when that folder's parent exists.
 /// </summary>
 public sealed class WallpaperFeatureControlTests
@@ -224,16 +224,49 @@ public sealed class WallpaperFeatureControlTests
         return Task.CompletedTask;
     });
 
-    /// <summary>Safety: the page never reaches a desktop writer. On this head the only one is the Takeover
-    /// host (Platform/WallpaperHead); WPF's collage engine has no port, so nothing here may call it.</summary>
+    /// <summary>Safety: the page never writes a wallpaper itself. Every change goes through the engine
+    /// (WallpaperHead.Service, the one queue with the capture and restore), exactly where WPF calls App.Wallpaper.</summary>
     [Fact]
     public void The_page_never_touches_a_wallpaper_writer()
     {
         var lines = File.ReadAllLines(Path.Combine(RepoRoot(), "CCP.Avalonia", "Views", "Controls", "Studio", "WallpaperFeatureControl.axaml.cs"));
         var code = string.Join("\n", lines.Where(l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal)));
-        foreach (var banned in new[] { "WallpaperHead", "WallpaperHost", "SystemParametersInfo", "gsettings", "IWallpaperPlatform", "Process.Start" })
+        foreach (var banned in new[] { "SystemParametersInfo", "gsettings", "xfconf", "qdbus", "IWallpaperPlatform", "Process.Start", ".Apply(", "Win32Desktop" })
             Assert.DoesNotContain(banned, code);
+        foreach (var engineCall in new[] { "RestartCollage", "ApplyRunPolicy", "RefreshCollageSchedule", "ApplyOwnImageNow", "CurrentSavableWallpaper", "WallpaperSaver.SaveCopy" })
+            Assert.Contains(engineCall, code);
     }
+
+    [Fact]
+    public Task A_Linux_desktop_with_no_wallpaper_interface_is_named_on_the_page() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        EnsureApp();
+        var was = global::ConditioningControlPanel.Avalonia.Platform.WallpaperHead.UnsupportedDesktop;
+        global::ConditioningControlPanel.Avalonia.Platform.WallpaperHead.UnsupportedDesktop = "sway";
+        try
+        {
+            WithSettings(service =>
+            {
+                var s = service.Current;
+                s.CollageWallpaperEnabled = false;
+                s.CollageMode = WallpaperMode.Static;
+                var page = new WallpaperFeatureControl();
+                var w = new Window { Width = 1100, Height = 800, Content = page };
+                w.Show();
+                Dispatcher.UIThread.RunJobs();
+                try
+                {
+                    var hint = page.FindControl<TextBlock>("TxtWpHint")!;
+                    Assert.True(hint.IsVisible, "even before it is switched on: the user learns why before trying");
+                    Assert.Equal(ConditioningControlPanel.Localization.Loc.GetF("hint_wallpaper_desktop_unsupported", "sway"), hint.Text);
+                    Assert.Contains("sway", hint.Text);
+                }
+                finally { w.Close(); }
+            });
+        }
+        finally { global::ConditioningControlPanel.Avalonia.Platform.WallpaperHead.UnsupportedDesktop = was; }
+        return Task.CompletedTask;
+    });
 
     [Fact]
     public Task Proof_renders_the_page_at_1100_with_the_wallpaper_preview() => AvaloniaTestDispatcher.RunAsync(() =>

@@ -1261,6 +1261,11 @@ namespace ConditioningControlPanel.Avalonia
                 _desktopDispatch.Attach();
                 desktop.ShutdownRequested += (_, e) =>
                 {
+                    // WPF App.OnSessionEnding: a logoff or OS shutdown (Avalonia raises this request for both) puts the
+                    // real wallpaper back before anything else, so a "Run with CCP" collage never stays behind as the
+                    // desktop. An ordinary quit gets here too, which only moves the exit's own restore earlier.
+                    try { Platform.WallpaperHead.Service?.StopAndFlush(TimeSpan.FromSeconds(3)); }
+                    catch (Exception ex) { Serilog.Log.Debug(ex, "wallpaper restore on session end"); }
                     if (_shutdownAfterGazeReady) return;
                     StopHapticsBeforeGazeWait();
                     // WPF MainWindow.WindowChrome.cs:297-301: close dirty editors before Avalonia walks OwnedWindows.
@@ -1822,7 +1827,9 @@ namespace ConditioningControlPanel.Avalonia
                 Platform.BarkHead.Start();        // WPF App.Bark (App.xaml.cs:313/336/604/2826): rules, gate, sources
                 // WPF App.xaml.cs:290: a game.* palette row is listed only when this head can start it.
                 SettingsPaletteIndex.GameAvailableProvider = Views.Windows.LauncherWindow.CanStartGame;
-                SettingsPaletteIndex.WallpaperDoorAvailableProvider = () => false;   // owner 2026-11-01: no door on this head
+                // Owner 2026-12-09 (the full 1 to 1): Studio > Wallpaper runs on this head (Platform/WallpaperHead), so the
+                // door is open on Windows and Linux; a Linux desktop with no wallpaper interface says so on the page.
+                SettingsPaletteIndex.WallpaperDoorAvailableProvider = () => true;
                 // WPF App.xaml.cs:312: the race's door asks this head's prize store (P31).
                 ConditioningControlPanel.Services.Race.RacingAccess.IsGrantedProvider = id => Platform.PrizeOwnership.IsGranted(id);
                 // WPF App.xaml.cs:313: the race charts a track through this head's decoder (LibVLC, not NAudio).
@@ -2378,7 +2385,9 @@ namespace ConditioningControlPanel.Avalonia
             try { SaveAchievementsOnExit(_achievementSaveTimer, Achievements); } catch { /* the store logs write failures */ }
             ArmExitBackstop();
             // WPF App.xaml.cs:5936 restores the desktop before slow teardown.
+            // The collage first, then the Takeover picture; then WPF StopAndFlush's wait for the moving one.
             try { Platform.WallpaperHead.Service?.ShutdownAsync().Wait(TimeSpan.FromSeconds(3)); } catch { }
+            try { Platform.WallpaperHead.Service?.Dynamic?.WaitStopped(TimeSpan.FromSeconds(3)); } catch { }
             ExitStep("media and libvlc teardown");
 
             FlushEmiDeskOnExit();   // #5632: appClosing flinch, unwire, then save emi-desk.json now

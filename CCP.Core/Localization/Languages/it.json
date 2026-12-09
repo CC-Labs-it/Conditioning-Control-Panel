@@ -2321,6 +2321,7 @@
   "hint_wallpaper_desktop_kept": "Il desktop usa una presentazione, Spotlight o un'immagine diversa per schermo. Statico e Immagine tua li interromperebbero, quindi restano spenti. Dinamico non li tocca.",
   "hint_wallpaper_dynamic_perf": "Dinamico è spento finché la Modalità prestazioni è attiva. Statico e Immagine tua funzionano.",
   "hint_wallpaper_dynamic_unavailable": "Dinamico non può funzionare su questo PC: Statico lo sostituisce fino alla prossima apertura.",
+  "hint_wallpaper_desktop_unsupported": "Questo desktop ({0}) non ha un'impostazione dello sfondo che CCP possa cambiare e poi rimettere, quindi Statico e Immagine tua restano spenti qui. GNOME, KDE Plasma, XFCE, Cinnamon e MATE funzionano.",
   "setting_wallpaper_fit": "Adattamento",
   "tooltip_wallpaper_fit": "Come si dispone l'immagine su ogni schermo. Impostazione di Windows tiene la tua. La tua torna quando lo sfondo si ferma.",
   "wallpaper_fit_windows": "Impostazione di Windows",
