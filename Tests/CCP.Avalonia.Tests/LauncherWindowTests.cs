@@ -697,10 +697,13 @@ public sealed class LauncherWindowTests
         CoreSettings.Current.MotionLevel = MotionLevel.Full;
         CoreAccount.IsLoggedInProvider = () => true;
         CoreEntitlement.HasLabProvider = () => false;
-        var oldPass = CoreEntitlement.IntakePassAvailableProvider;
+        var oldPremium = CoreAccount.HasPremiumAccessProvider;
+        var oldWeek = CoreSettings.Current.IntakePassSpentWeek;
         try
         {
-            CoreEntitlement.IntakePassAvailableProvider = () => false;
+            // The intake tile padlocks on WPF's !IntakePass.CanStartIntake: free, weekly pass spent.
+            CoreAccount.HasPremiumAccessProvider = () => false;
+            CoreSettings.Current.IntakePassSpentWeek = ConditioningControlPanel.Services.IntakePassService.CurrentWeekKey();
             LauncherWindow.BackToLauncher(shell);
             shell.StepLauncherFade(1);
             Dispatcher.UIThread.RunJobs();
@@ -713,7 +716,11 @@ public sealed class LauncherWindowTests
             tile = (Border)w.FindControl<UniformGrid>("GamesGrid")!.Children[^1];
             Assert.False(global::ConditioningControlPanel.Avalonia.Controls.TierFxBorder.HasBand(tile));
         }
-        finally { CoreEntitlement.IntakePassAvailableProvider = oldPass; }
+        finally
+        {
+            CoreAccount.HasPremiumAccessProvider = oldPremium;
+            CoreSettings.Current.IntakePassSpentWeek = oldWeek;
+        }
     });
 
     [Fact]

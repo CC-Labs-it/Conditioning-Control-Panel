@@ -181,14 +181,22 @@ public sealed class LauncherDoorsTests
 
         CoreSettings.Current.LauncherLastPlayedId = "intake";
         CoreEntitlement.HasLabProvider = () => false;
-        var oldPass = CoreEntitlement.IntakePassAvailableProvider;
+        var oldPremium = CoreAccount.HasPremiumAccessProvider;
+        var oldWeek = CoreSettings.Current.IntakePassSpentWeek;
         try
         {
-            CoreEntitlement.IntakePassAvailableProvider = () => false;   // Graded Intake is locked
+            // Graded Intake is locked on WPF's !IntakePass.CanStartIntake (LauncherCatalogue.cs:311): a free
+            // account whose weekly pass is spent.
+            CoreAccount.HasPremiumAccessProvider = () => false;
+            CoreSettings.Current.IntakePassSpentWeek = ConditioningControlPanel.Services.IntakePassService.CurrentWeekKey();
             w.SeatDoorPage(null);
             Assert.Null(w.ContinueButton);
         }
-        finally { CoreEntitlement.IntakePassAvailableProvider = oldPass; }
+        finally
+        {
+            CoreAccount.HasPremiumAccessProvider = oldPremium;
+            CoreSettings.Current.IntakePassSpentWeek = oldWeek;
+        }
     });
 
     [Fact]
