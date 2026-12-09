@@ -1442,8 +1442,8 @@ public sealed partial class FriendsDrawerTests
             Assert.True(more.ContextMenu!.IsOpen);   // the click opens the request menu, not just the right-click
             Assert.Equal("friends-request-menu:u_req", more.ContextMenu.Tag);
             more.ContextMenu.Close();
-        }
-        finally { host.Content = null; host.Close(); }
+            // The host stays up to the end: a drawer that left its window is a closed drawer (#6482) and a
+            // closed drawer shows no result line (#6462), so the report is made while it is still shown.
         var menu = Tagged<Border>(d, "friends-request-in:u_req")!.ContextMenu!;
         var items = menu.ItemsSource!.Cast<MenuItem>().ToList();
         Assert.Equal(new[] { "friends-menu-item:block", "friends-menu-item:report" }, items.Select(i => (string)i.Tag!));
@@ -1455,6 +1455,8 @@ public sealed partial class FriendsDrawerTests
         Assert.Contains("u_req", Assert.Single(wire.Reports));
         Assert.DoesNotContain("in:u_req", wire.Reports[0]);
         Assert.Equal(Loc.Get("friends_report_done"), Tagged<TextBlock>(d, "friends-result")!.Text);
+        }
+        finally { host.Content = null; host.Close(); }
     });
 
     /// <summary>WPF FriendsSfx on the block paths (.Honesty.cs:35/121, .Blocked.cs:143/240-247): a refused
