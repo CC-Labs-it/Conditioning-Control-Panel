@@ -222,12 +222,16 @@
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="Foreground" Value="Black"/>
     <Setter Property="Padding" Value="1"/>
+    <Setter Property="CornerRadius" Value="0"/>
     <Setter Property="HorizontalContentAlignment" Value="Center"/>
     <Setter Property="VerticalContentAlignment" Value="Center"/>
     <Setter Property="Template">
       <ControlTemplate TargetType="Button">
+        <!-- CornerRadius: a WPF <Style TargetType="Border"> in Button.Resources rounds Aero2's border
+             (QuizWindow.xaml:428-432); CornerRadius on the button is that here. -->
         <Border x:Name="border" Background="{TemplateBinding Background}"
-                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                CornerRadius="{TemplateBinding CornerRadius}">
           <ContentPresenter x:Name="contentPresenter" Margin="{TemplateBinding Padding}"
                             Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
                             HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
