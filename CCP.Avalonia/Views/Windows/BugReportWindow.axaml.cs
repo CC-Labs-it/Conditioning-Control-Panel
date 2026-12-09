@@ -248,8 +248,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             if (_closed) return;
             var caption = Loc.Get(_kind == ReportKind.Suggestion ? "suggestion_title" : "bug_report_title");
-            var message = Loc.Get("bug_report_error_toast") +
-                (string.IsNullOrWhiteSpace(detail) ? string.Empty : "\n\n" + detail);
+            // WPF BugReportWindow.xaml.cs:196-219 always appends "\n\n" + the detail, even an empty one.
+            // Its MessageBox carries a Warning (refused) or Error (thrown) mark; this head's MessageDialog
+            // has no icon set, so the text is the whole of it.
+            var message = ErrorText(detail);
             try
             {
                 await Views.Dialogs.MessageDialog.ShowAsync(this, caption, message);
@@ -266,6 +268,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _btnCancel.IsEnabled = true;
             _txtStatus.Text = string.Empty;
         }
+
+        internal static string ErrorText(string? detail) => Loc.Get("bug_report_error_toast") + "\n\n" + (detail ?? "");
 
         private void BtnCancel_Click(object? sender, RoutedEventArgs e)
         {

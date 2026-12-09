@@ -264,6 +264,10 @@ public sealed class BugReportWorkflowTests
                 var error = await WaitForOwnedAsync<MessageDialog>(dialog);
                 Assert.Contains("Could not send", error.FindControl<TextBlock>("TxtMessage")!.Text);
                 Assert.Contains("HTTP 400", error.FindControl<TextBlock>("TxtMessage")!.Text);
+                Assert.StartsWith(Loc.Get("bug_report_error_toast") + "\n\n", error.FindControl<TextBlock>("TxtMessage")!.Text);
+                // WPF BugReportWindow.xaml.cs:198, 216: the blank-line tail is there even with no detail.
+                Assert.Equal(Loc.Get("bug_report_error_toast") + "\n\n", BugReportWindow.ErrorText(null));
+                Assert.Equal(Loc.Get("bug_report_error_toast") + "\n\n", BugReportWindow.ErrorText(""));
                 Click(error, error.FindControl<Button>("BtnOk")!);
                 await WaitUntilAsync(() => dialog.FindControl<Button>("BtnSend")!.IsEnabled);
 
