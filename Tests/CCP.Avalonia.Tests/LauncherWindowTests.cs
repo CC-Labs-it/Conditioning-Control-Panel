@@ -135,8 +135,11 @@ public sealed class LauncherWindowTests
         public void OnUiThread(Action action) => action();
     }
 
-    private static Button JoinButton(MenuItem row) =>
-        (Button)((Grid)((Border)row.Header!).Child!).Children[2];
+    /// <summary>The lobby drop's rows: a card Border per table (WPF DropRow), then the "Open lobby" button.</summary>
+    private static Controls LobbyRows(LauncherWindow w) => w.LobbyDropPanel.Children;
+    private static Border LobbyRow(LauncherWindow w, int i) => (Border)LobbyRows(w)[i];
+    private static Button LobbyOpenPage(LauncherWindow w) => (Button)LobbyRows(w)[^1];
+    private static Button JoinButton(Border row) => (Button)((Grid)row.Child!).Children[2];
 
     [Fact]
     public void RunLeavesNoSocialBadgeBehind()
@@ -211,20 +214,20 @@ public sealed class LauncherWindowTests
             Assert.Equal(2, calls);
             launcher.FindControl<Button>("LobbyChip")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.True(launcher.IsVisible);
-            var menu = launcher.FindControl<Button>("LobbyChip")!.ContextMenu!;
-            Assert.True(menu.IsOpen);
+            Assert.True(launcher.LobbyDropPopup.IsOpen);
             Assert.Equal(1, ConditioningControlPanel.Services.UI.NavBadges.Seen(ConditioningControlPanel.Services.UI.NavSections.Social));
             Assert.Equal(LauncherWindow.LobbyChipOpacity(1, 1), launcher.FindControl<Button>("LobbyChip")!.Opacity);
             Assert.Equal(0.60, LauncherWindow.LobbyChipOpacity(1, 1), 6);
             Assert.Equal(1.0, LauncherWindow.LobbyChipOpacity(2, 1));
-            var card = Assert.IsType<Border>(((MenuItem)menu.Items[0]!).Header);
+            var card = LobbyRow(launcher, 0);
             var grid = Assert.IsType<Grid>(card.Child);
-            Assert.NotNull(Assert.IsType<Image>(grid.Children[0]).Source);
+            Assert.NotNull(Assert.IsType<Border>(grid.Children[0]).Background);
             var words = Assert.IsType<StackPanel>(grid.Children[1]);
             Assert.Contains(words.Children.OfType<TextBlock>(), text => text.Text!.Contains("Host"));
             Assert.IsType<Button>(grid.Children[2]);
             Assert.True(calls >= 3);
-            ((MenuItem)menu.Items[1]!).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            LobbyOpenPage(launcher).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.False(launcher.LobbyDropPopup.IsOpen);
             Assert.Equal("availablesubjects", shell.CurrentTab);
             Assert.False(launcher.IsVisible);
         }
@@ -244,10 +247,66 @@ public sealed class LauncherWindowTests
             launcher.Show();
             var chip = launcher.FindControl<Button>("LobbyChip")!;
             chip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            var menu = chip.ContextMenu!;
-            Assert.Equal(global::Avalonia.Media.Color.Parse("#F2160B22"), Assert.IsType<global::Avalonia.Media.SolidColorBrush>(menu.Background).Color);
-            var row = (MenuItem)menu.Items[0]!;
-            var frame = (Border)row.Header!;
+            // WPF Lobby.cs:45-63: the chip is a Sky pill (fill 0.20, rim 0.40, radius 14) with Fredoka 13 SemiBold white words.
+            var pill = Assert.IsType<Border>(chip.Content);
+            var sky = global::Avalonia.Media.Color.FromRgb(0x5F, 0xB0, 0xFF);
+            Assert.Equal(ConditioningControlPanel.Avalonia.Views.Controls.NavStripRules.WithAlpha(sky, 0.20), ((global::Avalonia.Media.ISolidColorBrush)pill.Background!).Color);
+            Assert.Equal(ConditioningControlPanel.Avalonia.Views.Controls.NavStripRules.WithAlpha(sky, 0.40), ((global::Avalonia.Media.ISolidColorBrush)pill.BorderBrush!).Color);
+            Assert.Equal(new CornerRadius(14), pill.CornerRadius);
+            Assert.Equal(new Thickness(12, 4, 12, 5), pill.Padding);
+            Assert.Equal(new Thickness(0, 0, 12, 0), chip.Margin);
+            var chipWords = Assert.IsType<TextBlock>(pill.Child);
+            Assert.Equal(13, chipWords.FontSize);
+            Assert.Equal(global::Avalonia.Media.FontWeight.SemiBold, chipWords.FontWeight);
+            Assert.Contains("Fredoka", chipWords.FontFamily.ToString());
+            // WPF Lobby.cs:66-75, 131-141: a popup over the chip, 8 px up, holding the glass card.
+            Assert.True(launcher.LobbyDropPopup.IsOpen);
+            Assert.Equal(PlacementMode.Top, launcher.LobbyDropPopup.Placement);
+            Assert.Equal(-8, launcher.LobbyDropPopup.VerticalOffset);
+            var shellCard = Assert.IsType<Border>(launcher.LobbyDropPopup.Child);
+            Assert.Equal(global::Avalonia.Media.Color.Parse("#F2160B22"), ((global::Avalonia.Media.ISolidColorBrush)shellCard.Background!).Color);
+            Assert.Equal(380, shellCard.Width);
+            var row = LobbyRow(launcher, 0);
+            var frame = row;
+            // WPF DropRow: radius 13, padding 8/7, 6 px under, a glass gradient; a 36 px rimmed icon; a Fredoka title.
+            Assert.Equal(new CornerRadius(13), row.CornerRadius);
+            Assert.Equal(new Thickness(0, 0, 0, 6), row.Margin);
+            Assert.IsAssignableFrom<global::Avalonia.Media.ILinearGradientBrush>(row.Background);
+            var rowGrid = (Grid)row.Child!;
+            var icon = Assert.IsType<Border>(rowGrid.Children[0]);
+            Assert.Equal(36, icon.Width);
+            Assert.Equal(new CornerRadius(10), icon.CornerRadius);
+            var rowTitle = (TextBlock)((StackPanel)rowGrid.Children[1]).Children[0];
+            Assert.Contains("Fredoka", rowTitle.FontFamily.ToString());
+            Assert.Equal(14, rowTitle.FontSize);
+            // The Join key: a #FF8CC0 to #FF5FA2 face over a #B23A6B base, Fredoka 13 Bold #2A0618.
+            var keyGrid = (Grid)JoinButton(row).Content!;
+            var under = (Border)keyGrid.Children[0];
+            var keyFace = (Border)keyGrid.Children[1];
+            Assert.Equal(global::Avalonia.Media.Color.FromRgb(0xB2, 0x3A, 0x6B), ((global::Avalonia.Media.ISolidColorBrush)under.Background!).Color);
+            var faceStops = ((global::Avalonia.Media.IGradientBrush)keyFace.Background!).GradientStops;
+            Assert.Equal(global::Avalonia.Media.Color.FromRgb(0xFF, 0x8C, 0xC0), faceStops[0].Color);
+            Assert.Equal(global::Avalonia.Media.Color.FromRgb(0xFF, 0x5F, 0xA2), faceStops[1].Color);
+            Assert.True(JoinButton(row).IsEnabled);
+            // "Open lobby": centred, #FF9CC8.
+            var open = LobbyOpenPage(launcher);
+            Assert.Equal(global::Avalonia.Layout.HorizontalAlignment.Center, open.HorizontalAlignment);
+            Assert.Equal(global::Avalonia.Media.Color.FromRgb(0xFF, 0x9C, 0xC8), ((global::Avalonia.Media.ISolidColorBrush)((TextBlock)open.Content!).Foreground!).Color);
+            // Keyboard: the chip again closes it; Enter on the chip opens it with the focus on the first Join.
+            // The chip, like everything in the drop, plays no cue (WPF ToggleLobbyDrop).
+            var cues = new List<string>();
+            var oldShot = CoreAudio.PlayOneShotProvider;
+            CoreAudio.PlayOneShotProvider = (_, _, tag, _, _) => cues.Add(tag);
+            try { chip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); }
+            finally { CoreAudio.PlayOneShotProvider = oldShot; }
+            Assert.DoesNotContain("launcher-click", cues);
+            Assert.False(launcher.LobbyDropPopup.IsOpen);
+            chip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });   // a Button clicks on Enter
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(launcher.LobbyDropPopup.IsOpen);
+            Assert.True(JoinButton(LobbyRow(launcher, 0)).IsFocused);
+            row = LobbyRow(launcher, 0);
+            frame = row;
             var scale = Assert.IsType<global::Avalonia.Media.ScaleTransform>(frame.RenderTransform);
             var pointer = new Pointer(1, PointerType.Mouse, true);
             frame.RaiseEvent(new PointerEventArgs(InputElement.PointerEnteredEvent, frame, pointer, launcher, default, 0, PointerPointProperties.None, KeyModifiers.None));
@@ -255,7 +314,8 @@ public sealed class LauncherWindowTests
             frame.RaiseEvent(new PointerEventArgs(InputElement.PointerExitedEvent, frame, pointer, launcher, default, 0, PointerPointProperties.None, KeyModifiers.None));
             Assert.Equal(1, scale.ScaleX);
             var join = JoinButton(row);
-            var travel = Assert.IsType<global::Avalonia.Media.TranslateTransform>(join.RenderTransform);
+            // WPF: the face travels, the base stays.
+            var travel = Assert.IsType<global::Avalonia.Media.TranslateTransform>(((Grid)join.Content!).Children[1].RenderTransform);
             join.RaiseEvent(new PointerPressedEventArgs(join, pointer, launcher, default, 0,
                 new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed), KeyModifiers.None));
             Assert.Equal(3, travel.Y);
@@ -279,12 +339,11 @@ public sealed class LauncherWindowTests
             shell.Hide(); launcher.Show();
             var chip = launcher.FindControl<Button>("LobbyChip")!;
             chip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            var menu = chip.ContextMenu!;
-            var page = (MenuItem)menu.Items[^1]!;
-            Assert.True(menu.IsOpen);
+            var page = LobbyOpenPage(launcher);
+            Assert.True(launcher.LobbyDropPopup.IsOpen);
             ld.Activate(TimeSpan.FromMinutes(30));
-            Assert.False(menu.IsOpen);
-            page.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.False(launcher.LobbyDropPopup.IsOpen);
+            page.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.True(launcher.IsVisible); Assert.False(shell.IsVisible);
         }
         finally { ld.Deactivate(); launcher.Close(); }
@@ -305,7 +364,7 @@ public sealed class LauncherWindowTests
             var chip = launcher.FindControl<Button>("LobbyChip")!;
             chip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             CoreSettings.Current.MotionLevel = MotionLevel.Full;
-            ((MenuItem)chip.ContextMenu!.Items[^1]!).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            LobbyOpenPage(launcher).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.True(launcher.IsVisible);
             ld.Activate(TimeSpan.FromMinutes(30));
             launcher.FinishExit();
@@ -335,7 +394,7 @@ public sealed class LauncherWindowTests
         {
             var chip = launcher.FindControl<Button>("LobbyChip")!;
             chip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            JoinButton((MenuItem)chip.ContextMenu!.Items[0]!).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            JoinButton(LobbyRow(launcher, 0)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         }
         try
         {
@@ -378,7 +437,7 @@ public sealed class LauncherWindowTests
         {
             var chip = launcher.FindControl<Button>("LobbyChip")!;
             chip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            var join = JoinButton((MenuItem)chip.ContextMenu!.Items[0]!);
+            var join = JoinButton(LobbyRow(launcher, 0));
             Assert.True(join.IsEnabled);
             join.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         }
@@ -394,7 +453,7 @@ public sealed class LauncherWindowTests
             shell.Hide(); launcher.Show();
             var chip = launcher.FindControl<Button>("LobbyChip")!;
             chip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            var join = JoinButton((MenuItem)chip.ContextMenu!.Items[0]!);
+            var join = JoinButton(LobbyRow(launcher, 0));
             signedIn = false;
             join.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Null(ConditioningControlPanel.Avalonia.Views.Games.GameWindow.OpenForTests(ConditioningControlPanel.Avalonia.Views.Games.GameWindow.GoonId));
@@ -459,12 +518,12 @@ public sealed class LauncherWindowTests
             launcher.Show();
             var chip = launcher.FindControl<Button>("LobbyChip")!;
             chip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            var join = JoinButton((MenuItem)chip.ContextMenu!.Items[0]!);
+            var join = JoinButton(LobbyRow(launcher, 0));
             signedIn = false;
             join.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
             Assert.Equal(0, launches);
-            Assert.False(chip.ContextMenu.IsOpen);
+            Assert.False(launcher.LobbyDropPopup.IsOpen);
             Assert.True(LoginOpen(launcher));
         }
         finally
@@ -491,7 +550,7 @@ public sealed class LauncherWindowTests
             launcher.Show();
             var chip = launcher.FindControl<Button>("LobbyChip")!;
             chip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            var row = (MenuItem)chip.ContextMenu!.Items[0]!;
+            var row = LobbyRow(launcher, 0);
             var join = JoinButton(row);
             Assert.True(join.IsEnabled);
             join.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -520,7 +579,7 @@ public sealed class LauncherWindowTests
             launcher.Show();
             var chip = launcher.FindControl<Button>("LobbyChip")!;
             chip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            JoinButton((MenuItem)chip.ContextMenu!.Items[0]!).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            JoinButton(LobbyRow(launcher, 0)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.False(token.IsCancellationRequested);
             ld.Activate(TimeSpan.FromMinutes(30));
             Dispatcher.UIThread.RunJobs();

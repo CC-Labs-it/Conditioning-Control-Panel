@@ -125,6 +125,17 @@
         </ControlTheme>
         <!-- A door card (LauncherWindow.Doors.cs): a Button so Enter, Space and UI Automation's Invoke
              open it; the template draws nothing of its own, the card is its content. -->
+        <!-- WPF LauncherWindow.Lobby.cs BareTemplate: a button that is only its content (the lobby chip and drop). -->
+        <ControlTheme x:Key="LauncherBareButton" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <ControlTemplate TargetType="Button">
+                    <ContentPresenter x:Name="PART_ContentPresenter" Content="{TemplateBinding Content}" Background="Transparent"/>
+                </ControlTemplate>
+            </Setter>
+        </ControlTheme>
         <ControlTheme x:Key="LauncherDoorButton" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Padding" Value="0"/>
@@ -453,9 +464,22 @@
             <Grid ColumnDefinitions="*,Auto">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
             <friends:FriendsRailChip x:Name="FriendsChip" Margin="-8,0,10,0"/>
-            <Button x:Name="LobbyChip" Theme="{StaticResource LauncherLink}" Click="LobbyChip_Click" Margin="0,0,10,0">
-                <TextBlock x:Name="LobbyChipText"/>
+            <!-- WPF LauncherWindow.Lobby.cs:45-63: a pill in the Social hue (Sky at 0.20, rim at 0.40), never a link. -->
+            <Button x:Name="LobbyChip" Theme="{StaticResource LauncherBareButton}" Click="LobbyChip_Click" Margin="0,0,12,0"
+                    VerticalAlignment="Center" Tag="launcher-lobby-chip">
+                <Border x:Name="LobbyChipPill" CornerRadius="14" Padding="12,4,12,5" Background="#335FB0FF" BorderBrush="#665FB0FF"
+                        BorderThickness="1">
+                    <TextBlock x:Name="LobbyChipText" FontFamily="Fredoka, Segoe UI" FontSize="13" FontWeight="SemiBold" Foreground="White"/>
+                </Border>
             </Button>
+            <!-- WPF LauncherWindow.Lobby.cs:66-86, 131-141: the drop is a popup over the chip holding a glass card of
+                 up to six table rows and "Open lobby"; LauncherWindow.Lobby.cs fills it. -->
+            <Popup x:Name="LobbyDrop" PlacementTarget="LobbyChip" Placement="Top" VerticalOffset="-8" IsLightDismissEnabled="True">
+                <Border x:Name="LobbyDropShell" Width="380" CornerRadius="16" Padding="12" Background="#F2160B22"
+                        BorderBrush="#40FFFFFF" BorderThickness="1">
+                    <StackPanel x:Name="LobbyDropRows"/>
+                </Border>
+            </Popup>
             <Button x:Name="WhatsNewLink" Theme="{StaticResource LauncherLink}" HorizontalAlignment="Left"
                     VerticalAlignment="Center" Click="WhatsNew_Click">
                 <TextBlock Text="{loc:Str launcher_link_whats_new}"/>

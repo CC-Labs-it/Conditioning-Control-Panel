@@ -3,10 +3,16 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
+using Avalonia.Styling;
+using Avalonia.VisualTree;
+using ConditioningControlPanel.Services.Safety;
 using ConditioningControlPanel.Avalonia.Helpers;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
@@ -40,12 +46,12 @@ public partial class LauncherWindow
     internal Func<string, bool> OpenLobbyUrl = Platform.ExternalOpener.Open;
     private LobbyPoll? _lobby;
     private DispatcherTimer? _lobbyTimer;
-    private ContextMenu? _lobbyDrop;
     private IDisposable? _lobbyLease;
     private System.Threading.CancellationTokenSource? _lobbyClaim;
 
     private void StartLobby()
     {
+        HookLobbyDrop();
         if (_lobby == null)
         {
             _lobby = CreateLobby();
@@ -71,7 +77,7 @@ public partial class LauncherWindow
     {
         _lobbyTimer?.Stop();
         if (_openTablesHooked) { GoonOpenTables.Changed -= OnOpenTablesChanged; _openTablesHooked = false; }
-        _lobbyDrop?.Close();
+        LobbyDrop.IsOpen = false;
         _lobbyLease?.Dispose();
         _lobbyLease = null;
     }
@@ -125,95 +131,199 @@ public partial class LauncherWindow
         LobbyChip.Opacity = LobbyChipOpacity(snapshot.OpenCount, NavBadges.Seen(NavSections.Social));
         LobbyChipText.Text = snapshot.OpenCount > 0
             ? Loc.GetF("launcher_lobby_open", snapshot.OpenCount) : Loc.Get("launcher_lobby");
-        if (_lobbyDrop is { IsOpen: true }) FillLobbyDrop(_lobbyDrop, snapshot);
+        // WPF PaintLobbyChip refills the drop with every change, open or not.
+        FillLobbyDrop(snapshot);
     }
+
+    private bool _lobbyKeyed, _lobbyDropHooked;
+
+    /// <summary>The drop's popup (WPF LauncherWindow.Lobby.cs:66-86) and its rows (tests).</summary>
+    internal Popup LobbyDropPopup => LobbyDrop;
+    internal StackPanel LobbyDropPanel => LobbyDropRows;
+
+    /// <summary>WPF ToggleLobbyDrop: the chip opens and closes the drop, freshly painted. Stricter here, kept: never
+    /// under Lockdown. A drop opened from the keyboard puts the focus on its first button.</summary>
     private void LobbyChip_Click(object? sender, RoutedEventArgs e)
     {
+        bool keyed = _lobbyKeyed;
+        _lobbyKeyed = false;
         if (MainShellWindow.LockdownActive || _lobby == null) return;
-        var menu = new ContextMenu { Placement = PlacementMode.Top, Width = 380,
-            Background = new SolidColorBrush(Color.Parse("#F2160B22")),
-            BorderBrush = new SolidColorBrush(Color.Parse("#40FFFFFF")), BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(16), Padding = new Thickness(12) };
-        FillLobbyDrop(menu, _lobby.Snapshot);
-        menu.Opened += (_, _) =>
+        HookLobbyDrop();
+        if (LobbyDrop.IsOpen) { LobbyDrop.IsOpen = false; return; }
+        PaintLobby(_lobby.Snapshot);
+        LobbyDrop.IsOpen = true;
+        // Keyboard opening puts the focus on the first Join (or "Open lobby"), once the drop's root is up.
+        if (keyed)
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (LobbyDrop.IsOpen && LobbyDropRows.GetLogicalDescendants().OfType<Button>().FirstOrDefault(b => b.IsEffectivelyEnabled) is { } first)
+                    first.Focus(NavigationMethod.Tab);
+            }, DispatcherPriority.Input);
+    }
+
+    private void HookLobbyDrop()
+    {
+        if (_lobbyDropHooked) return;
+        _lobbyDropHooked = true;
+        LobbyChip.AddHandler(KeyDownEvent, (_, e) => { if (e.Key is Key.Enter or Key.Space) _lobbyKeyed = true; }, RoutingStrategies.Tunnel);
+        LobbyDrop.Opened += (_, _) =>
         {
-            _lobbyLease ??= _lobby.Watch();
+            _lobbyLease ??= _lobby?.Watch();
+            // Opening the drop is seeing the tables: the chip dims until more open.
             NavBadges.MarkSeen(NavSections.Social);
             LobbyChip.Opacity = LobbyChipOpacity(NavBadges.Get(NavSections.Social), NavBadges.Seen(NavSections.Social));
+            FadeInLobbyDrop();
         };
-        menu.Closed += (_, _) => { _lobbyLease?.Dispose(); _lobbyLease = null; };
-        _lobbyDrop = menu;
-        LobbyChip.ContextMenu = menu;
-        menu.Open(LobbyChip);
+        LobbyDrop.Closed += (_, _) => { _lobbyLease?.Dispose(); _lobbyLease = null; };
     }
+
+    /// <summary>WPF PopupAnimation.Fade when transitions are allowed (it opens without one otherwise, and closes at
+    /// once either way, as WPF's does). Gentle Visuals only lengthens it.</summary>
+    private void FadeInLobbyDrop()
+    {
+        LobbyDropShell.Transitions = null;
+        if (!Env.AllowTransitions) { LobbyDropShell.Opacity = 1; return; }
+        LobbyDropShell.Opacity = 0;
+        LobbyDropShell.Transitions = new Transitions { new DoubleTransition { Property = OpacityProperty,
+            Duration = TimeSpan.FromMilliseconds(GentleVisuals.FadeMs(LobbyDropFadeMs)), Easing = new LinearEasing() } };
+        Dispatcher.UIThread.Post(() => LobbyDropShell.Opacity = 1, DispatcherPriority.Render);
+    }
+
+    /// <summary>WPF's Popup fade length (PopupAnimation.Fade).</summary>
+    private const int LobbyDropFadeMs = 150;
+
     internal static double LobbyChipOpacity(int count, int seen) =>
         count <= 0 || NavBadges.IsFresh(count, seen) ? 1.0 : MainShellWindow.NavBadgeSeenOpacity + 0.15;
 
-    private void FillLobbyDrop(ContextMenu menu, LobbySnapshot snapshot)
+    private static readonly FontFamily LobbyFont = new("Fredoka, Segoe UI");
+
+    /// <summary>WPF FillLobbyDrop (Lobby.cs:153-178): at most six joinable tables, friends first, then "Open lobby" in
+    /// #FF9CC8; with none, the empty line at 0.75.</summary>
+    private void FillLobbyDrop(LobbySnapshot snapshot)
     {
-        menu.Items.Clear();
+        var panel = LobbyDropRows;
+        panel.Children.Clear();
         var rows = snapshot.Joinable.Take(6).ToList();
         if (rows.Count == 0)
-            menu.Items.Add(new MenuItem { Header = Loc.Get(snapshot.SignedIn ? "lobby_empty_open" : "lobby_signed_out"), IsEnabled = false });
-        foreach (var row in rows)
+            panel.Children.Add(LobbyLine(Loc.Get(snapshot.SignedIn ? "lobby_empty_open" : "lobby_signed_out"), 13, 0.75, new Thickness(6, 4, 6, 10)));
+        var gates = ReadLobbyGates();
+        foreach (var row in rows) panel.Children.Add(LobbyDropRow(new LobbyCardView(row, gates)));
+
+        var label = LobbyLine(Loc.Get("launcher_lobby_open_page"), 13, 1, new Thickness(0));
+        label.Foreground = LobbyOpenPageInk;
+        var open = new Button
         {
-            var card = new LobbyCardView(row, ReadLobbyGates());
-            var artPath = row.Game switch
-            {
-                LobbyGame.Chess => "features/piecebypiece.png",
-                LobbyGame.Goon => "features/goon_game_tile.png",
-                LobbyGame.Race => "features/race.png",
-                _ => "features/lobby_remote.png"
-            };
-            var art = new Image { Width = 36, Height = 36, Stretch = Stretch.UniformToFill,
-                Source = ModArt.TryLoad(artPath, 96), Margin = new Thickness(0, 0, 10, 0) };
-            var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children =
-            {
-                new TextBlock { Text = card.Title, FontSize = 14, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis },
-                new TextBlock { Text = card.Line, FontSize = 11.5, Opacity = 0.72, TextTrimming = TextTrimming.CharacterEllipsis }
-            } };
-            var join = new Button { Content = new TextBlock { Text = card.ButtonText, FontWeight = FontWeight.Bold,
-                Foreground = new SolidColorBrush(Color.Parse("#2A0618")) }, Opacity = card.ButtonOpacity,
-                Background = new SolidColorBrush(Color.Parse("#FF8CC0")), CornerRadius = new CornerRadius(12),
-                Padding = new Thickness(14, 4, 14, 5),
-                IsEnabled = row.Game is LobbyGame.Chess or LobbyGame.Goon or LobbyGame.Race or LobbyGame.Remote,
-                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
-            var travel = new TranslateTransform();
-            join.RenderTransform = travel;
-            join.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
-            {
-                if (e.GetCurrentPoint(join).Properties.IsLeftButtonPressed) travel.Y = 3;
-            }, RoutingStrategies.Tunnel, handledEventsToo: true);
-            join.AddHandler(InputElement.PointerReleasedEvent, (_, _) => travel.Y = 0, RoutingStrategies.Tunnel, handledEventsToo: true);
-            join.PointerExited += (_, _) => travel.Y = 0;
-            join.PointerCaptureLost += (_, _) => travel.Y = 0;
-            join.Click += (_, e) => { e.Handled = true; _lobbyDrop?.Close(); JoinLobbyRow(row); };
-            var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
-            Grid.SetColumn(text, 1); Grid.SetColumn(join, 2);
-            grid.Children.Add(art); grid.Children.Add(text); grid.Children.Add(join);
-            var frame = new Border { Width = 350, CornerRadius = new CornerRadius(13), Padding = new Thickness(8, 7),
-                Background = new SolidColorBrush(Color.Parse("#24FFFFFF")),
-                BorderBrush = new SolidColorBrush(Color.Parse("#55FFFFFF")), BorderThickness = new Thickness(1), Child = grid };
-            var scale = new ScaleTransform(1, 1);
-            frame.RenderTransform = scale;
-            void Lift(bool on)
-            {
-                scale.Transitions = global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.AllowTransitions ? new Transitions
-                {
-                    new DoubleTransition { Property = ScaleTransform.ScaleXProperty, Duration = TimeSpan.FromMilliseconds(150), Easing = new QuadraticEaseOut() },
-                    new DoubleTransition { Property = ScaleTransform.ScaleYProperty, Duration = TimeSpan.FromMilliseconds(150), Easing = new QuadraticEaseOut() },
-                } : null;
-                scale.ScaleX = scale.ScaleY = on ? 1.02 : 1;
-            }
-            frame.PointerEntered += (_, _) => Lift(true);
-            frame.PointerExited += (_, _) => Lift(false);
-            var item = new MenuItem { Header = frame };
-            menu.Items.Add(item);
-        }
-        var open = new MenuItem { Header = Loc.Get("launcher_lobby_open_page") };
-        open.Click += (_, _) => OpenPanel(p => p.ShowTab("availablesubjects"));
-        menu.Items.Add(open);
+            Content = label, Theme = (ControlTheme)this.FindResource("LauncherBareButton")!,
+            HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0), Tag = "lobby-open-page",
+        };
+        AutomationProperties.SetName(open, label.Text);
+        open.Click += (_, e) =>
+        {
+            e.Handled = true;
+            LobbyDrop.IsOpen = false;
+            OpenPanel(p => p.ShowTab("availablesubjects"));
+        };
+        panel.Children.Add(open);
     }
+
+    private static readonly IBrush LobbyOpenPageInk = new ImmutableSolidColorBrush(Color.FromRgb(0xFF, 0x9C, 0xC8));
+    private static readonly IBrush LobbyIconRim = new ImmutableSolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF));
+    private static readonly IBrush LobbyKeyBase = new ImmutableSolidColorBrush(Color.FromRgb(0xB2, 0x3A, 0x6B));
+    private static readonly IBrush LobbyKeyInk = new ImmutableSolidColorBrush(Color.FromRgb(0x2A, 0x06, 0x18));
+    private static IBrush Vertical(Color top, Color bottom) => new ImmutableLinearGradientBrush(
+        new[] { new ImmutableGradientStop(0, top), new ImmutableGradientStop(1, bottom) },
+        startPoint: new RelativePoint(0, 0, RelativeUnit.Relative), endPoint: new RelativePoint(0, 1, RelativeUnit.Relative));
+    // WPF LinearGradientBrush(a, b, 90): top to bottom.
+    private static readonly IBrush LobbyKeyFace = Vertical(Color.FromRgb(0xFF, 0x8C, 0xC0), Color.FromRgb(0xFF, 0x5F, 0xA2));
+    private static readonly IBrush LobbyCardFill = Vertical(Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF), Color.FromArgb(0x0C, 0xFF, 0xFF, 0xFF));
+    private static readonly IBrush LobbyCardRim = Vertical(Color.FromArgb(0x55, 0xFF, 0xFF, 0xFF), Color.FromArgb(0x0A, 0xFF, 0xFF, 0xFF));
+
+    /// <summary>WPF DropRow (Lobby.cs:180-262): the Lobby page's card. The game's art in a 36 px rimmed square, the
+    /// title in Fredoka, the line at 0.72, and a Join key: a pink gradient face on a darker base that travels 3 px
+    /// down while pressed. The card lifts 1.02 on hover.</summary>
+    private Border LobbyDropRow(LobbyCardView card)
+    {
+        var row = card.Row;
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
+        var icon = new Border
+        {
+            Width = 36, Height = 36, CornerRadius = new CornerRadius(10), Margin = new Thickness(0, 0, 10, 0),
+            VerticalAlignment = VerticalAlignment.Center, BorderBrush = LobbyIconRim, BorderThickness = new Thickness(1),
+            Background = card.ArtBrush,
+        };
+        var title = LobbyLine(card.Title, 14, 1, new Thickness(0));
+        title.FontFamily = LobbyFont;
+        title.FontWeight = FontWeight.SemiBold;
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { title, LobbyLine(card.Line, 11.5, 0.72, new Thickness(0, 1, 0, 0)) } };
+        Grid.SetColumn(text, 1);
+
+        var travel = new TranslateTransform();
+        // WPF ButtonText puts a padlock before Join on a locked table; the Lobby page draws that padlock as an icon.
+        var words = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+        if (card.Locked && row.CanJoin)
+            words.Children.Add(new ConditioningControlPanel.Avalonia.Controls.IconGlyph
+            {
+                Kind = IconKind.LockClosed, Size = 12, Foreground = LobbyKeyInk,
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+        words.Children.Add(new TextBlock
+        {
+            Text = card.ButtonText, FontFamily = LobbyFont, FontSize = 13, FontWeight = FontWeight.Bold, Foreground = LobbyKeyInk,
+        });
+        var face = new Border
+        {
+            CornerRadius = new CornerRadius(12), Padding = new Thickness(14, 4, 14, 5), Margin = new Thickness(0, 0, 0, 3),
+            RenderTransform = travel, Background = LobbyKeyFace, Child = words,
+        };
+        var key = new Grid();
+        key.Children.Add(new Border { CornerRadius = new CornerRadius(12), Margin = new Thickness(0, 3, 0, 0), Background = LobbyKeyBase });
+        key.Children.Add(face);
+        var join = new Button
+        {
+            Content = key, Theme = (ControlTheme)this.FindResource("LauncherBareButton")!,
+            Opacity = card.ButtonOpacity, VerticalAlignment = VerticalAlignment.Center, Tag = "lobby-join",
+        };
+        AutomationProperties.SetName(join, card.ButtonText + ", " + card.Title);
+        join.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
+        {
+            if (e.GetCurrentPoint(join).Properties.IsLeftButtonPressed) travel.Y = 3;
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
+        join.AddHandler(InputElement.PointerReleasedEvent, (_, _) => travel.Y = 0, RoutingStrategies.Tunnel, handledEventsToo: true);
+        join.PointerExited += (_, _) => travel.Y = 0;
+        join.PointerCaptureLost += (_, _) => travel.Y = 0;
+        join.Click += (_, e) => { e.Handled = true; LobbyDrop.IsOpen = false; JoinLobbyRow(row); };
+        Grid.SetColumn(join, 2);
+        grid.Children.Add(icon); grid.Children.Add(text); grid.Children.Add(join);
+
+        var frame = new Border
+        {
+            CornerRadius = new CornerRadius(13), Padding = new Thickness(8, 7, 8, 7), Background = LobbyCardFill,
+            BorderBrush = LobbyCardRim, BorderThickness = new Thickness(1), Child = grid, Margin = new Thickness(0, 0, 0, 6),
+            Tag = "lobby-row",
+        };
+        var scale = new ScaleTransform(1, 1);
+        frame.RenderTransform = scale;
+        void Lift(bool on)
+        {
+            // WPF MotionFx.HoverLift: 1.02 over 150 ms, quad out; snaps with transitions off.
+            scale.Transitions = Env.AllowTransitions ? new Transitions
+            {
+                new DoubleTransition { Property = ScaleTransform.ScaleXProperty, Duration = TimeSpan.FromMilliseconds(150), Easing = new QuadraticEaseOut() },
+                new DoubleTransition { Property = ScaleTransform.ScaleYProperty, Duration = TimeSpan.FromMilliseconds(150), Easing = new QuadraticEaseOut() },
+            } : null;
+            scale.ScaleX = scale.ScaleY = on ? 1.02 : 1;
+        }
+        frame.PointerEntered += (_, _) => Lift(true);
+        frame.PointerExited += (_, _) => Lift(false);
+        return frame;
+    }
+
+    /// <summary>WPF Line (Lobby.cs:264-272): white words at an opacity, trimmed.</summary>
+    private static TextBlock LobbyLine(string text, double size, double opacity, Thickness margin) => new()
+    {
+        Text = text, FontSize = size, Foreground = Brushes.White, Opacity = opacity, Margin = margin,
+        TextTrimming = TextTrimming.CharacterEllipsis,
+    };
     private void JoinLobbyRow(LobbyRow row)
     {
         if (MainShellWindow.LockdownActive || !row.CanJoin || string.IsNullOrEmpty(row.Key)) return;
@@ -247,7 +357,7 @@ public partial class LauncherWindow
     internal static void CancelLobbyClaimForPanic()
     {
         Instance?.CancelLobbyClaim();
-        Instance?._lobbyDrop?.Close();   // like launcher-notes and launcher-friends: no join card survives a panic
+        if (Instance is { } w) w.LobbyDrop.IsOpen = false;   // like launcher-notes and launcher-friends: no join card survives a panic
     }
 
     private void CancelLobbyClaim()

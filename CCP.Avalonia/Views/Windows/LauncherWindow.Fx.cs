@@ -151,8 +151,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // Every button clicks (WPF LauncherSfx.Click in each handler); a tile's Play has its own cue.
             AddHandler(Button.ClickEvent, (_, e) =>
             {
-                // A door has its own cue (Edge on open); Continue's is Play's (LauncherWindow.Doors.cs).
+                // A door has its own cue (Edge on open); Continue plays its own (ContinueClick, LauncherWindow.Doors.cs).
+                // The lobby chip and its drop are silent in WPF (Lobby.cs: ToggleLobbyDrop, JoinFromDrop and the
+                // "Open lobby" press play no cue).
                 if (e.Source is Visual v && !GamesGrid.IsVisualAncestorOf(v) && !DoorsHost.IsVisualAncestorOf(v)
+                    && !ReferenceEquals(v, LobbyChip) && !LobbyDropShell.IsVisualAncestorOf(v)
                     && !(ReferenceEquals(v, BtnSound) && Services.Season.WinterSeason.IsOn)) LauncherSfx.Click();
             }, RoutingStrategies.Bubble, handledEventsToo: true);
             PropertyChanged += (_, e) =>
