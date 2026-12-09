@@ -212,6 +212,22 @@ public sealed partial class GameWindowTests
     }
 
     [Fact]
+    public void Arcademy_OpenAndClose_EnterAndLeaveThePresenceActivity()
+    {
+        var oldHead = FriendsHead.Service;
+        var (svc, _) = FriendsDrawerTests.Service();
+        try
+        {
+            ConditioningControlPanel.Services.Friends.PresenceActivity during = default;
+            ArcademyReadyFrames(() => FriendsHead.Service = svc, (_, _) => during = svc.Activity);
+            // WPF ArcademyHostService.cs:354 enters on launch, DisposeAll :6081 leaves on every close path.
+            Assert.Equal(ConditioningControlPanel.Services.Friends.PresenceActivity.Arcademy, during);
+            Assert.NotEqual(ConditioningControlPanel.Services.Friends.PresenceActivity.Arcademy, svc.Activity);
+        }
+        finally { FriendsHead.Service = oldHead; }
+    }
+
+    [Fact]
     public void Arcademy_PageServer_AnswersModAudioClipsOnly()
     {
         var mod = Directory.CreateTempSubdirectory("arc-mod-").FullName;

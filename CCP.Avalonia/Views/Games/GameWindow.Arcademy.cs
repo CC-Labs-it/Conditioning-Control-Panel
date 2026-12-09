@@ -374,6 +374,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             _arcademyWatch = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
             _arcademyWatch.Tick += (_, _) => ArcademyWatchTick(ArcademyUtcNow());
             _arcademyWatch.Start();
+            // WPF ArcademyHostService.cs:354: the friends list shows "in the Arcademy" while the window is up.
+            try { Platform.FriendsHead.Service?.EnterActivity(ConditioningControlPanel.Services.Friends.PresenceActivity.Arcademy); }
+            catch (Exception ex) { Log.Debug("[Arcademy] presence enter: {E}", ex.Message); }
         }
 
         internal string ArcademyWatchTick(DateTime now)
@@ -423,6 +426,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             ArcademyWalletSyncService.Detach();
             ArcademyPresenceService.Detach();   // WPF ArcademyHostService.cs:6106
             _arcademyMeta?.FlushSave();
+            // WPF DisposeAll :6081, the partner of the enter on open.
+            try { Platform.FriendsHead.Service?.LeaveActivity(ConditioningControlPanel.Services.Friends.PresenceActivity.Arcademy); }
+            catch (Exception ex) { Log.Debug("[Arcademy] presence leave: {E}", ex.Message); }
         }
 
         partial void HandleArcademyMessage(JObject message, ref bool handled)
