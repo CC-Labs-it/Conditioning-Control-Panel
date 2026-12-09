@@ -395,7 +395,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         /// <summary>WPF MainWindow.ProfileBubble.cs:222-227 + Controls/ProfileBubbleFrame.Apply: the worn frame at the
         /// one frame geometry (face / FrameWindowRatio) replaces the pink ring, under the glow ring and the tier badge;
-        /// no frame shows the pink ring. Art through the profile card's own call (AdornedAvatar: ModArt.ShopFrame).</summary>
+        /// no frame shows the pink ring. Art through the shared frame call at the bubble's drawn size, so a drawn frame gets its small still (WPF CosmeticsCatalog.GetFrameImage).</summary>
         internal void ApplyProfileBubbleFrame(string? frameId)
         {
             if (Named<Grid>("ProfileBubbleVisual") is not { } visual || Named<Ellipse>("ProfileBubbleFill") is not { } fill
@@ -403,7 +403,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var box = double.IsNaN(visual.Width) ? visual.Bounds.Width : visual.Width;
             var face = box - fill.Margin.Left - fill.Margin.Right;   // the picture's circle (28 of 34)
             var size = face / ShopCosmeticsRegistry.FrameWindowRatio;
-            var art = face > 0 ? Helpers.ModArt.ShopFrame(frameId) : null;
+            var art = face > 0 ? Helpers.ModArt.ShopFrame(frameId, size) : null;   // WPF ProfileBubbleFrame.cs:26 GetFrameImage(frameId, size): the small drawing
             if (art == null)
             {
                 if (_profileBubbleFrame != null) _profileBubbleFrame.IsVisible = false;
