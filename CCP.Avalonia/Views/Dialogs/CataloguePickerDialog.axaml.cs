@@ -36,10 +36,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
     ///    <c>RoutingStrategies.Tunnel</c>.
     ///  - <c>WindowChromeHelper.ApplyDarkTitleBar</c> is a Win32 head service and is dropped:
     ///    the window has no system decorations to darken.
-    ///  - The remote thumbnail is not fetched (see <see cref="BuildThumbnail"/>), so every row draws
-    ///    the placeholder tile. WPF shows the server's http(s) thumbnail_url image
-    ///    (CataloguePickerDialog.xaml.cs:214-230) and only falls back to the placeholder without one:
-    ///    a visible regression, not parity.
+    ///  - WPF's <c>new BitmapImage(uri)</c> downloads the server's http(s) thumbnail_url on its own; Avalonia's
+    ///    Bitmap takes a stream, so <see cref="BuildThumbnail"/> fetches it off the UI thread (guarded handler,
+    ///    capped) and keeps the placeholder up until it lands, and for good when it fails.
     ///  - <see cref="CatalogueEntry"/> is the Core record (CCP.Core/Services/Catalogue/CatalogueLookup.cs).
     ///
     /// <para>Opened by <c>MainShellWindow.OpenCataloguePickerDialog</c> (MainShellWindow.DeeperTab.cs),
@@ -236,13 +235,36 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             return row;
         }
 
-        // Build the 80x50 thumbnail tile. The WPF original decoded an http(s)
-        // ThumbnailPath straight into a BitmapImage (CataloguePickerDialog.xaml.cs:214-230),
-        // which downloads it; Avalonia's Bitmap takes a stream, so this head would need its
-        // own fetch, and none exists yet.
-        // ponytail: always the placeholder, which WPF draws only when the server sent no
-        // http(s) thumbnail_url - so real rows lose their image here. Add a fetch that follows
-        // the catalogue base-URL rule (CatalogueClient.ResolveBaseUrl) when thumbnails matter.
+        /// <summary>The thumbnail's bytes (test seam). Null on any refusal or failure; the placeholder stays.</summary>
+        internal static Func<Uri, System.Threading.CancellationToken, System.Threading.Tasks.Task<byte[]?>> FetchThumbnail = GetThumbnailAsync;
+
+        internal const int ThumbnailMaxBytes = 4 * 1024 * 1024;
+
+        private static readonly System.Net.Http.HttpClient ThumbHttp =
+            new(ConditioningControlPanel.Services.Deeper.UrlSafety.CreateGuardedHandler()) { Timeout = TimeSpan.FromSeconds(15) };
+
+        private static async System.Threading.Tasks.Task<byte[]?> GetThumbnailAsync(Uri uri, System.Threading.CancellationToken token)
+        {
+            using var response = await ThumbHttp.GetAsync(uri, System.Net.Http.HttpCompletionOption.ResponseHeadersRead, token);
+            if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > ThumbnailMaxBytes) return null;
+            await using var body = await response.Content.ReadAsStreamAsync(token);
+            using var copy = new System.IO.MemoryStream();
+            var buffer = new byte[81920];
+            int n;
+            while ((n = await body.ReadAsync(buffer, token)) > 0)
+            {
+                if (copy.Length + n > ThumbnailMaxBytes) return null;
+                copy.Write(buffer, 0, n);
+            }
+            return copy.ToArray();
+        }
+
+        /// <summary>The fetch and decode of one row's thumbnail, once it has run (tests).</summary>
+        internal readonly List<System.Threading.Tasks.Task> ThumbnailLoads = new();
+
+        // Build the 80x50 thumbnail tile. WPF (CataloguePickerDialog.xaml.cs:194-225) shows the server's thumbnail_url
+        // when it is an absolute http(s) URL and the placeholder for anything else (a storage path, nothing); it
+        // applies no remote-media consent here (catalogue art, not the user's media), so neither does this.
         private Control BuildThumbnail(CatalogueEntry entry)
         {
             var container = new Border
@@ -266,7 +288,38 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
             };
+
+            if (!string.IsNullOrWhiteSpace(entry.ThumbnailPath) &&
+                Uri.TryCreate(entry.ThumbnailPath, UriKind.Absolute, out var thumbUri) &&
+                (thumbUri.Scheme == Uri.UriSchemeHttp || thumbUri.Scheme == Uri.UriSchemeHttps))
+                ThumbnailLoads.Add(LoadThumbnailAsync(container, thumbUri));
             return container;
+        }
+
+        /// <summary>Fetch and decode off the UI thread (80x50 tile, decoded 160 wide), then swap the placeholder for the
+        /// picture; any failure keeps the placeholder (WPF falls through to it on a decode failure).</summary>
+        private async System.Threading.Tasks.Task LoadThumbnailAsync(Border container, Uri uri)
+        {
+            global::Avalonia.Media.Imaging.Bitmap? bmp = null;
+            try
+            {
+                bmp = await System.Threading.Tasks.Task.Run(async () =>
+                {
+                    using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(15));
+                    var bytes = await FetchThumbnail(uri, cts.Token).ConfigureAwait(false);
+                    if (bytes == null || bytes.Length == 0) return null;
+                    using var s = new System.IO.MemoryStream(bytes);
+                    return global::Avalonia.Media.Imaging.Bitmap.DecodeToWidth(s, 160);
+                });
+            }
+            catch (Exception ex)
+            {
+                // swallow: a thumbnail that cannot be fetched or read leaves the placeholder, as WPF's decode failure does
+                Serilog.Log.Debug("CataloguePicker: thumbnail from {Host} failed: {Error}", uri.Host, ex.Message);
+            }
+            if (bmp == null) return;
+            if (!IsVisible && PlatformImpl == null) { bmp.Dispose(); return; }   // the dialog closed meanwhile
+            container.Child = new Image { Stretch = Stretch.UniformToFill, Source = bmp };
         }
 
         private void Select(CatalogueEntry entry)
