@@ -24,6 +24,16 @@ public sealed class HomeTileParityTests
         Assert.Equal(new Thickness(-1.5), ring.Margin);
     });
 
+    /// <summary>WPF Features/FeatureCard.xaml:109-117,152-158: the single tile's title is 13.5 and the locked "Lvl N" 12.</summary>
+    [Fact]
+    public void SingleTileTextSizesAreWpfs() => AvaloniaTestDispatcher.Run(() =>
+    {
+        ShellTestPlatform.Ensure();
+        var card = new FeatureCard();
+        Assert.Equal(13.5, card.FindControl<TextBlock>("TxtTitle")!.FontSize);
+        Assert.Equal(12, card.FindControl<TextBlock>("TxtLockLabel")!.FontSize);
+    });
+
     /// <summary>WPF Features/SplitFeatureCard.xaml:106-107,146-147 and SplitFeatureCard.xaml.cs:71 (commit 06e57befeb,
     /// ce1b27b996): each half's ring is a 5 px stroke inset 2.5, so its outer edge lands on the card edge.</summary>
     [Fact]
