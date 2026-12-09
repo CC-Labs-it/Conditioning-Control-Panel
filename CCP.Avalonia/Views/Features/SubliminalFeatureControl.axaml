@@ -23,6 +23,7 @@
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
              xmlns:rows="using:ConditioningControlPanel.Avalonia.Controls.Rows"
              xmlns:feat="using:ConditioningControlPanel.Avalonia.Views.Features"
+             xmlns:ctl="using:ConditioningControlPanel.Avalonia.Views.Controls"
              x:Class="ConditioningControlPanel.Avalonia.Views.Features.SubliminalFeatureControl"
              rows:RowHue.TintSliders="True">
 
@@ -172,6 +173,11 @@
                                           HorizontalAlignment="Right" VerticalAlignment="Center"
                                           Theme="{StaticResource RowComboBoxStyle}"/>
                             </Grid>
+                            </feat:OptionSection>
+
+                            <feat:OptionSection Key="subliminal.looks" Title="{loc:Str studio_section_shop_looks}" Theme="Shop">
+                            <!-- Word style: the looks the shop sells, worn here (Controls/LookRow, Services/Prizes/LookWardrobe). -->
+                            <ctl:LookRow Slot="word"/>
                             </feat:OptionSection>
                         </StackPanel>
                     </Grid>
