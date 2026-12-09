@@ -66,6 +66,15 @@ namespace ConditioningControlPanel.Services
                 return;
             }
 
+            // WPF AudioSyncService.cs:121-127: the URL came from a web page, https to a public host only, refused
+            // before the overlay says it is preparing (the downloader refuses it again on every hop).
+            if (!VideoDownloader.IsAllowedUrl(videoUrl, out var refusal))
+            {
+                Log.Warning("BrowserAudioSyncService: Refused video URL on {Host}: {Reason}", Logging.UrlLog.Host(videoUrl), refusal);
+                ProcessingCompleted?.Invoke(this, EventArgs.Empty);
+                return;
+            }
+
             if (!VideoDownloader.IsLikelyVideoUrl(videoUrl))
             {
                 Log.Debug("BrowserAudioSyncService: URL doesn't look like a video: {Host}", Logging.UrlLog.Host(videoUrl));
