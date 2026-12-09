@@ -35,18 +35,36 @@ internal static class OverlayZOrder
     private static bool DefaultNeedsTopmostPin(Window window) =>
         OperatingSystem.IsWindows() && window.PlatformImpl != null && window.IsVisible && Win32Overlay.LostTopmost(window);
 
+    // WPF BubbleCountService.EffectsHoldWindowHandles (:86-108): while a round holds effects ("pause effects during
+    // a round", #1418) its fullscreen windows, the count windows AND the answer card, stand in as the video anchors
+    // that ReassertZOrder pins every overlay and the compositor hosts under (OverlayService.cs:3186-3196).
+    internal static Func<bool> RoundHoldsEffects = () => BubbleCountHost.Instance.Scheduler.HoldsEffects;
+    internal static Func<IEnumerable<Window>> RoundCountWindows = () => BubbleCountWindow.OpenWindows;
+    internal static Func<IEnumerable<Window>> RoundAnswerCards = () => BubbleCountResultWindow.OpenWindows;
+    internal static IReadOnlyList<Window> RoundWindows() =>
+        RoundCountWindows().Concat(RoundAnswerCards()).Where(w => w.IsVisible).ToArray();
+    /// <summary>The held round's windows as anchors, empty when no round holds effects.</summary>
+    internal static IReadOnlyList<Window> HeldRoundAnchors() => RoundHoldsEffects() ? RoundWindows() : Array.Empty<Window>();
+
     internal static void Tick()
     {
         var videos = MandatoryVideoOverlay.Instance.Windows;
-        var bubbles = BubbleCountWindow.OpenWindows.Cast<Window>().ToArray();
+        var bubbles = RoundWindows();
+        var holds = RoundHoldsEffects();
         var effects = Effects(PinkFilterOverlay.Shown, SpiralOverlay.Shown, BrainDrainOverlay.Active,
             CornerGifOverlay.ShownSlots.Select(CornerGifOverlay.WindowFor).OfType<Window>(),
             ConditioningControlPanel.CoreSettings.Current.UnifiedOverlayHost);
-        Reconcile(effects, videos, bubbles, BubbleCountHost.Instance.Scheduler.HoldsEffects,
+        var hadAnchor = _hadAnchor;
+        Reconcile(effects, videos, bubbles, holds,
             DisplayChangeCoordinator.RenderQuiesced, Monitor,
             w => w.Screens.ScreenFromWindow(w)?.IsPrimary == true,
             Below, RaiseEffect,
             BrainDrainOverlay.SinkKeepClear, ref _hadAnchor, NeedsTopmostPin);
+        if (DisplayChangeCoordinator.RenderQuiesced || videos.Count > 0) return;
+        // The stage is WPF's compositor host, pinned under the round's windows on the same pass (it follows a video
+        // through SharedOverlayHost's own placements), and raised back once the round's last window closes.
+        if (holds && bubbles.Count > 0) SharedOverlayHost.ReassertVideoOrder();
+        else if (hadAnchor) SharedOverlayHost.RecoverPinnedStages();
     }
 
     // WPF ReassertZOrder (OverlayService.cs:3213-3244): the legacy pink, spiral and Brain Drain windows first, then

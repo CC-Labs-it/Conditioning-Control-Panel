@@ -76,6 +76,15 @@ internal static class SharedOverlayHost
     internal static Func<Window, bool> Raise = X11Overlay.Raise; // WPF SubliminalService.cs:829
     internal static Func<Window, IReadOnlyList<Window>, bool> StackBelow = X11Overlay.StackBelow;
     internal static Func<IReadOnlyList<Window>> LiveVideos = () => MandatoryVideoOverlay.Instance.Windows;
+    /// <summary>A Bubble Count round holding effects (its count windows and answer card) stands in for the video
+    /// (WPF OverlayService.cs:3186-3196); a playing video wins.</summary>
+    internal static Func<IReadOnlyList<Window>> HeldRound = global::ConditioningControlPanel.Avalonia.Platform.OverlayZOrder.HeldRoundAnchors;
+    /// <summary>What the stage and the drain are pinned under: the live videos, else a held round's windows.</summary>
+    internal static IReadOnlyList<Window> Anchors()
+    {
+        var videos = LiveVideos();
+        return videos.Count > 0 ? videos : HeldRound();
+    }
 
     // WPF draws tint, spiral and cards on one host, so a raise never lifts the spiral over an "over" tint
     // (OverlayService.RefreshPinkFilterOrder), and ReassertZOrder keeps that host below a playing video
@@ -84,7 +93,7 @@ internal static class SharedOverlayHost
     // video > tint > stage, so the tint still covers the stage once the video closes.
     private static void Seat(Window stage, bool raise, bool syncTint = true)
     {
-        var videos = LiveVideos();
+        var videos = Anchors();
         if (videos.Count > 0 && !DeeperOverlayBandActive)
         {
             StackBelow(stage, videos);
@@ -125,7 +134,7 @@ internal static class SharedOverlayHost
     // above the video while a band is live, else directly below it. No video: nothing to re-seat. UI thread only.
     internal static void ReassertVideoOrder()
     {
-        var videos = LiveVideos();
+        var videos = Anchors();
         if (videos.Count == 0) return;
         var above = DeeperOverlayBandActive;
         IEnumerable<Window> tints = PinkFilterOverlay.Shown, spirals = SpiralOverlay.Shown;

@@ -17,6 +17,8 @@ using ConditioningControlPanel.Services.Chaos;
 using ConditioningControlPanel.Services.Compositor;
 using ConditioningControlPanel.Services.Flash;
 using Xunit;
+using ZOrder = ConditioningControlPanel.Avalonia.Platform.OverlayZOrder;
+using X11Overlay = ConditioningControlPanel.Avalonia.Platform.X11Overlay;
 
 namespace CCP.Avalonia.Tests;
 
@@ -455,6 +457,92 @@ public sealed class StageOrderTests
                 Assert.Empty(BrainDrainOverlay.Active);
             }
             finally { BrainDrainOverlay.Unmanage = saved; }
+        })));
+
+    // WPF BubbleCountService.EffectsHoldWindowHandles (:86-108): with "pause effects during a round" the count windows
+    // AND the answer card (BubbleCountResultWindow) are the anchors ReassertZOrder pins the spiral, tint, Brain Drain,
+    // corner GIFs and the hosts under (OverlayService.cs:3186-3196). Once the count windows close the answer card still
+    // holds them, and a stage raised meanwhile (a new flash, the 5 s pass) is seated under it, never over it.
+    [Fact]
+    public void Effects_stay_under_the_bubble_count_answer_card_while_a_round_holds_them() => AvaloniaTestDispatcher.Run(() =>
+        WithStage((stage, screen, host) => WithDrain(events =>
+        {
+            var saved = (ZOrder.RoundHoldsEffects, ZOrder.RoundCountWindows, ZOrder.RoundAnswerCards, ZOrder.RaiseEffect,
+                ZOrder.NeedsTopmostPin, X11Overlay.StackBelowRequestedForTests);
+            Window count = new() { Width = 200, Height = 100 }, card = new() { Width = 200, Height = 100 };
+            var cards = new List<Window>();
+            var counts = new List<Window>();
+            try
+            {
+                ZOrder.Stop();
+                ZOrder.RoundHoldsEffects = () => true;
+                ZOrder.RoundCountWindows = () => counts;
+                ZOrder.RoundAnswerCards = () => cards;
+                bool IsDrain(Window w) => BrainDrainOverlay.Active.Contains(w);
+                ZOrder.RaiseEffect = w => events.Add(IsDrain(w) ? "tick raise drain" : "tick raise other");
+                ZOrder.NeedsTopmostPin = _ => false;
+                X11Overlay.StackBelowRequestedForTests = (w, a) =>
+                    events.Add((IsDrain(w) ? "tick drain" : "tick other")
+                        + (ReferenceEquals(a, card) ? " under card" : ReferenceEquals(a, count) ? " under count" : " under ?"));
+
+                BrainDrainOverlay.Start(host);
+                Assert.Single(BrainDrainOverlay.Active);
+                Assert.True(Flash(screen, new PixelRect(40, 40, 200, 150), clickable: false));
+
+                // The round: the count window up first.
+                count.Show(); counts.Add(count);
+                events.Clear();
+                ZOrder.Tick();
+                Assert.Contains("tick drain under count", events);
+                Assert.Contains("stage under video", events);
+                Assert.DoesNotContain("raise stage", events);
+
+                // The count closes and the answer card is the only anchor.
+                counts.Clear(); count.Close();
+                card.Show(); cards.Add(card);
+                events.Clear();
+                ZOrder.Tick();
+                Assert.Contains("tick drain under card", events);
+                Assert.Contains("stage under video", events);
+                Assert.Contains("drain under video", events);
+                Assert.DoesNotContain("raise stage", events);
+                Assert.DoesNotContain("raise drain", events);
+                Assert.DoesNotContain("tick raise drain", events);
+
+                // An effect raised while the card is up: a new flash re-seats the stage, then the 5 s pass runs.
+                events.Clear();
+                Assert.True(Flash(screen, new PixelRect(300, 200, 200, 150), clickable: false));
+                SharedOverlayHost.RecoverPinnedStages();
+                Assert.Contains("stage under video", events);
+                Assert.Contains("drain under video", events);
+                Assert.DoesNotContain("raise stage", events);
+                Assert.DoesNotContain("raise drain", events);
+
+                // The card closes: the effects go back on top (WPF :3396-3406), the stage and then the drain.
+                cards.Clear(); card.Close();
+                events.Clear();
+                ZOrder.Tick();
+                Assert.Contains("tick raise drain", events);
+                Assert.Contains("raise stage", events);
+                Assert.True(events.LastIndexOf("raise drain") > events.LastIndexOf("raise stage"));
+
+                // The option off: an answer card anchors nothing.
+                ZOrder.RoundHoldsEffects = () => false;
+                var other = new Window { Width = 200, Height = 100 };
+                other.Show(); cards.Add(other);
+                events.Clear();
+                ZOrder.Tick();
+                Assert.DoesNotContain(events, e => e.Contains("under"));
+                other.Close();
+            }
+            finally
+            {
+                ZOrder.Stop();
+                (ZOrder.RoundHoldsEffects, ZOrder.RoundCountWindows, ZOrder.RoundAnswerCards, ZOrder.RaiseEffect,
+                    ZOrder.NeedsTopmostPin, X11Overlay.StackBelowRequestedForTests) = saved;
+                if (count.IsVisible) count.Close();
+                if (card.IsVisible) card.Close();
+            }
         })));
 
     // WPF ReassertZOrder (OverlayService.cs:3213-3244): legacy windows, then corner GIFs, then the hosts with the excluded

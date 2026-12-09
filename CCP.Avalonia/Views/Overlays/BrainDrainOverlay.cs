@@ -457,7 +457,7 @@ internal static class BrainDrainOverlay
     internal static void FollowStage()
     {
         if (Hosts.Count == 0 || !CoreSettings.Current.UnifiedOverlayHost) return;
-        var videos = SharedOverlayHost.LiveVideos();
+        var videos = SharedOverlayHost.Anchors();   // a playing video, else a Bubble Count round holding effects
         bool underVideo = videos.Count > 0 && !SharedOverlayHost.DeeperOverlayBandActive;
         foreach (var w in Hosts.ToArray())
         {
