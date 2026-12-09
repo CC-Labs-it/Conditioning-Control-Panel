@@ -164,6 +164,11 @@ namespace ConditioningControlPanel.Services
         public static Action? CancelAutonomyPulses;
         /// <summary>WPF App.Autonomy.IsEnabled, for the status's "autonomy" active service.</summary>
         public static Func<bool>? AutonomyRunning;
+        /// <summary>A controller's trigger_panic ends Takeover the way the panic key does (owner 2026-12-02,
+        /// "panic ends Takeover"): the runtime stops and stays stopped, the saved switch stays on and the user
+        /// restarts her. WPF StopAllRemoteEffects (RemoteControlService.cs:979-984) stops and re-arms it, as
+        /// <see cref="ResetAutonomy"/> still does here when no head seeds this and on a session end or leash cut.</summary>
+        public static Action? AutonomyPanicStop;
 
         /// <summary>WPF RemoteEndRule.LeavesLocalRun (RemoteControlService.cs:964, :1154): a leave or session end
         /// over the wearer's own run hands back only what the controller holds. A panic and a
@@ -327,7 +332,16 @@ namespace ConditioningControlPanel.Services
             }
             var remoteSession = !controllerLeft && IsSessionRemoteStarted?.Invoke() == true;
             if (Wallpaper is { } wallpaper) _ = wallpaper.DeactivateAsync();
-            if (force) ResetAutonomy();
+            if (force && AutonomyPanicStop is { } panicStop)
+            {
+                try { panicStop(); }
+                catch (Exception ex)
+                {
+                    Serilog.Log.Warning(ex, "[RemoteControl] autonomy panic stop failed");
+                    try { AutonomyCommand?.Invoke(false); } catch (Exception ex2) { Serilog.Log.Warning(ex2, "[RemoteControl] autonomy stop failed"); }
+                }
+            }
+            else if (force) ResetAutonomy();
             else try { CancelAutonomyPulses?.Invoke(); } catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] autonomy pulse cancel failed"); }
             if (force) Commands.AiCommandService.CancelAll();   // a remote panic cancels pending AI follow-ups too
             // A controller's panic is a way out like the key: Circe's Tab opens its safety hold (PanicChasterHold).

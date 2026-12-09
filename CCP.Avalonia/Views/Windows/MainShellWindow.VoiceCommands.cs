@@ -50,7 +50,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             WaitQuiet = _ => WaitForVoiceConfirmationAsync(),
             ActiveModId = () => CoreMods.ActiveModId,
             OnUi = a => Dispatcher.UIThread.InvokeAsync(a).GetTask(),
-            HelpFromAvailable = true,
         });
 
         private Task _voiceConfirmationSpoken = Task.CompletedTask;
@@ -149,8 +148,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // Stop the runtime and its clip, leaving the saved Awareness switch alone.
             "keyword_off" => Platform.KeywordTriggerHead.Stop,
             // WPF VoiceCommandHost.cs:95: start the runtime (idempotent, behind awareness access) and give
-            // back the key source keyword_off took; the saved Awareness switch never changes.
-            "keyword_on" when Platform.KeywordTriggerHead.HasKeyboardInput => () =>
+            // back the key source keyword_off took; the saved Awareness switch never changes. Always in the
+            // grammar, as on WPF: without a key listener (Linux with no X11 hook) it still restarts the screen read.
+            "keyword_on" => () =>
             {
                 Platform.KeywordTriggerHead.Start();
                 Platform.KeywordTriggerHead.AttachKeyboard();

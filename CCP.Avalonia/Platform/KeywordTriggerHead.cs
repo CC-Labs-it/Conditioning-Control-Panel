@@ -404,11 +404,6 @@ internal sealed class KeywordAudioRuntime
             return;
         }
         LastDispatch = DispatchAsync(fired, words);
-        // WPF KeywordTriggerService.cs:1272,1345,1363: all enabled actions for one trigger;
-        // :1283-1293: only the first enabled comment when multiple triggers merge.
-        var comments = fired.SelectMany(t => t.Actions ?? new()).OfType<AvatarCommentAction>().Where(a => a.Enabled);
-        if (fired.Count > 1) comments = comments.Take(1);
-        foreach (var comment in comments) _ = KeywordAvatarComment.DispatchAsync(comment, fired[0]);
     }
 
     // WPF KeywordTriggerService.cs:689-944. Kept on the same thread as keyboard input.
@@ -618,6 +613,9 @@ internal sealed class KeywordAudioRuntime
                         AddXp(xp.Amount * (CoreSession.IsSessionRunning ? CoreSettings.Current.KeywordSessionMultiplier : 1));
                         break;
                     case ChasterAddTimeAction chaster: BookChaster(chaster, first); break;
+                    // WPF DispatchActionAsync :1503: the comment goes out in its place in the action list,
+                    // fire and forget (every enabled one for one trigger; the merge above keeps the first only).
+                    case AvatarCommentAction comment: _ = KeywordAvatarComment.DispatchAsync(comment, first); break;
                 }
             }
             catch (Exception ex) { Log.Warning(ex, "Keyword action {Action} failed", action.GetType().Name); }

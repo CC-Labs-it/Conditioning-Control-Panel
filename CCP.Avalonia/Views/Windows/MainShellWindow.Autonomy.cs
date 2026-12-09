@@ -90,6 +90,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             RemoteCommands.AutonomyCommand = RemoteAutonomyCommand;
             RemoteCommands.CancelAutonomyPulses = CancelAutonomyPulses;
             RemoteCommands.AutonomyRunning = AutonomyRunning;
+            RemoteCommands.AutonomyPanicStop = RemotePanicStopsAutonomy;
             Autonomy.CanPerform = CanPerformAutonomy;
             // WPF CanTakeAction: never over a fullscreen interaction (InteractionQueue.IsBusy).
             Autonomy.IsBusy = () => CoreEngine.Video?.IsPlaying == true || LockCardWindow.IsAnyOpen()
@@ -130,11 +131,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (RemoteCommands.AutonomyCommand == RemoteAutonomyCommand) RemoteCommands.AutonomyCommand = null;
                 if (RemoteCommands.CancelAutonomyPulses == CancelAutonomyPulses) RemoteCommands.CancelAutonomyPulses = null;
                 if (RemoteCommands.AutonomyRunning == AutonomyRunning) RemoteCommands.AutonomyRunning = null;
+                if (RemoteCommands.AutonomyPanicStop == RemotePanicStopsAutonomy) RemoteCommands.AutonomyPanicStop = null;
                 Autonomy.Stop(); _takeoverQuestTick?.Stop(); CancelAutonomyPulses(); TakeoverAnnouncerOverlay.CloseActive(); StopVoiceInput(); };
             OnceOpened(ResumeAutonomyOnStartup);
             // WPF App.xaml.cs:3396-3416: at ApplicationIdle, load Vosk off the UI thread, then arm on it.
             Opened += (_, _) => Dispatcher.UIThread.Post(() => Task.Run(() => _ = CoreSpeech.IsAvailable)
                 .ContinueWith(_ => Dispatcher.UIThread.Post(RefreshVoiceInputModes)), DispatcherPriority.ApplicationIdle);
+        }
+
+        /// <summary>A controller's trigger_panic: Takeover ends as after the panic key (owner 2026-12-02,
+        /// "panic ends Takeover"), where WPF RemoteControlService.cs:979-984 re-arms it on the saved switch.
+        /// Off the UI thread the runtime stops at once and the rest follows on it.</summary>
+        private void RemotePanicStopsAutonomy()
+        {
+            if (Dispatcher.UIThread.CheckAccess()) { StopAutonomyForPanic(); return; }
+            Autonomy.Stop();
+            Dispatcher.UIThread.Post(StopAutonomyForPanic);
         }
 
         // WPF RemoteControlService.cs:1476: start/stop the runtime, not the saved switch.
