@@ -213,6 +213,7 @@ public sealed class LauncherFxTests
         var seen = new List<double>();
         big.PropertyChanged += (_, e) => { if (e.Property == ScaleTransform.ScaleXProperty) seen.Add(big.ScaleX); };
         w.MouseMove(badge.TranslatePoint(new Point(badge.Bounds.Width / 2, badge.Bounds.Height / 2), w)!.Value);
+        Assert.Equal(2, w.FindControl<Popup>("TierBadgePopup")!.VerticalOffset);   // WPF TierBadge.cs:80
         Step(w, 0.3);
         Assert.Equal(0.35, seen[0]);
         Assert.Contains(seen, v => v > 1);

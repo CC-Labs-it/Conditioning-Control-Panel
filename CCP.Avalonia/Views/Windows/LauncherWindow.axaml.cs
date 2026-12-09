@@ -614,6 +614,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             TierBadgeBig.Source = src;
             double bigWidth = src.Size.Height > 0 ? TierBadgeBig.Height * src.Size.Width / src.Size.Height : TierBadgeBig.Height;
             TierBadgePopup.HorizontalOffset = (TierBadge.Bounds.Width - bigWidth) / 2 - TierBadgeBig.Margin.Left;
+            TierBadgePopup.VerticalOffset = 2;   // WPF TierBadge.cs:80
             TierBadgePopup.IsOpen = true;
             _badgePopT = global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.AllowTransitions ? 0 : -1;
             _tierBigScale.ScaleX = _tierBigScale.ScaleY = _badgePopT == 0 ? 0.35 : 1;
