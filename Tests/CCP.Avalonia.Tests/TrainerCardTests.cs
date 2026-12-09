@@ -140,7 +140,7 @@ public sealed partial class AccountSeedTests
                 // Another trainer: partial name, board row now, lookup (badges, presence, tiles) after.
                 await tab.OpenProfileAsync("ny");
                 Assert.Equal("Nyx", Text("TxtProfileViewerName"));
-                Assert.Equal(("29", "#3", "90.0k", "9 / "), (Text("TxtProfileViewerLevel"), Text("TxtProfileViewerRank"),
+                Assert.Equal(("29", "#3", $"{90.0:F1}k", "9 / "), (Text("TxtProfileViewerLevel"), Text("TxtProfileViewerRank"),
                     Text("TxtProfileViewerXp"), Text("TxtProfileViewerAchievements")[..4]));
                 Assert.False(F<Border>("OgBannerBadge").IsVisible);
                 for (var i = 0; i < 50 && !wire.Seen.Any(r => r.Contains("/user/lookup")); i++) { await Task.Delay(10); Dispatcher.UIThread.RunJobs(); }
@@ -321,7 +321,7 @@ public sealed partial class AccountSeedTests
     [Fact]
     public void TrainerCardText_MatchesWpfRules()
     {
-        Assert.Equal(("1.2M", "3.4k", "999"), (TrainerCardText.Number(1_234_567), TrainerCardText.Number(3_420), TrainerCardText.Number(999)));
+        Assert.Equal(($"{1.2:F1}M", $"{3.4:F1}k", "999"), (TrainerCardText.Number(1_234_567), TrainerCardText.Number(3_420), TrainerCardText.Number(999)));
         Assert.Equal(("1.3h", "59m"), (TrainerCardText.Video(75.5), TrainerCardText.Video(59)));
         Assert.Equal(("#12", "#-", "#-"), (TrainerCardText.Rank(12), TrainerCardText.Rank(0), TrainerCardText.Rank(null)));
     }
