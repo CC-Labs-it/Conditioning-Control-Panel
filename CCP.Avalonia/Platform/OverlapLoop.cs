@@ -23,7 +23,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
     /// copy retiring at its own end. LibVLC's own <c>:input-repeat</c> reopened the input and left a measured 64 ms
     /// of silence at every restart. Ends (onEnded) when a copy fails and nothing else is playing.
     /// </summary>
-    internal sealed class OverlapLoop : LibVlcAudio.IPausableVoice
+    internal sealed class OverlapLoop : LibVlcAudio.IPausableVoice, MindWipePlayer.ILoopVoice
     {
         /// <summary>WPF CROSSFADE_OVERLAP_SECONDS = 0.12.</summary>
         internal const int OverlapMs = 120;
@@ -49,6 +49,11 @@ namespace ConditioningControlPanel.Avalonia.Platform
         internal int LiveCopies { get { lock (_gate) return _live.Count; } }
 
         public double Volume { set { lock (_gate) { _vol = value; foreach (var v in _live) v.Volume = value; } } }
+
+        private Action? _boundary;
+        /// <summary>Raised as each next copy starts (WPF CrossfadeTimer_Tick, where Clean Slate is checked).</summary>
+        public Action? Boundary { set { lock (_gate) _boundary = value; } }
+        private void FireBoundary() { Action? b; lock (_gate) b = _boundary; Fire(b); }
 
         public bool Start()
         {
@@ -104,6 +109,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     _next = null;
                     _remainingMs = 0;
                 }
+                FireBoundary();
                 Start();
             }, null, TimeSpan.FromMilliseconds(_remainingMs), Timeout.InfiniteTimeSpan);
         }
@@ -142,6 +148,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 else { CancelTimer(); _remainingMs = 0; restart = true; }
             }
             if (dead) { Fire(_onEnded); return; }
+            if (restart) FireBoundary();
             if (restart && !Start()) { lock (_gate) _done = true; Fire(_onEnded); }
         }
 

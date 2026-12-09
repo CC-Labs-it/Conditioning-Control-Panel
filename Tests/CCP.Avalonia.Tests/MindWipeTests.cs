@@ -76,8 +76,9 @@ public sealed class MindWipeTests
         player.StopLoop();
     });
 
-    private sealed class Voice : LibVlcAudio.IPreparedVoice
+    private sealed class Voice : LibVlcAudio.IPreparedVoice, MindWipePlayer.ILoopVoice
     {
+        public Action? Boundary { get; set; }   // a loop's next copy starting (WPF CrossfadeTimer_Tick)
         public bool Loop, Disposed;
         public int Plays;
         public double Vol;
@@ -278,10 +279,16 @@ public sealed class MindWipeTests
             var loop = voices.Last();
             Assert.True(loop.Loop);
             clock.Advance(TimeSpan.FromSeconds(59));
+            loop.Boundary!();                                         // a clip boundary under 60 s pays nothing
             Assert.Null(cleanSlate);
             Assert.Equal(3, voices.Count);                            // no random clips over the loop
-            clock.Advance(TimeSpan.FromSeconds(1));
-            Assert.Equal(60, cleanSlate);
+            clock.Advance(TimeSpan.FromSeconds(11));
+            Assert.Null(cleanSlate);                                  // WPF checks at a clip boundary, never on a 60 s timer
+            loop.Boundary!();
+            Assert.Equal(70, cleanSlate);                             // the first boundary past 60 s, with its length
+            clock.Advance(TimeSpan.FromSeconds(10));
+            loop.Boundary!();
+            Assert.Equal(70, cleanSlate);                             // once per loop
 
             card.ChkEnable.IsChecked = false;                         // #1304: off stops it all
             Assert.False(player.IsRunning);
@@ -367,9 +374,11 @@ public sealed class MindWipeTests
         player.CleanSlate = secs => cleanSlate = secs;
         player.StartLoop(0.5);
         Assert.True(player.IsLooping);
-        voices.Single().Ended();                                      // decode error / device gone
+        var loop = voices.Single();
+        loop.Ended();                                                 // decode error / device gone
         Assert.False(player.IsLooping);
         clock.Advance(TimeSpan.FromSeconds(61));
+        loop.Boundary?.Invoke();
         Assert.Null(cleanSlate);
     });
 

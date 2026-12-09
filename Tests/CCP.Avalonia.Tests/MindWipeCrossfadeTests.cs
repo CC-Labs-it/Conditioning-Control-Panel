@@ -94,6 +94,50 @@ public sealed class MindWipeCrossfadeTests
         return Task.CompletedTask;
     }).GetAwaiter().GetResult();
 
+    // WPF MindWipeService.CrossfadeTimer_Tick (:350-362): Clean Slate is checked as each next copy starts, so a loop of
+    // 1 s clips (a copy every 880 ms) pays it once, at the first seam 60 s or more in: 69 x 880 ms = 60.72 s.
+    [Fact]
+    public void Clean_slate_is_paid_once_at_the_first_seam_past_sixty_seconds() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        var s = CoreSettings.Current;
+        var saved = (s.MindWipeAudioPath, s.MasterVolume);
+        var dir = Directory.CreateTempSubdirectory();
+        var clip = Path.Combine(dir.FullName, "wipe.mp3");
+        File.WriteAllText(clip, "x");
+        var clock = new StepClock();
+        var copies = new List<Copy>();
+        var paid = new List<double>();
+        (s.MindWipeAudioPath, s.MasterVolume) = (clip, 100);
+        var player = new MindWipePlayer((path, vol, loop, ended) =>
+        {
+            var l = new OverlapLoop(end => { var c = new Copy(clock, end, copies.Count); copies.Add(c); return c; }, ended, clock) { Volume = vol };
+            return l.Start() ? l : null;
+        }, (_, _) => null, clock, roll: () => 1) { CleanSlate = paid.Add };
+        try
+        {
+            player.Start(6, 0.5);                                   // WPF ticks the seam only on a running service
+            player.StartLoop(0.5);
+            for (long t = 0; t < 62_000; t += 10)
+            {
+                clock.Advance(10);
+                foreach (var c in copies.ToArray()) c.EndIfDone(ClipMs);
+                if (clock.Now == 60_710) Assert.Empty(paid);
+            }
+            Assert.Equal(new[] { 60.72 }, paid.Select(p => Math.Round(p, 2)));
+        }
+        finally
+        {
+            player.Stop();
+            player.UnwatchMaster();
+            (s.MindWipeAudioPath, s.MasterVolume) = saved;
+            dir.Delete(true);
+        }
+        return Task.CompletedTask;
+    }).GetAwaiter().GetResult();
+
     [Fact]
     public void A_copy_that_fails_with_nothing_else_playing_ends_the_loop()
     {
