@@ -149,12 +149,14 @@ public sealed class ShellSettingsWiringTests
     public Task HelpRowsStartTheirTourAndPanicRestoresTheBrowser() => Run(async (shell, _) =>
     {
         var browser = shell.Named<SettingsTabView>("SettingsTab")!.BrowserContainer;
-        foreach (var name in new[] { "GettingStarted", "Settings", "Presets", "Progression", "Achievements", "Companion", "Patreon", "Avatar", "FullTour" })
+        foreach (var name in new[] { "GettingStarted", "Settings", "Presets", "Progression", "Achievements", "Companion", "Patreon", "Avatar" })
         {
             Click(shell.Named<Button>("BtnMainHelp")!);
             Assert.True(shell.Named<Control>("MainTutorialOverlay")!.IsVisible);
             Assert.False(browser.IsVisible);
-            Click(shell.Named<Button>(name == "FullTour" ? "BtnStartTutorial" : "BtnTutorial" + name)!);
+            // WPF 7.4.5's footer is "Got it" alone: no door to the full tour on either head.
+            Assert.False(shell.Named<Button>("BtnStartTutorial")!.IsVisible);
+            Click(shell.Named<Button>("BtnTutorial" + name)!);
             Assert.True(CoreTutorial.IsActive);
             Assert.Equal(name, CoreTutorial.CurrentTourName);
             Assert.False(shell.Named<Control>("MainTutorialOverlay")!.IsVisible);

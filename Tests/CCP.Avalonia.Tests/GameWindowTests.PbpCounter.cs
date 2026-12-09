@@ -16,7 +16,8 @@ public sealed partial class GameWindowTests
     {
         var board = GameWindow.Launch(GameWindow.PbpId)!;
         board.HandleMessage("{\"type\":\"open-prize-counter\"}");
-        var counter = GameWindow.OpenForTests(GameWindow.PrizeCounterId)!;
+        var counter = CounterUnderTest.Now()!;
+        Assert.True(counter.IsSheetOver(board));   // WPF GameCounterSheet: the sheet inside the board's own window
         var sent = new List<JObject>();
         board.Posted += json => sent.Add(JObject.Parse(json));
         board.Close();
@@ -36,17 +37,16 @@ public sealed partial class GameWindowTests
         var sent = new List<JObject>();
         board.Posted += json => sent.Add(JObject.Parse(json));
         board.HandleMessage("{\"type\":\"ready\"}");
+        Dispatcher.UIThread.RunJobs();   // the board's own first focus (keys work before the first click) lands at launch
         board.HandleMessage("{\"type\":\"open-prize-counter\"}");
-        var counter = GameWindow.OpenForTests(GameWindow.PrizeCounterId)!;
-        Assert.NotNull(counter);
-        var counterSent = new List<JObject>();
-        counter.Posted += json => counterSent.Add(JObject.Parse(json));
-        counter.HandleMessage("{\"type\":\"ready\"}");
-        var init = counterSent.Single(x => (string?)x["type"] == "init");
+        var counter = CounterUnderTest.Now()!;
+        Assert.True(counter.IsSheetOver(board));
+        counter.Ready();
+        var init = counter.Sent.Single(x => (string?)x["type"] == "init");
         Assert.Equal("chess", (string?)init["tab"]);
         Assert.Equal("piecebypiece", (string?)init["from"]);
         board.HandleMessage("{\"type\":\"open-prize-counter\"}");
-        Assert.Same(counter, GameWindow.OpenForTests(GameWindow.PrizeCounterId));
+        Assert.Same(counter.Surface, CounterUnderTest.Now()!.Surface);   // the same sheet, brought forward
         var other = new Button();
         var panel = new StackPanel();
         board.Content = null;

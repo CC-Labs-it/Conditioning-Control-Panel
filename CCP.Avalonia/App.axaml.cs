@@ -461,6 +461,10 @@ namespace ConditioningControlPanel.Avalonia
         /// a newer build loads read-only (IsReadOnly) and the Programs tab greys its lifecycle controls.</summary>
         internal static Services.Program.ProgramService? Programs { get; set; }
 
+        /// <summary>WPF App.ProgramRewards (App.xaml.cs:3044): turns banked chapter rewards into a filed
+        /// session, installed subliminal phrases and one toast (Platform/ProgramRewards.cs).</summary>
+        internal static Platform.ProgramRewardService? ProgramRewards { get; set; }
+
         /// <summary>The typed mantra game (WPF App.Mantra, built unconditionally at App.xaml.cs:3260).</summary>
         internal static MantraService Mantra { get; } = new();
         /// <summary>WPF App.MantraVoice: the active mod's Spoken Mantras (mantras.json).</summary>
@@ -1065,6 +1069,7 @@ namespace ConditioningControlPanel.Avalonia
 
             AvaloniaXamlLoader.Load(this);
             ConditioningControlPanel.Services.Chaos.ChaosRunState.IconResolver = Views.Chaos.ChaosBoonBarArt.Resolve;
+            Views.Chaos.ChaosStoryCards.WireDirector();   // WPF App.xaml.cs:509-513: the Madam's voice and story cards
             Platform.FontGuard.Startup.Verify(Resources, OperatingSystem.IsWindows()); // before any window, including the splash
             // Fluent names Inter for every control (ContentControlThemeFontFamily "fonts:Inter#Inter, $Default"), so the
             // FontManager default alone never reached the UI. Off Windows, unstyled text draws WPF's Segoe UI stand-in.
@@ -1256,6 +1261,11 @@ namespace ConditioningControlPanel.Avalonia
                 _desktopDispatch.Attach();
                 desktop.ShutdownRequested += (_, e) =>
                 {
+                    // WPF App.OnSessionEnding: a logoff or OS shutdown (Avalonia raises this request for both) puts the
+                    // real wallpaper back before anything else, so a "Run with CCP" collage never stays behind as the
+                    // desktop. An ordinary quit gets here too, which only moves the exit's own restore earlier.
+                    try { Platform.WallpaperHead.Service?.StopAndFlush(TimeSpan.FromSeconds(3)); }
+                    catch (Exception ex) { Serilog.Log.Debug(ex, "wallpaper restore on session end"); }
                     if (_shutdownAfterGazeReady) return;
                     StopHapticsBeforeGazeWait();
                     // WPF MainWindow.WindowChrome.cs:297-301: close dirty editors before Avalonia walks OwnedWindows.
@@ -1328,13 +1338,21 @@ namespace ConditioningControlPanel.Avalonia
                 // WPF ConditioningControlPanel/App.xaml.cs:3494-3503: never auto-start.
                 MantraChant.StopAndDisarm();
                 Services.Prizes.WornLooks.Wire();
-                new Services.Prizes.AccountLooks.AccountLookStore(() =>
-                {
-                    var current = Settings?.Current;
-                    return current == null || string.IsNullOrWhiteSpace(current.UnifiedId)
-                        || string.IsNullOrWhiteSpace(current.AuthToken) ? null : current.UnifiedId;
-                }).Wire();
-                Platform.LookWardrobe.Wire();   // WPF LookWardrobe.Worn: the free Baubles pick rides on the account's looks
+                // WPF AccountLookStore.Shared + Wire (App.xaml.cs:2999): the account's worn looks, /v2/equip family
+                // looks, cached on this PC in looks-equip.json; a Studio wear lands at once and is pushed behind.
+                var looks = new Services.Prizes.AccountLooks.AccountLookStore(
+                    new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(10) },
+                    () =>
+                    {
+                        var current = Settings?.Current;
+                        return current == null || string.IsNullOrWhiteSpace(current.UnifiedId)
+                            || string.IsNullOrWhiteSpace(current.AuthToken) ? null : current.UnifiedId;
+                    },
+                    Services.BackRoom.BackRoomApi.AppIdentity,
+                    Platform.PrizeOwnership.KnownGrant,
+                    System.IO.Path.Combine(CorePaths.UserData, Services.Prizes.AccountLooks.AccountLookStore.FileName));
+                looks.Wire();
+                Platform.LookWardrobe.Wire(looks);   // WPF LookWardrobe.Worn: owned checked, the free Baubles pick on top
                 // Core RacingAccess asks this head's prize store (WPF seeds PrizeGrants.IsGranted in App()).
                 global::ConditioningControlPanel.Services.Race.RacingAccess.IsGrantedProvider = id => Platform.PrizeOwnership.IsGranted(id);
                 CorePaths.EffectiveAssetsProvider = ResolveEffectiveAssetsPath;
@@ -1395,6 +1413,11 @@ namespace ConditioningControlPanel.Avalonia
                 // Mandatory video: Core schedules, the overlay plays (WPF App.Video).
                 CoreEngine.Video = Views.Overlays.MandatoryVideoOverlay.Instance.Scheduler;
                 CoreEngine.Video.DeferTrigger = Views.Windows.LockCardWindow.DeferVideo;
+                // WPF VideoService.Cleanup Complete(Video) (:8105): a card, quiz or game waiting behind the clip starts next.
+                CoreEngine.Video.VideoEnded += () => ConditioningControlPanel.Services.InteractionQueueCoordinator.Shared.Complete(
+                    ConditioningControlPanel.Services.InteractionQueueCoordinator.InteractionType.Video);
+                // The ONE shared interaction queue (WPF App.InteractionQueue): its probe, reset and 30-minute watch hooks.
+                Views.Windows.LockCardWindow.SeedInteractionQueue();
                 // WPF BrowserMediaService.ForceEndCore -> MainWindow.EndWebVideoTakeover; the session's tick is off-thread.
                 ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared.TearDownTakeover = () =>
                     global::Avalonia.Threading.Dispatcher.UIThread.Post(() => Views.Windows.MainShellWindow.Current?.EndWebVideoTakeover());
@@ -1670,6 +1693,8 @@ namespace ConditioningControlPanel.Avalonia
                 // settings. Cheap; nothing opens until the first Play (no libvlc = no track opens).
                 try { AudioPlaylist = new Platform.AudioPlaylistService(); }
                 catch (Exception ex) { Serilog.Log.Warning(ex, "Audio playlist player failed to start"); }
+                // WPF App.xaml.cs:3630: a Deeper enhancement rides the playlist track (embedded, sidecar or library).
+                Platform.Deeper.PlaylistEnhancementBridge.Install();
                 // Speech: Core Vosk engine over parec, seeding CoreSpeech (model is a drop-in, no download).
                 try { Platform.PulseMicSource.Seed(); }
                 catch (Exception ex) { Serilog.Log.Warning(ex, "[Speech] engine unavailable on this head"); }
@@ -1812,7 +1837,9 @@ namespace ConditioningControlPanel.Avalonia
                 Platform.BarkHead.Start();        // WPF App.Bark (App.xaml.cs:313/336/604/2826): rules, gate, sources
                 // WPF App.xaml.cs:290: a game.* palette row is listed only when this head can start it.
                 SettingsPaletteIndex.GameAvailableProvider = Views.Windows.LauncherWindow.CanStartGame;
-                SettingsPaletteIndex.WallpaperDoorAvailableProvider = () => false;   // owner 2026-11-01: no door on this head
+                // Owner 2026-12-09 (the full 1 to 1): Studio > Wallpaper runs on this head (Platform/WallpaperHead), so the
+                // door is open on Windows and Linux; a Linux desktop with no wallpaper interface says so on the page.
+                SettingsPaletteIndex.WallpaperDoorAvailableProvider = () => true;
                 // WPF App.xaml.cs:312: the race's door asks this head's prize store (P31).
                 ConditioningControlPanel.Services.Race.RacingAccess.IsGrantedProvider = id => Platform.PrizeOwnership.IsGranted(id);
                 // WPF App.xaml.cs:313: the race charts a track through this head's decoder (LibVLC, not NAudio).
@@ -1826,6 +1853,9 @@ namespace ConditioningControlPanel.Avalonia
                 // (WPF leaves it unseeded = all available). Seeded before the service so it is never unset.
                 CoreProgram.TaskAvailableProvider = Platform.ProgramCapabilities.IsAvailable;
                 Programs = new Services.Program.ProgramService();
+                // WPF App.xaml.cs:3039-3044: follows Programs (subscribes to ChapterCompleted, silent catch-up
+                // of everything banked, before the session catalogue below reads CustomSessions).
+                ProgramRewards = new Platform.ProgramRewardService(Programs);
                 Platform.ChasterHead.AttachPrograms(Programs);   // WPF ChasterHooks.cs:65-69
                 CoreQuests.TrackProgramVerifierProvider = (category, amount) => Programs?.TrackVerifier(category, amount);   // WPF App.xaml.cs:413
 
@@ -1928,6 +1958,7 @@ namespace ConditioningControlPanel.Avalonia
                     StopDesktopOverlays();
                     Views.Overlays.CornerGifOverlay.StopAll();   // WPF CornerGifService.OnMainWindowClosing / OnExit
                     Views.Overlays.SpeakCueOverlay.CloseActive();   // a topmost window must not outlive the shell
+                    Views.Windows.LockCardWindow.ForceResetQueue();   // nothing queued outlives the shell
                     Views.Windows.LockCardWindow.ForceCloseAll();
                 };
                 // WPF App.xaml.cs:2602: restore at ApplicationIdle, once startup has settled (#709).
@@ -2364,7 +2395,9 @@ namespace ConditioningControlPanel.Avalonia
             try { SaveAchievementsOnExit(_achievementSaveTimer, Achievements); } catch { /* the store logs write failures */ }
             ArmExitBackstop();
             // WPF App.xaml.cs:5936 restores the desktop before slow teardown.
+            // The collage first, then the Takeover picture; then WPF StopAndFlush's wait for the moving one.
             try { Platform.WallpaperHead.Service?.ShutdownAsync().Wait(TimeSpan.FromSeconds(3)); } catch { }
+            try { Platform.WallpaperHead.Service?.Dynamic?.WaitStopped(TimeSpan.FromSeconds(3)); } catch { }
             ExitStep("media and libvlc teardown");
 
             FlushEmiDeskOnExit();   // #5632: appClosing flinch, unwire, then save emi-desk.json now
@@ -2379,6 +2412,7 @@ namespace ConditioningControlPanel.Avalonia
             try { CoreEngine.BubbleCount?.Dispose(); } catch { }
             try { CoreEngine.Video?.Dispose(); } catch { }
             // WPF App.xaml.cs:6609: the audio player's own libvlc player goes before libvlc does.
+            Platform.Deeper.PlaylistEnhancementBridge.Uninstall();
             try { (AudioPlaylist as IDisposable)?.Dispose(); } catch (Exception ex) { Serilog.Log.Debug("AudioPlaylist dispose error: {Error}", ex.Message); }
             StopRadioOnExit();
             // After the first save and ArmExitBackstop: a libvlc Stop that hangs here cannot lose settings.
@@ -2395,6 +2429,9 @@ namespace ConditioningControlPanel.Avalonia
             try { Platform.LayeredAudio.Instance?.Shutdown(); } catch { }
             try { ReleaseContent?.Dispose(); } catch { }
             try { Platform.ChasterHead.Service?.Dispose(); } catch { }
+            // WPF ShutdownFlush (BackRoomRemotePool.ReleaseShared): the room's warm Scrolller clips outlive a room close
+            // for a quick re-open, never the app: every materialized file goes back now.
+            try { Views.BackRoom.RoomClipPool.ReleaseShared(); } catch { }
 
             ExitStep("final sync push and saves");
             // WPF App.OnExit: a best-effort final push, capped at 2 s (off the UI thread, as WPF's Task.Run).
@@ -2412,6 +2449,7 @@ namespace ConditioningControlPanel.Avalonia
             try { IntakePunchCard?.Dispose(); } catch { /* flush pending intake credit */ }
             try { Quests?.Dispose(); } catch { /* WPF App.OnExit:6104; saves only when dirty */ }
             try { FeatureDayLog?.Dispose(); } catch (Exception ex) { Serilog.Log.Debug(ex, "FeatureDayLog flush on shutdown failed"); } // WPF App.OnExit:6270
+            try { ProgramRewards?.Dispose(); } catch { /* WPF App.OnExit:6808 */ }
             try { Programs?.Dispose(); } catch { /* WPF App.OnExit:6309; flushes unsaved program state */ }
             try { MediaHistory?.Dispose(); } catch { /* WPF App.OnExit:6231; flushes the final entries */ }
             ExitStep("service shutdown");

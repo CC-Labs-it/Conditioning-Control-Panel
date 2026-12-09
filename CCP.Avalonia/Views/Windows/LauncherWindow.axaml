@@ -290,13 +290,16 @@
                             </Popup>
                         </StackPanel>
                     </Button>
-                    <!-- WPF LauncherWindow.xaml:432: signed-in wallet opens the counter. -->
-                    <Button x:Name="SpChip" IsVisible="False" Theme="{StaticResource LauncherBarPill}" Padding="11,0,13,0"
-                            Margin="0,0,6,0" ToolTip.Tip="{loc:Str shop_title}" AutomationProperties.Name="{loc:Str shop_title}" Click="WalletChip_Click">
+                    <!-- WPF LauncherWindow.xaml:448-462: signed-in wallet opens the counter; the gold SHOP tag after the
+                         balance (owner 2026-11-17: SHOP on every door into the shop; Controls/ShopTag.cs reads the chip's
+                         hover and press and sits in when the sheet is down). -->
+                    <Button x:Name="SpChip" IsVisible="False" Theme="{StaticResource LauncherBarPill}" Padding="11,0,6,0"
+                            Margin="0,0,6,0" ToolTip.Tip="{loc:Str shop_door_tip}" AutomationProperties.Name="{loc:Str shop_title}" Click="WalletChip_Click">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <friends:SparkleStar Height="12" VerticalAlignment="Center"/>   <!-- WPF LauncherWindow.xaml:457 -->
                             <TextBlock x:Name="SpReadout" Text="0" Margin="7,0,0,0" FontSize="13" FontWeight="SemiBold"
                                        FontFamily="Fredoka, Segoe UI" VerticalAlignment="Center"/>
+                            <fx:ShopTag x:Name="WalletShopTag"/>
                         </StackPanel>
                     </Button>
                     <!-- the active mod: a click lists the installed mods and "Manage mods" -->

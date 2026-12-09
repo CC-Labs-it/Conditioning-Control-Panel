@@ -856,6 +856,34 @@ public sealed class CompanionBarkHeadTests
         Assert.Equal("first play", spoken());
     });
 
+    [Theory]   // WPF BarkService.cs:438: rank and total reach the rules (the shipped lb_* rules match on rank; 0 = unranked)
+    [InlineData(2, "top3")]
+    [InlineData(0, "unranked")]
+    [InlineData(40, "field")]
+    public void LeaderboardViewedPassesRankAndTotalToTheEngine(int rank, string expected) => WithSeamsRestored(_ =>
+    {
+        BarkRule R(string id, string line, params (string, object)[] c)
+        {
+            var r = Rule("LeaderboardViewed", line);
+            r.Id = id;
+            r.ClassRaw = "safety";   // bypasses timing so every case speaks
+            r.Conditions = c.ToDictionary(x => x.Item1, x => x.Item2);
+            return r;
+        }
+        var e = new BarkEngine(() => new BarkRuleSet(new[]
+        {
+            R("lb_top3", "top3", ("rank_gte", 1), ("rank_lte", 3), ("total_eq", 1234)),
+            R("lb_unranked", "unranked", ("rank_eq", 0), ("total_eq", 1234)),
+            R("lb_field", "field", ("rank_gt", 10), ("total_eq", 1234)),
+        }));
+        BarkHead.Seed(e);
+        e.Start();
+        string? said = null;
+        e.BarkSpoken += (_, line) => said = line;
+        CoreBark.NotifyLeaderboardViewed(rank, 1234);
+        Assert.Equal(expected, said);
+    });
+
     [Fact]
     public void GiftGivenBarkReachesTheEngine() => WithSeamsRestored(_ =>
     {
@@ -993,6 +1021,7 @@ public sealed class CompanionBarkHeadTests
         var hooks = (CoreModsHooks.ActiveCompanionProvider, CoreModsHooks.SwitchCompanion, CoreModsHooks.ReloadBarkRules,
             CoreSettingsHooks.SettingChangedSink, CoreBark.UiAction, CoreBark.TabNavigated, CoreBark.FeatureOpened, CoreBark.AvatarClicked);
         var chaos = (CoreBark.ChaosDraftAutopick, CoreBark.ChaosRankUp, CoreBark.ChaosResultsShown, CoreBark.AllLinesProvider);
+        var leaderboard = CoreBark.LeaderboardViewed;
         var firstTimeBark = ConditioningControlPanel.Services.Chaos.ChaosLessons.FirstTimeBark;
         var giftGivenBark = ConditioningControlPanel.Services.Chaos.ChaosLessons.GiftGivenBark;
         var emi = (ConditioningControlPanel.Services.EmiDesk.EmiBarkBridge.DeskFire, ConditioningControlPanel.Services.EmiDesk.EmiBarkBridge.VideoTitleProbe);
@@ -1009,6 +1038,7 @@ public sealed class CompanionBarkHeadTests
             (CoreModsHooks.ActiveCompanionProvider, CoreModsHooks.SwitchCompanion, CoreModsHooks.ReloadBarkRules,
                 CoreSettingsHooks.SettingChangedSink, CoreBark.UiAction, CoreBark.TabNavigated, CoreBark.FeatureOpened, CoreBark.AvatarClicked) = hooks;
             (CoreBark.ChaosDraftAutopick, CoreBark.ChaosRankUp, CoreBark.ChaosResultsShown, CoreBark.AllLinesProvider) = chaos;
+            CoreBark.LeaderboardViewed = leaderboard;
             ConditioningControlPanel.Services.Chaos.ChaosLessons.FirstTimeBark = firstTimeBark;
             ConditioningControlPanel.Services.Chaos.ChaosLessons.GiftGivenBark = giftGivenBark;
             (ConditioningControlPanel.Services.EmiDesk.EmiBarkBridge.DeskFire, ConditioningControlPanel.Services.EmiDesk.EmiBarkBridge.VideoTitleProbe) = emi;

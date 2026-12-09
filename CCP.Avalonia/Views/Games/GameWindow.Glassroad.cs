@@ -229,7 +229,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         {
             if (!_grOpen || _closing) return;
             Post(new { type = "pause", on = true });
-            if (_grCounterOpen) { LaunchPrizeCounter(); return; }
+            if (_grCounterOpen) { BringCounterForward(); return; }   // WPF BringForward: never opens a second one
             _grCounterOpen = true;
             LaunchPrizeCounter("glassroad", "kart", OnGlassroadCounterClosed);
         }

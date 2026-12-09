@@ -15,7 +15,7 @@ using SettingsModel = ConditioningControlPanel.Models.AppSettings;
 namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
 {
     // WPF BrainDrainFeatureControl.xaml.cs:37-48,88-106,121-198,200-380,417-429.
-    // Clip library, art and every editor are live. The blur draws in Overlays/BrainDrainOverlay; the melt visual remains unported.
+    // Clip library, art and every editor are live. The blur and its melt warp draw in Overlays/BrainDrainOverlay.
     public partial class BrainDrainFeatureControl : UserControl
     {
         public BrainDrainFeatureControl()
@@ -62,8 +62,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
                 CoreSettings.Save();
             };
             // WPF SliderBlurStrength_Changed / ChkMelt_Changed / ChkAllowCapture_Changed
-            // (.xaml.cs:291-319,346-357): saved preferences. BrainDrainOverlay reads blur strength and capture
-            // visibility on its reconcile tick; the melt visual has not landed on this head.
+            // (.xaml.cs:291-319,346-357): saved preferences. BrainDrainOverlay's settings hook owns the live apply:
+            // blur strength and capture visibility at once, and the stop/start bounce the melt flag needs (WPF OverlayService.cs:3842).
             _blur.ValueChanged += (_, e) =>
             { if (!_loading && CoreSettings.Current.BrainDrainBlurStrength != (int)e.NewValue) { CoreSettings.Current.BrainDrainBlurStrength = (int)e.NewValue; CoreSettings.Save(); } };
             _melt.IsCheckedChanged += (_, _) =>
@@ -97,8 +97,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
             this.FindControl<Button>("BtnRefreshAudio")!.Click += (_, _) => RefreshClipCount();
 
             // WPF .xaml.cs:106,346-355: "Show in screenshots" maps to WDA_EXCLUDEFROMCAPTURE.
-            // X11 has no capture-exclusion equivalent (Win32Overlay.SetCaptureAffinity), so the
-            // row shows on Windows only rather than offering a switch that does nothing.
+            // X11 and Wayland have no call that leaves one window out of a capture (BrainDrainOverlay.Capture), so
+            // there the drain is always visible in captures and the row shows on Windows only rather than offering
+            // a switch that does nothing.
             this.FindControl<Grid>("CaptureRow")!.IsVisible = System.OperatingSystem.IsWindows();
 
             // Keep pictures clear is a pure preference (WPF ChkKeepClear_Changed writes and saves;

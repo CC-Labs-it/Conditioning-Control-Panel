@@ -121,6 +121,19 @@ namespace ConditioningControlPanel.Services
             CoreLockCard.Show(isTest: false);
         }
 
+        /// <summary>WPF LockCardService.BlockedCardAction (:120-131).</summary>
+        public enum BlockedCardAction { Proceed, Defer, DropAfterReDefer, DropNoQueue }
+
+        /// <summary>WPF LockCardService.ResolveBlockedCardAction (:133-145, #676/#763): a card or quiz on screen defers
+        /// a new card to the interaction queue once; the dequeued replay that still finds one open is dropped.</summary>
+        public static BlockedCardAction ResolveBlockedCardAction(bool cardAlreadyOpen, bool isDeferredReplay, bool hasInteractionQueue)
+        {
+            if (!cardAlreadyOpen) return BlockedCardAction.Proceed;
+            if (isDeferredReplay) return BlockedCardAction.DropAfterReDefer;
+            if (hasInteractionQueue) return BlockedCardAction.Defer;
+            return BlockedCardAction.DropNoQueue;
+        }
+
         /// <summary>#736: delay before the FIRST lock card of a run, in minutes. Pure so the
         /// reachability guarantee is unit-testable without a dispatcher.
         ///

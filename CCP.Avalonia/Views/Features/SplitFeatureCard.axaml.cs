@@ -177,6 +177,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             _activeGlow = this.FindControl<Border>("GlowLayer")!;
             _btnHelpA = this.FindControl<Button>("BtnHelpA")!;
             _btnHelpB = this.FindControl<Button>("BtnHelpB")!;
+            // WPF SplitFeatureCard.xaml.cs:247: the hover nudge, quiet over both "?" buttons and the V2 corners.
+            DashCardTip.Attach(this, () => DashboardDepth, () => new Control?[] { _btnHelpA, _btnHelpB, _cornerA, _cornerB });
             for (int i = 0; i < 2; i++)
             {
                 string side = i == 0 ? "A" : "B";

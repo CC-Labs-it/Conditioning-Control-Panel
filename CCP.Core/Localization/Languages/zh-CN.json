@@ -2218,6 +2218,7 @@
   "hint_wallpaper_desktop_kept": "你的桌面正在使用幻灯片、Spotlight 或每个屏幕不同的图片。静态和自选图片会中断它们，因此保持关闭。动态不会影响它们。",
   "hint_wallpaper_dynamic_perf": "性能模式开启时动态不可用。静态和自选图片仍可使用。",
   "hint_wallpaper_dynamic_unavailable": "动态无法在这台电脑上运行，下次启动前由静态代替。",
+  "hint_wallpaper_desktop_unsupported": "这个桌面（{0}）没有 CCP 可以更改并还原的壁纸设置，因此静态和自选图片在这里保持关闭。GNOME、KDE Plasma、XFCE、Cinnamon 和 MATE 都可以使用。",
   "setting_wallpaper_fit": "契合度",
   "tooltip_wallpaper_fit": "图片在每个屏幕上的摆放方式。Windows 设置保留你的设置。壁纸停止后会恢复你的设置。",
   "wallpaper_fit_windows": "Windows 设置",

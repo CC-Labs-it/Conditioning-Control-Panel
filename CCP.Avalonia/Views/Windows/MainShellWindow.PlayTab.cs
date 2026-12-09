@@ -49,8 +49,43 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (id == "race" && !TierGate.DemandLab(Loc.Get("launcher_game_race_title"))) return;
             // WPF LauncherCatalogue.cs:243-248: DtRH's gate runs before Launch can focus a live host.
             if (id == Games.GameWindow.DtrhId && !Games.GameWindow.DtrhGate()) return;
+            if (id == "arcademy") { _ = LaunchPlayArcademyAsync(); return; }
             // WPF LauncherCatalogue.cs:235-238: Racing Thoughts is now Glassroad.
             Tabs.PlayTabView.LaunchGame(id == "race" ? Games.GameWindow.GlassroadId : id);
+        }
+
+        /// <summary>WPF MainWindow.Lab.cs:279-283: the "try again?" question after the last boot failed. Tests answer it.</summary>
+        internal static System.Func<global::Avalonia.Controls.Window, System.Threading.Tasks.Task<bool>> AskArcademyRetry = owner =>
+            Dialogs.MessageDialog.ConfirmAsync(owner, Loc.Get("launcher_game_arcademy_title"),
+                Loc.Get("arcademy_boot_failed_this_session"), okText: Loc.Get("btn_yes"), cancelText: Loc.Get("btn_no"));
+
+        /// <summary>WPF MainWindow.Lab.cs:292-296: opening threw. Tests capture the body.</summary>
+        internal static System.Func<global::Avalonia.Controls.Window, string, System.Threading.Tasks.Task> ShowArcademyOpenFailed = (owner, body) =>
+            Dialogs.MessageDialog.ShowAsync(owner, Loc.Get("launcher_game_arcademy_title"), body);
+
+        /// <summary>
+        /// WPF BtnStartArcademy_Click (MainWindow.Lab.cs:266-297), the panel's Arcademy door. When the page's LAST
+        /// boot failed (no ready before the 45 s deadline, or a boot-error) and no Arcademy is open, ask before a
+        /// second black window: half of what fails a boot is transient, so the user chooses. A boot that reaches
+        /// ready clears the memory. The launcher and EMI doors open it without asking, as on WPF.
+        /// </summary>
+        internal async System.Threading.Tasks.Task LaunchPlayArcademyAsync()
+        {
+            try
+            {
+                if (Games.GameWindow.ArcademyBootFailedThisSession && !Games.GameWindow.IsArcademyOpen())
+                {
+                    var again = await AskArcademyRetry(this);
+                    Serilog.Log.Information("Arcademy: previous boot failed; user chose {Choice}", again ? "retry" : "not now");
+                    if (!again) return;
+                }
+                Tabs.PlayTabView.LaunchGame("arcademy");
+            }
+            catch (System.Exception ex)
+            {
+                Serilog.Log.Error(ex, "BtnStartArcademy_Click failed");
+                await ShowArcademyOpenFailed(this, Loc.GetF("arcademy_open_failed_body", ex.Message));
+            }
         }
 
         /// <summary>Builds the Mantra Lab. Tests swap it to make the open fail.</summary>

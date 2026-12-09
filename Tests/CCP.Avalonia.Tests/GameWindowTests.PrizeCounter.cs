@@ -119,6 +119,52 @@ public sealed partial class GameWindowTests
         }
     });
 
+    /// <summary>WPF BuildInit (:617-626, :659, WornNow :671-686): the init carries what the account wears now in the
+    /// in-place families (profile frame and picture, EMI's desk hat and toy, owned only), the active mod's Disco hues and
+    /// the colour the pink filter draws (the player's pick first, else the mod's filter colour).</summary>
+    [Fact]
+    public void PrizeCounter_InitCarriesWornDiscoAndFogColour() => RunCounter((shell, _, sent) =>
+    {
+        var s = CoreSettings.Current;
+        var (oldLook, oldAccount, oldHat, oldToy, oldPink) = (s.ProfileCosmetics, CoreAccount.UnifiedUserId, s.EmiDeskHat, s.EmiDeskToy, s.PinkFilterColor);
+        var (oldDisco, oldRgb) = (PrizeCounterSession.DiscoPaletteNow, PrizeCounterSession.FilterRgbNow);
+        try
+        {
+            s.UnifiedId = "counter-worn";
+            CoreAccount.UnifiedUserId = s.UnifiedId;
+            PrizeOwnership.ResetHeld();
+            PrizeOwnership.ApplySnapshot(s.UnifiedId, 1, new[] { "cos.prime.frame.room-host", "cos.profile.avatar.emi-pixel", "cos.desk.hat.party" });
+            s.ProfileCosmetics = new ConditioningControlPanel.Models.ProfileCosmetics { FrameId = "prime.frame.room-host", AvatarId = "profile.avatar.emi-pixel" };
+            // An unowned toy is never reported as worn (WPF Clamp against the known grants).
+            (s.EmiDeskHat, s.EmiDeskToy) = ("desk.hat.party", "desk.toy.rubber-duck");
+            PrizeCounterSession.DiscoPaletteNow = () => new ConditioningControlPanel.BubbleCore.DiscoPalette(0x112233, 0xAABBCC);
+            PrizeCounterSession.FilterRgbNow = () => ((byte)0x10, (byte)0x20, (byte)0x30);
+            s.PinkFilterColor = "#00FF7F";
+
+            var w = OpenCounter(sent);
+            var init = sent.Single(o => (string?)o["type"] == "init");
+            Assert.Equal(new[] { "prime.frame.room-host", "profile.avatar.emi-pixel", "desk.hat.party" }, ((JArray)init["worn"]!).Values<string>());
+            Assert.Equal(new[] { "#112233", "#aabbcc" }, ((JArray)init["disco"]!).Values<string>());
+            Assert.Equal("#00ff7f", (string?)init["fogColour"]);
+
+            // No pick of the player's own: the mod's filter colour; a later wear shows in the next init.
+            s.PinkFilterColor = "";
+            s.EmiDeskHat = null;
+            sent.Clear(); w.HandleMessage("{\"type\":\"ready\"}");
+            var again = sent.Single(o => (string?)o["type"] == "init");
+            Assert.Equal("#102030", (string?)again["fogColour"]);
+            Assert.Equal(new[] { "prime.frame.room-host", "profile.avatar.emi-pixel" }, ((JArray)again["worn"]!).Values<string>());
+            w.CloseFor("back");
+            Dispatcher.UIThread.RunJobs();
+        }
+        finally
+        {
+            (s.ProfileCosmetics, CoreAccount.UnifiedUserId, s.EmiDeskHat, s.EmiDeskToy, s.PinkFilterColor) = (oldLook, oldAccount, oldHat, oldToy, oldPink);
+            (PrizeCounterSession.DiscoPaletteNow, PrizeCounterSession.FilterRgbNow) = (oldDisco, oldRgb);
+            PrizeOwnership.ResetHeld();
+        }
+    });
+
     /// <summary>WPF PrizeCounterHostService.AdoptOnUi (:767-774): the counter's wallet write goes through the ledger once,
     /// with the buy or sync source, the balance lands exactly, an unchanged or other-account reply writes nothing.</summary>
     [Fact]
@@ -435,9 +481,12 @@ public sealed partial class GameWindowTests
             Dispatcher.UIThread.RunJobs();
             boardSent.Clear();
 
-            var w = GameWindow.LaunchPrizeCounter("piecebypiece", "chess")!;
-            w.Posted += json => sent.Add(JObject.Parse(json));
-            w.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
+            // The board is up: its door slides the sheet down inside the board's window (WPF GameCounterSheet).
+            Assert.Null(GameWindow.LaunchPrizeCounter("piecebypiece", "chess"));
+            var w = CounterUnderTest.Now()!;
+            Assert.True(w.IsSheetOver(board));
+            sent = w.Sent;   // the sheet's page frames
+            w.Ready();
             Assert.Equal(new[] { "desk", "chess", "profile" }, ((JArray)sent.Single(x => (string?)x["type"] == "init")["wears"]!).Values<string>());
 
             w.HandleMessage("{\"type\":\"wear\",\"id\":\"chess.set.royal-capes\"}");
@@ -466,7 +515,7 @@ public sealed partial class GameWindowTests
             GameWindow.CloseAllForPanic();
             Dispatcher.UIThread.RunJobs();
             Assert.Null(ConditioningControlPanel.Services.PieceByPiece.PbpLookRules.Read(s.ChessLook).Look.Insignia);
-            Assert.False(w.IsVisible);
+            Assert.Null(CounterUnderTest.Now());
         }
         finally
         {
@@ -513,16 +562,16 @@ public sealed partial class GameWindowTests
             race.HandleMessage("{\"type\":\"open-prize-counter\"}");
             Dispatcher.UIThread.RunJobs();
 
-            var counter = GameWindow.OpenForTests(GameWindow.PrizeCounterId)!;
-            var shopSent = new List<JObject>();
-            counter.Posted += json => shopSent.Add(JObject.Parse(json));
-            counter.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
+            var counter = CounterUnderTest.Now()!;
+            Assert.True(counter.IsSheetOver(race));   // WPF GameCounterSheet: the sheet inside the race's window
+            var shopSent = counter.Sent;
+            counter.Ready();
             Assert.Equal(new[] { "desk", "chess", "profile", "kart" }, ((JArray)shopSent.Single(x => (string?)x["type"] == "init")["wears"]!).Values<string>());
 
             raceSent.Clear();
             counter.HandleMessage("{\"type\":\"wear\",\"id\":\"kart.outfit.ballerina\"}");
             Dispatcher.UIThread.RunJobs();
-            Assert.False(counter.IsVisible);
+            Assert.Null(CounterUnderTest.Now());
             var owned = raceSent.Single(x => (string?)x["type"] == "owned");
             Assert.Equal("kart.outfit.ballerina", (string?)owned["wear"]);
             Assert.Contains("cos.kart.outfit.ballerina", ((JArray)owned["grants"]!).Values<string>());
@@ -530,7 +579,7 @@ public sealed partial class GameWindowTests
             // Queued kart wear is cancelled on panic and Glassroad receives no owned frame.
             race.HandleMessage("{\"type\":\"open-prize-counter\"}");
             Dispatcher.UIThread.RunJobs();
-            var counter2 = GameWindow.OpenForTests(GameWindow.PrizeCounterId)!;
+            var counter2 = CounterUnderTest.Now()!;
             raceSent.Clear();
             counter2.HandleMessage("{\"type\":\"wear\",\"id\":\"prime.paint.host-gold\"}");
             GameWindow.CloseAllForPanic();

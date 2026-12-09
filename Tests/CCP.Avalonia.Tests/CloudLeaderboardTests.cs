@@ -85,7 +85,8 @@ public sealed partial class AccountSeedTests
         var monthly = LeaderboardClient.Rank(page.Entries!, allTime: false);
         Assert.Equal(new[] { "u1", "u2", "u3", "u7" }, monthly.Select(e => e.UnifiedId));
         Assert.Equal(new[] { 1, 2, 3, 4 }, monthly.Select(e => e.Rank));
-        Assert.Equal(("120.0k", 31, 1, "I"), (monthly[0].XpColumnDisplay, monthly[0].LevelColumnValue, monthly[0].EffectivePatreonTier, monthly[0].PatreonTierRoman));
+        // The column formats with the machine culture, as WPF MainWindow.Leaderboard.cs:1430 does ("120,0k" on an Italian PC).
+        Assert.Equal(($"{120.0:F1}k", 31, 1, "I"), (monthly[0].XpColumnDisplay, monthly[0].LevelColumnValue, monthly[0].EffectivePatreonTier, monthly[0].PatreonTierRoman));
         // All-time: total XP earned, peak level in the Level column.
         var allTime = LeaderboardClient.Rank(page.Entries!, allTime: true);
         Assert.Equal(new[] { "u7", "u2", "u1", "u3" }, allTime.Select(e => e.UnifiedId));
@@ -307,6 +308,58 @@ public sealed partial class AccountSeedTests
         finally
         {
             (s.OfflineMode, LeaderboardTabView.NewClient, CoreAccount.UnifiedUserId) = (oldOffline, oldClient, oldId);
+        }
+    }
+
+    /// <summary>WPF MainWindow.Leaderboard.cs:1017: a good refresh tells the companion your server rank and the
+    /// board's total (rank 0 when unranked); offline, a failed fetch and a slice dropped by a mode switch tell it nothing.</summary>
+    [Fact]
+    public async Task LeaderboardRefresh_TellsTheCompanionYourStandingOncePerLoadedBoard()
+    {
+        var s = CoreSettings.Current;
+        var (oldOffline, oldClient, oldId, oldSeam) = (s.OfflineMode, LeaderboardTabView.NewClient, CoreAccount.UnifiedUserId, CoreBark.LeaderboardViewed);
+        var seen = new List<(int Rank, int Total)>();
+        try
+        {
+            CoreBark.LeaderboardViewed = (rank, total) => seen.Add((rank, total));
+            CoreAccount.UnifiedUserId = "u7";
+            s.OfflineMode = false;
+            await AvaloniaTestDispatcher.RunAsync(async () =>
+            {
+                if (global::Avalonia.Application.Current is null)
+                    global::Avalonia.AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                        .WithInterFont().With(global::ConditioningControlPanel.Avalonia.Platform.AppFonts.Options())
+                        .ConfigureFonts(global::ConditioningControlPanel.Avalonia.Platform.AppFonts.Register).UseSkia().UseHeadless(new global::Avalonia.Headless.AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                        .SetupWithoutStarting();
+
+                // A loaded board: once, with the server rank and total_users.
+                LeaderboardTabView.NewClient = () => new LeaderboardClient(new BoardWire());
+                await new LeaderboardTabView().SetLeaderboardMode(false);
+                Assert.Equal(new[] { (4, 1234) }, seen);
+
+                // A failed fetch and offline mode: the board never loaded, so nothing is said.
+                LeaderboardTabView.NewClient = () => new LeaderboardClient(new FailWire());
+                await new LeaderboardTabView().RefreshLeaderboardAsync();
+                s.OfflineMode = true;
+                await new LeaderboardTabView().RefreshLeaderboardAsync();
+                Assert.Single(seen);
+                s.OfflineMode = false;
+
+                // A switch mid-fetch drops the old slice and refetches: one notice, for the board that showed.
+                var gated = new BoardWire { Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) };
+                LeaderboardTabView.NewClient = () => new LeaderboardClient(gated);
+                var tab = new LeaderboardTabView();
+                var first = tab.RefreshLeaderboardAsync();
+                _ = tab.SetLeaderboardMode(false);
+                gated.Gate.SetResult();
+                await first;
+                Assert.Equal(2, gated.Seen.Count);
+                Assert.Equal(new[] { (4, 1234), (4, 1234) }, seen);
+            });
+        }
+        finally
+        {
+            (s.OfflineMode, LeaderboardTabView.NewClient, CoreAccount.UnifiedUserId, CoreBark.LeaderboardViewed) = (oldOffline, oldClient, oldId, oldSeam);
         }
     }
 

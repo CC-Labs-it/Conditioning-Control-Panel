@@ -107,6 +107,8 @@ public sealed class InlineLoopVideoTests
                 Click(host, button); // unpin -> close
                 Dispatcher.UIThread.RunJobs();
                 Assert.False(HelpPopover.IsOpen(button));
+                await Task.Delay(400);   // the card fades out over WPF's 150 ms before its window (and the clip) goes
+                Dispatcher.UIThread.RunJobs();
                 Assert.False(video.HasPlayer);
                 Assert.Equal(baseline, InlineLoopVideo.LivePlayers);
             }

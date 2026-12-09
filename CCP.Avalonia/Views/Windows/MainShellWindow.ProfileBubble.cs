@@ -78,14 +78,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             EnsureProfileBubbleTimers();
             _profileBubbleCloseTimer?.Stop();
-            if (ProfileBubblePopupHost?.IsOpen == true) return;
+            if (FadePopup.IsUp(ProfileBubblePopupHost)) return;
             _profileBubbleOpenTimer?.Start();
         }
 
         private void ProfileBubble_MouseLeave(object? sender, PointerEventArgs e)
         {
             _profileBubbleOpenTimer?.Stop();
-            if (ProfileBubblePopupHost?.IsOpen == true) _profileBubbleCloseTimer?.Start();
+            if (FadePopup.IsUp(ProfileBubblePopupHost)) _profileBubbleCloseTimer?.Start();
         }
 
         private void ProfileBubblePopupRoot_MouseEnter(object? sender, PointerEventArgs e)
@@ -123,6 +123,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 SubscribeProfileBubbleWatchers();
                 // Subscribed per open and dropped again inside the handler, so this never
                 // accumulates - Avalonia's Popup.Closed is a plain event with no dedupe.
+                popup.Closed -= OnProfileBubblePopupClosed;   // a reopen during the fade-out finds it still subscribed
                 popup.Closed += OnProfileBubblePopupClosed;
                 popup.IsOpen = true;
             }
@@ -366,7 +367,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 initials.Text = loggedIn ? LeaderboardEntryData.BuildInitials(name) : "?";
                 fill.Fill = loggedIn ? Tabs.LeaderboardRow.BuildAvatarBrush(name) : ProfileBubbleNeutralBrush;
                 initials.IsVisible = true;
-                var bust = Helpers.ModArt.AvatarPreset(CoreSettings.Current.ProfileCosmetics?.AvatarId);
+                // WPF :176: the own look (sanitized) only while signed in.
+                var own = loggedIn ? SanitizeOwnWardrobe(CoreSettings.Current.ProfileCosmetics) : null;
+                var bust = Helpers.ModArt.AvatarPreset(own?.AvatarId);
                 if (bust != null) PaintBubblePhoto(new ImageBrush(bust) { Stretch = Stretch.UniformToFill });
 
                 string? url = null;
@@ -376,12 +379,58 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 else if (url == _profileBubbleAvatarUrl && _profileBubblePhotoBrush != null) PaintBubblePhoto(_profileBubblePhotoBrush);
                 else _ = LoadProfileBubblePhotoAsync(url);
 
+                ApplyProfileBubbleFrame(own?.FrameId);   // WPF :208
                 RefreshProfileBubbleTierBadge();
                 RefreshPremiumSpark();   // WPF UpdatePatreonUI: the spark wears the same tier
                 RefreshProfileShareButton();
                 if (ProfileBubblePopupHost?.IsOpen == true) RefreshProfileMenu();
             }
             catch (Exception ex) { Log.Debug("RefreshProfileBubble: {E}", ex.Message); }
+        }
+
+        /// <summary>The bubble's worn profile frame (made in code, between the ring and the glow ring), or null.</summary>
+        private Image? _profileBubbleFrame;
+
+        /// <summary>Tag on the code-made frame image (WPF Controls/ProfileBubbleFrame.Tag).</summary>
+        internal const string ProfileBubbleFrameTag = "profile-bubble-frame";
+
+        /// <summary>WPF MainWindow.ProfileBubble.cs:222-227 + Controls/ProfileBubbleFrame.Apply: the worn frame at the
+        /// one frame geometry (face / FrameWindowRatio) replaces the pink ring, under the glow ring and the tier badge;
+        /// no frame shows the pink ring. Art through the profile card's own call (AdornedAvatar: ModArt.ShopFrame).</summary>
+        internal void ApplyProfileBubbleFrame(string? frameId)
+        {
+            if (Named<Grid>("ProfileBubbleVisual") is not { } visual || Named<Ellipse>("ProfileBubbleFill") is not { } fill
+                || Named<Ellipse>("ProfileBubbleRing") is not { } ring) return;
+            var box = double.IsNaN(visual.Width) ? visual.Bounds.Width : visual.Width;
+            var face = box - fill.Margin.Left - fill.Margin.Right;   // the picture's circle (28 of 34)
+            var size = face / ShopCosmeticsRegistry.FrameWindowRatio;
+            var art = face > 0 ? Helpers.ModArt.ShopFrame(frameId) : null;
+            if (art == null)
+            {
+                if (_profileBubbleFrame != null) _profileBubbleFrame.IsVisible = false;
+                ring.IsVisible = true;
+                return;
+            }
+            if (_profileBubbleFrame == null)
+            {
+                _profileBubbleFrame = new Image
+                {
+                    Stretch = Stretch.Fill,
+                    IsHitTestVisible = false,
+                    HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Center,
+                    VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center,
+                    Tag = ProfileBubbleFrameTag,
+                };
+                RenderOptions.SetBitmapInterpolationMode(_profileBubbleFrame, BitmapInterpolationMode.HighQuality);
+                visual.Children.Insert(visual.Children.IndexOf(ring) + 1, _profileBubbleFrame);
+            }
+            _profileBubbleFrame.Width = size;
+            _profileBubbleFrame.Height = size;
+            // Larger than the box without a layout clip, as AdornedAvatar and the friends rows do it.
+            _profileBubbleFrame.Margin = new Thickness(-(size - box) / 2d);
+            _profileBubbleFrame.Source = art;
+            _profileBubbleFrame.IsVisible = true;
+            ring.IsVisible = false;
         }
 
         /// <summary>Basic / Prime badge on the rim, from the canonical gates.</summary>

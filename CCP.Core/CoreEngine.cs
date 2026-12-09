@@ -107,6 +107,9 @@ namespace ConditioningControlPanel
                 CoreBouncingText.Stop();
                 CoreSubliminal.Stop();
                 LockCardScheduler.Instance.Stop();
+                // WPF StartStop.cs:547-553: the engine is stopping, so nothing queued may fire afterwards; the shared
+                // interaction queue empties and the web-video slot is freed before the quiz and the cards close.
+                Services.InteractionQueueCoordinator.Shared.ForceReset();
                 PopQuiz?.Stop();   // closes an open quiz (WPF StartStop.cs:492)
                 try { StopBrainDrain?.Invoke(); }
                 catch (Exception ex) { Log.Warning(ex, "Brain Drain stop failed"); }

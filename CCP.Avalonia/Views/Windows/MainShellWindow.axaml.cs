@@ -114,8 +114,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             HookLauncherPanelFade();
             WirePanelDoorLink();   // declutter wave 2: Core PanelDoorLink's Lockdown check + fallback
             HookWindowChromeState();
-            // Wave 3: pause decorative shell clocks when unfocused (after first activation) and step down to 15 Hz during calm idle.
-            ConditioningControlPanel.Avalonia.Controls.Fx.TopLevelFrameSource.For(this).EnableWindowCadenceControl();
+            // No window cadence control here (lane h8, WPF 7.4.5 parity): WPF never slows the panel's motion when the
+            // mouse rests, and it stops only the loops that ask IsActive themselves (ChromeFx, BannerFx, DeeperFx,
+            // AmbientFxCanvas and the rest, each ported with that gate); one-shots, the Home marquee and the other
+            // loops keep moving on a visible panel that lost focus. Minimised or hidden still parks every clock
+            // (FrameClock Gated, BeatLoop.Parked), as WPF draws nothing then.
             // handledEventsToo: a drop the Sessions tab already imported must still clear the overlay.
             AddHandler(DragDrop.DropEvent, Window_Drop, RoutingStrategies.Bubble, handledEventsToo: true);
             AddHandler(DragDrop.DragEnterEvent, Window_DragEnter);

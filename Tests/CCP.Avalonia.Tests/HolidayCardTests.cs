@@ -8,6 +8,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Skia;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
@@ -242,5 +243,91 @@ public sealed class HolidayCardTests
             Assert.True(HolidayCardHead.Offered);
         }
         finally { panel.Close(); PanicAftermath.EndQuiet(); StartupLadder.ResetForTests(); }
+    });
+    // Lane j9: WPF StepHoliday (PromoCardWindow.Holiday.cs:338-345) - EMI blinks every 4.2 s on the card's ambient clock.
+    [Fact]
+    public Task EmiBlinksEveryFourPointTwoSecondsWhileTheCardIdles() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var scope = new Scope();
+        var wpf = WpfMotionParityTests.Wpf("Windows/PromoCardWindow.Holiday.cs");
+        Assert.Contains($"seconds - _lastBlink < {WpfMotionParityTests.Inv(PromoCardWindow.HolidayBlinkSeconds)}) return;", wpf);
+        Assert.Contains("if (_holiday != null) StepHoliday(_ambientSeconds);", WpfMotionParityTests.Wpf("Windows/PromoCardWindow.Art.cs"));
+        Assert.Contains($"Interval = TimeSpan.FromMilliseconds({ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk.EmiFace.BlinkMs})",
+            WpfMotionParityTests.Wpf("Services/EmiDesk/EmiFace.cs"));
+
+        var png = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ccp-holiday-body-" + Guid.NewGuid().ToString("N") + ".png");
+        using (var rt = new global::Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(4, 4))) rt.Save(png);
+        try
+        {
+            var card = PromoCardWindow.NewHoliday(new HolidayCardModel { Today = () => Dec20, Status = () => null, Body = () => png, Snow = false });
+            var face = card.GetVisualDescendants().OfType<ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk.EmiFace>().SingleOrDefault()
+                ?? Assert.IsType<ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk.EmiFace>(
+                    typeof(PromoCardWindow).GetField("_emiFace", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(card));
+            var idle = face.Face;
+            card.StepHoliday(1.0);
+            Assert.Equal(idle, face.Face);          // not yet: 4.2 s from the clock's start
+            card.StepHoliday(4.3);
+            Assert.Equal("-_-", face.Face);         // the blink's closed frame
+            await Until(() => face.Face != "-_-");
+            Assert.Equal(idle, face.Face);          // back after 110 ms
+            card.StepHoliday(8.0);
+            Assert.Equal(idle, face.Face);          // 3.7 s since the last blink
+            card.StepHoliday(8.6);
+            Assert.Equal("-_-", face.Face);
+            card.Close();
+        }
+        finally { try { System.IO.File.Delete(png); } catch { } }
+    });
+
+    /// <summary>Lane j9 item 11: WPF PromoCardWindow.YearOne.cs:356-379, the Deck preview shows its picture (uniform to
+    /// fill, centred) inside the Year One frame, with the Deck's own "via Scrolller" mark inside the band; with no picture
+    /// it is the plain pink card. Set CCP_J9_PROOF_DIR to save the previews as PNGs.</summary>
+    [Fact]
+    public Task YearOneDeckPreviewShowsItsPictureAndCreditMark() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        using var scope = new Scope();
+        var wpf = WpfMotionParityTests.Wpf("Windows/PromoCardWindow.YearOne.cs");
+        Assert.Contains("canvas.DrawImage(_yearOneFace, src, card, paint);", wpf);
+        Assert.Contains("float x = card.Right - band - 10, y = card.Bottom - band - 9;", wpf);
+        Assert.Contains("float x = card.Right - band - 10, y = card.Bottom - band - 9;", WpfMotionParityTests.Head("Views/Windows/PromoCardWindow.YearOne.cs"));
+
+        var png = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ccp-deck-face-" + Guid.NewGuid().ToString("N") + ".png");
+        using (var sk = new SkiaSharp.SKBitmap(300, 420))
+        {
+            using (var c = new SkiaSharp.SKCanvas(sk)) { c.Clear(new SkiaSharp.SKColor(0x10, 0xB4, 0xA8)); }
+            using var data = sk.Encode(SkiaSharp.SKEncodedImageFormat.Png, 90);
+            System.IO.File.WriteAllBytes(png, data.ToArray());
+        }
+        var present = new YearOnePresent(1000, null, true, new DateTime(2027, 1, 14));
+        var dir = Environment.GetEnvironmentVariable("CCP_J9_PROOF_DIR");
+        try
+        {
+            uint Centre(PromoCardWindow card, string name)
+            {
+                var bmp = Assert.IsType<global::Avalonia.Media.Imaging.WriteableBitmap>(
+                    typeof(PromoCardWindow).GetField("_yearOneBmp", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(card));
+                if (!string.IsNullOrEmpty(dir))
+                {
+                    System.IO.Directory.CreateDirectory(dir);
+                    bmp.Save(System.IO.Path.Combine(dir, name + ".png"));
+                }
+                using var fb = bmp.Lock();
+                return (uint)System.Runtime.InteropServices.Marshal.ReadInt32(fb.Address + (bmp.PixelSize.Height / 2) * fb.RowBytes + bmp.PixelSize.Width / 2 * 4) & 0x00FFFFFFu;
+            }
+
+            var withFace = PromoCardWindow.NewHoliday(new HolidayCardModel { Today = () => Dec20, Status = () => null, Body = () => null, Snow = false,
+                Present = () => present, StartOnPresent = true, DeckFace = () => png, DeckFaceCredit = true });
+            Assert.Equal(PromoCardWindow.HolidayFace.YearOne, withFace.HolidayState);
+            Assert.Equal(0x10B4A8u, Centre(withFace, "11-yearone-deck-picture"));   // the picture fills the card
+            withFace.Close();
+
+            var plain = PromoCardWindow.NewHoliday(new HolidayCardModel { Today = () => Dec20, Status = () => null, Body = () => null, Snow = false,
+                Present = () => present, StartOnPresent = true });
+            Assert.NotEqual(0x10B4A8u, Centre(plain, "11-yearone-deck-plain"));
+            plain.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
+        finally { try { System.IO.File.Delete(png); } catch { } }
+        return Task.CompletedTask;
     });
 }

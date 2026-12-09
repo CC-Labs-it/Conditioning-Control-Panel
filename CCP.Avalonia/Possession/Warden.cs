@@ -282,7 +282,7 @@ internal sealed class Warden : IPossessionWarden, IDisposable
         {
             // The director books the fall before awaiting a knock. Cancel that booking too.
             if (tube != null) App.Possession?.UndoAll();
-            tube?.HidePossessionNote();
+            tube?.HidePossessionNote(immediate: true);   // panic: at once
             tube?.PanicSilence();
             tube?.StopPossessionMove();
         }

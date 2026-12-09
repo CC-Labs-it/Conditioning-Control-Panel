@@ -86,7 +86,7 @@ public sealed class UndertowHostTests
     private static void Pump(int frames)
     {
         int left = frames;
-        BrainDrainOverlay.CreatePump = (_, _) => new BrainDrainCapturePump(() =>
+        BrainDrainOverlay.CreatePump = (_, _, _) => new BrainDrainCapturePump(() =>
         {
             if (System.Threading.Interlocked.Decrement(ref left) < 0) return null;
             var px = new byte[200 * 150 * 4];

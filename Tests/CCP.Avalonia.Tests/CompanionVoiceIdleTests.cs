@@ -57,6 +57,7 @@ public sealed class CompanionVoiceIdleTests
         var hooks = (CompanionBrain.IdleLineVoiced, CoreModsHooks.ReloadBarkRules, CoreSettingsHooks.SettingChangedSink,
             CoreBark.UiAction, CoreBark.TabNavigated, CoreBark.FeatureOpened, CoreBark.AvatarClicked);
         var chaos = (CoreBark.ChaosDraftAutopick, CoreBark.ChaosRankUp, CoreBark.ChaosResultsShown, CoreBark.AllLinesProvider);
+        var leaderboard = CoreBark.LeaderboardViewed;
         try { body(); }
         finally
         {
@@ -65,6 +66,7 @@ public sealed class CompanionVoiceIdleTests
             (CompanionBrain.IdleLineVoiced, CoreModsHooks.ReloadBarkRules, CoreSettingsHooks.SettingChangedSink,
                 CoreBark.UiAction, CoreBark.TabNavigated, CoreBark.FeatureOpened, CoreBark.AvatarClicked) = hooks;
             (CoreBark.ChaosDraftAutopick, CoreBark.ChaosRankUp, CoreBark.ChaosResultsShown, CoreBark.AllLinesProvider) = chaos;
+            CoreBark.LeaderboardViewed = leaderboard;
             PanicAftermath.EndQuiet(); // Clears both the quiet window and engine-restart hold.
         }
     }

@@ -41,9 +41,10 @@ internal static class BubblePayloadHost
         StopWhisper();
     }
 
-    // WPF EffectPayloadFiring.cs:71-102: the Brain Drain bubble's timed drain. On X11 this head has no capture
-    // that leaves out its own overlay windows, so the drain is the milky veil FirstShowEffects.cs:89-99 uses
-    // (docs/avalonia-decisions.html#2026-11-24-bubble-brain-drain-veil).
+    // WPF EffectPayloadFiring.cs:71-102: the Brain Drain bubble's timed drain is ten seconds of the real drain
+    // (OverlayService.ShowOverlayTimed -> StartBrainDrainBlur, melt at Full motion). It goes through BrainDrainOverlay
+    // wherever this desktop can show one (frames on Windows, KWin's own blur on Linux); only a desktop with neither
+    // keeps the milky veil FirstShowEffects.cs:89-99 uses (docs/avalonia-decisions.html#2026-11-24-bubble-brain-drain-veil).
     private static readonly List<TintOverlayWindow> MeltWindows = new();
     private static readonly List<IDisposable> _meltTimers = new();
     private static int _meltGeneration;
@@ -54,7 +55,14 @@ internal static class BubblePayloadHost
     internal static bool MeltActive { get; private set; }
     internal static bool DrainSustained => _drainSustained;
     internal static IReadOnlyList<TintOverlayWindow> Melt => MeltWindows;
-    internal static Func<bool> UserDrainUp = () => Platform.BrainDrainPlayer.Instance?.IsRunning == true;
+    // WPF EffectPayloadFiring.cs:80: the player's own drain loop, or any drain visual already up (BrainDrainVisualUp).
+    internal static Func<bool> UserDrainUp = () => Platform.BrainDrainPlayer.Instance?.IsRunning == true || BrainDrainOverlay.IsShowing;
+    /// <summary>True where the real drain can come up (BrainDrainOverlay); false falls back to the veil.</summary>
+    internal static Func<bool> DrainBlur = () => BrainDrainOverlay.CanShow;
+    /// <summary>A drain of either kind can run here (Deeper's Supports gate).</summary>
+    internal static bool DrainCanRun => DrainBlur() || DrainVeilCanRun;
+    /// <summary>WPF TimedBrainDrainActive across both routes.</summary>
+    internal static bool TimedDrainActive => MeltActive || BrainDrainOverlay.TimedActive;
     internal static bool SkipPlatformChecksForTests;
     /// <summary>The veil's own platform gate (OpenVeil below): Windows always, Linux only with an X display.</summary>
     internal static bool DrainVeilCanRun => SkipPlatformChecksForTests || DrainVeilPlatform();
@@ -62,11 +70,16 @@ internal static class BubblePayloadHost
 
     internal static void BrainDrainMelt(Visual host)
     {
-        if (!BrainDrainBubble.ShouldPlayOverlay(MeltActive, UserDrainUp()))
+        if (!BrainDrainBubble.ShouldPlayOverlay(TimedDrainActive, UserDrainUp()))
         { Log.Information("Bubble: brain drain pop paid XP only - a drain is already up"); return; }
         var strength = CoreSettings.Current.BrainDrainBlurStrength;
         if (BrainDrainVisualPolicy.IsSilent(strength))
         { Log.Information("Bubble: brain drain pop paid XP only - the blur dial is at 0"); return; }
+        // WPF: ShowOverlayTimed(OverlayKindFor(MotionFx.Level), 10 s, OverlayOpacity(dial)) -> StartBrainDrainBlur(max(1, %)).
+        var kind = BrainDrainBubble.OverlayKindFor(MotionLevelNow());
+        if (DrainBlur() && BrainDrainOverlay.ShowTimed(host, DrainPercent(BrainDrainBubble.OverlayOpacity(strength)),
+                kind == BrainDrainBubble.MeltKind, BrainDrainBubble.OverlayMs))
+        { Log.Debug("Bubble: brain drain {Kind} for {Ms} ms", kind, BrainDrainBubble.OverlayMs); return; }
         // FirstShowEffects.cs:89: 70/255 at the dial's 70, so the veil scales the same way.
         if (!OpenVeil(host, BrainDrainBubble.OverlayOpacity(strength) * 0.4)) return;
         Log.Debug("Bubble: brain drain {Kind} veil for {Ms} ms", BrainDrainBubble.OverlayKindFor(CoreSettings.Current.MotionLevel), BrainDrainBubble.OverlayMs);
@@ -78,28 +91,42 @@ internal static class BubblePayloadHost
     // 0..1 opacity to StartBrainDrainBlur as its strength; the veil takes it the way the bubble's
     // OverlayOpacity does (x 0.4). A drain the user already runs wins, as StartBrainDrainBlur early-returns.
     private static double DeeperAlpha(double opacity) => Math.Clamp(opacity, 0.01, 1) * 0.4;
-    internal static void DeeperDrainTimed(Visual host, int durationMs, double opacity)
+    /// <summary>WPF ShowOverlayTimed: opacityPercent = (int)Clamp(opacity x 100, 0, 100), then StartBrainDrainBlur(max(1, %)).</summary>
+    internal static int DrainPercent(double opacity) => Math.Max(1, (int)Math.Clamp(opacity * 100.0, 0, 100));
+    private static bool IsMelt(string? kind) => kind == ConditioningControlPanel.Models.Deeper.OverlayKinds.BrainDrainMelt;
+    /// <summary>WPF ShowOverlayTimed "braindrain" / "braindrain_melt": the real drain where there is one (it rides a drain
+    /// already up); the veil otherwise, where the player's own drain wins as before.</summary>
+    internal static void DeeperDrainTimed(Visual host, int durationMs, double opacity, string? kind = null)
     {
+        if (DrainBlur() && BrainDrainOverlay.ShowTimed(host, DrainPercent(opacity), IsMelt(kind), durationMs)) return;
         if (UserDrainUp() || !OpenVeil(host, DeeperAlpha(opacity))) return;
         AddTimedHold(durationMs);
     }
-    internal static void DeeperDrainHold(Visual host, double opacity)
+    internal static void DeeperDrainHold(Visual host, double opacity, string? kind = null)
     {
+        if (DrainBlur() && BrainDrainOverlay.HoldSustained(host, DrainPercent(opacity), IsMelt(kind))) return;
         if (UserDrainUp() || !OpenVeil(host, DeeperAlpha(opacity))) return;
         _drainSustained = true;
     }
-    /// <summary>A ramp repaints a live hold and never reopens a released one (WPF OverlayService.cs:1247,1319-1362).</summary>
+    /// <summary>A ramp repaints a live hold and never reopens a released one (WPF OverlayService.cs:1247,1319-1362):
+    /// on the real drain WPF maps it to max(1, round(opacity x 100)).</summary>
     internal static bool DeeperDrainRamp(double opacity)
     {
+        if (BrainDrainOverlay.SustainedHeld)
+            return BrainDrainOverlay.RampSustained(Math.Max(1, (int)Math.Round(Math.Clamp(opacity, 0, 1) * 100)));
         if (!_drainSustained || !MeltActive) return false;
         foreach (var w in MeltWindows) w.SetTint(236, 228, 244, DeeperAlpha(opacity));
         return true;
     }
     internal static void DeeperDrainRelease()
     {
+        if (BrainDrainOverlay.SustainedHeld) BrainDrainOverlay.ReleaseSustained();
         _drainSustained = false;
         if (MeltActive && _drainTimedHolds <= 0) StopMelt();
     }
+
+    /// <summary>WPF MotionFx.Level: the motion setting capped by the OS preference and Gentle Visuals.</summary>
+    internal static Func<ConditioningControlPanel.Models.MotionLevel> MotionLevelNow = () => global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.Level;
 
     private static void AddTimedHold(int ms)
     {

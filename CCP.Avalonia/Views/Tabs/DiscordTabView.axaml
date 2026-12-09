@@ -354,8 +354,8 @@
                                                  primary explainer. Gold, so it reads as "something
                                                  is owed to you" rather than as chrome; it is on
                                                  screen only while XP is actually waiting.
-                                                 ponytail: the 2.8s breath ScaleTransform is dropped
-                                                 with the rest of the faucet clock. -->
+                                                 The 2.8 s breath (1 + .05 x breath) rides the shell's faucet clock,
+                                                 MainShellWindow.ProfileFaucetAmbient.cs. -->
                                             <Border x:Name="ProfileVatChip"
                                                     IsVisible="False" CornerRadius="8"
                                                     HorizontalAlignment="Center" VerticalAlignment="Top"

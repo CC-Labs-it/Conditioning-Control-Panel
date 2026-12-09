@@ -13,8 +13,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
     /// <see cref="CoreMindWipe"/>. The deciding half (tick interval, per-tick probability, clip
     /// discovery) is <see cref="MindWipeSchedule"/> in Core; this is the playing half.
     ///
-    /// <para>The loop is one player on LibVLC's own repeat instead of WPF's two-player 120 ms
-    /// crossfade: the clip restarts in the decoder, so there is no rebuild between cycles to hide.</para>
+    /// <para>The loop is WPF's two-player 120 ms crossfade (MindWipeService.cs:54-66, 284-345): the play
+    /// seam's loop voice is <see cref="OverlapLoop"/>, which starts the next copy of the clip, a LibVLC player
+    /// of its own, 120 ms before the current one ends, both at the loop's gain through the overlap.</para>
     /// </summary>
     internal sealed class MindWipePlayer
     {

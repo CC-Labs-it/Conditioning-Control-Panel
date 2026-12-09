@@ -9,6 +9,7 @@ using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls.Rows;
+using ConditioningControlPanel.Avalonia.Views.Features;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
@@ -169,9 +170,10 @@ public sealed class SuperOptionRows : StackPanel
         return chip;
     }
 
-    /// <summary>A slider row; <paramref name="set"/> gets the raw value and clamps it in Core.</summary>
+    /// <summary>A slider row; <paramref name="set"/> gets the raw value and clamps it in Core. <paramref name="owned"/>
+    /// marks the slider as a dose a running session owns (WPF <c>feat:SessionLock.Owned="True"</c> on the same row).</summary>
     public Grid Slider(string key, double min, double max, double step, Func<AppSettings, double> get,
-        Action<AppSettings, double> set, Func<AppSettings, string> text, bool tip = true, Panel? into = null, double large = 0)
+        Action<AppSettings, double> set, Func<AppSettings, string> text, bool tip = true, Panel? into = null, double large = 0, bool owned = false)
     {
         var slider = new global::Avalonia.Controls.Slider
         {
@@ -181,6 +183,7 @@ public sealed class SuperOptionRows : StackPanel
         var value = new RowValue();
         var look = SuperRowLooks.For(key);
         var row = Row(key, tip, slider, value, into, out var label);
+        if (owned) SessionLock.SetOwned(slider, true);
         slider.ValueChanged += (_, e) =>
         {
             if (_loading) return;
@@ -204,12 +207,14 @@ public sealed class SuperOptionRows : StackPanel
         return row;
     }
 
-    /// <summary>An on/off row in the page's ToggleStyle; the label goes grey while it is off.</summary>
-    public Grid Toggle(string key, Func<AppSettings, bool> get, Action<AppSettings, bool> set, bool tip = true, Panel? into = null)
+    /// <summary>An on/off row in the page's ToggleStyle; the label goes grey while it is off. <paramref name="owned"/> as for
+    /// <see cref="Slider"/>.</summary>
+    public Grid Toggle(string key, Func<AppSettings, bool> get, Action<AppSettings, bool> set, bool tip = true, Panel? into = null, bool owned = false)
     {
         var box = Switch();
         box.HorizontalAlignment = HorizontalAlignment.Right;
         var row = Row(key, tip, box, null, into, out var label);
+        if (owned) SessionLock.SetOwned(box, true);
         label.Margin = new Thickness(0, 0, 12, 0);
         WireSwitch(box, get, set);
         _refresh.Add(() => label.IsOn = box.IsChecked == true);

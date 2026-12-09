@@ -60,7 +60,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private readonly ScaleTransform _deckScale = new();
         private readonly RotateTransform _deckRotate = new();
         private readonly TranslateTransform _deckShift = new();
+        /// <summary>WPF FlashLayer.cs:618-623 the turn's perspective (CCP.Core DeckTurn.PerspectiveTerm): the matrix's
+        /// x-perspective entry alone, applied before <see cref="_deckScale"/> (which carries the width), so the pair is
+        /// WPF's one turn matrix. Test seam.</summary>
+        internal MatrixTransform DeckTurnMatrix { get; } = new();
+        /// <summary>WPF FlashLayer.cs:747-749: how dark the face is this frame (0 at rest, at a leave), and whether the
+        /// right edge is the one going away. The face layer paints it.</summary>
+        internal double DeckShade { get; private set; }
+        internal bool DeckShadeFarRight { get; private set; }
         private Bitmap? _deckFace;
+        /// <summary>The window's own first picture: the old face of the first flip (the window owns and frees it).</summary>
+        private Bitmap? _deckOriginal;
         private string? _pendingPath;
         private System.Collections.Generic.List<Bitmap>? _pendingFrames;
         private TimeSpan _pendingDelay;
@@ -87,6 +97,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             group.Children.Insert(0, _deckShift);
             group.Children.Insert(0, _deckRotate);
             group.Children.Insert(0, _deckScale);
+            group.Children.Insert(0, DeckTurnMatrix);
+            _deckOriginal = _image.Source as Bitmap;
+            // WPF FlashLayer.cs:644-646: a card IS its picture's shape (DeckCardFit), so its face fills it edge to edge.
+            _image.Stretch = Stretch.UniformToFill;
+            DeckBounds = SpawnScreen?.Bounds ?? default;   // WPF FlashService.cs:2611 item.DeckBounds
             DeckShadow = new Border { IsHitTestVisible = false, CornerRadius = _glow.CornerRadius };
             _card.Children.Insert(0, DeckShadow);
             DeckSheen = new Rectangle
@@ -140,6 +155,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             Deck = null;
             DeckBreak = false;
             DropDeckPending();
+            DropDeckFade();
+            EndDeckShape();
+            if (EntranceProgress >= 1) _image.Stretch = Stretch.Uniform;
             TakeDeckReady().Still?.Dispose();
             ApplyDeckPose(new FlickerPose(1, 1, 0, 0, 0, 0, 0));
             if (DeckShadow != null) DeckShadow.IsVisible = false;
@@ -193,18 +211,39 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             // WPF FlashLayer.StepDeck :1072: a flip to the spiral back has its face ready at once (rolled at the press).
             var ev = Exit == null ? FlickerDeck.Step(deck, dt, DeckPending != null || DeckBackNext, level) : FlickerEvents.None;
             var swap = (ev & FlickerEvents.Swap) != 0;
-            if (swap && DeckBackNext) SwapToBack(deck, level);   // the picture stays for the next flip's fall-back
+            var off = level == MotionLevel.Off;
+            if (swap && DeckBackNext)
+            {
+                // WPF FlashLayer.cs:1082-1083: Off, the picture (still the image) fades out over the back.
+                DropDeckFade();
+                if (off) DeckFadeFromFront = true;
+                EndDeckShape();   // WPF FlashLayer.cs:1086
+                SwapToBack(deck, level);   // the picture stays for the next flip's fall-back
+            }
             else if (swap && DeckPending is { } next)
             {
                 DeckPending = null;
-                SwapFace(next, _pendingFrames, _pendingDelay);
+                // WPF FlashLayer.cs:1092-1100: Off, the old face (or the back) fades out over the new one.
+                var fromBack = DeckOnBack;
+                DropDeckFade();
+                if (off && fromBack) DeckFadeFromBack = true;
+                var keepOld = off && !fromBack;
+                SwapFace(next, _pendingFrames, _pendingDelay, keepOld);
                 _pendingFrames = null;
                 LeaveBack();
+                ReshapeDeck(next, off);   // WPF FlashLayer.cs:1103
                 DeckSparks = SwapPuff(deck, level);
                 BuildSparkLayer();
                 DeckSwapped?.Invoke();
             }
             if ((ev & FlickerEvents.GaveUp) != 0) { DropDeckPending(); LeaveBack(); }   // WPF :1123: never a stale back
+            // WPF FlashLayer.cs:1108-1112: the cross-fade lets go of the old face once it is gone, and draws every frame till then.
+            if (DeckFading)
+            {
+                if (deck.SinceSwap >= global::ConditioningControlPanel.SuperCore.DeckTurn.FadeLength(ConditioningControlPanel.Services.Safety.GentleVisuals.On)) DropDeckFade();
+                DeckLookFace?.InvalidateVisual();
+            }
+            StepDeckShape(deck);
             StepDeckLook(dt, level, giltFrame);
             if (DeckSparks is { } puff && !FlickerShatter.StepSparks(puff, dt)) DropDeckSparks();
             DrawDeckSparks();
@@ -214,7 +253,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         /// <summary>WPF ApplyDeckSwap (FlashService.cs:2918-2930) / FlashLayer :937-947: the new face replaces
         /// the old, whose GIF stops, and an animated face plays from its first frame.</summary>
-        private void SwapFace(Bitmap next, System.Collections.Generic.List<Bitmap>? nextFrames, TimeSpan frameDelay)
+        private void SwapFace(Bitmap next, System.Collections.Generic.List<Bitmap>? nextFrames, TimeSpan frameDelay, bool keepOld = false)
         {
             _gifTimer?.Stop(); _gifTimer = null;
             if (_gifFrames is { } frames) for (var i = 1; i < frames.Count; i++) frames[i].Dispose();
@@ -222,7 +261,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             GifFrameIndex = 0;
             _image.Source = next;
             if (nextFrames != null) Animate(nextFrames, frameDelay);
-            _deckFace?.Dispose();
+            // WPF FlashLayer.cs:1100: motion Off keeps the old face's first frame to fade out over the new one.
+            if (keepOld && (_deckFace ?? _deckOriginal) is { } old) (DeckFadeFace, _deckFadeOwned) = (old, _deckFace != null);
+            else _deckFace?.Dispose();
             _deckFace = next;
             SourcePath = _pendingPath;
             ClipCorners();
@@ -246,6 +287,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal void ApplyDeckPose(FlickerPose p)
         {
             double w = _card.Bounds.Width, h = _card.Bounds.Height;
+            // WPF FlashLayer.cs:620-623: width = cos of the turn (in the scale) and a light perspective about the centre.
+            var persp = global::ConditioningControlPanel.SuperCore.DeckTurn.PerspectiveTerm(p.TurnRad, w / 2.0, p.Persp);
+            if (DeckTurnMatrix.Matrix.M13 != persp) DeckTurnMatrix.Matrix = new Matrix(1, 0, persp, 0, 1, 0, 0, 0, 1);
+            // WPF FlashLayer.cs:748: the face darkens toward the edge going away, never during a leave.
+            var shade = Exit == null && Deck != null ? p.Shade : 0;
+            var farRight = p.TurnRad > 0;
+            if (shade != DeckShade || farRight != DeckShadeFarRight)
+            {
+                (DeckShade, DeckShadeFarRight) = (shade, farRight);
+                DeckLookFace?.InvalidateVisual();
+            }
             _deckScale.ScaleX = p.ScaleX * p.Scale;
             _deckScale.ScaleY = p.Scale * p.SquashY;
             _deckRotate.Angle = p.WobbleRad * 180 / Math.PI;
@@ -276,12 +328,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             DrawCracks(p.Crack, p.CrackReach);
         }
 
-        /// <summary>The cracks and sheen sit on the letterboxed picture, like WPF's fit rect.</summary>
+        /// <summary>The cracks and sheen sit on the picture's fit rect, like WPF's (the whole card while it is a card).</summary>
         private void LayoutDeckFx()
         {
             if (_deckFx is null || _image.Source is not { } src || _image.Bounds.Width <= 0) return;
             var box = _image.Bounds.Size;
-            var fit = Stretch.Uniform.CalculateSize(box, src.Size);
+            var fit = Deck != null ? box : Stretch.Uniform.CalculateSize(box, src.Size);   // a card's face fills it
             _deckFx.Width = fit.Width;
             _deckFx.Height = fit.Height;
             _deckFx.Margin = new Thickness((box.Width - fit.Width) / 2, (box.Height - fit.Height) / 2, 0, 0);
@@ -366,6 +418,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private void DropDeckPictures()
         {
             DropDeckPending();
+            DropDeckFade();
             TakeDeckReady().Still?.Dispose();
             _deckFace?.Dispose();
             _deckFace = null;
@@ -411,7 +464,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 {
                     Name = "DeckShard", Width = w, Height = h,
                     Background = _look.HasGlow ? null : Brushes.Black,   // FlashLayer.cs:1106-1110
-                    Child = new Image { Source = source, Stretch = Stretch.Fill },
+                    Child = new Image { Source = source, Stretch = Stretch.UniformToFill },
                     Clip = tri,
                     RenderTransformOrigin = new RelativePoint(w / 2 + sh.Cx / scale, h / 2 + sh.Cy / scale, RelativeUnit.Absolute),
                     RenderTransform = new TransformGroup { Children = { new RotateTransform(), new TranslateTransform() } },

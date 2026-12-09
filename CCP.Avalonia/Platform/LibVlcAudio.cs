@@ -530,7 +530,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return null;
             if (loop)
             {
-                var l = new LoopVoice(this, path, onEnded) { Volume = volume };
+                var l = new OverlapLoop(ended => NewVoice(path, ended, loop: true), onEnded) { Volume = volume };
                 return l.Start() ? l : null;
             }
             var voice = NewVoice(path, onEnded);
@@ -589,8 +589,11 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
         internal static Action<MediaPlayer> RouteVoice = ApplyPreferredDevice;
 
-        private sealed class Voice(MediaPlayer player, Media media, Action onEnded) : IPreparedVoice
+        private sealed class Voice(MediaPlayer player, Media media, Action onEnded) : IPreparedVoice, ILoopCopy
         {
+            Action<long>? ILoopCopy.Started { set => Started = value; }
+            bool ILoopCopy.Failed => Failed;
+            void ILoopCopy.SetPaused(bool paused) => SetPaused(paused);
             private int _vol, _done;
             private bool _pauseRequested;
             /// <summary>Raised once with the clip length in ms (0 when unknown) when it starts playing.</summary>
@@ -664,125 +667,6 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     catch (Exception ex) { Log.Debug(ex, "[Audio] mindwipe dispose"); }
                     Fire(onEnded);
                 });
-            }
-        }
-
-        /// <summary>Copies of one clip, each started <see cref="OverlapMs"/> before the previous ends.
-        /// Ends (onEnded) when a copy fails and nothing else is playing.</summary>
-        private sealed class LoopVoice(LibVlcAudio audio, string path, Action onEnded) : IPausableVoice
-        {
-            private const int OverlapMs = 120;
-            private readonly object _gate = new();
-            private readonly List<Voice> _live = new();
-            private Timer? _next;
-            private long _scheduledAt, _remainingMs;
-            private int _timerGeneration;
-            private bool _done, _paused, _restartPending;
-            private double _vol;
-
-            public double Volume { set { lock (_gate) { _vol = value; foreach (var v in _live) v.Volume = value; } } }
-
-            public bool Start()
-            {
-                Voice v;
-                lock (_gate)
-                {
-                    if (_done) return false;
-                    if (_paused) { _restartPending = true; return true; }
-                    _restartPending = false;
-                    v = null!;
-                    // The shared engine can be mid-rebuild or fail it; the next copy's start retries.
-                    try { v = audio.NewVoice(path, () => Retire(v), loop: true); }
-                    catch (Exception ex) { Log.Debug(ex, "[Audio] loop copy"); return false; }
-                    v.Volume = _vol;
-                    v.Started = Schedule;
-                    _live.Add(v);
-                    BeforeLoopPlay?.Invoke();
-                    return v.Play();
-                }
-            }
-
-            private void Schedule(long lengthMs)
-            {
-                if (lengthMs <= 0) return;
-                lock (_gate)
-                {
-                    if (_done) return;
-                    CancelTimer();
-                    _remainingMs = Math.Max(100, lengthMs - OverlapMs);
-                    if (!_paused) ArmTimer();
-                }
-            }
-
-            // _gate protects the timer generation: an already queued callback cannot start a
-            // second copy after pause, resume or disposal.
-            private void CancelTimer()
-            {
-                _timerGeneration++;
-                _next?.Dispose();
-                _next = null;
-            }
-
-            private void ArmTimer()
-            {
-                var generation = ++_timerGeneration;
-                _scheduledAt = System.Diagnostics.Stopwatch.GetTimestamp();
-                _next = new Timer(_ =>
-                {
-                    lock (_gate)
-                    {
-                        if (_done || _paused || generation != _timerGeneration) return;
-                        _next?.Dispose();
-                        _next = null;
-                        _remainingMs = 0;
-                    }
-                    Start();
-                }, null, _remainingMs, Timeout.Infinite);
-            }
-
-            public void SetPaused(bool paused)
-            {
-                Voice[] live;
-                bool restart;
-                lock (_gate)
-                {
-                    if (_done || _paused == paused) return;
-                    _paused = paused;
-                    if (paused && _next != null)
-                    {
-                        _remainingMs = Math.Max(1, _remainingMs - (long)System.Diagnostics.Stopwatch.GetElapsedTime(_scheduledAt).TotalMilliseconds);
-                        CancelTimer();
-                    }
-                    restart = !paused && _restartPending;
-                    if (!paused && !restart && _remainingMs > 0) ArmTimer();
-                    if (restart) { CancelTimer(); _remainingMs = 0; _restartPending = false; }
-                    live = _live.ToArray();
-                }
-                foreach (var v in live) v.SetPaused(paused);
-                if (restart && !Start()) { lock (_gate) _done = true; Fire(onEnded); }
-            }
-
-            private void Retire(Voice v)
-            {
-                bool restart = false, dead = false;
-                lock (_gate)
-                {
-                    _live.Remove(v);
-                    if (_done || _live.Count > 0) return;
-                    if (v.Failed) dead = _done = true;
-                    else if (_paused) _restartPending = true;
-                    else { CancelTimer(); _remainingMs = 0; restart = true; }
-                }
-                if (dead) { Fire(onEnded); return; }
-                if (restart && !Start()) { lock (_gate) _done = true; Fire(onEnded); }
-            }
-
-            public void Dispose()
-            {
-                Voice[] live;
-                lock (_gate) { _done = true; CancelTimer(); live = _live.ToArray(); _live.Clear(); }
-                foreach (var v in live) v.Dispose();
-                Fire(onEnded);
             }
         }
 

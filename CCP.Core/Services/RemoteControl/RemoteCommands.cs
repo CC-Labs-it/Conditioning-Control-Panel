@@ -352,6 +352,9 @@ namespace ConditioningControlPanel.Services
                 try { CoreEngine.StopBrainDrain?.Invoke(); }
                 catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] Brain Drain stop failed"); }
             }
+            // WPF :1013-1017, :1175-1177: reset the interaction queue BEFORE the cards close, so a lock card's
+            // completion cannot start a still-queued video right after "stop everything" (#462).
+            InteractionQueueCoordinator.Shared.ForceReset();
             CoreLockCard.CloseAll();   // WPF LockCardWindow.ForceCloseAll (:1020, :1179), a card still posted included
             // WPF (main 4adc4c476, 2a712d9da): never a blanket strict-off. The strict lock goes back to the
             // wearer's own (a running Lockdown keeps the one it forced, its record corrected), the panic key

@@ -56,6 +56,7 @@ public partial class LeaderboardTabView
         _fxWindow = null;
         ClearPodiumFx();
         ClearRankFlashes();
+        CancelJumpToMeFx();
     }
 
     private void OnFxWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)

@@ -19,6 +19,9 @@ namespace ConditioningControlPanel.Services
         internal double FrothFuse = -1;
         internal List<AmbientBubble>? FrothParts;
         internal bool FrothPartsPaid;
+        /// <summary>WPF Bubble._flashFacePath: the Flash Images picture picked for this bubble, set at the pick,
+        /// before (and whether or not) its face ever draws. A merged part delivers it (WPF BubbleService.Froth.cs:231-237).</summary>
+        public string? FlashFacePath { get; set; }
         public double FrothShown => _frothShown;
         public double FrothRim => _frothRim;
         /// <summary>The size multiple drawn: the merges, eased, times the Whirlpool's shrink (WPF SyncFrothItem).</summary>

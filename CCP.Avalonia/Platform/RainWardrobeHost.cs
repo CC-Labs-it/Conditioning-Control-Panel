@@ -58,7 +58,10 @@ internal sealed class RainWardrobeHost : IRainGrantSource, IRainProgressSource, 
         {
             case "rain-ready": Post(Init()); break;
             case "rain-apply": Apply(o["look"]); break;
-            case "open-counter": App.Notifications?.Show(Loc.Get("rain_wardrobe_counter_soon")); break;   // WPF ShowCounterSoon, no counter host yet
+            case "open-counter":   // WPF PrizeCounterHostService.WireRainWardrobe: the counter's sheet slides down over the wardrobe
+                var tab = (string?)o["tab"];
+                Views.Games.GameWindow.LaunchPrizeCounter("rain-wardrobe", string.IsNullOrWhiteSpace(tab) ? null : tab);
+                break;
         }
     }
     // WPF RainApplyController.OnApply:80. shortcut: commits without baking a pack (pack store row 603, tube playback row 606), bake when those land.

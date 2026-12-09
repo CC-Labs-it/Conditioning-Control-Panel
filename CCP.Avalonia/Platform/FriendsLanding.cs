@@ -283,10 +283,13 @@ internal static partial class FriendsLanding
         Join(item);
     }
 
-    /// <summary>Destinations this head can open. Back Room and Goon still wait for their hosts; Breakout uses the
-    /// demo until a full host exists; Racing Thoughts opens the race window with the friend's room.</summary>
+    /// <summary>Destinations this head can open (WPF Join :549-593 opens every one): the Goon Game and the Back Room
+    /// through their hosts; Breakout uses the demo until a full host exists; Racing Thoughts opens the race window with
+    /// the friend's room.</summary>
     internal static bool CanJoin(InboxItem item) => item.Destination == InviteDestination.Ramp
         || item.Destination == InviteDestination.Race
+        || item.Destination == InviteDestination.Goon && GameWindow.Games.ContainsKey(GameWindow.GoonId)
+        || item.Destination == InviteDestination.BackRoom && GameWindow.Games.ContainsKey(GameWindow.BackRoomId)
         || item.Destination == InviteDestination.Chess && InviteDestination.IsChallengeId(item.Code)
         || item.Destination == InviteDestination.Breakout && (!BreakoutFullAllowed || GameWindow.Games.ContainsKey("breakout"));
 
@@ -308,6 +311,13 @@ internal static partial class FriendsLanding
     {
         Log.Information("[Friends] joining {Dest} from a knock", item.Destination);
         if (item.Destination == InviteDestination.Ramp) OpenPanelTab("studio");
+        if (item.Destination == InviteDestination.Goon) JoinGoon(item.Code);
+        if (item.Destination == InviteDestination.BackRoom)
+        {
+            // WPF :556-559: the room's own door (its sign-in gate included).
+            try { LaunchGame(GameWindow.BackRoomId); }
+            catch (Exception ex) { Log.Warning(ex, "[Friends] back room launch failed"); }
+        }
         if (item.Destination == InviteDestination.Chess) GameWindow.JoinPbpChallenge(item.Code!);
         if (item.Destination == InviteDestination.Breakout && CanJoin(item))
         {
@@ -315,6 +325,59 @@ internal static partial class FriendsLanding
             catch (Exception ex) { Log.Warning(ex, "[Friends] breakout launch failed"); }
         }
     }
+
+    /// <summary>A Goon window is up already (WPF GoonHostService.IsActive). Tests replace it.</summary>
+    internal static Func<bool> GoonUp { get; set; } = () => GameWindow.IsGoonOpen;
+
+    /// <summary>WPF GoonHostService.Launch(true, code): the table code straight to the join screen, or posted to a live
+    /// window. Tests replace it.</summary>
+    internal static Action<string?> LaunchGoon { get; set; } = code => GameWindow.LaunchGoon(duckMainWindow: true, joinCode: code);
+
+    /// <summary>WPF Clipboard.SetText: the code on the clipboard of whatever window the player looks at. Tests replace it.</summary>
+    internal static Action<string> CopyCode { get; set; } = code =>
+    {
+        var top = ActiveGameWindow() ?? Anchor() ?? (Window?)MainShellWindow.Current;
+        if (top?.Clipboard is { } clipboard) _ = global::Avalonia.Input.Platform.ClipboardExtensions.SetTextAsync(clipboard, code);
+    };
+
+    /// <summary>WPF JoinGoon (:593-616): the game opens straight on the join screen with the code. A window already up
+    /// gets the code as a frame, which the page only takes between matches, so the player is told, and the code waits
+    /// on the clipboard for after the match.</summary>
+    internal static void JoinGoon(string? code)
+    {
+        var codeOk = LandingRules.JoinCodeOk(code);
+        bool alreadyUp;
+        try { alreadyUp = GoonUp(); } catch { alreadyUp = false; }
+        if (codeOk && alreadyUp)
+        {
+            try { CopyCode(code!); } catch (Exception ex) { Log.Debug("[Friends] clipboard: {E}", ex.Message); }
+        }
+        try { LaunchGoon(codeOk ? code : null); }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "[Friends] goon launch failed");
+            Sfx("chaos/ui_denied.mp3", 0.14f, "friends-denied");   // WPF FriendsSfx.Denied
+            Tell(Str("friends_land_goon_failed", "the Goon Game did not open"), good: false);
+            return;
+        }
+        if (!codeOk)
+        {
+            Tell(Str("friends_land_goon_no_code", "no code came with it, ask again"), good: false);
+            return;
+        }
+        if (alreadyUp) EmiOrSay(Str("friends_land_goon_busy", "in a match? finish it, the code is copied"));
+    }
+
+    /// <summary>WPF EmiOrSay (:619): a line through Emi when she is out, else as a word where the player is looking.</summary>
+    private static void EmiOrSay(string line)
+    {
+        try { if (EmiOut()) { EmiSays(line, "o_o"); return; } }
+        catch (Exception ex) { Log.Debug("[Friends] emi say: {E}", ex.Message); }
+        Tell(line, good: true);
+    }
+
+    /// <summary>Emi's desk is out with a window to speak from. Tests replace it.</summary>
+    internal static Func<bool> EmiOut { get; set; } = () => EmiDeskService.Instance is { IsOut: true, Window: not null };
 
     internal static Func<string?, bool> OpenRace { get; set; } = room =>
     {

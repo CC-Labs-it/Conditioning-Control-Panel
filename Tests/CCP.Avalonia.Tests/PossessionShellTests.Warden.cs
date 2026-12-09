@@ -254,7 +254,7 @@ public sealed partial class PossessionShellTests
             Assert.True(PossessionLease.IsLeased(button));
             Assert.Equal(1, rig.Director.LiveEffectCount);
             Assert.Equal(displaced.X, host.BoundsOnGhostLayer(button)!.Value.X);
-            Assert.False(tube.FindControl<Border>("PossessionNoteCard")!.IsVisible);
+            await PossessionWardenTests.NoteGoneAsync(tube.FindControl<Border>("PossessionNoteCard")!);   // WPF fades it out over 200 ms
             Assert.Equal(leftAt, tube.Position); // WPF reset does not snap the tube home
             Assert.True(warden.IsAvailable); // activation clears the previous appearance cooldown
 

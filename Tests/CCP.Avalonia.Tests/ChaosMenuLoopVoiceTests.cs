@@ -106,7 +106,7 @@ public class ChaosMenuLoopVoiceTests
         try
         {
             var audio = new LibVlcAudio("--aout=dummy");
-            voice = Assert.IsAssignableFrom<LibVlcAudio.IPausableVoice>(audio.PlayVoice(path, 0.5, true, () => { }));
+            voice = Assert.IsType<OverlapLoop>(audio.PlayVoice(path, 0.5, true, () => { }));   // the two-player crossfade, never :input-repeat
             // Pause can arrive while LibVLC is still opening. A rapid resume must also win.
             voice.SetPaused(true);
             Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref pauses) >= 1, 5000));

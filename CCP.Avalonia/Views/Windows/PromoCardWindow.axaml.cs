@@ -124,21 +124,30 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             PlayIn();
         }
 
-        private static Transitions Fade(int ms, Easing? ease = null) => new()
+        // WPF 7.4.5 numbers (PromoCardWindow.xaml.cs:141-148, PromoCardWindow.Parts.cs:178-202, PromoCardWindow.Holiday.cs:327-333).
+        internal const int EntranceFadeMs = 300, SettleMs = 460, RowPopMs = 360, RowFadeMs = 200, HoverMs = 200;
+        internal const double SettleAmplitude = 0.35, RowPopAmplitude = 0.5, HoverAmplitude = 0.6;
+        internal const int StampLandMs = 260, StampFadeMs = 120, StampAtMs = 620;
+
+        private static Easing Back(double amplitude) => new global::ConditioningControlPanel.Avalonia.Theme.BackEaseOutAmplitude { Amplitude = amplitude };
+
+        /// <summary>A linear opacity fade over <paramref name="opacityMs"/> (or <paramref name="ms"/>) beside a transform
+        /// tween over <paramref name="ms"/> on <paramref name="ease"/>, as WPF runs the two as separate animations.</summary>
+        private static Transitions Fade(int ms, Easing? ease = null, int? opacityMs = null) => new()
         {
-            new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(ms) },
-            new TransformOperationsTransition { Property = RenderTransformProperty, Duration = TimeSpan.FromMilliseconds(ms), Easing = ease ?? new BackEaseOut() },
+            new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(opacityMs ?? ms) },
+            new TransformOperationsTransition { Property = RenderTransformProperty, Duration = TimeSpan.FromMilliseconds(ms), Easing = ease ?? new LinearEasing() },
         };
 
         private void PlayIn()
         {
             Opacity = 0;
-            Transitions = Fade(300);
+            Transitions = Fade(EntranceFadeMs);
             Opacity = 1;
             if (!Moves) return;
             // the holiday card drops in from above (the promo rises a little from below)
             Root.RenderTransform = TransformOperations.Parse(_holiday != null ? "scale(0.92) translateY(-64px)" : "scale(0.92) translateY(18px)");
-            Root.Transitions = Fade(460);
+            Root.Transitions = Fade(SettleMs, Back(SettleAmplitude));
             Root.RenderTransform = TransformOperations.Parse("none");
             var i = 0;
             foreach (var row in MenuStack.Children) PopIn(row, 140 + 55 * i++);
@@ -371,7 +380,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 if (e.Property != IsPointerOverProperty && e.Property != Button.IsPressedProperty && e.Property != IsFocusedProperty) return;
                 var lifted = b.IsPointerOver || b.IsFocused;
-                b.Transitions = AmbientFxCanvas.Env.AllowTransitions ? Fade(200, new BackEaseOut()) : null;
+                b.Transitions = AmbientFxCanvas.Env.AllowTransitions ? Fade(HoverMs, Back(HoverAmplitude)) : null;
                 b.RenderTransform = Pose(b, b.IsPressed ? 0.96 : lifted ? 1.07 : 1, lifted || b.IsPressed);
             };
             return b;
@@ -385,7 +394,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (from < 1) el.Opacity = 0;
             DispatcherTimer.RunOnce(() =>
             {
-                el.Transitions = Fade(360);
+                el.Transitions = Fade(RowPopMs, Back(RowPopAmplitude), RowFadeMs);
                 el.RenderTransform = Pose(el, 1, false);
                 el.Opacity = 1;
             }, TimeSpan.FromMilliseconds(Math.Max(1, delayMs)));

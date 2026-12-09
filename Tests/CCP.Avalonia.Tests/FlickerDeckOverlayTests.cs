@@ -91,9 +91,9 @@ public sealed partial class FlickerDeckOverlayTests
     }
 
     private static TransformGroup Pose(FlashOverlayWindow w) => (TransformGroup)w.PictureTransform!;
-    private static ScaleTransform Scale(FlashOverlayWindow w) => (ScaleTransform)Pose(w).Children[0];
-    private static RotateTransform Wobble(FlashOverlayWindow w) => (RotateTransform)Pose(w).Children[1];
-    private static TranslateTransform Shift(FlashOverlayWindow w) => (TranslateTransform)Pose(w).Children[2];
+    private static ScaleTransform Scale(FlashOverlayWindow w) => (ScaleTransform)Pose(w).Children[1];   // [0] is the turn's perspective (DeckTurnMatrix)
+    private static RotateTransform Wobble(FlashOverlayWindow w) => (RotateTransform)Pose(w).Children[2];
+    private static TranslateTransform Shift(FlashOverlayWindow w) => (TranslateTransform)Pose(w).Children[3];
 
     private static void Tick(Clock clock, double seconds)
     {

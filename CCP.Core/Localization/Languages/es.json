@@ -1590,6 +1590,7 @@
   "hint_wallpaper_desktop_kept": "Tu escritorio usa una presentación, Spotlight o una imagen distinta por pantalla. Estático e Imagen propia acabarían con eso, así que siguen apagados. Dinámico no lo toca.",
   "hint_wallpaper_dynamic_perf": "Dinámico está apagado mientras el Modo rendimiento esté activo. Estático e Imagen propia funcionan.",
   "hint_wallpaper_dynamic_unavailable": "Dinámico no pudo funcionar en este PC: Estático lo sustituye hasta el próximo inicio.",
+  "hint_wallpaper_desktop_unsupported": "Este escritorio ({0}) no tiene un ajuste de fondo que CCP pueda cambiar y devolver, así que Estático e Imagen propia siguen apagados aquí. GNOME, KDE Plasma, XFCE, Cinnamon y MATE funcionan.",
   "setting_wallpaper_fit": "Ajuste",
   "tooltip_wallpaper_fit": "Cómo queda la imagen en cada pantalla. Ajuste de Windows mantiene el tuyo. El tuyo vuelve cuando el fondo se detiene.",
   "wallpaper_fit_windows": "Ajuste de Windows",

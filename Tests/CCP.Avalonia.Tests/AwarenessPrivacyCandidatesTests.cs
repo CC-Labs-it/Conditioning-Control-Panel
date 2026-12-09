@@ -117,18 +117,36 @@ public class AwarenessPrivacyCandidatesTests
         var previous = AwarenessLive.Ledger;
         var now = DateTime.Now;
         using var ledger = new ActivityLedger(Path.Combine(dir, "ledger.json"), () => now, () => 30);
+        var ring = (System.Collections.Generic.LinkedList<string>)typeof(KeywordAudioRuntime).GetField("_seenApps", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(KeywordTriggerHead.Engine)!;
+        var priorRing = ring.ToArray();
         try
         {
+            // What a full run left behind once (load flake, 9 Dec): the real foreground app in the keyword ring.
+            ring.AddFirst("chrome");
             ledger.Start();
             AwarenessLive.Ledger = ledger;
             for (var i = 0; i < 50; i++)
                 ledger.NoteFocus($"app{i}.exe", "test", ActivityCategory.Unknown, now.AddSeconds(i));
-            var result = AwarenessPrivacyViewModel.Candidates(new[] { "  APP0.EXE  " });
+            // Candidates also reads two live sources first and last (WPF AwarenessAppCandidates.Gather):
+            // the legacy poll's CurrentServiceName, which Stop() keeps, so any earlier test that ran
+            // the poll for a tick leaves the real foreground app there, and the keyword ring. Listing
+            // them keeps this test about the ledger's order, exclusion, dedupe and cap.
+            var result = AwarenessPrivacyViewModel.Candidates(new[] { "  APP0.EXE  " }.Concat(LiveSources()));
             Assert.Equal(Enumerable.Range(1, 40).Select(i => $"app{i}.exe"), result);
-            var tail = AwarenessPrivacyViewModel.Candidates(Enumerable.Range(0, 45).Select(i => $"APP{i}.EXE"));
+            var tail = AwarenessPrivacyViewModel.Candidates(Enumerable.Range(0, 45).Select(i => $"APP{i}.EXE").Concat(LiveSources()));
             Assert.Equal(Enumerable.Range(45, 5).Select(i => $"app{i}.exe"), tail);
 
         }
-        finally { AwarenessLive.Ledger = previous; ledger.Dispose(); Directory.Delete(dir, true); }
+        finally
+        {
+            ring.Clear();
+            foreach (var app in priorRing) ring.AddLast(app);
+            AwarenessLive.Ledger = previous; ledger.Dispose(); Directory.Delete(dir, true);
+        }
     }
+
+    private static string[] LiveSources() =>
+        new[] { ConditioningControlPanel.Avalonia.App.WindowAwareness.CurrentServiceName }
+            .Concat(KeywordTriggerHead.Engine.GetRecentForegroundApps())
+            .Where(app => !string.IsNullOrWhiteSpace(app)).ToArray();
 }

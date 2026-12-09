@@ -23,6 +23,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
         public EngineRoomDrawer()
         {
             AvaloniaXamlLoader.Load(this);
+            // WPF EngineRoomDrawer.xaml.cs:15-16: the cloud daily-limit button is hidden under Companion V2.
+            if (ConditioningControlPanel.Services.Companion.CompanionExperience.IsV2Enabled)
+                this.FindControl<Button>("CloudDailyLimit")!.IsVisible = false;
 
             // local-providers: the drawer's own viewmodel (WPF EngineRoomRuntimeVm). The sampler
             // button's Click hook is gone with it - SamplerSettingsCommand binds now.

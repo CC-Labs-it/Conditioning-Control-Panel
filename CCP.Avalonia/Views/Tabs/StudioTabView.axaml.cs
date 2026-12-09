@@ -542,9 +542,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 () => CoreSettings.Current.SpiralEnabled);
             Add("pinkfilter", new IconEntry(IconKind.Heart, IconVariant.Filled, IconBrushes.Heart), "Pink_filter.png", "Pink Filter", "label_pink_filter", HostPinkFilter, PanelPinkFilter, "PinkFilter",
                 () => CoreSettings.Current.PinkFilterEnabled);
-            // WPF StudioTabView.xaml.cs:502-513. Listed only when this head opens the door: the owner keeps it
-            // off Avalonia (App.axaml.cs WallpaperDoorAvailableProvider, 2026-11-01 and 2026-11-11), and this
-            // head has no collage engine, so an unset provider counts as closed here. OFF-ONLY on right-click.
+            // WPF StudioTabView.xaml.cs:502-513. Listed when this head opens the door (App.axaml.cs seeds
+            // WallpaperDoorAvailableProvider true since lane h5, 2026-12-09; an unset provider counts as closed here).
+            // OFF-ONLY on right-click: with Run with CCP on, switching it on would put a wallpaper up at once.
             if (ConditioningControlPanel.Services.SettingsPaletteIndex.WallpaperDoorAvailableProvider?.Invoke() == true)
                 Add("wallpaper", I(IconKind.Image), "wallpaper.png", "Wallpaper", "set2_section_wallpaper", HostWallpaper, PanelWallpaper, null,
                     () => CoreSettings.Current.CollageWallpaperEnabled,

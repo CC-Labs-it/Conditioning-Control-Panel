@@ -19,7 +19,9 @@ public partial class MainShellWindow
         if (AccountSeed.Sync?.Loaded == true) OnProfileEquipLoaded();
     }
 
-    private void OnProfileEquipLoaded() => Dispatcher.UIThread.Post(() => { OnProfileEquipAdopted(); _ = ProfileEquipSync.PullOnceAsync(); });
+    // WPF MainWindow.ProfileCosmetics OnProfileEquipProfileLoaded: the screen effect looks follow the account the same
+    // way as the frame (once per account per launch).
+    private void OnProfileEquipLoaded() => Dispatcher.UIThread.Post(() => { OnProfileEquipAdopted(); _ = ProfileEquipSync.PullOnceAsync(); _ = LookWardrobe.PullOnceAsync(); });
 
     private void OnProfileEquipAdopted()
     {

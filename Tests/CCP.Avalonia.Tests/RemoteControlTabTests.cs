@@ -99,7 +99,8 @@ public sealed class RemoteControlTabTests
                 Assert.True(save.IsEnabled);
                 save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Assert.Equal("Good girl", preset.Text);
-                Assert.False(view.FindControl<Popup>("EmoteEditPopup")!.IsOpen);
+                // Closed, or on its way out over WPF's 150 ms fade (FadePopup holds IsOpen for it).
+                Assert.False(global::ConditioningControlPanel.Avalonia.Controls.FadePopup.IsUp(view.FindControl<Popup>("EmoteEditPopup")));
 
                 // Enter in the custom box sends (WPF :339); with no session it says so and keeps the text.
                 var status = view.FindControl<TextBlock>("TxtEmoteStatus")!;

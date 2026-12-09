@@ -31,7 +31,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
     /// to it. None of that needed a service on WPF either: it is view logic over
     /// <c>_leaderboardRanked</c>, which here is the fetched board (<see cref="RefreshLeaderboardAsync"/>, read-only).
     ///
-    /// What is still stubbed: the Discord DM and the row double-click. Each is named at its call site.
+    /// The row Discord chip opens the subject's Discord profile and a row double-click opens their card, as on WPF.
     ///
     /// Dropped: LstLeaderboard_PreviewMouseWheel and its ScrollViewer/row-pitch measuring. Its
     /// whole reason was that WPF's VirtualizingPanel.ScrollUnit=Pixel - forced on so "Jump to me"
@@ -121,8 +121,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 (TopLevel.GetTopLevel(this) as Windows.MainShellWindow)?.BtnViewSeasonRecap_Click(s, e);
 
             this.FindControl<Button>("BtnRefreshLeaderboard")!.Click += (_, _) => _ = RefreshLeaderboardAsync();
-            // ponytail: the row double-click (profile lookup on the Discord tab) and the per-row Discord chip (a
-            // browser hop) are still unhooked.
 
             RefreshTrophyStats();
             // WPF MainWindow.Leaderboard.cs:1439, MainWindow.Enhancements.cs:1979.
@@ -320,7 +318,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// <summary>
         /// MainWindow.Leaderboard.cs:953 RefreshLeaderboardAsync + RankLeaderboardEntries. Offline or a failed fetch leaves
         /// the board empty and says so in the status line, as WPF does. Never throws.
-        /// ponytail: no profile push before the fetch (write, unit 7); no Bark hook.
+        /// Before the fetch the player's own stats go up first, under "Syncing...", so the board shows their latest
+        /// standing (WPF :972-994, <see cref="SyncBeforeRefresh"/>).
         /// </summary>
         internal async Task RefreshLeaderboardAsync()
         {
@@ -330,10 +329,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             var stale = false;
             var status = this.FindControl<TextBlock>("TxtLeaderboardStatus")!;
             var button = this.FindControl<Button>("BtnRefreshLeaderboard")!;
-            status.Text = Loc.Get("label_loading_2");
+            status.Text = Loc.Get("label_syncing");
             button.IsEnabled = false;
             try
             {
+                // WPF :976-990: sync local stats to the cloud first so the board shows the latest data. A fault here
+                // lands in the catch below, as it does on WPF (the push itself never throws on the wire).
+                await SyncBeforeRefresh();
+                status.Text = Loc.Get("label_loading_2");
                 // WPF LeaderboardService.RefreshAsync: offline returns false with no error text.
                 var (page, error) = CoreSettings.Current.OfflineMode
                     ? (null, null)
@@ -367,6 +370,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 _sortKey = "rank";
                 RebuildLeaderboardView();
                 status.Text = Loc.GetF("lb_online_and_total", page.OnlineUsers, page.TotalUsers);
+                // MainWindow.Leaderboard.cs:1017: the companion reacts to your standing once the board has loaded.
+                CoreBark.NotifyLeaderboardViewed(page.YourRank ?? 0, page.TotalUsers);
             }
             catch (Exception ex)
             {
@@ -380,6 +385,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 if (stale) await RefreshLeaderboardAsync();
             }
         }
+
+        /// <summary>WPF :976-990: when sync is on (signed in, the profile read this session) save pending achievements and
+        /// push the profile (ProfileSync.SyncProfileAsync = <c>SyncPush.PushAsync</c> here). Settable for tests.</summary>
+        internal static Func<Task> SyncBeforeRefresh = async () =>
+        {
+            var sync = Platform.AccountSeed.Sync;
+            var enabled = sync is { Loaded: true } && CoreAccount.IsLoggedIn;
+            Log.Information("Leaderboard refresh: IsSyncEnabled={SyncEnabled}, ProfileSync={HasProfileSync}", enabled, sync != null);
+            if (!enabled) return;
+            Log.Information("Syncing profile before leaderboard refresh...");
+            App.Achievements?.Save();
+            await sync!.PushAsync("leaderboard");
+            Log.Information("Profile sync completed");
+        };
 
         private bool _fetching;
         private int? _youPreviousRank;
@@ -557,23 +576,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             }
         }
 
-        /// <summary>
-        /// "Jump to me". WPF animate-scrolls until the row sits CENTRED and then flares it, and
-        /// bounces off the end of travel when you are off the board
-        /// (MainWindow.Leaderboard.cs:108 + MainWindow.LeaderboardFx.cs). That FX partial is not on
-        /// this head, so this is the scroll without the flare - the row lands on screen, which is
-        /// the whole promise of the button.
-        ///
-        /// <para>ponytail: the off-the-board branch needs LeaderboardService.YourRank for its
-        /// message; with no service, and with your row merely filtered out rather than absent, the
-        /// honest thing is to do nothing rather than bounce the list at you.</para>
-        /// </summary>
-        private void BtnJumpToMe_Click(object? sender, RoutedEventArgs e)
-        {
-            if (_roster.ItemsSource is not IEnumerable<object> items) return;
-            var me = items.OfType<LeaderboardRow>().FirstOrDefault(r => r.IsCurrentUser);
-            if (me != null) _roster.ScrollIntoView(me);
-        }
+        // "Jump to me" (BtnJumpToMe_Click) lives in LeaderboardTabView.JumpToMe.cs, as WPF MainWindow.Leaderboard.cs:108-712.
 
         /// <summary>MainWindow.Leaderboard.cs:1412.</summary>
         private static string FormatCompact(double value) =>
@@ -617,12 +620,34 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         }
 
         // ------------------------------------------------------------------
-        // What is still MainWindow's
+        // The row Discord chip (WPF MainWindow.Leaderboard.cs:916-935)
         // ------------------------------------------------------------------
-        // ponytail: the row double-click needs DiscordTabView's profile search, which is itself a stub here; the
-        // per-row Discord chip opens a browser from inside a DataTemplate, so it needs a Click in
-        // LeaderboardTabView.axaml as well as a launcher. BtnViewSeasonRecap is revealed by the shell's
-        // BtnLeaderboard_Click (MainShellWindow.AchievementsTab.cs) when a snapshot exists.
+
+        /// <summary>Tests: where the profile link goes (the one external opener, which also refuses sandboxed launches).</summary>
+        internal static Func<string, bool> OpenDiscordProfile = url => Platform.ExternalOpener.Open(url);
+
+        /// <summary>The chip's link: <c>https://discord.com/users/&lt;id&gt;</c> as <c>uri.AbsoluteUri</c>; null for an empty id
+        /// or one carrying a quote, whitespace or a control character (a link handed to the browser never carries those).</summary>
+        internal static string? DiscordProfileUrl(string? discordId)
+        {
+            if (string.IsNullOrWhiteSpace(discordId)) return null;
+            if (discordId.Any(c => c == '"' || c == '\'' || char.IsControl(c) || char.IsWhiteSpace(c))) return null;
+            return Uri.TryCreate($"https://discord.com/users/{discordId}", UriKind.Absolute, out var uri)
+                   && uri.Scheme == Uri.UriSchemeHttps && uri.Host == "discord.com"
+                ? uri.AbsoluteUri : null;
+        }
+
+        /// <summary>WPF BtnLeaderboardDiscord_Click: the chip opens the subject's Discord profile in the default browser.</summary>
+        private void BtnLeaderboardDiscord_Click(object? sender, RoutedEventArgs e)
+        {
+            if (sender is not Button { Tag: string discordId }) return;
+            var url = DiscordProfileUrl(discordId);
+            if (url == null) return;
+            try { OpenDiscordProfile(url); }
+            catch (Exception ex) { Log.Warning(ex, "Failed to open Discord profile for a leaderboard entry"); }
+        }
+        // BtnViewSeasonRecap is revealed by the shell's BtnLeaderboard_Click (MainShellWindow.AchievementsTab.cs) when a
+        // snapshot exists.
     }
 
     /// <summary>

@@ -6,11 +6,12 @@
                                       -> wired in the constructor by x:Name
        Content="{loc:Str …}" on Button and CheckBox -> a TextBlock child (trap 1)
        FontFamily="/Fonts/#Fredoka, Segoe UI" -> "Fredoka, Segoe UI" (AppFonts maps both to bundled faces)
-       DropShadowEffect on the title  -> dropped; Avalonia has no DropShadowEffect on a TextBlock
+       DropShadowEffect on the title   -> fx:GlowTextBlock, the same glow (BlurRadius 16, opacity 0.6) baked once
        LinearGradientBrush StartPoint/EndPoint -> RelativePoint syntax "0%,0%" / "100%,100%" -->
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
+        xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
         x:Class="ConditioningControlPanel.Avalonia.Views.Dialogs.WardrobeEditorDialog"
         Title="{loc:Str wardrobe_editor_title}"
         Width="760" Height="560" MinWidth="680" MinHeight="500"
@@ -43,9 +44,9 @@
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0" Margin="0,0,0,12">
-            <TextBlock Text="{loc:Str wardrobe_editor_title}"
+            <fx:GlowTextBlock Text="{loc:Str wardrobe_editor_title}"
                        FontFamily="Fredoka, Segoe UI" FontWeight="SemiBold"
-                       FontSize="22" Foreground="White"/>
+                       FontSize="22" Foreground="White" GlowColor="#5EC8F2" GlowRadius="16" GlowOpacity="0.6"/>
             <TextBlock Text="{loc:Str wardrobe_editor_sub}" Foreground="#9A93B8" FontSize="12"
                        TextWrapping="Wrap" Margin="0,4,0,0"/>
         </StackPanel>

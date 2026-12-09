@@ -289,7 +289,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         private void BtnDeeperWelcomeDemo_Click(object? sender, RoutedEventArgs e) => Owner?.BtnDeeperWelcomeDemo_Click();
         private void BtnDeeperWelcomeTour_Click(object? sender, RoutedEventArgs e) => Owner?.BtnDeeperWelcomeTour_Click();
         private void BtnOpenDeviceSettings_Click(object? sender, RoutedEventArgs e)
-            => Owner?.OpenAppSettingsSection("devices");
+            => Owner?.OpenDeviceSettings();
 
         private void DeeperPillAll_Click(object? sender, RoutedEventArgs e)
         {
@@ -643,16 +643,34 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 nameof(SortDirectionGlyph));
         }
 
+        /// <summary>WPF MainWindow.DeeperHub.cs:203-221: an auto-tag chip reads its localised name ("Haptics", "Webcam") on
+        /// its own house chip colour, in TextLight; an unknown tag keeps its id on the Deeper accent at 20 %. A missing
+        /// key costs one chip's colour, never the row (WPF RowBrush).</summary>
+        internal static DeeperAutoTagVm AutoTag(string tag)
+        {
+            var (glyph, key, bgKey) = tag switch
+            {
+                EnhancementAutoTagger.TagHaptics => (IconKind.PhoneVibrate, "deeper_library_autotag_haptics", "DeeperHubHapticsChipBgBrush"),
+                EnhancementAutoTagger.TagWebcam => (IconKind.Camera, "deeper_library_autotag_webcam", "DeeperHubWebcamChipBgBrush"),
+                _ => (IconKind.Circle, "", "DeeperAccentTransparent20Brush"),
+            };
+            return new DeeperAutoTagVm
+            {
+                Glyph = glyph,
+                Label = string.IsNullOrEmpty(key) ? tag : Loc.Get(key),
+                Background = RowBrush(bgKey, Brushes.Transparent),
+                Foreground = RowBrush("TextLightBrush", Brushes.White),
+            };
+        }
+
+        private static IBrush RowBrush(string key, IBrush fallback) =>
+            global::Avalonia.Application.Current is { } app && app.TryGetResource(key, app.ActualThemeVariant, out var v) && v is IBrush b
+                ? b : fallback;
+
         private static DeeperLibraryRowVm BuildRow(EnhancementLibraryEntry entry)
         {
             var isAudio = string.Equals(entry.MediaType, MediaTypes.Audio, StringComparison.OrdinalIgnoreCase);
-            var tags = entry.AutoTags.Select(tag => new DeeperAutoTagVm
-            {
-                Glyph = tag.Equals(EnhancementAutoTagger.TagHaptics, StringComparison.OrdinalIgnoreCase) ? IconKind.PhoneVibrate : IconKind.Camera,
-                Label = tag,
-                Background = new SolidColorBrush(Color.FromArgb(0x33, 0x7B, 0x5C, 0xFF)),
-                Foreground = new SolidColorBrush(Color.FromRgb(0xB8, 0xA6, 0xFF)),
-            }).ToList();
+            var tags = (entry.AutoTags ?? new List<string>()).Select(AutoTag).ToList();
             var source = DescribeSource(entry.MediaSource);
             // WPF MainWindow.DeeperHub.cs:225,262-266.
             var eligible = MainShellWindow.IsCatalogueEligible(entry);

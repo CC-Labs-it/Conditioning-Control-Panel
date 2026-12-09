@@ -376,9 +376,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         internal static Action<string> ShowArcademyBootError = message =>
             _ = new Dialogs.MessageDialog(Loc.Get("launcher_game_arcademy_title"), message, showCancel: false).ShowDialogSafe<bool?>(null);
 
+        /// <summary>WPF ArcademyHostService.BootFailedThisSession (:137): the page's LAST boot failed (boot-error or
+        /// the 45 s deadline). Set before the teardown, cleared only by a boot that reaches ready (:520).</summary>
+        internal static bool ArcademyBootFailedThisSession { get; set; }
+
         // WPF ArcademyHostService.cs:5986-6005: tear down, then say so; a black window is the worse failure.
         private void ArcademyBootFailed(string? msg)
         {
+            ArcademyBootFailedThisSession = true;
             Close();
             ShowArcademyBootError(Loc.GetF("arcademy_boot_error_body", Loc.Get("launcher_game_arcademy_title"), msg ?? ""));
         }
@@ -451,6 +456,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     if (_arcademyInit || _closing) break;
                     _arcademyInit = true;
                     IsReady = true;
+                    ArcademyBootFailedThisSession = false;   // WPF OnPageReady :520: the last attempt did not stick
                     Post(ArcademyInit());
                     if (_arcademyPendingPresence is { } held)
                     {

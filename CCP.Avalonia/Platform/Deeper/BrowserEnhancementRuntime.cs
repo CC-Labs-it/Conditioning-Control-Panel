@@ -96,9 +96,9 @@ internal sealed class BrowserEnhancementDispatcher : IActionDispatcher, IEnhance
     // Do not claim a match is active when this head cannot run its effects.
     internal static bool Supports(Enhancement enhancement)
     {
-        // Brain drain kinds play the timed drain veil the bubble and keyword payloads use
-        // (BubblePayloadHost); a desktop that cannot show it (Linux without an X display) keeps refusing.
-        var drain = Views.Overlays.BubblePayloadHost.DrainVeilCanRun;
+        // Brain drain kinds play the real drain (BrainDrainOverlay, melt for "braindrain_melt") the bubble and keyword
+        // payloads use, or the veil where this desktop has no drain; a desktop with neither keeps refusing.
+        var drain = Views.Overlays.BubblePayloadHost.DrainCanRun;
         bool EffectSupported(string? type, string? overlay) => type is EffectTypes.Haptic or EffectTypes.Flash or EffectTypes.Subliminal or EffectTypes.Bubble or EffectTypes.Speak
             || (type == EffectTypes.Overlay && (overlay is null or OverlayKinds.PinkFilter or OverlayKinds.Spiral
                 || (drain && overlay is OverlayKinds.BrainDrain or OverlayKinds.BrainDrainMelt)));
@@ -148,7 +148,7 @@ internal sealed class BrowserEnhancementDispatcher : IActionDispatcher, IEnhance
         else if (IsDrain(kind))
         {
             // WPF OverlayService.cs:1213-1251 (show) and :1291-1296 (hide): both kinds are one drain.
-            if (opacity is { } o) Views.Overlays.BubblePayloadHost.DeeperDrainHold(host, o);
+            if (opacity is { } o) Views.Overlays.BubblePayloadHost.DeeperDrainHold(host, o, kind);
             else Views.Overlays.BubblePayloadHost.DeeperDrainRelease();
         }
     }
@@ -189,7 +189,7 @@ internal sealed class BrowserEnhancementDispatcher : IActionDispatcher, IEnhance
             default:
                 if (kind == OverlayKinds.PinkFilter) Views.Overlays.PinkFilterOverlay.ShowTimed(host, effect.DurationMs, effect.Opacity);
                 else if (kind == OverlayKinds.Spiral) Views.Overlays.SpiralOverlay.ShowTimed(host, effect.DurationMs, effect.Opacity);
-                else if (IsDrain(kind)) Views.Overlays.BubblePayloadHost.DeeperDrainTimed(host, effect.DurationMs, effect.Opacity); // WPF :1101-1106
+                else if (IsDrain(kind)) Views.Overlays.BubblePayloadHost.DeeperDrainTimed(host, effect.DurationMs, effect.Opacity, kind); // WPF :1101-1106
                 break;
         }
     }

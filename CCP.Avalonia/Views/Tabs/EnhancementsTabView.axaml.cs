@@ -314,7 +314,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                     {
                         Property = RenderTransformProperty,
                         Duration = TimeSpan.FromMilliseconds(on ? SkillNodeHoverInMs : SkillNodeHoverOutMs),
-                        Easing = on ? new BackEaseOut() : new QuadraticEaseInOut(),
+                        Easing = on ? new global::ConditioningControlPanel.Avalonia.Theme.BackEaseOutAmplitude { Amplitude = 0.4 } : new QuadraticEaseInOut(),   // WPF MainWindow.EnhancementsFx.cs:243
                     },
                 }
                 : null;

@@ -140,7 +140,9 @@ public sealed class BrainDrainIntegrationTests
         protectedCapture = false; service.Current.AllowOverlayCapture = false; BrainDrainOverlay.Reconcile(); Assert.Empty(BrainDrainOverlay.Active); calls.Clear(); BrainDrainOverlay.Reconcile(DateTime.UtcNow.AddMinutes(2)); Assert.NotEmpty(calls); Assert.All(calls, x => Assert.False(x.Visible)); Assert.Equal(0, shownUnprotected);
         service.Current.AllowOverlayCapture = true; Assert.NotEmpty(BrainDrainOverlay.Active); service.Current.AllowOverlayCapture = false; Assert.Empty(BrainDrainOverlay.Active);
         protectedCapture = true; failVisible = true; int prepares = 0; BrainDrainOverlay.Prepare = _ => { prepares++; return true; }; calls.Clear(); BrainDrainOverlay.Reconcile(DateTime.UtcNow.AddMinutes(4)); Assert.Empty(BrainDrainOverlay.Active); Assert.Contains(calls, x => x.Flag != 0 && x.Visible); Assert.Equal(0, prepares);
-        if (!OperatingSystem.IsWindows()) { BrainDrainOverlay.Capture = global::ConditioningControlPanel.Avalonia.Platform.Win32Overlay.SetCaptureAffinity; service.Current.AllowOverlayCapture = true; Assert.NotEmpty(BrainDrainOverlay.Active); service.Current.AllowOverlayCapture = false; Assert.Empty(BrainDrainOverlay.Active); } return Task.CompletedTask;
+        // X11 and Wayland have no exclusion call: as WPF on a Windows without SetWindowDisplayAffinity, the drain shows
+        // either way and is visible in captures (BrainDrainOverlay.DefaultCapture).
+        if (!OperatingSystem.IsWindows()) { BrainDrainOverlay.Capture = BrainDrainOverlay.DefaultCapture; service.Current.AllowOverlayCapture = true; Assert.NotEmpty(BrainDrainOverlay.Active); service.Current.AllowOverlayCapture = false; BrainDrainOverlay.Reconcile(DateTime.UtcNow.AddMinutes(6)); Assert.NotEmpty(BrainDrainOverlay.Active); } return Task.CompletedTask;
     });
     // WPF BrainDrainFeatureControl.xaml.cs:346-355 and OverlayService.cs:3749-3758.
     [Fact]
@@ -208,7 +210,7 @@ public sealed class BrainDrainIntegrationTests
             settings.PerformanceMode = performance;
             settings.AutoPerformanceMode = false;
             var intervals = new List<TimeSpan>();
-            BrainDrainOverlay.CreatePump = (_, interval) => {
+            BrainDrainOverlay.CreatePump = (_, interval, _) => {
                 intervals.Add(interval);
                 return new BrainDrainCapturePump(() => null, interval);
             };
@@ -240,7 +242,7 @@ public sealed class BrainDrainIntegrationTests
             settings.AutoPerformanceMode = true;
             for (int i = 0; i < 8; i++) flashes.Add((null!, default));
             var intervals = new List<TimeSpan>();
-            BrainDrainOverlay.CreatePump = (_, interval) => {
+            BrainDrainOverlay.CreatePump = (_, interval, _) => {
                 intervals.Add(interval); return new BrainDrainCapturePump(() => null, interval);
             };
             BrainDrainOverlay.Start(owner);
@@ -265,7 +267,7 @@ public sealed class BrainDrainIntegrationTests
         var settings = CoreSettings.Current;
         var original = (settings.BrainDrainHighRefresh, settings.PerformanceMode, settings.AutoPerformanceMode);
         var originalFactory = BrainDrainOverlay.CreatePump;
-        Func<PixelRect, TimeSpan, BrainDrainCapturePump?> sentinel = (_, _) => null;
+        Func<PixelRect, TimeSpan, BrainDrainOverlay.PumpLook, BrainDrainCapturePump?> sentinel = (_, _, _) => null;
         try
         {
             AvaloniaTestDispatcher.Run(() => {
@@ -297,7 +299,7 @@ public sealed class BrainDrainIntegrationTests
     {
         BrainDrainOverlay.Screens = _ => new[] { (new PixelRect(0, 0, 8, 8), 1.0, true) };
         BrainDrainCapturePump? pump = null;
-        BrainDrainOverlay.CreatePump = (_, _) => pump = new BrainDrainCapturePump(
+        BrainDrainOverlay.CreatePump = (_, _, _) => pump = new BrainDrainCapturePump(
             () => new BrainDrainCapturePump.Frame(2, 2, new byte[] { 7, 12, 200, 255, 7, 12, 200, 255, 7, 12, 200, 255, 7, 12, 200, 255 }), TimeSpan.FromSeconds(1));
         BrainDrainOverlay.Start(owner);
         // The host draws through an UndertowCanvas (WPF BrainDrainLayer.Render: plain blur, or the Super Undertow lens).
@@ -317,7 +319,7 @@ public sealed class BrainDrainIntegrationTests
         var pool = new BrainDrainCapturePumpTests.TrackingPool();
         var painted = new List<byte>();
         BrainDrainOverlay.Screens = _ => new[] { (new PixelRect(0, 0, 8, 8), 1.0, true) };
-        BrainDrainOverlay.CreatePump = (_, _) => new BrainDrainCapturePump(() => pending.TryDequeue(out var f) ? f : null, TimeSpan.FromMilliseconds(10));
+        BrainDrainOverlay.CreatePump = (_, _, _) => new BrainDrainCapturePump(() => pending.TryDequeue(out var f) ? f : null, TimeSpan.FromMilliseconds(10));
         var oldInvalidate = BrainDrainOverlay.InvalidateFrame;
         BrainDrainOverlay.InvalidateFrame = canvas => {
             painted.Add(Assert.IsType<UndertowCanvas>(canvas).FirstFrameByte()!.Value); canvas.InvalidateVisual();
@@ -348,7 +350,7 @@ public sealed class BrainDrainIntegrationTests
             (new PixelRect(2400, 0, 800, 600), 0.0, false) };
         BrainDrainOverlay.Screens = _ => screens;
         var pumps = new List<BrainDrainCapturePump>();
-        BrainDrainOverlay.CreatePump = (_, _) => { var pump = new BrainDrainCapturePump(() => null, TimeSpan.FromSeconds(1)); pumps.Add(pump); return pump; };
+        BrainDrainOverlay.CreatePump = (_, _, _) => { var pump = new BrainDrainCapturePump(() => null, TimeSpan.FromSeconds(1)); pumps.Add(pump); return pump; };
         BrainDrainOverlay.Start(owner);
         Assert.Equal(4, BrainDrainOverlay.Active.Count);
         double Radius(int index) => pumps[pumps.Count - screens.Length + index].Sigma * 12 / (screens[index].Item2 > 0 ? screens[index].Item2 : 1);
@@ -380,7 +382,7 @@ public sealed class BrainDrainIntegrationTests
         var pumps = new List<BrainDrainCapturePump>();
         var bounds = new PixelRect(0, 0, 8, 8);
         BrainDrainOverlay.Screens = _ => new[] { (bounds, 1.0, true) };
-        BrainDrainOverlay.CreatePump = (_, _) => {
+        BrainDrainOverlay.CreatePump = (_, _, _) => {
             if (pumps.Count > 0)
             {
                 var replacement = new BrainDrainCapturePump(() => null, TimeSpan.FromMilliseconds(33));
@@ -442,7 +444,7 @@ public sealed class BrainDrainIntegrationTests
     {
         var notices = ((StackPanel)owner.Tag!).Children;
         BrainDrainOverlay.Screens = _ => new[] { (new PixelRect(0, 0, 8, 8), 1.0, true) };
-        BrainDrainOverlay.CreatePump = (_, _) => new BrainDrainCapturePump(() => null, TimeSpan.FromMilliseconds(20));
+        BrainDrainOverlay.CreatePump = (_, _, _) => new BrainDrainCapturePump(() => null, TimeSpan.FromMilliseconds(20));
         BrainDrainOverlay.Start(owner);
         for (int i = 0; i < 250 && notices.Count == 0; i++) await Task.Delay(20);
         Assert.Single(notices);
@@ -489,7 +491,7 @@ public sealed class BrainDrainIntegrationTests
     {
         var notices = ((StackPanel)owner.Tag!).Children;
         BrainDrainOverlay.Screens = _ => new[] { (new PixelRect(0, 0, 8, 8), 1.0, true) };
-        BrainDrainOverlay.CreatePump = (_, _) => new BrainDrainCapturePump(
+        BrainDrainOverlay.CreatePump = (_, _, _) => new BrainDrainCapturePump(
             () => new BrainDrainCapturePump.Frame(2, 2, new byte[16]), TimeSpan.FromMilliseconds(20));
         BrainDrainOverlay.Start(owner);
         await Task.Delay(3500);
@@ -571,7 +573,7 @@ public sealed class BrainDrainIntegrationTests
     [InlineData(40, false)]
     [InlineData(100, false)]
     [InlineData(40, true)]
-    public Task OverlayPulseDoublesAnActiveBrainDrainForOneSecond(int strength, bool gentle) => Run(owner =>
+    public Task OverlayPulseDoublesAnActiveBrainDrainForOneSecond(int strength, bool gentle) => Run(async owner =>
     {
         var provider = CoreSettings.ServiceProvider;
         var service = new SettingsService(); CoreSettings.ServiceProvider = () => service;   // GentleVisuals.On reads the service
@@ -586,6 +588,13 @@ public sealed class BrainDrainIntegrationTests
             OverlayPulse.Clock = clock;
             BrainDrainOverlay.Start(owner);
             var host = BrainDrainOverlay.Active[0];
+            if (gentle)
+            {
+                // WPF BrainDrainLayer.GentleFades: a fresh drain rises from nothing over the fade.
+                Assert.Equal(0, host.Opacity, 3);
+                var deadline = DateTime.UtcNow.AddSeconds(3);
+                while (BrainDrainOverlay.FadeAlpha < 1 && DateTime.UtcNow < deadline) { Dispatcher.UIThread.RunJobs(); await Task.Delay(15); }
+            }
             Assert.Equal(BrainDrainOverlay.AlphaFor(strength), host.Opacity);
 
             OverlayPulse.PulseOverlays();
@@ -618,7 +627,6 @@ public sealed class BrainDrainIntegrationTests
             BrainDrainOverlay.CloseAll();
             CoreSettings.ServiceProvider = provider;
         }
-        return Task.CompletedTask;
     });
 
     private sealed class PulseClock : TimeProvider

@@ -4,6 +4,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Primitives.PopupPositioning;
 using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -52,21 +53,36 @@ namespace ConditioningControlPanel.Avalonia.Controls
         private Window? _hostWindow;
         private bool _pinned;
         private bool _detached;
+        // WPF HelpPopover.cs:66-69, :103: the feature's V2 (its Super effect), when it has one. The title row
+        // gets a gold "See V2" pill that swaps the card to the V2's own loop and words, and back.
+        private readonly Services.Super.SuperEffect? _v2;
+        private bool _showV2;
+        private static readonly IconEntry V2Star = new(IconKind.Star, IconVariant.Filled, IconBrushes.Gold);
+        private static readonly IBrush V2Gold = new global::Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromRgb(0xFF, 0xCF, 0x6B));
+        private static readonly IBrush V2PillRest = new global::Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromArgb(0x26, 0xFF, 0xCF, 0x6B));
+        private static readonly IBrush V2PillHot = new global::Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromArgb(0x4D, 0xFF, 0xCF, 0x6B));
 
         private HelpPopover(Button button, HelpContent content, IconEntry? headerIcon)
         {
             _button = button;
             _content = content;
             _headerIcon = headerIcon;
-            _popup = new Popup
+            _v2 = Super.SuperDoor.ForHelp(content.SectionId);
+            _popup = new FadePopup   // WPF PopupAnimation Fade runs both ways: the close fades too
             {
                 PlacementTarget = button,
-                Placement = PlacementMode.Right,
-                HorizontalOffset = 10,
+                // WPF PlacementMode.Right (+10): right of the "?", flipped to its left when the right has
+                // no room, and the card never covers its own button (WPF's popup window may run past the
+                // panel; this card lives in the window's overlay layer, whose default positioner SLID it
+                // over the button when neither side fit). PlaceBesideButton keeps the side rule and
+                // narrows the card instead of sliding it.
+                Placement = PlacementMode.Custom,
+                CustomPopupPlacementCallback = PlaceBesideButton,
                 IsLightDismissEnabled = false,
                 Focusable = false,
                 ShouldUseOverlayLayer = true,
             };
+            PopupOpenFx.SetAnimation(_popup, PopupOpenFx.Motion.Fade);   // WPF PopupAnimation.Fade (HelpPopover.cs:111)
             _popup.Closed += OnPopupClosed;
             ((ISetLogicalParent)_popup).SetParent(_button);
 
@@ -110,13 +126,61 @@ namespace ConditioningControlPanel.Avalonia.Controls
         /// <summary>Closes the one currently open card, if any.</summary>
         public static void CloseActive() => _active?.Close();
 
+        /// <summary>Gap between the "?" and the card (WPF HorizontalOffset = 10).</summary>
+        internal const double CardGap = 10;
+
+        /// <summary>
+        /// The side the card takes: WPF's PlacementMode.Right puts it right of the button, top edges
+        /// aligned, and flips it to the left when the right has no room. When neither side holds the
+        /// whole card it takes the roomier side and is narrowed to fit there (<c>narrow</c>); it is never
+        /// slid across the button.
+        /// </summary>
+        internal static (bool left, bool narrow) ChooseSide(double roomRight, double roomLeft, double cardWidth)
+        {
+            if (cardWidth <= roomRight) return (false, false);
+            if (cardWidth <= roomLeft) return (true, false);
+            return (roomLeft > roomRight, true);
+        }
+
+        /// <summary>Room right and left of <paramref name="target"/> inside its window, less the gap.</summary>
+        private static (double right, double left) RoomBeside(Visual target)
+        {
+            if (TopLevel.GetTopLevel(target) is { } top && target.TranslatePoint(new Point(0, 0), top) is { } origin)
+                return (top.ClientSize.Width - (origin.X + target.Bounds.Width) - CardGap, origin.X - CardGap);
+            return (double.PositiveInfinity, 0);
+        }
+
+        private static void PlaceBesideButton(CustomPopupPlacement p)
+        {
+            var (roomRight, roomLeft) = RoomBeside(p.Target);
+            var (left, _) = ChooseSide(roomRight, roomLeft, p.PopupSize.Width);
+            p.Anchor = left ? PopupAnchor.TopLeft : PopupAnchor.TopRight;
+            p.Gravity = left ? PopupGravity.BottomLeft : PopupGravity.BottomRight;
+            p.Offset = new Point(left ? -CardGap : CardGap, 0);
+            // Vertically it may move to stay on screen (WPF keeps a popup on screen too); horizontally
+            // it never moves (the overlay layer would slide it over the "?"): FitToRoom narrowed it first.
+            p.ConstraintAdjustment = PopupPositionerConstraintAdjustment.SlideY | PopupPositionerConstraintAdjustment.ResizeY;
+        }
+
+        /// <summary>Before opening: when neither side holds the whole card, cap its width to the roomier
+        /// side, so the side rule above places it there without crossing the button.</summary>
+        private void FitToRoom()
+        {
+            if (_popupRoot is null) return;
+            var (roomRight, roomLeft) = RoomBeside(_button);
+            var full = CardMaxWidth + 24;   // the card plus the root's 12 px hover ring on each side
+            var (_, narrow) = ChooseSide(roomRight, roomLeft, full);
+            // One pixel under the room: layout rounding may measure the capped card a pixel wider.
+            _popupRoot.MaxWidth = narrow ? Math.Max(0, Math.Floor(Math.Max(roomRight, roomLeft)) - 1) : double.PositiveInfinity;
+        }
+
         internal static bool IsAttached(Button button) => button?.GetValue(InstanceProperty) is HelpPopover;
 
         internal static string? SectionOf(Button button) =>
             button?.GetValue(InstanceProperty) is HelpPopover popover ? popover._content.SectionId : null;
 
         internal static bool IsOpen(Button button) =>
-            button?.GetValue(InstanceProperty) is HelpPopover popover && popover._popup.IsOpen;
+            button?.GetValue(InstanceProperty) is HelpPopover popover && FadePopup.IsUp(popover._popup);
 
         internal static bool IsPinned(Button button) =>
             button?.GetValue(InstanceProperty) is HelpPopover popover && popover._pinned;
@@ -124,17 +188,21 @@ namespace ConditioningControlPanel.Avalonia.Controls
         internal static Control? PopupContent(Button button) =>
             button?.GetValue(InstanceProperty) is HelpPopover popover ? popover._popupRoot : null;
 
+        /// <summary>True while the card shows the feature's V2 help instead of its own (tests).</summary>
+        internal static bool ShowsV2(Button button) =>
+            button?.GetValue(InstanceProperty) is HelpPopover popover && popover._showV2;
+
         private void OnButtonPointerEntered(object? sender, PointerEventArgs e)
         {
             _closeTimer.Stop();
-            if (_pinned || _popup.IsOpen || _detached) return;
+            if (_pinned || FadePopup.IsUp(_popup) || _detached) return;
             _openTimer.Start();
         }
 
         private void OnButtonPointerExited(object? sender, PointerEventArgs e)
         {
             _openTimer.Stop();
-            if (!_pinned && _popup.IsOpen) _closeTimer.Start();
+            if (!_pinned && FadePopup.IsUp(_popup)) _closeTimer.Start();
         }
 
         private void OnPopupPointerEntered(object? sender, PointerEventArgs e)
@@ -184,7 +252,8 @@ namespace ConditioningControlPanel.Avalonia.Controls
 
             EnsureContent();
             SubscribeHostWatchers();
-            if (_popup.IsOpen) return;
+            if (FadePopup.IsUp(_popup)) return;
+            FitToRoom();
 
             try
             {
@@ -205,7 +274,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
 
             try
             {
-                if (_popup.IsOpen) _popup.IsOpen = false;
+                if (FadePopup.IsUp(_popup)) _popup.IsOpen = false;
             }
             catch (Exception ex)
             {
@@ -281,12 +350,34 @@ namespace ConditioningControlPanel.Avalonia.Controls
         {
             if (_popupRoot is not null) return;
 
+            // The transparent ring gives the pointer room to cross the placement gap and keeps
+            // the close timer from racing a normal hand movement into the card.
+            var root = new Border
+            {
+                Background = Brushes.Transparent,
+                Padding = new Thickness(12),
+                Child = BuildCard(),
+            };
+            root.PointerEntered += OnPopupPointerEntered;
+            root.PointerExited += OnPopupPointerExited;
+
+            _popupRoot = root;
+            _popup.Child = root;
+        }
+
+        /// <summary>The card itself (the loop or clip, the title row, the words) for the topic shown now. The pill
+        /// swaps only this, inside the same popup root, so an open card changes in place.</summary>
+        private Border BuildCard()
+        {
             var pink = Brush("PinkBrush", Color.FromRgb(0xFF, 0x69, 0xB4));
             var body = new StackPanel { MaxWidth = BodyMaxWidth };
-            if (HelpLoops.HelpLoopRegistry.TryGet(_content.SectionId, out var scene))
+            // WPF :143: the V2's own card (loop, name, what it does) while the pill has swapped to it.
+            var shown = _showV2 && _v2 is { } fx ? Super.SuperDoor.Help(fx) : _content;
+            var shownIcon = _showV2 && _v2 is not null ? V2Star : _headerIcon;
+            if (HelpLoops.HelpLoopRegistry.TryGet(shown.SectionId, out var scene))
                 body.Children.Add(BuildLoop(scene, pink));
-            else if (_content.HasClip)
-                body.Children.Add(BuildVideoPoster(pink));
+            else if (shown.HasClip)
+                body.Children.Add(BuildVideoPoster(shown, pink));
 
             var header = new Border
             {
@@ -295,11 +386,11 @@ namespace ConditioningControlPanel.Avalonia.Controls
                 CornerRadius = new CornerRadius(8, 8, 0, 0),
             };
             var headerRow = new StackPanel { Orientation = Orientation.Horizontal };
-            Control headerIcon = _headerIcon is { } icon
+            Control headerIcon = shownIcon is { } icon
                 ? IconGlyph.Of(icon, null, 18)
                 : new TextBlock
             {
-                Text = _content.Icon ?? "?",
+                Text = shown.Icon ?? "?",
                 FontSize = 18,
                 VerticalAlignment = VerticalAlignment.Center,
             };
@@ -307,18 +398,24 @@ namespace ConditioningControlPanel.Avalonia.Controls
             headerRow.Children.Add(headerIcon);
             headerRow.Children.Add(new TextBlock
             {
-                Text = _content.Title ?? string.Empty,
+                Text = shown.Title ?? string.Empty,
                 Foreground = pink,
                 FontSize = 14,
                 FontWeight = FontWeight.Bold,
                 VerticalAlignment = VerticalAlignment.Center,
             });
-            header.Child = headerRow;
+            // WPF HelpTooltipBuilder.BuildPanel: the pill docks at the right of the title row.
+            if (BuildV2Switch() is { } pill)
+            {
+                DockPanel.SetDock(pill, Dock.Right);
+                header.Child = new DockPanel { LastChildFill = true, Children = { pill, headerRow } };
+            }
+            else header.Child = headerRow;
             body.Children.Add(header);
 
             var what = new StackPanel { Margin = new Thickness(12, 12, 12, 8) };
             what.Children.Add(Heading("help_heading_what_it_does", pink));
-            what.Children.Add(Marked(_content.WhatItDoes, pink, new TextBlock
+            what.Children.Add(Marked(shown.WhatItDoes, pink, new TextBlock
             {
                 Foreground = Brush("TextSecondaryBrush", Color.FromRgb(0xD0, 0xD0, 0xD0)),
                 FontSize = 12,
@@ -327,7 +424,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
             }));
             body.Children.Add(what);
 
-            if (_content.HasTips)
+            if (shown.HasTips)
             {
                 var tips = new StackPanel { Margin = new Thickness(12, 0, 12, 8) };
                 var tipsGold = new SolidColorBrush(Color.FromRgb(0xFF, 0xD7, 0x00));
@@ -344,11 +441,11 @@ namespace ConditioningControlPanel.Avalonia.Controls
                 });
                 tipsHeading.Children.Add(Heading("help_heading_tips", tipsGold));
                 tips.Children.Add(tipsHeading);
-                foreach (var tip in _content.Tips ?? new())
+                foreach (var tip in shown.Tips ?? new())
                 {
-                    var row = new StackPanel
+                    // A DockPanel, not a horizontal StackPanel: a card narrowed by FitToRoom still wraps its tips.
+                    var row = new DockPanel
                     {
-                        Orientation = Orientation.Horizontal,
                         Margin = new Thickness(0, 2, 0, 0),
                     };
                     row.Children.Add(new TextBlock
@@ -364,13 +461,14 @@ namespace ConditioningControlPanel.Avalonia.Controls
                         FontSize = 11,
                         TextWrapping = TextWrapping.Wrap,
                         MaxWidth = 310,
+                        HorizontalAlignment = HorizontalAlignment.Left,
                     }));
                     tips.Children.Add(row);
                 }
                 body.Children.Add(tips);
             }
 
-            if (_content.HasHowItWorks)
+            if (shown.HasHowItWorks)
             {
                 var howForeground = Brush("TextMutedBrush", Color.FromRgb(0xA0, 0xA0, 0xBC));
                 var how = new Border
@@ -394,7 +492,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
                 howBody.Children.Add(Heading("help_heading_how_it_works", howForeground));
                 var howContent = new StackPanel();
                 howContent.Children.Add(howBody);
-                howContent.Children.Add(Marked(_content.HowItWorks, pink, new TextBlock
+                howContent.Children.Add(Marked(shown.HowItWorks, pink, new TextBlock
                 {
                     Foreground = howForeground,
                     FontSize = 10,
@@ -406,7 +504,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
                 body.Children.Add(how);
             }
 
-            var card = new Border
+            return new Border
             {
                 Background = new SolidColorBrush(Color.FromArgb(0xF0, 0x25, 0x25, 0x42)),
                 BorderBrush = pink,
@@ -426,24 +524,75 @@ namespace ConditioningControlPanel.Avalonia.Controls
                     Content = body,
                     Focusable = false,
                     MaxHeight = CardMaxHeight,
-                    HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
+                    // Disabled, not Hidden: a card narrowed by FitToRoom wraps its text instead of cutting it off.
+                    HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
                     VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 },
             };
+        }
 
-            // The transparent ring gives the pointer room to cross the placement gap and keeps
-            // the close timer from racing a normal hand movement into the card.
-            var root = new Border
+        /// <summary>
+        /// WPF HelpPopover.BuildV2Switch (:188-230, owner 2026-11-15): the gold pill at the right of the title row,
+        /// "See V2" (or "Back to classic" while the V2 shows), with the supporters line under it for an account the
+        /// V2 is locked to. Pressing it swaps the card and pins it. Null when the topic has no V2. The star is the
+        /// head's own vector (no symbol font needed on Linux).
+        /// </summary>
+        private Control? BuildV2Switch()
+        {
+            if (_v2 is not { } effect) return null;
+            var line = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+            line.Children.Add(new IconGlyph
             {
-                Background = Brushes.Transparent,
-                Padding = new Thickness(12),
-                Child = card,
+                Kind = IconKind.Star, Variant = IconVariant.Filled, Size = 11, Foreground = V2Gold,
+                Margin = new Thickness(0, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center,
+            });
+            line.Children.Add(new TextBlock
+            {
+                Text = Loc.Get(_showV2 ? "help_see_classic" : "help_see_v2"), Foreground = V2Gold, FontSize = 11.5,
+                FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center,
+            });
+            var stack = new StackPanel { Children = { line } };
+            bool unlocked;
+            try { unlocked = Services.Super.SuperAccess.IsUnlocked(effect); } catch { unlocked = true; }
+            if (!_showV2 && !unlocked)
+                stack.Children.Add(new TextBlock
+                {
+                    Text = Loc.Get("super_for_supporters"), Foreground = V2Gold, Opacity = 0.75, FontSize = 9.5,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                });
+            var pill = new Border
+            {
+                Name = "HelpV2Pill",
+                Child = stack, Cursor = new Cursor(StandardCursorType.Hand), CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(9, 3, 9, 4), Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+                BorderBrush = V2Gold, BorderThickness = new Thickness(1), Background = V2PillRest,
             };
-            root.PointerEntered += OnPopupPointerEntered;
-            root.PointerExited += OnPopupPointerExited;
+            pill.PointerEntered += (_, _) => pill.Background = V2PillHot;
+            pill.PointerExited += (_, _) => pill.Background = V2PillRest;
+            pill.PointerReleased += (_, e) =>
+            {
+                e.Handled = true;
+                SwapV2();
+            };
+            return pill;
+        }
 
-            _popupRoot = root;
-            _popup.Child = root;
+        /// <summary>The pill was pressed: show the other card, pinned, so a card being read stays up until it is
+        /// clicked away (WPF :219-228).</summary>
+        internal void SwapV2()
+        {
+            if (_v2 is null || _detached) return;
+            _showV2 = !_showV2;
+            _pinned = true;
+            _closeTimer.Stop();
+            if (_popupRoot is Border root) root.Child = BuildCard();
+            else EnsureContent();
+        }
+
+        /// <summary>Presses the "See V2" pill of the card attached to <paramref name="button"/> (tests).</summary>
+        internal static void PressV2(Button button)
+        {
+            if (button?.GetValue(InstanceProperty) is HelpPopover popover) popover.SwapV2();
         }
 
         /// <summary>WPF HelpPopover.BuildLoop: the drawn loop in a pink-rimmed frame, its step chips
@@ -468,13 +617,13 @@ namespace ConditioningControlPanel.Avalonia.Controls
         /// <summary>WPF HelpPopover.BuildVideoPoster (:201): the muted looping clip in a rounded
         /// pink-rimmed poster with its localized caption. The surface plays while the card is open
         /// and frees its player when closing detaches it.</summary>
-        private Control BuildVideoPoster(IBrush pink)
+        private Control BuildVideoPoster(HelpContent shown, IBrush pink)
         {
             var clip = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
-                "Resources", "tutorial_videos", _content.ClipFile!);
+                "Resources", "tutorial_videos", shown.ClipFile!);
             var overlay = new Grid();
             overlay.Children.Add(new Views.Controls.InlineLoopVideo(clip) { Name = "HelpInlineVideo" });
-            if (!string.IsNullOrWhiteSpace(_content.CaptionKey))
+            if (!string.IsNullOrWhiteSpace(shown.CaptionKey))
             {
                 var caption = new TextBlock
                 {
@@ -484,7 +633,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
                     TextAlignment = TextAlignment.Center,
                     HorizontalAlignment = HorizontalAlignment.Center,
                 };
-                caption.Bind(TextBlock.TextProperty, new Binding($"[{_content.CaptionKey}]")
+                caption.Bind(TextBlock.TextProperty, new Binding($"[{shown.CaptionKey}]")
                 {
                     Source = LocalizationManager.Instance,
                     Mode = BindingMode.OneWay,

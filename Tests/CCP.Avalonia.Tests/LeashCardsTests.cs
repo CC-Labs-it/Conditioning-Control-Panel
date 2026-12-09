@@ -235,7 +235,7 @@ public sealed class LeashCardsTests
         var count = card.GetLogicalDescendants().OfType<Button>().Select(b => b.Tag as string).Where(t => t?.StartsWith("leash-punish:") == true).Select(t => t!.Split(':')[1]).Distinct().Count();
         Assert.Equal(kinds, count); // Video shows a Pick chip (WPF :560).
         Click(card, "leash-punish:lines:5"); Assert.Equal("punish:Lines:5", svc.Calls.Single());
-        Assert.DoesNotContain(card.GetLogicalDescendants().OfType<StackPanel>(), p => p.Tag as string == "leash-sheet:punish");
+        Assert.DoesNotContain(card.GetLogicalDescendants().OfType<Border>(), p => p.Tag as string == "leash-sheet:punish");
         Assert.Equal(Loc.GetF("leash_done_punish", Person.Name), Find<TextBlock>(card, "leash-holder-result").Text);
     });
     [Fact]
@@ -247,7 +247,7 @@ public sealed class LeashCardsTests
         Assert.Equal(Loc.GetF("leash_holder_dnd", Person.Name, ConditioningControlPanel.Controls.Leash.LeashUiRules.DndUntilText(Now.AddHours(1))),
             Find<TextBlock>(card, "leash-holder-dnd").Text);
         Click(card, "leash-btn:reward"); Click(card, "leash-reward:pardon");
-        Assert.NotNull(Find<StackPanel>(card, "leash-sheet:reward"));
+        Assert.NotNull(Find<Border>(card, "leash-sheet:reward"));
         Assert.Equal(Loc.Get("leash_res_dnd"), Find<TextBlock>(card, "leash-holder-result").Text);
         card.Update(held with { PunishedToday = 3 }); Click(card, "leash-btn:punish");
         Assert.DoesNotContain(card.GetLogicalDescendants().OfType<Button>(), b => (b.Tag as string)?.StartsWith("leash-punish:") == true);
@@ -314,7 +314,7 @@ public sealed class LeashCardsTests
             var replacement = new Service(); replacement.Push(Me(), Held()); LeashHead.Service = replacement;
             svc.Push(null); Assert.Same(card, Find<LeashHolderCard>(drawer, "leash-holder-card:friend"));
             drawer.OnClosed();
-            Assert.DoesNotContain(card.GetLogicalDescendants().OfType<StackPanel>(), p => p.Tag as string == "leash-sheet:reward");
+            Assert.DoesNotContain(card.GetLogicalDescendants().OfType<Border>(), p => p.Tag as string == "leash-sheet:reward");
             replacement.Push(null); Assert.Same(card, Find<LeashHolderCard>(drawer, "leash-holder-card:friend"));
             LeashHead.Service = new Service(); Assert.Same(card, Find<LeashHolderCard>(drawer, "leash-holder-card:friend"));
             drawer.OnOpened(); Assert.DoesNotContain(drawer.GetLogicalDescendants().OfType<LeashHolderCard>(), _ => true);
@@ -485,10 +485,10 @@ public sealed class LeashCardsTests
         Click(card, "leash-btn:reward"); svc.Push(null, Held());
         svc.ReceiptsSupported = true; svc.Receipts();
         Assert.Same(card, Find<LeashHolderCard>(page, "leash-holder-card:friend"));
-        Assert.NotNull(Find<StackPanel>(card, "leash-sheet:reward"));
+        Assert.NotNull(Find<Border>(card, "leash-sheet:reward"));
         Assert.NotNull(Find<LeashSentList>(card, "leash-sent"));
         page.IsVisible = false;
-        Assert.DoesNotContain(card.GetLogicalDescendants().OfType<StackPanel>(), p => p.Tag as string == "leash-sheet:reward");
+        Assert.DoesNotContain(card.GetLogicalDescendants().OfType<Border>(), p => p.Tag as string == "leash-sheet:reward");
         svc.Push(null); Assert.False(page.ShowingEmpty);
         page.IsVisible = true; page.OnShown(); Assert.True(page.ShowingEmpty);
     });
@@ -680,5 +680,28 @@ public sealed class LeashCardsTests
             Assert.False(card.ReleaseHelpTimer.IsEnabled);
         }
         finally { window.Close(); }
+    });
+    [Fact]
+    public void EverySheetIsTheWpfDarkCardHeadedByItsCaption_RewardIncluded() => Run(() =>
+    {
+        // WPF LeashHolderCard.cs:485-500 Sheet() and :610 RewardSheet (leash_sheet_reward).
+        var held = Held(); var card = new LeashHolderCard(held, () => new Service());
+        foreach (var (id, caption) in new[]
+        {
+            ("reward", Loc.Get("leash_sheet_reward")),
+            ("assign", Loc.GetF("leash_sheet_assign", Person.Name)),
+        })
+        {
+            Click(card, "leash-btn:" + id);
+            var sheet = Find<Border>(card, "leash-sheet:" + id);
+            Assert.Equal(Color.FromRgb(0x24, 0x18, 0x38), Assert.IsAssignableFrom<ISolidColorBrush>(sheet.Background).Color);
+            Assert.Equal(new CornerRadius(12), sheet.CornerRadius);
+            Assert.Equal(new Thickness(10), sheet.Padding);
+            var head = Assert.IsType<TextBlock>(Assert.IsType<StackPanel>(sheet.Child).Children[0]);
+            Assert.Equal(caption.ToUpperInvariant(), head.Text);
+            Assert.Equal(9.5, head.FontSize);
+            Assert.Equal(TextTrimming.CharacterEllipsis, head.TextTrimming);
+            Click(card, "leash-btn:" + id);
+        }
     });
 }

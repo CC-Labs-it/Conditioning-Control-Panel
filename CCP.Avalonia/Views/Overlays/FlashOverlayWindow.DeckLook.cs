@@ -52,12 +52,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             SyncCreditToLook();
         }
 
-        /// <summary>The letterboxed picture in the card's own DIPs, and its corner (the clip <see cref="ClipCorners"/> sets).</summary>
+        /// <summary>The picture's fit in the card's own DIPs, and its corner (the clip <see cref="ClipCorners"/> sets): the whole
+        /// card while it is a card (WPF FlashLayer.cs:646, its face fills it, so a worn frame follows each new shape).</summary>
         internal (Rect Fit, double Radius) DeckLookBox()
         {
             if (_image.Source is not { } src || _image.Bounds.Width <= 0 || _image.Bounds.Height <= 0) return (default, 0);
             var box = _image.Bounds.Size;
-            var fit = Stretch.Uniform.CalculateSize(box, src.Size);
+            var fit = Deck != null ? box : Stretch.Uniform.CalculateSize(box, src.Size);
             var r = CornerRadiusDip <= 0 ? 0 : Math.Min(CornerRadiusDip, Math.Min(fit.Width, fit.Height) / 2);
             return (new Rect((box.Width - fit.Width) / 2, (box.Height - fit.Height) / 2, fit.Width, fit.Height), r);
         }
@@ -226,44 +227,99 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             InvalidateVisual();
         }
 
+        /// <summary>What one draw paints. <see cref="Part"/> Under is the spiral back (and its phrase), Over is the turn's
+        /// shade and the worn frame, Sparks the Year One sparkles; the motion-Off old face goes between Under and Over.</summary>
+        private enum Part { Under, Over, Sparks }
+
         private readonly record struct Shot(
-            DeckBack Back, SKRect Card, float RadiusPx, float Scale, double GiltT, bool Gentle,
-            bool OnBack, uint Ground, double Turn, string[]? Lines, BackWordPose Word, float Hue, bool Sparks);
+            Part Part, DeckBack Back, SKRect Card, float RadiusPx, float Scale, double GiltT, bool Gentle,
+            byte BackAlpha, uint Ground, double Turn, string[]? Lines, BackWordPose Word, float Hue,
+            double Shade, bool FarRight, byte FrameAlpha);
+
+        /// <summary>Tests: the last face draw's turn shade (0 = none), the motion-Off old face's opacity (0 = none),
+        /// the faded back's alpha (0 = none) and the frame's alpha.</summary>
+        internal double DrewShade { get; private set; }
+        internal double DrewOldFace { get; private set; }
+        internal byte DrewFadedBack { get; private set; }
+        internal byte DrewFrameAlpha { get; private set; }
 
         public override void Render(DrawingContext context)
         {
             var w = _owner;
             var back = w.Deck != null ? DeckLookChoice.Back : DeckBack.Plain;
             DrawnBack = back;
-            var (fit, radius) = w.DeckLookBox();
+            (DrewShade, DrewOldFace, DrewFadedBack, DrewFrameAlpha) = (0, 0, 0, 0);
+            // WPF FlashLayer.cs:647-663: a card still flying out of its bubble is the bubble's circle opening to the card,
+            // its picture cropped to fill, and a worn frame grows in with it (it follows the morphing corner).
+            var entering = w.EntranceProgress < 1;
+            var (fit, radius) = entering ? w.EntranceBox() : w.DeckLookBox();
             if (fit.Width <= 0 || w.Deck is not { } deck) { DrewBack = false; DrewBandPx = 0; return; }
             float k = (float)w.LookScale;
             var card = new SKRect((float)(fit.X * k), (float)(fit.Y * k), (float)(fit.Right * k), (float)(fit.Bottom * k));
             var level = FlashOverlayWindow.DeckLevel;
             var gentle = GentleVisuals.On;
-            Shot shot;
+            var giltT = FlashOverlay.GiltClock;
             if (_sparks)
             {
-                // WPF :782: the Year One sparkles, never during a leave.
-                if (back != DeckBack.YearOne || w.Exit != null) { DrewBandPx = 0; return; }
-                shot = new Shot(back, card, 0, k, FlashOverlay.GiltClock, gentle, false, 0, 0, null, default, 0, true);
+                // WPF :782: the Year One sparkles, never during a leave nor while the card flies in.
+                if (entering || back != DeckBack.YearOne || w.Exit != null) { DrewBandPx = 0; return; }
+                // The sparkles drift up to about three bands off the card: their draw claims that much room.
+                context.Custom(new Op(this, new Rect(Bounds.Size).Inflate(DeckLooks.FrameMaxPx * 3.2 / k),
+                    new Shot(Part.Sparks, back, card, 0, k, giltT, gentle, 0, 0, 0, null, default, 0, 0, false, 255)));
+                return;
             }
-            else
+            var bounds = new Rect(Bounds.Size);
+            var frames = DeckLooks.FrameShows(back);
+            DrewBandPx = frames ? (float)DeckLooks.FrameBand(card.Width, card.Height) : 0;
+            if (entering)
             {
-                var onBack = w.DeckOnBack && DeckLookChoice.Whisper;
-                var word = onBack && w.WhisperLines != null && w.Exit == null
-                    ? DeckSpiralBack.Word(deck.SinceSwap, level == MotionLevel.Reduced ? 0.5 : 1.0, level == MotionLevel.Off, gentle)
-                    : default;
-                DrewBack = onBack;
-                DrewBandPx = DeckLooks.FrameShows(back) ? (float)DeckLooks.FrameBand(card.Width, card.Height) : 0;
-                if (!onBack && !DeckLooks.FrameShows(back)) return;   // the stock card: nothing drawn at all
-                shot = new Shot(back, card, (float)(radius * k), k, FlashOverlay.GiltClock, gentle, onBack,
-                    w.DeckSpiralGround, w.DeckSpiralTurn, onBack ? w.WhisperLines : null, word, w.WhisperHue, false);
+                DrewBack = false;
+                if (!frames) return;
+                var a = (byte)Math.Clamp(255 * w.EntranceProgress, 0, 255);
+                DrewFrameAlpha = a;
+                context.Custom(new Op(this, bounds,
+                    new Shot(Part.Over, back, card, (float)(radius * k), k, giltT, gentle, 0, 0, 0, null, default, 0, 0, false, a)));
+                return;
             }
-            // The sparkles drift up to about three bands off the card: their draw claims that much room.
-            var room = _sparks ? DeckLooks.FrameMaxPx * 3.2 / k : 0;
-            context.Custom(new Op(this, new Rect(Bounds.Size).Inflate(room), shot));
+            var onBack = w.DeckOnBack && DeckLookChoice.Whisper;
+            DrewBack = onBack;
+            // WPF FlashLayer.cs:730-746: motion Off, the old face (or the back) fades out over the new one.
+            var oa = w.DeckFading && w.Exit == null
+                ? global::ConditioningControlPanel.SuperCore.DeckTurn.FadeOut(deck.SinceSwap, gentle) : 0;
+            byte backAlpha = 0;
+            var lines = (string[]?)null;
+            BackWordPose word = default;
+            if (onBack)
+            {
+                backAlpha = 255;
+                lines = w.Exit == null ? w.WhisperLines : null;
+                if (lines != null)
+                    word = DeckSpiralBack.Word(deck.SinceSwap, level == MotionLevel.Reduced ? 0.5 : 1.0, level == MotionLevel.Off, gentle);
+            }
+            else if (w.DeckFadeFromBack && oa > 0)
+                DrewFadedBack = backAlpha = (byte)Math.Clamp(oa * 255, 0, 255);   // the back fades out over the new picture, no phrase
+            if (backAlpha > 0)
+                context.Custom(new Op(this, bounds, new Shot(Part.Under, back, card, (float)(radius * k), k, giltT, gentle,
+                    backAlpha, w.DeckSpiralGround, w.DeckSpiralTurn, lines, word, w.WhisperHue, 0, false, 255)));
+            if (oa > 0 && !(w.DeckFadeFromBack && !onBack))
+            {
+                var old = w.DeckFadeFromFront && onBack ? w.Picture as IImage : w.DeckFadeFace;
+                if (old != null && CoverSourceOf(old, fit.Size) is { Width: > 0 } src)
+                {
+                    DrewOldFace = oa;
+                    using (context.PushOpacity(oa)) context.DrawImage(old, src, fit);
+                }
+            }
+            // WPF FlashLayer.cs:747-757: the turn's shade on the face, then the worn frame over it.
+            var shade = w.DeckShade > 0.004 && w.Exit == null ? w.DeckShade : 0;
+            DrewShade = shade;
+            if (shade <= 0 && !frames) return;   // the stock card at rest: nothing drawn at all
+            if (frames) DrewFrameAlpha = 255;
+            context.Custom(new Op(this, bounds, new Shot(Part.Over, back, card, (float)(radius * k), k, giltT, gentle,
+                0, 0, 0, null, default, 0, shade, w.DeckShadeFarRight, 255)));
         }
+
+        private static Rect CoverSourceOf(IImage image, Size dst) => FlashOverlayWindow.CoverSource(image.Size, dst);
 
         protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
         {
@@ -288,18 +344,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 try
                 {
                     canvas.Scale(1 / s.Scale);   // DeckLooks sizes its band in pixels, as WPF's world-pixel layer does
-                    if (s.Sparks)
+                    switch (s.Part)
                     {
-                        draw.DrawGiltSparks(canvas, s.Card, 255, s.GiltT);
-                        return;
+                        case Part.Sparks:
+                            draw.DrawGiltSparks(canvas, s.Card, 255, s.GiltT);
+                            return;
+                        case Part.Under:
+                            if (_spiral == null) return;
+                            draw.DrawSpiralBack(canvas, s.Card, _spiral, s.Ground, s.Turn, s.BackAlpha, _cache);
+                            if (s.Lines != null) draw.DrawBackWord(canvas, s.Card, s.Lines, s.Word, s.Hue, s.BackAlpha);
+                            return;
                     }
-                    if (s.OnBack && _spiral != null)
-                    {
-                        draw.DrawSpiralBack(canvas, s.Card, _spiral, s.Ground, s.Turn, 255, _cache);
-                        if (s.Lines != null) draw.DrawBackWord(canvas, s.Card, s.Lines, s.Word, s.Hue, 255);
-                    }
+                    if (s.Shade > 0.004) draw.DrawShade(canvas, s.Card, s.Shade, s.FarRight, 255);
                     if (DeckLooks.FrameShows(s.Back))
-                        draw.DrawFrame(canvas, s.Card, s.RadiusPx, s.Back, 255, s.GiltT, s.Gentle);
+                        draw.DrawFrame(canvas, s.Card, s.RadiusPx, s.Back, s.FrameAlpha, s.GiltT, s.Gentle);
                 }
                 finally { canvas.RestoreToCount(save); }
             }

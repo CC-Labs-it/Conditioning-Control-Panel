@@ -1097,7 +1097,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
         }
 
         // ---- ChasterAddTime (minutes) ----
-        private Border BuildChasterAddTimeRow(KeywordTrigger trigger, ChasterAddTimeAction ct, bool editable, Border parentBorder)
+        internal Border BuildChasterAddTimeRow(KeywordTrigger trigger, ChasterAddTimeAction ct, bool editable, Border parentBorder)
         {
             return BuildMinutesRow(IconKind.Key, "Add lock time:", ct.Minutes, v => ct.Minutes = v, trigger, ct, editable, parentBorder);
         }
@@ -1157,6 +1157,33 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             };
             Grid.SetColumn(suffix, 2);
             body.Children.Add(suffix);
+
+            // WPF AwarenessPresetDetailDialog.xaml.cs:1105-1123: lock time can arrive switched off (a preset
+            // activated without a yes to it), so its row carries its own on/off; Off means the trigger never
+            // adds lock time. Other actions have no per-row switch.
+            if (action is ChasterAddTimeAction)
+            {
+                body.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                var onBox = new CheckBox
+                {
+                    Content = Loc.Get("chaster_import_action_on"),
+                    Foreground = Brushes.White,
+                    FontSize = 11,
+                    IsChecked = action.Enabled,
+                    IsEnabled = editable,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(12, 0, 0, 0),
+                    Tag = "chaster-add-time-on",
+                };
+                ToolTip.SetTip(onBox, Loc.Get("chaster_import_action_tip"));
+                onBox.IsCheckedChanged += (_, _) =>
+                {
+                    action.Enabled = onBox.IsChecked == true;
+                    if (editable) PersistAndMaybeCreate();
+                };
+                Grid.SetColumn(onBox, 3);
+                body.Children.Add(onBox);
+            }
 
             return ActionRowFrame(icon, body, trigger, action, editable, parentBorder);
         }

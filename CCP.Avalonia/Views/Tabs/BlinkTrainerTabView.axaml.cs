@@ -630,7 +630,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             if (track?.DecreaseButton is { } fill) fill.Opacity = Math.Clamp(value, 1, 100) / 100.0 * 0.9 + 0.1;
         }
 
-        private void BlinkTrainerSlider_DragStart(object? sender, PointerPressedEventArgs e) => ScaleLabel(sender, 1.15, 100, new BackEaseOut());
+        private void BlinkTrainerSlider_DragStart(object? sender, PointerPressedEventArgs e) => ScaleLabel(sender, 1.15, 100, new global::ConditioningControlPanel.Avalonia.Theme.BackEaseOutAmplitude { Amplitude = 0.6 });   // WPF MainWindow.BlinkTrainer.cs:1159
         private void BlinkTrainerSlider_DragEnd(object? sender, PointerReleasedEventArgs e) => ScaleLabel(sender, 1.0, 150, new QuadraticEaseOut());
         private void BlinkTrainerSlider_LostCapture(object? sender, PointerCaptureLostEventArgs e) => ScaleLabel(sender, 1.0, 150, new QuadraticEaseOut());
 
@@ -674,7 +674,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             => (TopLevel.GetTopLevel(this) as Windows.MainShellWindow)?.OpenAppSettingsSection("account");
 
         private void BtnOpenDeviceSettings_Click(object? sender, RoutedEventArgs e)
-            => (TopLevel.GetTopLevel(this) as Windows.MainShellWindow)?.OpenAppSettingsSection("devices");
+            => (TopLevel.GetTopLevel(this) as Windows.MainShellWindow)?.OpenDeviceSettings();
 
         /// <summary>WPF: the same consent dialog both ways (grant, or review when granted).</summary>
         internal void BtnBlinkTrainerManageConsent_Click(object? sender, RoutedEventArgs e) => GrantConsent();

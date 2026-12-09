@@ -167,7 +167,7 @@ public sealed class DesktopFramesTests
             Assert.True(UndertowOverlay.HostedHere);              // the Undertow star, gold box and weekly try
 
             var monitor = new PixelRect(1920, 0, 2560, 1440);
-            var pump = BrainDrainOverlay.CreatePump(monitor, TimeSpan.FromMilliseconds(10));
+            var pump = BrainDrainOverlay.CreatePump(monitor, TimeSpan.FromMilliseconds(10), new BrainDrainOverlay.PumpLook(4, false));
             Assert.NotNull(pump);
             try
             {
@@ -198,7 +198,7 @@ public sealed class DesktopFramesTests
         {
             Assert.False(DesktopFrames.Available);
             Assert.False(BrainDrainOverlay.FramesAvailable());
-            Assert.Null(BrainDrainOverlay.CreatePump(new PixelRect(0, 0, 800, 600), TimeSpan.FromMilliseconds(30)));
+            Assert.Null(BrainDrainOverlay.CreatePump(new PixelRect(0, 0, 800, 600), TimeSpan.FromMilliseconds(30), new BrainDrainOverlay.PumpLook(4, false)));
             Assert.False(UndertowOverlay.HostedHere);
         });
     }

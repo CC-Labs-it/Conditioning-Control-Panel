@@ -216,7 +216,7 @@
                     </Button>
                     <!-- Popover with the four file-loading actions plus the audio path picker.
                          PlacementTarget is assigned in the constructor. -->
-                    <Popup x:Name="ChangePopup"
+                    <fx:FadePopup x:Name="ChangePopup" fx:PopupOpenFx.Animation="Fade"
                            Placement="Bottom" IsLightDismissEnabled="True">
                         <Border Background="{DynamicResource PanelBgBrush}"
                                 BorderBrush="{DynamicResource DeeperAccentTransparent40Brush}"
@@ -293,7 +293,7 @@
                                 </Button>
                             </StackPanel>
                         </Border>
-                    </Popup>
+                    </fx:FadePopup>
                 </StackPanel>
             </Grid>
         </Border>
@@ -409,11 +409,18 @@
              ===================================================================== -->
         <DockPanel Grid.Row="4" LastChildFill="False" Margin="0,0,0,10">
             <Button x:Name="BtnPlayPause" DockPanel.Dock="Left" Click="WebcamPlay_Click"
-                    ToolTip.Tip="{loc:Str deeper_player_tip_play_pause}"
                     AutomationProperties.Name="{loc:Str deeper_player_tip_play_pause}"
                     Width="38" Height="32" Padding="0"
                     Background="{DynamicResource DeeperAccentBrush}"
                     Foreground="White" BorderThickness="0" FontSize="15">
+                <!-- WPF EnhancementPlayerWindow.xaml:559-564: the play/pause line, then the shortcuts line -->
+                <ToolTip.Tip>
+                    <TextBlock x:Name="TxtPlayPauseTip">
+                        <Run Text="{loc:Str deeper_player_tip_play_pause}"/>
+                        <LineBreak/>
+                        <Run Text="{loc:Str deeper_player_tip_shortcuts}"/>
+                    </TextBlock>
+                </ToolTip.Tip>
                 <fx:IconGlyph x:Name="TxtPlayPauseGlyph" Kind="Play" Variant="Filled" Size="16"/>
             </Button>
             <Button x:Name="BtnStop" DockPanel.Dock="Left"

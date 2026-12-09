@@ -145,7 +145,9 @@ public class HomeBrowserEnhanceTests
             var tab = shell.FindControl<SettingsTabView>("SettingsTab")!;
             var web = tab.FindControl<WebHost>("BrowserWebHost")!;
             tab.BrowserAutomaticPolling = false;
-            web.ScriptInvoker = _ => Task.FromResult<string?>($"{{\"t\":{time},\"d\":20,\"paused\":false,\"rx\":0,\"ry\":0,\"rw\":1,\"rh\":1}}");
+            // The page answers in JSON, which always writes 1.2; an interpolated double follows the machine culture
+            // (Italian "1,2" here) and breaks the poll, so build it invariant as the panic test below does.
+            web.ScriptInvoker = _ => Task.FromResult<string?>(FormattableString.Invariant($"{{\"t\":{time},\"d\":20,\"paused\":false,\"rx\":0,\"ry\":0,\"rw\":1,\"rh\":1}}"));
             tab.BrowserSpeakSessionFactory = (effect, source) =>
             {
                 Assert.Same(tab.BrowserEnhanceSource, source);

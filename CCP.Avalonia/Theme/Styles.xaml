@@ -96,7 +96,11 @@
   </ControlTheme>
 
   <!-- WPF MainWindow.xaml:22: one implicit tooltip theme. No Effect/offscreen layer;
-       the framework's owner placement defaults to Pointer (WPF Mouse). -->
+       the framework's owner placement defaults to Pointer (WPF Mouse).
+       What a WPF player sees: the style sets HasDropShadow False (MainWindow.xaml:31, the layered-popup deadlock fix,
+       App.xaml:36-42), and a ToolTip without a drop shadow is hosted in a NON-layered popup, which draws the
+       template's CornerRadius 6 as square corners (Inputs.xaml:25-26), with no shadow and no fade (WPF animates
+       only a transparent popup). So the head's tip is square, shadowless and appears at once. -->
   <ControlTheme x:Key="{x:Type ToolTip}" TargetType="ToolTip">
     <Setter Property="Background" Value="{DynamicResource DarkerBgBrush}"/>
     <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
@@ -104,7 +108,7 @@
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="Padding" Value="10,6"/>
     <Setter Property="FontSize" Value="12"/>
-    <Setter Property="CornerRadius" Value="6"/>
+    <Setter Property="CornerRadius" Value="0"/>
     <Setter Property="Template">
       <ControlTemplate TargetType="ToolTip">
         <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
@@ -1193,7 +1197,7 @@
   <!-- Inputs.xaml:42-150, the implicit ComboBox (applied app-wide in App.axaml; a local Theme wins):
        r8 dark field, 22px arrow column holding a hand-drawn chevron, text in column 0 only so long
        text stops at the arrow, 10,0 padding, MinHeight 28, accent border on hover and while open,
-       r10 elevated popup. The template is our own because Fluent's reserves a 32px glyph column and
+       elevated popup (square and still: see PART_Popup). The template is our own because Fluent's reserves a 32px glyph column and
        its own 14px chrome; the parts kept are the ones ComboBox needs (PART_Popup + an ItemsPresenter).
        No ToggleButton: Avalonia's ComboBox opens itself on click. HorizontalAlignment stays Stretch
        like WPF (Fluent's theme sets Left, which collapsed unsized combos to a chevron stub). -->
@@ -1236,11 +1240,14 @@
                             ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
                             HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                             VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+          <!-- What a WPF 7.4.5 player sees, not what Inputs.xaml:122-126 says: App.xaml.cs:2171-2191 de-layers EVERY
+               ComboBox popup on Loaded (p.AllowsTransparency = false; p.PopupAnimation = PopupAnimation.None; the
+               render-thread deadlock guard), so the dropdown opens with no animation, square corners and no shadow. -->
           <Popup x:Name="PART_Popup" WindowManagerAddShadowHint="False"
                  IsOpen="{TemplateBinding IsDropDownOpen, Mode=TwoWay}"
                  MinWidth="{Binding Bounds.Width, RelativeSource={RelativeSource TemplatedParent}}"
                  PlacementTarget="Background" IsLightDismissEnabled="True" InheritsTransform="True">
-            <Border x:Name="PopupBorder" Margin="0,4,0,0" CornerRadius="10" Padding="4"
+            <Border x:Name="PopupBorder" Margin="0,4,0,0" CornerRadius="0" Padding="4"
                     Background="{DynamicResource ElevatedSurfaceBrush}"
                     BorderBrush="{DynamicResource TransparentPink20Brush}" BorderThickness="1">
               <ScrollViewer MaxHeight="{TemplateBinding MaxDropDownHeight}"

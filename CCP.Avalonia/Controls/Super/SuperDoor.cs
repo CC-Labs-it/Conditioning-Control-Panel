@@ -38,7 +38,9 @@ public static class SuperDoor
             TierGate.DemandPremium(Loc.Get("super_name_" + effect.ToString().ToLowerInvariant()));
             return false;
         }
-        SuperAccess.Set(effect, !SuperAccess.IsSwitchedOn(effect));
+        // What the switch shows, not the stored pick (WPF SuperDoor.cs:54): a V2 stopped by another setting
+        // (the Deck with Click off) reads off, so a press switches it on and clears its blocker.
+        SuperAccess.Set(effect, !SuperAccess.IsShownOn(effect));
         return true;
     }
 }

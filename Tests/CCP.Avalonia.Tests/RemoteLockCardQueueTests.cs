@@ -139,17 +139,31 @@ public sealed class RemoteLockCardQueueTests
             Assert.True(video.IsPlaying);
             video.Stop();
 
+            // WPF LockCardWindow.DismissAll (:1256-1285): a plain dismiss completes the card, so the waiting video starts.
             RemoteCard();
             Assert.Null(RemoteCommands.Execute("trigger_video", null));
             CoreLockCard.CloseAll();
             LockCardWindow.RetryPendingCard();
+            Assert.True(video.IsPlaying);
+            video.Stop();
+
+            // WPF RemoteControlService :1013-1020 (RemoteCommands.StopEffects): the teardown resets the queue BEFORE
+            // the cards close, so nothing waiting starts afterwards.
+            RemoteCard();
+            Assert.Null(RemoteCommands.Execute("trigger_video", null));
+            InteractionQueueCoordinator.Shared.ForceReset();
+            CoreLockCard.CloseAll();
+            LockCardWindow.RetryPendingCard();
+            Dispatcher.UIThread.RunJobs();
             Assert.False(video.IsPlaying);
 
             Assert.True(video.Trigger(path: "/test/clip.mp4"));
             RemoteCard();
+            InteractionQueueCoordinator.Shared.ForceReset();
             CoreLockCard.CloseAll();
             video.Stop();
             LockCardWindow.RetryPendingCard();
+            Dispatcher.UIThread.RunJobs();
             Assert.False(LockCardWindow.IsAnyOpen());
         }
         finally

@@ -2509,6 +2509,7 @@
   "hint_wallpaper_desktop_kept": "Your desktop runs a slideshow, Spotlight or a different picture per screen. Static and Own image would end that, so they stay off. Dynamic leaves it alone.",
   "hint_wallpaper_dynamic_perf": "Dynamic is off while Performance mode is on. Static and Own image still work.",
   "hint_wallpaper_dynamic_unavailable": "Dynamic could not run on this PC, so Static stands in until the next launch.",
+  "hint_wallpaper_desktop_unsupported": "This desktop ({0}) has no wallpaper setting CCP can change and put back, so Static and Own image stay off here. GNOME, KDE Plasma, XFCE, Cinnamon and MATE all work.",
   "setting_wallpaper_fit": "Fit",
   "tooltip_wallpaper_fit": "How the picture sits on each screen. Windows setting keeps yours. Yours comes back when the wallpaper stops.",
   "wallpaper_fit_windows": "Windows setting",

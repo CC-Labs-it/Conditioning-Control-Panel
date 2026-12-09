@@ -93,6 +93,19 @@ public sealed class LeashHolderCard : Border
     private readonly List<Spark> _sparks = new();
     private Control? _tag, _sheetPanel, _popChip;
     private BeatLoop? _swing, _stagger, _pop, _sparkLoop, _tugLoop;
+
+    /// <summary>WPF Sheet() background (FriendsLook.Rgb(0x24, 0x18, 0x38)); immutable, it is static.</summary>
+    private static readonly IBrush SheetBack = new ImmutableSolidColorBrush(Color.FromRgb(0x24, 0x18, 0x38));
+
+    /// <summary>WPF Sheet() head: LeashLook.Caption (upper case, 9.5 mono semibold, dim), 6 under, trimmed.</summary>
+    internal static TextBlock SheetCaption(string title)
+    {
+        var head = F.Label(title.ToUpperInvariant(), 9.5, F.Dim, F.Mono, FontWeight.SemiBold);
+        head.Margin = new Thickness(0, 0, 0, 6);
+        head.TextTrimming = TextTrimming.CharacterEllipsis;
+        head.TextWrapping = TextWrapping.NoWrap;
+        return head;
+    }
     private ScaleTransform? _popScale;
     private ITransform? _tugPrior;
     private RelativePoint _tugOrigin;
@@ -257,11 +270,18 @@ public sealed class LeashHolderCard : Border
         _body.Children.Add(buttons);
         if (_sheet is { } sheet)
         {
-            var panel = new StackPanel { Tag = "leash-sheet:" + sheet };
-            _sheetPanel = panel;
+            // WPF LeashHolderCard.cs:485-500 Sheet(): every sheet is a rounded dark card (#241838, radius 12,
+            // padding 10) headed by its caption; the card carries the tag and takes the stagger.
+            var panel = new StackPanel();
+            var sheetCard = new Border
+            {
+                Background = SheetBack, CornerRadius = new CornerRadius(12), Padding = new Thickness(10),
+                Tag = "leash-sheet:" + sheet, Child = panel,
+            };
+            _sheetPanel = sheetCard;
             if (sheet == "punish")
             {
-                panel.Children.Add(LeashCardUi.Text(Loc.GetF("leash_sheet_punish", Math.Min(h.PunishedToday, 3), Loc.Get(R.Key(h.Intensity)))));
+                panel.Children.Add(SheetCaption(Loc.GetF("leash_sheet_punish", Math.Min(h.PunishedToday, 3), Loc.Get(R.Key(h.Intensity)))));
                 if (h.PunishedToday >= 3) panel.Children.Add(LeashCardUi.Text(Loc.Get("leash_sheet_punish_cap")));
                 else
                 {
@@ -279,7 +299,7 @@ public sealed class LeashHolderCard : Border
             }
             else if (sheet == "assign")
             {
-                panel.Children.Add(LeashCardUi.Text(Loc.GetF("leash_sheet_assign", h.Who.Name)));
+                panel.Children.Add(SheetCaption(Loc.GetF("leash_sheet_assign", h.Who.Name)));
                 if (h.Assignment is { Status: AssignStatus.Open } current) panel.Children.Add(LeashCardUi.Text(Loc.GetF("leash_sheet_replaces", LeashCardUi.TaskText(current))));
                 foreach (var kind in R.AssignOrder)
                 {
@@ -293,6 +313,7 @@ public sealed class LeashHolderCard : Border
             }
             else
             {
+                panel.Children.Add(SheetCaption(Loc.Get("leash_sheet_reward")));   // WPF RewardSheet :610
                 panel.Children.Add(Helped(StickerChoices(), RewardKind.Sticker));
                 panel.Children.Add(Row(Label(Loc.Get("leash_rew_praise"), LeashHelpCatalog.ForReward(RewardKind.Praise), IconKind.Heart, F.Pink), LeashCardUi.Choices(R.Praise.Select(id =>
                     (Loc.Get("leash_praise_" + id), "leash-reward:praise:" + id, (Func<Task>)(() => Reward(RewardKind.Praise, id)))), ChipFx(F.Pink)), "leash-row:reward:praise"));
@@ -300,7 +321,7 @@ public sealed class LeashHolderCard : Border
                 if (r?.ChasterLinked == true) panel.Children.Add(Row(Label(Loc.Get("leash_rew_credit"), LeashHelpCatalog.ForReward(RewardKind.Credit), IconKind.LockClosed, F.Mint), LeashCardUi.Choices(R.CreditSizes.Select(size =>
                     ("-" + R.Span(size), "leash-reward:credit:" + size, (Func<Task>)(() => Reward(RewardKind.Credit, size: size)))), ChipFx(F.Mint)), "leash-row:reward:credit"));
             }
-            _body.Children.Add(panel);
+            _body.Children.Add(sheetCard);
         }
         if (_result != null) _body.Children.Add(LeashCardUi.Text(_result, "leash-holder-result", _resultGood ? F.Mint : F.Gold));
         if (LeashSentList.For(_service(), h.Who.Id) is { } receipts) _body.Children.Add(receipts);

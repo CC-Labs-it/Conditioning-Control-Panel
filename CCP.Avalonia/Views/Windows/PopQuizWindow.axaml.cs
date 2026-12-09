@@ -220,7 +220,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // the second call hits the mismatch branch and clears whatever interaction the
             // first Complete just dequeued (same #462 class as the lock-card fix).
             _answered = true;
-            // No InteractionQueue.Complete: PopQuizHost holds no queue slot on this head.
+            // WPF :188 Complete(PopQuiz) comes from OnClosed here, once the last quiz has left the screen.
             Close();
         }
 
@@ -327,8 +327,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _shown.Remove(this);
             Log.Information("PopQuizWindow closed (answered: {Answered}, reason: {Reason})", _answered, _closeReason);
 
-            // Restore avatar mute state (WPF PopQuizWindow.xaml.cs:307-312). The WPF
-            // queue safety net has nothing to release here (PopQuizHost holds no slot).
+            // Restore avatar mute state (WPF PopQuizWindow.xaml.cs:307-312).
             if (!_wasAvatarMuted)
             {
                 try { AvatarTube.AvatarTubeWindow.Live?.SetMuteAvatar(false); }
@@ -336,7 +335,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
 
             base.OnClosed(e);
-            if (_shown.Count == 0) AllClosed?.Invoke();
+            if (_shown.Count == 0)
+            {
+                AllClosed?.Invoke();
+                // WPF PopQuizWindow.xaml.cs:317 Complete(PopQuiz): the next waiting item starts.
+                ConditioningControlPanel.Services.InteractionQueueCoordinator.Shared.Complete(
+                    ConditioningControlPanel.Services.InteractionQueueCoordinator.InteractionType.PopQuiz);
+            }
         }
     }
 }

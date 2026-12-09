@@ -192,6 +192,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 try { RaceNoteUsage(GoonId); }   // WPF GoonHostService.cs:258 NoteOpen("goon")
                 catch (Exception ex) { Log.Debug(ex, "[Game] goon usage failed"); }
             }
+            if (spec.Id == BackRoomId)
+            {
+                try { RaceNoteUsage(BackRoomId); }   // WPF BackRoomHostService.cs:331 NoteOpen("backroom")
+                catch (Exception ex) { Log.Debug(ex, "[Game] backroom usage failed"); }
+            }
             if (spec.Id == "arcademy")
             {
                 try { ConditioningControlPanel.Services.EmiDesk.EmiState.NoteUsage("arcademy"); }
@@ -353,6 +358,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 Web.BrowserProcessFailed += () => RecoverDtrh("process-failed");
             }
             if (spec.Id == "arcademy") WireArcademy();
+            if (IsTc) WireTc();   // own profile and autoplay, before the native view (GameWindow.Tc.cs)
             // Glassroad speaks only chrome.webview (WebView2 native); WebKitGTK gets it from the shim.
             if (spec.Id == "goon" || IsGlassroad || IsTc) Web.InjectCarrier = true; // before the native view or first navigation
             if (spec.Id == JustDropId) Web.BrowserProcessFailed += () => { ConditioningControlPanel.Services.Haptics.JustDropHapticDirector.Stop(); if (!_closing) Close(); };
@@ -441,6 +447,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             {
                 OpenBackRoom(); // the bridge must exist before an early page ready
                 Closed += (_, _) => DisposeBackRoom();
+                // WPF BackRoomHostService.cs:390 and DisposeAll: the room is the friends' presence activity until it closes.
+                Opened += (_, _) => { try { FriendsHead.Service?.EnterActivity(ConditioningControlPanel.Services.Friends.PresenceActivity.BackRoom); } catch (Exception ex) { Log.Debug(ex, "[Friends] enter BackRoom"); } };
+                Closed += (_, _) => { try { FriendsHead.Service?.LeaveActivity(ConditioningControlPanel.Services.Friends.PresenceActivity.BackRoom); } catch (Exception ex) { Log.Debug(ex, "[Friends] leave BackRoom"); } };
                 Activated += (_, _) => OnBackRoomActivated();   // GameWindow.BackRoom.cs (WPF BackRoomHostService.cs:641)
                 PropertyChanged += (_, e) =>
                 {
@@ -850,6 +859,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             ClearGoonPendingForPanic();
             CloseGoonBootErrorForPanic();
             _dtrhPanicEpoch++; // also cancels a recovery whose Closed callback re-enters panic
+            // A counter sheet inside a game window goes with the game, for panic, before its window does (as the counter
+            // window did, being one of these windows): a wear its page queued never lands after panic.
+            if (PrizeSheetHost.OpenGame != null) PrizeSheetHost.CloseForPanic();
             GameWindow[] all;
             lock (Open) all = Open.ToArray();
             foreach (var w in all)

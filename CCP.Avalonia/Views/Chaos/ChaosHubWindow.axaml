@@ -171,7 +171,8 @@
              dot with the 7px white core), hoist when a second view needs it. WPF's Chk was
              BasedOn that implicit style; there is no implicit CheckBox on this head, and a
              property-only ControlTheme would leave the Fluent tick box (CLAUDE.md trap 4).
-             The check-pop storyboard and the three-state middle value are dropped. -->
+             The check-pop (1 -> 1.18 -> 1 over 140 ms) and the three-state middle value are carried here as the house theme carries them
+             (Styles.xaml InputCheckBoxTheme, WPF Inputs.xaml:286-301). -->
         <ControlTheme x:Key="Chk" TargetType="CheckBox">
             <Setter Property="Foreground" Value="{StaticResource TextDim}"/>
             <Setter Property="FontSize" Value="12"/>
@@ -182,7 +183,7 @@
                 <ControlTemplate TargetType="CheckBox">
                     <!-- Grid, NOT a horizontal StackPanel: wrapped Content must still wrap. -->
                     <Grid Background="Transparent" ColumnDefinitions="Auto,*">
-                        <Grid x:Name="DotHost" Grid.Column="0" Width="18" Height="18" VerticalAlignment="Center">
+                        <Grid x:Name="DotHost" Grid.Column="0" Width="18" Height="18" VerticalAlignment="Center" RenderTransformOrigin="50%,50%">
                             <Border x:Name="Dot" CornerRadius="9"
                                     Background="#332A2A4A" BorderBrush="#33FFFFFF" BorderThickness="1"/>
                             <Ellipse x:Name="Core" Width="7" Height="7" Fill="White" IsVisible="False"/>
@@ -203,8 +204,21 @@
                     <DropShadowEffect Color="#FFE84393" BlurRadius="8" OffsetX="0" OffsetY="0" Opacity="0.5"/>
                 </Setter>
             </Style>
+            <Style Selector="^:indeterminate /template/ Border#Dot">
+                <Setter Property="Background" Value="{DynamicResource TransparentPink40Brush}"/>
+                <Setter Property="BorderBrush" Value="{StaticResource Pink}"/>
+            </Style>
             <Style Selector="^:checked /template/ Ellipse#Core">
                 <Setter Property="IsVisible" Value="True"/>
+            </Style>
+            <Style Selector="^:checked /template/ Grid#DotHost">
+                <Style.Animations>
+                    <Animation Duration="0:0:0.14">
+                        <KeyFrame Cue="0%"><Setter Property="ScaleTransform.ScaleX" Value="1"/><Setter Property="ScaleTransform.ScaleY" Value="1"/></KeyFrame>
+                        <KeyFrame Cue="50%"><Setter Property="ScaleTransform.ScaleX" Value="1.18"/><Setter Property="ScaleTransform.ScaleY" Value="1.18"/></KeyFrame>
+                        <KeyFrame Cue="100%"><Setter Property="ScaleTransform.ScaleX" Value="1"/><Setter Property="ScaleTransform.ScaleY" Value="1"/></KeyFrame>
+                    </Animation>
+                </Style.Animations>
             </Style>
             <Style Selector="^:pointerover /template/ Border#Dot">
                 <Setter Property="BorderBrush" Value="{StaticResource Pink}"/>
@@ -692,6 +706,11 @@
 
             <!-- right: character / banner art fills the right half. Thick pink neon border with
                  rounded corners + an animated glow (pulsed in code-behind SetupMenuMotion). -->
+            <!-- The neon glow is this SIBLING layer's BoxShadow, not an Effect on the panel: the art inside breathes
+                 every beat, and an Effect over it would re-blur the whole subtree each frame (P82). StepMenuMotion pulses
+                 it on WPF's numbers (ChaosHubWindow.xaml.cs:2014-2019); at rest it is WPF's XAML glow, 20 at 0.7. -->
+            <Border x:Name="MenuArtGlow" Grid.Column="1" CornerRadius="24" Margin="18,52,2,2" IsHitTestVisible="False"
+                    IsVisible="{Binding #MenuArtPanel.IsVisible}" BoxShadow="0 0 20 0 #B3E84393"/>
             <Border x:Name="MenuArtPanel" Grid.Column="1" CornerRadius="24" Margin="18,52,2,2"
                     BorderThickness="3">
                 <Border.BorderBrush>
@@ -701,9 +720,6 @@
                         <GradientStop Color="#FF9B6CF6" Offset="1"/>
                     </LinearGradientBrush>
                 </Border.BorderBrush>
-                <Border.Effect>
-                    <DropShadowEffect Color="#FFE84393" OffsetX="0" OffsetY="0" BlurRadius="20" Opacity="0.7"/>
-                </Border.Effect>
                 <Grid x:Name="MenuArtClip" Background="Transparent">
                     <!-- Every layer rounds itself: a Border clips its own Background/ImageBrush to its
                          CornerRadius (reliable, unlike UIElement.Clip here). Fog rounds at the canvas. -->

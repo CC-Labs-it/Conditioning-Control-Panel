@@ -31,6 +31,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal static readonly IReadOnlyDictionary<string, (Func<bool> Locked, Action<MainShellWindow> Open)> Destinations =
             new Dictionary<string, (Func<bool>, Action<MainShellWindow>)>(StringComparer.OrdinalIgnoreCase)
             {
+                // WPF LauncherCatalogue.cs:243: the Back Room, free and never locked; the room's own gate asks a
+                // signed-out player to sign in (GameWindow.BackRoomGate, WPF BackRoomHostService.LaunchCore).
+                [Games.GameWindow.BackRoomId] = (() => false, _ => Games.GameWindow.Launch(Games.GameWindow.BackRoomId)),
+                // WPF LauncherCatalogue.cs:298: the Arcademy behind DoorAvailable (ArcademyExposed here), padlocked below
+                // Lab (LabOk); Launch runs the Lab demand and the audio-only refusal (GameWindow.ArcademyGate).
+                ["arcademy"] = (ArcademyLocked, _ => Games.GameWindow.Launch("arcademy")),
                 // Graded Intake (WPF IntakePassService.CanStartIntake); locked still opens the tab's gate.
                 ["intake"] = (() => !(CoreEntitlement.HasLab || CoreEntitlement.IsIntakePassAvailable),
                               panel => panel.ShowTab("gradedintake")),
@@ -74,10 +80,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             catch (Exception ex) { Log.Debug(ex, "[Launcher] breakout gate probe failed"); return false; }
         }
 
+        /// <summary>WPF LauncherCatalogue :298 <c>!LabOk("launcher_game_arcademy_title", null)</c>: the padlock
+        /// below Lab. A gate that cannot be read shows the padlock (WPF LabOk catches to false).</summary>
+        internal static bool ArcademyLocked()
+        {
+            try { return !ConditioningControlPanel.Services.TierGate.RequiresLab(Loc.Get("launcher_game_arcademy_title")).Allowed; }
+            catch (Exception ex) { Log.Debug(ex, "[Launcher] lab probe failed"); return true; }
+        }
+
         /// <summary>WPF LauncherCatalogue.Find(id)?.Available: a game.* palette row is listed only
-        /// when this head can start it (seeded as SettingsPaletteIndex.GameAvailableProvider).</summary>
+        /// when this head can start it (seeded as SettingsPaletteIndex.GameAvailableProvider).
+        /// The Arcademy is available only while its door is open (WPF ArcademyHostService.DoorAvailable).</summary>
         internal static bool CanStartGame(string id) => Destinations.ContainsKey(id)
-            && (!string.Equals(id, "goon", StringComparison.OrdinalIgnoreCase) || Games.GameWindow.Games.ContainsKey("goon"));
+            && (!string.Equals(id, "goon", StringComparison.OrdinalIgnoreCase) || Games.GameWindow.Games.ContainsKey("goon"))
+            && (!string.Equals(id, "arcademy", StringComparison.OrdinalIgnoreCase) || Games.GameWindow.ArcademyExposed);
 
         internal static IEnumerable<LauncherCard> VisibleCards => LauncherCards.All.Where(c => CanStartGame(c.Id));
 

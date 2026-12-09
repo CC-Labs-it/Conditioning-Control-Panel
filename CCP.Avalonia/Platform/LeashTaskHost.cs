@@ -141,7 +141,8 @@ internal sealed class LeashTaskHost : ILeashTaskHost, IDisposable
                 Serilog.Log.Information("Leash lock card: no phrases enabled");
                 return false;
             }
-            LockCardWindow.ShowNext(isTest: false, strict: false);
+            // WPF AppLeashTaskHost -> LockCardService.ShowLockCard: through the shared interaction queue.
+            LockCardWindow.RequestCard(() => LockCardWindow.ShowNext(isTest: false, strict: false));
             return true;
         }
         catch (Exception ex) { Serilog.Log.Warning("Leash lock card failed: {E}", ex.Message); return false; }

@@ -98,6 +98,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("chaos", _ => Chaos.ChaosRunHost.ForceShutdown(), () => Chaos.ChaosRunHost.IsDescending),
             new("chaos-hub-music", _ => Chaos.ChaosHubWindow.StopMenuMusicForPanic()),
             new("chaos-flash", _ => Overlays.ChaosFlashOverlay.CloseActive()),   // WPF ForceShutdown :3175; a run-less glitch wash too
+            new("backroom-overlays", _ => BackRoom.RoomOverlays.StopAll()),   // the room's wash, gif-from, Loom spiral and tunnel, gone at once
             // WPF ChaosModeService.ForceShutdown (:3176) closes the rain; it also runs outside a run (trigger bubble, Emi, BackRoom).
             new("gif-cascade", _ => Chaos.ChaosGifCascadeOverlay.CloseActive()),
             // WPF ForceShutdown :3177 ChaosAnnouncerOverlay.CloseActive: queue dropped, window closed, run or not.
@@ -137,7 +138,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("haptics", _ => { try { CoreHaptics.Service?.FunScript.OnVideoStopped(); } finally { CoreHaptics.Service?.PanicStop(); } }, After: ["audio-sync"]),
             new("remote-haptics", _ => RemoteCommands.StopHaptics()),   // decisions 2026-10-08
             new("takeover", sh => sh?.StopAutonomyForPanic()),           // WPF KillAllAudio -> Autonomy.Stop
-            new("wallpaper", sh => { _ = Platform.WallpaperHead.Service?.DeactivateAsync(); }, After: ["takeover"]),
+            // WPF App.xaml.cs:2023 KillAllAudio: Studio > Wallpaper's collage first (Run with CCP or not), then the Takeover picture.
+            new("wallpaper", _ => Platform.WallpaperHead.PanicStop(), After: ["takeover"]),
             // WPF RunPanicStopTail StopEngine/StopAdHocEffects: pauses a running session; OnEngineStopped
             // then ends Takeover pulses, desktop overlays (subliminal/whisper, mind wipe, spiral, video,
             // bubbles, pink filter), pop quizzes and open lock cards.
@@ -229,10 +231,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("launcher-notes", _ => LauncherWindow.CloseNotesForPanic()),
             new("launcher-friends", _ => LauncherWindow.CloseFriendsForPanic()),
             new("launcher-lobby-claim", _ => LauncherWindow.CancelLobbyClaimForPanic()),
+            // A help card or menu caught in its 150 ms fade-out (FadePopup, WPF PopupAnimation Fade) closes now, never half-faded.
+            new("popup-fades", _ => global::ConditioningControlPanel.Avalonia.Controls.FadePopup.SettleAll()),
             // Stricter than WPF MainWindow.xaml.cs:1934-2013: retire calibration before camera teardown.
             new("webcam-calibration", _ => WebcamCalibrationWindow.CloseAllForPanic()),
             // Safety-adjacent: panic stops Dares counting and releases any camera check opened by the meter.
             new("dare-meter", _ => Platform.DareMeterHead.StopForPanic(), After: ["engine"]),
+            // WPF MainWindow.xaml.cs:2178 Step("interaction queue", ForceReset), the last step of the pass (only the fire-and-forget camera teardown, decision C, comes after it): every queued
+            // card, quiz, video or game is dropped and the web-video slot freed, whatever the steps above completed.
+            new("interaction-queue", _ => LockCardWindow.ForceResetQueue(), After: ["engine", "lock-cards", "browser-media", "mandatory-video"]),
             new("camera", _ => MainShellWindow.StopCameraForPanic(), After: ["gaze-minigame", "webcam-calibration"]),   // decision C: last, fire-and-forget; gaze reads it
         };
 

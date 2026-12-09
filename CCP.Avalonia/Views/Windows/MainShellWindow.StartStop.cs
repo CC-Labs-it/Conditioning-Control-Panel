@@ -171,6 +171,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 $" | bubbles {(settings.BubblesEnabled ? "on" : "off")} | video {(settings.MandatoryVideosEnabled ? "on" : "off")}" +
                 $" | subliminal {(settings.SubliminalEnabled ? "on" : "off")}");
             if (CoreSettings.Current.AudioOnlySession) Platform.LayeredAudio.Instance?.Start(ignoreMasterToggle: true);
+            // WPF StartStop.cs:322-324: the collage wallpaper is an ambient desktop effect for any session (audio-only
+            // included), so it starts here, where every engine start lands (user, session, scheduler, remote). It does
+            // nothing unless Studio > Wallpaper is on.
+            try { Platform.WallpaperHead.Service?.StartCollage(); }
+            catch (System.Exception ex) { Serilog.Log.Warning("[Wallpaper] start with the engine failed: {E}", ex.Message); }
         }
 
         /// <summary>WPF StopEngine. Saved flags are left alone; <see cref="OnEngineStopped"/> clears the screen.
@@ -208,6 +213,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // WPF StartStop.cs:480-482: Stop stops everything (owner, 7.1.8): the audio player with a playlist
             // goes quiet with the engine. The list stays. StartEngine never touches the player.
             App.StopAudioPlaylist();
+            // WPF StartStop.cs:479-483: the collage stops and the user's wallpaper comes back, unless "Run with CCP" keeps
+            // it up while CCP is open. Panic never relies on this (PanicSurfaces "wallpaper").
+            if (!WallpaperHost.ShouldBeUp(CoreSettings.Current, engineRunning: false)) Platform.WallpaperHead.Service?.StopCollage();
             // WPF StartStop.cs:485: hand back anything a Takeover pulse borrowed before the overlays go;
             // also retires the pulse timers so an old one cannot end the next run's bubbles.
             CancelAutonomyPulses();
@@ -220,7 +228,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             PinkRushHost.Stop();                   // WPF StartStop.cs:505 App.SkillTree?.Stop()
             StopConditioningTimeTracker();         // WPF StartStop.cs:540
             App.StopDesktopOverlays(final: false);
-            PopQuizHost.Instance.CloseAll();   // first: drops a queued quiz before cards close; WPF StartStop.cs:521
+            // WPF StartStop.cs:547-553: the engine is stopping, so nothing queued may fire afterwards. Reset the
+            // shared interaction queue BEFORE the cards close, or a lock card's completion would start a waiting one.
+            LockCardWindow.ForceResetQueue();
+            PopQuizHost.Instance.CloseAll();   // WPF StartStop.cs:521
             LockCardWindow.ForceCloseAll();
             QuizWindow.ForceCloseAll();
             DescentFuseWindow.ForceCloseAll();

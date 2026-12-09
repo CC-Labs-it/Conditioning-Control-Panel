@@ -76,8 +76,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal void ApplyMotion(FlashMotionState m)
         {
             var k = DesktopScaling > 0 ? DesktopScaling : 1;
-            _card.Width = m.MediaW / k;
-            _card.Height = m.MediaH / k;
+            (_card.Width, _card.Height) = DeckShapedMedia(m.MediaW / k, m.MediaH / k);   // a Deck card eases into a new shape
             _motionRotate.Angle = m.AngleRad * 180 / Math.PI;
             Width = m.W / k + 2 * GlowPadPx / k;
             Height = m.H / k + 2 * GlowPadPx / k;
@@ -255,7 +254,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _exitRotate = new RotateTransform();
             _exitShift = new TranslateTransform();
             _card.RenderTransform = Deck != null   // WPF FlashLayer.cs:518-523: a leaving card eases out of its pose
-                ? new TransformGroup { Children = { _deckScale, _deckRotate, _deckShift, _exitScale, _exitRotate, _exitShift } }
+                ? new TransformGroup { Children = { DeckTurnMatrix, _deckScale, _deckRotate, _deckShift, _exitScale, _exitRotate, _exitShift } }
                 : new TransformGroup { Children = { _exitScale, _exitRotate, _exitShift } };
             BuildExitLayers(exit);
             Apply(FlashExit.Sample(exit));
@@ -264,12 +263,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         /// <summary>WPF BuildShatter/DrawShards: hard-edged pieces of the letterboxed image,
         /// no glow halo, stepping the shared pixel-space physics on the monitor it is on now.</summary>
-        internal bool TryBeginShatter(MotionLevel motion, Random rng)
+        internal bool TryBeginShatter(MotionLevel motion, Random rng, bool ninePieces = false)
         {
             if (Exit != null || Shatter != null || DeckShatter != null || _image.Source is not { } source) return false;
             var (x, y, fit, scale, bounds) = PictureOnScreen(source);
             var state = FlashShatter.Create(x, y, fit.Width * scale, fit.Height * scale,
-                bounds.X, bounds.Y, bounds.Width, bounds.Height, motion, rng);
+                bounds.X, bounds.Y, bounds.Width, bounds.Height, motion, rng, ninePieces);
             if (state.Shards.Length == 0) return false; // Motion Off falls through to FlashExit, like WPF.
             // WPF FlashLayer.cs:103,181-188 holds the current frame for the entire shatter.
             // A video sink reuses and eventually disposes its writable bitmap on eviction.
@@ -332,7 +331,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private (double X, double Y, Size Fit, double Scale, PixelRect Bounds) PictureOnScreen(IImage source)
         {
             UpdateLayout();
-            var fit = Stretch.Uniform.CalculateSize(_image.Bounds.Size, source.Size);
+            var fit = Deck != null ? _image.Bounds.Size : Stretch.Uniform.CalculateSize(_image.Bounds.Size, source.Size);
             var scale = DesktopScaling > 0 ? DesktopScaling : 1;
             var imageOrigin = (_image.TranslatePoint(default, _card) ?? default) + new Vector(_card.Bounds.X, _card.Bounds.Y);
             var local = imageOrigin + new Point((_image.Bounds.Width - fit.Width) / 2, (_image.Bounds.Height - fit.Height) / 2);
@@ -568,6 +567,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private Panel? _dodgeRing;
         private global::Avalonia.Controls.Shapes.Arc? _dodgeArc;
         internal bool IsNatasha { get; set; }
+        /// <summary>WPF FlashWindow.PreviewV2: an authored Back Room burst (always clickable, a slow drift in its
+        /// peripheral lane, a nine-piece break, never Natasha's).</summary>
+        internal bool PreviewV2 { get; set; }
         /// <summary>FlashOverlay.Clock timestamp when the 4 s dodge ring empties.</summary>
         internal long NatashaDodgeUntil { get; private set; }
         /// <summary>WPF FlashService.cs:6016: a fling threw the red flash away before its ring emptied.</summary>
@@ -639,13 +641,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// after drawing the glow. The clip follows the letterboxed picture, not the outer card.</summary>
         private void ClipCorners()
         {
+            if (EntranceProgress < 1) { ClipEntrance(); return; }   // flying out of its bubble (FlashOverlayWindow.DeckEntrance.cs)
             if (CornerRadiusDip <= 0 || _image.Source is not { } src || _image.Bounds.Width <= 0 || _image.Bounds.Height <= 0)
             {
                 _picture.Clip = null;
                 return;
             }
             var box = _image.Bounds.Size;
-            var fit = Stretch.Uniform.CalculateSize(box, src.Size);
+            var fit = Deck != null ? box : Stretch.Uniform.CalculateSize(box, src.Size);   // a Deck card's face fills it
             var r = Math.Min(CornerRadiusDip, Math.Min(fit.Width, fit.Height) / 2);
             _picture.Clip = new RectangleGeometry(new Rect((box.Width - fit.Width) / 2, (box.Height - fit.Height) / 2, fit.Width, fit.Height), r, r);
         }
