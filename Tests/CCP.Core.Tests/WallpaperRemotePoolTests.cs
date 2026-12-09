@@ -19,7 +19,12 @@ public sealed class WallpaperRemotePoolTests : IDisposable
         public Func<string, bool>? AllowApply;
         public int Restores;
         public Task Hold = Task.CompletedTask; // blocks the queue inside Restore
-        public string? Capture() => "original";
+        public string? Captured = "original";
+        public string? Why;
+        public string? Neutral;
+        public string? Capture() => Captured;
+        public string? WhyNotWritable() => Why;
+        public string? NeutralPicture() => Neutral;
         public bool Apply(string path) { if (AllowApply != null && !AllowApply(path)) return false; Applied.Add(path); return true; }
         public bool Restore(string snapshot) { Hold.Wait(); Restores++; return RestoreWorks; }
     }
@@ -251,6 +256,66 @@ public sealed class WallpaperRemotePoolTests : IDisposable
         Assert.False(host2.IsActive);
         Assert.Empty(desktop2.Applied);
         Assert.Equal(new[] { inflight2 }, released2);
+    }
+
+    /// <summary>The CI red of 9 Dec (line 179 of the test above returned true): a download that lands while a cold
+    /// activation runs is either in its snapshot or sees its retry flag, never neither, so the activation always
+    /// reports nothing changed and the one retry puts the picture up (WPF holds _lock across Activate).</summary>
+    [Fact]
+    public async Task AFillLandingDuringAColdActivationAlwaysGetsTheOneRetry()
+    {
+        for (var i = 0; i < 200; i++)
+        {
+            var remote = Remote("race" + i + ".jpg");
+            var desktop = new Desktop();
+            var host = Host(desktop, Once(remote), new());
+            Assert.False(await host.ShuffleAsync());
+            await host.LastFill;
+            await host.WhenIdle;
+            Assert.Equal(remote, desktop.Applied.Single());
+            Assert.True(host.IsActive);
+        }
+    }
+
+    /// <summary>WPF Activate :138-212 runs the desktop check and the capture before the scan, the remote fill and the
+    /// offer: a desktop that cannot be put back starts no download and no "media without the download" offer, and a
+    /// warm online pool over an empty folder never says the library is empty.</summary>
+    [Fact]
+    public async Task ARefusedDesktopStartsNoDownloadAndAWarmPoolMakesNoEmptyOffer()
+    {
+        var asked = 0;
+        var offers = 0;
+        var desktop = new Desktop { Why = "slideshow" };
+        var host = new WallpaperHost(desktop, () => offers++)
+        {
+            RemoteFetch = (_, _) => { asked++; return Task.FromResult(new List<string>()); },
+            ReleaseRemote = _ => { },
+            Settings = () => _s,
+        };
+        Assert.False(await host.ShuffleAsync());
+        desktop.Why = null;
+        desktop.Captured = null; // unreadable original: refused the same way
+        Assert.False(await host.ShuffleAsync());
+        await host.LastFill;
+        Assert.Equal(0, asked);
+        Assert.Equal(0, offers);
+
+        desktop.Captured = "original";
+        Assert.False(await host.ShuffleAsync()); // both pools empty: the one offer
+        await host.LastFill;
+        await host.WhenIdle;
+        Assert.Equal(1, offers);
+
+        var warm = Remote("warm.jpg");
+        host.RemoteFetch = Once(warm);
+        Assert.False(await host.ShuffleAsync()); // still cold at the snapshot: this one may offer
+        await host.LastFill;
+        await host.WhenIdle;
+        Assert.True(host.IsActive);
+        await host.DeactivateAsync();
+        var before = offers;
+        Assert.True(await host.ShuffleAsync()); // warm online pool, empty folder: no offer
+        Assert.Equal(before, offers);
     }
 
     [Fact]
