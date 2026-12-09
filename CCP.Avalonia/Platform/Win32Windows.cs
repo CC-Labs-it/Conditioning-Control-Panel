@@ -86,9 +86,9 @@ internal static class Win32Windows
         catch { return ("", ""); }
     }
 
-    /// <summary>The do-not-disturb sources for this OS: user32 on Windows, X11 elsewhere.</summary>
-    internal static Func<string> ForegroundSource => OperatingSystem.IsWindows() ? ForegroundProcess : X11Windows.ForegroundProcess;
-    internal static Func<List<string>> RunningAppsSource => OperatingSystem.IsWindows() ? RunningWindowedProcesses : X11Windows.RunningWindowedProcesses;
+    /// <summary>The do-not-disturb sources for this OS: user32 on Windows, X11 elsewhere, the desktop's own call for native Wayland windows (WaylandForeground).</summary>
+    internal static Func<string> ForegroundSource => OperatingSystem.IsWindows() ? ForegroundProcess : WaylandForeground.ForegroundProcess;
+    internal static Func<List<string>> RunningAppsSource => OperatingSystem.IsWindows() ? RunningWindowedProcesses : WaylandForeground.RunningWindowedProcesses;
 
     /// <summary>Normalised process name owning the foreground window, or "" when unknown.</summary>
     internal static string ForegroundProcess()
