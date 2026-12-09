@@ -1852,8 +1852,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             }
         }
 
+        // WPF DeeperEditorWindow.xaml.cs:1927-1928: the palette colour the fewest regions use (first on ties).
         private string NextRegionColor()
-            => RegionPalette[_enhancement.Regions.Count % RegionPalette.Length];
+            => LeastUsedPaletteColor(RegionPalette, _enhancement.Regions.Select(r => r?.Color));
 
         // ---------------------------------------------------------------------------------
         // Selection
