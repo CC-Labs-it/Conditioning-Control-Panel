@@ -38,7 +38,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (!WhatMovedPlan.ShouldOffer(s.WhatMovedCardShown, freshInstall: false)) return;
 
                 // One hop, as WPF: the Inbox badge subscribes later in startup.
-                Dispatcher.UIThread.Post(() => Platform.StartupLadder.PresentOrInbox(new Services.Startup.InboxItem
+                Platform.StartupLadder.PostOffer(new Services.Startup.InboxItem
                 {
                     Key = "intro:whatmoved",
                     Glyph = "🧭",
@@ -50,7 +50,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         if (live.WhatMovedCardShown <= 0) { live.WhatMovedCardShown = 1; CoreSettings.Save(); }
                         ShowWhatMovedCard(readMode: false);
                     },
-                }));
+                });
             }
             catch (Exception ex) { Log.Debug("What moved offer failed: {E}", ex.Message); }
         }

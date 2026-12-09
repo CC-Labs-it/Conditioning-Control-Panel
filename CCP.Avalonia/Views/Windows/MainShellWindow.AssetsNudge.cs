@@ -37,7 +37,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         EmiOffers.LibraryIsEmpty(), LockdownActive, s.StrictLockEnabled))
                     return;
 
-                Dispatcher.UIThread.Post(() => Platform.StartupLadder.PresentOrInbox(new Services.Startup.InboxItem
+                Platform.StartupLadder.PostOffer(new Services.Startup.InboxItem
                 {
                     Key = "intro:assetsnudge",
                     Glyph = "🖼️",
@@ -53,7 +53,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         }
                         ShowAssetsNudge();
                     },
-                }), DispatcherPriority.Normal);
+                }, DispatcherPriority.Normal);
             }
             catch (Exception ex)
             {
