@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Threading;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -30,13 +31,35 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
     /// monitor target and the stacking order, so the fog can never be shown where the tint could
     /// not. No tint window, no fog.</para>
     ///
-    /// <para><b>Threads.</b> The stage steps on the UI thread; the fog is drawn on the render
-    /// thread. Both take <see cref="Gate"/>, and the Skia objects are only ever touched under it.</para>
+    /// <para><b>Threads.</b> The stage steps on the UI thread under <see cref="Gate"/> and publishes
+    /// triple-buffered snapshots per attached canvas; the render thread swaps and draws snapshots
+    /// without acquiring <see cref="Gate"/>.</para>
     /// </summary>
     internal static class SteamOverlay
     {
-        /// <summary>Held for every stage step and every fog draw.</summary>
+        /// <summary>Held for UI-thread stage steps and blast/sweep/froth updates.</summary>
         internal static readonly object Gate = new();
+
+        private static readonly object CanvasesGate = new();
+        private static readonly List<SteamCanvas> ActiveCanvases = new();
+
+        internal static void RegisterCanvas(SteamCanvas canvas)
+        {
+            lock (CanvasesGate)
+            {
+                if (!ActiveCanvases.Contains(canvas)) ActiveCanvases.Add(canvas);
+            }
+        }
+
+        internal static void UnregisterCanvas(SteamCanvas canvas)
+        {
+            lock (CanvasesGate) ActiveCanvases.Remove(canvas);
+        }
+
+        private static SteamCanvas[] SnapshotCanvases()
+        {
+            lock (CanvasesGate) return ActiveCanvases.Count == 0 ? Array.Empty<SteamCanvas>() : ActiveCanvases.ToArray();
+        }
 
         /// <summary>The fog is what the tint windows draw right now.</summary>
         internal static bool On { get; private set; }
@@ -109,17 +132,31 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (on)
             {
                 StepVersion++;
-                if (_timer != null) return;
-                _last = 0;
-                ShowAlpha = GentleVisuals.On ? 0 : 1;
-                ReadLook();
-                _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(33), DispatcherPriority.Render, Tick);
-                _timer.Start();
+                if (_timer == null)
+                {
+                    _last = 0;
+                    ShowAlpha = GentleVisuals.On ? 0 : 1;
+                    ReadLook();
+                    _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(33), DispatcherPriority.Render, Tick);
+                    _timer.Start();
+                }
+                var canvases = SnapshotCanvases();
+                if (canvases.Length > 0)
+                {
+                    lock (Gate)
+                    {
+                        foreach (var c in canvases) c.PublishFromUiTickLocked();
+                    }
+                }
             }
-            else if (_timer != null)
+            else
             {
-                _timer.Stop();
-                _timer = null;
+                if (_timer != null)
+                {
+                    _timer.Stop();
+                    _timer = null;
+                }
+                foreach (var c in SnapshotCanvases()) c.ResetTickSnapshot();
             }
         }
 
@@ -134,11 +171,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (ShowAlpha < 1) ShowAlpha = GentleVisuals.On ? Math.Min(1, ShowAlpha + dt / GentleVisuals.FadeSeconds) : 1;
                 if (_poolAge > 50) ReadPool();
                 ReadLook();
+                var canvases = SnapshotCanvases();
                 lock (Gate)
                 {
                     SuperStageHost.Step();
                     T += dt;
                     StepVersion++;
+                    foreach (var c in canvases) c.PublishFromUiTickLocked();
                 }
                 foreach (var w in PinkFilterOverlay.Shown) w.InvalidateSteam();
                 PinkFilterOverlay.InvalidateHostedSteam();
@@ -172,6 +211,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
     {
         private static readonly SKTypeface Face = SKTypeface.FromFamilyName(null, SKFontStyle.Bold) ?? SKTypeface.Default;
 
+        private sealed class FrameSlot
+        {
+            public SteamField? Field;
+            public readonly SteamWords Words = new();
+            public long DirtyEpoch;
+            public long StepVersion = -1;
+            public double T;
+            public SKColor Colour;
+            public double Strength;
+            public string? Font;
+            public bool SteamOn;
+        }
+
         private readonly PixelRect _px;
         private readonly string _fieldKey;
         private readonly double _scale;
@@ -179,7 +231,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private readonly SteamWords _words = new();
         private readonly SteamWordsDraw _wordsDraw = new();
         private readonly object _drawGate = new();
-        private SteamField? _snap;
+        private readonly object _snapGate = new();
+        private readonly FrameSlot[] _slots = { new(), new(), new() };
+        private int _writeIdx = 0, _readyIdx = 1, _renderIdx = 2;
+        private long _dirtyEpoch;
+        private long _readySeq;
+        private long _renderSeq;
+        private volatile bool _hasTickSnapshot;
+        private long _drawnDirtyEpoch = -1;
         private long _drawnVersion = -1;
         private SKColor _drawnColour;
         private double _drawnStrength = -1;
@@ -209,84 +268,143 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         public override void Render(DrawingContext context)
             => context.Custom(new Op(this, new Rect(Bounds.Size)));
 
+        protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+        {
+            base.OnAttachedToVisualTree(e);
+            SteamOverlay.RegisterCanvas(this);
+            if (SteamOverlay.On)
+            {
+                lock (SteamOverlay.Gate) PublishFromUiTickLocked();
+            }
+        }
+
         protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
         {
             base.OnDetachedFromVisualTree(e);
+            SteamOverlay.UnregisterCanvas(this);
+            _hasTickSnapshot = false;
             lock (_drawGate)
             {
                 if (_gone) return;
                 _gone = true;
                 _drawnVersion = -1;
+                _drawnDirtyEpoch = -1;
                 _fog.Dispose();
                 _wordsDraw.Dispose();
             }
         }
 
-        /// <summary>Render thread. Copies the small fog arrays under <see cref="SteamOverlay.Gate"/> in
-        /// microseconds so the UI thread never blocks on Skia noise synthesis or texture upload.</summary>
-        internal void Draw(SKCanvas canvas)
+        internal void ResetTickSnapshot() => _hasTickSnapshot = false;
+
+        /// <summary>UI thread (or tests): publishes one snapshot while caller holds <see cref="SteamOverlay.Gate"/>.</summary>
+        internal void PublishFromUiTick()
+        {
+            lock (SteamOverlay.Gate) PublishFromUiTickLocked();
+        }
+
+        /// <summary>Caller holds <see cref="SteamOverlay.Gate"/>.</summary>
+        internal void PublishFromUiTickLocked() => PublishLocked(fromTick: true);
+
+        private void PublishLocked(bool fromTick)
         {
             var rect = new System.Drawing.Rectangle(_px.X, _px.Y, _px.Width, _px.Height);
-            double t;
-            long stepVersion;
-            string[] pool;
-            (byte R, byte G, byte B, double Opacity) look;
-            double showAlpha;
-            string? fogLine;
-            string? font;
-            bool wordsInFog;
-            bool gentle;
-            bool rebuildFog;
-            SKColor colour;
-            double strength;
-            SteamField? snap;
-
-            lock (SteamOverlay.Gate)
+            SuperStageHost.NoteScreen(rect, _scale);
+            var slot = _slots[_writeIdx];
+            var stage = SuperStageHost.Stage;
+            if (!stage.SteamOn)
             {
-                SuperStageHost.NoteScreen(rect, _scale);
-                var stage = SuperStageHost.Stage;
-                if (!stage.SteamOn) return;
-                var field = stage.Field(_fieldKey, rect.X, rect.Y, rect.Width, rect.Height);
-                var set = CoreSettings.Current;
-                field.Heal = SteamOptions.HealRate(set.SteamFogReturn);
-                field.Drift = SteamOptions.Drift(set.SteamDrift);
-                t = SteamOverlay.T;
-                stepVersion = SteamOverlay.StepVersion;
-                pool = SteamOverlay.Pool;
-                look = SteamOverlay.Look;
-                showAlpha = SteamOverlay.ShowAlpha;
-                fogLine = AfterglowLineOverlay.FogLine;
-                font = set.SubliminalFont;
-                wordsInFog = set.SteamWordsInFog;
-                gentle = GentleVisuals.On;
-                strength = PinkComfortLimit.FogStrength(SteamOptions.Strength(look.Opacity)) * showAlpha;
-                colour = new SKColor(look.R, look.G, look.B);
-                rebuildFog = _snap == null || _snap.W != field.W || _snap.H != field.H || field.Dirty
-                    || stepVersion != _drawnVersion || colour != _drawnColour || Math.Abs(strength - _drawnStrength) > 1e-4;
-                if (rebuildFog)
+                slot.SteamOn = false;
+                lock (_snapGate)
                 {
-                    if (_snap == null || _snap.W != field.W || _snap.H != field.H)
-                        _snap = new SteamField(rect.Width, rect.Height);
-                    Array.Copy(field.Fog, _snap.Fog, field.Fog.Length);
-                    Array.Copy(field.Mem, _snap.Mem, field.Mem.Length);
-                    Array.Copy(field.ShiftX, _snap.ShiftX, field.ShiftX.Length);
-                    Array.Copy(field.ShiftY, _snap.ShiftY, field.ShiftY.Length);
-                    field.ClearDirty();
+                    (_writeIdx, _readyIdx) = (_readyIdx, _writeIdx);
+                    _readySeq++;
                 }
-                snap = _snap;
-
-                // Words step on the live field (WPF SteamLayer): Forget must clear the live wipe marks,
-                // or the next snapshot copies them back and a place wiped once speaks every rest period.
-                if (!ReferenceEquals(pool, _poolSeen)) { _poolSeen = pool; _words.SetPool(pool); }
-                double dt = _lastT < 0 ? 0 : Math.Clamp(t - _lastT, 0, 0.1);
-                _lastT = t;
-                _words.Line = fogLine;
-                if (rebuildFog || dt > 0) _words.Step(field, dt, gentle, wordsInFog);
+                if (fromTick) _hasTickSnapshot = true;
+                return;
             }
+
+            var field = stage.Field(_fieldKey, rect.X, rect.Y, rect.Width, rect.Height);
+            var set = CoreSettings.Current;
+            field.Heal = SteamOptions.HealRate(set.SteamFogReturn);
+            field.Drift = SteamOptions.Drift(set.SteamDrift);
+            double t = SteamOverlay.T;
+            long stepVersion = SteamOverlay.StepVersion;
+            var pool = SteamOverlay.Pool;
+            var look = SteamOverlay.Look;
+            double showAlpha = SteamOverlay.ShowAlpha;
+            double strength = PinkComfortLimit.FogStrength(SteamOptions.Strength(look.Opacity)) * showAlpha;
+            var colour = new SKColor(look.R, look.G, look.B);
+
+            if (slot.Field == null || slot.Field.W != field.W || slot.Field.H != field.H)
+                slot.Field = new SteamField(rect.Width, rect.Height);
+            Array.Copy(field.Fog, slot.Field.Fog, field.Fog.Length);
+            Array.Copy(field.Mem, slot.Field.Mem, field.Mem.Length);
+            Array.Copy(field.ShiftX, slot.Field.ShiftX, field.ShiftX.Length);
+            Array.Copy(field.ShiftY, slot.Field.ShiftY, field.ShiftY.Length);
+            if (field.Dirty)
+            {
+                _dirtyEpoch++;
+                field.ClearDirty();
+            }
+
+            // Words step on the live field (WPF SteamLayer): Forget must clear the live wipe marks,
+            // or the next snapshot copies them back and a place wiped once speaks every rest period.
+            if (!ReferenceEquals(pool, _poolSeen)) { _poolSeen = pool; _words.SetPool(pool); }
+            double dt = _lastT < 0 ? 0 : Math.Clamp(t - _lastT, 0, 0.1);
+            _lastT = t;
+            _words.Line = AfterglowLineOverlay.FogLine;
+            bool stepDirty = slot.StepVersion != stepVersion || _dirtyEpoch != slot.DirtyEpoch || colour != slot.Colour || Math.Abs(strength - slot.Strength) > 1e-4;
+            if (stepDirty || dt > 0) _words.Step(field, dt, GentleVisuals.On, set.SteamWordsInFog);
+
+            slot.Words.CopyFrom(_words);
+            slot.DirtyEpoch = _dirtyEpoch;
+            slot.StepVersion = stepVersion;
+            slot.T = t;
+            slot.Colour = colour;
+            slot.Strength = strength;
+            slot.Font = set.SubliminalFont;
+            slot.SteamOn = true;
+
+            lock (_snapGate)
+            {
+                (_writeIdx, _readyIdx) = (_readyIdx, _writeIdx);
+                _readySeq++;
+            }
+            if (fromTick) _hasTickSnapshot = true;
+        }
+
+        /// <summary>Render thread. Swaps the latest published triple-buffer slot without touching
+        /// <see cref="SteamOverlay.Gate"/> once live ticks are active.</summary>
+        internal void Draw(SKCanvas canvas)
+        {
+            if (!_hasTickSnapshot)
+            {
+                lock (SteamOverlay.Gate) PublishLocked(fromTick: false);
+            }
+
+            FrameSlot slot;
+            lock (_snapGate)
+            {
+                if (_readySeq != _renderSeq)
+                {
+                    (_renderIdx, _readyIdx) = (_readyIdx, _renderIdx);
+                    _renderSeq = _readySeq;
+                }
+                slot = _slots[_renderIdx];
+            }
+
+            if (!slot.SteamOn || slot.Field == null) return;
+
+            var rect = new System.Drawing.Rectangle(_px.X, _px.Y, _px.Width, _px.Height);
+            bool rebuildFog = slot.StepVersion != _drawnVersion
+                || slot.DirtyEpoch != _drawnDirtyEpoch
+                || slot.Colour != _drawnColour
+                || Math.Abs(slot.Strength - _drawnStrength) > 1e-4
+                || !_fog.HasCachedImage;
 
             lock (_drawGate)
             {
-                if (_gone || snap == null) return;
+                if (_gone) return;
                 var bounds = new SKRect(rect.Left, rect.Top, rect.Right, rect.Bottom);
 
                 canvas.Save();
@@ -294,22 +412,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 {
                     canvas.Scale((float)(1 / _scale));
                     canvas.Translate(-rect.X, -rect.Y);
-                    if (rebuildFog || !_fog.HasCachedImage)
+                    if (rebuildFog)
                     {
-                        _fog.Draw(canvas, bounds, snap, colour, strength, Array.Empty<string>(), null, Face, t);
-                        _drawnVersion = stepVersion;
-                        _drawnColour = colour;
-                        _drawnStrength = strength;
+                        _fog.Draw(canvas, bounds, slot.Field, slot.Colour, slot.Strength, Array.Empty<string>(), null, Face, slot.T);
+                        _drawnVersion = slot.StepVersion;
+                        _drawnDirtyEpoch = slot.DirtyEpoch;
+                        _drawnColour = slot.Colour;
+                        _drawnStrength = slot.Strength;
                     }
                     else
                     {
                         _fog.DrawCached(canvas, bounds);
                     }
 
-                    if (_wordFace == null || !string.Equals(font, _fontName, StringComparison.Ordinal))
-                        (_fontName, _wordFace) = (font, AfterglowLineDraw.FaceFor(font));
-                    _wordsDraw.Draw(canvas, bounds, snap, _words, colour, _wordFace,
-                        ConditioningControlPanel.Services.Looks.WornWordStyle.Current, ConditioningControlPanel.Services.Looks.WornWordStyle.Motion);
+                    if (_wordFace == null || !string.Equals(slot.Font, _fontName, StringComparison.Ordinal))
+                        (_fontName, _wordFace) = (slot.Font, AfterglowLineDraw.FaceFor(slot.Font));
+                    _wordsDraw.Draw(canvas, bounds, slot.Field, slot.Words, slot.Colour, _wordFace,
+                        ConditioningControlPanel.Services.Looks.WornWordStyle.Current,
+                        ConditioningControlPanel.Services.Looks.WornWordStyle.Motion);
                 }
                 finally { canvas.Restore(); }
             }
