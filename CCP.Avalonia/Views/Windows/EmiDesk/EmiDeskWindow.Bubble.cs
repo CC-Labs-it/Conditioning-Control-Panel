@@ -24,7 +24,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         private Border? _bubble;
         private TextBlock? _bubbleText;
         private Polygon? _bubbleTail;
-        private StackPanel? _bubbleContent;
         private StackPanel? _askChips;
         private AskDraw? _ask;
         private EmiLineEngine? _askEngine;
@@ -62,11 +61,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         {
             if (!IsVisible || PresentationActive) return;
             if (PropUp) HideProp();
+            // WPF Bubble.cs:603: a question takes the face from a live channel as a decline. First, so the
+            // CancelHold below drops the effectDeclined hold's timer before the dots start.
+            CloseChannel(declined: true);
             StopAskTimer();
             CancelChain();
             CancelHold();
             ClearAsk();
-            CloseGlass();
             StopIdleBeats();
             EnsureBubble();
             _ask = ask;
@@ -90,19 +91,100 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             _voxMood = EmiChains.FrameForFace(string.IsNullOrEmpty(ask.Face) ? "^_^" : ask.Face);
             DrawFace(string.IsNullOrEmpty(ask.Face) ? "^_^" : ask.Face);
             ShowBubble(ask.Question);
-            _askChips!.Children.Clear();
+            BuildChips(ask);
+        }
+
+        // WPF Bubble.cs:652-680 BuildChips: the two chips sit in their OWN row on the bubble layer, 12 DIP under
+        // the bubble (LayoutChips), never inside it. The layer opens for hit-testing for exactly as long as there
+        // are chips to click; the bubble and tail stay opted out, so the two buttons are its only clickable pixels.
+        private void BuildChips(AskDraw ask)
+        {
+            if (_askChips == null) return;
+            _askChips.Children.Clear();
+            System.Collections.Generic.IReadOnlyList<string> labels = ask.Chips != null && ask.Chips.Count >= 2
+                ? ask.Chips : new[] { "yes", "no" };
             for (int i = 0; i < 2; i++)
             {
                 int answer = i;
-                var button = new Button { Content = ask.Chips[i], Margin = new Thickness(0, 4, 4, 0) };
-                button.Click += (_, _) => AnswerAsk(answer);
-                _askChips.Children.Add(button);
+                var chip = MakeChip(labels[i]);
+                chip.Click += (_, e) => { e.Handled = true; AnswerAsk(answer); };
+                _askChips.Children.Add(chip);
             }
             _askChips.IsVisible = true;
-            _bubble!.IsHitTestVisible = true;
             _bubbleCanvas.IsHitTestVisible = true;
             LayoutBubble();
-            (_askChips.Children[0] as Button)?.Focus();
+            try { (_askChips.Children[0] as Button)?.Focus(); }
+            catch { /* focus is a nicety; Esc still works once a chip is clicked */ }
+        }
+
+        /// <summary>The chip row while a question is up (test seam).</summary>
+        internal StackPanel? AskChipRow => _askChips;
+
+        // WPF Bubble.cs:42 ChipHoverFill, :63-64 ChipFontAtDefaultWidth.
+        private static readonly IBrush ChipHoverFill = new ImmutableSolidColorBrush(Color.FromArgb(0x33, 0xFF, 0x69, 0xB4));
+        private const double ChipFontAtDefaultWidth = 9.0;
+
+        // WPF Bubble.cs:682-730 MakeChip: pixel font in the bubble's ink on the bubble's fill, a 1 px pink edge,
+        // 7,4,7,4 around the word, 5 DIP between chips, a hand cursor, and a button that draws nothing of its own
+        // (no theme chrome, no pressed look): the hover tint is the only state it shows.
+        private Button MakeChip(string? label)
+        {
+            double fs = Math.Max(ChipFontAtDefaultWidth, Math.Round(ChipFontAtDefaultWidth * BodyWidth / BubbleFontRefWidth));
+            var text = new TextBlock
+            {
+                Text = string.IsNullOrWhiteSpace(label) ? "ok" : label!.Trim(),
+                FontFamily = PixelFont,
+                FontSize = fs,
+                Foreground = BubbleInk,
+                Margin = new Thickness(7, 4, 7, 4)
+            };
+            var shell = new Border
+            {
+                Background = BubbleFill,
+                BorderBrush = BubbleInk,
+                BorderThickness = new Thickness(1),
+                Child = text
+            };
+            var chip = new Button
+            {
+                Content = shell,
+                Margin = new Thickness(0, 0, 5, 0),
+                Padding = new Thickness(0),
+                Cursor = new Cursor(StandardCursorType.Hand),
+                Focusable = true,
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                // A bare presenter, deliberately NOT named PART_ContentPresenter, so no theme style can reach in
+                // and paint a hover or pressed background over the chip (WPF BareButtonTemplate).
+                Template = new global::Avalonia.Controls.Templates.FuncControlTemplate<Button>((b, _) =>
+                    new global::Avalonia.Controls.Presenters.ContentPresenter
+                    {
+                        [!global::Avalonia.Controls.Presenters.ContentPresenter.ContentProperty] = b[!ContentControl.ContentProperty]
+                    })
+            };
+            chip.PointerEntered += (_, _) => shell.Background = ChipHoverFill;
+            chip.PointerExited += (_, _) => shell.Background = BubbleFill;
+            return chip;
+        }
+
+        // WPF Bubble.cs:91-96, 405-411: the horizontal window the bubble was last clamped into, so the chip row
+        // is clamped into exactly the same one.
+        private double _bubbleClampLo = 2.0;
+        private double _bubbleClampRight = double.PositiveInfinity;
+
+        // WPF Bubble.cs:732-755 LayoutChips: hang the row 12 DIP under the bubble, left-aligned normally and
+        // right-aligned when the bubble flipped, clamped into the bubble's own window so the "no" is never lost.
+        private void LayoutChips(double bubbleLeft, double bubbleBottom, double bubbleWidth, bool flip)
+        {
+            if (_askChips == null || !_askChips.IsVisible) return;
+            _askChips.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            double w = _askChips.DesiredSize.Width;
+            double x = flip ? bubbleLeft + bubbleWidth - w : bubbleLeft;
+            double lo = _bubbleClampLo;
+            double hi = double.IsInfinity(_bubbleClampRight) ? x : Math.Max(lo, _bubbleClampRight - w);
+            x = hi < lo ? lo : Math.Max(lo, Math.Min(hi, x));
+            Canvas.SetLeft(_askChips, Math.Round(x));
+            Canvas.SetTop(_askChips, Math.Round(bubbleBottom + 12));
         }
         internal void AnswerAsk(int index)
         {
@@ -197,7 +279,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             _ask = null;
             _askEngine = null;
             if (_askChips != null) { _askChips.Children.Clear(); _askChips.IsVisible = false; }
-            if (_bubble != null) _bubble.IsHitTestVisible = false;
             _bubbleCanvas.IsHitTestVisible = false;
             HideBubble();
         }
@@ -226,9 +307,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 IsHitTestVisible = false
             };
             _askChips = new StackPanel { Orientation = global::Avalonia.Layout.Orientation.Horizontal, IsVisible = false };
-            _bubbleContent = new StackPanel();
-            _bubbleContent.Children.Add(_bubbleText);
-            _bubbleContent.Children.Add(_askChips);
             _bubble = new Border
             {
                 Background = BubbleFill,
@@ -236,7 +314,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 BorderThickness = new Thickness(1),
                 Padding = new Thickness(8, 8, 10, 8),
                 IsHitTestVisible = false,
-                Child = _bubbleContent,
+                Child = _bubbleText,
                 IsVisible = false
             };
             _bubbleTail = new Polygon
@@ -249,7 +327,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             };
             _bubbleCanvas.Children.Add(_bubbleTail);
             _bubbleCanvas.Children.Add(_bubble);
+            _bubbleCanvas.Children.Add(_askChips);
             _bubble.SizeChanged += (_, _) => LayoutBubble();
+            _askChips.SizeChanged += (_, _) => LayoutBubble();
             Resized += (_, _) => LayoutBubble();
             Moved += (_, _) => LayoutBubble();
         }
@@ -307,10 +387,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                     bookSide > 0, winW, workLeft, workRight);
                 left = placement.Left;
                 bool flip = placement.Flip;
+                // WPF :405-411: remember the window the bubble was clamped into, for the chip row.
+                double lo = EmiBubblePlacement.EdgeGap;
+                if (!double.IsInfinity(workLeft)) lo = Math.Max(lo, workLeft + EmiBubblePlacement.EdgeGap);
+                _bubbleClampLo = lo;
+                _bubbleClampRight = Math.Max(lo, winW - 2.0);
+                if (!double.IsInfinity(workRight)) _bubbleClampRight = Math.Max(lo, Math.Min(_bubbleClampRight, workRight));
                 if (top < 2) top = 2;
                 Canvas.SetLeft(_bubble, Math.Round(left));
                 Canvas.SetTop(_bubble, Math.Round(top));
                 LayoutTail(left, top + size.Height, size.Width, flip);
+                LayoutChips(left, top + size.Height, size.Width, flip);
             }
             catch (Exception ex) { Log.Debug(ex, "[EmiDesk] bubble layout failed"); }
         }
