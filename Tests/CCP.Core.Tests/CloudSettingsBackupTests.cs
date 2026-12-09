@@ -18,7 +18,8 @@ using Xunit;
 namespace CCP.Core.Tests;
 
 /// <summary>Core <see cref="CloudSettingsBackup"/> on the wire (WPF ProfileSyncService.cs:4636-4890 endpoints and
-/// bodies), plus the cross-OS rule: absolute paths never leave this machine and a restore keeps this machine's.</summary>
+/// bodies), plus the paths rule (2026-12-09): a restore brings the backed-up paths back as WPF does unless they are
+/// shaped for the other system, and on Linux an upload keeps the Windows paths already in the shared slot.</summary>
 [Collection(CoreSecretsStatics.Name)]
 public sealed class CloudSettingsBackupTests : IDisposable
 {
@@ -30,12 +31,14 @@ public sealed class CloudSettingsBackupTests : IDisposable
 
     public CloudSettingsBackupTests()
     {
+        CloudSettingsBackup.OnWindows = () => false; // the Linux rules unless a test says otherwise
         CoreSecrets.RetrieveProvider = n => _secrets.GetValueOrDefault(n);
         CoreSecrets.StoreProvider = (n, v) => _secrets[n] = v;
     }
 
     public void Dispose()
     {
+        CloudSettingsBackup.OnWindows = OperatingSystem.IsWindows;
         V2AuthService.MergedRecovery = null;
         CoreSecrets.RetrieveProvider = _oldGet;
         CoreSecrets.StoreProvider = _oldSet;
@@ -112,7 +115,8 @@ public sealed class CloudSettingsBackupTests : IDisposable
         backup.CompanionProgressData[3] = new CompanionProgress { Level = 4, TotalXPEarned = 80 };
         CloudSettingsBackup.PrepareWelcomeBackRestore(local, backup);
         Assert.True(backup.Welcomed && backup.FirstRunAssetsPromptShown);
-        Assert.Equal(local.SpiralPath, backup.SpiralPath);
+        Assert.Equal(new AppSettings().SpiralPath, backup.SpiralPath);    // WPF App.xaml.cs:5500-5556 keeps the backup's
+        Assert.Equal(local.CustomAssetsPath, backup.CustomAssetsPath);   // PreserveLocalOnlyFields
         Assert.Equal(24, backup.PlayerLevel);
         Assert.True(backup.PanicKeyEnabled);
         Assert.Equal(150, backup.TotalConditioningMinutes);
@@ -124,12 +128,16 @@ public sealed class CloudSettingsBackupTests : IDisposable
         Assert.Equal(100, backup.TotalConditioningMinutes);
     }
 
+    // WPF ProfileSyncService.cs:4561-4570 uploads every path it holds; on Windows this head does the same and on Linux
+    // an empty slot has no Windows paths to keep, so this machine's go up there too (2026-12-09).
     [Theory]
-    [InlineData("/home/me/layer.mp3")]
-    [InlineData(@"C:\Users\me\layer.mp3")]
-    public async Task BackupUploadsNoAbsolutePathNoExcludedPropertyAndKeepsTheAssetLists(string layerPath)
-
+    [InlineData("/home/me/layer.mp3", false)]
+    [InlineData(@"C:\Users\me\layer.mp3", false)]
+    [InlineData("/home/me/layer.mp3", true)]
+    [InlineData(@"C:\Users\me\layer.mp3", true)]
+    public async Task BackupUploadsThisMachinesPathsButNoExcludedProperty(string layerPath, bool windows)
     {
+        CloudSettingsBackup.OnWindows = () => windows;
         var s = Signed();
         s.AudioLayers[0].Path = layerPath;
         s.OpenRouterApiKey = "sk-secret";
@@ -145,21 +153,23 @@ public sealed class CloudSettingsBackupTests : IDisposable
         Assert.NotNull(req["app_version"]);
         var sent = Unpack((string)req["settings_data"]!);
         var keys = sent.Properties().Select(p => p.Name).ToList();
-        foreach (var path in CloudSettingsBackup.AbsolutePathFields) Assert.DoesNotContain(path, keys, StringComparer.OrdinalIgnoreCase);
         Assert.DoesNotContain(keys, k => CloudSettingsBackup.IsExcludedFromBackup(k));
         Assert.DoesNotContain("OpenRouterApiKey", keys);
+        Assert.DoesNotContain(nameof(AppSettings.CustomAssetsPath), keys); // WPF excludes it too
+        Assert.Equal("/home/me/spiral.gif", (string?)sent["SpiralPath"]);
+        Assert.Equal("/home/me/wipe.mp3", (string?)sent["MindWipeAudioPath"]);
+        Assert.Equal(new[] { "/home/me/blink" }, sent["BlinkTrainerFolders"]!.Values<string>());
         Assert.Equal(42, (int)Assert.Single(sent["AudioLayers"]!)["Volume"]!);
-        Assert.Null(sent["AudioLayers"]![0]!["Path"]);
+        Assert.Equal(layerPath, (string?)sent["AudioLayers"]![0]!["Path"]);
         Assert.Equal(222, (int)Assert.Single(sent["CornerGifOverlays"]!)["Size"]!);
-        Assert.Null(sent["CornerGifOverlays"]![0]!["GifPath"]);
+        Assert.Equal("/home/me/corner.gif", (string?)sent["CornerGifOverlays"]![0]!["GifPath"]);
         var trigger = Assert.Single(sent["KeywordTriggers"]!);
         Assert.Equal("k", (string?)trigger["Keyword"]);
-        Assert.Null(trigger["AudioFilePath"]);
-        Assert.Null(trigger["Actions"]![0]!["filePath"]);
+        Assert.Equal("/home/me/legacy.mp3", (string?)trigger["AudioFilePath"]);
+        Assert.Equal("/home/me/k.mp3", (string?)trigger["Actions"]![0]!["filePath"]);
         Assert.Equal(17, (int)trigger["Actions"]![1]!["amount"]!);
-        Assert.Equal(layerPath, s.AudioLayers[0].Path); // stripping must not mutate live settings
-        Assert.DoesNotContain("/home/me", sent.ToString());
-        Assert.DoesNotContain(@"C:\", sent.ToString());
+        Assert.Equal(layerPath, s.AudioLayers[0].Path); // the upload must not mutate live settings
+        Assert.Equal(windows ? 0 : 1, _fake.Seen.Count(x => x.Url.EndsWith("/v2/user/settings-backup"))); // WPF reads no slot first
         Assert.False((bool)sent["FlashEnabled"]!);
         Assert.Contains("images/a.png", sent["DisabledAssetPaths"]!.Values<string>());
         Assert.Single(sent["AssetPresets"]!);
@@ -222,7 +232,7 @@ public sealed class CloudSettingsBackupTests : IDisposable
     [InlineData("", false)]
     [InlineData(@"C:\old.mp3", true)]
     [InlineData(@"\\server\share\old.mp3", true)]
-    public async Task LegacySlotPathsDropLinuxLeaksButCarryWindowsPaths(string path, bool carry)
+    public async Task LegacySlotPathsGiveWayToThisMachinesButWindowsPathsCarry(string path, bool carry)
     {
         var slot = Signed();
         SetItemPaths(slot, path); // matching preset, trigger and action ids, as in an old backup
@@ -236,11 +246,11 @@ public sealed class CloudSettingsBackupTests : IDisposable
         here.KeywordTriggerPresets[0].Triggers[0].RebuildActionsFromFlatFields();
         Assert.True(await new CloudSettingsBackup(_fake).BackupAsync(here));
         var sent = Unpack((string)JObject.Parse(Assert.Single(Uploads).Body)["settings_data"]!);
-        Assert.DoesNotContain("/home/me", sent.ToString());
-        if (carry) AssertItemPaths(sent.ToObject<AppSettings>()!, path);
+        if (carry) AssertItemPaths(sent.ToObject<AppSettings>()!, path); // frozen WPF keeps its own Windows paths
         else
         {
-            // An older relative/empty slot value must not replace the rooted file choice made here.
+            // An older Linux, relative or empty slot value gives way to the file choice made here, which goes up.
+            AssertItemPaths(sent.ToObject<AppSettings>()!, "/home/me/current.mp3");
             _fake.BodyFor = null;
             _fake.Body = new JObject { ["backup"] = new JObject { ["settings_data"] = Pack(sent.ToString()) } }.ToString();
             AssertItemPaths((await new CloudSettingsBackup(_fake).DownloadAsync(here))!, "/home/me/current.mp3");
@@ -257,57 +267,112 @@ public sealed class CloudSettingsBackupTests : IDisposable
         Assert.Empty(Assert.Single(restored.KeywordTriggerPresets).Triggers);
     }
 
-    // WPF ProfileSyncService.cs:4561,4738 round-trips saved paths. The port keeps rooted paths local.
+    // WPF ProfileSyncService.cs:4561,4738 round-trips saved paths; a second backup over the first changes nothing.
     [Theory]
-    [InlineData("/home/me/retained.wav")]
-    [InlineData("")]
-    [InlineData("AwarenessPresets/audio/bell.wav")]
-    public async Task TwoBackupsThenRestoreKeepLocalPathsAndExplicitPortableValues(string path)
+    [InlineData("/home/me/saved.wav", false)]
+    [InlineData("", false)]
+    [InlineData("AwarenessPresets/audio/bell.wav", false)]
+    [InlineData(@"C:\Users\me\saved.wav", true)]
+    [InlineData("", true)]
+    [InlineData("AwarenessPresets/audio/bell.wav", true)]
+    public async Task TwoBackupsThenRestoreBringBackTheBackedUpPaths(string path, bool windows)
     {
+        CloudSettingsBackup.OnWindows = () => windows;
         var here = Signed();
         SetItemPaths(here, path);
+        here.SpiralPath = windows ? @"C:\Users\me\spiral.gif" : "/home/me/spiral.gif";
         JObject sent = null!;
         for (var i = 0; i < 2; i++)
         {
             Assert.True(await new CloudSettingsBackup(_fake).BackupAsync(here));
             sent = Unpack((string)JObject.Parse(Uploads.Last().Body)["settings_data"]!);
-            Assert.DoesNotContain("/home/me", sent.ToString());
+            AssertItemPaths(sent.ToObject<AppSettings>()!, path);
             _fake.Body = new JObject { ["backup"] = new JObject { ["settings_data"] = Pack(sent.ToString()) } }.ToString();
         }
         var current = Signed();
-        SetItemPaths(current, "/home/me/retained.wav");
-        AssertItemPaths((await new CloudSettingsBackup(_fake).DownloadAsync(current))!, path);
-        if (path.StartsWith('/'))
-        {
-            Assert.Null(sent["AudioLayers"]![0]!["Path"]);
-            Assert.Null(sent["CornerGifOverlays"]![0]!["GifPath"]);
-            Assert.Null(sent["KeywordTriggers"]![0]!["AudioFilePath"]);
-            Assert.Null(sent["KeywordTriggers"]![0]!["Actions"]![0]!["filePath"]);
-            Assert.Null(sent["KeywordTriggerPresets"]![0]!["triggers"]![0]!["AudioFilePath"]);
-            Assert.Null(sent["KeywordTriggerPresets"]![0]!["triggers"]![0]!["Actions"]![0]!["filePath"]);
-        }
+        SetItemPaths(current, windows ? @"C:\other\retained.wav" : "/home/me/retained.wav");
+        current.SpiralPath = windows ? @"C:\other\spiral.gif" : "/home/other/spiral.gif";
+        var restored = (await new CloudSettingsBackup(_fake).DownloadAsync(current))!;
+        AssertItemPaths(restored, path);
+        Assert.Equal(here.SpiralPath, restored.SpiralPath);                // the backed-up one, as WPF restores it
+        Assert.Equal(current.CustomAssetsPath, restored.CustomAssetsPath); // never backed up, as in WPF
     }
 
+    // A backed-up path comes back where this system can open it (WPF restores it verbatim); one shaped for the other
+    // system (a drive or UNC path on Linux, a /-rooted path on Windows) leaves this machine's, here blank.
     [Theory]
-    [InlineData("/unix/local.wav")]
-    [InlineData(@"\rooted.wav")]
-    [InlineData(@"\\server\share\local.wav")]
-    [InlineData(@"C:\local.wav")]
-    [InlineData("z:local.wav")]
-    public async Task RootedItemPathsStayLocalOnAnyOs(string path)
+    [InlineData("/unix/local.wav", false, true)]
+    [InlineData(@"\rooted.wav", false, false)]
+    [InlineData(@"\\server\share\local.wav", false, false)]
+    [InlineData(@"C:\local.wav", false, false)]
+    [InlineData("z:local.wav", false, false)]
+    [InlineData("/unix/local.wav", true, false)]
+    [InlineData(@"\rooted.wav", true, true)]
+    [InlineData(@"\\server\share\local.wav", true, true)]
+    [InlineData(@"C:\local.wav", true, true)]
+    [InlineData("z:local.wav", true, true)]
+    public async Task RootedItemPathsComeBackOnlyWhereThisSystemCanOpenThem(string path, bool windows, bool fits)
     {
+        CloudSettingsBackup.OnWindows = () => windows;
+        Assert.Equal(fits, CloudSettingsBackup.FitsThisSystem(path));
         var here = Signed();
         SetItemPaths(here, path);
         var stripped = CloudSettingsBackup.StripForUpload(here);
-        Assert.Null(stripped["AudioLayers"]![0]!["Path"]);
-        Assert.Null(stripped["CornerGifOverlays"]![0]!["GifPath"]);
-        Assert.Null(stripped["KeywordTriggers"]![0]!["AudioFilePath"]);
-        Assert.Null(stripped["KeywordTriggers"]![0]!["Actions"]![0]!["filePath"]);
-        Assert.Null(stripped["KeywordTriggerPresets"]![0]!["triggers"]![0]!["AudioFilePath"]);
-        Assert.Null(stripped["KeywordTriggerPresets"]![0]!["triggers"]![0]!["Actions"]![0]!["filePath"]);
+        // Linux takes rooted item paths out first (the slot's Windows paths go back in, then this machine's);
+        // Windows uploads them as WPF does.
+        Assert.Equal(windows ? path : null, (string?)stripped["AudioLayers"]![0]!["Path"]);
+        Assert.Equal(windows ? path : null, (string?)stripped["KeywordTriggerPresets"]![0]!["triggers"]![0]!["Actions"]![0]!["filePath"]);
         var otherMachine = new AppSettings { UnifiedId = "u_abc", AuthToken = "TOK" };
         _fake.Body = new JObject { ["backup"] = new JObject { ["settings_data"] = Pack(JsonConvert.SerializeObject(here)) } }.ToString();
-        AssertItemPaths((await new CloudSettingsBackup(_fake).DownloadAsync(otherMachine))!, "");
+        AssertItemPaths((await new CloudSettingsBackup(_fake).DownloadAsync(otherMachine))!, fits ? path : "");
+    }
+
+    // Whole path fields: the same rule (task item 7, 2026-12-09).
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PathFieldsFromTheSameSystemComeBackAndForeignOnesKeepThisMachines(bool windows)
+    {
+        CloudSettingsBackup.OnWindows = () => windows;
+        string Native(string name) => windows ? @"C:\backup\" + name : "/backup/" + name;
+        string Foreign(string name) => windows ? "/backup/" + name : @"C:\backup\" + name;
+        string Local(string name) => windows ? @"C:\here\" + name : "/here/" + name;
+        var backup = new AppSettings
+        {
+            SpiralPath = Native("spiral.gif"), MindWipeAudioPath = Foreign("wipe.mp3"), StartupVideoPath = "",
+            DeeperLastDirectory = Native("deep"), WallpaperSourceFolder = Foreign("walls"),
+            BlinkTrainerFolders = new List<string> { Native("blink") },
+            DeeperRecentFiles = new List<string> { Native("a.json"), Foreign("b.json") },
+            CustomAssetsPath = Native("assets"), WallpaperOriginalPath = Native("wall.png"),
+        };
+        var here = Signed();
+        here.SpiralPath = Local("spiral.gif"); here.MindWipeAudioPath = Local("wipe.mp3"); here.StartupVideoPath = Local("v.mp4");
+        here.DeeperLastDirectory = Local("deep"); here.WallpaperSourceFolder = Local("walls");
+        here.BlinkTrainerFolders = new List<string> { Local("blink") };
+        here.DeeperRecentFiles = new List<string> { Local("d.json") };
+        here.CustomAssetsPath = Local("assets"); here.WallpaperOriginalPath = Local("wall.png");
+        _fake.Body = new JObject { ["backup"] = new JObject { ["settings_data"] = Pack(JsonConvert.SerializeObject(backup)) } }.ToString();
+
+        var restored = (await new CloudSettingsBackup(_fake).DownloadAsync(here))!;
+
+        Assert.Equal(Native("spiral.gif"), restored.SpiralPath);
+        Assert.Equal(Native("deep"), restored.DeeperLastDirectory);
+        Assert.Equal(new[] { Native("blink") }, restored.BlinkTrainerFolders);
+        Assert.Equal("", restored.StartupVideoPath);                                // an explicit empty comes back too
+        Assert.Equal(Local("wipe.mp3"), restored.MindWipeAudioPath);                // the other system's path cannot open here
+        Assert.Equal(Local("walls"), restored.WallpaperSourceFolder);
+        Assert.Equal(new[] { Local("d.json") }, restored.DeeperRecentFiles);        // one foreign entry keeps the local list
+        Assert.Equal(Local("assets"), restored.CustomAssetsPath);                   // WPF never backs these two up
+        Assert.Equal(Local("wall.png"), restored.WallpaperOriginalPath);
+        Assert.NotSame(here.DeeperRecentFiles, restored.DeeperRecentFiles);
+
+        // A backup this head made before 2026-12-09 left the path fields out: those keep this machine's.
+        var old = JObject.Parse(JsonConvert.SerializeObject(backup));
+        foreach (var name in CloudSettingsBackup.AbsolutePathFields) old.Remove(name);
+        _fake.Body = new JObject { ["backup"] = new JObject { ["settings_data"] = Pack(old.ToString()) } }.ToString();
+        restored = (await new CloudSettingsBackup(_fake).DownloadAsync(here))!;
+        Assert.Equal(Local("spiral.gif"), restored.SpiralPath);
+        Assert.Equal(Local("v.mp4"), restored.StartupVideoPath);
     }
 
     /// <summary>R2-3 (port review 7.2): the Core list said "copied unchanged from WPF" and had gone stale. Every
@@ -595,14 +660,14 @@ public sealed class CloudSettingsBackupTests : IDisposable
     }
 
     [Fact]
-    public async Task PresetTriggerPathsNeverUploadAndRestoreLocalByIdOrBlank()
+    public async Task PresetTriggerPathsUploadAndForeignOnesRestoreLocalByIdOrBlank()
     {
         var here = Signed();
         Assert.True(await new CloudSettingsBackup(_fake).BackupAsync(here));
         var sent = Unpack((string)JObject.Parse(Uploads.Single().Body)["settings_data"]!);
         var sentTrigger = sent["KeywordTriggerPresets"]![0]!["triggers"]![0]!;
-        Assert.Null(sentTrigger["AudioFilePath"]);
-        Assert.Null(sentTrigger["Actions"]![0]!["filePath"]);
+        Assert.Equal("/home/me/preset-legacy.mp3", (string?)sentTrigger["AudioFilePath"]);
+        Assert.Equal("/home/me/preset.mp3", (string?)sentTrigger["Actions"]![0]!["filePath"]);
 
         var restored = await RoundTrip(here, b =>
         {
@@ -639,6 +704,8 @@ public sealed class CloudSettingsBackupTests : IDisposable
     {
         var here = Signed();
         var backup = JObject.FromObject(here);
+        // A Windows backup restored on Linux: its action path cannot open here, so the local one has to be found.
+        backup["KeywordTriggers"]![0]!["Actions"]![0]!["filePath"] = @"C:\k.mp3";
         // Every edit rebuilds the actions with new random ids (KeywordTrigger.RebuildActionsFromFlatFields).
         here.KeywordTriggers[0].RebuildActionsFromFlatFields();
         _fake.Body = new JObject { ["backup"] = new JObject { ["settings_data"] = Pack(backup.ToString()) } }.ToString();
@@ -728,7 +795,8 @@ public sealed class CloudSettingsBackupTests : IDisposable
         Assert.True(await new CloudSettingsBackup(_fake).BackupAsync(here));
 
         var sent = Unpack((string)JObject.Parse(Assert.Single(Uploads).Body)["settings_data"]!);
-        Assert.DoesNotContain("/home/me", sent.ToString());                 // this machine's paths stay here
+        Assert.Equal("/home/me/wipe.mp3", (string?)sent["MindWipeAudioPath"]); // no Windows value there: this machine's
+        Assert.Equal("/home/me/corner.gif", (string?)sent["CornerGifOverlays"]![0]!["GifPath"]);
         Assert.Equal(@"C:\Users\me\spiral.gif", (string?)sent["SpiralPath"]);
         Assert.Equal(@"C:\v.mp4", (string?)sent["StartupVideoPath"]);
         var back = sent.ToObject<AppSettings>(JsonSerializer.Create(new JsonSerializerSettings { ObjectCreationHandling = ObjectCreationHandling.Replace }))!;
@@ -739,9 +807,9 @@ public sealed class CloudSettingsBackupTests : IDisposable
         Assert.False(back.FlashEnabled);                                    // everything else is this machine's
     }
 
-    /// <summary>Portable list edits travel with matched slot paths, never this machine's paths.</summary>
+    /// <summary>Portable list edits travel with matched slot Windows paths; what no slot path covers is this machine's.</summary>
     [Fact]
-    public async Task UploadCarriesOnlyMatchedSlotPathsAndKeepsPortableListEdits()
+    public async Task UploadCarriesMatchedSlotPathsFillsTheRestAndKeepsPortableListEdits()
     {
         var slot = Signed();
         slot.AudioLayers[0].Path = @"C:\layer.mp3";
@@ -762,16 +830,15 @@ public sealed class CloudSettingsBackupTests : IDisposable
         here.KeywordTriggers.Add(new KeywordTrigger { Id = "new", AudioFilePath = "/home/me/new.mp3" });
         Assert.True(await new CloudSettingsBackup(_fake).BackupAsync(here));
         var sent = Unpack((string)JObject.Parse(Assert.Single(Uploads).Body)["settings_data"]!);
-        Assert.DoesNotContain("/home/me", sent.ToString());
         var back = sent.ToObject<AppSettings>(JsonSerializer.Create(new JsonSerializerSettings { ObjectCreationHandling = ObjectCreationHandling.Replace }))!;
-        Assert.Equal(new[] { @"C:\layer.mp3", "" }, back.AudioLayers.Select(t => t.Path));
+        Assert.Equal(new[] { @"C:\layer.mp3", "/home/me/new.mp3" }, back.AudioLayers.Select(t => t.Path));
         Assert.Equal(new[] { 42, 23 }, back.AudioLayers.Select(t => t.Volume));
         Assert.Equal(@"C:\corner.gif", back.CornerGifOverlays[0].GifPath);
         Assert.Equal(222, back.CornerGifOverlays[0].Size);
         Assert.Equal("edited", back.KeywordTriggers[0].Keyword);
         Assert.Equal(@"C:\legacy.mp3", back.KeywordTriggers[0].AudioFilePath);
         Assert.Equal(@"C:\trigger.mp3", ((PlayAudioAction)back.KeywordTriggers[0].Actions[0]).FilePath);
-        Assert.Null(sent["KeywordTriggers"]![1]!["AudioFilePath"]); // unmatched upload path stays omitted
+        Assert.Equal("/home/me/new.mp3", (string?)sent["KeywordTriggers"]![1]!["AudioFilePath"]); // unmatched: this machine's
         Assert.Equal("preset-edited", back.KeywordTriggerPresets[0].Triggers[0].Keyword);
         Assert.Equal(@"C:\preset.mp3", back.KeywordTriggerPresets[0].Triggers[0].AudioFilePath);
         Assert.Equal(@"C:\preset-action.mp3", ((PlayAudioAction)back.KeywordTriggerPresets[0].Triggers[0].Actions[0]).FilePath);

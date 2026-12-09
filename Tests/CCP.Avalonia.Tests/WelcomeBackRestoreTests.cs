@@ -69,6 +69,7 @@ public sealed class WelcomeBackRestoreTests
                     .SetupWithoutStarting();
             CoreSecrets.RetrieveProvider = _ => null;
             CoreSecrets.StoreProvider = (_, _) => { };
+            CloudSettingsBackup.OnWindows = () => false; // the backup's drive path cannot open on Linux: this machine's stays
             var service = new SettingsService();
             CoreSettings.ServiceProvider = () => service;
             var current = service.Current;
@@ -125,6 +126,7 @@ public sealed class WelcomeBackRestoreTests
         }
         finally
         {
+            CloudSettingsBackup.OnWindows = System.OperatingSystem.IsWindows;
             WelcomeBackOffer.ResetForTests();
             (CoreSecrets.RetrieveProvider, CoreSecrets.StoreProvider, CoreSettings.ServiceProvider,
                 CoreAccount.UnifiedUserId, CoreReleaseContent.AppVersionProvider, CoreReleaseContent.PatchNotesProvider,

@@ -240,6 +240,7 @@ public sealed class AccountSettingsSectionTests
         var oldTell = AccountSettingsSection.Tell;
         var oldConfirm = AccountSettingsSection.Confirm;
         var oldSession = CoreSession.IsSessionRunningProvider;
+        CloudSettingsBackup.OnWindows = () => false; // a Windows backup restored on Linux: its drive path cannot open here
         var dialogs = new List<string>();
         var answer = false;
         AccountSettingsSection.NewBackup = () => new CloudSettingsBackup(server);
@@ -277,6 +278,7 @@ public sealed class AccountSettingsSectionTests
         }
         finally
         {
+            CloudSettingsBackup.OnWindows = OperatingSystem.IsWindows;
             CoreSession.IsSessionRunningProvider = oldSession;
             AccountSettingsSection.NewBackup = oldBackup;
             AccountSettingsSection.Tell = oldTell;
