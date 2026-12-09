@@ -275,7 +275,7 @@ public sealed class RadioPillTests : IDisposable
             Assert.True(w > 50, $"slider width {w}");
             // 80 % of the way along the thumb's travel (14 px thumb, 7 px in from each end)
             var x = 7 + (w - 14) * 0.8;
-            var at = global::Avalonia.VisualTree.VisualExtensions.TranslatePoint(slider,new global::Avalonia.Point(x, slider.Bounds.Height / 2), host)!.Value;
+            var at = global::Avalonia.VisualExtensions.TranslatePoint(slider, new global::Avalonia.Point(x, slider.Bounds.Height / 2), host)!.Value;
             host.MouseDown(at, MouseButton.Left); host.MouseUp(at, MouseButton.Left); Dispatcher.UIThread.RunJobs();
             Assert.InRange(slider.Value, 78, 82);
             Assert.InRange(settings.RadioVolume, 0.78, 0.82);
