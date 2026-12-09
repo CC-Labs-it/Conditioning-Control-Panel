@@ -32,7 +32,9 @@ public partial class EmiDeskWindow
                 Fill = new LinearGradientBrush
                 {
                     StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
-                    EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
+                    // WPF LinearGradientBrush(c1, c2, 45): the end point is (cos 45, sin 45), so the far
+                    // corner sits in the full plum instead of the run ending exactly there.
+                    EndPoint = new RelativePoint(Math.Cos(Math.PI / 4), Math.Sin(Math.PI / 4), RelativeUnit.Relative),
                     GradientStops = { new(Color.FromRgb(0x3A, 0x24, 0x50), 0), new(Color.FromRgb(0x8B, 0x2C, 0x6A), 1) }
                 }
             });

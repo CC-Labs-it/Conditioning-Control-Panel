@@ -94,7 +94,9 @@ internal sealed class RerunsPainter
         time.Width = Math.Max(1, w - 5 * k); time.TextAlignment = TextAlignment.Right;
         band = Box(0, -9 * ky, w, Math.Max(1, 9 * ky), "#E6E6FF", .16);
         under = Box(0, -3 * ky, w, Math.Max(.5, 3 * ky), "#FF69B4", .10);
-        for (double y = 0; y < h; y += Math.Max(2, Math.Round(2 * ky))) Box(0, y, w, 1, "#000000", .2);
+        // WPF Reruns Scanlines: each line is half the pitch tall, so a big glass gets thicker lines, not hairlines.
+        double pitch = Math.Max(2, Math.Round(2 * ky));
+        for (double y = 0; y < h; y += pitch) Box(0, y, w, Math.Min(pitch / 2, h - y), "#000000", .2);
         TextBlock Label(string text, double size, double top, string color, bool center)
         {
             var t = new TextBlock { Text = text, FontFamily = new FontFamily("avares://CCP.Avalonia/Resources/emi/fonts#Press Start 2P, Consolas, monospace"), FontSize = Math.Max(4, Math.Round(size * k)), Foreground = Brush.Parse(color), Width = center ? w : double.NaN, TextAlignment = center ? TextAlignment.Center : TextAlignment.Left, TextTrimming = TextTrimming.CharacterEllipsis };
