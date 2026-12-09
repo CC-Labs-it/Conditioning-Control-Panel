@@ -30,6 +30,8 @@
       <Setter Property="Background" Value="{TemplateBinding Background}"/><Setter Property="Foreground" Value="{TemplateBinding Foreground}"/><Setter Property="BorderBrush" Value="{TemplateBinding BorderBrush}"/>
     </Style>
     <Style Selector="Button:disabled"><Setter Property="Opacity" Value="0.45"/></Style>
+    <!-- WPF's template has no press shrink (ConversationPage.xaml:16-26); Fluent scales a pressed button to 0.98. -->
+    <Style Selector="Button:pressed"><Setter Property="RenderTransform" Value="{x:Null}"/></Style>
     <Style Selector="TextBox#Composer:pointerover /template/ Border#PART_BorderElement"><Setter Property="Background" Value="#231B30"/></Style>
     <Style Selector="TextBox#Composer:focus /template/ Border#PART_BorderElement"><Setter Property="Background" Value="#231B30"/><Setter Property="BorderBrush" Value="#F5A3D3"/></Style>
     <Style Selector="Button.primary">
@@ -38,7 +40,7 @@
     </Style>
     <Style Selector="Button.quiet"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="Foreground" Value="#D5BFDF"/></Style>
   </UserControl.Styles>
-  <Border CornerRadius="20" Padding="24,20" BorderBrush="#4C355C" BorderThickness="1" Margin="0,0,0,16">
+  <Border CornerRadius="20" Padding="24,20" BorderBrush="#4C355C" BorderThickness="1">
     <Border.Background><LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%"><GradientStop Color="#201329" Offset="0"/><GradientStop Color="#140F1C" Offset="0.5"/></LinearGradientBrush></Border.Background>
     <Grid RowDefinitions="Auto,*,Auto">
       <Border BorderBrush="#49304F" BorderThickness="0,0,0,1" Padding="0,0,0,16" Margin="0,0,0,16">
@@ -79,7 +81,8 @@
             <Button Classes="quiet" Click="Starter_Click"><TextBlock Text="{loc:Str companion_v2_capabilities}"/></Button>
           </WrapPanel>
         </StackPanel>
-        <ScrollViewer x:Name="Transcript" IsVisible="{Binding HasTurns}" MaxHeight="520" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <!-- WPF ConversationPage.xaml:82: the transcript fills the star row (the tab host is a Grid, not a scroller). -->
+        <ScrollViewer x:Name="Transcript" IsVisible="{Binding HasTurns}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <ItemsControl x:Name="Messages" ItemsSource="{Binding Turns}" MaxWidth="920">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="v2:ConversationLine">
