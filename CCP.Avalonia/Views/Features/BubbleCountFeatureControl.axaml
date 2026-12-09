@@ -22,6 +22,7 @@
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
              xmlns:rows="using:ConditioningControlPanel.Avalonia.Controls.Rows"
+             xmlns:pv="using:ConditioningControlPanel.Controls.Preview"
              x:Class="ConditioningControlPanel.Avalonia.Views.Features.BubbleCountFeatureControl"
              rows:RowHue.TintSliders="True">
 
@@ -145,7 +146,9 @@
                  the preview; the card keeps its size and its AdaptiveSideArt collapse. -->
             <Border Grid.Column="1" x:Name="SideArt" Margin="10,0,0,0" CornerRadius="14"
                     BorderThickness="2" BorderBrush="{StaticResource VelvetCardBorderBrush}"
-                    Background="#06050D" VerticalAlignment="Stretch" MinHeight="200"/>
+                    Background="#06050D" VerticalAlignment="Stretch" MinHeight="200">
+                <pv:EffectPreview Scene="bubblecount"/>
+            </Border>
         </Grid>
 
     </StackPanel>
