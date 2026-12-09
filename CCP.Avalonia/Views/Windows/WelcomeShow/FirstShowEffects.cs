@@ -27,8 +27,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.WelcomeShow;
 /// Core <see cref="ChaosFxLayer"/> (WPF ChaosFxLayerWpf.Create :55), so counts, colours, additive bloom, the electric
 /// ripple and timing are WPF's by construction; it is recorded into an SKPicture the render thread replays, as
 /// ChaosSkiaFxOverlay does. The stage is in DIPs, so the layer's stage scale is 1 (WPF: physical px x DPI scale).
-/// Brain drain: WPF blurred a live desktop capture (BrainDrainCapturePump); this head captures too when the platform
-/// can exclude the stage, EMI and speech windows, otherwise the 11-15 s beat is a lighter milky veil (see DrainAlpha).</summary>
+/// Brain drain: WPF blurred a live desktop capture (BrainDrainCapturePump); this head blurs a desktop capture on
+/// Windows (with stage, EMI and speech excluded) and on Linux X11 (root snapshot per beat), while Wayland and any
+/// unavailable capture keep the lighter milky veil during the 11-15 s beat (see DrainAlpha).</summary>
 internal sealed class FirstShowEffects : Control, IDisposable
 {
     private sealed record Media(List<Bitmap> Frames, double Delay);
@@ -70,10 +71,10 @@ internal sealed class FirstShowEffects : Control, IDisposable
     internal readonly ChaosFxLayer Fx;
     /// <summary>Test seam: MotionFx.ParticlesAllowedByLevel (spawn sparks, trails, gather and reveal bursts).</summary>
     internal Func<bool> Particles = () => global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.ParticlesAllowedByLevel;
-    /// <summary>Test seam: the gate of the pop burst, a user's own click (WPF Pop :313 asks MotionFx.AllowParticles).
-    /// <see cref="global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.AllowFeedbackParticles"/>:
-    /// WPF's gate at the user's own settings; the CPU path's lighter tier does not remove it.</summary>
-    internal Func<bool> PopParticles = () => global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.AllowFeedbackParticles;
+    /// <summary>Test seam: the gate of the pop burst, a user's own click (WPF Pop :313 asks MotionFx.ParticlesAllowedByLevel).
+    /// <see cref="global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.FeedbackParticlesAllowedByLevel"/>:
+    /// WPF's level gate at the user's own settings; the CPU path's lighter tier and PanelQuiet do not remove it.</summary>
+    internal Func<bool> PopParticles = () => global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.FeedbackParticlesAllowedByLevel;
     internal int SparkCount => Fx.ParticleCount + Fx.RippleCount;
     /// <summary>Tests: render the frame without the spark field, to diff the burst out of an otherwise identical frame.</summary>
     internal bool DrawSparks = true;
@@ -85,14 +86,15 @@ internal sealed class FirstShowEffects : Control, IDisposable
     internal int WordCount => _actors.Count(a => a.Text != null);
     internal bool HasSpiral => _spiral != null;
     internal bool HasDrainFrame => _drainFrame != null;
+    internal Bitmap? DrainFrame => _drainFrame;
     /// <summary>The subliminal word's opacity now (WPF: in 100 ms, hold 70, out 180, at 70%).</summary>
     internal double SubliminalAlpha
     {
         get { double t = _time - _subAt; return t < 0 || t >= .35 ? 0 : .7 * Math.Clamp(t < .1 ? t / .1 : t < .17 ? 1 : 1 - (t - .17) / .18, 0, 1); }
     }
-    /// <summary>The brain-drain veil's opacity now, .3 s edges as WPF. Deliberately 70/255 (~.27), not WPF
-    /// BrainDrainLayer.AlphaFor(70) (~.69): that alpha laid a blurred copy of the desktop over itself, while here
-    /// the veil is a flat milky colour, which at .69 would white the screen out.</summary>
+    /// <summary>The brain-drain veil's opacity now, .3 s edges as WPF. Kept at 70/255 (~.27) for the Wayland and
+    /// unavailable-capture flat milky veil (which at .69 would white the screen out); when a Windows or X11
+    /// blurred desktop capture frame is active, Render scales this up to WPF BrainDrainLayer.AlphaFor(70) (~.69).</summary>
     internal double DrainAlpha
     {
         get

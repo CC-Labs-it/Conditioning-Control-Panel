@@ -129,6 +129,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             catch (Exception ex) { Log.Warning(ex, "Blink stop: leash-task failed"); }
             try { global::ConditioningControlPanel.Avalonia.Controls.HelpPopover.CloseActive(); }
             catch (Exception ex) { Log.Warning(ex, "Blink stop: help popover failed"); }
+            try { shell?.CloseNotificationHistoryPopup(); }
+            catch (Exception ex) { Log.Warning(ex, "Blink stop: notification history failed"); }
             foreach (var surface in PanicSurfaces.All.Where(x => x.Id != "leash-task" && BlinkStopIds.Contains(x.Id)))
             {
                 try { surface.Stop(shell); }

@@ -1584,6 +1584,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         {
             try
             {
+                if (_closingForGood || PlatformImpl == null) return;
                 cardId ??= EmiState.BookBookmark;
                 if (_book != null)
                 {
@@ -2697,7 +2698,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         private void StartAlive() { _patPokes.Reset(); StartGaze(); }
 
         /// <summary>ponytail: EmiDeskWindow.Alive.cs - stops the poll when she goes.</summary>
-        private void StopAlive() { HideProp(false); StopPatFeedback(); _patPokes.Reset(); StopGaze(); }
+        private void StopAlive() { UnhookPropLockdown(); HideProp(false); StopPatFeedback(); _patPokes.Reset(); StopGaze(); }
 
         /// <summary>WPF React.cs:119: the click pat shares the hover cooldown and books each poke.</summary>
         internal void PetFromClick()

@@ -6759,7 +6759,7 @@
   "lockdown_badge_end": "Beenden",
   "lockdown_badge_tooltip": "Lockdown läuft. Klick, um den Lockdown-Tab zu öffnen.",
   "lockdown_exit_gamble_warning": "Der Notausgang ist ein Glücksspiel: Gewinne das kleine Spiel und du kannst früher gehen,\n  verlierst du, beginnt der Timer wieder mit seiner VOLLEN Dauer",
-  "lockdown_dose_engine_warning": "Lockdown startet den Motor, solange eine Funktion aktiviert ist, oder startet ihn erneut.",
+  "lockdown_dose_engine_warning": "Nichts läuft? Lockdown startet die Engine und wählt Features für dich. Schaltest du alle aus, wählt er neu, jedes Mal eins mehr.",
   "lockdown_poss_safety_dose": "Nichts läuft? Lockdown wählt für dich",
   "lockdown_poss_safety_dose_tip": "Ein Lockdown läuft nie leer. Engine aus beim Start: sie wird für dich gestartet. Nichts eingeschaltet (oder du schaltest mittendrin alles aus): die Wärterin schaltet Features ein, jedes Mal eins mehr, und gibt am Ende alles zurück.",
   "st4_braindrain_audio_rate": "Audio-Häufigkeit",
@@ -9662,5 +9662,6 @@
   "btn_subliminal_messages": "Nachrichten",
   "setting_lockcard_solve_by_voice": "Per Sprache lösen",
   "title_home_profile_signed_out": "Von den Websites unter Start abgemeldet",
-  "msg_home_profile_signed_out": "Start hat jetzt ein eigenes Browserprofil, daher wurdest du von den Websites abgemeldet, die du dort nutzt. Melde dich unter Start erneut an. Dein CCP-Konto, deine Einstellungen und dein Fortschritt bleiben erhalten."
+  "msg_home_profile_signed_out": "Start hat jetzt ein eigenes Browserprofil, daher wurdest du von den Websites abgemeldet, die du dort nutzt. Melde dich unter Start erneut an. Dein CCP-Konto, deine Einstellungen und dein Fortschritt bleiben erhalten.",
+  "awareness_ocr_portal_refused": "Die Berechtigung zur Bildschirmaufnahme unter Wayland wurde abgebrochen. Bildschirm-OCR bleibt bis zum Neustart von CCP aus."
 }

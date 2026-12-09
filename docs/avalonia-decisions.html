@@ -2047,6 +2047,16 @@ WPF (WebView2 on Windows) has no counterpart. A user who needs it sets <code>NO_
 <li>Known difference: <code>payload-state</code> follows each clip, so an attention replay releases the page between clips; WPF raises VideoEnded only at the end of the sequence.</li>
 <li>Not taken from #6282: its <code>LibVlcAudio</code> pause and <code>SettingsService</code> load changes; the candidate already covers both.</li>
 <li>Tests: <code>GameWindowTests.Payload_*</code>, <code>Dtrh_PanicSettleStartsNoFreezeButReleasesOne</code>, <code>Dtrh_NativeVideoHoldsThePageUntilPanic</code> (fail-proven).</li>
+<h2 id="2026-12-08-lockdown-dose-conscription">2026-12-08: The Lockdown dose picks features, and never borrows one it cannot give back (rows shell-lab, views-tab-lockdown; area-b-lockdown-dose-1208)</h2>
+<ul>
+<li>Ported from WPF <code>Services/Haptics/LockdownDoseKeeper.cs:217-515</code>: picks, rounds, graces, the starve tripwire, the edge pulse, the bark and the give-back are WPF's.</li>
+<li>Stricter on panic: until the user's own START (or a new Lockdown) nothing is picked, started or barked, also when the engine still runs, and features switched off after a panic are not an escape attempt. WPF holds only the engine restart (<code>:322-328</code>).</li>
+<li>Stricter journal: <code>lockdown-dose.json</code> is written (temp file, then rename) before a feature is switched on, and nothing is switched on when that write fails. WPF writes it afterwards and ignores a failure. It is deleted only once the given-back flags reached disk, and a new Lockdown does not pick or start the engine while an old record cannot be settled.</li>
+<li>Sessions: a Lockdown that ends inside a session gives its features back when the session ends, because the session's own restore would switch them on again for good. A Lockdown begun inside a session takes the user's own features as the baseline after that session, not the session's. WPF has both gaps.</li>
+<li>The bark comes when the engine really starts. On Wayland that can be after the shortcut dialog.</li>
+<li>Mandatory Videos joins the pool only when the video library the scheduler plays from has an enabled file. WPF counts any playable file.</li>
+<li>A factory reset also removes <code>lockdown-dose.json</code>, or the next launch would switch features off in the new profile.</li>
+<li>Tests: <code>LockdownDoseConscriptTests</code>, <code>LockdownDoseEngineTests</code>, <code>FactoryResetSweepTests</code>.</li>
 </ul>
 </body>
 </html>

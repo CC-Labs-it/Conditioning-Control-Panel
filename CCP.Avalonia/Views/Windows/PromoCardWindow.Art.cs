@@ -64,6 +64,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var phase = Math.Cos(_ambientSeconds * 2 * Math.PI / 6);
             _driftTurn.Angle = -0.6 * phase;
             _driftShift.Y = -1 + phase;
+            if (_holiday != null) StepYearOne(_ambientSeconds);
         }
 
         /// <summary>Where each sticker sits in the 300 x 200 box for one, two or three pictures: left, top, width,

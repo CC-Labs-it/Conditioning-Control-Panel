@@ -158,6 +158,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             dash!.PaintFoldArrow(collapsed);
 
             ApplyBillboard(BrowserFoldRule.BillboardShown(collapsed));
+            ApplyBrowserFx();
         }
     }
 }

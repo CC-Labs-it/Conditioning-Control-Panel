@@ -25,6 +25,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         internal static bool ArcademyExposed => true;
         internal static Game ArcademySpec => new("arcademy", "launcher_game_arcademy_title", "arcademy/index.html", ArcademyGate);
 
+        /// <summary>WPF ArcademyHostService.IsActive: an Arcademy window is open.</summary>
+        internal static bool IsArcademyOpen() { lock (Open) return Open.Any(w => w.Spec.Id.Equals("arcademy", StringComparison.OrdinalIgnoreCase)); }
+
         static partial void RegisterArcademy(Dictionary<string, Game> games)
         {
             if (ArcademyExposed) games["arcademy"] = ArcademySpec;

@@ -91,8 +91,8 @@ public partial class ChasterTabView
 
     private void BurstAt(Control anchor, Color colour, int count)
     {
-        // BurstLayer.Burst holds the feedback-particle gate itself.
-        if (!anchor.IsEffectivelyVisible || anchor.Bounds.Width <= 0 || anchor.Bounds.Height <= 0) return;
+        // BurstLayer.Burst holds AllowFeedbackParticles; WPF BurstAt (MotionFx.AllowParticles) also stands down under PanelQuiet.
+        if (Env.PanelQuiet || !anchor.IsEffectivelyVisible || anchor.Bounds.Width <= 0 || anchor.Bounds.Height <= 0) return;
         if (anchor.TranslatePoint(new Point(anchor.Bounds.Width / 2, anchor.Bounds.Height / 2), BurstHost) is not { } centre) return;
         // The small canvas moves to the anchor: a burst's travel and dot size scale with its canvas.
         Canvas.SetLeft(BurstLayer, centre.X - BurstLayer.Width / 2);

@@ -11,40 +11,73 @@ public partial class EnhancementPlayerWindow
     private static readonly SpeakPromptRuntime SpeakRuntime = SpeakPromptRuntime.CreateProduction(() => MainShellWindow.Current);
     internal Func<TriggerEffectAction, IPlaybackTimeSource, SpeakPromptSession>? SpeakSessionFactory;
     internal Func<IActionDispatcher>? PlayerDispatcherFactory;
-    private EnhancementEngine? _deeperEngine;
+    private EnhancementHostService? _deeperHost;
     private PlayerTimeSource? _deeperSource;
+    private IDisposable? _deeperAchievements;
 
     private void TickDeeper(bool bindVideo = false)
     {
-        if (_closing || _loadedEnhancement == null || (_deeperEngine == null && !_isPlaying && !bindVideo)) return;
-        if (_deeperEngine == null)
+        if (_closing || _loadedEnhancement == null || (_deeperHost == null && !_isPlaying && !bindVideo)) return;
+        if (_deeperHost == null)
         {
-            _deeperSource = new PlayerTimeSource(this);
+            var host = new EnhancementHostService();
+            var source = new PlayerTimeSource(this);
             var dispatcher = new SpeakActionDispatcher(SpeakSessionFactory ?? SpeakRuntime.CreateSession,
                 PlayerDispatcherFactory?.Invoke() ?? new BrowserEnhancementDispatcher());
-            var recorder = new RecordingActionDispatcher(dispatcher);
-            recorder.ActionLogged += line => global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-            {
-                if (!_closing) IngestActionLine(line);
-            });
+            host.ActionLogged += OnDeeperActionLogged;
+            host.Diagnostic += OnDeeperDiagnostic;
+            // WPF GamificationBridge.cs:83,658-679: subscribe before Bind so natural completion and stop fallback both credit.
+            var achievements = App.WatchEnhancementCompletions(host);
             // WPF EnhancementHostService.cs:190 binds every action, haptics included; engine Stop silences the toy.
-            _deeperEngine = new EnhancementEngine(_loadedEnhancement, _deeperSource, recorder,
-                EnhancementHostService.WebcamProvider?.Invoke(), line => global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-                {
-                    if (!_closing) IngestDiagnosticLine(line);
-                }));
-            _deeperEngine.Start();
+            if (!host.LoadFromMemory(_loadedEnhancement, LoadedFilePath ?? "player")
+                || !host.Bind(source, dispatcher: dispatcher))
+            {
+                achievements.Dispose();
+                host.ActionLogged -= OnDeeperActionLogged;
+                host.Diagnostic -= OnDeeperDiagnostic;
+                host.Dispose();
+                return;
+            }
+            _deeperHost = host;
+            _deeperSource = source;
+            _deeperAchievements = achievements;
         }
         if (!bindVideo) _deeperSource?.Tick(_currentSec);
     }
 
-    private void StopDeeper()
+    private void OnDeeperActionLogged(string line) =>
+        global::Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (!_closing) IngestActionLine(line); });
+
+    private void OnDeeperDiagnostic(string line) =>
+        global::Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (!_closing) IngestDiagnosticLine(line); });
+
+    private void StopDeeper(bool suppressCompletion = false)
     {
         // Invalidate before cancellation: a held prompt must not resume playback after panic or replacement.
         _deeperSource?.Invalidate();
-        _deeperEngine?.Stop();
-        _deeperEngine?.Dispose();
-        (_deeperEngine, _deeperSource) = (null, null);
+        var host = _deeperHost;
+        var achievements = _deeperAchievements;
+        (_deeperHost, _deeperSource, _deeperAchievements) = (null, null, null);
+        // Panic and error aborts must unsubscribe before Dispose so duration-less Stop fallback never credits.
+        if (suppressCompletion)
+        {
+            achievements?.Dispose();
+            achievements = null;
+        }
+        try
+        {
+            if (host != null)
+            {
+                // Dispose stops the engine before unsubscribing PlaybackCompleted, so normal stop/close keeps achievements attached until after.
+                host.Dispose();
+                host.ActionLogged -= OnDeeperActionLogged;
+                host.Diagnostic -= OnDeeperDiagnostic;
+            }
+        }
+        finally
+        {
+            achievements?.Dispose();
+        }
     }
 
     private sealed class PlayerTimeSource : IPlaybackTimeSource

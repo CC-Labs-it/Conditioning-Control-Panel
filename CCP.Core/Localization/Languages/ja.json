@@ -6759,7 +6759,7 @@
   "lockdown_badge_end": "終了",
   "lockdown_badge_tooltip": "ロックダウン実行中。クリックでロックダウンのタブを開く。",
   "lockdown_exit_gamble_warning": "緊急脱出は賭けです。ゲームに勝てば早く出られるかもしれません。\n  負けるとタイマーは全時間で再開します",
-  "lockdown_dose_engine_warning": "機能が有効な間、ロックダウンはエンジンを起動または再起動します。",
+  "lockdown_dose_engine_warning": "何も動いていなければ、ロックダウンがエンジンを起動し、機能を選びます。全部オフにすると選び直し、毎回ひとつずつ増えます。",
   "lockdown_poss_safety_dose": "何も動いていない？ロックダウンが代わりに選ぶ",
   "lockdown_poss_safety_dose_tip": "ロックダウンは空のままでは動きません。開始時にエンジンが止まっていれば代わりに起動します。何もオンでなければ（途中で全部オフにしても）、看守が機能をオンにし、毎回ひとつずつ増やし、タイマーが終わると全部元に戻します。",
   "st4_braindrain_audio_rate": "音声クリップの頻度",
@@ -9662,5 +9662,6 @@
   "btn_subliminal_messages": "メッセージ",
   "setting_lockcard_solve_by_voice": "音声で解除",
   "title_home_profile_signed_out": "ホームのサイトからログアウトしました",
-  "msg_home_profile_signed_out": "ホームに専用のブラウザープロファイルができたため、ホームで使っているサイトからログアウトしました。ホームでもう一度ログインしてください。CCP のアカウント、設定、進行状況はそのままです。"
+  "msg_home_profile_signed_out": "ホームに専用のブラウザープロファイルができたため、ホームで使っているサイトからログアウトしました。ホームでもう一度ログインしてください。CCP のアカウント、設定、進行状況はそのままです。",
+  "awareness_ocr_portal_refused": "Waylandでの画面キャプチャ権限がキャンセルされました。CCPを再起動するまで画面OCRはオフのままになります。"
 }

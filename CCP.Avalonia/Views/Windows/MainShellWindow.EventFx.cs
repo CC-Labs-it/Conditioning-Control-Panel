@@ -98,6 +98,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             ParkPrestigeSheen();
             _eventBursts.Stop();
             _questCompletionBurst.Stop();
+            StopOwnAvatarPulse();
         }
     }
 }

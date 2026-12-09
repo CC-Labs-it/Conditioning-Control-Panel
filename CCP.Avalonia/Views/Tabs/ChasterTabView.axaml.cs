@@ -10,6 +10,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -131,7 +132,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             }
             RefreshCalendarRaffle();
         });
-        private void OnLinkChanged() => Dispatcher.UIThread.Post(OnTabShown);
+        private void OnLinkChanged()
+        {
+            var generation = Volatile.Read(ref _fxBurstGeneration);
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_attached) return;
+                if (generation != Volatile.Read(ref _fxBurstGeneration)) { var panicked = _linkCometPanicked; Refresh(); if (panicked) StopFxForPanic(); else StopTransientFx(); return; }
+                OnTabShown();
+                if (ChasterHead.Service?.IsLinked == true) FxLinked(); // WPF :169
+            });
+        }
         private void OnLockChanged() => Dispatcher.UIThread.Post(RepaintForLock);
 
         // WPF :173: stamps repaint when the lock changes, not on the 30 s tick (P07).
@@ -139,11 +150,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         // WPF xaml.cs:93: the page tick also refreshes today and its cap.
         internal void PageTick() { RefreshHero(); RefreshDay(false); }
-        private void OnBooked(string eventId, TabBooking booking) => Dispatcher.UIThread.Post(() =>
+        private void OnBooked(string eventId, TabBooking booking)
         {
-            RefreshHero(); RefreshAdded(); RefreshNumbers();
-            if (booking.AppliedSeconds != 0) { NudgeCalendarSheet(); HeroTitle.Jolt(); } // WPF :157 -> Fx.cs:676, the padlocks take a tug
-        });
+            var generation = Volatile.Read(ref _fxBurstGeneration);
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_attached) return;
+                var stale = generation != Volatile.Read(ref _fxBurstGeneration);
+                RefreshHero(); RefreshAdded(); RefreshNumbers(animate: !stale);
+                if (!stale && booking.AppliedSeconds != 0) FxBooked(booking.AppliedSeconds, eventId); // WPF :163
+            });
+        }
 
         internal void Refresh()
         {
@@ -471,10 +488,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
         private void ShowLinking(bool linking)
         {
-            _linking = linking;
             BtnLink.IsVisible = !linking;
             LinkingRow.IsVisible = linking;
-            RefreshLinkComet();
+            FxLinking(linking); // WPF :912
         }
 
         private async void BtnLink_Click(object? sender, RoutedEventArgs e)

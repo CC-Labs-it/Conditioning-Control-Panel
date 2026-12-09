@@ -53,6 +53,17 @@ public sealed class WinterLayerTests
     });
 
     [Fact]
+    public void StandDown_ClearsTheSnowAtOnce_WithoutAFastClockFade() => AvaloniaTestDispatcher.Run(() =>
+    {
+        using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20));
+        double now = 10; var (_, layer) = ShowLayer(scope); layer.Clock = () => now;
+        for (int i = 0; i < 10; i++) { now += 0.033; layer.Tick(0.033f); }
+        Assert.True(layer.TimerRunning && layer.FlakeCount > 0);
+        WinterSeason.AllowAmbientLoopsProvider = () => false; now += 0.033; WinterSeason.RaiseChanged();
+        Assert.False(layer.TimerRunning); Assert.Equal(0, layer.FlakeCount); // WPF WinterLayer.cs:329-331: Still, then not animating
+    });
+
+    [Fact]
     public void Panic_HidesClearsStopsTimer_AndStopWinsOverQueuedWake() => AvaloniaTestDispatcher.Run(() =>
     {
         using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20));
@@ -88,6 +99,28 @@ public sealed class WinterLayerTests
         int before = layer.SplatDots; surf.Canvas.Clear(SKColors.Transparent);
         layer.Draw(null, surf.Canvas); // no readable lease surface, as on the GPU renderer
         Assert.True(layer.SplatDots > before); Assert.True(AlphaSum(surf) > 0);
+    });
+
+    [Fact]
+    public void GpuAtlasDraw_RendersFineSnowDirectlyWithoutCpuOffscreenSurface() => AvaloniaTestDispatcher.Run(() =>
+    {
+        using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20));
+        var (win, layer) = ShowLayer(scope); layer.Tick(0.033f); Assert.True(layer.FlakeCount > 0);
+        using var surf = SKSurface.Create(new SKImageInfo(640, 360, SKColorType.Bgra8888, SKAlphaType.Premul));
+        surf.Canvas.Clear(SKColors.Transparent);
+        layer.Draw(null, surf.Canvas, gpuLease: true);
+        Assert.True(layer.GpuAtlasDots > 0);
+        Assert.True(AlphaSum(surf) > 0);
+        Assert.Equal(0, layer.SplatDots);
+        Assert.False(layer.HasCpuOffscreen);
+        Assert.True(layer.HasGpuDot);
+        int dotsBefore = layer.GpuAtlasDots;
+        surf.Canvas.Clear(SKColors.Transparent);
+        layer.DrawFlakesGpu(surf.Canvas);
+        Assert.True(layer.GpuAtlasDots > dotsBefore);
+        win.Close();
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(layer.HasGpuDot);
     });
 
     [Fact]

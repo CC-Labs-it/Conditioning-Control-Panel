@@ -241,6 +241,7 @@ internal sealed partial class EmiDeskService
     {
         CancelQueuedHotkey();
         _window?.CloseGlassForPanic();
+        _window?.HideProp(animate: false);
         System.Threading.Interlocked.Increment(ref _summonGen);
         _pendingMuteMoment = null;
         EmiMutePromptWindow.Cancel();

@@ -140,7 +140,7 @@ public partial class MainShellWindow {
         _bankStep = new BeatLoop(txt, seconds => {
             double p = Math.Clamp(TimeSpan.FromSeconds(seconds).TotalMilliseconds / BankCounterScript.StepMs(last), 0, 1); txt.Text = (from + (value - from) * (1 - (1 - p) * (1 - p))).ToString("F0") + tail;
             if (p >= 1) _bankStep?.Stop();
-        });
+        }, pauseWhenInactive: false);
         _bankStep.Start();
     }
     // WPF :679: 1.28 catch at 90ms, BackEase(0.9) settle over 300ms.
@@ -156,7 +156,7 @@ public partial class MainShellWindow {
             if (seconds < .09) { double t = seconds / .09; amount = 1 - (1 - t) * (1 - t); }
             else { double t = Math.Clamp(1 - (seconds - .09) / .3, 0, 1); amount = t * t * t - t * .9 * Math.Sin(t * Math.PI); }
             _bankScale.ScaleX = _bankScale.ScaleY = 1 + .28 * amount; if (seconds >= .39) _bankPop?.Stop();
-        });
+        }, pauseWhenInactive: false);
         _bankPop.Start();
     }
     // WPF :750: mod override, quiet fallback, master volume, silent on failure.

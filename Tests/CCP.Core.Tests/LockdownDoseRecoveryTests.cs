@@ -113,4 +113,42 @@ public sealed class LockdownDoseRecoveryTests : IDisposable
         LockdownDoseRecovery.Recover(_path, s, () => false);
         Assert.True(File.Exists(_path));
     }
+
+    [Fact]
+    public void Write_persists_cleanly_and_cleans_up_temp_file_on_move_failure()
+    {
+        var path = Path.Combine(ConditioningControlPanel.CorePaths.UserData, LockdownDoseRecovery.FileName);
+        var tmp = path + ".tmp";
+        Assert.StartsWith(Path.GetTempPath(), path);
+        var previous = File.Exists(path) ? File.ReadAllBytes(path) : null;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
+            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(tmp)) File.Delete(tmp);
+            Assert.False(LockdownDoseRecovery.HasRecord);
+
+            Assert.True(LockdownDoseRecovery.Write(new[] { "flash", "bubbles" }));
+            Assert.True(LockdownDoseRecovery.HasRecord);
+            Assert.False(File.Exists(tmp));
+            var s = new AppSettings { FlashEnabled = true, BubblesEnabled = true, SubliminalEnabled = true };
+            LockdownDoseRecovery.Recover(path, s, () => true);
+            Assert.False(s.FlashEnabled);
+            Assert.False(s.BubblesEnabled);
+            Assert.True(s.SubliminalEnabled);
+            Assert.False(LockdownDoseRecovery.HasRecord);
+
+            // Force File.Move to fail with a directory at the destination: tmp must be cleaned up.
+            Directory.CreateDirectory(path);
+            Assert.False(LockdownDoseRecovery.Write(new[] { "flash" }));
+            Assert.False(File.Exists(tmp));
+        }
+        finally
+        {
+            if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
+            if (File.Exists(tmp)) File.Delete(tmp);
+            if (previous == null) { if (File.Exists(path)) File.Delete(path); } else File.WriteAllBytes(path, previous);
+        }
+    }
 }

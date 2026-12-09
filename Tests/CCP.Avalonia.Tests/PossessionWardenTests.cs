@@ -376,6 +376,35 @@ public sealed class PossessionWardenTests
         finally { warden.Stop(); PossessionAvaloniaHead.Warden = previous; AvatarTubeWindow.TestLive = null; tube.Close(); parent.Close(); lockdown.Dispose(); CoreSettings.ServiceProvider = null; }
     });
 
+    [Fact]
+    public Task PanicBeforeDeferredOpenLayoutRedocksToDockedHome() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var settings = new SettingsService(); CoreSettings.ServiceProvider = () => settings;
+        CoreSettings.Current.AvatarEnabled = true;
+        CoreSettings.Current.AvatarTubeDetached = false;
+        CoreSettings.Current.LockdownWardenEnabled = true;
+        var lockdown = new LockdownService();
+        var parent = new Window { Width = 400, Height = 350, Position = new PixelPoint(300, 200) };
+        var tube = new AvatarTubeWindow(parent) { PossessionMoveSupportedOverride = true };
+        using var warden = new Warden(lockdown);
+        var previous = PossessionAvaloniaHead.Warden;
+        try
+        {
+            parent.Show(); tube.Show(); AvatarTubeWindow.TestLive = tube; PossessionAvaloniaHead.Warden = warden;
+            Assert.False(tube.IsDockingReady);
+            var move = warden.LeaveAsync(CancellationToken.None);
+            await Task.Delay(100);
+            Assert.NotEqual(default, tube.Position);
+            PanicSurfaces.All.Single(s => s.Id == "possession").Stop(null);
+            var redocked = tube.Position;
+            Assert.NotEqual(default, redocked);
+            await move;
+            tube.UpdatePosition();
+            Assert.Equal(redocked, tube.Position);
+        }
+        finally { warden.Stop(); PossessionAvaloniaHead.Warden = previous; AvatarTubeWindow.TestLive = null; tube.Close(); parent.Close(); lockdown.Dispose(); CoreSettings.ServiceProvider = null; }
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

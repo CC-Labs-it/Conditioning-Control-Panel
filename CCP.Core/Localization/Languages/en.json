@@ -7351,7 +7351,7 @@
   "lockdown_badge_end": "End",
   "lockdown_badge_tooltip": "Lockdown is running. Click to open the Lockdown tab.",
   "lockdown_exit_gamble_warning": "The Emergency Exit button is a gamble: win its little game and you may leave early,\n  lose it and the timer restarts at its FULL length",
-  "lockdown_dose_engine_warning": "Lockdown starts or restarts the engine while a feature is enabled",
+  "lockdown_dose_engine_warning": "Nothing running? Lockdown starts the engine and picks features for you. Turn them all off and it picks again, one more each time.",
   "lockdown_poss_safety_dose": "Nothing running? Lockdown picks for you",
   "lockdown_poss_safety_dose_tip": "A lockdown refuses to run empty. Engine off when it starts: the engine is started for you. Nothing switched on (or you switch everything off mid-lockdown): the warden turns features on, one more each time, and gives them all back when the timer ends.",
   "st4_braindrain_audio_rate": "Audio clip rate",
@@ -10418,5 +10418,6 @@
   "btn_subliminal_messages": "Messages",
   "setting_lockcard_solve_by_voice": "Solve by voice",
   "title_home_profile_signed_out": "Signed out of Home's websites",
-  "msg_home_profile_signed_out": "Home now has its own browser profile, so you were signed out of the websites you use there. Sign in to them again in Home. Your CCP account, settings and progress are not affected."
+  "msg_home_profile_signed_out": "Home now has its own browser profile, so you were signed out of the websites you use there. Sign in to them again in Home. Your CCP account, settings and progress are not affected.",
+  "awareness_ocr_portal_refused": "Screen capture permission was cancelled on Wayland. Screen OCR stays off until you restart CCP."
 }

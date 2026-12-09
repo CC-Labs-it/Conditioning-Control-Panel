@@ -6759,7 +6759,7 @@
   "lockdown_badge_end": "Encerrar",
   "lockdown_badge_tooltip": "Lockdown em andamento. Clique para abrir a aba Lockdown.",
   "lockdown_exit_gamble_warning": "A saída de emergência é uma aposta: vença o jogo e poderá sair mais cedo,\n  se perder, o temporizador recomeça com a duração COMPLETA",
-  "lockdown_dose_engine_warning": "O lockdown inicia ou reinicia o motor enquanto houver um recurso ativado.",
+  "lockdown_dose_engine_warning": "Nada rodando? O lockdown liga o motor e escolhe recursos por você. Se desligar todos, ele escolhe de novo, um a mais a cada vez.",
   "lockdown_poss_safety_dose": "Nada rodando? O Lockdown escolhe por você",
   "lockdown_poss_safety_dose_tip": "Um lockdown se recusa a rodar vazio. Motor desligado no início: ele é ligado por você. Nada ativado (ou você desliga tudo no meio): a guardiã liga recursos, um a mais a cada vez, e devolve tudo quando o tempo acaba.",
   "st4_braindrain_audio_rate": "Frequência do áudio",
@@ -9662,5 +9662,6 @@
   "btn_subliminal_messages": "Mensagens",
   "setting_lockcard_solve_by_voice": "Resolver por voz",
   "title_home_profile_signed_out": "Sessão encerrada nos sites do Início",
-  "msg_home_profile_signed_out": "O Início agora tem um perfil de navegador próprio, então sua sessão foi encerrada nos sites que você usa lá. Entre neles novamente pelo Início. Sua conta do CCP, configurações e progresso não mudam."
+  "msg_home_profile_signed_out": "O Início agora tem um perfil de navegador próprio, então sua sessão foi encerrada nos sites que você usa lá. Entre neles novamente pelo Início. Sua conta do CCP, configurações e progresso não mudam.",
+  "awareness_ocr_portal_refused": "A permissão de captura de tela no Wayland foi cancelada. O OCR de tela permanece desativado até você reiniciar o CCP."
 }

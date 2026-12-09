@@ -203,7 +203,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 double eased = 1 - (1 - p) * (1 - p);
                 txt.Text = (from + (xp - from) * eased).ToString("F0", System.Globalization.CultureInfo.CurrentCulture) + tail;
                 if (p >= 1) _xpOdometer?.Stop();
-            });
+            }, pauseWhenInactive: false);
             _xpOdometer.Start();
         }
 
@@ -250,7 +250,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 double p = Math.Clamp(seconds / 0.6, 0, 1);
                 PaintLevelChipPop(p);
                 if (p >= 1) _levelChipPop?.Stop();
-            });
+            }, pauseWhenInactive: false);
             _levelChipPop.Start();
         }
 

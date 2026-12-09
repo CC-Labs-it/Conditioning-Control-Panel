@@ -393,6 +393,22 @@
                      so transform drivers live in code. Floating.cs now bobs ImgAvatar independently
                      of the reply bounce; portrait breathing and animated layers remain part B. -->
                 <Grid x:Name="ClickBounceHost" RenderTransformOrigin="50%,100%">
+                <!-- Static soft pink glow behind AvatarBounceHost: replaces per-frame DropShadowEffect
+                     blurs on the animated Rain/emote layers (ImgAvatar retains its DropShadowEffect). -->
+                <Ellipse x:Name="AnimatedAvatarGlow"
+                         IsHitTestVisible="False"
+                         IsVisible="False"
+                         MaxHeight="306"
+                         MaxWidth="198"
+                         Opacity="0.35">
+                    <Ellipse.Fill>
+                        <RadialGradientBrush GradientOrigin="50%,50%" Center="50%,50%" RadiusX="50%" RadiusY="50%">
+                            <GradientStop Color="#99FF69B4" Offset="0.0"/>
+                            <GradientStop Color="#44FF69B4" Offset="0.55"/>
+                            <GradientStop Color="#00FF69B4" Offset="1.0"/>
+                        </RadialGradientBrush>
+                    </Ellipse.Fill>
+                </Ellipse>
                 <Grid x:Name="AvatarBounceHost" RenderTransformOrigin="50%,100%">
                     <!-- Static PNG avatar (default) / emotive-portrait crossfade layer A -->
                     <Image x:Name="ImgAvatar" Classes="avatar-layer"
@@ -430,14 +446,7 @@
                            MaxHeight="306"
                            MaxWidth="198"
                            IsVisible="False"
-                           RenderTransformOrigin="50%,50%">
-                        <Image.Effect>
-                            <!-- BlurRadius 20->10 (2026-07-05): during a crossfade BOTH animated layers
-                                 composite a full-size blur shader every frame; Gaussian cost scales ~radius^2,
-                                 so halving the radius is ~4x cheaper per layer. -->
-                            <DropShadowEffect Color="{StaticResource PinkColor}" BlurRadius="10" OffsetX="0" OffsetY="0" Opacity="0.6"/>
-                        </Image.Effect>
-                    </Image>
+                           RenderTransformOrigin="50%,50%"/>
                     <!-- Second animated layer: crossfade target for Circe WebP emotes
                          (AvatarTubeWindow.CirceEmotes.cs). Mirrors ImgAvatarAnimated. -->
                     <Image x:Name="ImgAvatarAnimatedB"
@@ -446,11 +455,7 @@
                            MaxWidth="198"
                            Opacity="0"
                            IsVisible="False"
-                           RenderTransformOrigin="50%,50%">
-                        <Image.Effect>
-                            <DropShadowEffect Color="{StaticResource PinkColor}" BlurRadius="10" OffsetX="0" OffsetY="0" Opacity="0.6"/>
-                        </Image.Effect>
-                    </Image>
+                           RenderTransformOrigin="50%,50%"/>
                     <!-- Possession (Lockdown R4, "glitchportrait"): the corrupted-portrait layer.
                          A SIBLING of the avatar images inside AvatarBounceHost on purpose - a copy
                          placed here inherits the exact same layout slot, so a sliced duplicate lines

@@ -245,6 +245,186 @@ public sealed class LauncherFxTests
         finally { CoreEngine.Stop(); }
     });
 
+    // WPF LauncherWindow.Fx.cs:104-120, 187-237 and MotionFx.cs:75-77, 312-330.
+    [Fact]
+    public void RunningDot_BreathesOnlyWhileRunningWithFullMotion_AndStaysStillOtherwise() => Run(MotionLevel.Full, (shell, w, _) =>
+    {
+        try
+        {
+            var dot = w.FindControl<global::Avalonia.Controls.Shapes.Ellipse>("RunningDot")!;
+            CoreSettings.Current.FlashEnabled = true;
+            w.OnFxActivated(true);
+            w.RefreshStatus();
+            Assert.Equal(0.35, dot.Opacity);
+            Step(w, 2.6);
+            Assert.Equal(0.35, dot.Opacity);
+
+            shell.StartEngine();
+            w.RefreshStatus();
+            Assert.Equal(0.55, dot.Opacity, 2);
+            Step(w, 2.6);
+            Assert.Equal(1.0, dot.Opacity, 2);
+            Step(w, 2.6);
+            Assert.Equal(0.55, dot.Opacity, 2);
+
+            CoreSettings.Current.MotionLevel = MotionLevel.Reduced;
+            ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.RaiseMotionGateChanged();
+            Assert.Equal(1.0, dot.Opacity);
+            Step(w, 2.6);
+            Assert.Equal(1.0, dot.Opacity);
+
+            CoreSettings.Current.MotionLevel = MotionLevel.Off;
+            ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.RaiseMotionGateChanged();
+            w.StepFx(0.05);
+            Assert.False(w.FxTicking);
+            Assert.Equal(1.0, dot.Opacity);
+
+            CoreEngine.Stop();
+            w.RefreshStatus();
+            Assert.Equal(0.35, dot.Opacity);
+            Assert.False(w.FxTicking);
+
+            shell.StartEngine();
+            w.RefreshStatus();
+            Assert.Equal(1.0, dot.Opacity);
+            Assert.False(w.FxTicking);
+
+            CoreSettings.Current.MotionLevel = MotionLevel.Full;
+            CoreSettings.Current.PerformanceMode = true;
+            ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.RaiseMotionGateChanged();
+            Assert.Equal(1.0, dot.Opacity);
+            Step(w, 2.6);
+            Assert.Equal(1.0, dot.Opacity);
+
+            CoreSettings.Current.PerformanceMode = false;
+            CoreSettings.Current.GentleVisuals = true;
+            ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.RaiseMotionGateChanged();
+            Assert.Equal(1.0, dot.Opacity);
+            Step(w, 2.6);
+            Assert.Equal(1.0, dot.Opacity);
+
+            CoreSettings.Current.GentleVisuals = false;
+            ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.RaiseMotionGateChanged();
+            Assert.Equal(0.55, dot.Opacity, 2);
+            Step(w, 2.6);
+            Assert.Equal(1.0, dot.Opacity, 2);
+        }
+        finally
+        {
+            CoreSettings.Current.GentleVisuals = false;
+            CoreSettings.Current.PerformanceMode = false;
+            CoreEngine.Stop();
+            ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.SyncShowRunning();
+        }
+    });
+
+    [Fact]
+    public void RunningDot_ParksOnDeactivateAndHide_AndStopsOnClose() => Run(MotionLevel.Full, (shell, w, _) =>
+    {
+        try
+        {
+            var dot = w.FindControl<global::Avalonia.Controls.Shapes.Ellipse>("RunningDot")!;
+            CoreSettings.Current.FlashEnabled = true;
+            shell.StartEngine();
+            w.OnFxActivated(true);
+            w.RefreshStatus();
+            Step(w, 1.3);
+            Assert.InRange(dot.Opacity, 0.7, 0.85);
+
+            w.OnFxActivated(false);
+            Assert.Equal(1.0, dot.Opacity);
+
+            w.OnFxActivated(true);
+            Assert.Equal(0.55, dot.Opacity, 2);
+            Step(w, 1.3);
+            Assert.InRange(dot.Opacity, 0.7, 0.85);
+
+            w.WindowState = WindowState.Minimized;
+            Assert.False(w.FxTicking);
+            Assert.Equal(1.0, dot.Opacity);
+
+            w.WindowState = WindowState.Normal;
+            Assert.True(w.FxTicking);
+            Assert.Equal(0.55, dot.Opacity, 2);
+            Step(w, 1.3);
+            Assert.InRange(dot.Opacity, 0.7, 0.85);
+
+            w.Hide();
+            Assert.False(w.FxTicking);
+            Assert.Equal(1.0, dot.Opacity);
+
+            w.Show();
+            w.OnFxActivated(true);
+            Step(w, 1.3);
+            Assert.InRange(dot.Opacity, 0.7, 0.85);
+
+            w.Close();
+            Assert.False(w.FxTicking);
+            Assert.Equal(1.0, dot.Opacity);
+
+            w.RefreshStatus();
+            w.OnFxActivated(true);
+            ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.RaiseMotionGateChanged();
+            w.StepFx(0.5);
+            Assert.False(w.FxTicking);
+            Assert.Equal(1.0, dot.Opacity);
+
+            // Closed must unsubscribe MotionGateChanged, so an engine stop + gate pulse cannot mutate the closed dot.
+            CoreEngine.Stop();
+            ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.RaiseMotionGateChanged();
+            Assert.Equal(1.0, dot.Opacity);
+        }
+        finally
+        {
+            CoreEngine.Stop();
+            ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.SyncShowRunning();
+        }
+    });
+
+    [Fact]
+    public void RunningDot_StopsImmediatelyOnPanic_AndQueuedStartCannotResumeIt() => Run(MotionLevel.Full, (shell, w, _) =>
+    {
+        var oldHook = CoreEngine.StoppedHook;
+        CoreEngine.StoppedHook = shell.OnEngineStopped;
+        try
+        {
+            var dot = w.FindControl<global::Avalonia.Controls.Shapes.Ellipse>("RunningDot")!;
+            CoreSettings.Current.FlashEnabled = true;
+            shell.StartEngine();
+            w.OnFxActivated(true);
+            w.RefreshStatus();
+            Step(w, 1.3);
+            Assert.InRange(dot.Opacity, 0.7, 0.85);
+
+            Dispatcher.UIThread.Post(() => w.RefreshStatus());
+            PanicSurfaces.StopAll("running-dot panic test", shell);
+            Assert.False(CoreEngine.IsRunning);
+            Assert.Equal(0.35, dot.Opacity);
+
+            Dispatcher.UIThread.RunJobs();
+            Step(w, 2.6);
+            Assert.Equal(0.35, dot.Opacity);
+
+            ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+            shell.StartEngine();
+            w.RefreshStatus();
+            Step(w, 1.3);
+            Assert.InRange(dot.Opacity, 0.7, 0.85);
+
+            PanicSurfaces.All.Single(s => s.Id == "launcher-running-dot").Stop(null);
+            Assert.Equal(0.35, dot.Opacity);
+            Step(w, 1.3);
+            Assert.Equal(0.35, dot.Opacity);
+        }
+        finally
+        {
+            CoreEngine.StoppedHook = oldHook;
+            CoreEngine.Stop();
+            ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.SyncShowRunning();
+            ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+        }
+    });
+
     [Fact]
     public void Stats_TweenThenRetarget_WithoutRestartOnTheStatusTick() => Run(MotionLevel.Full, (_, w, _) =>
     {

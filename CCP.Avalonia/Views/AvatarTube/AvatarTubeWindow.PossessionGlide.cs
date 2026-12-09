@@ -73,6 +73,7 @@ public partial class AvatarTubeWindow
         if (!CanPerformPossessionMove || ct.IsCancellationRequested) return;
         if (_possessionHome == null)
         {
+            if (_isAttached && !_dockingReady) UpdatePosition();
             _possessionHome = Position;
             _possessionWasAttached = _isAttached;
             InputRect = null;

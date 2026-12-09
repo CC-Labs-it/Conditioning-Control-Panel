@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text;
 using ConditioningControlPanel.Models;
 using Newtonsoft.Json;
 
@@ -14,8 +15,57 @@ public static class LockdownDoseRecovery
     {
         // Never consume a recovery record into CoreSettings' unsaved fallback model.
         if (CoreSettings.Service is not { } settings) return;
-        Recover(Path.Combine(CorePaths.UserData, "lockdown-dose.json"), settings.Current,
-            () => settings.TrySaveImmediate());
+        Recover(RecordPath, settings.Current, () => settings.TrySaveImmediate());
+    }
+
+    internal const string FileName = "lockdown-dose.json";
+    private static string RecordPath => Path.Combine(CorePaths.UserData, FileName);
+    internal static bool HasRecord => File.Exists(RecordPath);
+
+    /// <summary>WPF WriteRecoveryFile. Call BEFORE switching the features on, and switch nothing on when it
+    /// answers false: a feature is never borrowed without a record that gives it back after a kill.</summary>
+    internal static bool Write(IEnumerable<string> flipped)
+    {
+        string? tmp = null;
+        try
+        {
+            Directory.CreateDirectory(CorePaths.UserData);
+            tmp = RecordPath + ".tmp";
+            var json = JsonConvert.SerializeObject(new RecoveryState { Flipped = new(flipped) });
+            using (var stream = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+            using (var writer = new StreamWriter(stream, new UTF8Encoding(false)))
+            {
+                writer.Write(json);
+                writer.Flush();
+                stream.Flush(flushToDisk: true);
+            }
+            File.Move(tmp, RecordPath, overwrite: true);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            if (tmp != null) try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+            Serilog.Log.Warning(ex, "Lockdown dose: recovery record not written");
+            return false;
+        }
+    }
+
+    /// <summary>The live flags are the user's own again: drop the record once they reached disk. True when no
+    /// record is left; false keeps it for the next launch.</summary>
+    internal static bool Settle()
+    {
+        try
+        {
+            if (!File.Exists(RecordPath)) return true;
+            if (CoreSettings.TrySaveImmediate())
+            {
+                File.Delete(RecordPath);
+                return true;
+            }
+            Serilog.Log.Warning("Lockdown dose: settings save failed; recovery record kept");
+        }
+        catch (Exception ex) { Serilog.Log.Warning(ex, "Lockdown dose: recovery record not settled"); }
+        return false;
     }
 
     private sealed class RecoveryState

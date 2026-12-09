@@ -43,7 +43,7 @@ public class LockdownDoseEngineTests
             shell.Show();
             try
             {
-                Assert.Contains("starts or restarts the engine", LockdownTabView.LockdownWarning(20, s, false));
+                Assert.Contains("picks features for you", LockdownTabView.LockdownWarning(20, s, false));
                 // Isolate the real kickoff: countdown ticks can otherwise restart the engine after
                 // four ticks and mask a broken kickoff while this test waits on a busy dispatcher.
                 var countdown = typeof(LockdownService).GetField("CountdownTick",
@@ -256,16 +256,16 @@ public class LockdownDoseEngineTests
     });
 
     [Theory]
-    [InlineData("en", "Lockdown starts or restarts the engine while a feature is enabled")]
-    [InlineData("de", "Lockdown startet den Motor, solange eine Funktion aktiviert ist, oder startet ihn erneut.")]
-    [InlineData("es", "El bloqueo inicia o reinicia el motor mientras haya una función activada.")]
-    [InlineData("fr", "Le verrouillage démarre ou redémarre le moteur tant qu'une fonction est activée.")]
-    [InlineData("it", "Il lockdown avvia o riavvia il motore quando una funzione è attiva.")]
-    [InlineData("ja", "機能が有効な間、ロックダウンはエンジンを起動または再起動します。")]
-    [InlineData("ko", "기능이 켜져 있는 동안 락다운이 엔진을 시작하거나 다시 시작합니다.")]
-    [InlineData("pt-BR", "O lockdown inicia ou reinicia o motor enquanto houver um recurso ativado.")]
-    [InlineData("ru", "Пока включена функция, блокировка запускает или перезапускает движок.")]
-    [InlineData("zh-CN", "只要有功能启用，封锁就会启动或重新启动引擎。")]
+    [InlineData("en", "Nothing running? Lockdown starts the engine and picks features for you. Turn them all off and it picks again, one more each time.")]
+    [InlineData("de", "Nichts läuft? Lockdown startet die Engine und wählt Features für dich. Schaltest du alle aus, wählt er neu, jedes Mal eins mehr.")]
+    [InlineData("es", "¿Nada en marcha? El bloqueo enciende el motor y elige funciones por ti. Si las apagas todas, vuelve a elegir, una más cada vez.")]
+    [InlineData("fr", "Rien ne tourne ? Le verrouillage lance le moteur et choisit des fonctions pour toi. Si tu les coupes toutes, il choisit à nouveau, une de plus à chaque fois.")]
+    [InlineData("it", "Niente in funzione? Il lockdown avvia il motore e sceglie le funzioni per te. Se le spegni tutte, sceglie di nuovo, una in più ogni volta.")]
+    [InlineData("ja", "何も動いていなければ、ロックダウンがエンジンを起動し、機能を選びます。全部オフにすると選び直し、毎回ひとつずつ増えます。")]
+    [InlineData("ko", "실행 중인 것이 없으면 락다운이 엔진을 켜고 기능을 대신 고릅니다. 전부 끄면 다시 고르며, 매번 하나씩 늘어납니다.")]
+    [InlineData("pt-BR", "Nada rodando? O lockdown liga o motor e escolhe recursos por você. Se desligar todos, ele escolhe de novo, um a mais a cada vez.")]
+    [InlineData("ru", "Ничего не запущено? Локдаун запустит движок и выберет функции за тебя. Если выключить все, он выберет снова, каждый раз на одну больше.")]
+    [InlineData("zh-CN", "什么都没运行？封锁会启动引擎并替你选择功能。全部关掉后会重新选择，每次多一个。")]
     public async Task DoseWarningUsesTheSelectedLanguageOnlyWhenEnabled(string language, string text)
     {
         await AvaloniaTestDispatcher.RunAsync(() =>
@@ -286,29 +286,20 @@ public class LockdownDoseEngineTests
     }
 
     [Fact]
-    public async Task EmptyDoseAndDisabledKeeperStandDownAndPreexistingEngineIsLeftRunning()
+    public async Task DisabledKeeperStandsDownAndPreexistingEngineIsLeftRunning()
     {
         await AvaloniaTestDispatcher.RunAsync(() =>
         {
             EnsureApp();
             var s = CoreSettings.Current;
-            s.FlashEnabled = s.SubliminalEnabled = s.SpiralEnabled = s.PinkFilterEnabled = false;
-            s.BouncingTextEnabled = s.BubblesEnabled = s.MandatoryVideosEnabled = s.MindWipeEnabled = false;
-            s.LockCardEnabled = s.BubbleCountEnabled = s.BrainDrainEnabled = s.AudioOnlySession = s.PopQuizEnabled = false;
-            s.CornerGifOverlays.Clear();
-            s.LockdownDoseKeeperEnabled = true;
             var ld = LockdownService.Current = new LockdownService();
             var shell = new MainShellWindow();
             shell.Show();
             try
             {
-                ld.Activate(TimeSpan.FromMinutes(20));
-                shell.EnforceLockdownDoseEngine(true);
-                Assert.False(CoreEngine.IsRunning); // no feature selection on this head yet (#4061 re-cut)
-                ld.Deactivate();
                 s.FlashEnabled = true;
                 s.LockdownDoseKeeperEnabled = false;
-                Assert.DoesNotContain("starts or restarts the engine", LockdownTabView.LockdownWarning(20, s, false));
+                Assert.DoesNotContain("picks features for you", LockdownTabView.LockdownWarning(20, s, false));
                 ld.Activate(TimeSpan.FromMinutes(20));
                 shell.EnforceLockdownDoseEngine(true);
                 Assert.False(CoreEngine.IsRunning);

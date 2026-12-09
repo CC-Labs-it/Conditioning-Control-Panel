@@ -75,7 +75,7 @@ public sealed class AmbientBeatLoopsTests
         "Views/Windows/AnnouncementPopup.axaml.cs", "Views/Windows/FeatureIntroPopup.axaml.cs",
         "Views/Windows/ItemUnlockedPopup.axaml.cs",
         "Views/Windows/LockCardWindow.axaml.cs",
-        "Views/Windows/MainShellWindow.Lockdown.cs", "Views/Windows/MainShellWindow.NavRail.cs",
+        "Views/Windows/MainShellWindow.NavRail.cs",
         "Views/Windows/MantraWindow.axaml.cs",
         "Views/Windows/SettingsPaletteWindow.axaml.cs", "Views/Windows/TeaseRevealPopup.axaml.cs",
     };

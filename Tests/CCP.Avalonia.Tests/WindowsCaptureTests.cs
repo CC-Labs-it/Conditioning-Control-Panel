@@ -81,6 +81,9 @@ public sealed class WindowsCaptureTests
         Assert.Equal(new[] { (2, 4), (3, 4), (4, 4) }, calls);
         calls.Clear();
         Assert.False(source.Open(0, true, false));
+        Assert.Equal(new[] { (2, 2) }, calls);
+        calls.Clear();
+        Assert.False(source.Open(0, false, false));
         Assert.Empty(calls);
     }
 

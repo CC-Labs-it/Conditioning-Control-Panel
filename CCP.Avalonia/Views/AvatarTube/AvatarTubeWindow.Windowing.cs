@@ -5,8 +5,7 @@
 // px throughout, as WPF's physical route did (GetWindowRect/SetWindowPos). The saved
 // AvatarTubeLeft/Top stay in WPF's DIPs, so a WPF-written file reads unchanged: px = dip * DesktopScaling.
 //
-// ponytail: mirrored right-dock art and measured mod-art insets (stock 239/353 are used)
-// remain in the WPF reference.
+// Painted mod-art bounds and right-dock frame mirroring follow WPF Windowing.cs:873-894,1034-1160.
 
 using System;
 using System.Linq;
@@ -36,6 +35,32 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         internal double CurrentScale => _currentScale;
         private bool _restoringPlacement;
         private bool _restorePending = true;
+        private bool _dockingReady;
+        private int _openGeneration;
+        private bool _artLayoutSubscribed;
+        internal bool IsDockingReady => _dockingReady;
+        internal bool IsArtLayoutSubscribed => _artLayoutSubscribed;
+        internal bool HasCachedArtLayout => _lastArtLayout.HasValue;
+
+        private void SetArtLayoutSubscription(bool subscribed)
+        {
+            if (_artLayoutSubscribed == subscribed) return;
+            _artLayoutSubscribed = subscribed;
+            if (subscribed) LayoutUpdated += OnTubeArtLayoutUpdated;
+            else LayoutUpdated -= OnTubeArtLayoutUpdated;
+        }
+
+        private void FlushArtLayout()
+        {
+            if (_avatarSetsClosed || PlatformImpl == null || !IsVisible) return;
+            SetArtLayoutSubscription(false);
+            UpdateLayout();
+            if (_dockingReady && !_avatarSetsClosed && PlatformImpl != null && IsVisible)
+            {
+                _lastArtLayout = CaptureArtLayout();
+                SetArtLayoutSubscription(true);
+            }
+        }
 
         public bool IsDetached => !_isAttached;
 
@@ -62,7 +87,13 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             PointerEntered += (_, _) => PersistTubePlacement();
             // A window mapped on a scaled screen first reports DesktopScaling 1 (seen live on KWin);
             // the placement is redone once the real scaling arrives.
-            ScalingChanged += (_, _) => { FitToScreen(); UpdatePosition(); RestoreSavedPlacement(); };
+            ScalingChanged += (_, _) =>
+            {
+                FitToScreen();
+                FlushArtLayout();
+                UpdatePosition();
+                RestoreSavedPlacement();
+            };
             if (_parentWindow != null)
             {
                 _parentWindow.PositionChanged += OnParentPositionChanged;
@@ -84,7 +115,14 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             }, RoutingStrategies.Tunnel);
             PropertyChanged += (_, e) =>
             {
-                if (e.Property == IsVisibleProperty && !IsVisible) RestoreMadeRoom();
+                if (e.Property == IsVisibleProperty && !IsVisible)
+                {
+                    _openGeneration++;
+                    _dockingReady = false;
+                    _lastArtLayout = null;
+                    SetArtLayoutSubscription(false);
+                    RestoreMadeRoom();
+                }
             };
             ApplyModeChrome();
             InitInputShape();
@@ -92,6 +130,10 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
 
         private void ReleaseWindowing()
         {
+            _openGeneration++;
+            _dockingReady = false;
+            _lastArtLayout = null;
+            SetArtLayoutSubscription(false);
             RestoreMadeRoom();
             ReleaseInputShape();
             if (ToggleDetachedSink == (Action)ToggleDetached) ToggleDetachedSink = null;
@@ -100,6 +142,37 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             _parentWindow.PositionChanged -= OnParentPositionChanged;
             _parentWindow.PropertyChanged -= OnParentPropertyChanged;
             _parentWindow.RemoveHandler(PointerPressedEvent, OnParentPointerPressedForFollow);
+        }
+
+        private void OnWindowingOpened()
+        {
+            var openGen = ++_openGeneration;
+            SetArtLayoutSubscription(false);
+            _dockingReady = false;
+            _lastArtLayout = null;
+            _makeRoom.Rearm();
+            FitToScreen();
+            // Width/Height settle on layout and RefreshTubeLayout runs later in OnOpened; wait for
+            // the fitted layout before measuring art insets and claiming MakeRoom (WPF xaml.cs:606-614).
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (openGen != _openGeneration || _avatarSetsClosed || PlatformImpl == null || !IsVisible) return;
+                try
+                {
+                    UpdateLayout();
+                    if (openGen != _openGeneration || _avatarSetsClosed || PlatformImpl == null || !IsVisible) return;
+                    _dockingReady = true;
+                    _lastArtLayout = null;
+                    if (_parentWindow == null || _parentWindow.PlatformImpl != null)
+                        OnTubeArtLayoutUpdated(this, EventArgs.Empty);
+                    if (openGen == _openGeneration && !_avatarSetsClosed && PlatformImpl != null && IsVisible)
+                        SetArtLayoutSubscription(true);
+                }
+                catch (Exception ex)
+                {
+                    Log.Warning(ex, "AvatarTubeWindow: deferred open layout failed");
+                }
+            }, DispatcherPriority.Loaded);
         }
 
         private void OnParentPositionChanged(object? s, PixelPointEventArgs e)
@@ -175,7 +248,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         private void SetAttached(bool attached)
         {
             if (_isAttached == attached) return;
-            if (!attached) RestoreMadeRoom();
+            if (!attached) { RestoreMadeRoom(); ApplyTubeArtFlip(false); }
             else _makeRoom.Rearm();
             _isAttached = attached;
             _restorePending = false;   // the user's own mode change wins over the saved one
@@ -184,6 +257,12 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             RefreshTubeGlass();
             RefreshTubeLayout();
             ApplyModeChrome();
+            if (attached)
+            {
+                // Flush the attached margins and glass before measuring insets, without firing a
+                // duplicate UpdatePosition mid-UpdateLayout (which would see stale parent ClientSize).
+                FlushArtLayout();
+            }
             UpdatePosition();
             if (!attached) InputRect = null;   // free: no shell under her margin to protect
             ApplyStacking();                   // owned by main when attached, free and Topmost when not
@@ -291,7 +370,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// <summary>WPF CalculateScaleFactor: size the canvas to the work area she opens on.</summary>
         private void FitToScreen()
         {
-            var screen = Screens.ScreenFromWindow(_parentWindow ?? this) ?? Screens.Primary;
+            var screen = Screens.ScreenFromWindow(_parentWindow?.PlatformImpl != null ? _parentWindow : this) ?? Screens.Primary;
             if (screen == null) return;
             var wa = screen.WorkingArea;
             _scaleFactor = TubeWindowMath.FitScale(wa.Width / screen.Scaling, wa.Height / screen.Scaling);
@@ -310,7 +389,18 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// PositionChanged as before.</param>
         internal void UpdatePosition(PixelPoint? parentAt = null)
         {
-            if (_possessionHome != null || _eggHome != null || _applyingRoom || !_isAttached || _parentWindow is not { } p || p.WindowState == WindowState.Minimized) return;
+            if (_avatarSetsClosed || !IsVisible || PlatformImpl == null || _possessionHome != null || _eggHome != null
+                || _applyingRoom || !_isAttached || _parentWindow is not { } p || p.PlatformImpl == null
+                || p.WindowState == WindowState.Minimized) return;
+            // Explicit callers (panic redock, possession capture, fullscreen exit) can run after Show()
+            // before DispatcherPriority.Loaded settles; flush layout so measured insets match post-Loaded.
+            if (!_dockingReady)
+            {
+                FlushArtLayout();
+                if (_avatarSetsClosed || !IsVisible || PlatformImpl == null || _possessionHome != null || _eggHome != null
+                    || _applyingRoom || !_isAttached || p.PlatformImpl == null
+                    || p.WindowState == WindowState.Minimized) return;
+            }
             var pr = new PixelRect(parentAt ?? p.Position, PixelSize.FromSize(p.ClientSize, p.DesktopScaling));
             if (pr.Width <= 0 || pr.Height <= 0) return;
             var screen = parentAt != null ? p.Screens.ScreenFromBounds(pr) : p.Screens.ScreenFromWindow(p);
@@ -319,19 +409,32 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             var size = TubePixelSize;
             int rightInset = (int)Math.Round(Math.Max(0, (TubeArtRightPadding - SeamOverlapOverMain) * art - day));
             int leftInset = (int)Math.Round(Math.Max(0, TubeArtLeftPadding * art - day));
+            int? mirroredLeftInset = null;
+            if (TryMeasureArtInsetsPx(out var measuredLeft, out var measuredRight, out var axisPx))
+            {
+                int daylight = (int)Math.Round(day);
+                leftInset = Math.Max(0, measuredLeft - daylight);
+                rightInset = Math.Max(0, measuredRight - daylight);
+                // Docked right the art is mirrored about her centre: its painted left edge is
+                // the old right edge reflected, 2c - (tubeW - rightInset) (WPF Windowing.cs:876-889).
+                mirroredLeftInset = Math.Max(0, (int)Math.Round(2 * axisPx - (size.Width - measuredRight)) - daylight);
+            }
             var parent = parentAt != null ? ToBox(pr) : MakeRoom(ToBox(pr), work, size.Width - leftInset - rightInset);
             var plan = TubeDockPlacement.Place(parent, size.Width, size.Height, leftInset, rightInset,
-                (int)Math.Round(VerticalOffset * art), ToBox(work));
-            Position = new PixelPoint(plan.Left, plan.Top);
+                (int)Math.Round(VerticalOffset * art), ToBox(work), mirroredLeftInset);
+            ApplyTubeArtFlip(plan.Side == DockSide.Right);
+            var nextPos = new PixelPoint(plan.Left, plan.Top);
+            if (Position != nextPos) Position = nextPos;
             // WPF's transparent margin was click-through (layered window); an X11 window takes
             // clicks on every pixel, so her input is cut down to everything left of the seam or the
             // shell's rail under that margin goes dead. The cut follows the side she docked to: on a
             // right dock her LEFT margin is the one over the shell. It clips the painted-pixel input
             // shape (AvatarTubeWindow.InputShape.cs); detached there is no clip.
+            int rightLeft = mirroredLeftInset ?? leftInset;
             InputRect = plan.Side switch
             {
-                DockSide.Left => new PixelRect(0, 0, size.Width - rightInset, size.Height),
-                DockSide.Right => new PixelRect(leftInset, 0, size.Width - leftInset, size.Height),
+                DockSide.Left => new PixelRect(0, 0, Math.Max(0, size.Width - rightInset), size.Height),
+                DockSide.Right => new PixelRect(rightLeft, 0, Math.Max(0, size.Width - rightLeft), size.Height),
                 _ => new PixelRect(leftInset, 0, Math.Max(0, size.Width - leftInset - rightInset), size.Height),   // floating over the shell: both margins
             };
             RequestInputShape();
@@ -341,6 +444,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         private DispatcherTimer? _fullscreenCheckTimer;
         private bool _hiddenForFullscreen;
         internal bool HiddenForFullscreen => _hiddenForFullscreen;
+        internal bool FullscreenCheckTimerRunning => _fullscreenCheckTimer?.IsEnabled == true;
 
         /// <summary>Seam: another app's window is the active one and covers its monitor (WPF IsOtherAppFullscreen,
         /// Windowing.cs:367). Routes to the native platform probe.</summary>
@@ -351,6 +455,10 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
 
         /// <summary>Seam: WPF ReassertTopmost's raise (HWND_TOPMOST, no activation).</summary>
         internal static Func<TopLevel, bool> RaiseTopmost = Platform.X11Overlay.RaiseManaged;
+
+        /// <summary>Seam: periodic Windows restack of an attached visible tube directly above main
+        /// (WPF Windowing.cs:215, 277-284). Off on X11, where WM_TRANSIENT_FOR holds ownership.</summary>
+        internal static Func<bool> PeriodicRestackEnabled = OperatingSystem.IsWindows;
 
         private static bool IsOwnWindow(IntPtr handle) =>
             (global::Avalonia.Application.Current?.ApplicationLifetime as global::Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)
@@ -379,8 +487,14 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         {
             try
             {
+                if (_avatarSetsClosed || PlatformImpl == null) return;
+                // WPF Windowing.cs:297: stand down during interactive move or display-change settle.
+                if (ConditioningControlPanel.Services.UI.DisplayChangeCoordinator.RenderQuiesced) return;
                 // Avalonia twin of SuppressSelfRaiseForGameHost: a chaos run owns her placement.
                 if (_chaosRunActive) return;
+                // WPF Windowing.cs:305: while a game host owns the screen, sink an attached tube back to
+                // main's Z-order on every 500 ms tick instead of running the hide/restore dance.
+                if (SuppressSelfRaiseForGameHost) { SinkToMainZOrder(); return; }
                 bool enabled = CoreSettings.Current.AvatarEnabled;
                 if (_isAttached)
                 {
@@ -399,6 +513,15 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                         Show();
                         UpdatePosition();
                         Log.Information("[AVATAR-BLINK] restored, fullscreen app closed");
+                    }
+                    // WPF Windowing.cs:215, 277-284: on Windows keep an attached tube directly above main
+                    // and shed stray WS_EX_TOPMOST on the 500 ms tick. Win32Overlay.RestackAbove skips
+                    // SetWindowPos when already adjacent in the same band.
+                    if (PeriodicRestackEnabled() && IsVisible && _possessionHome == null && _eggHome == null
+                        && _parentWindow is { IsVisible: true } parent && parent.WindowState != WindowState.Minimized)
+                    {
+                        if (Topmost) Topmost = false;
+                        RestackAboveOwner(parent);
                     }
                     return;
                 }

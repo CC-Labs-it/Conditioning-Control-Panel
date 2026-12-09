@@ -136,10 +136,11 @@ public partial class AvatarTubeWindow
             ++_rainFailures; _rainFade = DispatcherTimer.RunOnce(() => { if (version == _rainVersion && _rainPending == null) _ = PlayRainClip(PickRainIdle()); }, RainRetryDelay);
             return;
         }
-        _rainFailures = 0; _rainClip = clip; _rainClipStarted = RainClock(); _rainLayer = next; image.Tag = clip; ApplyTubeLayoutOffsets(); _poseTimer.Stop(); _imgAvatar.IsVisible = false;
+        _rainFailures = 0; _rainClip = clip; _rainClipStarted = RainClock(); _rainLayer = next; image.Tag = clip; ApplyTubeLayoutOffsets(); _poseTimer.Stop(); _imgAvatar.IsVisible = false; PauseFloatingForRain();
         int fade = ConditioningControlPanel.Services.Safety.GentleVisuals.FadeMs(Math.Max(0, (int?)_rainMap["fadeMs"] ?? 1000));
         image.Transitions = outgoing.Transitions = new Transitions { new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(fade) } };
         image.IsVisible = true; image.Opacity = 1; outgoing.Opacity = 0;
+        UpdateAnimatedAvatarGlow();
         _rainFade?.Dispose();
         _rainFade = DispatcherTimer.RunOnce(() => { if (version == _rainVersion) _rainPlayers[1 - next]?.Stop(); }, TimeSpan.FromMilliseconds(fade));
     }
@@ -178,7 +179,17 @@ public partial class AvatarTubeWindow
         Array.Clear(_rainPlayers);
         foreach (var name in new[] { "ImgAvatarAnimated", "ImgAvatarAnimatedB" }) this.FindControl<Image>(name)!.IsVisible = false;
         _imgAvatar.IsVisible = true; _rainPack = null; _rainMap = null; _rainFolder = _rainClip = null;
+        UpdateAnimatedAvatarGlow();
+        if (!_avatarSetsClosed) ResumeFloatingAfterRain(); else _floatPausedForRain = false;
         ApplyTubeLayoutOffsets();
         if (!_avatarSetsClosed && !IsPortraitMode && !_useAnimatedAvatar && _avatarPoses.Count(p => p != null) > 1) _poseTimer.Start();
+    }
+
+    private void UpdateAnimatedAvatarGlow()
+    {
+        if (this.FindControl<Control>("AnimatedAvatarGlow") is not { } glow) return;
+        glow.IsVisible = !IsPortraitMode
+            && ((this.FindControl<Image>("ImgAvatarAnimated")?.IsVisible ?? false)
+                || (this.FindControl<Image>("ImgAvatarAnimatedB")?.IsVisible ?? false));
     }
 }

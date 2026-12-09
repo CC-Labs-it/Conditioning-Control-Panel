@@ -24,14 +24,29 @@ namespace CCP.Avalonia.Tests;
 /// <summary>User report: the tube never moved on Detach and never sat on main's left edge.</summary>
 public sealed partial class AvatarTubeWindowingTests
 {
-    /// <summary>WPF's left dock: tube's right art edge (353*s in, less 3 px daylight) on main's left edge.</summary>
+    /// <summary>WPF's left dock: tube's measured right art edge (less 3 px daylight) on main's left edge.</summary>
     private static PixelPoint Docked(Window main, AvatarTubeWindow tube)
     {
         double s = tube.Width / 780;   // art px scale (headless DesktopScaling is 1)
         int w = (int)Math.Round(tube.Width), h = (int)Math.Round(tube.Height);
         int mainH = (int)Math.Round(main.ClientSize.Height);
-        return new PixelPoint(main.Position.X - w + (int)Math.Round(353 * s - 3),
+        return new PixelPoint(main.Position.X - w + Math.Max(0, StockInsets(tube).Right - 3),
                               (int)Math.Round(main.Position.Y + (mainH - h) / 2.0) + (int)Math.Round(20 * s));
+    }
+
+    // Golden alpha columns of Assets/tube.png at alpha > 12: [636, 1129) of 2048.
+    // Independently project the shipped art and avatar without calling TryMeasureArtInsetsPx.
+    private static (int Left, int Right) StockInsets(AvatarTubeWindow tube)
+    {
+        var frame = tube.FindControl<Image>("ImgTubeFrame")!;
+        var avatar = tube.FindControl<Border>("AvatarBorder")!;
+        double sc = Math.Min(frame.Bounds.Width / 2048, frame.Bounds.Height / 2048);
+        double off = (frame.Bounds.Width - 2048 * sc) / 2;
+        var a = frame.TranslatePoint(new Point(off + 636 * sc, 0), tube)!.Value;
+        var b = frame.TranslatePoint(new Point(off + 1129 * sc, 0), tube)!.Value;
+        var al = avatar.TranslatePoint(default, tube)!.Value;
+        var ar = avatar.TranslatePoint(new Point(avatar.Bounds.Width, 0), tube)!.Value;
+        return ((int)Math.Floor(Math.Min(a.X, al.X)), (int)Math.Floor(tube.Width - Math.Max(b.X, ar.X)));
     }
 
     [Fact]
@@ -89,7 +104,8 @@ public sealed partial class AvatarTubeWindowingTests
         Dispatcher.UIThread.RunJobs();
         var f = tube.InputRect!.Value;
         Assert.True(f.X > 0 && f.Right < (int)Math.Round(tube.Width), $"float rect {f}");
-        Assert.True(f.Width > tube.Width / 4);
+        var insets = StockInsets(tube);
+        Assert.Equal((int)Math.Round(tube.Width) - Math.Max(0, insets.Left - 3) - Math.Max(0, insets.Right - 3), f.Width);
     });
 
     /// <summary>The painted-pixel shape never reaches over the shell either, on either dock side.</summary>
@@ -700,6 +716,79 @@ public sealed partial class AvatarTubeWindowingTests
         Assert.Equal(2, state().Started);
         Assert.False(tube.HasBubbleUp);
         Assert.False(tube.FindControl<Border>("SpeechBubble")!.IsVisible);
+    });
+
+    /// <summary>WPF Windowing.cs:215, 277-305: on Windows the 500 ms tick restacks an attached visible
+    /// tube above main, sheds stray Topmost, respects quiescence and minimized parent, sinks to main
+    /// while a game host is active, and stops cleanly on close.</summary>
+    [Fact]
+    public Task AttachedTubePeriodicTickRestacksShedsStrayTopmostSinksForGameHostAndStopsOnClose() => Run(detached: false, (main, tube) =>
+    {
+        var prevPeriodic = AvatarTubeWindow.PeriodicRestackEnabled;
+        var prevFullscreen = AvatarTubeWindow.OtherAppFullscreen;
+        ConditioningControlPanel.Avalonia.Views.Games.GameWindow? host = null;
+        try
+        {
+            AvatarTubeWindow.PeriodicRestackEnabled = () => true;
+            AvatarTubeWindow.OtherAppFullscreen = () => false;
+            int restacks = 0, sinks = 0;
+            tube.RestackAboveForTests = (_, _) => restacks++;
+            tube.SinkToMainForTests = (_, _) => sinks++;
+
+            Assert.True(tube.FullscreenCheckTimerRunning);
+
+            // Periodic tick restacks attached tube above main and clears stray Topmost.
+            tube.Topmost = true;
+            tube.FullscreenCheckTick();
+            Assert.False(tube.Topmost);
+            Assert.Equal(1, restacks);
+            Assert.Equal(0, sinks);
+
+            // Display/move quiescence suppresses periodic restack cleanly.
+            ConditioningControlPanel.Services.UI.DisplayChangeCoordinator.BeginInteractiveMove();
+            tube.FullscreenCheckTick();
+            Assert.Equal(1, restacks);
+            ConditioningControlPanel.Services.UI.DisplayChangeCoordinator.EndInteractiveMove();
+            ConditioningControlPanel.Services.UI.DisplayChangeCoordinator.ResetForTests();
+
+            // Minimized parent suppresses periodic restack.
+            main.WindowState = WindowState.Minimized;
+            tube.FullscreenCheckTick();
+            Assert.Equal(1, restacks);
+            main.WindowState = WindowState.Normal;
+
+            // Active game host switches the 500 ms tick to SinkToMainZOrder instead of RestackAboveOwner.
+            host = new ConditioningControlPanel.Avalonia.Views.Games.GameWindow(
+                ConditioningControlPanel.Avalonia.Views.Games.GameWindow.Games["fyp"]);
+            host.Show();
+            int sinksAfterOpen = sinks;
+            tube.Topmost = true;
+            tube.FullscreenCheckTick();
+            Assert.False(tube.Topmost);
+            Assert.Equal(1, restacks);
+            Assert.Equal(sinksAfterOpen + 1, sinks);
+            host.Close();
+            host = null;
+
+            // After the host closes, normal periodic restacking resumes.
+            tube.FullscreenCheckTick();
+            Assert.Equal(2, restacks);
+
+            // Closing the tube stops the 500 ms timer and makes late ticks a safe no-op.
+            tube.Close();
+            Assert.False(tube.FullscreenCheckTimerRunning);
+            tube.FullscreenCheckTick();
+            Assert.Equal(2, restacks);
+            Assert.Equal(sinksAfterOpen + 1, sinks);
+        }
+        finally
+        {
+            host?.Close();
+            ConditioningControlPanel.Services.UI.DisplayChangeCoordinator.EndInteractiveMove();
+            ConditioningControlPanel.Services.UI.DisplayChangeCoordinator.ResetForTests();
+            AvatarTubeWindow.PeriodicRestackEnabled = prevPeriodic;
+            AvatarTubeWindow.OtherAppFullscreen = prevFullscreen;
+        }
     });
 
     private static Task Run(bool detached, Action<Window, AvatarTubeWindow> body, double scale = 1.0) => AvaloniaTestDispatcher.RunAsync(() =>

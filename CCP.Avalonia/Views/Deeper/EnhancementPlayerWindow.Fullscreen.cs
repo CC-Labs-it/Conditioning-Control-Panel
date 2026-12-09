@@ -114,7 +114,7 @@ public partial class EnhancementPlayerWindow {
     }
     private void OnPlayerKeyUp(object? sender, KeyEventArgs e) { if ((sender as Window)?.FocusManager?.GetFocusedElement() is TextBox) return; _pressed.Remove(e.Key); if (e.Key == Key.Escape) { EscapeUp(); e.Handled = true; } }
     // WPF EnhancementPlayerWindow.xaml.cs:2964-2968: paused audio and a running engine remain active sessions.
-    private bool IsSessionActive => _videoNavigated || _isPlaying || _localAudio != null || _deeperEngine?.IsRunning == true;
+    private bool IsSessionActive => _videoNavigated || _isPlaying || _localAudio != null || _deeperHost?.IsRunning == true;
     private void EscapeUp() {
         CancelEscHold(); _pressed.Remove(Key.Escape);
         if (!_escapeConsumed && !StrictInput && !IsSessionActive) Close();

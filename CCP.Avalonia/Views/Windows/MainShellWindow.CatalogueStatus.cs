@@ -55,7 +55,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 (id, key) => App.Notifications.ShowSticky("deeper_submission_accepted_" + id,
                     Loc.GetF("deeper_submission_accepted_toast_fmt", ResolveDeeperSubmissionName(key)),
                     Helpers.NotificationType.Success,
-                    Loc.Get("deeper_submission_accepted_action_view"), () => ShowTab("deeper")),
+                    Loc.Get("deeper_submission_accepted_action_view"), () => ShowDeeperEditorLayout()),
                 RefreshDeeperLibraryRows);
 
         // WPF MainWindow.DeeperSubmissions.cs:159-164: library title, then filename fallback.

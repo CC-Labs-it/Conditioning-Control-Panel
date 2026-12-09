@@ -1,5 +1,6 @@
 using System;
 using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Localization;
@@ -15,6 +16,10 @@ namespace ConditioningControlPanel.Avalonia.Platform;
 /// defaults are the live app, a test swaps them.</summary>
 internal sealed class HolidayCardModel
 {
+    public Func<YearOnePresent?> Present { get; init; } = () => null;
+    public bool StartOnPresent { get; init; }
+    public Action? PresentShown { get; init; }
+    public Func<IImageBrushSource?> AvatarImage { get; init; } = () => null;
     public Func<DateTime> Today { get; init; } = () => DateTime.Now;
     public Func<WinterGiftStatus?> Status { get; init; } = () => WinterGiftHead.Status;
     public Action Claim { get; init; } = WinterGiftHead.Claim;
@@ -22,6 +27,8 @@ internal sealed class HolidayCardModel
     public Func<string?> Body { get; init; } = () => EmiChains.BodyPath("idle");
     /// <summary>Lay the winter snow layer over the card (the cap on its top edge). Off in render tests.</summary>
     public bool Snow { get; init; } = true;
+
+    public static HolidayCardModel Live(bool startOnPresent = false) => new() { Present = () => WinterGiftHead.YearOne, PresentShown = WinterGiftHead.YearOneShown, AvatarImage = () => MainShellWindow.Current?.OwnAvatarImage, StartOnPresent = startOnPresent };
 }
 
 /// <summary>
@@ -141,10 +148,77 @@ internal static class HolidayCardHead
         {
             // the season ended, or the look was switched off, while the row waited: nothing to show
             if (!WinterSeason.IsOn && !Forced) return;
-            PromoCardWindow.ShowHoliday(new HolidayCardModel());
+            PromoCardWindow.ShowHoliday(HolidayCardModel.Live());
         }
         catch (Exception ex) { Serilog.Log.Warning("Holiday card failed to open: {Error}", ex.Message); }
     }
 
     internal static void ResetForTests() => _offered = false;
+}
+
+/// <summary>WPF Services/Season/YearOne.cs YearOneCard: offers the Year One card through StartupLadder when owed,
+/// and files pending offers to the Inbox on panic (PanicAftermath / StartupLadder.CancelDeferred).</summary>
+internal static class YearOneCardHead
+{
+    private static Window? _panel;
+    private static Action? _unwatch;
+    private static YearOnePresent? _offeredFor;
+    internal static bool Disabled;
+
+    internal static void Watch(Window panel)
+    {
+        try
+        {
+            _unwatch?.Invoke();
+            _panel = panel;
+            void Queue() { if (Disabled) return; var (panics, gen) = (PanicAftermath.PanicCount, StartupLadder.PresentationGeneration); Dispatcher.UIThread.Post(() => Offer(panel, panics, gen), DispatcherPriority.Background); }
+            void OnProp(object? _, global::Avalonia.AvaloniaPropertyChangedEventArgs e) { if (e.Property == global::Avalonia.Visual.IsVisibleProperty || e.Property == Window.WindowStateProperty) Queue(); }
+            Action detach = null!;
+            void OnOpened(object? _, EventArgs __) => Queue();
+            void OnClosed(object? _, EventArgs __) => detach();
+            detach = () =>
+            {
+                WinterGiftHead.Changed -= Queue;
+                panel.PropertyChanged -= OnProp;
+                panel.Opened -= OnOpened;
+                panel.Closed -= OnClosed;
+                if (ReferenceEquals(_panel, panel)) _panel = null;
+                if (ReferenceEquals(_unwatch, detach)) _unwatch = null;
+            };
+            _unwatch = detach;
+            WinterGiftHead.Changed += Queue;
+            panel.PropertyChanged += OnProp;
+            panel.Opened += OnOpened;
+            panel.Closed += OnClosed;
+            if (!Disabled) WinterGiftHead.Start();
+        }
+        catch (Exception ex) { Serilog.Log.Debug("Year One card watch: {E}", ex.Message); }
+    }
+
+    private static void Offer(Window panel, long panics, int gen)
+    {
+        try
+        {
+            if (Disabled || !ReferenceEquals(_panel, panel) || !WinterGiftHead.YearOneCardOwed || WinterGiftHead.YearOne is not { } present || Equals(_offeredFor, present) || StartupLadder.Inbox.Contains(YearOneRules.StampKey)) return;
+            if (!panel.IsVisible || panel is MainShellWindow { BuildingHiddenForBoot: true } || panel.WindowState == WindowState.Minimized) return;
+            _offeredFor = present;
+            var item = new InboxItem { Key = YearOneRules.StampKey, IconKey = "Gift", Title = Loc.Get("year_one_card_title"), Summary = Loc.Get("year_one_card_summary"), Open = Show, Dismiss = WinterGiftHead.YearOneShown };
+            if (PanicAftermath.PanicCount != panics || PanicAftermath.TriggersSilenced() || StartupLadder.PresentationGeneration != gen) StartupLadder.Inbox.File(item);
+            else StartupLadder.PresentOrInbox(item);
+        }
+        catch (Exception ex) { Serilog.Log.Debug("Year One card offer: {E}", ex.Message); }
+    }
+
+    private static void Show()
+    {
+        try
+        {
+            // already shown on an open holiday card, or signed out while the Inbox row waited: nothing to show
+            if (!WinterGiftHead.YearOneCardOwed || WinterGiftHead.YearOne == null) return;
+            PromoCardWindow.ShowHoliday(HolidayCardModel.Live(startOnPresent: true));
+        }
+        catch (Exception ex) { Serilog.Log.Warning("Year One card failed to open: {Error}", ex.Message); }
+    }
+
+    internal static void ResetForTests() { _unwatch?.Invoke(); _unwatch = null; _offeredFor = null; _panel = null; }
 }

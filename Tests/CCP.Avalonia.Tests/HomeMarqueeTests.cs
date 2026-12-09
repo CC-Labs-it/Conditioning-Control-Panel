@@ -172,7 +172,8 @@ public sealed class HomeMarqueeTests
             Assert.False(global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.AllowAmbientLoops);
             dash.StartMarqueeAnimation();
             Assert.True(dash.Marquee.IsScrolling);
-            Assert.Equal(MarqueeScroller.CpuPathInterval, dash.Marquee.Interval);   // owner: 20 fps on the CPU path
+            Assert.Equal(MarqueeScroller.CpuPathInterval, dash.Marquee.Interval);   // 15 fps on the CPU path (exact 2x 30 fps beat)
+            Assert.Equal(MarqueeScroller.BeatInterval * 2, MarqueeScroller.CpuPathInterval);
             s.LighterEffects = LighterEffectsMode.Off;                            // the user's Off beats the probe
             dash.StartMarqueeAnimation();
             Assert.Equal(MarqueeScroller.BeatInterval, dash.Marquee.Interval);

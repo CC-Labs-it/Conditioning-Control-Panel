@@ -418,6 +418,9 @@ namespace ConditioningControlPanel.Avalonia.Controls
             catch (Exception ex) { Log.Debug("AmbientFxCanvas.RefreshPalette: {E}", ex.Message); }
         }
 
+        /// <summary>True while this canvas is configured to run during the show (launcher burst/fog layers).</summary>
+        public bool RunDuringShow { get => _config.RunDuringShow; set => _config.RunDuringShow = value; }
+
         /// <summary>
         /// One-shot particle burst at an element-local point: 60-150 sparks over ~1.2s, then the
         /// buffer is released. Skipped entirely when particles are not allowed - event moments cost
@@ -425,13 +428,13 @@ namespace ConditioningControlPanel.Avalonia.Controls
         /// <para>Every caller is a moment the user caused (an unlock, a level-up, a completion, a click), so
         /// the gate and the budget are <see cref="Env.AllowFeedbackParticles"/> / <see cref="Env.FeedbackTier"/>:
         /// WPF's at the user's own settings, without the CPU path's lighter tier (owner decision 1b,
-        /// fix3 pop). The user's Performance mode, Reduced/Off motion and Gentle visuals still skip it.</para>
+        /// fix3 pop). The user's Performance mode, Reduced/Off motion, Gentle visuals and PanelQuiet still skip it.</para>
         /// </summary>
         public void Burst(double x, double y, Color? color = null, int count = 90)
         {
             try
             {
-                if (!Env.AllowFeedbackParticles) return;
+                if (!(_config.RunDuringShow ? Env.FeedbackParticlesAllowedByLevel : Env.AllowFeedbackParticles)) return;
                 double w = Bounds.Width, h = Bounds.Height;
                 if (w <= 1 || h <= 1) return;
 
@@ -719,7 +722,6 @@ namespace ConditioningControlPanel.Avalonia.Controls
                 StopClock();
                 UnhookWindow();
                 if (_modHooked) { CoreMods.ModChanged -= OnModChanged; Env.MotionGateChanged -= OnMotionGate; _modHooked = false; }
-                DisposeFogDots();
             }
             catch (Exception ex) { Log.Debug("AmbientFxCanvas.OnDetachedFromVisualTree: {E}", ex.Message); }
             base.OnDetachedFromVisualTree(e);
@@ -1190,7 +1192,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
                 if (!_fogOnly && (layers & AmbientFxLayers.GlowBreath) != 0) CollectGlowBreath(plusSprites, w, h, min, intensity);
                 if (!_fogOnly && (layers & AmbientFxLayers.DustField) != 0) CollectDust(plusSprites, w, h, min, intensity);
                 if (!_fogOnly && (layers & AmbientFxLayers.Embers) != 0) CollectEmbers(plusSprites, w, h, min, intensity);
-                if ((layers & AmbientFxLayers.EdgeFog) != 0) DrawEdgeFog(context);
+                if ((layers & AmbientFxLayers.EdgeFog) != 0) CollectEdgeFog(plusSprites, w, h);
                 if (!_fogOnly && (layers & AmbientFxLayers.EdgeDrift) != 0) CollectEdge(plusSprites, w, h, intensity);
                 if (!_fogOnly && (layers & AmbientFxLayers.SheenSweep) != 0) CollectSheen(plusSprites, w, h, intensity);
                 CollectBurst(plusSprites, w, h, min);
@@ -1572,15 +1574,24 @@ namespace ConditioningControlPanel.Avalonia.Controls
             public static bool AllowParticles => AllowAmbientLoops && MaxAmbientParticles(CurrentTier) > 0;
 
             /// <summary>
+            /// <see cref="AllowFeedbackParticles"/> without the panel's stand-down: for show surfaces
+            /// (FirstShow pop burst, FloatingWord) and the launcher, which are never on screen with the
+            /// panel (WPF MotionFx.ParticlesAllowedByLevel, without the CPU path's lighter tier).
+            /// </summary>
+            public static bool FeedbackParticlesAllowedByLevel =>
+                Level == MotionLevel.Full && AllowAmbientMotion(FeedbackTier) && MaxAmbientParticles(FeedbackTier) > 0;
+
+            /// <summary>
             /// MotionFx.AllowParticles for a burst the user's own action fires (a popped bubble's spray): WPF's gate
             /// at the user's own settings, without the CPU path's lighter tier (<see cref="Platform.SoftwareRender.FloorActive"/>).
             /// That tier stands in for WPF's Performance mode to stop ENDLESS loops repainting a window every frame;
             /// a one-shot burst under the cursor is a few dozen sprites for half a second, and without it a click
             /// reads as nothing happening (owner, 2026-11-06: "the bubble just disappeared when popped"). Reduced or
-            /// Off motion, Gentle visuals and a user's own Performance mode still drop it, exactly as in WPF.
+            /// Off motion, Gentle visuals, a user's own Performance mode and <see cref="PanelQuiet"/> still drop it,
+            /// matching WPF MotionFx.AllowParticles (:64-68).
             /// </summary>
             public static bool AllowFeedbackParticles =>
-                Level == MotionLevel.Full && AllowAmbientMotion(FeedbackTier) && MaxAmbientParticles(FeedbackTier) > 0;
+                FeedbackParticlesAllowedByLevel && !PanelQuiet;
 
             /// <summary>The tier a user-triggered burst sizes and paces itself by (<see cref="AllowFeedbackParticles"/>):
             /// the settings tier, without the CPU path's floor. Owner decision 2026-11-06 (fix3 pop, 1b): pops,

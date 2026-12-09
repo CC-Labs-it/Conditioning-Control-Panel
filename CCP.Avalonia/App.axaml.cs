@@ -490,7 +490,7 @@ namespace ConditioningControlPanel.Avalonia
             // reaches the gate's CachedProbe and still fails open, as WPF's strict pair does; no pactl at all
             // fails open without spawning it (distro-check F6).
             CoreQuests.CameraProbe = () => Platform.WindowsCameras.CameraPresent(OperatingSystem.IsWindows(),
-                Platform.WindowsCameras.EnumerateStrict, Platform.WindowsCameras.EnumerateMediaFoundationStrict,
+                Platform.WindowsCameras.EnumerateStrict, Platform.WindowsCameras.EnumerateWinRtStrict,
                 () => System.IO.Directory.EnumerateFiles("/dev", "video*").Any());
             CoreQuests.MicrophoneProbe = Platform.PulseMicSource.QuestMicrophoneProbe(
                 OperatingSystem.IsWindows(), Platform.WinMmMicSource.StrictDeviceCount);
@@ -845,6 +845,58 @@ namespace ConditioningControlPanel.Avalonia
         private static void OnCompanionMemoryRecalled(object? sender, EventArgs e)
         {
             void Credit() => Achievements?.TryUnlockExclusive("she_remembers");
+            if (global::Avalonia.Threading.Dispatcher.UIThread.CheckAccess()) Credit();
+            else global::Avalonia.Threading.Dispatcher.UIThread.Post(Credit);
+        }
+
+        // WPF Services/GamificationBridge.cs:82-83,190-191,658-679: subscribe to EnhancementHostService
+        // completions with an explicit unsubscribe handle so neither player teardown nor tests leak.
+        internal static IDisposable WatchEnhancementCompletions(Services.Deeper.EnhancementHostService host)
+        {
+            host.EnhancementCompleted -= OnEnhancementCompleted;
+            host.EnhancementCompleted += OnEnhancementCompleted;
+            return new EnhancementCompletionSubscription(host);
+        }
+
+        internal static void UnwatchEnhancementCompletions(Services.Deeper.EnhancementHostService host) =>
+            host.EnhancementCompleted -= OnEnhancementCompleted;
+
+        private sealed class EnhancementCompletionSubscription(Services.Deeper.EnhancementHostService host) : IDisposable
+        {
+            private Services.Deeper.EnhancementHostService? _host = host;
+            public void Dispose()
+            {
+                if (Interlocked.Exchange(ref _host, null) is { } h)
+                    h.EnhancementCompleted -= OnEnhancementCompleted;
+            }
+        }
+
+        internal static void OnEnhancementCompleted(object? sender, Services.Deeper.EnhancementCompletedEventArgs e)
+        {
+            void Credit()
+            {
+                try
+                {
+                    var achievements = Achievements;
+                    if (achievements == null) return;
+                    var p = achievements.Progress;
+                    p.EnhancementsPlayed++;
+                    achievements.IsDirty = true;
+
+                    achievements.TryUnlock("going_deeper");
+                    if (p.EnhancementsPlayed >= AchievementRules.DownTheRabbitHolePlays)
+                        achievements.TryUnlock("down_the_rabbit_hole");
+                    if (e.DistinctTriggerTypes >= AchievementRules.OnRailsTriggerTypes)
+                        achievements.TryUnlock("on_rails");
+                    if (e.WebcamTriggerUsed)
+                        achievements.TryUnlock("wired_in");
+                    if (e.GazeHeldFull)
+                        achievements.TryUnlock("dont_look_away");
+                    if (e.Featured)
+                        achievements.TryUnlock("directors_cut");
+                }
+                catch (Exception ex) { Serilog.Log.Warning(ex, "Enhancement completed achievement handler failed"); }
+            }
             if (global::Avalonia.Threading.Dispatcher.UIThread.CheckAccess()) Credit();
             else global::Avalonia.Threading.Dispatcher.UIThread.Post(Credit);
         }

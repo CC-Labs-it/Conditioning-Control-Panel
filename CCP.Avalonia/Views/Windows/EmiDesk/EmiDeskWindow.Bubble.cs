@@ -61,6 +61,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         internal void ShowAsk(AskDraw ask, EmiLineEngine engine)
         {
             if (!IsVisible || PresentationActive) return;
+            if (PropUp) HideProp();
             StopAskTimer();
             CancelChain();
             CancelHold();

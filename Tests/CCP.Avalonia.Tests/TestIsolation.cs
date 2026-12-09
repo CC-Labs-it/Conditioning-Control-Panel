@@ -87,6 +87,8 @@ internal sealed class IsolateProcessStateAttribute : BeforeAfterTestAttribute
             ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow.MakeShowcase = () => SilentShowcase.Instance;
             // P52: no shell arms the real 2 s pending-registration check; PendingRegistrationTests arm it themselves.
             ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow.PendingRegistrationDelay = null;
+            // Unrelated ModCreatorWindow tests must not write drafts into the shared sandbox profile or cross-pollute each other.
+            ConditioningControlPanel.Avalonia.Views.Windows.ModCreatorWindow.DraftStoreFactory = () => null;
             // A shell an earlier test closed ran StopDesktopOverlays(final: true), which refuses every later
             // flash burst in the process; the real app exits there, a test host does not.
             ConditioningControlPanel.Avalonia.Views.Overlays.FlashOverlay.ResetClosedForTests();
@@ -113,8 +115,12 @@ internal sealed class IsolateProcessStateAttribute : BeforeAfterTestAttribute
             ConditioningControlPanel.Services.EmiDesk.EmiLineEngine.Instance.ResetForTests();
             // A Ctrl+K a test pressed and never released would swallow the next test's press (P02).
             ConditioningControlPanel.Avalonia.Views.Windows.SettingsPaletteWindow.ChordReleased();
+            // Stop any process-wide shared FrameClock beat timers left behind by plain test windows.
+            ConditioningControlPanel.Avalonia.Controls.Fx.TopLevelFrameSource.ResetSharedBeatsForTests();
             // A browser media session a test left open would hold every later bubble count and video.
             ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared.OnMediaStopped("test-isolation");
+            // Featured match poll is process-static (WPF PbpFeaturedFeed); clear timer, match and seams.
+            ConditioningControlPanel.Avalonia.BillboardServices.PbpFeaturedFeed.ResetForTests();
             // The shell paints the section ink into the app resources (PaintSectionInk); drop the
             // overrides so the next test sees the authored (Home) ink (P02).
             if (global::Avalonia.Application.Current?.Resources is { } res)

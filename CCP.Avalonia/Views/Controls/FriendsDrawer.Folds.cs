@@ -1,18 +1,15 @@
-// PORTED from ConditioningControlPanel/Controls/Friends/FriendsDrawer.Folds.cs:25-221: the shared fold
-// chrome (one header line that opens and folds a section) and the small round x. Core FriendsFold holds
-// the rules and the memory. The leash fold (FillLeashFold, ToggleLeash) is WPF Folds.cs:225-301. The
-// dares fold, the badge pop and the open rise-in wait for their own sections.
+// PORTED from ConditioningControlPanel/Controls/Friends/FriendsDrawer.Folds.cs:25-301: the shared fold
+// chrome (one header line that opens and folds a section), the small round x, badge pop on new items,
+// open rise-in, and the leash fold (FillLeashFold, ToggleLeash). Core FriendsFold holds the rules and memory.
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
-using Avalonia.Animation;
 using Avalonia.Animation.Easings;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Styling;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
@@ -56,6 +53,7 @@ public sealed partial class FriendsDrawer
             {
                 Background = Pink, CornerRadius = new CornerRadius(999), MinWidth = 16, Height = 16, Padding = new Thickness(4, 0),
                 Margin = new Thickness(4, 0), VerticalAlignment = VerticalAlignment.Center, Tag = "friends-fold-badge",
+                BoxShadow = new BoxShadows(new BoxShadow { Blur = 8, Color = Color.FromArgb(0xB3, 0xFF, 0x5F, 0xB4) }),
                 Child = new TextBlock
                 {
                     Text = FriendsFeedRules.BadgeText(badge), FontFamily = Display, FontWeight = FontWeight.SemiBold, FontSize = 10.5,
@@ -64,6 +62,7 @@ public sealed partial class FriendsDrawer
             };
             Grid.SetColumn(b, 3);
             inner.Children.Add(b);
+            if (_foldTurned == null && _isOpen) PopBadge(b);
         }
         if (right != null)
         {
@@ -92,15 +91,10 @@ public sealed partial class FriendsDrawer
         {
             _foldTurned = null;
             if (AmbientFxCanvas.Env.AllowTransitions)
-                _ = new Animation
-                {
-                    Duration = TimeSpan.FromMilliseconds(180), Easing = new CubicEaseOut(),
-                    Children =
-                    {
-                        new KeyFrame { Cue = new Cue(0), Setters = { new Setter(RotateTransform.AngleProperty, open ? 0d : 90d) } },
-                        new KeyFrame { Cue = new Cue(1), Setters = { new Setter(RotateTransform.AngleProperty, open ? 90d : 0d) } },
-                    },
-                }.RunAsync(chevron);
+            {
+                var (from, to, ease) = (open ? 0d : 90d, open ? 90d : 0d, new CubicEaseOut());
+                Play(chevron, 180, t => turn.Angle = from + (to - from) * ease.Ease(Math.Clamp(t / 180, 0, 1)));
+            }
         }
         return g;
     }
@@ -124,28 +118,61 @@ public sealed partial class FriendsDrawer
             (b.Resources["ButtonBackground" + state], b.Resources["ButtonForeground" + state], b.Resources["ButtonBorderBrush" + state]) = (Hover, ink, Brushes.Transparent);
     }
 
-    /// <summary>The out of a clear: the rows fade and slide right over 170 ms, then
+    /// <summary>The out of a dismiss or a clear: the rows fade and slide right over 170 ms, then
     /// <paramref name="then"/> redraws. At once under Motion Off (WPF FadeAway).</summary>
-    private static void FadeAway(IReadOnlyList<Control> rows, Action then)
+    private void FadeAway(IReadOnlyList<Control> rows, Action then)
     {
         var k = FeedMotionAmount;
         if (k <= 0 || rows.Count == 0) { then(); return; }
         var left = rows.Count;
+        bool done = false;
+        void FinishOne()
+        {
+            if (done || --left > 0) return;
+            done = true;
+            then();
+        }
         foreach (var r in rows)
         {
             r.IsHitTestVisible = false;
-            r.RenderTransform = new TranslateTransform();
-            var a = new Animation
+            var slide = new TranslateTransform();
+            r.RenderTransform = slide;
+            double startOpacity = r.Opacity;
+            Play(r, 170, t =>
             {
-                Duration = TimeSpan.FromMilliseconds(170), FillMode = FillMode.Forward,
-                Children =
-                {
-                    new KeyFrame { Cue = new Cue(0), Setters = { new Setter(TranslateTransform.XProperty, 0d), new Setter(OpacityProperty, r.Opacity) } },
-                    new KeyFrame { Cue = new Cue(1), Setters = { new Setter(TranslateTransform.XProperty, 14 * k), new Setter(OpacityProperty, 0d) } },
-                },
-            };
-            a.RunAsync(r).ContinueWith(_ => { if (--left == 0) then(); }, System.Threading.Tasks.TaskScheduler.FromCurrentSynchronizationContext());
+                double p = Math.Clamp(t / 170, 0, 1);
+                slide.X = 14 * k * p;
+                r.Opacity = startOpacity * (1 - p);
+            }, onDone: FinishOne);
         }
+    }
+
+    /// <summary>The bubble pops in when it shows in an open drawer (WPF Folds.cs:204-214).</summary>
+    private void PopBadge(Control b)
+    {
+        var k = FeedMotionAmount;
+        if (k <= 0) return;
+        var s = new ScaleTransform(0.4, 0.4);
+        b.RenderTransformOrigin = RelativePoint.Center;
+        b.RenderTransform = s;
+        var ease = new Theme.BackEaseOutAmplitude { Amplitude = 0.6 * k };
+        Play(b, 260, t =>
+        {
+            double v = 0.4 + 0.6 * ease.Ease(Math.Clamp(t / 260, 0, 1));
+            s.ScaleX = s.ScaleY = v;
+        });
+    }
+
+    /// <summary>Freshly shown rows rise in one after another (WPF Folds.cs:217-221).</summary>
+    private void RiseIn(IEnumerable<Control> rows)
+    {
+        try
+        {
+            if (!_isOpen || !AmbientFxCanvas.Env.AllowTransitions) return;
+            var list = rows.ToList();
+            if (list.Count > 0) StaggerIn(list);
+        }
+        catch (Exception ex) { Serilog.Log.Debug("[Friends] fold rise failed: {E}", ex.Message); }
     }
 
     private readonly StackPanel _leashFold = new() { Tag = "leash-fold", IsVisible = false };
@@ -168,7 +195,7 @@ public sealed partial class FriendsDrawer
         // WPF adds the fold only signed in (RenderList), and it goes when the section is empty.
         if (_svc?.Available != true || !LeashSection.HasCards)
         {
-            (_leashFold.IsVisible, LeashBadge) = (false, 0);
+            (_leashFold.IsVisible, LeashBadge, _leashShownOpen) = (false, 0, false);
             return;
         }
         _leashFold.IsVisible = true;
@@ -179,6 +206,8 @@ public sealed partial class FriendsDrawer
         if (state.LeashSeen == null) FriendsFold.Update(s => s.LeashSeen = keys.Distinct().ToList());
         // An incoming offer opens the fold by itself; the stored switch stays the player's own.
         _leashLiveOffers = FriendsFold.LiveOfferKeys(snap, ServerClock.UtcNow);
+        bool wasShownOpen = _leashShownOpen;
+        bool hadTurn = _foldTurned != null;
         bool open = _leashShownOpen = FriendsFold.LeashShownOpen(state.LeashOpen, _leashLiveOffers, FriendsFold.OffersFoldedOver);
         if (open && _isOpen)
         {
@@ -190,6 +219,9 @@ public sealed partial class FriendsDrawer
         _leashFold.Children.Insert(0, FoldHead("leash", Loc.Get("friends_leash_section"), "friends-section", open, ToggleLeash, summary: open ? null : summary, badge: LeashBadge));
         _leashBody.IsVisible = open;
         if (open && _isOpen) LeashSection.NoteOnScreen();
+        // The in of an open the offer did by itself (a press does its own in, WPF Folds.cs:280-282).
+        if (open && !wasShownOpen && !state.LeashOpen && _isOpen && !hadTurn)
+            RiseIn(new Control[] { _leashBody });
     }
 
     /// <summary>WPF ToggleLeash (Folds.cs:291-301): folding an open a live offer did folds over that
@@ -203,5 +235,6 @@ public sealed partial class FriendsDrawer
         }
         else FriendsFold.Update(s => s.LeashOpen = true);
         FillLeashFold();
+        if (_leashShownOpen) RiseIn(new Control[] { _leashBody });
     }
 }

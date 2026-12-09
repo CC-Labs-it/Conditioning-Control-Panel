@@ -51,9 +51,9 @@ public class PossessionRoomWarpTests
         window.Show();
         global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
         window.UpdateLayout();
+        var effect = new RoomWarpEffect();
         try
         {
-            var effect = new RoomWarpEffect();
             Assert.True(effect.CanApply(context, null));
             effect.ApplyAsync(context, null, CancellationToken.None).GetAwaiter().GetResult();
             Assert.Equal(1, host.Frames.Count);
@@ -70,7 +70,11 @@ public class PossessionRoomWarpTests
             Assert.False(effect.IsLive);
             return (angle, sag, wash);
         }
-        finally { window.Close(); }
+        finally
+        {
+            effect.UndoAsync(TimeSpan.Zero).GetAwaiter().GetResult();
+            window.Close();
+        }
     }
 
     [Fact]
@@ -318,6 +322,646 @@ public class PossessionRoomWarpTests
             await effect.UndoAsync(TimeSpan.Zero);
             lockdown.Deactivate();
             LockdownService.Current = old;
+            ConditioningControlPanel.CoreSettings.Current.LockdownTripwiresEnabled = tripwires;
+            window.Close();
+        }
+    });
+
+    [Theory]
+    [InlineData(SizeToContent.WidthAndHeight)]
+    [InlineData(SizeToContent.Height)]
+    [InlineData(SizeToContent.Width)]
+    [InlineData(SizeToContent.Manual)]
+    public Task SqueezeThenUndoRestoresSizeToContentAxes(SizeToContent mode) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var canvas = new Grid { Name = "DesignCanvas", Width = 800, Height = 600 };
+        var layer = new Canvas { Width = 800, Height = 600 };
+        var window = new Window { SizeToContent = mode, Content = canvas };
+        if (mode is SizeToContent.Manual or SizeToContent.Height) window.Width = 800;
+        if (mode is SizeToContent.Manual or SizeToContent.Width) window.Height = 600;
+        var host = new Host { PossessionWindow = window, GhostLayer = layer };
+        var context = new PossessionContext { Host = host, Attribution = new Attribution(), Rung = PossessionRung.Collapse,
+            Intensity = PossessionIntensity.Eerie, Photosafe = false, Rng = new Random(7),
+            ElapsedFraction = 0, Remaining = TimeSpan.Zero, Name = (_, _) => { } };
+        var effect = new RoomWarpEffect();
+        using var lockdown = new LockdownService();
+        var old = LockdownService.Current;
+        var tripwires = ConditioningControlPanel.CoreSettings.Current.LockdownTripwiresEnabled;
+        LockdownService.Current = lockdown;
+        ConditioningControlPanel.CoreSettings.Current.LockdownTripwiresEnabled = true;
+        window.Show();
+        global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        var initialPos = window.Position;
+        try
+        {
+            lockdown.Activate(TimeSpan.FromMinutes(30));
+            await effect.ApplyAsync(context, null, CancellationToken.None);
+            lockdown.NotifyEscapeAttempt("test");
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.Equal(799, window.Width);
+            Assert.Equal(599, window.Height);
+
+            var undo = effect.UndoAsync(TimeSpan.FromMilliseconds(600));
+            host.Frames.Frame(TimeSpan.FromMilliseconds(1000));
+            host.Frames.Frame(TimeSpan.FromMilliseconds(1600));
+
+            bool contentW = mode is SizeToContent.Width or SizeToContent.WidthAndHeight;
+            bool contentH = mode is SizeToContent.Height or SizeToContent.WidthAndHeight;
+            Assert.Equal(initialPos, window.Position);
+            Assert.Equal(mode, window.SizeToContent);
+            // Right after Finish (before the next Avalonia layout pass repopulates Width/Height from ClientSize),
+            // content-sized axes are cleared to NaN while manual axes refund pixels.
+            if (contentW) Assert.True(double.IsNaN(window.Width)); else Assert.Equal(800, window.Width);
+            if (contentH) Assert.True(double.IsNaN(window.Height)); else Assert.Equal(600, window.Height);
+
+            await undo;
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.Equal(800, window.Bounds.Width);
+            Assert.Equal(600, window.Bounds.Height);
+
+            // Content resize after undo confirms SizeToContent axes still track content size.
+            canvas.Width = 840;
+            canvas.Height = 630;
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.Equal(contentW ? 840 : 800, window.Bounds.Width);
+            Assert.Equal(contentH ? 630 : 600, window.Bounds.Height);
+        }
+        finally
+        {
+            await effect.UndoAsync(TimeSpan.Zero);
+            lockdown.Deactivate();
+            LockdownService.Current = old;
+            ConditioningControlPanel.CoreSettings.Current.LockdownTripwiresEnabled = tripwires;
+            window.Close();
+        }
+    });
+
+    [Fact]
+    public Task PanicRestoresSizeToContentCleanlyAndResetsForReuse() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var canvas = new Grid { Name = "DesignCanvas", Width = 800, Height = 600 };
+        var layer = new Canvas { Width = 800, Height = 600 };
+        var window = new Window { SizeToContent = SizeToContent.WidthAndHeight, Content = canvas };
+        var host = new Host { PossessionWindow = window, GhostLayer = layer };
+        var context = new PossessionContext { Host = host, Attribution = new Attribution(), Rung = PossessionRung.Collapse,
+            Intensity = PossessionIntensity.Eerie, Photosafe = false, Rng = new Random(7),
+            ElapsedFraction = 0, Remaining = TimeSpan.Zero, Name = (_, _) => { } };
+        var effect = new RoomWarpEffect();
+        using var lockdown = new LockdownService();
+        var old = LockdownService.Current;
+        var tripwires = ConditioningControlPanel.CoreSettings.Current.LockdownTripwiresEnabled;
+        LockdownService.Current = lockdown;
+        ConditioningControlPanel.CoreSettings.Current.LockdownTripwiresEnabled = true;
+        window.Show();
+        global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        var initialPos = window.Position;
+        try
+        {
+            lockdown.Activate(TimeSpan.FromMinutes(30));
+            await effect.ApplyAsync(context, null, CancellationToken.None);
+            lockdown.NotifyEscapeAttempt("test");
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.Equal(799, window.Width);
+            Assert.Equal(599, window.Height);
+
+            PanicSurfaces.All.Single(s => s.Id == "possession").Stop(null);
+
+            Assert.False(effect.IsLive);
+            Assert.Empty(layer.Children);
+            Assert.Equal(initialPos, window.Position);
+            Assert.Equal(SizeToContent.WidthAndHeight, window.SizeToContent);
+            Assert.True(double.IsNaN(window.Width));
+            Assert.True(double.IsNaN(window.Height));
+
+            // Subsequent escapes after panic must not re-squeeze the window once dispatched.
+            lockdown.NotifyEscapeAttempt("test");
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.Equal(SizeToContent.WidthAndHeight, window.SizeToContent);
+            Assert.Equal(initialPos, window.Position);
+            Assert.Equal(800, window.Bounds.Width);
+            Assert.Equal(600, window.Bounds.Height);
+
+            canvas.Width = 640;
+            canvas.Height = 480;
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.Equal(640, window.Bounds.Width);
+            Assert.Equal(480, window.Bounds.Height);
+
+            // Reusing the same catalog effect on a Manual window restores pixels, not NaN.
+            canvas.Width = 800;
+            canvas.Height = 600;
+            window.SizeToContent = SizeToContent.Manual;
+            window.Width = 800;
+            window.Height = 600;
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            await effect.ApplyAsync(context, null, CancellationToken.None);
+            lockdown.NotifyEscapeAttempt("test");
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.Equal(799, window.Width);
+            Assert.Equal(599, window.Height);
+            PanicSurfaces.All.Single(s => s.Id == "possession").Stop(null);
+            Assert.Equal(800, window.Width);
+            Assert.Equal(600, window.Height);
+        }
+        finally
+        {
+            await effect.UndoAsync(TimeSpan.Zero);
+            lockdown.Deactivate();
+            LockdownService.Current = old;
+            ConditioningControlPanel.CoreSettings.Current.LockdownTripwiresEnabled = tripwires;
+            window.Close();
+        }
+    });
+
+    [Theory]
+    [InlineData(WindowState.Maximized)]
+    [InlineData(WindowState.Minimized)]
+    [InlineData(WindowState.FullScreen)]
+    public Task SqueezeThenNonNormalStateStillRestoresSizeToContent(WindowState state) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var canvas = new Grid { Name = "DesignCanvas", Width = 800, Height = 600 };
+        var layer = new Canvas { Width = 800, Height = 600 };
+        var window = new Window { SizeToContent = SizeToContent.WidthAndHeight, Content = canvas };
+        var host = new Host { PossessionWindow = window, GhostLayer = layer };
+        var context = new PossessionContext { Host = host, Attribution = new Attribution(), Rung = PossessionRung.Collapse,
+            Intensity = PossessionIntensity.Eerie, Photosafe = false, Rng = new Random(7),
+            ElapsedFraction = 0, Remaining = TimeSpan.Zero, Name = (_, _) => { } };
+        var effect = new RoomWarpEffect();
+        using var lockdown = new LockdownService();
+        var old = LockdownService.Current;
+        var tripwires = ConditioningControlPanel.CoreSettings.Current.LockdownTripwiresEnabled;
+        LockdownService.Current = lockdown;
+        ConditioningControlPanel.CoreSettings.Current.LockdownTripwiresEnabled = true;
+        window.Show();
+        global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        try
+        {
+            lockdown.Activate(TimeSpan.FromMinutes(30));
+            await effect.ApplyAsync(context, null, CancellationToken.None);
+            lockdown.NotifyEscapeAttempt("test");
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.Equal(799, window.Width);
+            Assert.Equal(599, window.Height);
+            Assert.Equal(SizeToContent.Manual, window.SizeToContent);
+
+            window.WindowState = state;
+            PanicSurfaces.All.Single(s => s.Id == "possession").Stop(null);
+
+            Assert.Equal(state, window.WindowState);
+            Assert.Equal(SizeToContent.WidthAndHeight, window.SizeToContent);
+            Assert.True(double.IsNaN(window.Width));
+            Assert.True(double.IsNaN(window.Height));
+
+            window.WindowState = WindowState.Normal;
+            canvas.Width = 840;
+            canvas.Height = 630;
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.Equal(840, window.Bounds.Width);
+            Assert.Equal(630, window.Bounds.Height);
+        }
+        finally
+        {
+            await effect.UndoAsync(TimeSpan.Zero);
+            lockdown.Deactivate();
+            LockdownService.Current = old;
+            ConditioningControlPanel.CoreSettings.Current.LockdownTripwiresEnabled = tripwires;
+            window.Close();
+        }
+    });
+
+    [Theory]
+    [InlineData(WindowState.Maximized)]
+    [InlineData(WindowState.Minimized)]
+    [InlineData(WindowState.FullScreen)]
+    public Task NonNormalWindowStateSkipsSqueezeAndLeavesMetricsUntouched(WindowState state) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var canvas = new Grid { Name = "DesignCanvas", Width = 800, Height = 600 };
+        var layer = new Canvas { Width = 800, Height = 600 };
+        var window = new Window { SizeToContent = SizeToContent.WidthAndHeight, Content = canvas };
+        var host = new Host { PossessionWindow = window, GhostLayer = layer };
+        var context = new PossessionContext { Host = host, Attribution = new Attribution(), Rung = PossessionRung.Collapse,
+            Intensity = PossessionIntensity.Eerie, Photosafe = false, Rng = new Random(7),
+            ElapsedFraction = 0, Remaining = TimeSpan.Zero, Name = (_, _) => { } };
+        var effect = new RoomWarpEffect();
+        using var lockdown = new LockdownService();
+        var old = LockdownService.Current;
+        var tripwires = ConditioningControlPanel.CoreSettings.Current.LockdownTripwiresEnabled;
+        LockdownService.Current = lockdown;
+        ConditioningControlPanel.CoreSettings.Current.LockdownTripwiresEnabled = true;
+        window.Show();
+        global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        try
+        {
+            window.WindowState = state;
+            var posBefore = window.Position;
+            lockdown.Activate(TimeSpan.FromMinutes(30));
+            await effect.ApplyAsync(context, null, CancellationToken.None);
+            lockdown.NotifyEscapeAttempt("test");
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(state, window.WindowState);
+            Assert.Equal(SizeToContent.WidthAndHeight, window.SizeToContent);
+            Assert.Equal(posBefore, window.Position);
+
+            PanicSurfaces.All.Single(s => s.Id == "possession").Stop(null);
+            Assert.False(effect.IsLive);
+            Assert.Equal(state, window.WindowState);
+            Assert.Equal(SizeToContent.WidthAndHeight, window.SizeToContent);
+
+            window.WindowState = WindowState.Normal;
+            canvas.Width = 840;
+            canvas.Height = 630;
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.Equal(840, window.Bounds.Width);
+            Assert.Equal(630, window.Bounds.Height);
+        }
+        finally
+        {
+            await effect.UndoAsync(TimeSpan.Zero);
+            lockdown.Deactivate();
+            LockdownService.Current = old;
+            ConditioningControlPanel.CoreSettings.Current.LockdownTripwiresEnabled = tripwires;
+            window.Close();
+        }
+    });
+
+    [Theory]
+    [InlineData(WindowState.Maximized)]
+    [InlineData(WindowState.Minimized)]
+    [InlineData(WindowState.FullScreen)]
+    public Task ManualWindowNonNormalStateDoesNotOverwriteBoundsOnRestore(WindowState state) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var canvas = new Grid { Name = "DesignCanvas", Width = 800, Height = 600 };
+        var layer = new Canvas { Width = 800, Height = 600 };
+        var window = new Window { SizeToContent = SizeToContent.Manual, Width = 800, Height = 600, Content = canvas };
+        var host = new Host { PossessionWindow = window, GhostLayer = layer };
+        var context = new PossessionContext { Host = host, Attribution = new Attribution(), Rung = PossessionRung.Collapse,
+            Intensity = PossessionIntensity.Eerie, Photosafe = false, Rng = new Random(7),
+            ElapsedFraction = 0, Remaining = TimeSpan.Zero, Name = (_, _) => { } };
+        var effect = new RoomWarpEffect();
+        using var lockdown = new LockdownService();
+        var old = LockdownService.Current;
+        var tripwires = ConditioningControlPanel.CoreSettings.Current.LockdownTripwiresEnabled;
+        LockdownService.Current = lockdown;
+        ConditioningControlPanel.CoreSettings.Current.LockdownTripwiresEnabled = true;
+        window.Show();
+        global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        try
+        {
+            lockdown.Activate(TimeSpan.FromMinutes(30));
+            await effect.ApplyAsync(context, null, CancellationToken.None);
+            lockdown.NotifyEscapeAttempt("test");
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.Equal(799, window.Width);
+            Assert.Equal(599, window.Height);
+            var squeezedPos = window.Position;
+
+            window.WindowState = state;
+            PanicSurfaces.All.Single(s => s.Id == "possession").Stop(null);
+
+            Assert.False(effect.IsLive);
+            Assert.Empty(layer.Children);
+            Assert.Equal(state, window.WindowState);
+            Assert.Equal(SizeToContent.Manual, window.SizeToContent);
+            Assert.Equal(squeezedPos, window.Position);
+            Assert.Equal(799, window.Width);
+            Assert.Equal(599, window.Height);
+        }
+        finally
+        {
+            await effect.UndoAsync(TimeSpan.Zero);
+            lockdown.Deactivate();
+            LockdownService.Current = old;
+            ConditioningControlPanel.CoreSettings.Current.LockdownTripwiresEnabled = tripwires;
+            window.Close();
+        }
+    });
+
+    [Fact]
+    public Task ManualWindowWithUnsetNaNDimensionsRestoresExactPreSqueezeBounds() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var canvas = new Grid { Name = "DesignCanvas", Width = 800, Height = 600 };
+        var layer = new Canvas { Width = 800, Height = 600 };
+        var window = new Window { SizeToContent = SizeToContent.Manual, Content = canvas };
+        Assert.True(double.IsNaN(window.Width));
+        Assert.True(double.IsNaN(window.Height));
+        var host = new Host { PossessionWindow = window, GhostLayer = layer };
+        var context = new PossessionContext { Host = host, Attribution = new Attribution(), Rung = PossessionRung.Collapse,
+            Intensity = PossessionIntensity.Eerie, Photosafe = false, Rng = new Random(7),
+            ElapsedFraction = 0, Remaining = TimeSpan.Zero, Name = (_, _) => { } };
+        var effect = new RoomWarpEffect();
+        using var lockdown = new LockdownService();
+        var old = LockdownService.Current;
+        var tripwires = ConditioningControlPanel.CoreSettings.Current.LockdownTripwiresEnabled;
+        LockdownService.Current = lockdown;
+        ConditioningControlPanel.CoreSettings.Current.LockdownTripwiresEnabled = true;
+        window.Show();
+        global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        double initialW = double.IsNaN(window.Width) ? window.Bounds.Width : window.Width;
+        double initialH = double.IsNaN(window.Height) ? window.Bounds.Height : window.Height;
+        var initialPos = window.Position;
+        try
+        {
+            Assert.True(initialW >= 500 && initialH >= 400);
+            lockdown.Activate(TimeSpan.FromMinutes(30));
+            await effect.ApplyAsync(context, null, CancellationToken.None);
+            lockdown.NotifyEscapeAttempt("test");
+            lockdown.NotifyEscapeAttempt("test");
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.Equal(initialW - 2, window.Width);
+            Assert.Equal(initialH - 2, window.Height);
+
+            await effect.UndoAsync(TimeSpan.Zero);
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+
+            Assert.Equal(SizeToContent.Manual, window.SizeToContent);
+            Assert.Equal(initialW, window.Width);
+            Assert.Equal(initialH, window.Height);
+            Assert.Equal(initialW, window.Bounds.Width);
+            Assert.Equal(initialH, window.Bounds.Height);
+            Assert.Equal(initialPos, window.Position);
+        }
+        finally
+        {
+            await effect.UndoAsync(TimeSpan.Zero);
+            lockdown.Deactivate();
+            LockdownService.Current = old;
+            ConditioningControlPanel.CoreSettings.Current.LockdownTripwiresEnabled = tripwires;
+            window.Close();
+        }
+    });
+
+    [Theory]
+    [InlineData(SizeToContent.WidthAndHeight)]
+    [InlineData(SizeToContent.Height)]
+    [InlineData(SizeToContent.Width)]
+    [InlineData(SizeToContent.Manual)]
+    public Task WindowCloseWhileSqueezedRestoresAndUnhooksAndFreesRoom(SizeToContent mode) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var canvas = new Grid { Name = "DesignCanvas", Width = 800, Height = 600 };
+        var layer = new Canvas { Width = 800, Height = 600 };
+        var window = new Window { SizeToContent = mode, Content = canvas };
+        if (mode is SizeToContent.Manual or SizeToContent.Height) window.Width = 800;
+        if (mode is SizeToContent.Manual or SizeToContent.Width) window.Height = 600;
+        var host = new Host { PossessionWindow = window, GhostLayer = layer };
+        var context = new PossessionContext { Host = host, Attribution = new Attribution(), Rung = PossessionRung.Collapse,
+            Intensity = PossessionIntensity.Eerie, Photosafe = false, Rng = new Random(7),
+            ElapsedFraction = 0, Remaining = TimeSpan.Zero, Name = (_, _) => { } };
+        var otherCanvas = new Grid { Name = "DesignCanvas", Width = 800, Height = 600 };
+        var otherLayer = new Canvas { Width = 800, Height = 600 };
+        var otherWindow = new Window { Width = 800, Height = 600, Content = otherCanvas };
+        var otherHost = new Host { PossessionWindow = otherWindow, GhostLayer = otherLayer };
+        var otherContext = new PossessionContext { Host = otherHost, Attribution = new Attribution(), Rung = PossessionRung.Collapse,
+            Intensity = PossessionIntensity.Eerie, Photosafe = false, Rng = new Random(7),
+            ElapsedFraction = 0, Remaining = TimeSpan.Zero, Name = (_, _) => { } };
+        var effect = new RoomWarpEffect();
+        var second = new RoomWarpEffect();
+        using var lockdown = new LockdownService();
+        var old = LockdownService.Current;
+        var tripwires = ConditioningControlPanel.CoreSettings.Current.LockdownTripwiresEnabled;
+        LockdownService.Current = lockdown;
+        ConditioningControlPanel.CoreSettings.Current.LockdownTripwiresEnabled = true;
+        window.Show();
+        otherWindow.Show();
+        global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        otherWindow.UpdateLayout();
+        try
+        {
+            lockdown.Activate(TimeSpan.FromMinutes(30));
+            await effect.ApplyAsync(context, null, CancellationToken.None);
+            lockdown.NotifyEscapeAttempt("test");
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.Equal(799, window.Width);
+            Assert.Equal(599, window.Height);
+
+            window.Close();
+
+            bool contentW = mode is SizeToContent.Width or SizeToContent.WidthAndHeight;
+            bool contentH = mode is SizeToContent.Height or SizeToContent.WidthAndHeight;
+            Assert.False(effect.IsLive);
+            Assert.Empty(layer.Children);
+            Assert.Equal(0, host.Frames.Count);
+            Assert.Equal(Matrix.Identity, canvas.RenderTransform?.Value ?? Matrix.Identity);
+            Assert.Equal(mode, window.SizeToContent);
+            if (contentW) Assert.True(double.IsNaN(window.Width)); else Assert.Equal(800, window.Width);
+            if (contentH) Assert.True(double.IsNaN(window.Height)); else Assert.Equal(600, window.Height);
+
+            // Escape after close must not throw or re-squeeze.
+            lockdown.NotifyEscapeAttempt("test");
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
+            // Calling ApplyAsync directly on the closed window must fail cleanly without leaking live state.
+            Assert.False(effect.CanApply(context, null));
+            await effect.ApplyAsync(context, null, CancellationToken.None);
+            Assert.False(effect.IsLive);
+            Assert.Equal(0, host.Frames.Count);
+
+            // Closing freed the single-room lock so another window can warp immediately.
+            Assert.True(second.CanApply(otherContext, null));
+            await second.ApplyAsync(otherContext, null, CancellationToken.None);
+            Assert.True(second.IsLive);
+        }
+        finally
+        {
+            await effect.UndoAsync(TimeSpan.Zero);
+            await second.UndoAsync(TimeSpan.Zero);
+            lockdown.Deactivate();
+            LockdownService.Current = old;
+            ConditioningControlPanel.CoreSettings.Current.LockdownTripwiresEnabled = tripwires;
+            window.Close();
+            otherWindow.Close();
+        }
+    });
+
+    [Fact]
+    public Task WindowCloseDuringEaseHomeCompletesReturnImmediately() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var canvas = new Grid { Name = "DesignCanvas", Width = 800, Height = 600 };
+        var layer = new Canvas { Width = 800, Height = 600 };
+        var window = new Window { SizeToContent = SizeToContent.WidthAndHeight, Content = canvas };
+        var host = new Host { PossessionWindow = window, GhostLayer = layer };
+        var context = new PossessionContext { Host = host, Attribution = new Attribution(), Rung = PossessionRung.Collapse,
+            Intensity = PossessionIntensity.Eerie, Photosafe = false, Rng = new Random(7),
+            ElapsedFraction = 0, Remaining = TimeSpan.Zero, Name = (_, _) => { } };
+        var effect = new RoomWarpEffect();
+        using var lockdown = new LockdownService();
+        var old = LockdownService.Current;
+        var tripwires = ConditioningControlPanel.CoreSettings.Current.LockdownTripwiresEnabled;
+        LockdownService.Current = lockdown;
+        ConditioningControlPanel.CoreSettings.Current.LockdownTripwiresEnabled = true;
+        window.Show();
+        global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        try
+        {
+            lockdown.Activate(TimeSpan.FromMinutes(30));
+            await effect.ApplyAsync(context, null, CancellationToken.None);
+            host.Frames.Frame(TimeSpan.Zero);
+            host.Frames.Frame(TimeSpan.FromMilliseconds(900));
+            lockdown.NotifyEscapeAttempt("test");
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.Equal(SizeToContent.Manual, window.SizeToContent);
+
+            var returning = effect.UndoAsync(TimeSpan.FromMilliseconds(900));
+            Assert.False(returning.IsCompleted);
+
+            window.Close();
+            await returning.WaitAsync(TimeSpan.FromMilliseconds(300));
+
+            Assert.False(effect.IsLive);
+            Assert.Empty(layer.Children);
+            Assert.Equal(0, host.Frames.Count);
+            Assert.Equal(SizeToContent.WidthAndHeight, window.SizeToContent);
+            Assert.True(double.IsNaN(window.Width));
+            Assert.True(double.IsNaN(window.Height));
+        }
+        finally
+        {
+            await effect.UndoAsync(TimeSpan.Zero);
+            lockdown.Deactivate();
+            LockdownService.Current = old;
+            ConditioningControlPanel.CoreSettings.Current.LockdownTripwiresEnabled = tripwires;
+            window.Close();
+        }
+    });
+
+    private sealed class GatedAttribution : IPossessionAttribution
+    {
+        public TaskCompletionSource ChargeStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ReleaseCharge { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public async Task ChargeAsync(object target, CancellationToken ct, int durationMs = 400)
+        {
+            ChargeStarted.TrySetResult();
+            await ReleaseCharge.Task.WaitAsync(ct);
+        }
+        public IDisposable Possess(object target) => new CancellationTokenSource();
+        public void EdgePulse(double strength) { }
+        public bool AnyPossessed => false;
+        public void ReleaseAll() { }
+    }
+
+    [Fact]
+    public Task PanicWinsOverInFlightChargeAndQueuedWorkAndAllowsRapidRetrigger() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var canvas = new Grid { Name = "DesignCanvas", Width = 800, Height = 600 };
+        var layer = new Canvas { Width = 800, Height = 600 };
+        var window = new Window { SizeToContent = SizeToContent.WidthAndHeight, Content = canvas };
+        var host = new Host { PossessionWindow = window, GhostLayer = layer };
+        var gated = new GatedAttribution();
+        var gatedContext = new PossessionContext { Host = host, Attribution = gated, Rung = PossessionRung.Collapse,
+            Intensity = PossessionIntensity.FullDoki, Photosafe = false, Rng = new Random(7),
+            ElapsedFraction = 0.7, Remaining = TimeSpan.Zero, Name = (_, _) => { } };
+        var fastContext = new PossessionContext { Host = host, Attribution = new Attribution(), Rung = PossessionRung.Collapse,
+            Intensity = PossessionIntensity.FullDoki, Photosafe = false, Rng = new Random(7),
+            ElapsedFraction = 0.7, Remaining = TimeSpan.Zero, Name = (_, _) => { } };
+        var settings = new ConditioningControlPanel.Models.AppSettings { LockdownPossessionEnabled = true, LockdownPossessionIntensity = 2, LockdownPhotosafe = false };
+        var clock = DateTime.UtcNow;
+        using var lockdown = new LockdownService { UtcNow = () => clock };
+        using var director = new PossessionDirector(lockdown, Array.Empty<IPossessionEffect>(), new PossessionDirectorHead { Settings = () => settings });
+        var oldLockdown = LockdownService.Current;
+        var oldPossession = ConditioningControlPanel.Avalonia.App.Possession;
+        var tripwires = ConditioningControlPanel.CoreSettings.Current.LockdownTripwiresEnabled;
+        LockdownService.Current = lockdown;
+        ConditioningControlPanel.Avalonia.App.Possession = director;
+        ConditioningControlPanel.CoreSettings.Current.LockdownTripwiresEnabled = true;
+        var tick = typeof(LockdownService).GetMethod("OnCountdownTick", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        var effect = new RoomWarpEffect();
+        var rival = new RoomWarpEffect();
+        window.Show();
+        global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        var initialPos = window.Position;
+        try
+        {
+            // 1. Panic during in-flight charge cancels apply before any lease or wash is created.
+            var charging = effect.ApplyAsync(gatedContext, null, CancellationToken.None);
+            await gated.ChargeStarted.Task.WaitAsync(TimeSpan.FromSeconds(1));
+            Assert.False(rival.CanApply(fastContext, null));
+
+            PanicSurfaces.All.Single(s => s.Id == "possession").Stop(null);
+            await charging.WaitAsync(TimeSpan.FromSeconds(1));
+
+            Assert.False(effect.IsLive);
+            Assert.Empty(layer.Children);
+            Assert.Equal(0, host.Frames.Count);
+            Assert.Equal(Matrix.Identity, canvas.RenderTransform?.Value ?? Matrix.Identity);
+            Assert.True(effect.CanApply(fastContext, null));
+
+            // 2. Queued escape + rung update posted before panic must not affect post-panic state or a rapid re-trigger.
+            lockdown.Activate(TimeSpan.FromMinutes(10));
+            clock += TimeSpan.FromMinutes(7);
+            tick.Invoke(lockdown, new object?[] { null, EventArgs.Empty });
+            Assert.Equal(PossessionRung.Collapse, director.CurrentRung);
+
+            await effect.ApplyAsync(fastContext, null, CancellationToken.None);
+            // Overlapping ApplyAsync on same instance is a safe no-op; rival instance is blocked.
+            await effect.ApplyAsync(fastContext, null, CancellationToken.None);
+            Assert.False(rival.CanApply(fastContext, null));
+
+            // Queue both an escape and a RungChanged(ItKnows) callback before draining the dispatcher.
+            lockdown.NotifyEscapeAttempt("test");
+            clock += TimeSpan.FromMinutes(2);
+            tick.Invoke(lockdown, new object?[] { null, EventArgs.Empty });
+            Assert.Equal(PossessionRung.ItKnows, director.CurrentRung);
+
+            // Panic before queued work runs, then verify draining the dispatcher leaves the window untouched.
+            PanicSurfaces.All.Single(s => s.Id == "possession").Stop(null);
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.False(effect.IsLive);
+            Assert.Empty(layer.Children);
+            Assert.Equal(0, host.Frames.Count);
+            Assert.Equal(SizeToContent.WidthAndHeight, window.SizeToContent);
+            Assert.Equal(initialPos, window.Position);
+            Assert.Equal(800, window.Bounds.Width);
+            Assert.Equal(600, window.Bounds.Height);
+
+            // 3. Stale queued RungChanged(ItKnows) from a panicked run must not deepen a rapidly re-triggered Collapse warp.
+            lockdown.Deactivate();
+            lockdown.Activate(TimeSpan.FromMinutes(10));
+            clock += TimeSpan.FromMinutes(7);
+            tick.Invoke(lockdown, new object?[] { null, EventArgs.Empty });
+            Assert.Equal(PossessionRung.Collapse, director.CurrentRung);
+
+            await effect.ApplyAsync(fastContext, null, CancellationToken.None);
+            clock += TimeSpan.FromMinutes(2);
+            tick.Invoke(lockdown, new object?[] { null, EventArgs.Empty });
+            Assert.Equal(PossessionRung.ItKnows, director.CurrentRung);
+
+            // Panic and immediately re-trigger before Dispatcher.UIThread.RunJobs drains the queued RetargetWash(ItKnows).
+            PanicSurfaces.All.Single(s => s.Id == "possession").Stop(null);
+            await effect.ApplyAsync(fastContext, null, CancellationToken.None);
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            host.Frames.Frame(TimeSpan.Zero);
+            host.Frames.Frame(TimeSpan.FromMilliseconds(900));
+
+            var wash = Assert.IsType<Border>(Assert.Single(layer.Children));
+            Assert.Equal(0.04, wash.Opacity, 6);
+            Assert.Equal(0, host.Frames.Count);
+        }
+        finally
+        {
+            gated.ReleaseCharge.TrySetCanceled();
+            await effect.UndoAsync(TimeSpan.Zero);
+            await rival.UndoAsync(TimeSpan.Zero);
+            lockdown.Deactivate();
+            LockdownService.Current = oldLockdown;
+            ConditioningControlPanel.Avalonia.App.Possession = oldPossession;
             ConditioningControlPanel.CoreSettings.Current.LockdownTripwiresEnabled = tripwires;
             window.Close();
         }

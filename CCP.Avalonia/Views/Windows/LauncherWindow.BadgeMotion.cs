@@ -1,4 +1,4 @@
-// WPF LauncherWindow.TierBadge.cs:22-24,45-97; LauncherWindow.Fx.cs:105-117.
+// WPF LauncherWindow.TierBadge.cs:22-24,45-97; LauncherWindow.Fx.cs:51,84-120,187-237; MotionFx.cs:75-77,312-330.
 // Reused from fin-win-launcher; all motion shares the existing parked frame clock.
 using System;
 using Avalonia;
@@ -7,35 +7,70 @@ using Env = ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env;
 namespace ConditioningControlPanel.Avalonia.Views.Windows;
 public partial class LauncherWindow
 {
+    private const double DotBreathSeconds = 2.6, DotMinOpacity = 0.55, DotMaxOpacity = 1.0, DotIdleOpacity = 0.35;
     private readonly ScaleTransform _tierBigScale = new(1, 1);
     private readonly RotateTransform _tierTilt = new();
     private double _wobbleIn = 8, _wobbleT = -1, _badgePopT = -1, _dotTime;
-    private bool _dotRunning;
+    private bool _dotBreathing, _dotClosed, _dotPanicked;
     private static readonly double[] WobbleTimes = { 0, 0.15, 0.35, 0.55, 0.75, 1 }, WobbleAngles = { 0, -9, 7.2, -4.05, 1.8, 0 };
+
     private void HookBadgeMotion()
     {
         TierBadge.RenderTransform = _tierTilt;
         TierBadge.RenderTransformOrigin = RelativePoint.Center;
         TierBadgeBig.RenderTransform = _tierBigScale;
         TierBadgeBig.RenderTransformOrigin = RelativePoint.Center;
+        Closed += (_, _) => _dotClosed = true;
     }
+
+    // WPF LauncherWindow.Fx.cs:104-120: breathe only while running, active, live and Full ambient motion.
+    private void SyncRunningDot()
+    {
+        bool running = CoreEngine.IsRunning;
+        if (!running) _dotPanicked = false;
+        bool breathe = running && !_dotPanicked && FxLive && _fxActive && Env.AmbientAllowedByLevel && !_dotClosed;
+        if (!breathe) { StopRunningDot(running && !_dotPanicked); return; }
+        if (_dotBreathing) return;
+        _dotBreathing = true;
+        _dotTime = 0;
+        RunningDot.Opacity = DotMinOpacity;
+        EnsureFxClock();
+    }
+
+    private void StopRunningDot(bool running)
+    {
+        _dotBreathing = false;
+        _dotTime = 0;
+        RunningDot.Opacity = running ? DotMaxOpacity : DotIdleOpacity;
+    }
+
+    internal static void StopRunningDotForPanic()
+    {
+        if (_window is not { } w) return;
+        w._dotPanicked = CoreEngine.IsRunning;
+        w.StopRunningDot(running: false);
+    }
+
     private bool StepBadgeMotion(double dt)
     {
         bool busy = false;
+        SyncRunningDot();
+        if (_dotBreathing)
+        {
+            busy = true;
+            _dotTime = (_dotTime + dt) % (2 * DotBreathSeconds);
+            RunningDot.Opacity = DotMinOpacity + (DotMaxOpacity - DotMinOpacity) * (1 - Math.Cos(Math.PI * _dotTime / DotBreathSeconds)) / 2;
+        }
         if (_fxActive && Env.AmbientAllowedByLevel)
         {
             busy = true;
-            bool running = CoreEngine.IsRunning;
-            if (running != _dotRunning) { _dotRunning = running; _dotTime = 0; }
-            _dotTime += dt;
-            RunningDot.Opacity = running ? 0.55 + 0.45 * (1 - Math.Cos(Math.PI * _dotTime / 2.6)) / 2 : 0.35;
             if ((_wobbleIn -= dt) <= 0)
             {
                 _wobbleIn = 8;
                 if (TierBadge.IsVisible && !TierBadgePopup.IsOpen) _wobbleT = 0;
             }
         }
-        else { RunningDot.Opacity = CoreEngine.IsRunning ? 1 : 0.35; _wobbleT = -1; _tierTilt.Angle = 0; }
+        else { _wobbleT = -1; _tierTilt.Angle = 0; }
         if (_wobbleT >= 0)
         {
             busy = true;
@@ -64,6 +99,7 @@ public partial class LauncherWindow
 
     private void ParkBadgeMotion()
     {
+        StopRunningDot(CoreEngine.IsRunning && !_dotPanicked);
         _tierTilt.Angle = 0;
         _wobbleT = _badgePopT = -1;
         TierBadgePopup.IsOpen = false;

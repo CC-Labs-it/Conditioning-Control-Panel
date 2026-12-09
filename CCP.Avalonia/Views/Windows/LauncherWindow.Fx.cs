@@ -4,7 +4,7 @@
 // Services/Launcher/LauncherSfx.cs (the cues; the melody is Core's LauncherMelody).
 // WPF runs one storyboard per tween; here ONE frame clock steps every tween, and only while the launcher is shown
 // and not minimised (P01) and something is moving. It stops the moment nothing is. No allocation per frame.
-// Not ported (docs/avalonia-parity.html win-launcher): running-dot breath. The sparkle trail is LauncherWindow.Trail.cs.
+// Running-dot breath lives in LauncherWindow.BadgeMotion.cs; the sparkle trail is LauncherWindow.Trail.cs.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -121,8 +121,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // can refill the queue faster than software painting drains it, starving input.
             _fxClock = new FrameClock(this) { Interval = TimeSpan.FromSeconds(1d / 30) };
             HookSheens();
-            AmbientFxCanvas.Env.MotionGateChanged += RefreshCometGate;
-            Closed += (_, _) => AmbientFxCanvas.Env.MotionGateChanged -= RefreshCometGate;
+            AmbientFxCanvas.Env.MotionGateChanged += OnMotionGateChanged;
+            Closed += (_, _) => AmbientFxCanvas.Env.MotionGateChanged -= OnMotionGateChanged;
             HookBadgeMotion();
             _fxClock.Tick += (_, _) =>
             {
@@ -162,7 +162,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 {
                     if (FxLive)
                     {
-                        EnsureFxClock(); QueuePanelComet(); StartDoorReels();   // WPF Choreo.cs:113 ChoreoUnpark
+                        EnsureFxClock(); QueuePanelComet(); SyncRunningDot(); StartDoorReels();   // WPF Choreo.cs:113 ChoreoUnpark
                         if (_fxActive && WordmarkSheenGap is null) ArmWordmarkSheenGap();   // FxPark stopped the gap
                     }
                     else FxPark();
@@ -222,6 +222,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 }, DispatcherPriority.Loaded);
                 StartWordmarkSheen();
                 StartSheens();
+                SyncRunningDot();
                 EnsureFxClock();
             }
             catch (Exception ex) { Log.Debug(ex, "[Launcher] FxOnShown failed"); }
@@ -377,6 +378,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _fxActive = active;
             if (!active) { ClearHoverComet(); ClearTrail(); }
             RefreshPanelComet();
+            SyncRunningDot();
             if (active) StartSheens(); else StopSheens();
             if (active) { EnsureFxClock(); OnEdgeActivated(); }
             else
@@ -385,6 +387,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 // WPF Backdrop.cs:246-275: ease home while visible with transitions, otherwise snap.
                 TargetDepth(0, 0);
             }
+        }
+
+        private void OnMotionGateChanged()
+        {
+            RefreshCometGate();
+            SyncRunningDot();
         }
 
         /// <summary>WPF OnEdgeActivated: focus coming back runs the shimmer and the glint, at most every 4 s.</summary>
@@ -672,9 +680,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             try
             {
-                if (anchor == null || !Env.AllowFeedbackParticles || !anchor.IsEffectivelyVisible || anchor.Bounds.Width <= 0) return;   // a press: kept on the CPU path (fix3 pop 1b)
+                if (anchor == null || !Env.FeedbackParticlesAllowedByLevel || !anchor.IsEffectivelyVisible || anchor.Bounds.Width <= 0) return;   // WPF LauncherWindow.Fx.cs:281: ParticlesAllowedByLevel, kept on CPU path
                 if (anchor.TranslatePoint(new Point(anchor.Bounds.Width / 2, anchor.Bounds.Height / 2), BurstLayer) is not { } p) return;
                 if (p.X < 0 || p.Y < 0 || p.X > BurstLayer.Bounds.Width || p.Y > BurstLayer.Bounds.Height) return;
+                BurstLayer.RunDuringShow = true;
                 BurstLayer.Burst(p.X, p.Y, color, count);
             }
             catch (Exception ex) { Log.Debug(ex, "[Launcher] burst failed"); }

@@ -114,6 +114,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             HookLauncherPanelFade();
             WirePanelDoorLink();   // declutter wave 2: Core PanelDoorLink's Lockdown check + fallback
             HookWindowChromeState();
+            // Wave 3: pause decorative shell clocks when unfocused (after first activation) and step down to 15 Hz during calm idle.
+            ConditioningControlPanel.Avalonia.Controls.Fx.TopLevelFrameSource.For(this).EnableWindowCadenceControl();
             // handledEventsToo: a drop the Sessions tab already imported must still clear the overlay.
             AddHandler(DragDrop.DropEvent, Window_Drop, RoutingStrategies.Bubble, handledEventsToo: true);
             AddHandler(DragDrop.DragEnterEvent, Window_DragEnter);
@@ -154,6 +156,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             InitializeDailyGiftRows();
             InitializeLapseRows();   // MainShellWindow.LapseRows.cs (WPF MainWindow.Inbox.cs MaybePostLapseRow)
             InitializeInboxBadge(); // MainShellWindow.Inbox.cs (WPF MainWindow.Inbox.cs:27)
+            WireNotificationHistory(); // MainShellWindow.NotificationHistory.cs (WPF MainWindow.xaml.cs:3767)
             InitializeIntakePassNudge();
             InitializeServerAnnouncement(); // MainShellWindow.Announcement.cs (WPF MainWindow.Marquee.cs:688)
             InitializeServerBanners(); // MainShellWindow.ServerBanners.cs (WPF MainWindow.Marquee.cs:649-826)
@@ -162,6 +165,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (Named<Grid>("RootGrid") is { } winterRoot) Overlays.WinterLayer.Attach(this, winterRoot, Overlays.WinterWindowKind.Panel);
             Controls.WinterGiftButton.Mount(this); // WPF WinterGiftButton.InstallMountHook: the present in WinterTopBarSlot, starts the gift service
             Platform.HolidayCardHead.Watch(this); // WPF HolidayCard.Watch: the holiday card, once per winter
+            Platform.YearOneCardHead.Watch(this); // WPF MainWindow.xaml.cs:268: Year One card when owed
             InitializeFirstVisitPulses(); // MainShellWindow.TabTransitions.cs (WPF MainWindow.xaml.cs:3795-3830)
             InitializeLockdownGreys(); // MainShellWindow.Lockdown.cs (WPF Lab.cs:612/707)
             InitializeLockdownDoseEngine(); // MainShellWindow.LockdownDose.cs (WPF LockdownDoseKeeper.Install)

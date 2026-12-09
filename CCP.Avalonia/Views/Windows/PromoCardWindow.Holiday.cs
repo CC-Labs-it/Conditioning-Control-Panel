@@ -33,11 +33,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private const double HolidayCardWidth = 420, EmiWidth = 176, ThanksMinSize = 12.5;
 
         /// <summary>What the card shows right now.</summary>
-        internal enum HolidayFace { Gift, Opened, Thanks }
+        internal enum HolidayFace { Gift, Opened, Thanks, YearOne }
 
         private readonly HolidayCardModel? _holiday;
         private HolidayFace _holidayFace = HolidayFace.Thanks;
-        private bool _holidayClaimed, _holidayFailed, _holidayWired;
+        private YearOnePresent? _yearOneHeld;
+        private bool _holidayClaimed, _holidayFailed, _holidayWired, _presentShown;
         private Grid? _emi;
         private Bitmap? _emiBody;
         private EmiFace? _emiFace;
@@ -97,7 +98,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             TagStamp.RenderTransformOrigin = RelativePoint.Center;
 
             _holidayFace = HolidayCardRules.Kind(_holiday!.Today(), SafeStatus()) == HolidayCardKind.Gift ? HolidayFace.Gift : HolidayFace.Thanks;
+            if (_holiday.StartOnPresent && SafePresent() is { } owed) { _yearOneHeld = owed; _holidayFace = HolidayFace.YearOne; }
             DrawHoliday();
+            if (_holidayFace == HolidayFace.YearOne && _emiFace != null) _emiFace.Face = Services.EmiDesk.EmiChains.SettleFace;
         }
 
         /// <summary>EMI as the desk draws her: the shipped body sprite and her face on the glass by the desk's own
@@ -136,6 +139,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>Draws the plate and the menu for the current state.</summary>
         private void DrawHoliday()
         {
+            if (_holidayFace == HolidayFace.YearOne && (_yearOneHeld ?? SafePresent()) is { } present) { DrawYearOne(present); return; }
             MessageText.Text = Loc.Get(_holidayFace == HolidayFace.Thanks ? "holiday_card_thanks_body" : "holiday_card_gift_body");
             FitHolidayLines();
             MenuStack.Children.Clear();
@@ -191,15 +195,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             if (_holiday == null || _leaving) return;
             var s = SafeStatus();
-            var next = _holidayClaimed && s is { Claimed: true } ? HolidayFace.Opened
+            var next = _holidayFace == HolidayFace.YearOne ? HolidayFace.YearOne
+                : _holidayClaimed && s is { Claimed: true } ? (SafePresent() != null ? HolidayFace.YearOne : HolidayFace.Opened)
                 : !_holidayFailed && HolidayCardRules.Kind(_holiday.Today(), s) == HolidayCardKind.Gift ? HolidayFace.Gift
                 : _holidayFace == HolidayFace.Opened ? HolidayFace.Opened
                 : HolidayFace.Thanks;
             if (next == _holidayFace) return;
             _holidayFace = next;
+            if (next == HolidayFace.YearOne) _yearOneHeld ??= SafePresent();
             DrawHoliday();
             if (IsVisible && Moves)
                 foreach (var row in MenuStack.Children) PopIn(row, 0, 0.8);
+            if (next == HolidayFace.YearOne) { if (_emiFace != null) _emiFace.Face = Services.EmiDesk.EmiChains.SettleFace; NotePresentShown(); return; }
             if (next != HolidayFace.Opened) return;
 
             // opened: she is pleased, the stars are on their way to the wallet, and the card lets itself out
@@ -253,11 +260,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
             catch (Exception ex) { Log.Debug("Holiday card snow: {E}", ex.Message); }
             SyncHoliday();
+            if (_holidayFace == HolidayFace.YearOne) NotePresentShown();
+        }
+
+        private void NotePresentShown()
+        {
+            if (_presentShown || !IsVisible) return;
+            _presentShown = true;
+            try { _holiday?.PresentShown?.Invoke(); } catch (Exception ex) { Log.Debug("Year One shown: {E}", ex.Message); }
         }
 
         private void StopHoliday()
         {
             _holidayLeave?.Stop();
+            StopYearOne();
             _emiBody?.Dispose();   // one sprite per card, freed when the card closes
             _emiBody = null;
             if (!_holidayWired) return;

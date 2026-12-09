@@ -1,10 +1,11 @@
 // WPF ChasterTabView.Fx.cs:80-89 (hover lifts), :161-182 (GlowDigits, hero clock count-up),
-// :899-911 (FxPop), MotionFx.cs:147-167,198-222 (Odometer, CapBloom).
+// :662-681 (FxBooked), :756-777 (FxLinking, FxLinked), :899-911 (FxPop), MotionFx.cs:147-167,198-222 (Odometer, CapBloom).
 // CTA press squish stays in ChasterTabView.Press.cs (PR #5894).
 using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Threading;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -12,6 +13,7 @@ using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Services.Chaster;
 using ConditioningControlPanel.Services.Safety;
 using Env = ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env;
 namespace ConditioningControlPanel.Avalonia.Views.Tabs;
@@ -34,6 +36,7 @@ public partial class ChasterTabView
     private IDisposable? _fxVis, _numVis, _preVis;
     private long _clockHoldStart, _capBloomStartTicks;
     private bool _clockHolding, _capBloomActive; private double _capBloomRiseSeconds;
+    private int _fxBurstGeneration;
 
     private void FxInit()
     {
@@ -60,14 +63,45 @@ public partial class ChasterTabView
             _fxVis?.Dispose(); _numVis?.Dispose(); _preVis?.Dispose(); _fxVis = _numVis = _preVis = null;
             Env.MotionGateChanged -= OnFxMotionGateChanged;
             CoreMods.ModChanged -= OnFxModChanged;
-            StopFxForPanic();
+            StopTransientFx();
         };
     }
 
-    internal void StopFxForPanic() { StopTagTug(); StopBursts(); foreach (var row in _rowPops.Keys.ToArray()) CancelRowPop(row); StopInteractionFx(resetBase: true); StopClockCountUp(snap: true); StopCalendarDraw(); }
-    private void OnFxVisibilityChanged() { if (!IsEffectivelyVisible) StopFxForPanic(); else { GlowDigits(); SyncHoverStates(); } }
-    private void OnFxMotionGateChanged() { GlowDigits(); if (!Env.AllowTransitions) { StopInteractionFx(resetBase: false); StopClockCountUp(snap: true); } }
+    internal void StopFxForPanic() { _linkCometPanicked = true; StopTransientFx(); }
+    private void StopTransientFx() { Interlocked.Increment(ref _fxBurstGeneration); StopLinkComet(); StopTagTug(); StopBursts(); StopCalendarSheetSwing(); HeroTitle.StopSwings(); foreach (var row in _rowPops.Keys.ToArray()) CancelRowPop(row); StopInteractionFx(resetBase: true); StopClockCountUp(snap: true); StopCalendarDraw(); }
+    private void OnFxVisibilityChanged() { if (!IsEffectivelyVisible) StopTransientFx(); else { GlowDigits(); SyncHoverStates(); } }
+    private void OnFxMotionGateChanged()
+    {
+        GlowDigits();
+        if (!Env.AllowFeedbackParticles || Env.PanelQuiet) BurstLayer.Stop();
+        if (Env.Level != MotionLevel.Full) HeroTitle.StopSwings();
+        if (!Env.AllowTransitions) { StopBursts(); StopInteractionFx(resetBase: false); StopClockCountUp(snap: true); }
+    }
     private void OnFxModChanged(object? sender, ModPackage mod) => Dispatcher.UIThread.Post(GlowDigits);
+    private bool IsScalePopActive(Control el) => _scales.TryGetValue(el, out var s) && s.PopActive;
+
+    /// <summary>WPF ChasterTabView.Fx.cs:662: balance pops and bursts, card shockwaves, tags pop, sheet nudges, padlocks jolt and spark.</summary>
+    private void FxBooked(int seconds, string eventId)
+    {
+        var colour = eventId == CircesTab.JackpotEventId ? JackpotColour : seconds > 0 ? CostColour : EarnColour;
+        FxPop(TxtBalance, 1.14);
+        BurstAt(TxtBalance, colour, 36);
+        Shockwave(StatTab, colour);
+        FxPop(PaperTag, 1.06);
+        FxPop(TxtTagAmount, 1.12);
+        if (CalendarTag.IsVisible) FxPop(CalendarTag, 1.2);
+        if (_calendarRing != null) FxPop(_calendarRing, 1.18);
+        NudgeCalendarSheet();
+        HeroTitle.Jolt();
+        if (HeroTitle.IsVisible && HeroTitle.Padlocks.LastOrDefault() is { } padlock)
+            BurstAt(padlock, CostColour, 18);
+    }
+
+    /// <summary>WPF ChasterTabView.Fx.cs:756: a comet laps the hero rim while the link wait is open.</summary>
+    private void FxLinking(bool on) { _linking = on; _linkCometPanicked = false; RefreshLinkComet(); }
+
+    /// <summary>WPF ChasterTabView.Fx.cs:769: the link landed, so the hero throws a shower.</summary>
+    private void FxLinked() { BurstAt(HeroCard, JackpotColour, 70); Shockwave(HeroCard, JackpotColour); }
 
     /// <summary>WPF ChasterTabView.Fx.cs:168: digits glow only when the tier allows glow, capped at the tier blur.</summary>
     internal void GlowDigits()

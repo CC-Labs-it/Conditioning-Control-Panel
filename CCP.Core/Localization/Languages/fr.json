@@ -6759,7 +6759,7 @@
   "lockdown_badge_end": "Terminer",
   "lockdown_badge_tooltip": "Le Lockdown est en cours. Cliquez pour ouvrir l'onglet Lockdown.",
   "lockdown_exit_gamble_warning": "La sortie de secours est un pari : gagne son petit jeu et tu pourras partir plus tôt,\n  si tu perds, le minuteur repart pour sa durée COMPLÈTE",
-  "lockdown_dose_engine_warning": "Le verrouillage démarre ou redémarre le moteur tant qu'une fonction est activée.",
+  "lockdown_dose_engine_warning": "Rien ne tourne ? Le verrouillage lance le moteur et choisit des fonctions pour toi. Si tu les coupes toutes, il choisit à nouveau, une de plus à chaque fois.",
   "lockdown_poss_safety_dose": "Rien ne tourne ? Le verrouillage choisit pour toi",
   "lockdown_poss_safety_dose_tip": "Un verrouillage refuse de tourner à vide. Moteur éteint au départ : il est lancé pour toi. Rien d'activé (ou tu coupes tout en cours de route) : la gardienne active des fonctions, une de plus à chaque fois, et rend tout à la fin du minuteur.",
   "st4_braindrain_audio_rate": "Fréquence audio",
@@ -9662,5 +9662,6 @@
   "btn_subliminal_messages": "Messages",
   "setting_lockcard_solve_by_voice": "Résoudre à la voix",
   "title_home_profile_signed_out": "Déconnecté des sites d’Accueil",
-  "msg_home_profile_signed_out": "Accueil a désormais son propre profil de navigateur, vous avez donc été déconnecté des sites que vous y utilisez. Reconnectez-vous à ces sites dans Accueil. Votre compte CCP, vos réglages et votre progression ne sont pas touchés."
+  "msg_home_profile_signed_out": "Accueil a désormais son propre profil de navigateur, vous avez donc été déconnecté des sites que vous y utilisez. Reconnectez-vous à ces sites dans Accueil. Votre compte CCP, vos réglages et votre progression ne sont pas touchés.",
+  "awareness_ocr_portal_refused": "L'autorisation de capture d'écran sous Wayland a été annulée. L'OCR d'écran reste désactivé jusqu'au redémarrage de CCP."
 }
