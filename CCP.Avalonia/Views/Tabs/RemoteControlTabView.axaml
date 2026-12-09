@@ -418,10 +418,9 @@
                                                Foreground="{StaticResource TabHueBrush}" FontSize="10" FontWeight="Bold"
                                                Margin="0,0,0,8"/>
                                     <StackPanel x:Name="RemoteStatusPanel" Orientation="Horizontal">
-                                        <!-- Fill is written from code on WPF; the placeholder keeps the
-                                             dot from being an invisible 10px hole in the render. -->
+                                        <!-- Fill is written from code only (green or orange with a session),
+                                             as WPF RemoteControlTabView.xaml:397: idle draws a bare 10px gap. -->
                                         <Ellipse x:Name="RemoteStatusDot" Width="10" Height="10"
-                                                 Fill="{DynamicResource TextMutedBrush}"
                                                  Margin="0,0,6,0" VerticalAlignment="Center"/>
                                         <TextBlock x:Name="TxtRemoteStatus"
                                                    Text="{loc:Str label_remote_idle}"
