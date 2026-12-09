@@ -47,11 +47,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         {
             if (span is not { } lockSpan)
             {
-                StopCalendarFx();
                 _tonightCell = null;
                 CalendarTag.IsVisible = false;
                 _calendarKey = null;
                 _calendarCells.Clear();
+                RefreshCalendarLoops();
                 CalendarRaffleKey.IsVisible = false;
                 Calendar.Children.Clear();
                 CalendarRow.IsVisible = false;

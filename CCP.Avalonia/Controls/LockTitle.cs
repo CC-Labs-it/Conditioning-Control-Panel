@@ -297,6 +297,8 @@ namespace ConditioningControlPanel.Avalonia.Controls
             Arm();
         }
 
+        internal void StopSwings() { _entryUntil = TimeSpan.MinValue; foreach (var g in _glyphs) { g.EntryAt = null; g.SwingMs = 0; } Apply(Now()); Arm(); }
+
         // ------------------------------------------------------------------ the clock
 
         private static readonly TimeSpan Land = TimeSpan.FromMilliseconds(DropMs * 0.55);

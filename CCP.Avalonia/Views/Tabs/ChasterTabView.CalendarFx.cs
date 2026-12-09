@@ -62,6 +62,7 @@ public partial class ChasterTabView
 
     private void RefreshCalendarLoops()
     {
+        if (_calendarRing != null) { _scales.Remove(_calendarRing); MaybeStopFxBeat(); }
         StopCalendarFx();
         _calendarTonight = _calendarCells.FirstOrDefault(c => c.Day.Today && !c.Day.IsKey).Square;
         _calendarKeyCell = _calendarCells.FirstOrDefault(c => c.Day.IsKey).Square;
@@ -73,6 +74,13 @@ public partial class ChasterTabView
         if (_calendarKeyCell != null) _calendarCometTimer.Start();
     }
 
+    private void StopCalendarSheetSwing()
+    {
+        _swingStart = -1;
+        if (Sheet.RenderTransform is RotateTransform tilt) tilt.Angle = -1.5;
+        if (_calendarRing == null || !AmbientFxCanvas.Env.AllowAmbientLoops) _calendarBeat?.Stop();
+    }
+
     private void StopCalendarFx()
     {
         StopCalendarDraw();
@@ -80,8 +88,8 @@ public partial class ChasterTabView
         _calendarBeat?.Stop();
         _calendarCometCanvas.Children.Clear();
         _calendarComet = null;
-        _cometStart = _swingStart = -1;
-        if (Sheet.RenderTransform is RotateTransform tilt) tilt.Angle = -1.5;
+        _cometStart = -1;
+        StopCalendarSheetSwing();
         if (_calendarRing?.RenderTransform is ScaleTransform ring) ring.ScaleX = ring.ScaleY = 1;
     }
 
@@ -131,7 +139,7 @@ public partial class ChasterTabView
             pop = 0.25 * Math.Max(0, 1 - (seconds - _cometStart - 1.6) / 0.38);
             if (pop == 0) _cometStart = -1;
         }
-        if (_calendarRing?.RenderTransform is ScaleTransform ring && AmbientFxCanvas.Env.AllowAmbientLoops)
+        if (_calendarRing?.RenderTransform is ScaleTransform ring && AmbientFxCanvas.Env.AllowAmbientLoops && !IsScalePopActive(_calendarRing))
             ring.ScaleX = ring.ScaleY = 1 + 0.02 * (1 - Math.Cos(Math.PI * seconds / 2.2)) + pop;
         if (_swingStart < 0 && (_calendarRing == null || !AmbientFxCanvas.Env.AllowAmbientLoops)) _calendarBeat?.Stop();
     }
