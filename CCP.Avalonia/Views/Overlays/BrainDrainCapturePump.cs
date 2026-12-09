@@ -67,7 +67,19 @@ internal sealed class BrainDrainCapturePump
     {
         if (_started) return;
         _started = true;
-        new Thread(Loop) { IsBackground = true, Name = "BrainDrain-Capture" }.Start();
+        // WPF BrainDrainCapturePump.cs:250-255: background, named, BelowNormal so the grab never competes with the UI.
+        new Thread(Loop) { IsBackground = true, Name = "BrainDrain-Capture", Priority = ThreadPriority.BelowNormal }.Start();
+    }
+
+    /// <summary>Set by <see cref="Shutdown"/> so a waiting pump wakes at once (WPF's <c>_wake</c>).</summary>
+    private readonly ManualResetEventSlim _wake = new(false);
+
+    /// <summary>WPF BrainDrainCapturePump.cs:329-330: the wait after a tick is the interval MINUS the tick's own work,
+    /// never below zero, so the pump holds its 30 or 60 fps however long the grab and the blur took.</summary>
+    internal static TimeSpan NextWait(TimeSpan interval, TimeSpan work)
+    {
+        var remaining = interval - work;
+        return remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
     }
 
     internal Frame? Take()
@@ -80,7 +92,11 @@ internal sealed class BrainDrainCapturePump
         }
     }
 
-    internal void Shutdown() => Interlocked.Exchange(ref _frame, Stopped)?.Dispose();
+    internal void Shutdown()
+    {
+        Interlocked.Exchange(ref _frame, Stopped)?.Dispose();
+        try { _wake.Set(); } catch (ObjectDisposedException) { }
+    }
 
     private void Loop()
     {
@@ -88,8 +104,10 @@ internal sealed class BrainDrainCapturePump
         // independent of the capture cadence and of the UI. The picture work runs here, never on the UI thread.
         var phase = System.Diagnostics.Stopwatch.StartNew();
         var fx = new BrainDrainFrameFx();
+        var tick = new System.Diagnostics.Stopwatch();
         while (!ReferenceEquals(Volatile.Read(ref _frame), Stopped))
         {
+            tick.Restart();
             Frame? frame = null;
             try
             {
@@ -110,7 +128,7 @@ internal sealed class BrainDrainCapturePump
                 }
             }
             if (ReferenceEquals(Volatile.Read(ref _frame), Stopped)) return;
-            Thread.Sleep(_interval);
+            _wake.Wait(NextWait(_interval, tick.Elapsed));
         }
     }
 
