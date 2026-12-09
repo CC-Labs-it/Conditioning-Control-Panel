@@ -37,6 +37,32 @@ public sealed class MindWipeTests
         finally { global::ConditioningControlPanel.Avalonia.App.FeatureUsed -= uses.Add; }
     });
 
+    // WPF MindWipeService.TriggerOnce (:870-881): with no clips every caller (Takeover, "wipe_once", the gaze
+    // reward) gets the warning box and nothing plays. With clips, no box.
+    [Fact]
+    public void No_clips_warns_every_trigger_once_caller_and_plays_nothing() => Run((player, voices, clock) =>
+    {
+        var (discover, warn) = (MindWipePlayer.DiscoverClips, MindWipePlayer.NoClipsWarning);
+        var warned = 0;
+        try
+        {
+            MindWipePlayer.DiscoverClips = _ => Array.Empty<string>();
+            MindWipePlayer.NoClipsWarning = () => warned++;
+            player.ReloadClips();
+            CoreMindWipe.TriggerOnce();                               // what Takeover, wipe_once and the gaze reward call
+            CoreMindWipe.TriggerOnce();
+            Assert.Equal(2, warned);
+            Assert.Empty(voices);
+
+            MindWipePlayer.DiscoverClips = discover;
+            player.ReloadClips();
+            CoreMindWipe.TriggerOnce();
+            Assert.Equal(2, warned);
+            Assert.Single(voices);
+        }
+        finally { (MindWipePlayer.DiscoverClips, MindWipePlayer.NoClipsWarning) = (discover, warn); }
+    });
+
     // Restack b84 (#3811): the bug report's recent sounds name a mind wipe clip, one-shot and loop.
     [Fact]
     public void PlayedClipsReachTheRecentSoundsRing() => Run((player, voices, clock) =>

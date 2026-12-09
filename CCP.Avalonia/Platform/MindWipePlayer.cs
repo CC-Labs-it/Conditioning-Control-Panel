@@ -132,9 +132,12 @@ namespace ConditioningControlPanel.Avalonia.Platform
             try { if (_loop != null) _loop.Volume = gain; } catch (Exception ex) { Log.Debug(ex, "MindWipe: loop gain"); }
         }
 
+        /// <summary>Clip discovery; tests swap it (the test host ships the legacy clips).</summary>
+        internal static Func<string?, string[]> DiscoverClips = MindWipeSchedule.DiscoverClips;
+
         internal void ReloadClips()
         {
-            var clips = MindWipeSchedule.DiscoverClips(CoreSettings.Current.MindWipeAudioPath);
+            var clips = DiscoverClips(CoreSettings.Current.MindWipeAudioPath);
             lock (_lock) _clips = clips;
         }
 
@@ -228,10 +231,42 @@ namespace ConditioningControlPanel.Avalonia.Platform
             long generation;
             lock (_lock)
             {
-                _volume = MindWipeSchedule.ClampVolume(CoreSettings.Current.MindWipeVolume / 100.0);
-                generation = ++_generation;
+                // WPF MindWipeService.cs:870-881: no clips is a warning box for every caller (Takeover, the voice
+                // command, the gaze reward; the card checks first itself), and the saved volume is left alone.
+                if (_clips.Length == 0) generation = -1;
+                else
+                {
+                    _volume = MindWipeSchedule.ClampVolume(CoreSettings.Current.MindWipeVolume / 100.0);
+                    generation = ++_generation;
+                }
+            }
+            if (generation < 0)
+            {
+                Log.Warning("MindWipe: No audio files available in assets/mindwipe/");
+                try { NoClipsWarning(); } catch (Exception ex) { Log.Debug(ex, "MindWipe: no-clips warning"); }
+                return;
             }
             PlayOnce(generation);
+        }
+
+        /// <summary>WPF's <c>MessageBox.Show(mindwipe_no_audio_files, mindwipe_title)</c>, on the UI thread over the
+        /// panel. Stricter, kept: never in the post-panic quiet, and one box at a time. Tests swap it.</summary>
+        internal static Action NoClipsWarning = () => global::Avalonia.Threading.Dispatcher.UIThread.Post(ShowNoClipsBox);
+        private static bool _noClipsBoxOpen;
+
+        private static async void ShowNoClipsBox()
+        {
+            if (_noClipsBoxOpen || ConditioningControlPanel.Services.Safety.PanicAftermath.TriggersSilenced()) return;
+            _noClipsBoxOpen = true;
+            try
+            {
+                var lifetime = global::Avalonia.Application.Current?.ApplicationLifetime
+                    as global::Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime;
+                await new Views.Dialogs.MessageDialog(ConditioningControlPanel.Localization.Loc.Get("mindwipe_title"), ConditioningControlPanel.Localization.Loc.Get("mindwipe_no_audio_files"), showCancel: false)
+                    .ShowDialogSafe(lifetime?.MainWindow);
+            }
+            catch (Exception ex) { Log.Debug(ex, "MindWipe: no-clips box"); }
+            finally { _noClipsBoxOpen = false; }
         }
 
         private void PlayOnce(long generation)
