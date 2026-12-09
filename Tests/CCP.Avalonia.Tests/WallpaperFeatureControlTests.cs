@@ -257,9 +257,17 @@ public sealed class WallpaperFeatureControlTests
                 try
                 {
                     var hint = page.FindControl<TextBlock>("TxtWpHint")!;
-                    Assert.True(hint.IsVisible, "even before it is switched on: the user learns why before trying");
+                    // WPF RefreshHint :201: off says nothing, as for a slideshow desktop on Windows.
+                    Assert.False(hint.IsVisible);
+                    s.CollageWallpaperEnabled = true;
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.True(hint.IsVisible, "switched on: the page says why nothing changes");
                     Assert.Equal(ConditioningControlPanel.Localization.Loc.GetF("hint_wallpaper_desktop_unsupported", "sway"), hint.Text);
                     Assert.Contains("sway", hint.Text);
+                    // Dynamic draws in a window, not through the setter: the setter's limit is not its reason.
+                    s.CollageMode = WallpaperMode.Dynamic;
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.NotEqual(ConditioningControlPanel.Localization.Loc.GetF("hint_wallpaper_desktop_unsupported", "sway"), hint.Text);
                 }
                 finally { w.Close(); }
             });
