@@ -120,6 +120,8 @@ public sealed partial class GameWindowTests
         Assert.Equal(("backroom", "backroom"), ((string?)init["from"], (string?)init["tab"]));
         Assert.Null(init["sheet"]);
         Assert.Null(init["walletAt"]);
+        Assert.Null(init["walletFly"]);   // WPF :610: only a wallet door's sheet has a wallet star
+        Assert.NotNull(init["fogColour"]); // WPF :626: every counter init, the game's sheet too
         CounterSheetViewTests.ShootIf(g.Window, "game-sheet-2-down.png");
 
         // Close: the sheet goes up (Motion Off cuts at once), the game is put back and its still dropped, then the game

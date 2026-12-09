@@ -158,10 +158,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         private static void Decorate(CounterSheetView view, JObject init, bool overGame)
         {
             // A sheet over a game leaves `sheet` out, so the page draws its own wallet line (no wallet bar there, WPF _isSheet).
-            if (!overGame) init["sheet"] = true;
-            if (view.WalletAt() is { } at) init["walletAt"] = new JObject { ["x"] = at.X, ["y"] = at.Y };
-            // The host draws the stars' last leg over its bar (wallet-stars) and counts its chip itself (WPF :649).
-            if (view.HostFlies) init["walletFly"] = true;
+            if (overGame) return;
+            init["sheet"] = true;
+            // WPF :610 `_isSheet && WalletAt()`: only a wallet door's sheet has a wallet star for the page's stars to fly to.
+            if (view.WalletAt() is { } at)
+            {
+                init["walletAt"] = new JObject { ["x"] = at.X, ["y"] = at.Y };
+                // The host draws the stars' last leg over its bar (wallet-stars) and counts its chip itself (WPF :614).
+                if (view.HostFlies) init["walletFly"] = true;
+            }
         }
 
         /// <summary>WPF OnPageMessage (:542): the page's stars reached or left the wallet (<c>wallet-land</c>), or their
@@ -169,6 +174,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         private static void OnStarFrame(CounterSheetView view, int session, JObject m)
         {
             if (session != _session) return;
+            // WPF :508/:513 `_isSheet`: over a game there is no wallet bar, so the page's star frames land nowhere.
+            if (_game != null) { Log.Debug("PrizeCounter: sheet message '{Type}' over a game, ignored", (string?)m["type"]); return; }
             switch ((string?)m["type"])
             {
                 case "wallet-land" when m["k"] is JValue { Type: JTokenType.Float or JTokenType.Integer } k:
@@ -218,7 +225,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// <summary>WPF PostKeptEscape (:460): an Escape the panel kept as the counter's back goes to the page.</summary>
         internal static void PostKeptEscape()
         {
-            if (_view is { } v && _session != 0) v.Post(_session, new { type = "kept-escape" });
+            if (_view is not { } v || _session == 0) return;
+            v.Post(_session, new { type = "kept-escape" });
+            v.FocusPage(_session);   // WPF :436 FocusWeb after the post
         }
     }
 }
