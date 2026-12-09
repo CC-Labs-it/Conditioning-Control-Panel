@@ -403,7 +403,7 @@ internal static class BrainDrainOverlay
     private static void ArmFadeBeat()
     {
         if (FadeBeat != null || Hosts.Count == 0) return;
-        FadeBeat = new BeatLoop(Hosts[0], _ => StepFade(), pauseWhenInactive: false);
+        FadeBeat = new BeatLoop(Hosts[0], t => { if (t > 0) StepFade(); }, pauseWhenInactive: false);   // Start steps at t = 0 at once; a timer first ticks one beat later
         FadeBeat.Start();
     }
 
