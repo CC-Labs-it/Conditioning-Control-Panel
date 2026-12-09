@@ -96,11 +96,21 @@ public sealed class FeatureIntroUpgradeTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public Task MissingNotesStaySilentWithoutSpendingCancelledUpgrade(bool cancelled) => Run("old-version", async shell =>
+    // WPF Marquee.cs:345-388: an upgrade with empty notes still shows What's New and stamps after it closes;
+    // a panic before it shows leaves the version owed (stricter here).
+    public Task MissingNotesStillShowWhatsNewUnlessPanicCancelled(bool cancelled) => Run("old-version", async shell =>
     {
         CoreReleaseContent.PatchNotesProvider = () => "";
         if (cancelled) MainShellWindow.StopUpgradeIntroForPanic(shell);
-        await shell.ShowWhatsNewIfNeeded();
+        var showing = shell.ShowWhatsNewIfNeeded();
+        await Step();
+        if (!cancelled)
+        {
+            var news = Assert.Single(shell.OwnedWindows.OfType<WhatsNewDialog>());
+            Assert.Equal("old-version", CoreSettings.Current.LastSeenVersion);
+            news.Close();
+        }
+        await showing;
         Assert.Empty(shell.OwnedWindows.OfType<WhatsNewDialog>());
         Assert.Equal(cancelled ? "old-version" : CoreReleaseContent.AppVersion, CoreSettings.Current.LastSeenVersion);
         Assert.False(StartupLadder.ModalPending);

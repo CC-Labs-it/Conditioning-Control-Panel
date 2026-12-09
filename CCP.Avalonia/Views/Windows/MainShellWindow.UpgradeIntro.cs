@@ -52,8 +52,8 @@ public partial class MainShellWindow
         var notes = CoreReleaseContent.PatchNotes;
         try
         {
-            // WPF Marquee.cs:311: fresh profiles stamp silently. Missing notes use the same fallback.
-            if (string.IsNullOrEmpty(previous) || string.IsNullOrWhiteSpace(notes))
+            // WPF Marquee.cs:311: fresh profiles stamp silently. Empty notes still show the dialog (Marquee.cs:345-388).
+            if (string.IsNullOrEmpty(previous))
             {
                 CoreSettings.Current.LastSeenVersion = version;
                 CoreSettings.Save();
