@@ -140,6 +140,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         // #4670: a tier reading or a closed grace repaints the open view (WPF OnPatreonTierChanged).
         private void PostEntitlement() => QueueRefresh();
 
+        /// <summary>WPF MainWindow.Patreon.cs BtnVisitPatreon_Click: the locked patron overlay's "Visit Patreon" opens
+        /// the creator page, through the head's one launcher (same door as AccountSettingsSection).</summary>
+        internal const string PatreonUrl = "https://www.patreon.com/CodeBambi";
+        private void BtnVisitPatreon_Click(object? sender, global::Avalonia.Interactivity.RoutedEventArgs e) =>
+            _ = Platform.ExternalOpener.OpenAsync(TopLevel.GetTopLevel(this), PatreonUrl);
+
         /// <summary>The live engine; on the headless render path a read-only load of the same file
         /// (nothing on that path ever saves it).</summary>
         private static AchievementEngine Engine =>
