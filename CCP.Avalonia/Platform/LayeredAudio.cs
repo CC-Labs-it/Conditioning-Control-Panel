@@ -165,12 +165,12 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
         /// <summary>A LibVLC player that loops its file forever. WPF's LoopingSampleProvider rewinds
         /// with no gap; reopening one player at EOF (Stop/Play) left a gap and opened the new stream
-        /// before our volume stuck. So it loops as <see cref="LibVlcAudio"/>'s LoopVoice does: the
+        /// before our volume stuck. So it loops as <see cref="OverlapLoop"/> does: the
         /// next copy starts <see cref="OverlapMs"/> before the current one ends, muted until its
         /// volume sticks.</summary>
         internal sealed class VlcLayerPlayer : ILayerPlayer
         {
-            private const int OverlapMs = 120;   // as LoopVoice (WPF CROSSFADE_OVERLAP_SECONDS)
+            private const int OverlapMs = 120;   // as OverlapLoop (WPF CROSSFADE_OVERLAP_SECONDS)
             private sealed class Copy(MediaPlayer player, Media media)
             {
                 public readonly MediaPlayer Player = player;
@@ -289,7 +289,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     if (_disposed || _newest != c || !c.Playing || c.Disposed) return;
                     var length = c.Player.Length;
                     if (length <= 0) return;   // unknown length: Retire restarts at the end
-                    var due = Math.Max(100, length - OverlapMs) - timeMs;   // LoopVoice's 100 ms floor
+                    var due = Math.Max(100, length - OverlapMs) - timeMs;   // OverlapLoop's 100 ms floor
                     if (due > 0)
                     {
                         _timerFor = c;
