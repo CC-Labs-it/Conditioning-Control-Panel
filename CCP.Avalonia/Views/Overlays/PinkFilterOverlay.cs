@@ -285,6 +285,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     _hostedFade.Dispose();
                     _hostedFade = null;
                     foreach (var h in Hosted) h.Root.Opacity = 1;
+                    QuestMinutes.Follow(true);
                 }
                 SyncSuper();
                 return;
@@ -398,6 +399,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (Hosted.Count > 0 && Windows.Count == 0 && GentleVisuals.On)
             {
                 if (_hostedFade != null) return;
+                QuestMinutes.Follow(false);   // WPF BaseLayer.SetActive: a fading-out tint is already hidden for the services
                 var fade = TimeSpan.FromSeconds(GentleVisuals.FadeSeconds);
                 foreach (var h in Hosted)
                 {
@@ -551,7 +553,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <summary>A Chaos run started or ended: move a live tint between the shared stage and its own window.</summary>
         internal static void RefreshForChaosRun()
         {
-            if (IsShowing && _hookedOwner is { } owner) Refresh(owner);
+            // Called from run cleanup (panic too): a failed move must not stop the rest of it.
+            try { if (IsShowing && _hookedOwner is { } owner) Refresh(owner); }
+            catch (Exception ex) { Log.Warning(ex, "Pink filter: Chaos run refresh failed"); }
         }
 
         private static void OnScreensChanged(object? sender, EventArgs e)

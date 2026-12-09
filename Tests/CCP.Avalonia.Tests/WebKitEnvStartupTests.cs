@@ -93,4 +93,25 @@ public class WebKitEnvStartupTests
         Assert.Equal("unset", lines[4]);
         Assert.Equal("unset", lines[5]);
     }
+
+    // #6454 review: a browser opened through xdg-open inherits .NET's environment copy, and with our PULSE_PROP in it
+    // WirePlumber would ignore the volume or mute the user saved for that browser.
+    [Theory]
+    [InlineData(false, null, "=state.restore-props=false", "unset")]
+    [InlineData(true, null, "=state.restore-props=false", "unset")]
+    [InlineData(false, "media.role=game", "=media.role=game", "=media.role=game")]
+    [InlineData(true, "media.role=game", "=media.role=game", "=media.role=game")]
+    public void PulsePropStaysOutOfLaunchedProgramsUnlessTheUserSetIt(bool nvidia, string? user, string native, string child)
+    {
+        if (!OperatingSystem.IsLinux()) Assert.Skip("PulseAudio and the libc environment are Linux only.");
+        var probe = Path.GetTempFileName();
+        try
+        {
+            if (!nvidia) File.Delete(probe);
+            var lines = Run(probe, null, null, user);
+            Assert.Equal(nvidia ? "unset =1" : "unset unset", lines[0]);
+            Assert.Equal(new[] { native, child }, new[] { lines[1], lines[6] });
+        }
+        finally { File.Delete(probe); }
+    }
 }

@@ -20,12 +20,12 @@ namespace ConditioningControlPanel.Avalonia
 
         private static void ApplyWebKitEnv()
         {
+            // Freeze .NET's environment snapshot to the clean inherited host environ before libc-only setenv.
+            _ = Environment.GetEnvironmentVariables();
             var pulse = ConditioningControlPanel.Services.LinuxWebKitEnv.PulseProp;
+            // libc only: programs .NET launches (xdg-open, a browser) get .NET's copy and must keep the user's saved volume and mute.
             if (ConditioningControlPanel.Services.LinuxWebKitEnv.PulsePropDefault(Environment.GetEnvironmentVariable(pulse)) is { } props)
-            {
-                Environment.SetEnvironmentVariable(pulse, props);
                 setenv(pulse, props, 0);
-            }
             var name = ConditioningControlPanel.Services.LinuxWebKitEnv.ForceShm;
             // CCP_NVIDIA_PROBE replaces the probe paths, as in the tarball launcher: the test seam (WebKitEnvStartupTests).
             var seam = Environment.GetEnvironmentVariable("CCP_NVIDIA_PROBE")?.Split(' ', StringSplitOptions.RemoveEmptyEntries);
@@ -74,7 +74,7 @@ namespace ConditioningControlPanel.Avalonia
                 DisableAtkBridge();   // before GTK init on the GLib thread
                 HideType1Fonts();   // before Skia or GTK first reads fontconfig
                 // --webkit-env-check prints native getenv values (disable and force-shm on one line, then PULSE_PROP and
-                // NO_AT_BRIDGE), then .NET's view of NO_AT_BRIDGE (WebKitEnvStartupTests).
+                // NO_AT_BRIDGE), then .NET's view of NO_AT_BRIDGE, then the PULSE_PROP .NET child processes get (WebKitEnvStartupTests).
                 if (Array.IndexOf(args, "--webkit-env-check") >= 0)
                 {
                     static string Format(string? v) => v is null ? "unset" : "=" + v;
@@ -91,6 +91,7 @@ namespace ConditioningControlPanel.Avalonia
                     Console.WriteLine(Format(Environment.GetEnvironmentVariable(atBridge)));
                     Console.WriteLine(Format(Environment.GetEnvironmentVariables()[atBridge] as string));
                     Console.WriteLine(Format(new System.Diagnostics.ProcessStartInfo().Environment.TryGetValue(atBridge, out var inherited) ? inherited : null));
+                    Console.WriteLine(new System.Diagnostics.ProcessStartInfo().Environment.TryGetValue(ConditioningControlPanel.Services.LinuxWebKitEnv.PulseProp, out var child) ? "=" + child : "unset");
                     return 0;
                 }
             }

@@ -1391,6 +1391,11 @@ Terms and Conditioning's Web Audio stream muted. WebView2 never touches the syst
 is not remembered for CCP streams. Not chosen: <code>WEBKIT_GST_ENABLE_AUDIO_MIXER=1</code>, which keeps element mute off the stream but still restores a stored mute.</li>
 <li>Residuals: airspace (Avalonia popups under the X11 child) and a shutdown-only SIGABRT seen once. (WebKitGTK's
 <code>web-process-terminated</code> is wired to <code>WebHost.BrowserProcessFailed</code> via <code>TrailerBrowserPolicy</code>.)</li>
+(libc <code>setenv</code> only, read by WebKitWebProcess and libVLC; programs .NET launches, such as a browser, do not get it) unless the user set <code>PULSE_PROP</code>.
+Cost: a per-app volume set in the desktop mixer is not remembered for CCP streams, and muting CCP there only reaches streams that are playing at that moment:
+each LibVLC one-shot opens a new stream, so the next sound plays. Not chosen: <code>WEBKIT_GST_ENABLE_AUDIO_MIXER=1</code>, which keeps element mute off the stream but still restores a stored mute.</li>
+<li>Residuals: airspace (Avalonia popups under the X11 child), a shutdown-only SIGABRT seen once, and Avalonia 12.1 surfaces no
+web-process-terminated event, so a future web-process crash would again freeze a page silently.</li>
 <li>Follow-up: drop the WPE <code>LinuxDependencies</code> entry, <code>linux_dep_wpe_unavailable</code> and the Flatpak WPE line once WPEPlatform lands or WPE is retired.</li>
 <li>Tests: <code>Tests/CCP.Avalonia.Tests/WebHostProbeTests.cs</code>, <code>Tests/CCP.Core.Tests/LinuxDependenciesTests.cs</code>
 (GstAudioSinkDependencyTests), each new row fail-proven by mutation.</li>
