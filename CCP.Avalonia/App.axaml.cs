@@ -490,7 +490,7 @@ namespace ConditioningControlPanel.Avalonia
             // reaches the gate's CachedProbe and still fails open, as WPF's strict pair does; no pactl at all
             // fails open without spawning it (distro-check F6).
             CoreQuests.CameraProbe = () => Platform.WindowsCameras.CameraPresent(OperatingSystem.IsWindows(),
-                Platform.WindowsCameras.EnumerateStrict, Platform.WindowsCameras.EnumerateMediaFoundationStrict,
+                Platform.WindowsCameras.EnumerateStrict, Platform.WindowsCameras.EnumerateWinRtStrict,
                 () => System.IO.Directory.EnumerateFiles("/dev", "video*").Any());
             CoreQuests.MicrophoneProbe = Platform.PulseMicSource.QuestMicrophoneProbe(
                 OperatingSystem.IsWindows(), Platform.WinMmMicSource.StrictDeviceCount);
