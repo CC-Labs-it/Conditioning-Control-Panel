@@ -63,7 +63,7 @@ public sealed class SubscribeStarRefreshTests
             Dispatcher.UIThread.RunJobs();
             var programs = shell.Named<ProgramsTabView>("ProgramsTab")!;
             programs.UseProgramLibrary(new[] { new ProgramDefinition { Id = "test-premium", Title = "Premium", Tier = ProgramTier.Premium } });
-            var list = programs.FindControl<ListBox>("ProgramLibraryList")!;
+            var list = programs.FindControl<ItemsControl>("ProgramLibraryList")!;
             ProgramBrowseItem Item() => ((IEnumerable<ProgramBrowseItem>)list.ItemsSource!).Single();
             var room = shell.Named<CompanionTabView>("CompanionTab")!.FindControl<CompanionRoomView>("Room")!;
             var permissions = room.FindControl<AiPermissionsGrid>("PermissionsZone")!;
