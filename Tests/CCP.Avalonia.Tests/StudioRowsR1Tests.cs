@@ -50,7 +50,7 @@ public sealed class StudioRowsR1Tests
     [Theory]
     [InlineData("Flash", 26, "flash")]
     [InlineData("Visuals", 6, "flash")]
-    [InlineData("BubblePop", 20, "bubbles")]
+    [InlineData("BubblePop", 21, "bubbles")]
     [InlineData("BubbleCount", 4, "bubblecount")]
     [InlineData("BouncingText", 19, "bouncingtext")]
     [InlineData("Subliminal", 11, "subliminal")]
