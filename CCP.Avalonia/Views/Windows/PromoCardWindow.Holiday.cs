@@ -24,8 +24,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     /// card in winter clothes. EMI is the hero, the menu is one button that opens today's gift, and after the 31st (or
     /// whenever there is no gift to open) the card only says thanks. It answers no announcement; Escape and panic close
     /// it at once. Rules and the once-per-winter stamp: CCP.Core HolidayCardRules, <see cref="HolidayCardHead"/>.
-    /// Not here yet: EMI's pixel Santa hat (row s22-winter-hats), and the spiral, sparkles and idle blink, which ride
-    /// the promo card art and its ambient clock (WPF PromoCardWindow.Art.cs) that this head does not draw.
+    /// EMI wears the pixel Santa hat, the promo spiral turns behind her and the sparkles move to the narrower card
+    /// (WPF Holiday.cs:91-96), and she blinks on the card's ambient clock (<see cref="StepHoliday"/>).
     /// </summary>
     public partial class PromoCardWindow
     {
@@ -93,6 +93,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             HeroBox.IsVisible = _emi != null;
             if (_emi != null) HeroBox.Children.Add(_emi);
             HeroLayout();
+
+            // the spiral turns behind her, the sparkles sit where the narrower card has room (WPF Holiday.cs:91-96)
+            double mid = (HolidayCardWidth - 6) / 2;
+            Canvas.SetLeft(SpiralImage, mid - 543);
+            Canvas.SetTop(SpiralImage, 24 + emiH * 0.52 - 543);
+            SparkleLayer.Children.Clear();
+            Sparkle(mid + 118, 58, 18, Gold); Sparkle(30, 132, 13, Violet); Sparkle(mid + 150, 214, 12, Pink);
 
             // TERMS: NONE, a red rubber stamp instead of the promo's ink tag
             TagStamp.Background = new SolidColorBrush(Color.FromArgb(0xE6, Paper.R, Paper.G, Paper.B));

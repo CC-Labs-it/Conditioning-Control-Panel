@@ -95,6 +95,13 @@ public sealed class RemoteRelayTests
             log.Clear();
             Assert.Null(RemoteCommands.Execute("trigger_panic", null));
             Assert.Equal(new[] { "pulses", "stop", "close" }, log);
+            // A head that seeds the panic stop ends Takeover there instead of re-arming it (owner 2026-12-02).
+            s.AutonomyModeEnabled = true;
+            log.Clear();
+            RemoteCommands.AutonomyPanicStop = () => log.Add("panic stop");
+            try { Assert.Null(RemoteCommands.Execute("trigger_panic", null)); }
+            finally { RemoteCommands.AutonomyPanicStop = null; }
+            Assert.Equal(new[] { "panic stop", "close" }, log);
 
             s.AutonomyModeEnabled = true;
             var f = new FakeRelay();
@@ -1468,17 +1475,17 @@ public sealed class RemoteRelayTests
     {
         var f = new FakeRelay();
         using var r = Relay(f);
-        Assert.False(await r.SendMoreSignalAsync());
+        Assert.False(await r.SendSignalAsync("more"));
         await r.StartAsync("light");
         Assert.True((await r.SendEmoteAsync("hello", "", "custom")).ok);
-        Assert.True(await r.SendMoreSignalAsync());
+        Assert.True(await r.SendSignalAsync("more"));
         var body = f.Seen.Last(s => s.Path == "/v2/remote/emote").Body;
         Assert.Equal("uid-1", (string?)body["unified_id"]);
         Assert.Equal("more", (string?)body["text"]);
         Assert.Equal("", (string?)body["icon"]);
         Assert.Equal("signal", (string?)body["kind"]);
         f.Answer = _ => Json(HttpStatusCode.ServiceUnavailable, "{}");
-        Assert.False(await r.SendMoreSignalAsync());
+        Assert.False(await r.SendSignalAsync("more"));
         await r.StopAsync();
     }
 

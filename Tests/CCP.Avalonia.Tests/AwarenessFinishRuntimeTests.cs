@@ -90,6 +90,45 @@ public sealed class AwarenessFinishRuntimeTests
         return Task.CompletedTask;
     });
 
+    [Fact]   // WPF KeywordTriggerService.DispatchActionsAsync :1427-1432 / DispatchActionAsync :1503: action order
+    public Task CommentGoesOutInItsPlaceInTheActionList() => Run(async (engine, s, lines) =>
+    {
+        var saved = (CoreAudio.PlayStoppableProvider, CoreSession.IsEngineRunningProvider, CoreSession.IsSessionRunningProvider);
+        var file = System.IO.Path.GetTempFileName();
+        var order = new List<string>();
+        try
+        {
+            CoreAudio.PlayStoppableProvider = (_, _, _, _, _) => { order.Add("clip"); return () => { }; };
+            CoreSession.IsEngineRunningProvider = () => true;
+            CoreSession.IsSessionRunningProvider = () => false;
+            KeywordAvatarComment.Deliver = (line, _, _) => order.Add("comment");
+            var gap = new TaskCompletionSource();
+            engine.Delay = (_, _) => gap.Task;
+            s.KeywordTriggers = new() { new() { Keyword = "sit", CooldownSeconds = 0, Actions = new() {
+                new PlayAudioAction { FilePath = file, PlayCount = 2, DelayBetweenMs = 50, DuckSystemAudio = false },
+                new AvatarCommentAction { FallbackPhraseCategory = "PuppyPraise" } } } };
+            foreach (var c in "sit") engine.Character(c);
+            Assert.Equal(new[] { "clip" }, order);   // the comment waits for the audio action before it
+            gap.SetResult();
+            await engine.LastDispatch.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(new[] { "clip", "clip", "comment" }, order);
+
+            order.Clear();
+            s.KeywordTriggers = new() { new() { Keyword = "lie", CooldownSeconds = 0, Actions = new() {
+                new AvatarCommentAction { FallbackPhraseCategory = "PuppyPraise" },
+                new PlayAudioAction { FilePath = file, DuckSystemAudio = false } } } };
+            engine.Now = () => DateTime.Now.AddSeconds(5);   // past the global cooldown (1 s floor)
+            foreach (var c in "lie") engine.Character(c);
+            await engine.LastDispatch.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(new[] { "comment", "clip" }, order);
+        }
+        finally
+        {
+            (CoreAudio.PlayStoppableProvider, CoreSession.IsEngineRunningProvider, CoreSession.IsSessionRunningProvider) = saved;
+            System.IO.File.Delete(file);
+        }
+    });
+
     [Fact]
     public Task TypedMergedCommentsUseFirstEnabledActionOnce() => Run((engine, s, lines) =>
     {

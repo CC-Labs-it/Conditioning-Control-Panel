@@ -370,8 +370,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             SetWeeklyNavigable(weeklyCategory != null);
             if (weeklyDef != null && weekly != null)
             {
-                ImgWeeklyQuest.Source = GetQuestArt(weeklyDef);
                 TxtWeeklyQuestIcon.Emoji = weeklyDef.Icon;   // collapsed, as in WPF
+                // WPF :359-369: art that fails to load leaves the previous picture
                 if (GetQuestArt(weeklyDef) is { } weeklyArt) ImgWeeklyQuest.Source = weeklyArt;
                 TxtWeeklyQuestName.Text = CoreMods.MakeModAware(Localized(weeklyDef.LocalizedName, weeklyDef.Name));
                 TxtWeeklyQuestDesc.Text = CoreMods.MakeModAware(QuestVideoCopy.Describe(weeklyDef.Category, Localized(weeklyDef.LocalizedDescription, weeklyDef.Description), Loc.Get));

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Threading;
@@ -216,6 +217,14 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
         internal static string ModelDir = Path.Combine(AppContext.BaseDirectory, "Resources", "Models");
 
+        /// <summary>WPF ResolveModelPaths (WebcamTrackingService.cs:856): all four files are there before the camera opens.</summary>
+        private static bool ModelFilesPresent() =>
+            new[] { "face_detection_short_range.onnx", "blazeface_anchors.json", "face_landmark.onnx", "iris_landmark.onnx" }
+                .All(f => ModelFileExists(Path.Combine(ModelDir, f)));
+
+        /// <summary>Tests let a missing file through so the model load itself fails (the ETW latch test).</summary>
+        internal static Func<string, bool> ModelFileExists = File.Exists;
+
         public event Action? OnBlink;
         public event Action? OnMouthOpen;
         /// <summary>Eyes held shut past BlinkDetector.EyesClosedLongMs (WPF OnEyesClosedLong).</summary>
@@ -416,33 +425,15 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     LastError = "Webcam tracking is unavailable: the OpenCV library could not be loaded on this system.";
                     return false;
                 }
-                // Models before the camera (WPF opens the camera first), so the stages swap places.
-                Progress(0.25, "Loading AI models…");
-                try
+                // WPF WebcamTrackingService.cs:856-862: the model files are found before the camera opens.
+                if (!ModelFilesPresent())
                 {
-                    run.Face = new BlazeFaceDetector(Path.Combine(ModelDir, "face_detection_short_range.onnx"), Path.Combine(ModelDir, "blazeface_anchors.json"));
-                    run.Mesh = new FaceMeshDetector(Path.Combine(ModelDir, "face_landmark.onnx"));
-                    run.Iris = new IrisDetector(Path.Combine(ModelDir, "iris_landmark.onnx"));
-                }
-                catch (Exception ex)
-                {
-                    // WPF :1770-1789: an ETW registration failure will not recover this session, so later
-                    // starts refuse at once instead of loading the models again.
-                    if (IsEtwFailure(ex))
-                    {
-                        ModelInitPermanentlyFailed = true;
-                        Log.Warning("[Webcam] ONNX Runtime cannot initialize because Windows Event Tracing (ETW) is restricted on this machine");
-                        LastError = Loc.Get("webcam_etw_unavailable_detail");
-                    }
-                    else
-                    {
-                        Log.Warning(ex, "[Webcam] eye-tracking models failed to load");
-                        LastError = "Webcam tracking is unavailable: the eye-tracking models could not be loaded.";
-                    }
-                    run.Release();
+                    Log.Warning("[Webcam] model files missing in {Dir}", ModelDir);
+                    LastError = "Webcam tracking is unavailable: the eye-tracking models could not be loaded.";
                     return false;
                 }
-                Progress(0.55, "Opening camera…");
+                // WPF :865 and :1311-1315: the camera opens first, at 0.25; a slow camera's retries step to 0.45.
+                Progress(0.25, "Opening camera…");
                 run.Source = SourceFactory();
                 int timedOut = 0; // apart from Stop: a timeout must not read as StartWasStopped
                 if (run.Source is OpenCvFrameSource capture)
@@ -451,7 +442,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     capture.Retrying = (attempt, total) =>
                     {
                         if (!capture.Abandoned())
-                            Progress(0.55 + 0.37 * (attempt - 1) / total, Loc.GetF("webcam_capture_retry_fmt", attempt, total));
+                            Progress(0.25 + 0.20 * (attempt - 1) / total, Loc.GetF("webcam_capture_retry_fmt", attempt, total));
                     };
                 }
                 bool opened;
@@ -503,11 +494,38 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     run.Release();
                     return false;
                 }
+                // WPF :871-877: the models load once the camera is open; a failure lets the camera go again.
+                Progress(0.55, "Loading AI models…");
+                try
+                {
+                    run.Face = new BlazeFaceDetector(Path.Combine(ModelDir, "face_detection_short_range.onnx"), Path.Combine(ModelDir, "blazeface_anchors.json"));
+                    run.Mesh = new FaceMeshDetector(Path.Combine(ModelDir, "face_landmark.onnx"));
+                    run.Iris = new IrisDetector(Path.Combine(ModelDir, "iris_landmark.onnx"));
+                }
+                catch (Exception ex)
+                {
+                    // WPF :1770-1789: an ETW registration failure will not recover this session, so later
+                    // starts refuse at once instead of loading the models again.
+                    if (IsEtwFailure(ex))
+                    {
+                        ModelInitPermanentlyFailed = true;
+                        Log.Warning("[Webcam] ONNX Runtime cannot initialize because Windows Event Tracing (ETW) is restricted on this machine");
+                        LastError = Loc.Get("webcam_etw_unavailable_detail");
+                    }
+                    else
+                    {
+                        Log.Warning(ex, "[Webcam] eye-tracking models failed to load");
+                        LastError = "Webcam tracking is unavailable: the eye-tracking models could not be loaded.";
+                    }
+                    run.Release();
+                    return false;
+                }
                 _blink.Reset();
                 _mouth.Reset();
                 _tongue.FaceMissing();
                 _gaze.Reset();
                 _longStare.Clear();
+                Progress(0.92, "Starting capture…");   // WPF :889, before the capture thread starts
                 run.Thread = new Thread(() => Loop(run)) { IsBackground = true, Name = "WebcamCapture", Priority = ThreadPriority.BelowNormal };
                 bool stale;
                 lock (_gate)
@@ -522,7 +540,6 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     run.Release();   // outside _gate: a slow driver close must not block Stop/StopAsync
                     return false;
                 }
-                Progress(0.92, "Starting capture…");
                 SetTrackingState(WebcamTrackingState.Tracking);
                 Progress(1.0, "Ready");
                 Log.Information("[Webcam] tracking started");

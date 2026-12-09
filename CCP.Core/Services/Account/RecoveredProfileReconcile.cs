@@ -20,12 +20,7 @@ namespace ConditioningControlPanel.Services
                 settings.HighestLevelEver = user.HighestLevelEver;
                 settings.CurrentSeason = user.CurrentSeason;
                 // WPF SkillTreeService.OnSeasonReset: permanent skills and fix charges survive.
-                settings.SeasonalStreakRecoveryUsed = false;
-                settings.CurrentStreak = 0;
-                settings.LastStreakDate = null;
-                settings.DailyQuestStreak = 0;
-                settings.LastDailyQuestDate = null;
-                settings.LastPerfectWeekStreakAwarded = 0;
+                ProfileAdopt.ClearSeasonalLatches(settings);
                 settings.SeasonResetPending = true;
                 ProfileAdopt.ClearXpWatermark(settings, "restore season rollover");
                 // WPF ProfileSyncService.cs:1420-1421: the restore rollover nudges the shell's season pass.

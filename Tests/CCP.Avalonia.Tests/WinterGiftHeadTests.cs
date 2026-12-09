@@ -97,6 +97,31 @@ public sealed class WinterGiftHeadTests
         }
     }
 
+    /// <summary>WPF WinterGiftButton.cs:186-192: each of the wiggle's keyframe segments runs its own SineEase
+    /// EaseInOut, so every cue is reached on time and the curve inside a segment is the segment's sine, not one
+    /// SineEaseInOut stretched over all 640 ms.</summary>
+    [Fact]
+    public void TheWiggleEasesEachKeyframeSegmentAsWpf()
+    {
+        var anim = WinterGiftButton.BuildWiggle();
+        Assert.Equal(TimeSpan.FromMilliseconds(640), anim.Duration);
+        Assert.Equal(WinterGiftButton.WiggleCues, System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Select(anim.Children, k => k.Cue.CueValue)));
+        var ease = Assert.IsType<WinterGiftButton.SegmentSineEase>(anim.Easing);
+        static double WpfSineInOut(double p) => 0.5 - Math.Cos(Math.PI * p) / 2;
+        var cues = WinterGiftButton.WiggleCues;
+        for (var i = 1; i < cues.Length; i++)
+        {
+            double a = cues[i - 1], b = cues[i];
+            Assert.Equal(a, ease.Ease(a), 9);
+            Assert.Equal(b, ease.Ease(b), 9);
+            foreach (var p in new[] { 0.1, 0.25, 0.5, 0.8 })
+                Assert.Equal(a + (b - a) * WpfSineInOut(p), ease.Ease(a + (b - a) * p), 9);
+        }
+        // The old curve: one SineEaseInOut over the whole run moves the first segment's quarter point elsewhere.
+        var t = 0.12 + 0.14 * 0.25;
+        Assert.NotEqual(new global::Avalonia.Animation.Easings.SineEaseInOut().Ease(t), ease.Ease(t), 3);
+    }
+
     [Fact]
     public Task BusyRetryAndReplayedReceiptCreditTheWalletOnce() => AvaloniaTestDispatcher.RunAsync(async () =>
     {

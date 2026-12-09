@@ -183,4 +183,30 @@ public sealed class BrainDrainCapturePumpTests
         finally { pump.Shutdown(); }
         Assert.Null(pump.Take());
     }
+
+    /// <summary>WPF BrainDrainCapturePump.cs:329-330: the pump waits the interval MINUS the tick's work, so it holds its
+    /// 30 or 60 fps (here it slept the whole interval after the work, so a 20 ms grab at 30 fps ran at 19).</summary>
+    [Theory]
+    [InlineData(33, 0, 33)]
+    [InlineData(33, 20, 13)]
+    [InlineData(17, 16, 1)]
+    [InlineData(33, 50, 0)]
+    public void ThePumpWaitsTheIntervalMinusTheWork(int interval, int work, int wait) =>
+        Assert.Equal(TimeSpan.FromMilliseconds(wait),
+            BrainDrainCapturePump.NextWait(TimeSpan.FromMilliseconds(interval), TimeSpan.FromMilliseconds(work)));
+
+    /// <summary>WPF BrainDrainCapturePump.cs:250-255 runs the pump BelowNormal, and its Shutdown wakes the wait at once
+    /// (:303-304), so a stopped pump's thread is gone without sleeping out its interval.</summary>
+    [Fact]
+    public void ThePumpRunsBelowNormalAndShutdownWakesIt()
+    {
+        Thread? worker = null;
+        var priority = ThreadPriority.Highest;
+        using var entered = new ManualResetEventSlim();
+        var pump = new BrainDrainCapturePump(() => { worker = Thread.CurrentThread; priority = worker.Priority; entered.Set(); return null; }, TimeSpan.FromSeconds(30));
+        Assert.True(entered.Wait(TimeSpan.FromSeconds(5)));
+        Assert.Equal(ThreadPriority.BelowNormal, priority);
+        pump.Shutdown();
+        Assert.True(worker!.Join(TimeSpan.FromSeconds(2)), "the pump slept out its interval after Shutdown");
+    }
 }

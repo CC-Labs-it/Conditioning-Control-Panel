@@ -622,7 +622,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 _stampPopArt!.Source = null;
                 _stampPopDone!.IsVisible = false;
                 _stampPopIcon!.IsVisible = false;
-                _stampPopName!.Text = info.IsWeekly ? "No weekly quest yet" : "No quest in this slot";
+                _stampPopName!.Margin = new Thickness(6, 0, 0, 0); // WPF :851 blanks the icon but keeps its 6 px right margin
+                _stampPopName.Text = info.IsWeekly ? "No weekly quest yet" : "No quest in this slot";
                 _stampPopDesc!.Text = "It will be here after the next roll.";
                 _stampPopXp!.Inlines = null;
                 _stampPopXp.Text = "";
@@ -637,7 +638,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _stampPopDone!.IsVisible = info.Completed;
             _stampPopIcon!.Kind = StampIcon(def.Icon);
             _stampPopIcon.IsVisible = true;
-            _stampPopName!.Text = QuestStampText(def.LocalizedName, def.Name);
+            _stampPopName!.Margin = default;
+            _stampPopName.Text = QuestStampText(def.LocalizedName, def.Name);
             _stampPopDesc!.Text = QuestStampText(def.LocalizedDescription, def.Description);
             var (xp, streak, reroll) = QuestsTabView.ComputeQuestXpDisplay(def, CoreSettings.Current);
             _stampPopXp!.Inlines = new InlineCollection

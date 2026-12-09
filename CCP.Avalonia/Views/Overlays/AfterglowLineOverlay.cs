@@ -83,8 +83,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static AfterglowLineCanvas? Canvas => _canvas;
 
         /// <summary>Afterglow can run right now: the star is on (tier, switch and base, Core's gate) and
-        /// this platform can show the line.</summary>
-        internal static bool Runs() => SuperAccess.IsOn(SuperEffect.Afterglow) && SurfaceAvailable();
+        /// this platform can show the line, under the "Unified overlay renderer" switch (WPF
+        /// <c>AfterglowLineLayer.cs:71</c> and <c>SubliminalService.AfterglowRestsCard</c> ask <c>App.CompositorEnabled</c>).</summary>
+        internal static bool Runs() => SuperAccess.IsOn(SuperEffect.Afterglow) && CoreSettings.Current.UnifiedOverlayHost && SurfaceAvailable();
 
         /// <summary>WPF <c>SubliminalService.AfterglowRestsCard</c>: should the ambient card rest this time.</summary>
         internal static bool RestsCard()

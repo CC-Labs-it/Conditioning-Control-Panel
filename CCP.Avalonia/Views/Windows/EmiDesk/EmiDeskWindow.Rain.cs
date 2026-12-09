@@ -57,7 +57,7 @@ public partial class EmiDeskWindow
                 if (!_rainOfferSent) { _rainOfferSent = true; FireRainOffer(); }
                 return;
             }
-            if (elapsed >= 10000) { CloseRainGlass(); return; }
+            if (elapsed >= 10000) { CloseRainGlass(declined: true); return; }   // WPF Glass.cs:411-412 untouched expiry
             double height = _glassCanvas.Height;
             for (int i = 0; i < _rainDrops.Count; i++)
                 Canvas.SetTop(_rainDrops[i], ((_rainOffsets[i] + elapsed * (0.035 + (i % 4) * 0.012)) % (height + 40)) - 20);
@@ -109,7 +109,7 @@ public partial class EmiDeskWindow
             RainTick(null, EventArgs.Empty);
             return true;
         }
-        catch (Exception ex) { Log.Debug(ex, "[EmiDesk] rain channel failed"); CloseRainGlass(); return false; }
+        catch (Exception ex) { Log.Debug(ex, "[EmiDesk] rain channel failed"); CloseRainGlass(silent: true); return false; }
     }
 
     private void PaintRainGlitch()
@@ -132,12 +132,13 @@ public partial class EmiDeskWindow
         if (GlassClicked()) { handled = true; return; }
         if (!_rainGlass) return;
         handled = true;
-        CloseRainGlass();
+        CloseRainGlass(declined: false);   // WPF Glass.cs:113-118: close (face, wrong roll), then fire
         EmiOffers.FireRain(fromAsk: false, host: this);
-        MaybeLandWrong();
     }
 
-    private void CloseRainGlass()
+    // WPF has one CloseChannel for every channel, rain included (Glass.cs:440-491); the rain layer closes here
+    // and then shares the same exit tail.
+    private void CloseRainGlass(bool declined = false, bool silent = false)
     {
         bool wasLive = _rainGlass;
         _rainGlass = false;
@@ -153,11 +154,12 @@ public partial class EmiDeskWindow
         // The one idle clock restarts after any channel (WPF EmiDeskWindow.Glass.cs:462-463).
         _glassActivity = DateTime.UtcNow;
         _glassIdle = NextGlassIdle();
+        if (!silent) AfterChannelExit("rain", declined);
     }
 
     private void TearDownRain()
     {
-        CloseRainGlass();
+        CloseRainGlass(silent: true);
         CancelRainOffer();
         EmiGifRain.Stop();
     }

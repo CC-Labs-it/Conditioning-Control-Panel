@@ -50,7 +50,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             WaitQuiet = _ => WaitForVoiceConfirmationAsync(),
             ActiveModId = () => CoreMods.ActiveModId,
             OnUi = a => Dispatcher.UIThread.InvokeAsync(a).GetTask(),
-            HelpFromAvailable = true,
         });
 
         private Task _voiceConfirmationSpoken = Task.CompletedTask;
@@ -149,8 +148,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // Stop the runtime and its clip, leaving the saved Awareness switch alone.
             "keyword_off" => Platform.KeywordTriggerHead.Stop,
             // WPF VoiceCommandHost.cs:95: start the runtime (idempotent, behind awareness access) and give
-            // back the key source keyword_off took; the saved Awareness switch never changes.
-            "keyword_on" when Platform.KeywordTriggerHead.HasKeyboardInput => () =>
+            // back the key source keyword_off took; the saved Awareness switch never changes. Always in the
+            // grammar, as on WPF: without a key listener (Linux with no X11 hook) it still restarts the screen read.
+            "keyword_on" => () =>
             {
                 Platform.KeywordTriggerHead.Start();
                 Platform.KeywordTriggerHead.AttachKeyboard();
@@ -278,6 +278,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var sp = VoiceSpeech;
             if (sp?.IsAvailable != true || _avatarTubeWindow == null) return;
             if (Interlocked.CompareExchange(ref _voiceBusyFlag, 1, 0) != 0) return;
+            // The Takeover orb and readout follow every capture (TakeoverUi.cs); an engine seeded late is picked up here.
+            if (Dispatcher.UIThread.CheckAccess()) HookTakeoverVoiceUi(); else Dispatcher.UIThread.Post(HookTakeoverVoiceUi);
             var cts = new CancellationTokenSource();
             _voicePromptCts = cts;
             _userVoiceTurn = allowCommands;
@@ -291,13 +293,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     if (!CoreSettings.Current.SpokenMantrasEnabled) return;
                 }
                 if (cts.IsCancellationRequested) return;
-                // WPF OnSpeechPartial / OnSpeechLevel, for this prompt only.
-                EventHandler<string> partial = (_, t) => Dispatcher.UIThread.Post(() => ShowVoiceHeard(t));
-                EventHandler<double> level = (_, l) => Dispatcher.UIThread.Post(() => SetVoiceLevel(l));
-                sp.PartialTranscript += partial;
-                sp.LevelChanged += level;
-                try { await SpokenMantra.RunAsync(App.MantraVoice, MantraHost(sp, cts.Token), cts.Token).ConfigureAwait(false); }
-                finally { sp.PartialTranscript -= partial; sp.LevelChanged -= level; }
+                await SpokenMantra.RunAsync(App.MantraVoice, MantraHost(sp, cts.Token), cts.Token).ConfigureAwait(false);
             }
             catch (Exception ex) { Log.Warning(ex, "RequestVoiceCommand failed"); }
             finally

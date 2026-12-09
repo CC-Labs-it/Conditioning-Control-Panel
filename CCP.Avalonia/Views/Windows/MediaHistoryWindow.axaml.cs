@@ -38,7 +38,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     ///    download, emptied by the Scrolller off switch), not WPF's in-memory RemoteMediaCache. An online still
     ///    that cache still holds previews at once from the file it holds (WPF RemoteCached / ShowRemotePreview
     ///    with fetch false: never a fetch); anything else gets the streamed-only card with Copy link / Open source
-    ///    and, with remote-media consent, Load preview.
+    ///    and, with remote-media consent, Load preview. A non-Scrolller still a Load preview fetched is held in
+    ///    memory like WPF's (<see cref="MediaHistoryRemoteMemo"/>), so a later row click draws it without a fetch.
     ///  - LibVLC raises nothing for an unreadable clip, so the MediaFailed plate is decided up front
     ///    (<see cref="MediaHistoryPreviewRules.VideoLooksBroken"/>).
     /// </summary>
@@ -270,7 +271,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             // WPF RemoteMediaCache.IsCached: on this head the device cache (24 h, off switch), asked without a fetch.
             var plan = _plan = MediaHistoryPreviewRules.Plan(row.Entry.FilePath, row.Entry.Type, row.FileExists,
-                remoteCached: MediaHistoryPreviewRules.IsRemote(row.Entry.FilePath) && RemoteCached(row.Entry.FilePath),
+                remoteCached: MediaHistoryPreviewRules.IsRemote(row.Entry.FilePath)
+                    && (RemoteCached(row.Entry.FilePath) || MediaHistoryRemoteMemo.Contains(row.Entry.FilePath)),
                 remoteConsent: RemoteConsent());
 
             _previewPath.Text = plan.SourceText;
@@ -496,15 +498,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// thread; the generation guard drops a result whose row was deselected meanwhile.</summary>
         private async System.Threading.Tasks.Task ShowCachedRemoteAsync(string url, int generation)
         {
-            var file = RemoteCachedFile(url);
-            if (file == null)
+            // a non-Scrolller still a Load preview fetched is held in memory, as WPF's RemoteMediaCache holds it
+            var memo = MediaHistoryRemoteMemo.TryGet(url);
+            var file = memo == null ? RemoteCachedFile(url) : null;
+            if (memo == null && file == null)
             {
                 ShowStreamedOnlyCard();
                 return;
             }
             var decoded = await System.Threading.Tasks.Task.Run(() =>
             {
-                try { using var s = File.OpenRead(file); return Bitmap.DecodeToWidth(s, 720); }
+                try { using Stream s = memo != null ? new MemoryStream(memo, writable: false) : File.OpenRead(file!); return Bitmap.DecodeToWidth(s, 720); }
                 catch (Exception ex)
                 {
                     // swallow: a held file that cannot be read is the "no preview" card, never a dead pane
@@ -559,10 +563,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(20));
                 var bytes = await FetchRemote(url, cts.Token);
+                // WPF :311-336: a fetch that came back (empty, refused or unreadable) says "no preview"; only a
+                // thrown fetch (timeout, network) falls back to the streamed-only card
+                failure = "label_no_preview";
                 if (bytes != null)
                 {
-                    // The bytes were here and we could not read them: never say nothing was kept.
-                    failure = "label_no_preview";
+                    // WPF RemoteMediaCache.Store: a non-Scrolller still stays in memory for later row clicks
+                    MediaHistoryRemoteMemo.Store(url, bytes);
                     decoded = await System.Threading.Tasks.Task.Run(() =>
                     {
                         try { using var s = new MemoryStream(bytes); return Bitmap.DecodeToWidth(s, 720); }
@@ -663,9 +670,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (_mediaList.SelectedItem is not MediaHistoryRow row) return;
             var url = MediaHistoryPreviewRules.BrowsableUrl(row.Entry.FilePath);
             if (url == null) return;
-            // WPF BrowserLauncher.OpenUrlOrPrompt: on failure the link goes to the clipboard.
+            // WPF BrowserLauncher.OpenUrlOrPrompt (:62-82): on failure the link goes to the clipboard and a box says so.
             if (await ExternalOpener.OpenAsync(this, url)) return;
-            try { if (Clipboard is { } c) await c.SetTextAsync(url); } catch { }
+            await Dialogs.MessageDialog.ShowLinkCopiedAsync(this, url);
         }
 
         // ---- Chrome -------------------------------------------------------

@@ -105,6 +105,17 @@ namespace ConditioningControlPanel.Services
                 await ValidateAndRefreshUserAsync(forceRefresh: true);
             }
             finally { IsVerifying = false; }
+            RaiseAuthenticationChanged(true);   // WPF DiscordService.StartOAuthFlowAsync :77, after a completed flow only
+        }
+
+        /// <summary>WPF DiscordService.AuthenticationChanged: true after a completed sign-in, false on <see cref="Logout"/>.
+        /// The WPF head raises its own from its wrapper and never subscribes here.</summary>
+        public event EventHandler<bool>? AuthenticationChanged;
+
+        private void RaiseAuthenticationChanged(bool authenticated)
+        {
+            try { AuthenticationChanged?.Invoke(this, authenticated); }
+            catch (Exception ex) { Log.Debug("Discord AuthenticationChanged subscriber error: {Error}", ex.Message); }
         }
 
         /// <summary>Validate the user, refreshing if needed. Never throws: a failure leaves what was there.</summary>
@@ -296,6 +307,7 @@ namespace ConditioningControlPanel.Services
             ClearTokens();
             ClearUserInfo();
             Log.Information("Discord logout completed");
+            RaiseAuthenticationChanged(false);   // WPF DiscordService.Logout :383
         }
 
         /// <summary>
@@ -377,6 +389,68 @@ namespace ConditioningControlPanel.Services
             catch (Exception ex)
             {
                 Log.Error(ex, "Failed to share achievement to community");
+                return false;
+            }
+        }
+
+        /// <summary>WPF DiscordService.SendLevelUpWebhookAsync (Services/Account/DiscordService.cs:126-136): the
+        /// picture the community post carries for a level milestone.</summary>
+        public static string? LevelUpImageName(int level) => level switch
+        {
+            >= 150 => "PlatinumPuppet.png",
+            >= 125 => "BrainwashedSlavedoll.png",
+            >= 100 => "perfect_plastic_puppet.png",
+            >= 50 => "lv_50.png",
+            >= 20 => "Dumb_Bimbo.png",
+            >= 10 => "lv_10.png",
+            _ => null
+        };
+
+        /// <summary>
+        /// Send a level-up announcement to community Discord via server (WPF DiscordService.SendLevelUpWebhookAsync
+        /// :120-181: the same payload, path and header; the token is read only past the unified-id check).
+        /// </summary>
+        public async Task<bool> SendLevelUpWebhookAsync(int level, string name, string? unifiedId, Func<string?> authToken, string modThemeId)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(unifiedId)) return false;
+
+                var payload = new
+                {
+                    type = "level_up",
+                    display_name = name,
+                    unified_id = unifiedId,
+                    level = level,
+                    image_name = LevelUpImageName(level),
+                    // Lets the bot theme the post; legacy servers ignore it and keep using image_name.
+                    mod_id = modThemeId
+                };
+
+                var request = new HttpRequestMessage(HttpMethod.Post, "/discord/community-webhook")
+                {
+                    Content = JsonContent.Create(payload)
+                };
+                var token = authToken();
+                if (!string.IsNullOrEmpty(token))
+                    request.Headers.Add("X-Auth-Token", token);
+
+                var response = await Http.SendAsync(request);
+                var responseText = await response.Content.ReadAsStringAsync();
+
+                if (response.IsSuccessStatusCode)
+                {
+                    Log.Information("Level up shared to community: Level {Level} ({Status}, {Bytes} bytes)",
+                        level, (int)response.StatusCode, responseText?.Length ?? 0);
+                    return true;
+                }
+                Log.Warning("Level up share failed: {Status} (body {Bytes} bytes)",
+                    (int)response.StatusCode, responseText?.Length ?? 0);
+                return false;
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "Failed to share level up to community");
                 return false;
             }
         }

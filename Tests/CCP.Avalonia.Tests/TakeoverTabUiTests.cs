@@ -31,6 +31,18 @@ public sealed class TakeoverTabUiTests
         public void Dispose() => Disposed = true;
     }
 
+    [Fact]   // WPF MainWindow.Autonomy.cs:354-360: the wallpaper folder refusal, word for word on Windows
+    public void PersonalFolderRefusalReadsAsWpfOnWindows()
+    {
+        var nl = Environment.NewLine;
+        Assert.Equal("That folder is one of Windows' own - your Desktop, Documents, Pictures, Downloads, " +
+                     "your user folder or a whole drive." + nl + nl +
+                     "Every image sitting in it would become a wallpaper she can put on your screen, so pick a folder " +
+                     "you filled with wallpapers on purpose instead.",
+            ConditioningControlPanel.Avalonia.Views.Tabs.BambiTakeoverTabView.PersonalFolderRefusal(windows: true));
+        Assert.DoesNotContain("Windows", ConditioningControlPanel.Avalonia.Views.Tabs.BambiTakeoverTabView.PersonalFolderRefusal(windows: false));
+    }
+
     [Fact]
     public Task WatchdogSilencesChantBeforeLoopLockAndKeepsOptIn() => AvaloniaTestDispatcher.RunAsync(() =>
     {

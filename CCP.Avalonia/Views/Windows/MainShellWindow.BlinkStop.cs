@@ -32,7 +32,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// the tube's voice); Autonomy.CancelActivePulses; the session PAUSE + StopEngine (StartStop.cs:443-516:
         /// SkillTree, LockCardWindow.ForceCloseAll). Run in registry order.</summary>
         internal static readonly HashSet<string> BlinkStopIds = new()
-            { "dares-cards", "dares", "leash-task", "winter", "sparkle-flight", "goon-toys", "gaze-refine", "blink-trainer", "audio-playlist", "radio", "mantra-chant", "companion-audio", "mantra", "keyword-triggers", "takeover", "engine", "pink-rush", "lock-cards", "tube-speech" };
+            { "dares-cards", "dares", "leash-task", "winter", "sparkle-flight", "goon-toys", "gaze-refine", "blink-trainer", "audio-playlist", "radio", "mantra-chant", "companion-audio", "mantra", "keyword-triggers", "takeover", "engine", "pink-rush", "lock-cards", "tube-speech",
+              "lights-down", "wallpaper", "audio-duck" };
+        // lights-down, wallpaper, audio-duck: WPF KillAllAudio (App.xaml.cs:1960 LightsDownService.Panic, :2023-2024
+        // Wallpaper.StopCollage + Deactivate, :2032 Audio.ForceUnduck), the same rows as the remote stop (RemoteStopPass).
         // keyword-triggers: hard rule 6 (a stop gesture is never more permissive than the panic key) with the
         // owner call 2026-10-10 that panic switches keyword triggers off. The same registry row as the panic
         // pass (KeywordTriggerHead.SwitchOffForPanic, Awareness tab repaint), so there is one switch-off path.

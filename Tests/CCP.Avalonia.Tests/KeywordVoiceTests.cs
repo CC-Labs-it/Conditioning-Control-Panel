@@ -150,14 +150,16 @@ public class KeywordVoiceTests
     });
 
     [Fact]
-    public Task UnsupportedKeyboardHidesKeywordCommandsAndTabRow() => WithShell(shell =>
+    public Task UnsupportedKeyboardKeepsKeywordCommandsAsWpf() => WithShell(shell =>
     {
         KeywordTriggerHead.DetachKeyboard();
         KeywordTriggerHead.KeyboardSupportedForTests = null;
         Assert.Equal(OperatingSystem.IsWindows() && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CCP_USERDATA_DIR")),
             KeywordTriggerHead.HasKeyboardInput);
         KeywordTriggerHead.KeyboardSupportedForTests = false;
-        Assert.DoesNotContain("trigger words on", shell.VoiceCmds.Grammar());
+        // WPF AutonomyService.VoiceCommandHost.cs always carries keyword_on; without a key source it
+        // still restarts the screen read (audit c13 finding 4).
+        Assert.Contains("trigger words on", shell.VoiceCmds.Grammar());
         // Restack b188: stopping stays available without a key source (trunk ListeningKeywordStopTests).
         Assert.Contains("trigger words off", shell.VoiceCmds.Grammar());
         return Task.CompletedTask;

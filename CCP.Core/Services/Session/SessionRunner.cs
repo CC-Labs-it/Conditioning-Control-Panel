@@ -765,7 +765,8 @@ namespace ConditioningControlPanel.Services
             Step("engine", CoreEngine.Stop);   // MainWindow.Presets.cs:1951
             if (restored) Step("save-settings", () => CoreSettings.Save());
 
-            // XP actually banked: 0 while no head has a progression service (decision log).
+            // WPF SessionEngine.cs:429-430, 498: the log (and so the recap) carries the formula's finalXP, before
+            // the bank's skill and Cycle multipliers and whether or not the bank takes it (signed out).
             int xp = 0;
             StoppedXpAward = 0;
             if (completed)
@@ -774,12 +775,12 @@ namespace ConditioningControlPanel.Services
                 {
                     var award = SessionXp.Compute(session.BonusXP, PauseCount, s.PlayerLevel, elapsed);
                     StoppedXpAward = award;
-                    // Banked = what the ledger actually gained (a head's gate may refuse it, e.g. signed out).
+                    xp = award;
                     var before = ProfileAdopt.TotalXp(s);
                     CoreProgression.AddXP(award, "Session");
-                    xp = (int)Math.Round(ProfileAdopt.TotalXp(s) - before);
+                    var banked = (int)Math.Round(ProfileAdopt.TotalXp(s) - before);
                     Log.Information("Session completed: {Name}, XP: {XP} (banked {Banked}, paused {PauseCount}x, penalty: -{Penalty})",
-                        session.Name, award, xp, PauseCount, XPPenalty);
+                        session.Name, award, banked, PauseCount, XPPenalty);
                 });
                 // Dares: a finished session of a difficulty (CONTRACT "Counting", session).
                 Step("dares-session", () => Dares.DareTaps.RaiseSessionFinished(session.Difficulty));

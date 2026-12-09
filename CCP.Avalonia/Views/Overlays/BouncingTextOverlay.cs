@@ -296,29 +296,52 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             if (!_running) return;
             var s = CoreSettings.Current;
-            if (_wantHosted != WantsHosted(s)) { OnScreensChanged(null, EventArgs.Empty); return; }   // Show Over Videos moved: rebuild, keep a pause
-            Engine.RefreshSpeed(s);
-            Engine.RefreshFontSize(s);   // both re-measure the logos when their setting moved
-            Engine.RefreshFont(s);
-            ResetScrawlForFont();
-            foreach (var w in Windows) w.Restyle(Engine.FontSize, Family(), s.BouncingTextOpacity);
-            if (s.BouncingTextColorMode == 1) Engine.ApplyFixedColor(s);
-            for (var i = 0; i < Engine.Logos.Count; i++) UpdateText(i);
+            if (_wantHosted != WantsHosted(s)) OnScreensChanged(null, EventArgs.Empty);   // Show Over Videos moved: rebuild, keep a pause
+            else
+            {
+                Engine.RefreshSpeed(s);
+                Engine.RefreshFontSize(s);   // both re-measure the logos when their setting moved
+                Engine.RefreshFont(s);
+                ResetScrawlForFont();
+                foreach (var w in Windows) w.Restyle(Engine.FontSize, Family(), s.BouncingTextOpacity);
+                if (s.BouncingTextColorMode == 1) Engine.ApplyFixedColor(s);
+                for (var i = 0; i < Engine.Logos.Count; i++) UpdateText(i);
+            }
+            // WPF BouncingTextService.cs:528-535: Show Over Videos toggled mid-video resumes or pauses the loop at once.
+            if (_running && VideoPlaying()) PauseForVideo(!s.BouncingTextAlwaysOnTop);
         }
+
+        /// <summary>WPF <c>App.Video.IsPlaying</c>: a mandatory video is on screen (a seam for tests).</summary>
+        internal static Func<bool> VideoPlaying = () => CoreEngine.Video?.IsPlaying == true;
+
+        /// <summary>WPF Animate (BouncingTextService.cs:345-352) re-checks every frame: while a mandatory video plays and
+        /// Show Over Videos is off the words hide at once and the loop stops. True when this frame paused the loop.</summary>
+        internal static bool VideoGate()
+        {
+            if (!_running || _paused || !VideoPlaying() || CoreSettings.Current.BouncingTextAlwaysOnTop) return false;
+            PauseForVideo(true);
+            return true;
+        }
+
+        /// <summary>WPF FontPickerHelper.BundledFredoka: the stored value that means the Fredoka face bundled with the app.</summary>
+        internal const string BundledFredoka = "Fredoka (bundled)";
 
         /// <summary>The word and Scrawl stamp face: the picked font, then Segoe UI (Windows), then the bundled
         /// CCP Sans (Selawik with Segoe UI's line height), so Linux never falls to whatever fontconfig picks.</summary>
         internal static FontFamily Family()
         {
             var f = CoreSettings.Current.BouncingTextFont;
+            // WPF FontPickerHelper.Resolve: the "Fredoka (bundled)" sentinel is the app's own Fredoka face.
+            if (string.Equals(f?.Trim(), BundledFredoka, StringComparison.OrdinalIgnoreCase)) return new FontFamily(AppFonts.Fredoka);
             return new FontFamily(string.IsNullOrWhiteSpace(f) || !FontLetters.HasLetters(f) ? $"Segoe UI, {AppFonts.UiSans}" : $"{f}, Segoe UI, {AppFonts.UiSans}");
         }
 
-        private static (double, double) Measure(string text, int size)
+        // WPF BouncingTextService.MeasureText (:247-273): FormattedText.Width, the bounce box without trailing spaces.
+        internal static (double, double) Measure(string text, int size)
         {
             var ft = new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
                 new Typeface(Family(), FontStyle.Normal, FontWeight.Bold), size, Brushes.White);
-            return (ft.WidthIncludingTrailingWhitespace, ft.Height);
+            return (ft.Width, ft.Height);
         }
 
         private static void UpdateText(int i)
@@ -373,6 +396,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         private static void OnFrame(TimeSpan now)
         {
+            if (VideoGate()) return;   // the pause dropped this chain; the video's end resumes it
             NextFrame();
 
             // WPF Animate: baseline on the first frame, skip duplicates, clamp a stall at 0.1 s,

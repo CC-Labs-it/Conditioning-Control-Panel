@@ -235,15 +235,24 @@ public sealed class StaticBrushThreadTests
             },
             (brushes, pens) =>
             {
-                var tintPaint = typeof(BubbleOverlayWindow).GetMethod("TintPaint", BindingFlags.Static | BindingFlags.NonPublic);
-                Assert.NotNull(tintPaint);
-                var (tintFill, tintPen) = ((IBrush, IPen))tintPaint!.Invoke(null, new object[] { 0xFFAA55CCu })!;
-                brushes.Add(tintFill);
-                pens.Add(tintPen);
+                var tintGradient = typeof(BubbleOverlayWindow).GetMethod("TintGradient", BindingFlags.Static | BindingFlags.NonPublic);
+                Assert.NotNull(tintGradient);
+                brushes.Add((IBrush)tintGradient!.Invoke(null, new object[] { 0xFFAA55CCu, 1.0 })!);
+                // The Froth gold rim's cached pens (WPF 7 and 3 DIP), built off the dispatcher like the rest.
+                var rimPens = typeof(BubbleOverlayWindow).GetNestedType("Layer", BindingFlags.NonPublic)!
+                    .GetMethod("FrothRimPens", BindingFlags.Static | BindingFlags.NonPublic);
+                Assert.NotNull(rimPens);
+                var (halo, line) = ((IPen, IPen))rimPens!.Invoke(null, new object[] { 1.25 })!;
+                pens.Add(halo);
+                pens.Add(line);
             });
 
-        Assert.Equal(25, collected.Brushes.Count);   // + BubbleOverlay Brittle CrackBrush and BrittleGlow (Brittle glass port)
-        Assert.Equal(6, collected.Pens.Count);
+        Assert.Equal(27, collected.Brushes.Count);   // + BubbleOverlay Brittle CrackBrush and BrittleGlow (Brittle glass port); + the Froth rim gold and glow
+        // The tint lost its 3 px ring (WPF has none); + the two Froth rim pens. The fuse ring cache fills as other
+        // tests draw live bubbles, so its entries are counted as they stand (the count was order-dependent before).
+        var fuseCache = (System.Collections.IDictionary)typeof(BubbleOverlayWindow)
+            .GetField("FuseCache", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        Assert.Equal(5 + fuseCache.Count, collected.Pens.Count);
         Assert.Empty(collected.Drawings);
 
         RenderCollectedOnDispatcher(collected, () =>

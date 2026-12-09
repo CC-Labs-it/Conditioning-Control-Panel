@@ -310,8 +310,26 @@ public sealed class DeeperPlayerAudioTests
             endedReplay.End();
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(IconKind.Play, win.FindControl<ConditioningControlPanel.Avalonia.Controls.IconGlyph>("TxtPlayPauseGlyph")!.Kind);
-            Assert.Equal("0:00", win.FindControl<TextBlock>("TxtCurrent")!.Text);
+            // WPF HandlePlayerEnded (player.xaml.cs:1223-1228) keeps the reader at its end: the read-out and the
+            // playhead stay at the end across ticks, the clip stays loaded, and Play replays it from the start.
+            Invoke(win, "UiTimer_Tick", null, EventArgs.Empty);
+            Assert.Equal("1:35", win.FindControl<TextBlock>("TxtCurrent")!.Text);
+            Assert.Equal(1.0, (double)typeof(EnhancementPlayerWindow).GetMethod("Fraction", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(win, null)!, 3);
             Assert.Equal(Loc.Get("deeper_player_status_ended"), win.FindControl<TextBlock>("TxtStatus")!.Text);
+            Assert.False(endedReplay.Disposed);
+            if (Directory.Exists("C:/Projects"))
+            {
+                Directory.CreateDirectory("C:/Projects/ccp-p9-proof/y24");
+                HeadlessRendering.RenderLiveTree(win);
+                using var frame = win.CaptureRenderedFrame();
+                frame?.Save("C:/Projects/ccp-p9-proof/y24/01-player-audio-held-at-end.png");
+            }
+            Click(win, "BtnPlayPause");
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(endedReplay.Playing);
+            Assert.Equal(3, count);
+            Invoke(win, "UiTimer_Tick", null, EventArgs.Empty);
+            Assert.Equal("0:00", win.FindControl<TextBlock>("TxtCurrent")!.Text);
         }
         finally
         {
@@ -400,6 +418,82 @@ public sealed class DeeperPlayerAudioTests
         }
         finally { win.Close(); DeeperLocalAudio.Open = open; }
     });
+    // WPF EnhancementPlayerWindow.xaml.cs:2934-2960: a held Esc runs its own 50 ms timer (progress bar and the 3 s stop)
+    // that starts with the press and ends with the release; the player's 100 ms tick is not what drives it.
+    [Fact]
+    public Task HeldEscapeRunsOnItsOwnFiftyMillisecondBeat() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        var open = DeeperLocalAudio.Open;
+        var strict = CoreSettings.Current.StrictLockEnabled;
+        CoreSettings.Current.StrictLockEnabled = false;
+        var audio = new Audio();
+        DeeperLocalAudio.Open = _ => Task.FromResult<IDeeperLocalAudio?>(audio);
+        var now = DateTimeOffset.UtcNow;
+        var win = new EnhancementPlayerWindow(null, null) { LoadWaveformPeaks = NoPeaks, InputNow = () => now };
+        var step = typeof(ConditioningControlPanel.Avalonia.Helpers.BeatLoop).GetMethod("Step", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        try
+        {
+            win.Show();
+            win.OpenLocalMediaFile("hold.mp3");
+            Assert.Null(win.EscHoldBeat);
+            win.PlayerKey(Key.Escape);
+            Assert.NotNull(win.EscHoldBeat);
+            Assert.True(win.EscHoldBeat!.IsRunning);
+            Assert.Equal(TimeSpan.FromMilliseconds(50), win.EscHoldBeat.Interval);
+            Invoke(win, "EscapeUp");
+            Assert.False(win.EscHoldBeat.IsRunning);
+            win.PlayerKey(Key.Escape);
+            now = now.AddSeconds(1.2);
+            win.PlayerKey(Key.Escape, repeat: true);
+            step.Invoke(win.EscHoldBeat, null);
+            Assert.Equal(0.4, win.FindControl<ProgressBar>("HoldEscProgress")!.Value, 2);
+            now = now.AddSeconds(1.0);
+            win.PlayerKey(Key.Escape, repeat: true);
+            now = now.AddSeconds(0.9);
+            step.Invoke(win.EscHoldBeat, null);
+            Assert.True(audio.Disposed);
+            Assert.False(win.EscHoldBeat.IsRunning);
+            Assert.Equal(Loc.Get("deeper_player_status_escape_stopped"), win.FindControl<TextBlock>("TxtStatus")!.Text);
+        }
+        finally { win.Close(); DeeperLocalAudio.Open = open; CoreSettings.Current.StrictLockEnabled = strict; }
+        return Task.CompletedTask;
+    });
+
+    // WPF EnhancementPlayerWindow.Mission3.cs:707: an audio enhancement's mini-timeline ignores a press until the
+    // clip's length is known; once the clip is open the same press seeks.
+    [Fact]
+    public Task MiniTimelineIgnoresAPressBeforeTheAudioLengthIsKnown() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        var open = DeeperLocalAudio.Open;
+        var audio = new Audio();
+        DeeperLocalAudio.Open = _ => Task.FromResult<IDeeperLocalAudio?>(audio);
+        var win = new EnhancementPlayerWindow(new Enhancement { MediaType = MediaTypes.Audio, MediaSource = "*", Regions = { new Region { Id = "a", Start = 10, End = 80 } } }, "test")
+            { LoadWaveformPeaks = NoPeaks };
+        var current = typeof(EnhancementPlayerWindow).GetField("_currentSec", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        try
+        {
+            win.Show();
+            win.UpdateLayout();
+            var mini = win.FindControl<Canvas>("MiniTimelineCanvas")!;
+            Assert.True(mini.Bounds.Width > 0);
+            var half = mini.TranslatePoint(new Point(mini.Bounds.Width * 0.5, 4), win)!.Value;
+            win.MouseDown(half, MouseButton.Left);
+            win.MouseUp(half, MouseButton.Left);
+            Assert.Equal(0.0, (double)current.GetValue(win)!);
+            Invoke(win, "LoadAudio", "clip.mp3", false); // the clip alone, so the loaded enhancement stays
+            Dispatcher.UIThread.RunJobs();
+            win.UpdateLayout();
+            half = mini.TranslatePoint(new Point(mini.Bounds.Width * 0.5, 4), win)!.Value;
+            win.MouseDown(half, MouseButton.Left);
+            win.MouseUp(half, MouseButton.Left);
+            Assert.True(audio.PositionSeconds > 0);
+        }
+        finally { win.Close(); DeeperLocalAudio.Open = open; }
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task AudioEndPublishesTheLoadedPath() => AvaloniaTestDispatcher.RunAsync(() =>
     {

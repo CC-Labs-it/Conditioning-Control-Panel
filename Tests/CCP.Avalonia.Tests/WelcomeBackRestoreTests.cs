@@ -135,6 +135,43 @@ public sealed class WelcomeBackRestoreTests
         }
     });
 
+    // WPF App.xaml.cs:5089-5094: the startup look waits five seconds after arming before it reads the backup.
+    [Fact]
+    public Task TheStartupLookWaitsFiveSecondsFirst() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var saved = (CoreSettings.ServiceProvider, CoreAccount.UnifiedUserId, WelcomeBackOffer.NewBackup,
+            WelcomeBackOffer.Choose, WelcomeBackOffer.Present, WelcomeBackOffer.Shell);
+        var dir = Directory.CreateTempSubdirectory("welcome-wait-").FullName;
+        try
+        {
+            var service = new SettingsService();
+            CoreSettings.ServiceProvider = () => service;
+            service.Current.UnifiedId = CoreAccount.UnifiedUserId = "welcome-wait";
+            WelcomeBackOffer.ResetForTests();
+            Assert.Equal(System.TimeSpan.FromSeconds(5), WelcomeBackOffer.StartupDelay);
+            var wait = new TaskCompletionSource();
+            var peeks = 0;
+            WelcomeBackOffer.StartupWait = () => wait.Task;
+            WelcomeBackOffer.NewBackup = () => { peeks++; return NoBackupClient(); };
+            var unarmed = WelcomeBackOffer.StartupLookAsync();
+            Assert.True(unarmed.IsCompleted);   // no fresh settings file: no look at all
+            WelcomeBackOffer.Arm(true, dir);
+            var look = WelcomeBackOffer.StartupLookAsync();
+            for (var i = 0; i < 5; i++) await Task.Yield();
+            Assert.Equal(0, peeks);
+            wait.SetResult();
+            await look;
+            Assert.Equal(1, peeks);
+        }
+        finally
+        {
+            WelcomeBackOffer.ResetForTests();
+            (CoreSettings.ServiceProvider, CoreAccount.UnifiedUserId, WelcomeBackOffer.NewBackup,
+                WelcomeBackOffer.Choose, WelcomeBackOffer.Present, WelcomeBackOffer.Shell) = saved;
+            Directory.Delete(dir, true);
+        }
+    });
+
     [Fact]
     public Task ConcurrentLooksPeekOnceAndShowOneSheet() => AvaloniaTestDispatcher.RunAsync(async () =>
     {

@@ -227,8 +227,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             // WPF previews Escape on the tube before a focused control can handle it.
             AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
 
-            // Handlers the WPF XAML wired inline. Every one either only touches this view or is a
-            // stub below; none reaches a service.
+            // Handlers the WPF XAML wired inline; the ones that reach the companion live at the end of this file.
             _speechBubble.PointerEntered += (_, _) => _isMouseOverSpeechBubble = true;
             _speechBubble.PointerExited += (_, _) => _isMouseOverSpeechBubble = false;
             this.FindControl<Button>("BtnCloseChatHistory")!.Click += (_, _) => HideChatHistory();
@@ -2049,8 +2048,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         }
 
         // =========================================================================================
-        //  Stubs. Each one is a handler the WPF XAML wired inline whose body lives in a partial
-        //  this layer does not port, or reaches a service that is not in Core.
+        //  Handlers the WPF XAML wired inline whose WPF bodies live in other partials (AvatarClick,
+        //  ChatInput.cs:747 SendChatMessageAsync, Speech.cs:368), ported here.
         // =========================================================================================
 
         /// <summary>Left click bounces her and fires a reaction bark; right click opens the menu.</summary>

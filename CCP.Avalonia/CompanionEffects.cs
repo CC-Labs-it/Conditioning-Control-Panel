@@ -287,8 +287,10 @@ namespace ConditioningControlPanel.Avalonia
             foreach (var card in LauncherWindow.VisibleCards)
             {
                 var dest = LauncherWindow.Destinations[card.Id];
+                // WPF CompanionActivities.cs:15-18: the entry's own Available (T&C only with its tree on disk) and
+                // Locked (a probe that throws reads as locked); every card here is revealed (null probe on WPF).
                 result.Add(new("game." + card.Id, Loc.Get(card.TitleKey), Loc.Get(card.BlurbKey),
-                    () => CompanionPages.CanOfferGame(true, dest.Locked(), true,
+                    () => CompanionPages.CanOfferGame(LauncherWindow.Available(card), LockedNow(dest.Locked), true,
                         card.RequiresAccount && !CoreAccount.IsLoggedIn, CoreSettings.Current.AudioOnlySession),
                     () => OnUi(() =>
                     {
@@ -310,6 +312,13 @@ namespace ConditioningControlPanel.Avalonia
                     return true;
                 })));
             return result;
+        }
+
+        /// <summary>WPF LauncherEntry.Locked: a lock probe that throws reads as locked, never as free.</summary>
+        private static bool LockedNow(Func<bool> probe)
+        {
+            try { return probe(); }
+            catch (Exception ex) { Serilog.Log.Debug(ex, "[Companion] lock probe threw"); return true; }
         }
     }
 }

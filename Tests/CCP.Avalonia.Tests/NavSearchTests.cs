@@ -209,10 +209,15 @@ public sealed class NavSearchTests
             Assert.False(shell.IsVisible);
             Assert.True(LauncherWindow.Instance?.IsVisible);
 
-            // Unseeded, Core lists every catalogue game; seeded as App does, only what this head starts.
+            // Unseeded, Core lists every catalogue game; seeded as App does, only what this head starts. The Back Room
+            // starts here since ffe82797ae (WPF LauncherCatalogue.cs:243, always available, so WPF lists its row too);
+            // a head that could not start it drops the row.
             SettingsPaletteIndex.GameAvailableProvider = null;
             Assert.Contains(SettingsPaletteIndex.Search("casino"), e => e.GameId == "backroom");
             SettingsPaletteIndex.GameAvailableProvider = LauncherWindow.CanStartGame;
+            Assert.True(LauncherWindow.CanStartGame("backroom"));
+            Assert.Contains(SettingsPaletteIndex.Search("casino"), e => e.GameId == "backroom");
+            SettingsPaletteIndex.GameAvailableProvider = id => LauncherWindow.CanStartGame(id) && id != "backroom";
             Assert.DoesNotContain(SettingsPaletteIndex.Search("casino"), e => e.GameId != null);
         }
         finally

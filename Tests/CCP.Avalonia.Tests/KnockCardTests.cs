@@ -520,14 +520,30 @@ public sealed class KnockCardTests
     {
         var tabs = new List<string>();
         FriendsLanding.OpenPanelTab = tabs.Add;
-        svc.Deliver(Invite("00000000000000c1"));
-        var backRoom = Assert.Single(KnockCard.Up);
-        Assert.Null(backRoom.GoButton);
-        // Even a Go that reaches it (Enter on a stale card) never says joined: it waits in the Inbox.
-        backRoom.Fold(KnockOutcome.Go);
-        Assert.DoesNotContain(svc.Receipts, r => r.State == ReceiptState.Joined);
-        Assert.Contains(StartupLadder.Inbox.Items, i => i.Key == "friends:00000000000000c1");
-        Assert.Empty(tabs);
+        var oldLaunch = FriendsLanding.LaunchGame;
+        var launched = new List<string>();
+        FriendsLanding.LaunchGame = launched.Add;
+        try
+        {
+            // A chess knock without a challenge code is the one destination nothing can open (WPF Join :558-560 returns
+            // without a board; the wire drops such invites, FriendsApi.cs:483). No Join, and even a Go that reaches it
+            // (Enter on a stale card) never says joined: it waits in the Inbox.
+            svc.Deliver(Invite("00000000000000c1", InviteDestination.Chess));
+            var chess = Assert.Single(KnockCard.Up);
+            Assert.Null(chess.GoButton);
+            chess.Fold(KnockOutcome.Go);
+            Assert.DoesNotContain(svc.Receipts, r => r.State == ReceiptState.Joined);
+            Assert.Contains(StartupLadder.Inbox.Items, i => i.Key == "friends:00000000000000c1");
+            Assert.Empty(tabs);
+
+            // The Back Room opens through its own door since ab9a509dcb (WPF FriendsLanding.cs:553-556), so its knock joins.
+            svc.Deliver(Invite("00000000000000c3"));
+            var backRoom = Assert.Single(KnockCard.Up, c => c.Item.Id == "00000000000000c3");
+            Press(backRoom.GoButton!);
+            Assert.Contains(svc.Receipts, r => r.State == ReceiptState.Joined && r.Key.Contains("00000000000000c3"));
+            Assert.Equal(new[] { ConditioningControlPanel.Avalonia.Views.Games.GameWindow.BackRoomId }, launched);
+        }
+        finally { FriendsLanding.LaunchGame = oldLaunch; }
 
         svc.Deliver(Invite("00000000000000c2", InviteDestination.Ramp));
         var ramp = Assert.Single(KnockCard.Up);

@@ -74,6 +74,31 @@ public sealed class BrowserAudioSyncTests
         Assert.Equal(time, sync.GetLookAhead(time, now.AddSeconds(5)));
     }
 
+    // Audit c18 unread list, WPF AudioSyncService.cs:121-127: a page's video URL that is not https to a public host is
+    // refused before the overlay says "Preparing haptic sync...", and the video is unblocked at once.
+    [Theory]
+    [InlineData("http://example.com/video.mp4")]
+    [InlineData("https://user:pw@example.com/video.mp4")]
+    [InlineData("https://192.168.1.4/video.mp4")]
+    public async Task ARefusedVideoUrlUnblocksTheVideoBeforeAnyPreparing(string url)
+    {
+        var settings = new HapticSettings { Enabled = true };
+        settings.EnsureV2Migrated();
+        foreach (var provider in new[] { "lovense", "buttplug" }) settings.V2.Provider(provider).Enabled = false;
+        settings.V2.Provider("mock").Enabled = true;
+        settings.AudioSync.Enabled = true;
+        using var haptics = new HapticService(settings);
+        Assert.True(await haptics.ConnectAsync());
+        using var sync = new BrowserAudioSyncService(haptics, settings.AudioSync, (_, _, _, _) => throw new Exception("Must not decode"));
+        int started = 0, completed = 0, errors = 0;
+        sync.ProcessingStarted += (_, _) => started++;
+        sync.ProcessingCompleted += (_, _) => completed++;
+        sync.Error += (_, _) => errors++;
+        await sync.OnVideoDetectedAsync(url);
+        Assert.Equal((0, 1, 0), (started, completed, errors));
+        Assert.False(sync.IsProcessing);
+    }
+
     [Theory]
     [InlineData(false, 0, 0)]
     [InlineData(true, 0, 1)]

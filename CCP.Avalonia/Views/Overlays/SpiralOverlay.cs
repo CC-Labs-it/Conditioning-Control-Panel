@@ -230,7 +230,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             VoiceOpacity = next;
             return changed;
         }
-        internal static void Stop() { VoiceOpacity = null; if (HasTimedPayload) CloseAll(); else FadeOut(); }
+        // WPF OverlayService.StopSpiral (:2200-2226, SpiralLayer.GentleFades): a stop fades under Gentle Visuals
+        // even while a timed payload holds the spiral. The hold is dropped first so a reconcile mid-fade cannot
+        // bring the payload back; panic and the shell close still cut at once (they follow with CloseAll).
+        internal static void Stop() { VoiceOpacity = null; PayloadHold.Clear(); FadeOut(); }
         // WPF OverlayService.cs:1129,1189: a Deeper band shares the sustained hold at its own opacity.
         internal static void SetSustained(Visual host, double? opacity) { VoiceOpacity = opacity is { } o ? Math.Clamp(o, 0, 1) : null; Refresh(host); }
 
@@ -552,6 +555,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             timer = DispatcherTimer.RunOnce(Finish, duration);
         }
 
+        /// <summary>WPF RecreateOverlays (OverlayService.cs:3519-3546) for the spiral: its own windows are closed and built
+        /// again on the same run (the pick, the minute clock and every hold kept). Hosted spirals are left to the stage.</summary>
+        internal static void RecreateWindows()
+        {
+            if (Windows.Count == 0 || _owner is not { } owner) return;
+            CloseWindows();
+            Refresh(owner);
+        }
+
         /// <summary>Cut active and fading windows immediately, including their media.</summary>
         public static void CloseAll()
         {
@@ -828,6 +840,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private Rect[] _tileRects = Array.Empty<Rect>();
         private WhirlpoolCanvas? _pool;
         private PixelRect _px;
+        /// <summary>The monitor rect this window was placed on, in device pixels (WPF ReassertBoundsFor's expected rect).</summary>
+        internal PixelRect TargetPx => _px;
         private double _scale = 1;
 
         internal readonly Image Spiral = new()

@@ -209,7 +209,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             if (Named<StackPanel>("XPBarBonusList") is not { } list) return;
             list.Children.Clear();
-            // ponytail: this head has no armed LiveEventService; use the same zero event boost as EnhancementsTabView.
+            // Event boost 0.0, as WPF's: App.LiveEvent is constructed dark and nothing in WPF 7.4.5 ever calls
+            // LiveEventService.Apply (App.xaml.cs:2766-2770, 2805-2811), so App.LiveEvent?.XpBoost is always 0 there too.
             foreach (var (source, value) in SkillTreeRules.GetMultiplierBreakdown(CoreSettings.Current, DateTime.Now.Hour, 0.0).Skip(1))
             {
                 var chip = new Border

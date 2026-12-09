@@ -119,6 +119,27 @@ public sealed class QuestClipboardArtTests
         return Task.CompletedTask;
     });
     [Fact]
+    public Task StampWearsWpfsPadInkAndCastsItsShadowOnTheSlip() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        EnsureUi();
+        // sh 18, sw 160, bh 200, y0 160: contact (-71, 169), shifted 100 right = (29, 169); s = 25.2.
+        var pixels = Raster(d =>
+        {
+            using var translate = d.PushTransform(Matrix.CreateTranslation(100, 0));
+            QuestsArtView.PaintStamp(d, 18, 160, 200, 160, 8, 0, 2.0);
+        });
+        int At(int x, int y, int c) => pixels[(y * 200 + x) * 4 + c];
+        // WPF PaintStampBody pad = #2a163a (R/G 1.9), not the slip ink #2a1c44 (R/G 1.5). The block's drop
+        // shadow darkens the pad's top rows as on WPF, which keeps the ratio.
+        Assert.Equal(255, At(29, 169, 3));
+        Assert.True(At(29, 169, 2) / (double)At(29, 169, 1) > 1.75, $"pad R {At(29, 169, 2)} G {At(29, 169, 1)}");
+        // WPF PaintStamp: an oval shadow on the slip under the pad, centre (contact.X + 0.06s, contact.Y + 0.1sh),
+        // radii 0.38s by 0.1s when the stamp is down; it shows below the pad's foot and nowhere further down.
+        Assert.True(At(30, 172, 3) > 0, "stamp shadow under the pad");
+        Assert.Equal(0, At(30, 176, 3));
+        return Task.CompletedTask;
+    });
+    [Fact]
     public Task MotionOffKeepsThePlayedFrameAndResumeStartsThere() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         EnsureUi(); var settings = new SettingsService(); CoreSettings.ServiceProvider = () => settings;

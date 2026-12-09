@@ -326,6 +326,9 @@ public sealed class BrainDrainIntegrationTests
         };
         try
         {
+            // Strength 4 puts sigma under WPF's 0.05 floor (no blur), so the bytes arrive as queued: a blurred 2x2 frame
+            // would thin at every edge, as WPF's Decal blur does.
+            CoreSettings.Current.BrainDrainBlurStrength = 4;
             BrainDrainOverlay.Start(owner);
             // The host draws through an UndertowCanvas now; each frame is a fresh copy, so the pump's buffer returns.
             var canvas = Assert.IsType<UndertowCanvas>(Assert.Single(BrainDrainOverlay.Active).Content);
@@ -627,6 +630,73 @@ public sealed class BrainDrainIntegrationTests
             BrainDrainOverlay.CloseAll();
             CoreSettings.ServiceProvider = provider;
         }
+    });
+
+    /// <summary>WPF OverlayService.cs:675-688, 708-727, 747-748 (lane y3): the pulse doubles the LIVE strength
+    /// (_currentBrainDrainIntensity, which a Deeper band's ramp writes at :1345-1346), capped at 200, never only the
+    /// saved setting; the slam is overwritten by the band's next ramp tick and the ramp is what stays after the second.
+    /// The gentle envelope eases from the ramp's value too.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task OverlayPulseDoublesTheDeeperBandsRampNotTheSetting(bool gentle) => Run(owner =>
+    {
+        var provider = CoreSettings.ServiceProvider;
+        var service = new SettingsService(); CoreSettings.ServiceProvider = () => service;
+        var s = service.Current;
+        s.BrainDrainEnabled = true; s.DualMonitorEnabled = true; s.BrainDrainKeepPicturesClear = false;
+        var old = (s.PinkFilterEnabled, s.SpiralEnabled, s.GentleVisuals, s.GentleFadeSeconds, OverlayPulse.Clock);
+        var clock = new PulseClock();
+        try
+        {
+            (s.PinkFilterEnabled, s.SpiralEnabled, s.GentleVisuals, s.GentleFadeSeconds) = (false, false, gentle, 0.3);
+            s.BrainDrainBlurStrength = 40;
+            OverlayPulse.Clock = clock;
+            BrainDrainOverlay.Start(owner);
+            Assert.True(BrainDrainOverlay.HoldSustained(owner, 70, false));
+            Assert.True(BrainDrainOverlay.RampSustained(70));
+            Assert.Equal(70, BrainDrainOverlay.LiveIntensity);
+
+            OverlayPulse.PulseOverlays();
+            if (!gentle)
+            {
+                Assert.Equal(140, BrainDrainOverlay.PulseIntensity);
+                // The band's next ramp tick replaces the slam, and the slam does not come back.
+                Assert.True(BrainDrainOverlay.RampSustained(80));
+                Assert.Null(BrainDrainOverlay.PulseIntensity);
+                clock.Now += TimeSpan.FromMilliseconds(500);
+                OverlayPulse.Tick();
+                Assert.Null(BrainDrainOverlay.PulseIntensity);
+                Assert.Equal(80, BrainDrainOverlay.LiveIntensity);
+            }
+            else
+            {
+                Assert.Equal(70, BrainDrainOverlay.PulseIntensity);   // eases up from the ramp's value
+                clock.Now += TimeSpan.FromMilliseconds(500);
+                OverlayPulse.Tick();
+                Assert.InRange(BrainDrainOverlay.PulseIntensity!.Value, 71, 140);
+            }
+            clock.Now += TimeSpan.FromSeconds(3);
+            OverlayPulse.Tick();
+            Assert.False(OverlayPulse.IsPulsing);
+            Assert.Null(BrainDrainOverlay.PulseIntensity);
+            Assert.Equal(gentle ? 70 : 80, BrainDrainOverlay.LiveIntensity);   // back to the ramp, never the setting
+            Assert.Equal(40, s.BrainDrainBlurStrength);
+
+            // Capped at 200.
+            Assert.True(BrainDrainOverlay.RampSustained(150));
+            OverlayPulse.PulseOverlays();
+            if (!gentle) Assert.Equal(200, BrainDrainOverlay.PulseIntensity);
+        }
+        finally
+        {
+            OverlayPulse.Cancel();
+            BrainDrainOverlay.ReleaseSustained();
+            (s.PinkFilterEnabled, s.SpiralEnabled, s.GentleVisuals, s.GentleFadeSeconds, OverlayPulse.Clock) = old;
+            BrainDrainOverlay.CloseAll();
+            CoreSettings.ServiceProvider = provider;
+        }
+        return Task.CompletedTask;
     });
 
     private sealed class PulseClock : TimeProvider

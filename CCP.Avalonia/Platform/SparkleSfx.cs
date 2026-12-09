@@ -36,6 +36,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
             }
         }
 
+        /// <summary>WPF SparkleSfx.cs:48: through ModResourceResolver.ResolveAudioPath, so a mod may replace a flight sound.</summary>
+        internal static string PathFor(string file) => SoundPath.Resolve("sparkles/" + file);
+
         private static void Play(string file, float scale, string tag)
         {
             try
@@ -44,7 +47,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 if (s == null || !s.LauncherSoundEnabled || CoreAudio.IsOutputSuppressed) return;
                 var master = Math.Clamp(s.MasterVolume / 100f, 0f, 1f);
                 if (master <= 0f) return;
-                var path = ContentLocator.Resolve(Path.Combine("Resources", "sounds", "sparkles", file));
+                var path = PathFor(file);
                 if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;
                 Action? stop = null;
                 bool finished = false;

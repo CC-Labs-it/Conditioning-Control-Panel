@@ -41,9 +41,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     ///  - Categories, history, trend and fallback content are Core's <see cref="QuizStore"/>; only
     ///    the AI round trip of <c>QuizService</c> stays head-side (see StartQuizAsync).
     ///  - The drone loop rewinds decoded PCM sequentially through one LibVLC player. The desktop effects and avatar
-    ///    remain head-side. There is no XP call to port: WPF awards quiz XP through
-    ///    <c>QuizService.RaiseQuizCompleted</c> -> <c>GamificationBridge</c>, both head-side, so a
-    ///    <c>CoreProgression.AddXP</c> here would be a second, divergent copy of bridge logic.
+    ///    remain head-side. ShowResult raises <c>QuizService.RaiseQuizCompleted</c> as WPF does and
+    ///    feeds the quiz achievements through <c>AchievementEngine.TrackQuizCompleted</c>, this head's
+    ///    <c>GamificationBridge.OnQuizCompleted</c>; WPF awards no quiz XP there, so neither does this.
     ///  - <c>Microsoft.Win32.SaveFileDialog</c> -> Avalonia's <c>IStorageProvider</c> is available,
     ///    but there is no session to export while the generator is stubbed, so the handler is too.
     ///  - WPF <c>Storyboard</c>/<c>DoubleAnimation</c> -> Avalonia <c>Animation</c>, run against the
@@ -613,15 +613,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             _txtProfileText.Text = result.ProfileText;
 
-            // ponytail: needs QuizService.RaiseQuizCompleted from
-            // ConditioningControlPanel/Services/Quiz/QuizService.cs - the static event
-            // GamificationBridge listens on for the quiz achievements (and, through it, the XP
-            // award). perfect = >= PerfectScorePercent, passed = >= 60, both defined here because
-            // the quiz has no native pass/perfect concept; "perfect" is deliberately not full
-            // marks, because several categories score on a profile curve where the top answer is
-            // subjective. Both the event and the bridge are head-side; calling CoreProgression.AddXP
-            // from here instead would be a second, divergent copy of the bridge's award rules.
-            _ = PerfectScorePercent;
+            // WPF QuizWindow.xaml.cs:533-547, the emit hook. perfect = >= PerfectScorePercent, passed =
+            // >= 60, both defined here because the quiz has no native pass/perfect concept; "perfect" is
+            // deliberately not full marks, because several categories score on a profile curve where the
+            // top answer is subjective. WPF's one QuizService.QuizCompleted reaches GamificationBridge
+            // (the quiz achievements) and the companion's quiz_done bark; on this head the bridge half is
+            // AchievementEngine.TrackQuizCompleted, called directly as the intake host calls it, and
+            // the event is raised for its other listeners (BarkHead).
+            try
+            {
+                var perfect = result.MaxScore > 0 && percentage >= PerfectScorePercent;
+                var passed = percentage >= 60;
+                var categoryId = catDef?.Id ?? result.Category.ToString();
+                App.Achievements?.TrackQuizCompleted(passed, perfect, categoryId);
+                QuizService.RaiseQuizCompleted(result.TotalScore, passed, perfect, categoryId);
+            }
+            catch (Exception ex) { Log.Debug("QuizWindow: RaiseQuizCompleted failed: {Error}", ex.Message); }
 
             if (savedEntry != null)
             {
@@ -923,7 +930,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (_isTrickQuestion)
             {
                 _isTrickQuestion = false;
-                PlayGoodGirl();
+                PlayCorrectPraise();
             }
             else
             {
@@ -1165,7 +1172,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private static void PlayRandomChime() => PlaySound(ChimeFiles[_random.Next(ChimeFiles.Length)], 0.5f);
 
-        private static void PlayGoodGirl() => PlaySound("GOOD GIRL.mp3", 0.5f);
+        /// <summary>WPF QuizWindow.xaml.cs:1442-1453 (PlayCorrectPraise): no mod or CCP Default gets the reward chime,
+        /// never the persona's "GOOD GIRL" clip; a themed mod's clip comes through the mod resolver.</summary>
+        private static void PlayCorrectPraise()
+        {
+            var voice = PraiseVoice(CoreMods.ActiveModId);
+            if (voice == null) { PlayRandomChime(); return; }
+            try { if (System.IO.File.Exists(voice)) CoreAudio.PlayOneShot(voice, GetVolume(0.5f), "quiz-sfx"); }
+            catch (Exception ex) { Log.Debug("QuizWindow: praise failed: {Error}", ex.Message); }
+        }
+
+        /// <summary>The praise clip for <paramref name="modId"/>, or null for the chime (WPF IsVanillaMod, :1456-1461).</summary>
+        internal static string? PraiseVoice(string? modId) =>
+            string.IsNullOrWhiteSpace(modId) || string.Equals(modId, ConditioningControlPanel.Models.BuiltInMods.CCPDefaultId, StringComparison.OrdinalIgnoreCase)
+                ? null : Platform.SoundPath.Resolve("GOOD GIRL.mp3");
 
         private static void PlayResultSound() => PlaySound("result.mp3", 1f);
 

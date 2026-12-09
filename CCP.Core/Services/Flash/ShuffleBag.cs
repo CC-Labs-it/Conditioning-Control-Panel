@@ -38,6 +38,9 @@ namespace ConditioningControlPanel.Services.Flash
         /// <summary>Entries still to come in this cycle (for tests and logs).</summary>
         internal int Remaining => Math.Max(0, _order.Length - _next);
 
+        /// <summary>No draw since construction or <see cref="Reset"/>: the whole pool is still to come.</summary>
+        internal bool Fresh => _pool == null;
+
         /// <summary>Forget the cycle: the next draw starts a fresh shuffle.</summary>
         internal void Reset()
         {

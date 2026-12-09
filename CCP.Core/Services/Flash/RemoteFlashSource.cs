@@ -92,6 +92,15 @@ namespace ConditioningControlPanel.Services.Flash
             }
         }
         internal static string? ClipPath(string url) => OwnedPath(url, posterOnly: false);
+        /// <summary>An online item drawn earlier, as its files stand NOW (WPF FlashService.CurrentRemoteClipPath): null once
+        /// remote media is off (source, consent) or its poster or clip is gone (the off switch, the 24 h sweep).</summary>
+        internal static RemoteFlashItem? TryReuse(string url)
+        {
+            if (string.IsNullOrEmpty(url) || !FlashSourceRules.RemoteEnabled(Settings())) return null;
+            lock (Lock)
+                return Clips.TryUse(url, Environment.TickCount64, out var path, out var poster) && File.Exists(poster) && File.Exists(path)
+                    ? new RemoteFlashItem(url, poster, path == poster ? "" : path) : null;
+        }
         /// <summary>The online item a shown file (its poster or clip copy) stands for: WPF logs a remote flash by its URL
         /// (FlashService LastDisplayedImagePaths), so the Media Log row is the link. Null = not an online pick.</summary>
         internal static string? SourceUrlOf(string? file)

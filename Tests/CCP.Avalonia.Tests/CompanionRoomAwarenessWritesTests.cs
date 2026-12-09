@@ -29,6 +29,9 @@ public class CompanionRoomAwarenessWritesTests
         var settings = new SettingsService();
         CoreSettings.ServiceProvider = () => settings;
         settings.Current.Welcomed = settings.Current.HasAcceptedAgeVerification = true;
+        // WPF MainWindow.xaml.cs:620-621: an accepted profile with an empty library gets the launch assets nudge, whose
+        // first card walks the panel to Library; the folder prompt (#4809) is a modal 500 ms after Show. Both spent.
+        settings.Current.AssetsNudgeShown = settings.Current.FirstRunAssetsPromptShown = true;
         settings.Current.SeenFeatureIntros.AddRange(FeatureIntros.All.Keys);
         settings.Current.AwarenessModeEnabled = settings.Current.AwarenessConsentGiven = true;
         settings.Current.AwarenessConsentShownV2 = true;

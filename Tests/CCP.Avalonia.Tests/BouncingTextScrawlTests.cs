@@ -102,6 +102,16 @@ public sealed class BouncingTextScrawlTests
                 Assert.Equal(l.SlamX, l.PosX + l.TextWidth / 2, 3);
                 Assert.Equal(l.SlamY, l.PosY + l.TextHeight / 2, 3);
                 Assert.Contains(scene.Stamps, stamp => stamp.Slam);
+                // WPF StepSlam (:737): motion turned Off mid-travel lands the word at once.
+                while (l.SlamT >= 0) BouncingTextOverlay.Advance(0.1);
+                l.PosX = engine.MinX + 100; l.PosY = engine.MinY + 100;
+                BouncingTextOverlay.ScrawlClick((int)(l.PosX + 1), (int)(l.PosY + 1));
+                Assert.Equal(0, l.SlamT);
+                settings.MotionLevel = MotionLevel.Off;
+                BouncingTextOverlay.Advance(0.016);
+                Assert.Equal(l.SlamX, l.PosX + l.TextWidth / 2, 3);
+                Assert.Equal(l.SlamY, l.PosY + l.TextHeight / 2, 3);
+                settings.MotionLevel = MotionLevel.Full;
                 on = false; SuperAccess.RaiseChanged(SuperEffect.Scrawl);
                 Assert.Null(BouncingTextOverlay.Scrawl); Assert.Empty(scene.Stamps); Assert.Equal(-1, l.SlamT);
                 on = true; SuperAccess.RaiseChanged(SuperEffect.Scrawl);

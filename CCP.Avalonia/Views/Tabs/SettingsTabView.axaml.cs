@@ -485,29 +485,5 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         internal Features.FeaturePopupWindow? AppInfoPopup { get; private set; }
         private void VelvetBtnSchedulerRamp_Click(object? sender, RoutedEventArgs e) => Shell?.OpenStudioModule("scheduler");
         private void VelvetBtnCatalogue_Click(object? sender, RoutedEventArgs e) => Shell?.BtnCatalogue_Click(sender, e);
-
-        /// <summary>
-        /// Opens the head's diagnostics window. A second window rather than a swap, so the shell
-        /// keeps its state and the diagnostics window's own Back button is just a Close.
-        /// Re-entrant: a second click focuses the window that is already open instead of stacking
-        /// duplicates.
-        /// </summary>
-        private void BtnOpenDiagnostics_Click(object? sender, RoutedEventArgs e)
-        {
-            if (_diagnostics is { } open)
-            {
-                open.Activate();
-                return;
-            }
-
-            var owner = TopLevel.GetTopLevel(this) as Window;
-            _diagnostics = new MainWindow();
-            _diagnostics.Closed += (_, _) => _diagnostics = null;
-
-            if (owner is not null) _diagnostics.Show(owner);
-            else _diagnostics.Show();
-        }
-
-        private MainWindow? _diagnostics;
     }
 }

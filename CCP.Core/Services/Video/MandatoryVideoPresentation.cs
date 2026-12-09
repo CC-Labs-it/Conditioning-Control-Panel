@@ -34,11 +34,25 @@ namespace ConditioningControlPanel.Services.Video
 
         public enum FirstFrameVerdict { Wait, Reveal, Skip }
 
-        /// <summary>WPF FloatingFirstFrame: reveal a playing clip at the four-second budget even
-        /// without a frame; skip only a clip that never started playing.</summary>
-        public static FirstFrameVerdict DecideFirstFrame(double readySeconds, bool frameSeen, bool playing) =>
-            frameSeen ? FirstFrameVerdict.Reveal : readySeconds < 4 ? FirstFrameVerdict.Wait :
-            playing ? FirstFrameVerdict.Reveal : FirstFrameVerdict.Skip;
+        /// <summary>WPF FloatingFirstFrame.ReadyBudgetMs: this long from ready for a picture; not playing by then = skipped.</summary>
+        public const int ReadyBudgetMs = 4000;
+        /// <summary>WPF FloatingFirstFrame.PlayingGraceMs / AdvanceMs: with no frame report, a clip that has been playing
+        /// this long and has played this much since "playing" counts as painted.</summary>
+        public const int PlayingGraceMs = 1000, AdvanceMs = 400;
+
+        /// <summary>WPF FloatingFirstFrame.Decide (Services/Video/Floating/FloatingSpawn.cs:35-44), line for line.</summary>
+        /// <param name="msSincePlaying">Since the clip first reported playing, or null before it.</param>
+        /// <param name="advancedMs">How much has played since "playing" (seeks excluded).</param>
+        /// <param name="msSinceReady">Since the player was ready, or null before it.</param>
+        public static FirstFrameVerdict DecideFirstFrame(bool frameSeen, long? msSincePlaying, long advancedMs, long? msSinceReady)
+        {
+            if (frameSeen) return FirstFrameVerdict.Reveal;
+            if (msSincePlaying >= PlayingGraceMs && advancedMs >= AdvanceMs) return FirstFrameVerdict.Reveal;
+            // Playing but no proof by the budget: shown anyway, never skipped.
+            if (msSincePlaying != null) return (msSinceReady ?? msSincePlaying) >= ReadyBudgetMs ? FirstFrameVerdict.Reveal : FirstFrameVerdict.Wait;
+            if (msSinceReady >= ReadyBudgetMs) return FirstFrameVerdict.Skip;
+            return FirstFrameVerdict.Wait;
+        }
 
         public const int MinSizePercent = 15, MaxSizePercent = 60, DefaultSizePercent = 33;
         public const int MinSpeedPercent = 10, MaxSpeedPercent = 100, DefaultSpeedPercent = 35;

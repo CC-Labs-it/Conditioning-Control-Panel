@@ -195,7 +195,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 var pop = mouse ? kind == PointerUpdateKind.RightButtonPressed : !properties.IsLeftButtonPressed;
                 e.Handled = pop || !mouse;
                 if (pop) { onPop(); return; }
-                if (!CoreSettings.Current.FlashDraggable || !FlashOverlay.OwnsMotion) { onTap(); return; }
+                // WPF FlashService.cs:2700: a left press grabs when dragging is on and owned, and always on a Back Room preview.
+                if (!PreviewV2 && (!CoreSettings.Current.FlashDraggable || !FlashOverlay.OwnsMotion)) { onTap(); return; }
                 var m = FlashOverlay.MotionForDrag(this);
                 var p = target.PointToScreen(e.GetPosition(target));
                 FlashDrag.Begin(m, p.X, p.Y, NowMs());
@@ -223,9 +224,29 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 var area = (ScreenList.Enumerate(target).FirstOrDefault(s => s.Bounds.Contains(p)) ?? Screens.ScreenFromPoint(p))?.WorkingArea;
                 if (area is { Width: > 0, Height: > 0 } wa)
                     (m.BoundsX, m.BoundsY, m.BoundsW, m.BoundsH) = (wa.X, wa.Y, wa.Width, wa.Height);
-                var outcome = FlashDrag.Release(m, NowMs(), CoreSettings.Current.MotionLevel);
+                var drag = m.Drag;
+                // WPF FlashService.cs:3135: MotionFx.Level, the setting capped by the OS and Gentle visuals.
+                var level = DeckLevel;
+                var outcome = FlashDrag.Release(m, NowMs(), level);
                 e.Pointer.Capture(null);
                 e.Handled = true;
+                if (PreviewV2)
+                {
+                    if (IsFadingOut) return;
+                    // WPF FlashService.cs:3136-3151: a Back Room preview pops on release with motion Off or on a 1-in-3
+                    // roll, else it is flung off screen (walls opened three screens wide). Nothing is saved.
+                    if (level == MotionLevel.Off || FlashOverlay.Rng.Next(3) == 0) { onPop(); return; }
+                    if (outcome != FlashDragOutcome.Fling)
+                    {
+                        m.Vx = (p.X < m.BoundsX + m.BoundsW / 2 ? -1 : 1) * 1100;
+                        m.Vy = (FlashOverlay.Rng.NextDouble() - .5) * 500;
+                    }
+                    m.Drag = drag;
+                    if (drag != null) drag.Flinging = true;
+                    m.BoundsX -= m.BoundsW; m.BoundsY -= m.BoundsH;
+                    m.BoundsW *= 3; m.BoundsH *= 3;
+                    return;
+                }
                 if (outcome == FlashDragOutcome.Tap) onTap();   // WPF FlashService.cs:3152-3157
                 else if (outcome == FlashDragOutcome.Fling && IsNatasha && !NatashaDodged && !IsFadingOut)
                 {

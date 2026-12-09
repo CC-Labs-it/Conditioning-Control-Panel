@@ -70,7 +70,10 @@ public sealed class ListeningKeywordStopTests
             Assert.True(engine.IsActive);
             CoreEntitlement.HasPremiumProvider = () => false; // stopping is never entitlement-gated
             Assert.Contains("keyword_off", shell.VoiceCmds.Available.Select(i => i.Name));
-            Assert.DoesNotContain("keyword_on", shell.VoiceCmds.Available.Select(i => i.Name));
+            // WPF VoiceCommandHost.cs:95 carries keyword_on on every machine; with no key listener here
+            // (the test host) it still restarts the runtime and the screen read.
+            Assert.Contains("keyword_on", shell.VoiceCmds.Available.Select(i => i.Name));
+            Assert.Contains("trigger words on", shell.VoiceCmds.Grammar());
             Assert.True(shell.VoiceCmds.TryHandleInlineCommand("hey bambi keyword triggers off", new[] { "hey bambi" }));
             global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
             Assert.False(engine.IsActive);
@@ -82,6 +85,10 @@ public sealed class ListeningKeywordStopTests
             Assert.True(shell.VoiceCmds.TryHandleInlineCommand("hey bambi keyword triggers off", new[] { "hey bambi" }));
             global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
             Assert.Equal(1, stopped);
+            Assert.True(shell.VoiceCmds.TryHandleInlineCommand("hey bambi trigger words on", new[] { "hey bambi" }));
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.True(engine.IsActive);
+            Assert.True(s.KeywordTriggersEnabled);
 
             shell.RefreshSheListeningTab();
             var row = shell.SheListeningPage!.GetLogicalDescendants().OfType<IconLabel>()
@@ -90,7 +97,7 @@ public sealed class ListeningKeywordStopTests
             var panel = (global::Avalonia.Controls.Panel)row.Parent!;
             var text = (global::Avalonia.Controls.TextBlock)panel.Children[panel.Children.IndexOf(row) + 1];
             var phrases = string.Concat(text.Inlines!.OfType<global::Avalonia.Controls.Documents.Run>().Select(r => r.Text));
-            Assert.DoesNotContain("trigger words on", phrases);
+            Assert.Contains("trigger words on", phrases);
             Assert.Contains("trigger words off", phrases);
         }
         finally

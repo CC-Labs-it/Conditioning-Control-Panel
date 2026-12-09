@@ -195,6 +195,9 @@ public sealed class CompanionEditorsTests
         var settings = CoreSettings.Current;
         settings.Welcomed = settings.HasAcceptedAgeVerification = true;
         settings.WhatMovedCardShown = 1;
+        // WPF MainWindow.xaml.cs:620-621: the launch assets nudge (empty library) walks the panel to Library; the folder
+        // prompt (#4809) is a modal 500 ms after Show. Both spent, as the What moved card above.
+        settings.AssetsNudgeShown = settings.FirstRunAssetsPromptShown = true;
         settings.SeenFeatureIntros.AddRange(FeatureIntros.All.Keys);
         CoreSettings.Current.MotionLevel = MotionLevel.Full;
         CoreSettings.Current.PerformanceMode = false;

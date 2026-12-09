@@ -127,7 +127,8 @@ public sealed class UndertowHostTests
         Assert.True(UndertowOverlay.State.Placed);
         using var px = Drawn(canvas);
         Assert.True(px.GetPixel(400, 300).Alpha < 40, "sharp under the cursor");
-        Assert.Equal(255, px.GetPixel(5, 5).Alpha);   // the opaque blur far from it
+        Assert.Equal(255, px.GetPixel(60, 60).Alpha);   // the opaque blur far from it (WPF's Decal blur thins only the monitor edge)
+        Assert.True(px.GetPixel(0, 0).Alpha < 255, "the blur thins at the monitor edge, as WPF's");
     });
 
     [Fact]

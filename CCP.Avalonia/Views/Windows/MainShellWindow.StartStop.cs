@@ -75,14 +75,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 App.Achievements?.TrackPanicPressed();
                 StopEngine();
             }
-            else StartEngineFromUser();
+            else
+            {
+                // WPF StartStop.cs:110-111: only this START press (and a session started with the engine off,
+                // which goes through it) clears the manual-stop memory; Start normally, Jump right in and
+                // Resume do not.
+                Scheduler.NoteManualStart();
+                StartEngineFromUser();
+            }
         }
 
         /// <summary>WPF StartEngineFromUser: only the user's own START ends the post-panic quiet early
         /// (Core PanicAftermath); the scheduler, programs, a remote or the Lockdown keeper never do.</summary>
         internal void StartEngineFromUser()
         {
-            Scheduler.NoteManualStart();
             ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
             StartEngine(systemInitiated: false, resumeSession: true);
         }
@@ -190,6 +196,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             CoreEngine.Stop();
         }
 
+        // Set while the scheduler's window-end stop runs, so OnEngineStopped leaves the session alone.
+        private static bool _engineStopKeepsSession;
+
+        /// <summary>WPF SchedulerTimer_Tick (StartStop.cs:871-881): the window's end calls StopEngine, and
+        /// StopEngineCore (:470-633) never touches the session engine. The effects stop, the session keeps
+        /// counting, completes on its own clock and pays its XP; no pause is charged and nothing is barked.</summary>
+        internal static void StopEngineKeepingSession()
+        {
+            _engineGen++;
+            _pendingUserEngineGen = null;
+            Platform.DareHead.Interrupt();
+            _engineStopKeepsSession = true;
+            try { CoreEngine.Stop(); }
+            finally { _engineStopKeepsSession = false; }
+        }
+
         /// <summary><see cref="CoreEngine.StoppedHook"/>: the head half of StopEngineCore.</summary>
         internal void OnEngineStopped()
         {
@@ -201,7 +223,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             StopVideoEnhanceNudgeForPanic(this);
             // Direct Core stops (a remote panic) also freeze the session clock. A session's own Stop
             // has already cleared IsRunning by the time it stops the engine, so this is a no-op there.
-            App.Sessions?.Pause();
+            // The scheduler's window-end stop is the one stop that leaves the session running (WPF :871-881).
+            if (!_engineStopKeepsSession) App.Sessions?.Pause();
             CloseDeeperEditorErrors();
             if (Named<Views.Tabs.SettingsTabView>("SettingsTab") is { } settingsTab) { settingsTab.StopBrowserDiscovery(suppressCompletion: true); settingsTab.StopBrowserEnhancement(); }
             // WPF StartStop.cs:577-580 ExitBrowserFullscreenForTeardown (#952): a topmost fullscreen browser
@@ -250,7 +273,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             Platform.MemoryTrim.Trim("engine-stop", compactLoh: true);
         }
 
-        /// <summary>WPF UpdateStartButton: red ■ Stop while running, the accent ▶ Start otherwise.</summary>
+        /// <summary>WPF UpdateStartButton (StartStop.cs:1002-1050): red ■ Stop while running, solid PinkBrush ▶ Start
+        /// otherwise (ApplyStartHeroState then lays the idle charge over it).</summary>
         internal void UpdateStartButton(bool force = false)
         {
             if (!force && RemoteControllerConnected) return;   // WPF :941 keeps the remote label
@@ -258,17 +282,37 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (Named<Button>("BtnStart") is { } b)
             {
                 if (running) b.Bind(BackgroundProperty, new Binding { Source = new SolidColorBrush(Color.FromRgb(255, 107, 107)) });
-                else b.Bind(BackgroundProperty, b.GetResourceObservable("AccentGradientBrush"));
+                else b.Bind(BackgroundProperty, b.GetResourceObservable("PinkBrush"));   // WPF :1028 FindResource("PinkBrush")
             }
-            if (Named<TextBlock>("TxtStartIcon") is { } icon) icon.Text = running ? "■" : "▶";
-            Named<TextBlock>("TxtStartLabel")?.Bind(TextBlock.TextProperty,
-                (Binding)new StrExtension(running ? "label_stop" : "label_start").ProvideValue(null!));
+            // The session name and clock (OnSessionTick, below) keep their natural width: WPF writes them into the XAML
+            // label its own UpdateStartButton has already swapped out (Presets.cs:1898 vs StartStop.cs:1010), so there
+            // they never show at all; this head shows them and must not clip them to 60.
+            var sessionLabel = running && App.Sessions?.IsRunning == true;
+            PaintStartContent(running ? "■" : "▶", 20, new global::Avalonia.Thickness(0, 0, 10, 0), running ? "label_stop" : "label_start", 18,
+                sessionLabel ? double.NaN : 60);
             RefreshBarStatus();
             if (App.Sessions?.IsRunning == true) OnSessionTick();
             // Cosmetic, and also reached from OnEngineStopped (panic, stop): a throw here must not skip the
             // pause-button / session-label / RefreshSessionFeatureLock steps that follow it there.
             try { ApplyStartHeroState(); }
             catch (System.Exception ex) { Serilog.Log.Debug(ex, "[Shell] start hero state"); }
+        }
+
+        /// <summary>The Start button's icon and label as WPF builds them each time (StartStop.cs:1010-1019, 1029-1038,
+        /// 1060-1066): Start and Stop hold the label at Width 60 and FontSize 18 behind a 20-wide icon with a 10 gap;
+        /// the remote label is FontSize 14 at its natural width behind a 24-wide icon with an 8 gap.</summary>
+        internal void PaintStartContent(string glyph, double iconWidth, global::Avalonia.Thickness iconMargin, string labelKey, double labelSize, double labelWidth)
+        {
+            if (Named<TextBlock>("TxtStartIcon") is { } icon)
+            {
+                icon.Text = glyph;
+                icon.Width = iconWidth;
+                icon.Margin = iconMargin;
+            }
+            if (Named<TextBlock>("TxtStartLabel") is not { } label) return;
+            label.Bind(TextBlock.TextProperty, (Binding)new StrExtension(labelKey).ProvideValue(null!));
+            label.FontSize = labelSize;
+            label.Width = labelWidth;
         }
     }
 }

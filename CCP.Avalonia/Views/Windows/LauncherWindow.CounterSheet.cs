@@ -13,7 +13,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         CounterSheetView? Games.ICounterSheetDoor.CounterSheet =>
             _counterSheet ??= this.FindControl<Panel>("RootGrid") is { } root && this.FindControl<Control>("TitleBar") is { } bar
-                ? CounterSheetView.Mount(this, root, bar, CounterSheetRules.FromLauncher, () => this.FindControl<Control>("SpChip"))
+                // WPF xaml.cs:71 mounts it at the veil's index: the Lockdown veil stays the top layer over the sheet too.
+                ? CounterSheetView.Mount(this, root, bar, CounterSheetRules.FromLauncher, () => this.FindControl<Control>("SpChip"),
+                    insertAt: this.FindControl<Control>("LockdownVeil") is { } veil ? root.Children.IndexOf(veil) : -1)
                 : null;
 
         /// <summary>WPF constructor's Mount: the sheet is in the tree from the start (its warm-up waits for the window).</summary>

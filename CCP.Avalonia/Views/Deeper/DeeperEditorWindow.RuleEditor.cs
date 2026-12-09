@@ -132,8 +132,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 TxtHapticIntensityValue.Text = $"{(int)(e.NewValue * 100)}%";
             if (_suppressDirty || _selectedHaptic == null) return;
             _selectedHaptic.Intensity = Math.Clamp(e.NewValue, 0, 1);
+            // WPF DeeperEditorWindow.xaml.cs:2590-2597: marks changed and re-validates; no block depends on intensity.
             MarkDirty();
-            RebuildHapticVisuals();
+            ScheduleValidation();
         }
 
         private void CmbHapticPattern_SelectionChanged(object? sender, SelectionChangedEventArgs e)
@@ -577,15 +578,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 else if (ReferenceEquals(sender, TxtRuleBandStart)
                          && double.TryParse(TxtRuleBandStart.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var s))
                 {
-                    region.Start = Math.Max(0, s);
+                    // WPF DeeperEditorWindow.xaml.cs:3052-3062: both ends clamp to 0..duration (no Start<End while
+                    // typing; the validator flags an inverted band), and the pin lane redraws with the band.
+                    region.Start = Math.Clamp(s, 0, _totalSeconds > 0 ? _totalSeconds : double.MaxValue);
                 }
                 else if (ReferenceEquals(sender, TxtRuleBandEnd)
                          && double.TryParse(TxtRuleBandEnd.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var en))
                 {
-                    region.End = en;
+                    region.End = Math.Clamp(en, 0, _totalSeconds > 0 ? _totalSeconds : double.MaxValue);
                 }
                 MarkDirty();
                 RebuildRegionVisuals();
+                RebuildRuleVisuals();
                 ScheduleValidation();
             }
             catch (Exception ex)
@@ -1222,7 +1226,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 v => te.SpeakCueMode = v);
             AddIntField(host, "Flash interval (ms)", te.SpeakCueIntervalMs, v => te.SpeakCueIntervalMs = Math.Max(80, v));
 
-            AddIntField(host, "Times to say it (1-5)", te.SpeakRequiredReps, v => te.SpeakRequiredReps = Math.Clamp(v, 1, 5));
+            AddIntField(host, "Times to say it (1–5)", te.SpeakRequiredReps, v => te.SpeakRequiredReps = Math.Clamp(v, 1, 5));
 
             AddSpeakEnumCombo(host, "Completion", te.SpeakCompletion,
                 new[] { (SpeakCompletion.UntilSatisfied, "Until satisfied"), (SpeakCompletion.Duration, "For the region (soft)") },
@@ -1293,13 +1297,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 Margin = new Thickness(0, 0, 0, 4)
             });
 
-            var canvas = new Canvas { Height = 120, Background = Brushes.Transparent, ClipToBounds = true };
+            // WPF DeeperEditorWindow.xaml.cs:3858-3870: a 100 px canvas in a radius-3 frame.
+            var canvas = new Canvas { Height = 100, Background = Brushes.Transparent, ClipToBounds = true };
             var border = new Border
             {
                 Background = new SolidColorBrush(Color.FromArgb(0x10, 0, 0, 0x20)),
                 BorderBrush = Res("DeeperAccentTransparent40Brush"),
                 BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(6),
+                CornerRadius = new CornerRadius(3),
                 Child = canvas
             };
             host.Children.Add(border);
@@ -1375,13 +1380,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                         if (kf.Length > 1) kf[1] = v;
                         MarkDirty();
                         Redraw();
+                        ScheduleValidation(); // WPF :3928-3937 re-validates on every drag move
                     };
                     dot.PointerReleased += (_, ev) =>
                     {
                         if (!dragging) return;
                         dragging = false;
                         ev.Pointer.Capture(null);
-                        ScheduleValidation();
                     };
                     canvas.Children.Add(dot);
                 }
@@ -1397,14 +1402,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 Margin = new Thickness(0, 4, 0, 0),
                 Padding = new Thickness(8, 4, 8, 4),
                 Cursor = new Cursor(StandardCursorType.Hand),
+                FontSize = 11,
                 Background = Brushes.Transparent,
                 Foreground = Res("TextLightBrush"),
                 BorderBrush = Res("DeeperAccentTransparent40Brush"),
                 BorderThickness = new Thickness(1),
             };
+            // WPF :3968-3974: Reset is not an undo step.
             reset.Click += (_, _) =>
             {
-                PushUndoSnapshot();
                 target.CustomPattern = StockHapticPatterns.SeedCustomFrom(null);
                 MarkDirty();
                 Redraw();

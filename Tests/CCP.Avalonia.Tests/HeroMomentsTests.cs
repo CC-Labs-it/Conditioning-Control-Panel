@@ -196,22 +196,34 @@ public sealed class HeroMomentsTests
             Assert.Equal(11, s.PlayerLevel);
             Assert.Equal(1, shell.LevelBurstCount);
             Assert.True(shell.LevelChipPopping);
-            Assert.Equal(1, notices);
+            // Audit c5 item 1: the panel is on screen and not leashed, so WPF's tray icon is hidden and its
+            // balloon (MainWindow.xaml.cs:806) never shows. The sound still plays.
+            Assert.Equal(0, notices);
             Assert.Equal(1, plays);
             s.MotionLevel = MotionLevel.Off;
             AmbientFxCanvas.Env.RaiseMotionGateChanged();
+            var leashed = ConditioningControlPanel.Services.Leash.LeashGuard.IsLeashed;
+            try
+            {
+                ConditioningControlPanel.Services.Leash.LeashGuard.IsLeashed = () => true;   // leashed: WPF keeps the icon up
+                shell.CelebrateHeroLevelUp(11);
+                Assert.Equal(1, notices);
+            }
+            finally { ConditioningControlPanel.Services.Leash.LeashGuard.IsLeashed = leashed; }
+            shell.Hide();   // tucked into the tray: WPF's icon is up and the balloon shows
+            Dispatcher.UIThread.RunJobs();
             shell.CelebrateHeroLevelUp(11);
             Assert.Equal(1, shell.LevelBurstCount);
             Assert.Equal(2, notices);
-            Assert.Equal(2, plays);
-            Assert.Equal(1, stops);
+            Assert.Equal(3, plays);
+            Assert.Equal(2, stops);
             var surface = Assert.Single(PanicSurfaces.All, x => x.Id == "shell-hero");
             shell.FlashSaveAbsorb();
             surface.Stop(shell);
-            Assert.Equal(2, stops);
+            Assert.Equal(3, stops);
             Assert.False(shell.SaveAbsorbing);
             shell.Close();
-            Assert.Equal(2, stops);
+            Assert.Equal(3, stops);
         }
         finally { OsNotifications.Sink = sink; CoreAudio.PlayStoppableProvider = audio; }
     });

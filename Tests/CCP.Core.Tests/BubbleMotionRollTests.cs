@@ -31,7 +31,7 @@ public sealed class BubbleMotionRollTests
         Assert.Equal(-b.Size, b.Y);
         var y = b.Y;
         Assert.Equal(AmbientBubble.Result.Alive, b.Step());
-        Assert.InRange(b.Y - y, 1.0, 2.0);                     // falls 1..2 DIP a step
+        Assert.InRange(b.Y - y, 0.8, 1.6);                     // WPF _speed 1..2 x ts (FIELD_PACE 0.8) a step
         var steps = 0;
         while (b.Step() == AmbientBubble.Result.Alive && steps < 5000) steps++;
         Assert.True(b.Y > 1080 + 50);

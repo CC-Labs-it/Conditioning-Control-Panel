@@ -368,7 +368,8 @@ internal static partial class BouncingTextOverlay
         if (_scrawl == null || l.SlamT < 0) return false;
         l.SlamT += dt;
         double x = l.SlamX - l.TextWidth / 2, y = l.SlamY - l.TextHeight / 2;
-        if (l.SlamT <= ScrawlRules.SlamTravel)
+        // WPF StepSlam (:737): motion turned Off mid-travel lands the word at once.
+        if (l.SlamT <= ScrawlRules.SlamTravel && ScrawlMotion != MotionLevel.Off)
         {
             double f = Math.Min(1, dt * ScrawlRules.SlamPull);
             l.PosX += (x - l.PosX) * f; l.PosY += (y - l.PosY) * f;
@@ -516,8 +517,9 @@ internal sealed partial class BouncingTextOverlayWindow
 }
 
 /// <summary>WPF ScrawlLayer + ScrawlScene.Render: one bouncing-text window's view of the shared Core field,
-/// in engine DIPs moved into the window by its origin. Every fade is baked into a cached brush or pen
-/// (alpha in 64 steps) instead of a pushed opacity: on Skia each pushed opacity is a save-layer over the
+/// in engine DIPs moved into the window by its origin. A single-draw fade is baked into a cached brush or pen
+/// (alpha in 64 steps); where WPF fades several draws as one group (a stamp's body, a drip, the label) a fading
+/// group takes an opacity layer bounded to its own few hundred pixels. Never an unbounded pushed opacity: on Skia that is a save-layer over the
 /// whole full-screen window (AGENTS.md Skia traps).</summary>
 internal sealed class ScrawlLayer : Control
 {
@@ -637,10 +639,12 @@ internal sealed class ScrawlLayer : Control
             {
                 // Afterglow: a halo that settles into a slow breath, phased per stamp.
                 if (leftover) dc.DrawGeometry(null, Pen(ink, 0.22 * al * ScrawlRules.AfterglowStrength(s.Age, life, motion, s.Phase), halo), text);
-                if (s.Slam || s.Gold) dc.DrawGeometry(null, Pen(ink, 0.22 * al, halo), text);
-                dc.DrawGeometry(Solid(ink, ScrawlRules.FillAlpha * al), Pen(ink, ScrawlRules.StrokeAlpha * al, s.Slam ? slamStroke : stroke), text);
-                if (Solid(ink, ScrawlRules.DotAlpha * al) is { } dot)
-                    foreach (var q in s.Dots) dc.DrawEllipse(dot, null, new Point(q.X, q.Y), q.R, q.R);
+                // WPF ScrawlScene.cs:132-136 fades halo, fill, stroke and dots as ONE group (PushOpacity(al)), so where
+                // they overlap a fading stamp is no denser than al. The group layer is bounded to the stamp (word-sized,
+                // never the window) and only taken while the stamp is fading.
+                if (al >= GroupFull) DrawStampBody(dc, s, ink, text, al, stroke, slamStroke, halo);
+                else using (Group(dc, al, StampBounds(s, text, halo)))
+                    DrawStampBody(dc, s, ink, text, 1, stroke, slamStroke, halo);
             }
             if (leftover && melt > 0.001) DrawDrips(dc, s, ink, life, al, fs, motion);
         }
@@ -673,11 +677,55 @@ internal sealed class ScrawlLayer : Control
         if (_label == null) return;
         double lu = _f.LabelAge / ScrawlRules.FloatLife, ls = ScrawlRules.LabelScale(_f.LabelAge, motion);
         double la = Math.Min(1, _f.LabelAge / ScrawlRules.LabelAlphaIn) * (1 - lu * lu);
+        if (la <= 0) return;
         using (dc.PushTransform(Matrix.CreateScale(ls, ls) * Matrix.CreateTranslation(_f.LabelX, _f.LabelY - lu * fs * 2)))
         {
-            dc.DrawGeometry(null, Pen(Inks[ScrawlField.Gold], 0.22 * la, halo), _label);   // the mockup's gold glow
-            dc.DrawGeometry(Solid(LabelInk, la), null, _label);
+            // WPF ScrawlScene.cs:173-177: the gold glow and the fill fade as one group (PushOpacity), as the stamps do.
+            if (la >= GroupFull) DrawLabel(dc, _label, la, halo);
+            else using (Group(dc, la, _label.Bounds.Inflate(halo / 2 + 1)))
+                DrawLabel(dc, _label, 1, halo);
         }
+    }
+
+    /// <summary>A fade this close to 1 draws straight, with no group layer: the 64-step alpha cannot tell them apart.</summary>
+    private const double GroupFull = 0.995;
+
+    /// <summary>One opacity group bounded to <paramref name="bounds"/>. Avalonia's PushOpacity only multiplies each draw's
+    /// alpha unless the content asks for full opacity handling, which makes it a real layer (WPF's PushOpacity); the clip
+    /// goes first, so that layer is only the clip's size (Avalonia 12's PushOpacity takes no bounds), never the window.</summary>
+    private static GroupScope Group(DrawingContext dc, double opacity, Rect bounds)
+        => new(dc.PushClip(bounds), dc.PushRenderOptions(FullOpacity), dc.PushOpacity(opacity));
+
+    private static readonly RenderOptions FullOpacity = new() { RequiresFullOpacityHandling = true };
+
+    private readonly struct GroupScope(DrawingContext.PushedState clip, DrawingContext.PushedState options, DrawingContext.PushedState fade) : IDisposable
+    {
+        public void Dispose() { fade.Dispose(); options.Dispose(); clip.Dispose(); }
+    }
+
+    /// <summary>WPF ScrawlScene.cs:133-135: the slam or gold halo, the fill with its stroke, then the dots, at
+    /// <paramref name="a"/> (1 inside the stamp's group layer).</summary>
+    private static void DrawStampBody(DrawingContext dc, ScrawlStamp s, Color ink, Geometry text, double a,
+        double stroke, double slamStroke, double halo)
+    {
+        if (s.Slam || s.Gold) dc.DrawGeometry(null, Pen(ink, 0.22 * a, halo), text);
+        dc.DrawGeometry(Solid(ink, ScrawlRules.FillAlpha * a), Pen(ink, ScrawlRules.StrokeAlpha * a, s.Slam ? slamStroke : stroke), text);
+        if (Solid(ink, ScrawlRules.DotAlpha * a) is { } dot)
+            foreach (var q in s.Dots) dc.DrawEllipse(dot, null, new Point(q.X, q.Y), q.R, q.R);
+    }
+
+    /// <summary>What the stamp's group draws, in its own space: the glyphs with the widest pen, and every dot.</summary>
+    private static Rect StampBounds(ScrawlStamp s, Geometry text, double halo)
+    {
+        var r = text.Bounds.Inflate(halo / 2 + 1);
+        foreach (var q in s.Dots) r = r.Union(new Rect(q.X - q.R - 1, q.Y - q.R - 1, 2 * q.R + 2, 2 * q.R + 2));
+        return r;
+    }
+
+    private static void DrawLabel(DrawingContext dc, Geometry label, double a, double halo)
+    {
+        dc.DrawGeometry(null, Pen(Inks[ScrawlField.Gold], 0.22 * a, halo), label);   // the mockup's gold glow
+        dc.DrawGeometry(Solid(LabelInk, a), null, label);
     }
 
     /// <summary>WPF SetBody, in world space after the stamp's placement: melt (stretch, then sag), then the landing
@@ -705,11 +753,24 @@ internal sealed class ScrawlLayer : Control
             double x0 = s.X + s.Drips[i] * s.HalfW, y0 = s.Y + s.HalfH * 0.55;
             double x = x0 + ScrawlRules.DripSway(s.Age, s.Phase + i, t, motion) * fs, y = y0 + fall;
             double rx = 0.07 * fs * (1 - 0.5 * t), ry = rx * (1 + 1.8 * t), a = al * (1 - t * 0.6);
-            // The thin strand the drop still hangs from, thinning out as it lets go.
-            if (t < 0.6 && fall > ry && Pen(ink, 0.5 * a * (1 - t / 0.6), 0.9 * k) is { } strand)
-                dc.DrawLine(strand, new Point(x0, y0), new Point(x, y - ry));
-            dc.DrawEllipse(Solid(ink, ScrawlRules.DotAlpha * a), null, new Point(x, y), rx, ry);
-            dc.DrawEllipse(Solid(Bead, 150 / 255.0 * a), null, new Point(x - rx * 0.35, y - ry * 0.35), rx * 0.32, ry * 0.26);   // bead highlight
+            if (a <= 0) continue;
+            bool strand = t < 0.6 && fall > ry;
+            // WPF ScrawlScene.cs:193-203: strand, drop and bead fade as one group (PushOpacity), bounded to the drip.
+            if (a >= GroupFull) { DrawDrip(dc, ink, strand, x0, y0, x, y, rx, ry, t, k, a); continue; }
+            var box = new Rect(new Point(Math.Min(x0, x - rx), Math.Min(y0, y - ry)),
+                new Point(Math.Max(x0, x + rx), Math.Max(y0, y + ry))).Inflate(0.9 * k + 1);
+            using (Group(dc, a, box))
+                DrawDrip(dc, ink, strand, x0, y0, x, y, rx, ry, t, k, 1);
         }
+    }
+
+    private static void DrawDrip(DrawingContext dc, Color ink, bool strand, double x0, double y0, double x, double y,
+        double rx, double ry, double t, double k, double a)
+    {
+        // The thin strand the drop still hangs from, thinning out as it lets go.
+        if (strand && Pen(ink, 0.5 * a * (1 - t / 0.6), 0.9 * k) is { } line)
+            dc.DrawLine(line, new Point(x0, y0), new Point(x, y - ry));
+        dc.DrawEllipse(Solid(ink, ScrawlRules.DotAlpha * a), null, new Point(x, y), rx, ry);
+        dc.DrawEllipse(Solid(Bead, 150 / 255.0 * a), null, new Point(x - rx * 0.35, y - ry * 0.35), rx * 0.32, ry * 0.26);   // bead highlight
     }
 }

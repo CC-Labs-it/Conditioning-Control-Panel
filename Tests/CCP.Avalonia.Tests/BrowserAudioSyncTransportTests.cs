@@ -269,6 +269,9 @@ public sealed class BrowserAudioSyncTransportTests
     [Fact]
     public Task RealServiceStartsOffTheUiThread() => WithShell(async (shell, host, scripts) =>
     {
+        // The page URL is loopback http: the service refuses it before ProcessingStarted unless loopback is trusted
+        // (WPF AudioSyncService.cs:121-127; the same switch AudioChunkPipelineTests sets).
+        ConditioningControlPanel.Services.Audio.VideoDownloader.TrustLoopbackForTests = true;
         var settings = new ConditioningControlPanel.Models.HapticSettings { Enabled = true };
         settings.EnsureV2Migrated();
         foreach (var provider in new[] { "lovense", "buttplug" }) settings.V2.Provider(provider).Enabled = false;

@@ -102,6 +102,7 @@ public class BrainDrainAudioTests
             BrainDrainPlayer.Instance = player;
             player.Start(); player.Tick(TimeSpan.FromSeconds(5));
             Assert.Equal(1, plays); Assert.Equal(.2, voice.Gain, 8);
+            Assert.Contains(ConditioningControlPanel.Services.Audio.RecentSounds.Shared.Snapshot(), e => e.Player == "braindrain");
             player.Tick(TimeSpan.FromSeconds(5)); Assert.Equal(1, plays);
             service.Current.BrainDrainVolume = 80; Assert.Equal(.4, voice.Gain, 8);
             service.RestoreFrom(new ConditioningControlPanel.Models.AppSettings

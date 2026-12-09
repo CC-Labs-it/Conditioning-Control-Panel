@@ -889,7 +889,8 @@ public sealed class DeeperRowsTests
             Assert.True(started.Wait(TimeSpan.FromSeconds(10)));
             if (action == "end") { audio.End(); Dispatcher.UIThread.RunJobs(); }
             else Invoke(player, "BtnStop_Click");
-            Assert.True(audio.Disposed);
+            // WPF EnhancementAudioPlayer keeps the clip open at its end (Play replays it); Stop releases it.
+            Assert.Equal(action != "end", audio.Disposed);
             if (action == "replay") Invoke(player, "BtnPlayPause_Click");
             release.Set();
             await load.WaitAsync(TimeSpan.FromSeconds(10));

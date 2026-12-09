@@ -365,6 +365,31 @@ public sealed class PackMediaPoolTests : IDisposable
         Assert.Equal(0, pool.TempCount);
     }
 
+    /// <summary>c9 unread (picking), WPF GetNextVideo (VideoService.cs:8134-8137) + RefillVideoQueues (:8686-8706):
+    /// the local and pack queues refill together only when both are empty, so a cycle plays every local and every
+    /// pack clip once before any comes back; a spent pack cycle is not drawn while local clips remain.</summary>
+    [Fact]
+    public void A_video_cycle_plays_every_local_and_pack_clip_once()
+    {
+        ContentPackStoreTests.WritePack(_root, "p1", "One", ("a.mp4", "video"), ("b.mp4", "video"), ("c.mp4", "video"));
+        var store = NewStore();
+        for (var seed = 0; seed < 25; seed++)
+        {
+            var pool = new PackMediaPool(ContentPackStore.VideoType, new Random(seed), () => store);
+            var video = new MandatoryVideoScheduler(new ClosingHost(), library: () => new[] { "local-a.mp4", "local-b.mp4" }) { PackVideos = pool };
+            try
+            {
+                string Key(string pick) => BrowserUnsafeVideoCache.ResolveStableKey(pick) ?? pick;
+                for (var cycle = 0; cycle < 2; cycle++)
+                {
+                    var picks = Enumerable.Range(0, 5).Select(_ => Key(video.PickNext()!)).ToList();
+                    Assert.True(picks.Distinct().Count() == 5, $"seed {seed} cycle {cycle}: {string.Join(", ", picks)}");
+                }
+            }
+            finally { pool.CleanupTemps(); }
+        }
+    }
+
     [Fact]
     public void StartupSweep_DeletesOnlyStaleDecrypts()
     {

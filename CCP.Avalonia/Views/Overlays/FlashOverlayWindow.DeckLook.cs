@@ -169,7 +169,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var band = Deck != null && DeckLooks.FrameShows(DeckLookChoice.Back)
                 ? DeckLooks.FrameBand(fit.Width * LookScale, fit.Height * LookScale) / LookScale : 0;
             mark.Margin = new Thickness(m.Left + band, m.Top + band, m.Right + band, m.Bottom + band);
-            if (Exit == null) mark.IsVisible = !DeckOnBack;
+            if (Exit == null) mark.IsVisible = !DeckOnBack && mark.Shown;   // a local face after a flip wears no mark
         }
 
         /// <summary>The card is a plain flash again (the switch went off): no back, no look layers drawn.</summary>

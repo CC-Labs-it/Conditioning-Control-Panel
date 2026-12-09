@@ -34,7 +34,8 @@ internal static partial class FlashOverlay
         {
             Clips.Remove(state);
             state.Player?.Dispose();
-            if (_clipOwner == window)
+            // A Deck card that flipped carries one handler per face it played: the beat moves on with the last.
+            if (_clipOwner == window && !Clips.Exists(c => ReferenceEquals(c.Window, window)))
             {
                 _clipLoop?.Stop(); _clipLoop = null; _clipOwner = null;
                 if (Clips.Count > 0) StartClipBeat(Clips[0].Window);
@@ -43,6 +44,26 @@ internal static partial class FlashOverlay
         if (_clipLoop == null) StartClipBeat(window);
         ClipTick();
     }
+
+    /// <summary>WPF ApplyDeckSwap (FlashService.cs:3012-3015): a Deck card's face changed, so the clip of the old face
+    /// stops and is let go (its file stays the clip set's to release). The window keeps the beat while it lives.</summary>
+    internal static void StopClip(FlashOverlayWindow window)
+    {
+        for (var i = Clips.Count - 1; i >= 0; i--)
+        {
+            var state = Clips[i];
+            if (!ReferenceEquals(state.Window, window)) continue;
+            Clips.RemoveAt(i);
+            state.Player?.Dispose();
+            state.Player = null;
+        }
+    }
+
+    /// <summary>A decoded poster carries its online clip until a window takes it (WPF LoadedImageData.ClipPath).</summary>
+    internal static void TagClip(Bitmap poster, string clipPath) => ClipPaths.AddOrUpdate(poster, new ClipPathRecord(clipPath));
+
+    /// <summary>Test seam: the clip this window plays or waits to play, if any.</summary>
+    internal static string? ClipPathOf(FlashOverlayWindow window) => Clips.Find(c => ReferenceEquals(c.Window, window))?.Path;
 
     private static void StartClipBeat(FlashOverlayWindow owner)
     {

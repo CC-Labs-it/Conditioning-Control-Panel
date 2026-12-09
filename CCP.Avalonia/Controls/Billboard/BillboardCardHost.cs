@@ -3,8 +3,9 @@
 // badge), the snooze x with its toast, the "paused" pill, the dot row whose fill IS the 12 s hold.
 // It plays no sound (WPF c0c67ff47 silenced every board cue). The juice (push, glint, text rise,
 // thud, badge pop, fold, dot open/tick/pop, sparks, motes) lives in BillboardCardHost.Fx.cs, the CTA
-// glow, shine and press motion in BillboardCardHost.Cta.cs. Not yet here: the drawn art views (board
-// tiles, wheel, invite, tip and house scenes, living posters); house cards wear their poster PNG.
+// glow, shine and press motion in BillboardCardHost.Cta.cs. The drawn art views (board tiles, clips,
+// wheel, invite, quests, tip and house scenes, living posters) come from BillboardArt, registered by
+// BuiltInArt.Register as WPF's are; a house card draws its scene, any other poster its living PNG.
 
 using System;
 using System.Globalization;

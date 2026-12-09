@@ -12,6 +12,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Tours;
@@ -36,7 +37,7 @@ public sealed partial class DeeperFollowupTests
     }
 
     [Fact]
-    public void EmptyActionsDependOnTotalFilesAndLibraryAvailability()
+    public void EmptyActionsDependOnTotalFilesAndAnUnreadableFolderReadsEmpty()
     {
         var folder = DeeperLocalLibrary.DefaultFolder;
         var backup = folder + ".empty-model-backup";
@@ -59,8 +60,12 @@ public sealed partial class DeeperFollowupTests
             Directory.Delete(folder, true);
             File.WriteAllText(folder, "blocked folder");
             model.ReloadLibrary();
-            Assert.True(model.ShowLibraryError);
-            Assert.False(model.ShowLibraryEmptyActions);
+            // WPF EnhancementLibrary.ScanLibrary + MainWindow.DeeperHub.cs:383-392: an unreadable folder lists
+            // nothing, so the hub shows the plain empty library with its actions; WPF has no error line.
+            Assert.Empty(model.FilteredEntries);
+            Assert.True(model.ShowLibraryEmpty);
+            Assert.True(model.ShowLibraryEmptyActions);
+            Assert.Equal(Loc.Get("deeper_library_empty"), model.LibraryEmptyText);
         }
         finally
         {
@@ -72,7 +77,7 @@ public sealed partial class DeeperFollowupTests
 
     // WPF MainWindow.DeeperHub.cs:383-403 and Views/Tabs/DeeperTabView.xaml:751-774.
     [Fact]
-    public Task EmptyLibraryActionsImportAndHideForFilteredOrUnavailableLibrary() => AvaloniaTestDispatcher.RunAsync(() =>
+    public Task EmptyLibraryActionsImportHideWhenFilteredAndShowForAnUnreadableFolder() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         Setup();
         var folder = DeeperLocalLibrary.DefaultFolder;
@@ -124,8 +129,10 @@ public sealed partial class DeeperFollowupTests
             File.WriteAllText(folder, "blocked library folder");
             model.ReloadLibrary();
             Dispatcher.UIThread.RunJobs();
-            Assert.True(model.ShowLibraryError);
-            Assert.False(actions.IsVisible);
+            Assert.True(actions.IsVisible);
+            Assert.Null(view.FindControl<Control>("TxtDeeperLibraryError"));
+            Assert.DoesNotContain(view.GetVisualDescendants().OfType<TextBlock>(),
+                t => t.IsEffectivelyVisible && t.Text == Loc.Get("deeper_import_library_not_ready"));
         }
         finally
         {

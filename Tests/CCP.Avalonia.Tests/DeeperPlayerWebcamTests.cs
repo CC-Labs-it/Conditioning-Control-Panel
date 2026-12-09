@@ -265,7 +265,9 @@ public sealed class DeeperPlayerWebcamTests
             Assert.Single(player.OwnedWindows.OfType<MessageDialog>()).Close(true);
             await Until(() => source.Opens > 0 && player.OwnedWindows.OfType<MessageDialog>().Any());
             Assert.False(WebcamTracker.Instance.IsRunning);
-            Assert.Contains("Could not start", Assert.Single(player.OwnedWindows.OfType<MessageDialog>()).FindControl<TextBlock>("TxtMessage")!.Text);
+            var failed = Assert.Single(player.OwnedWindows.OfType<MessageDialog>()).FindControl<TextBlock>("TxtMessage")!.Text;
+            Assert.Contains("Could not start", failed);
+            Assert.Contains(WebcamTracker.Instance.State.ToString(), failed);   // WPF :910 names the tracker state
         }
         finally
         {
@@ -380,4 +382,20 @@ public sealed class DeeperPlayerWebcamTests
         finally { player.Close(); EnhancementHostService.WebcamProvider = oldProvider; }
         return Task.CompletedTask;
     });
+
+    /// <summary>WPF wires one handler (EnhancementPlayerWindow.xaml:604, Click="BtnEyeTracking_Click", :861): the button's
+    /// consent, start, stop and label live in EnhancementPlayerWindow.Webcam.cs, and no second code-behind route
+    /// (the old logging stub) answers the same click.</summary>
+    [Fact]
+    public void EyeTrackingButtonHasOneClickRoute()
+    {
+        var root = System.IO.Path.GetFullPath(System.IO.Path.Combine(Here(), "..", ".."));
+        var dir = System.IO.Path.Combine(root, "CCP.Avalonia", "Views", "Deeper");
+        var axaml = System.IO.File.ReadAllText(System.IO.Path.Combine(dir, "EnhancementPlayerWindow.axaml"));
+        Assert.Contains("x:Name=\"BtnEyeTracking\" DockPanel.Dock=\"Right\" Click=\"EyeTracking_Click\"", axaml);
+        foreach (var file in System.IO.Directory.GetFiles(dir, "EnhancementPlayerWindow*.cs"))
+            Assert.DoesNotContain("\"BtnEyeTracking\")!.Click +=", System.IO.File.ReadAllText(file));
+    }
+
+    private static string Here([System.Runtime.CompilerServices.CallerFilePath] string here = "") => System.IO.Path.GetDirectoryName(here)!;
 }

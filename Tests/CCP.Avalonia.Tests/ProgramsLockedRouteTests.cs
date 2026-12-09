@@ -55,7 +55,7 @@ public sealed class ProgramsLockedRouteTests
             shell.ShowTab("programs");
             Dispatcher.UIThread.RunJobs();
             var tab = shell.Named<ProgramsTabView>("ProgramsTab")!;
-            var list = tab.FindControl<ListBox>("ProgramLibraryList")!;
+            var list = tab.FindControl<ItemsControl>("ProgramLibraryList")!;
 
             // "presentation" is premium and every required task is raised here: the upsell card.
             var row = list.Items.Cast<ProgramBrowseItem>().Single(r => r.ProgramId == "presentation");

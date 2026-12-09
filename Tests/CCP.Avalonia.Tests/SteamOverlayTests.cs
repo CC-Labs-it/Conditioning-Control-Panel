@@ -87,6 +87,48 @@ public class SteamOverlayTests
         return Task.CompletedTask;
     });
 
+    /// <summary>WPF <c>SuperStageWpf.cs:20</c>: the stage's engine is up only with <c>App.CompositorEnabled</c>, the
+    /// "Unified overlay renderer" switch, so with it off neither Steam nor the Whirlpool runs.</summary>
+    [Fact]
+    public Task TheUnifiedRendererSwitchOffKeepsTheStageDown() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        var provider = CoreSettings.ServiceProvider;
+        var settings = new ConditioningControlPanel.Services.SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        var s = settings.Current;
+        var (skip, query, hold) = (PinkFilterOverlay.SkipPlatformChecksForTests, ScreenList.QueryOverride, PinkFilterOverlay.PulseHold);
+        var host = new Window();
+        try
+        {
+            SteamOverlay.Seed();
+            PinkFilterOverlay.Stop();
+            PinkFilterOverlay.SkipPlatformChecksForTests = true;
+            PinkFilterOverlay.PulseHold = true;
+            ScreenList.QueryOverride = _ => new[] { Screen() };
+            s.PinkFilterEnabled = true;
+            s.GentleVisuals = false;
+            host.Show();
+            PinkFilterOverlay.Refresh(host);
+            Assert.Single(PinkFilterOverlay.Shown);
+
+            s.UnifiedOverlayHost = false;
+            Assert.False(SuperStageHost.EngineUp());
+            s.UnifiedOverlayHost = true;
+            Assert.True(SuperStageHost.EngineUp());
+        }
+        finally
+        {
+            SuperStageHost.Stop();
+            PinkFilterOverlay.Stop();
+            PinkFilterOverlay.SkipPlatformChecksForTests = skip;
+            PinkFilterOverlay.PulseHold = hold;
+            ScreenList.QueryOverride = query;
+            host.Close();
+            CoreSettings.ServiceProvider = provider;
+        }
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public void AFinishedWordClearsTheLiveWipeMarksSoThePlaceMustBeWipedAgain() => AvaloniaTestDispatcher.Run(() =>
     {

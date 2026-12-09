@@ -201,27 +201,47 @@ public sealed class RequiredNameTests
                 { Content = new StringContent("""{"user":{"unified_id":"restored-name","display_name":null}}""") });
     }
 
+    // The ask rides the startup ladder (WPF DisplayNameAsk.cs:46): step its held clock until the dialog is up.
+    private static async Task StepLadder()
+    {
+        global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        ((StartupLadder.TestClock)StartupLadder.Time).Advance(StartupLadder.ModalSettle);
+        for (var i = 0; i < 5; i++) await Task.Yield();
+    }
+
     private static async Task<DisplayNameDialog> Prompt(MainShellWindow shell)
     {
-        var until = DateTime.UtcNow.AddSeconds(10);
-        while (!shell.OwnedWindows.OfType<DisplayNameDialog>().Any() && DateTime.UtcNow < until)
+        for (var i = 0; i < 200 && !shell.OwnedWindows.OfType<DisplayNameDialog>().Any(); i++)
+        {
+            await StepLadder();
             await Task.Delay(10);
+        }
         return Assert.Single(shell.OwnedWindows.OfType<DisplayNameDialog>());
     }
 
-    // WPF DisplayNameAsk.cs:34-59: profile arrival, one ask, dismissal, next launch, hold at show.
+    private static async Task Settle(Task task)
+    {
+        for (var i = 0; i < 200 && !task.IsCompleted; i++) { await StepLadder(); await Task.Delay(10); }
+        await task.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    // WPF DisplayNameAsk.cs:34-59: profile arrival, one ask on the ladder at priority 40, dismissal, next launch,
+    // hold at show. Another startup modal on the ladder owns the screen first; a modeless tool does not.
     [Theory]
     [InlineData(false, false), InlineData(true, false), InlineData(false, true)]
     public Task RestoredProfileAsksOncePerLaunchAndReoffersAfterAHold(bool defer, bool modeless) =>
         AvaloniaTestDispatcher.RunAsync(async () =>
     {
         Setup();
+        StartupLadder.ResetForTests();
+        StartupLadder.ModalWindowReady = () => true;
         var s = CoreSettings.Current;
         var saved = (s.UnifiedId, s.UserDisplayName, s.OfflineMode, AccountSeed.LoadedProfileUid);
         var sync = AccountSeed.Sync;
         var world = FriendsLanding.World;
         MainShellWindow? shell = null;
         Window? blocker = null;
+        var earlier = new TaskCompletionSource();
         bool holding = false;
         try
         {
@@ -232,26 +252,32 @@ public sealed class RequiredNameTests
             shell = new MainShellWindow();
             shell.Show();
             Assert.Null(shell.NameAskTask); // no ask before a profile has actually loaded
-            // WPF StartupPresenter.cs:444-468 gates modal occupancy, not modeless tools.
-            if (defer || modeless)
+            if (defer)
+            {
+                // WPF Marquee.cs:345: What's New at 30 runs before the ask at 40.
+                StartupLadder.EnqueueModal("whats-new", 30, () => earlier.Task);
+                await StepLadder();
+                Assert.True(MainShellWindow.IsStartupDialogShowing);
+            }
+            else if (modeless)
             {
                 blocker = new Window();
-                if (defer) _ = blocker.ShowDialog<bool>(shell);
-                else blocker.Show(shell);
-                Assert.Equal(defer, blocker.IsDialog);
+                blocker.Show(shell);
             }
             async Task Load() => Assert.True(await AccountSeed.LoadProfileAsync(new V2AuthService(() => s, new ProfileWire())));
             await Load();
             global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
             var queued = Assert.IsAssignableFrom<Task>(shell.NameAskTask);
+            // On the ladder itself, so passive cards wait behind it and it waits its turn by priority.
+            Assert.True(StartupLadder.World(StartupLadder.Time.GetUtcNow().UtcDateTime).LadderBusy);
             if (defer)
             {
-                await Task.Delay(850);
-                Assert.False(queued.IsCompleted); // another modal owns the screen
+                for (var i = 0; i < 10; i++) await StepLadder();
+                Assert.False(queued.IsCompleted); // the earlier startup modal owns the screen
                 Assert.Empty(shell.OwnedWindows.OfType<DisplayNameDialog>());
                 holding = true; // the hold begins after enqueue, before show
-                blocker!.Close();
-                await queued.WaitAsync(TimeSpan.FromSeconds(10));
+                earlier.SetResult();
+                await Settle(queued);
                 Assert.Empty(shell.OwnedWindows.OfType<DisplayNameDialog>());
                 holding = false;
                 await Load(); // the next profile load may offer again
@@ -259,7 +285,7 @@ public sealed class RequiredNameTests
             var ask = await Prompt(shell);
             if (modeless) Assert.True(blocker!.IsVisible); // the prompt did not wait for the tool to close
             ask.Close(false);
-            await shell.NameAskTask!.WaitAsync(TimeSpan.FromSeconds(10));
+            await Settle(shell.NameAskTask!);
             var done = shell.NameAskTask;
             await Load();
             global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
@@ -269,15 +295,18 @@ public sealed class RequiredNameTests
             shell = new MainShellWindow(); // same restored account, fresh launch latch
             shell.Show();
             (await Prompt(shell)).Close(false);
-            await shell.NameAskTask!.WaitAsync(TimeSpan.FromSeconds(10));
+            await Settle(shell.NameAskTask!);
         }
         finally
         {
+            earlier.TrySetResult();
             blocker?.Close();
             if (shell != null) { foreach (var w in shell.OwnedWindows.ToArray()) w.Close(); shell.Close(); }
             (s.UnifiedId, s.UserDisplayName, s.OfflineMode, AccountSeed.LoadedProfileUid) = saved;
             AccountSeed.Sync = sync;
             FriendsLanding.World = world;
+            MainShellWindow.IsStartupDialogShowing = false;
+            StartupLadder.ResetForTests();
         }
     });
 }

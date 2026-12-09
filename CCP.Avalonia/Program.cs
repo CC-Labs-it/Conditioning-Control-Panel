@@ -129,6 +129,13 @@ namespace ConditioningControlPanel.Avalonia
             Serilog.Log.Logger = Platform.LogPipeline.Build(logsDir, VerboseRequested(args), recorder, floor, (new StderrSink(), floor));
             // WPF App.xaml.cs:471: the bug report attaches THIS session's file.
             ConditioningControlPanel.Services.BugReportService.SessionLogFile = () => Platform.LogPipeline.SessionFilePath;
+            // WPF App.xaml.cs:462-464: the report's "Active mod:" field also names the render path and Auto performance.
+            ConditioningControlPanel.Services.BugReportService.ActiveModHeaderProvider = Platform.RenderLabels.ActiveModHeader;
+            // WPF App.xaml.cs:460, 466: the report's video/panic trace section and the per-surface health line.
+            ConditioningControlPanel.Services.BugReportService.DiagnosticTailProvider = Platform.VideoDiag.Tail;
+            ConditioningControlPanel.Services.VideoSurfaceHealth.DiagSink = Platform.VideoDiag.Log;
+            // WPF App.xaml.cs:341: Core's stop paths (Lockdown end) are timed into the same trace.
+            ConditioningControlPanel.Services.Diagnostics.CoreStopTrace.BeginProvider = Platform.StopTrace.Begin;
             // WPF App.xaml.cs:2438: the runtime version and the memory baseline.
             Serilog.Log.Information("Application starting v{Version} | workingSet {WS}MB",
                 Platform.LogPipeline.VersionProvider(), Environment.WorkingSet / (1024 * 1024));

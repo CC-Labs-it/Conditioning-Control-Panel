@@ -1,13 +1,15 @@
 using System;
 using Avalonia;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 
 namespace ConditioningControlPanel.Avalonia.Helpers;
 
 /// <summary>
 /// PORTED from ConditioningControlPanel/Services/Launcher/BreakoutCardArt.cs: the two vector covers
 /// for the Breakout doors (demo: seven-wide wall; full: portals). No media load, no clock.
-/// Lazy, because geometry needs the render platform up.
+/// Lazy, because geometry needs the render platform up. Every brush and pen is immutable, as WPF froze its
+/// drawings: the covers are cached statics, and a mutable brush first touched off the UI thread stops all drawing.
 /// </summary>
 public static class BreakoutCardArt
 {
@@ -25,12 +27,10 @@ public static class BreakoutCardArt
             var blue = Ink("#49B6FF");
             var orange = Ink("#FF9C4C");
             // WPF LinearGradientBrush(c1, c2, 55deg): direction (cos 55, sin 55) in relative units.
-            var bg = new LinearGradientBrush
-            {
-                StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
-                EndPoint = new RelativePoint(0.574, 0.819, RelativeUnit.Relative),
-                GradientStops = { new GradientStop(Color.FromRgb(19, 33, 53), 0), new GradientStop(Color.FromRgb(33, 18, 43), 1) },
-            };
+            var bg = new ImmutableLinearGradientBrush(
+                new[] { new ImmutableGradientStop(0, Color.FromRgb(19, 33, 53)), new ImmutableGradientStop(1, Color.FromRgb(33, 18, 43)) },
+                startPoint: new RelativePoint(0, 0, RelativeUnit.Relative),
+                endPoint: new RelativePoint(0.574, 0.819, RelativeUnit.Relative));
             d.DrawRectangle(bg, null, new Rect(0, 0, 640, 360));
             for (int i = 0; i < 26; i++)
                 d.DrawEllipse(Ink(i % 3 == 0 ? "#597C85" : "#344052"), null,
@@ -46,30 +46,32 @@ public static class BreakoutCardArt
                     d.DrawRectangle(Ink("#45FFFFFF"), null, new Rect(x + 4, y + 3, 48, 3), 1.5, 1.5);
                 }
             var flight = Geometry.Parse(portals ? "M 315,278 Q 228,216 155,202 M 483,194 Q 415,170 384,113" : "M 318,278 L 400,202 L 348,135");
-            d.DrawGeometry(null, new Pen(portals ? blue : mint, 3) { DashStyle = new DashStyle(new double[] { 2, 4 }, 0) }, flight);
+            d.DrawGeometry(null, new ImmutablePen(portals ? blue : mint, 3, new ImmutableDashStyle(new double[] { 2, 4 }, 0)), flight);
             if (portals)
             {
                 Mouth(d, new Point(151, 211), blue, -18);
                 Mouth(d, new Point(489, 206), orange, 18);
-                d.DrawEllipse(Brushes.White, new Pen(orange, 4), new Point(450, 179), 8, 8);
+                d.DrawEllipse(White, new ImmutablePen(orange, 4), new Point(450, 179), 8, 8);
             }
-            else d.DrawEllipse(Brushes.White, new Pen(mint, 4), new Point(399, 201), 8, 8);
-            d.DrawRectangle(Ink("#274D50"), new Pen(mint, 2), new Rect(254, 283, 132, 14), 7, 7);
+            else d.DrawEllipse(White, new ImmutablePen(mint, 4), new Point(399, 201), 8, 8);
+            d.DrawRectangle(Ink("#274D50"), new ImmutablePen(mint, 2), new Rect(254, 283, 132, 14), 7, 7);
             d.DrawRectangle(mint, null, new Rect(268, 282, 104, 5), 2.5, 2.5);
         }
         return new DrawingImage(group);
     }
 
-    private static SolidColorBrush Ink(string hex) => new(Color.Parse(hex));
+    private static readonly ImmutableSolidColorBrush White = new(Colors.White);
 
-    private static void Mouth(DrawingContext d, Point c, IBrush colour, double angle)
+    private static ImmutableSolidColorBrush Ink(string hex) => new(Color.Parse(hex));
+
+    private static void Mouth(DrawingContext d, Point c, ImmutableSolidColorBrush colour, double angle)
     {
         var m = Matrix.CreateTranslation(-c.X, -c.Y) * Matrix.CreateRotation(angle * Math.PI / 180) * Matrix.CreateTranslation(c.X, c.Y);
         using (d.PushTransform(m))
         {
-            d.DrawEllipse(null, new Pen(colour, 16), c, 18, 66);
-            d.DrawEllipse(Ink("#0C172B"), new Pen(Brushes.White, 2), c, 15, 63);
-            d.DrawEllipse(null, new Pen(colour, 4), c, 12, 58);
+            d.DrawEllipse(null, new ImmutablePen(colour, 16), c, 18, 66);
+            d.DrawEllipse(Ink("#0C172B"), new ImmutablePen(White, 2), c, 15, 63);
+            d.DrawEllipse(null, new ImmutablePen(colour, 4), c, 12, 58);
         }
     }
 }

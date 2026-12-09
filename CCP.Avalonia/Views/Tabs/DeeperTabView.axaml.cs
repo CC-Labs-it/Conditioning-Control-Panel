@@ -412,7 +412,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         private bool _webcam;
         private DeeperFilter.SortMode _sort = DeeperFilter.SortMode.Recent;
         private bool _descending = DeeperFilter.DefaultDescending(DeeperFilter.SortMode.Recent);
-        private bool _libraryError;
 
         // The shell/visual-tree attach owns the first scan. Keeping construction cheap prevents
         // the first show from enumerating the folder twice (the standalone renderer still scans
@@ -425,11 +424,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         public DeeperFilter.MediaTypeFilter MediaType => _mediaType;
         public bool Haptics => _haptics;
         public bool Webcam => _webcam;
-        public bool ShowLibraryError => _libraryError;
-        public string LibraryErrorText => Loc.Get("deeper_import_library_not_ready");
-        public bool ShowLibraryEmpty => !_libraryError && FilteredEntries.Count == 0;
+        // WPF MainWindow.DeeperHub.cs:383-403 + EnhancementLibrary.ScanLibrary: a scan that fails logs and lists what
+        // it read, so an unreadable folder reads as the plain empty library (the import toast names it, :772).
+        public bool ShowLibraryEmpty => FilteredEntries.Count == 0;
         // WPF MainWindow.DeeperHub.cs:383-403: no actions for filtered-out files.
-        public bool ShowLibraryEmptyActions => !_libraryError && _allEntries.Count == 0;
+        public bool ShowLibraryEmptyActions => _allEntries.Count == 0;
         public string LibraryEmptyText => Loc.Get(_allEntries.Count == 0 ? "deeper_library_empty" : "deeper_hub_empty_filtered");
         public string LibraryCountText => FilteredEntries.Count == _allEntries.Count
             ? Loc.GetF("deeper_library_count_fmt", _allEntries.Count)
@@ -454,7 +453,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             // A row in its undo grace period stays hidden although the file is still on disk
             // (WPF MainWindow.DeeperHub.cs:733).
             _allEntries.AddRange(result.Entries.Where(e => !PendingDeletes.ContainsKey(FullPath(e.FilePath))));
-            _libraryError = result.HasError;
             ApplyFilter();
             // WPF MainWindow.TabNavigation.cs:480 and MainWindow.DeeperHub.cs:741: only a
             // visible door starts parsing. Hidden attachment/imports still rebuild the index.
@@ -640,7 +638,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             }
             Notify(nameof(LibraryCountText), nameof(ShowLibraryEmpty), nameof(ShowLibraryEmptyActions), nameof(LibraryEmptyText),
                 nameof(PillAllCount), nameof(PillVideoCount), nameof(PillAudioCount),
-                nameof(PillHapticsCount), nameof(PillWebcamCount), nameof(ShowLibraryError),
+                nameof(PillHapticsCount), nameof(PillWebcamCount),
                 nameof(SortDirectionGlyph));
         }
 
@@ -664,8 +662,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             };
         }
 
+        // ActualThemeVariant is a UI-thread property; a library reload off it (tests, a background refresh) looks the
+        // brush up without a variant, which finds the same theme brushes (they live outside the theme dictionaries).
         private static IBrush RowBrush(string key, IBrush fallback) =>
-            global::Avalonia.Application.Current is { } app && app.TryGetResource(key, app.ActualThemeVariant, out var v) && v is IBrush b
+            global::Avalonia.Application.Current is { } app
+            && app.TryGetResource(key, Dispatcher.UIThread.CheckAccess() ? app.ActualThemeVariant : null, out var v) && v is IBrush b
                 ? b : fallback;
 
         private static DeeperLibraryRowVm BuildRow(EnhancementLibraryEntry entry)
@@ -693,10 +694,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 Entry = entry,
                 Name = entry.Name,
                 MediaTypeIcon = isAudio ? IconKind.MusicNote2 : IconKind.Video,
-                MediaTypeBadgeBg = new SolidColorBrush(Color.FromArgb(0x33,
-                    isAudio ? (byte)0xFF : (byte)0x7B,
-                    isAudio ? (byte)0x69 : (byte)0x5C,
-                    isAudio ? (byte)0xB4 : (byte)0xFF)),
+                // WPF MainWindow.DeeperHub.cs:199-201, 235: the theme's type-badge brushes (#40 alpha).
+                MediaTypeBadgeBg = RowBrush(isAudio ? "DeeperHubAudioBadgeBgBrush" : "DeeperHubVideoBadgeBgBrush", Brushes.Transparent),
                 CreatorDisplay = entry.Creator,
                 ShowCreator = !string.IsNullOrEmpty(entry.Creator),
                 MediaSourceGlyph = source.Glyph,
@@ -704,7 +703,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 MediaSourceTooltip = source.Glyph == IconKind.Warning ? Loc.Get("deeper_hub_tip_media_missing") : source.Label,
                 DurationDisplay = entry.DurationSeconds > 0 ? MediaDurationCache.Format(entry.DurationSeconds) : "",
                 ShowDuration = entry.DurationSeconds > 0,
-                MediaSourceBrush = source.Exists ? new SolidColorBrush(Color.FromRgb(0x4A, 0xDE, 0x80)) : Brushes.Gray,
+                // WPF MainWindow.DeeperHub.cs:273-294: the Deeper accent for a URL or a present file, TextMuted for a missing one.
+                MediaSourceBrush = RowBrush(source.Exists ? "DeeperAccentBrush" : "TextMutedBrush", Brushes.Gray),
                 ShowMediaSource = !string.IsNullOrEmpty(source.Label),
                 TimestampDisplay = FormatRelativeTime(entry.LastModified),
                 ShowTimestamp = entry.LastModified != default,

@@ -10,9 +10,9 @@
 //   * The gate is claimed in the CONSTRUCTOR (HookFirstRun runs from MainShellWindow's ctor),
 //     exactly where WPF claims it, so the Welcomed / FirstRunAssetsPromptShown / LastSeenVersion
 //     latch happens at the same instant relative to everything else on the launch path.
-//   * The wizard opens LATER, once the window is actually on screen, and hands the first run back
-//     if it never gets there. The ladder waits for a visible shell and hands the first run back
-//     after five minutes, matching StartupPresenter's wait and hand-back.
+//   * The wizard opens LATER, once the window is loaded (StartupPresenter.cs:402-409 reads IsLoaded,
+//     true in the tray), and hands the first run back if it never gets there: five minutes,
+//     matching StartupPresenter's wait and hand-back.
 //   * EMI's `firstLaunchEver` HOLD (WPF MainWindow.xaml.cs:569-571,593-599,609): armed with the claim,
 //     released on the far side of the wizard (in a finally) or when the ladder gives the run back.
 //   * The post is at DispatcherPriority.Normal, never Loaded. WPF's comment on that line is
@@ -63,11 +63,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     EmiDesk.EmiDeskService.Instance.Fire("firstLaunchEver");
                     StartupLadder.EnqueueModal("first-run-wizard", 20, async () =>
                     {
-                        if (!IsVisible) { AbandonFirstRun("shell window is not visible"); return; }
+                        // WPF :573-575 runs the wizard over the loaded shell even in the tray (ShowDialogSafe keeps it reachable).
                         // WPF :593-599: the far side of the modal wizard, in a finally so a throw never mutes her.
                         try { await FirstRunWizard.Run(this); }
                         finally { ReleaseFirstRunHold(); }
-                        if (CoreSettings.Current.HasAcceptedAgeVerification && IsVisible)
+                        if (CoreSettings.Current.HasAcceptedAgeVerification && !_windowClosed)
                             StartupLadder.EnqueueModal("first-show", 25, () => { OfferWelcomeShowAfterFirstRun(); return Task.CompletedTask; });
                     }, () => AbandonFirstRun("the ladder gave up on the wizard"));
                 }
@@ -168,7 +168,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// only runs when <see cref="FirstRunWizard.ShouldRunAndClaim"/> latches the Welcomed flag.</summary>
         internal void OfferWelcomeShowAfterFirstRun()
         {
-            if (CoreSettings.Service == null || !CoreSettings.Current.HasAcceptedAgeVerification || !IsVisible) return;
+            if (CoreSettings.Service == null || !CoreSettings.Current.HasAcceptedAgeVerification || _windowClosed) return;
             var ended = false;
             void OnEnded() { if (ended) return; ended = true; OfferStartHereIfNeeded(); }
             try

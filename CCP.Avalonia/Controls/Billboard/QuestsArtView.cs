@@ -26,12 +26,36 @@ public sealed class QuestsArtView : Control, IBillboardArtView
 
     // Static immutable brushes cached once to avoid per-frame AvaloniaObject allocations at 30 Hz.
     private static readonly IImmutableBrush VignetteBrush = Radial(0.62, 0.48, 0.85, 0.85, new GradientStop(Color.FromArgb(0, 6, 6, 14), 0.55), new GradientStop(Color.FromArgb(0x70, 6, 6, 14), 1));
-    private static readonly IImmutableBrush BoardFace = Face(Color.Parse("#463466"), Color.Parse("#261c3c"));
-    private static readonly IImmutableBrush ClipFace = Face(Color.Parse("#ffeab0"), Color.Parse("#b18a24"));
-    private static readonly IImmutableBrush DoneFace = Face(Color.Parse("#74677f"), Color.Parse("#4b3d59"));
-    private static readonly IImmutableBrush ActiveFace = Face(Color.Parse("#fff0d8"), Color.Parse("#ead39a"));
-    private static readonly IImmutableBrush StampBodyFace = Face(Pink, Color.Parse("#993366"));
-    private static readonly IImmutableBrush StampKnobFace = Face(Color.Parse("#ffb0d5"), Pink);
+    // WPF QuestsArtView.PaintBoard / PaintSlip / PaintStampBody, colour for colour (Mix truncates as WPF's does).
+    private static readonly Color Lit = Mix(Accent, Colors.White, 0.86), DoneInk = Color.Parse("#1c1630");
+    private static readonly IImmutableBrush BoardFace = Face(Color.Parse("#463466"), Color.Parse("#261c3c"), 0.6, 1);
+    private static readonly IImmutableBrush ClipFace = new LinearGradientBrush
+    {
+        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+        GradientStops = { new GradientStop(Mix(Accent, Colors.White, 0.5), 0), new GradientStop(Accent, 0.45), new GradientStop(Mix(Accent, ShadowInk, 0.45), 1) },
+    }.ToImmutable();
+    private static readonly IImmutableBrush RivetBrush = Fill(Mix(Accent, ShadowInk, 0.3));
+    private static readonly IImmutableBrush White55 = Fill(Colors.White, 0.55);
+    private static readonly IImmutableBrush DoneFace = Face(Mix(Lit, DoneInk, 0.55), Mix(Lit, DoneInk, 0.68), 0.35, 1);
+    private static readonly IImmutableBrush ActiveFace = Face(Lit, Mix(Accent, Colors.White, 0.68), 0.35, 1);
+    private static readonly IImmutableBrush DoneBoxBrush = Fill(Mix(Mint, ShadowInk, 0.35));
+    private static readonly IImmutableBrush Ink20 = Fill(Ink, 0.2);
+    private static readonly IImmutableBrush Ink34 = Fill(Ink, 0.34);
+    private static readonly IImmutableBrush White10 = Fill(Colors.White, 0.1);
+    private static readonly IImmutableBrush Shade25 = Fill(ShadowInk, 0.25);
+    private static readonly IImmutableBrush Shade30 = Fill(ShadowInk, 0.3);
+    private static readonly IImmutableBrush Shade35 = Fill(ShadowInk, 0.35);
+    private static readonly IImmutableBrush White50 = Fill(Colors.White, 0.5);
+    private static readonly Geometry GemFacet = Geometry.Parse("M 0,-1 L -0.75,0 L 0,0.05 Z");
+    private static readonly IImmutableBrush StampPadBrush = Fill(Color.Parse("#2a163a"));
+    private static readonly IImmutableBrush StampBodyFace = Face(Mix(Pink, Colors.White, 0.3), Mix(Pink, ShadowInk, 0.25));
+    private static readonly IImmutableBrush StampNeckFace = new LinearGradientBrush
+    {
+        StartPoint = new RelativePoint(0, 0.5, RelativeUnit.Relative), EndPoint = new RelativePoint(1, 0.5, RelativeUnit.Relative),
+        GradientStops = { new GradientStop(Color.Parse("#8a629c"), 0), new GradientStop(Color.Parse("#4a305e"), 1) },
+    }.ToImmutable();
+    private static readonly IImmutableBrush StampKnobFace = Radial(0.35, 0.3, 0.8, 0.8,
+        new GradientStop(Mix(Pink, Colors.White, 0.55), 0), new GradientStop(Mix(Pink, ShadowInk, 0.2), 1));
     private static readonly IImmutableBrush BevelRaisedBrush = MakeBevelBrush(false);
     private static readonly IImmutableBrush BevelPressedBrush = MakeBevelBrush(true);
     private static readonly IImmutableBrush SheenBrush = new LinearGradientBrush
@@ -43,19 +67,11 @@ public sealed class QuestsArtView : Control, IBillboardArtView
     private static readonly IImmutableBrush ShadowOuterBrush = Fill(ShadowInk, 0.22);
     private static readonly IImmutableBrush ShadowInnerBrush = Fill(ShadowInk, 0.32);
     private static readonly IImmutableBrush ClipRecessBrush = Fill(ShadowInk, 0.75);
-    private static readonly IImmutableBrush Mint50 = Fill(Mint, 0.5);
     private static readonly IImmutableBrush Mint70 = Fill(Mint, 0.7);
     private static readonly IImmutableBrush Ink08 = Fill(Ink, 0.08);
-    private static readonly IImmutableBrush Ink16 = Fill(Ink, 0.16);
-    private static readonly IImmutableBrush Ink30 = Fill(Ink, 0.3);
-    private static readonly IImmutableBrush Ink50 = Fill(Ink, 0.5);
-    private static readonly IImmutableBrush InkSolid = Fill(Ink);
     private static readonly IImmutableBrush White14 = Fill(Colors.White, 0.14);
     private static readonly IImmutableBrush White16 = Fill(Colors.White, 0.16);
-    private static readonly IImmutableBrush White30 = Fill(Colors.White, 0.3);
     private static readonly IImmutableBrush PinkSolid = Fill(Pink);
-    private static readonly IImmutableBrush StampHandleBrush = Fill(Color.Parse("#8a629c"));
-    private static readonly IPen StampKnobPen = new ImmutablePen(White30, 1);
     private static readonly IPen CheckMark85Pen = new ImmutablePen(Fill(Colors.White, 0.85), 0.26, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
 
     // Lazy 256-slot immutable alpha brush tables for animated particles/halos (zero steady-state allocs).
@@ -63,14 +79,15 @@ public sealed class QuestsArtView : Control, IBillboardArtView
     private static readonly IImmutableBrush?[] WhiteAlpha = new IImmutableBrush?[256];
     private static readonly IImmutableBrush?[] TwinkleAlpha = new IImmutableBrush?[256];
     private static readonly IImmutableBrush?[] MintAlpha = new IImmutableBrush?[256];
+    private static readonly IImmutableBrush?[] ShadeAlpha = new IImmutableBrush?[256];
 
     // Bounds-dependent immutable brush and pen cache (rebuilt only when Bounds changes).
     private double _cacheW = -1, _cacheH = -1, _sheenBand = -1, _sheenHeight = -1;
     private StreamGeometry? _sheenGeom;
     private IImmutableBrush? _groundBrush;
     private IPen? _boardBevel, _recessBevel, _clipBevel, _clipRecessBevel, _rowRaisedBevel, _rowPressedBevel;
-    private IPen? _doneCirclePen, _pendingCirclePen, _doneStrikePen;
-    private IPen? _stampBaseBevel, _stampBodyBevel, _stampHandleBevel;
+    private IPen? _doneRingPen, _doneBoxBevel, _pendingCirclePen, _pendingBoxBevel, _doneStrikePen, _pointerLinePen;
+    private IPen? _stampBaseBevel, _stampBodyBevel, _stampHandleBevel, _stampKnobBevel;
 
     public QuestsArtView(object? data)
     {
@@ -104,15 +121,22 @@ public sealed class QuestsArtView : Control, IBillboardArtView
     {
         if (!double.IsFinite(a)) a = 0;
         int slot = (int)Math.Round(Math.Clamp(a, 0, 1) * 255);
-        var table = c == Accent ? AccentAlpha : c == Colors.White ? WhiteAlpha : c == TwinkleGold ? TwinkleAlpha : c == Mint ? MintAlpha : null;
+        var table = c == Accent ? AccentAlpha : c == Colors.White ? WhiteAlpha : c == TwinkleGold ? TwinkleAlpha : c == Mint ? MintAlpha : c == ShadowInk ? ShadeAlpha : null;
         if (table == null) return Fill(c, a);
         return table[slot] ??= new ImmutableSolidColorBrush(Color.FromArgb((byte)slot, c.R, c.G, c.B));
     }
     private static double Ease(double k) => 1 - Math.Pow(1 - Math.Clamp(k, 0, 1), 3);
     private static double Back(double k) { k = Math.Clamp(k, 0, 1) - 1; return 1 + 2.70158 * k * k * k + 1.70158 * k * k; }
-    private static IImmutableBrush Face(Color a, Color b) => new LinearGradientBrush
+    private static Color Mix(Color a, Color b, double k)
     {
-        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0.4, 1, RelativeUnit.Relative),
+        k = Math.Clamp(k, 0, 1);
+        return Color.FromRgb((byte)(a.R + (b.R - a.R) * k), (byte)(a.G + (b.G - a.G) * k), (byte)(a.B + (b.B - a.B) * k));
+    }
+    // WPF BillboardVectorArt.Bob: two slow sines.
+    private static double Bob(double t, double amp) => Math.Sin(t * 1.35) * amp + Math.Sin(t * 0.61) * amp * 0.35;
+    private static IImmutableBrush Face(Color a, Color b, double endX = 0.4, double endY = 1) => new LinearGradientBrush
+    {
+        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(endX, endY, RelativeUnit.Relative),
         GradientStops = { new GradientStop(a, 0), new GradientStop(b, 1) },
     }.ToImmutable();
     private static IImmutableBrush MakeBevelBrush(bool pressed)
@@ -125,6 +149,8 @@ public sealed class QuestsArtView : Control, IBillboardArtView
         return g.ToImmutable();
     }
     internal static Pen Bevel(double thickness, bool pressed) => new(pressed ? BevelPressedBrush : BevelRaisedBrush, Math.Max(0.75, thickness));
+    private static IPen Round(IBrush brush, double thickness) =>
+        new ImmutablePen((IImmutableBrush)brush, Math.Max(0.5, thickness), lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
     private static IPen BevelPen(double w, double h, bool pressed) =>
         new ImmutablePen(pressed ? BevelPressedBrush : BevelRaisedBrush, Math.Max(0.75, Math.Clamp(Math.Min(w, h) * 0.05, 1, 2.6)));
     internal static void Shadow(DrawingContext d, Rect r, double radius, double lift)
@@ -210,12 +236,17 @@ public sealed class QuestsArtView : Control, IBillboardArtView
         _clipRecessBevel = BevelPen(bw * 0.16, ch * 0.32, true);
         _rowRaisedBevel = BevelPen(sw, sh, false);
         _rowPressedBevel = BevelPen(sw, sh, true);
-        _doneCirclePen = new ImmutablePen(Mint50, sh * 0.04);
-        _pendingCirclePen = new ImmutablePen(Ink50, sh * 0.04);
-        _doneStrikePen = new ImmutablePen(Mint70, sh * 0.06);
+        // WPF Stroke(c, w, a) = round caps, at least 0.5 wide; Bevel(w) at least 0.75 here as before.
+        _doneRingPen = Round(Fill(Mint, 0.35), sh * 0.03);
+        _doneBoxBevel = new ImmutablePen(BevelPressedBrush, Math.Max(0.75, sh * 0.04));
+        _pendingCirclePen = Round(Fill(Ink, 0.45), sh * 0.05);
+        _pendingBoxBevel = new ImmutablePen(BevelPressedBrush, Math.Max(0.75, sh * 0.03));
+        _doneStrikePen = Round(Mint70, sh * 0.06);
+        _pointerLinePen = Round(White55, s * 0.26 * 0.12);
         _stampBaseBevel = BevelPen(s * 0.8, s * 0.13, false);
         _stampBodyBevel = BevelPen(s * 0.72, s * 0.38, false);
         _stampHandleBevel = BevelPen(s * 0.18, s * 0.3, false);
+        _stampKnobBevel = new ImmutablePen(BevelRaisedBrush, Math.Max(0.75, s * 0.025));
     }
 
     public override void Render(DrawingContext d)
@@ -239,7 +270,7 @@ public sealed class QuestsArtView : Control, IBillboardArtView
     private void Board(DrawingContext d, double w, double h, double t, bool fx)
     {
         double bw = Math.Min(w * 0.36, h * 0.85), bh = QuestClipboard.BoardHeight(h, _shown);
-        double intro = Back(t / 0.7), cy = h * 0.52 + Math.Sin(t) * h * 0.008 + (1 - intro) * h * 0.4;
+        double intro = Back(t / 0.7), cy = h * 0.52 + Bob(t, h * 0.008) + (1 - intro) * h * 0.4;
         using var opacity = d.PushOpacity(Math.Clamp(intro * 1.5, 0, 1));
         using var pose = d.PushTransform(Matrix.CreateRotation((-2.5 + Math.Sin(t * 0.7) * 0.8) * Math.PI / 180) * Matrix.CreateTranslation(w * 0.73, cy));
         PlateWithPen(d, new Rect(-bw / 2, -bh / 2, bw, bh), bw * 0.07, BoardFace, _boardBevel, bh * 0.035);
@@ -247,11 +278,17 @@ public sealed class QuestsArtView : Control, IBillboardArtView
         double ch = Math.Min(bh * 0.11, bw * 0.13);
         PlateWithPen(d, new Rect(-bw * 0.19, -bh / 2 - ch / 2, bw * 0.38, ch), ch * 0.22, ClipFace, _clipBevel, ch * 0.16);
         PlateWithPen(d, new Rect(-bw * 0.08, -bh / 2 - ch * 0.2, bw * 0.16, ch * 0.32), ch * 0.16, ClipRecessBrush, _clipRecessBevel, pressed: true);
+        foreach (var rx in new[] { -bw * 0.145, bw * 0.145 })   // WPF PaintBoard: the clip's two rivets
+        {
+            d.DrawEllipse(RivetBrush, null, new Point(rx, -bh / 2), ch * 0.11, ch * 0.11);
+            d.DrawEllipse(White55, null, new Point(rx - ch * 0.035, -bh / 2 - ch * 0.035), ch * 0.035, ch * 0.035);
+        }
         double avail = bh - h * 0.155, gap = h * 0.025;
         double sh = Math.Min(h * 0.15, (avail - gap * (_shown - 1)) / _shown), sw = bw * 0.86;
         double y0 = -bh / 2 + h * 0.1 + (avail - (_shown * sh + (_shown - 1) * gap)) / 2;
         double p = t < QuestClipboard.LoopStart ? -1 : (t - QuestClipboard.LoopStart) % QuestClipboard.LoopSeconds;
         int target = QuestClipboard.StampTarget(t, _done);
+        Point? nextAt = null;
         for (int i = 0; i < _shown; i++)
         {
             bool done = i < _done, next = i == _done;
@@ -262,25 +299,48 @@ public sealed class QuestsArtView : Control, IBillboardArtView
             double dy = (1 - enter) * -bh * 0.45;
             if (i == target && p >= 1.62) dy += Math.Exp(-(p - 1.62) * 9) * Math.Abs(Math.Cos((p - 1.62) * 22)) * sh * 0.07;
             var c = new Point(dx, y0 + i * (sh + gap) + sh / 2 + dy);
+            if (next) nextAt = c;
+            // WPF tilt = (Hash(7, i, 1) - 0.5) * 3 degrees, plus the next slip's sway.
+            double tilt = (Hash(7, i, 1) - 0.5) * 3.0 + (next ? Math.Sin(t * 1.3) * 0.6 : 0);
             using (d.PushOpacity(Math.Clamp(enter * 2, 0, 1)))
-            using (d.PushTransform(Matrix.CreateRotation((Math.Sin(i * 7.13) * 1.5 + (next ? Math.Sin(t * 1.3) * 0.6 : 0)) * Math.PI / 180) * Matrix.CreateTranslation(c.X, c.Y)))
+            using (d.PushTransform(Matrix.CreateRotation(tilt * Math.PI / 180) * Matrix.CreateTranslation(c.X, c.Y)))
             {
                 PlateWithPen(d, new Rect(-sw / 2, -sh / 2, sw, sh), sh * 0.16,
                     done ? DoneFace : ActiveFace, done ? _rowPressedBevel : _rowRaisedBevel, done ? 0 : sh * 0.1, pressed: done);
                 var box = new Point(-sw / 2 + sh * 0.5, 0);
-                d.DrawEllipse(done ? Mint50 : Ink08, done ? _doneCirclePen : _pendingCirclePen, box, sh * 0.27, sh * 0.27);
-                if (done) Mark(d, box, sh * 0.24, 0.85);
+                double br = sh * 0.27;
+                if (done)
+                {
+                    d.DrawEllipse(DoneBoxBrush, null, box, br, br);
+                    d.DrawEllipse(null, _doneBoxBevel, box, br * 0.94, br * 0.94);
+                    d.DrawEllipse(null, _doneRingPen, box, br * 1.32, br * 1.32);
+                    Mark(d, box, br * 0.9, 0.85);
+                }
+                else
+                {
+                    d.DrawEllipse(Ink08, null, box, br, br);
+                    d.DrawEllipse(null, _pendingCirclePen, box, br, br);
+                    d.DrawEllipse(null, _pendingBoxBevel, box, br * 0.86, br * 0.86);
+                }
                 double x = -sw / 2 + sh * 0.98, len = sw - sh * 1.93;
-                d.DrawRectangle(done ? White30 : Ink30, null, new Rect(x, -sh * 0.18, len * 0.8, sh * 0.13), sh * 0.06, sh * 0.06);
-                d.DrawRectangle(done ? White16 : Ink16, null, new Rect(x, sh * 0.07, len * 0.5, sh * 0.11), sh * 0.05, sh * 0.05);
-                if (done) d.DrawLine(_doneStrikePen!, new Point(x, -sh * 0.1), new Point(x + len * 0.86, -sh * 0.13));
-                using (d.PushTransform(new Matrix(sh * 0.22, 0, 0, sh * 0.22, sw / 2 - sh * 0.45, 0))) d.DrawGeometry(done ? White14 : PinkSolid, null, Gem);
+                d.DrawRectangle(done ? White16 : Ink34, null, new Rect(x, -sh * 0.18, len * 0.8, sh * 0.13), sh * 0.06, sh * 0.06);
+                d.DrawRectangle(done ? White10 : Ink20, null, new Rect(x, sh * 0.07, len * 0.5, sh * 0.11), sh * 0.05, sh * 0.05);
+                if (done) d.DrawLine(_doneStrikePen!, new Point(x - sh * 0.08, -sh * 0.1), new Point(x + len * 0.86, -sh * 0.13));
+                using (d.PushTransform(new Matrix(sh * 0.22, 0, 0, sh * 0.22, sw / 2 - sh * 0.45, 0)))
+                {
+                    if (done) d.DrawGeometry(White14, null, Gem);
+                    else
+                    {
+                        // WPF: the gem's drop shadow, the pink gem, then its lit facet.
+                        using (d.PushTransform(Matrix.CreateTranslation(0.12, 0.18))) d.DrawGeometry(Shade25, null, Gem);
+                        d.DrawGeometry(PinkSolid, null, Gem);
+                        d.DrawGeometry(White50, null, GemFacet);
+                    }
+                }
                 if (next)
                 {
                     PaintHalo(d, sw, sh, t);
                     if (ShowSheen) PaintSheenCore(d, new Rect(-sw / 2, -sh / 2, sw, sh), t, this);
-                    double poke = p >= 3.25 && p < 3.7 ? Math.Sin((p - 3.25) / 0.45 * Math.PI) * sh * 0.224 : 0;
-                    using (d.PushTransform(new Matrix(sh * 0.364, 0, 0, sh * 0.364, -sw / 2 - sh * 0.53 + Math.Sin(t * 3.2) * sh * 0.056 + poke, 0))) d.DrawGeometry(PinkSolid, null, Arrow);
                 }
                 if (i == target && p >= 1.62 && p < 2.82)
                 {
@@ -293,7 +353,20 @@ public sealed class QuestsArtView : Control, IBillboardArtView
                 }
             }
         }
-        if (ShowStamp) PaintStampWithPens(d, sh, sw, bh, y0, gap, target, p, _stampBaseBevel, _stampBodyBevel, _stampHandleBevel);
+        if (ShowStamp) PaintStampWithPens(d, sh, sw, bh, y0, gap, target, p, _stampBaseBevel, _stampBodyBevel, _stampHandleBevel, _stampKnobBevel);
+        if (nextAt is { } at) PaintPointer(d, at, sw, sh, t, p, _pointerLinePen!);
+    }
+
+    /// <summary>WPF PaintPointer: drawn on the board, not on the slip, so it keeps level while the slip
+    /// sways; a shade copy under it and a white highlight line along its shaft.</summary>
+    private static void PaintPointer(DrawingContext d, Point slipCentre, double sw, double sh, double t, double p, IPen line)
+    {
+        double s = sh * 1.4, size = s * 0.26;
+        double poke = p >= 3.25 && p < 3.7 ? Math.Sin((p - 3.25) / 0.45 * Math.PI) * s * 0.16 : 0;
+        var at = new Point(slipCentre.X - sw / 2 - size * 1.45 + Math.Sin(t * 3.2) * s * 0.04 + poke, slipCentre.Y);
+        using (d.PushTransform(new Matrix(size, 0, 0, size, at.X + size * 0.12, at.Y + size * 0.2))) d.DrawGeometry(Shade35, null, Arrow);
+        using (d.PushTransform(new Matrix(size, 0, 0, size, at.X, at.Y))) d.DrawGeometry(PinkSolid, null, Arrow);
+        d.DrawLine(line, new Point(at.X - size * 0.8, at.Y - size * 0.22), new Point(at.X, at.Y - size * 0.22));
     }
 
     private static StreamGeometry CreateSheenGeometry(double band, double height)
@@ -340,21 +413,31 @@ public sealed class QuestsArtView : Control, IBillboardArtView
     }
 
     internal static void PaintStamp(DrawingContext d, double sh, double sw, double bh, double y0, double gap, int target, double p) =>
-        PaintStampWithPens(d, sh, sw, bh, y0, gap, target, p, null, null, null);
+        PaintStampWithPens(d, sh, sw, bh, y0, gap, target, p, null, null, null, null);
 
+    /// <summary>WPF PaintStamp + PaintStampBody: the shadow on the slip grows as the stamp nears it, then the
+    /// stamp side on: dark pad with its mint ink edge, pink block, plum neck, a lit round knob on its shadow.</summary>
     private static void PaintStampWithPens(DrawingContext d, double sh, double sw, double bh, double y0, double gap, int target, double p,
-        IPen? baseBevel, IPen? bodyBevel, IPen? handleBevel)
+        IPen? baseBevel, IPen? bodyBevel, IPen? handleBevel, IPen? knobBevel)
     {
         if (target >= 0 && p >= 0.6 && p <= 3.2)
         {
             var f = QuestClipboard.StampFrame(p, sh, bh);
             double s = sh * 1.4;
+            var contact = new Point(-sw / 2 + sh * 0.5, y0 + target * (sh + gap) + sh / 2);
+            double near = 1 - Math.Clamp(-f.Y / (bh * 0.75), 0, 1);
+            d.DrawEllipse(AlphaBrush(ShadowInk, (0.12 + 0.28 * near) * f.Alpha), null,
+                new Point(contact.X + s * 0.06, contact.Y + sh * 0.1), s * 0.38 * (0.6 + 0.4 * near), s * 0.1 * (0.6 + 0.4 * near));
             using var fade = d.PushOpacity(f.Alpha);
-            using var stamp = d.PushTransform(StampTransform(p, sh, bh, -sw / 2 + sh * 0.5, y0 + target * (sh + gap) + sh * 0.62));
-            PlateWithPen(d, new Rect(-s * 0.4, -s * 0.13, s * 0.8, s * 0.13), s * 0.03, InkSolid, baseBevel);
+            using var stamp = d.PushTransform(StampTransform(p, sh, bh, contact.X, contact.Y + sh * 0.12));
+            PlateWithPen(d, new Rect(-s * 0.4, -s * 0.13, s * 0.8, s * 0.13), s * 0.03, StampPadBrush, baseBevel);
+            d.DrawRectangle(Mint70, null, new Rect(-s * 0.36, -s * 0.03, s * 0.72, s * 0.03));
             PlateWithPen(d, new Rect(-s * 0.36, -s * 0.5, s * 0.72, s * 0.38), s * 0.08, StampBodyFace, bodyBevel, s * 0.03);
-            PlateWithPen(d, new Rect(-s * 0.09, -s * 0.78, s * 0.18, s * 0.3), s * 0.04, StampHandleBrush, handleBevel);
-            d.DrawEllipse(StampKnobFace, StampKnobPen, new Point(0, -s * 0.9), s * 0.21, s * 0.18);
+            PlateWithPen(d, new Rect(-s * 0.09, -s * 0.78, s * 0.18, s * 0.3), s * 0.04, StampNeckFace, handleBevel);
+            var kc = new Point(0, -s * 0.9);
+            d.DrawEllipse(Shade30, null, new Point(kc.X + s * 0.02, kc.Y + s * 0.03), s * 0.21, s * 0.18);
+            d.DrawEllipse(StampKnobFace, null, kc, s * 0.21, s * 0.18);
+            d.DrawEllipse(null, knobBevel ?? new ImmutablePen(BevelRaisedBrush, Math.Max(0.75, s * 0.025)), kc, s * 0.2, s * 0.17);
         }
     }
 }

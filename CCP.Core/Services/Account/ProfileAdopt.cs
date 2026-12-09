@@ -187,6 +187,18 @@ namespace ConditioningControlPanel.Services
                     settings.PlayerLevel, (int)localTotalXp, user.Level, user.Xp);
         }
 
+        /// <summary>WPF SkillTreeService.OnSeasonReset (:673-704), its settings half: the seasonal streak and quest
+        /// latches. StreakFixCharges and the tree are deliberately kept. Does not save.</summary>
+        public static void ClearSeasonalLatches(AppSettings settings)
+        {
+            settings.SeasonalStreakRecoveryUsed = false;
+            settings.CurrentStreak = 0;
+            settings.LastStreakDate = null;
+            settings.DailyQuestStreak = 0;
+            settings.LastDailyQuestDate = null;
+            settings.LastPerfectWeekStreakAwarded = 0;
+        }
+
         /// <summary>WPF ProfileSyncService.RefuseDescentEraLevelReset: no season reset is legitimate after the Descent
         /// (migrated account, clock past the epoch, or either season key post-Descent). Rationale stays on the WPF delegate.</summary>
         public static bool RefuseDescentEraLevelReset(string? serverSeason, string? localSeason, bool migrationCompleted, DateTime nowUtc) =>
@@ -236,6 +248,10 @@ namespace ConditioningControlPanel.Services
                     settings.HighestLevelEver = user.HighestLevelEver;
                     settings.UnlockedSkills = ((response["unlocked_skills"] as JArray)?.Values<string>().OfType<string>() ?? Enumerable.Empty<string>())
                         .Union(settings.UnlockedSkills ?? new List<string>()).ToList();
+                    // WPF ProfileSyncService.cs:2250 -> SkillTreeService.OnSeasonReset (:673-704): the seasonal streak and
+                    // quest latches go; the tree and the fix charges stay. Its trailing push is refused by WPF's own
+                    // sync gate (the reply is still being handled), so the next ordinary sync carries the cleared streak.
+                    ClearSeasonalLatches(settings);
                     // WPF ProfileSyncService.cs:2469: a level_reset IS the reset. One-shot from the server, so no loop.
                     settings.SeasonResetPending = true;
                     SeasonAdvanced?.Invoke(settings);

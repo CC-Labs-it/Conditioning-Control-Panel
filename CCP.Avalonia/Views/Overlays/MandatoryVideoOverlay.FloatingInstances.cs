@@ -38,6 +38,9 @@ internal sealed partial class MandatoryVideoOverlay
         public VideoReveal? Fade;
         public readonly Stopwatch SinceReady = new();
         public long StartMs, PlayedMs;
+        /// <summary>WPF FloatingInstance.PlayingTick / FirstTimeMs / LastTimeMs (the first-frame proof without a frame).</summary>
+        public long? PlayingAtMs;
+        public long AdvancedMs, LastTimeMs = -1;
         public bool FrameSeen, Revealed, Closed, Held, VolumeHeld, CutStartChosen;
         public CreditOutroCard? OutroCard;
         public global::ConditioningControlPanel.Avalonia.Controls.ScrolllerCreditBadge? CreditBadge;
@@ -60,7 +63,23 @@ internal sealed partial class MandatoryVideoOverlay
     internal IReadOnlyList<FloatingInstance> Floaters => _floaters;
     private IEnumerable<Surface> AllSurfaces => _surfaces.Concat(_floaters.Select(f => f.Surface));
 
-    public int FloatingLimit => MandatoryVideoPresentation.ClampCount(CoreSettings.Current.MandatoryVideoFloatingCount);
+    /// <summary>WPF FloatingLimit (:86-87), and ccp-bugs #1551 (:166-172): a run whose clip is off the browser
+    /// route is ONE window, whatever "Most at once" says.</summary>
+    public int FloatingLimit => Floating && _floatingSingle
+        ? 1 : MandatoryVideoPresentation.ClampCount(CoreSettings.Current.MandatoryVideoFloatingCount);
+
+    /// <summary>WPF FloatingSingleWindowReason (:226-235) asks BrowserVideoGate.ShouldUseBrowser for the run's clip.
+    /// The injected test decoder stands in for the browser instances.</summary>
+    internal Func<string, bool> FloatingRoute { get; set; }
+
+    public bool FloatingBrowserRoute(string path)
+    {
+        try { return FloatingRoute(path); }
+        catch (Exception ex) { Log.Debug("VideoService: floating route check failed - {Error}", ex.Message); return false; }
+    }
+
+    /// <summary>This run's clip is off the browser route: one floating window (WPF :168-172).</summary>
+    private bool _floatingSingle;
     /// <summary>Floating windows on screen: the run's own (while it plays) and the joined ones.</summary>
     public int FloatingUp => (Floating ? _surfaces.Count : 0) + _floaters.Count;
     /// <summary>WPF _floatRunOpen: the windows own the run; the last one to close ends it.</summary>
@@ -229,11 +248,16 @@ internal sealed partial class MandatoryVideoOverlay
         // Veiled or not the holder: silent, also for an audio track LibVLC selects after the last focus pass.
         p.SetAudioOff(InstanceAudioOff(f));
         if (!f.Revealed)
-            switch (MandatoryVideoPresentation.DecideFirstFrame(f.SinceReady.Elapsed.TotalSeconds, f.FrameSeen, p.IsPlaying))
+        {
+            // WPF CheckReveal (:576-601): the ready clock starts with the player here (LibVLC has no page handshake).
+            var readyMs = (long)f.SinceReady.Elapsed.TotalMilliseconds;
+            NoteRevealProgress(p.IsPlaying, readyMs, p.IsPlaying ? p.Time : -1, ref f.PlayingAtMs, ref f.AdvancedMs, ref f.LastTimeMs);
+            switch (MandatoryVideoPresentation.DecideFirstFrame(f.FrameSeen, f.PlayingAtMs is { } at ? readyMs - at : null, f.AdvancedMs, readyMs))
             {
                 case MandatoryVideoPresentation.FirstFrameVerdict.Reveal: RevealInstance(f); break;
                 case MandatoryVideoPresentation.FirstFrameVerdict.Skip: CloseInstance(f, "no first frame in time"); return;
             }
+        }
         var s = CoreSettings.Current;
         if (!f.CutStartChosen && p.IsPlaying && p.IsSeekable && p.Length > 0)
         {

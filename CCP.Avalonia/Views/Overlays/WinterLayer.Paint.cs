@@ -156,9 +156,11 @@ public sealed partial class WinterLayer
             _aTwinkle = Ease(_aTwinkle, tw, dt, GentleVisuals.Fade(0.8));
             if (quiet) { _aLights = _aFrost = t; _aTwinkle = 0; }
             if (_kind == WinterWindowKind.Card) _aLights = _aFrost = 0; // a card wears its cap and nothing else
-            bool healing = !quiet && _aFrost > 0 && HealFrost(now, dt);
-            // a hole only heals while frost shows, so with the frost gone it must not keep the clock running; stood down it waits for the Changed wake (WPF WinterLayer.cs:151-155 no fast clock)
-            return (!quiet && (healing || (_aFrost > 0 && _holed.Any(x => x)))) || _aLights != td || _aFrost != td || _aTwinkle != tw || _aTwinkle > 0;
+            // WPF WinterLayer.cs:323-324: wiped frost freezes back over stood down too, on the slow clock (dt capped at 0.1 a tick)
+            if (_aFrost > 0 && HealFrost(now, dt)) InvalidateVisual();
+            // WPF WinterLayer.cs:331 `animating` leaves the refreeze out: a hole heals on whichever clock runs (the 250 ms
+            // idle one on a calm panel, dt capped at 0.1, so slower than the nominal 30 s), never holding the 33 ms clock
+            return _aLights != td || _aFrost != td || _aTwinkle != tw || _aTwinkle > 0;
         }
     }
 

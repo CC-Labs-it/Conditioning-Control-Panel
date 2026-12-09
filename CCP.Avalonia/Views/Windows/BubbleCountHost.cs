@@ -44,7 +44,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         public bool FeedOwnsTheScreen => Dispatcher.UIThread.Invoke(Games.GameWindow.IsForYouOnScreen);
 
-        // ponytail: shared overlay parking is unported; reuse the existing video text hold.
+        // WPF Enter/ExitEffectsHold: flashes are held by the scheduler, bouncing text by the video text hold here; the
+        // overlay parking under the round's windows is Platform/OverlayZOrder (RoundHoldsEffects / HeldRoundAnchors).
         public void SetEffectsHold(bool hold) => Dispatcher.UIThread.Invoke(() =>
         {
             // WPF ReleaseFullscreenHold: a video that took over retains its own text pause.

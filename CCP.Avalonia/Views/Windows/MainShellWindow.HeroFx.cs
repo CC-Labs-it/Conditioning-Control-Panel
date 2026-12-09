@@ -96,6 +96,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     cols[0].Width = new GridLength(pct, GridUnitType.Star);
                     cols[1].Width = new GridLength(1.0 - pct, GridUnitType.Star);
                 }
+                // WPF UpdateLevelDisplay (MainWindow.UiUpdates.cs:81-82) ends with UpdateStatPills: every XP or level
+                // repaint also repaints the stat pills, the streak fire and the XP bar's bonus chips, so a skill bought
+                // or a streak that moved shows at once instead of on the 30 s backstop.
+                if (!_statPillsClosed) UpdateStatPills();
             }
             catch (Exception ex) { Log.Debug("UpdateLevelDisplay: {E}", ex.Message); }
         }

@@ -44,12 +44,11 @@
        Border.Resources                ->  UserControl.Resources (one dictionary, and a template
                                            resolves its siblings there without ordering surprises)
 
-     FeatureCard/SplitFeatureCard Icons carry WPF's literal art (Resources/features/*.png); WPF's
-     mod-aware re-point of those icons lives in MainWindow.xaml.cs and is not ported.
-     ponytail: BrowserLoadingText starts hidden here. On WPF it is the prompt that stands in the
-     browser slot until BrowserLoadingText_Click creates the WebView2; this head puts the
-     cross-platform controls:WebHost in that slot from the start, so the prompt would sit straight
-     on top of the host's own panel. Show it again when the load-on-click flow is wired. -->
+     FeatureCard/SplitFeatureCard Icons carry WPF's literal art (Resources/features/*.png); the
+     mod-aware re-point (WPF MainWindow.xaml.cs:2685-2751) is MainShellWindow.ModTileArt.cs.
+     BrowserLoadingText starts hidden here and SettingsTabView.BrowserCard.cs SyncBrowserPrompt shows
+     it as WPF does (click to load, popped out, fullscreen, offline, crashed), hiding the native
+     host while it stands in the slot, since a web view draws over anything laid on it. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
@@ -699,8 +698,8 @@
                    as a background brush on an inner 11px Border so it follows the rounded corners
                    inside the 1px stroke (the outer Border's ClipToBounds does honour its
                    CornerRadius - DashboardShellGapTests proves it on LogoFaceLogo). Collapsed until IntakeNiche.PassCardImage() returns a bitmap.
-                   ponytail: the PNGs ship here; what is missing is the writer - WPF's
-                   MainWindow.UiUpdates.cs:1559 via IntakeNiche.PassCardImage(), neither ported. -->
+                   Written as WPF's MainWindow.UiUpdates.cs:1559 does, by MainShellWindow.IntakePassTile.cs
+                   (IntakePassCardImage: a mod's own intake/pass_card.png wins, else the niche's card). -->
               <Border x:Name="IntakePassArt" CornerRadius="11" IsVisible="False">
                 <Border.Background>
                   <ImageBrush Stretch="UniformToFill"
@@ -892,12 +891,13 @@
 
       <!-- The badge sits OUTSIDE the flip host so it stays legible while the plate is edge-on
            mid-turn. Top-right because the FREE TODAY price tag owns the card's top-left.
-           No BoxShadow on the scaling badge (MysteryGlow behind it provides the gold halo without
-           re-rasterizing a shadow at 30 Hz). -->
+           Its own gold halo is WPF's DropShadowEffect #FFD54A, Blur 10, Opacity 0.85
+           (SettingsTabView.xaml:1030-1032), drawn here as a BoxShadow: never an Effect on a tile. -->
       <Border x:Name="MysteryBadge"
               Grid.Row="1" Grid.Column="0" ZIndex="12" IsHitTestVisible="False"
               HorizontalAlignment="Right" VerticalAlignment="Top"
               Margin="0,2,2,0" Padding="8,3,8,4" CornerRadius="8"
+              BoxShadow="0 0 10 0 #D9FFD54A"
               RenderTransformOrigin="50%,50%">
         <Border.Background>
           <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
@@ -1437,9 +1437,9 @@
       <Border x:Name="AccountStrip" Grid.Row="2" CornerRadius="12" Padding="9,6"
               Background="{DynamicResource ElevatedSurfaceBrush}"
               BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1">
-        <Grid ColumnDefinitions="*,Auto,Auto,Auto">
+        <Grid ColumnDefinitions="*,Auto,Auto">
           <!-- The ledge's lit top (WPF SettingsTabView.xaml:1946): the raised sheen, under every control. -->
-          <Border x:Name="AccountStripSheen" Grid.ColumnSpan="4" Margin="-9,-6" CornerRadius="11" IsHitTestVisible="False" Background="{DynamicResource DepthRaisedSheen}"/>
+          <Border x:Name="AccountStripSheen" Grid.ColumnSpan="3" Margin="-9,-6" CornerRadius="11" IsHitTestVisible="False" Background="{DynamicResource DepthRaisedSheen}"/>
           <!-- The logged-out and logged-in faces share ONE cell (Login.cs flips the two). -->
           <Grid Grid.Column="0" Margin="0,0,10,0">
             <Button x:Name="BtnUnifiedLogin"
@@ -1532,19 +1532,6 @@
           <Button x:Name="HelpBtnQuickLinks" Grid.Column="2"
                   Theme="{StaticResource HelpButtonStyle}" Tag="QuickLinks"
                   VerticalAlignment="Center" Margin="10,0,0,0"/>
-
-          <!-- Diagnostics (this head only): a developer affordance, so one muted glyph, last.
-               It lived in the quick-toggles row, which WPF acd51fcf9 gave back to the mosaic. -->
-          <Button Grid.Column="3" x:Name="BtnOpenDiagnostics"
-                  VerticalAlignment="Center" Margin="4,0,0,0" Padding="2" FontSize="11" Opacity="0.6"
-                  Background="Transparent" BorderThickness="0" Cursor="Hand"
-                  Foreground="{DynamicResource TextMutedBrush}"
-                  Click="BtnOpenDiagnostics_Click"
-                  ToolTip.Tip="Open the Linux head's diagnostics window"
-                  AutomationProperties.Name="Open the Linux head's diagnostics window">
-            <fx:IconGlyph Kind="WrenchScrewdriver" Size="12"/>
-
-          </Button>
         </Grid>
       </Border>
     </Grid>
@@ -1559,8 +1546,9 @@
             BoxShadow="0 0 15 0 #80FF1493">
       <!-- BoxShadow, not a DropShadowEffect: the strip below scrolls on the 30 fps beat, and an Effect
            over a moving child re-rasterises its blur every frame (SettingsTabView.Marquee.cs). -->
-      <!-- Chrome FX edge fade: two static 40px gradient overlays matching MarqueeBanner's #1A0A1A
-           ground, avoiding a per-frame OpacityMask SaveLayer over the scrolling ticker. -->
+      <!-- Chrome FX edge fade (WPF SettingsTabView.xaml:2099-2110): a real alpha OpacityMask on this
+           wrapper, rebuilt on resize with absolute stops (SettingsTabView.Marquee.cs ApplyMarqueeFade),
+           so the ticker and the interlude stage fade min(40, width / 4) px at each end over any backdrop. -->
       <Grid x:Name="MarqueeFadeHost" ClipToBounds="True">
         <Canvas x:Name="MarqueeCanvas" ClipToBounds="True">
           <!-- Text comes from SettingsTabView.Marquee.cs (the saved message); no {loc:Str} under it.
@@ -1582,22 +1570,6 @@
             <TranslateTransform/>
           </Grid.RenderTransform>
         </Grid>
-        <Border Width="40" HorizontalAlignment="Left" IsHitTestVisible="False">
-          <Border.Background>
-            <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
-              <GradientStop Color="#FF1A0A1A" Offset="0"/>
-              <GradientStop Color="#001A0A1A" Offset="1"/>
-            </LinearGradientBrush>
-          </Border.Background>
-        </Border>
-        <Border Width="40" HorizontalAlignment="Right" IsHitTestVisible="False">
-          <Border.Background>
-            <LinearGradientBrush StartPoint="100%,0%" EndPoint="0%,0%">
-              <GradientStop Color="#FF1A0A1A" Offset="0"/>
-              <GradientStop Color="#001A0A1A" Offset="1"/>
-            </LinearGradientBrush>
-          </Border.Background>
-        </Border>
       </Grid>
     </Border>
   </Grid>

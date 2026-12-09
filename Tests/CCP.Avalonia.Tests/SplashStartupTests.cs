@@ -157,6 +157,81 @@ public sealed class SplashStartupTests
         }
     });
 
+    // WPF App.xaml.cs:4287-4310: the panel is brought forward (Topmost pulse) before and after the fade; a boot that
+    // routed to the launcher leaves the hidden panel alone and brings the launcher forward once the splash is gone.
+    [Theory, InlineData(false), InlineData(true)]
+    public Task TheBootSurfaceIsBroughtForwardAroundTheFade(bool launcherBoot) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        Setup();
+        var (front, boot) = (App.BringToFront, App.BootLauncher);
+        var splash = SplashScreen.ShowOnOwnThread()!;
+        var shell = new Window();
+        var launcher = new Window();
+        var raised = new List<Window>();
+        try
+        {
+            App.BringToFront = raised.Add;
+            App.BootLauncher = () => launcher;
+            if (launcherBoot) shell.Opened += (_, _) => { shell.Hide(); launcher.Show(); };   // PrepareLauncherBoot's routing
+            var start = App.StartBehindSplash(splash, async step => await step(0.5, "x"), () => shell);
+            await LifecycleTestPump.UntilAsync(() => start.IsCompleted, "Startup did not complete.");
+            await start;
+            Assert.Equal(launcherBoot ? Array.Empty<Window>() : new[] { shell }, raised);
+            await LifecycleTestPump.UntilAsync(() => !splash.IsVisible, "The splash fade did not close its window.");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(launcherBoot ? new[] { launcher } : new[] { shell, shell }, raised);
+        }
+        finally
+        {
+            (App.BringToFront, App.BootLauncher) = (front, boot);
+            splash.CloseImmediate(); shell.Close(); launcher.Close(); Dispatcher.UIThread.RunJobs();
+        }
+    });
+
+    // WPF App.xaml.cs:2203-3836: the splash lines and bar values a player reads, in order, with the bar never running back.
+    [Fact]
+    public void TheSplashStepsReadAsWpfs()
+    {
+        var root = System.IO.Path.GetFullPath(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Here())!, "..", ".."));
+        static List<string> Steps(string source, string call, string from, string to)
+        {
+            var start = source.IndexOf(from, StringComparison.Ordinal);
+            var end = source.IndexOf(to, start, StringComparison.Ordinal);
+            var found = new List<string>();
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(
+                         source[start..end], System.Text.RegularExpressions.Regex.Escape(call) + @"\(([0-9.]+), ""([^""]+)""\)"))
+                found.Add(m.Groups[1].Value + " " + m.Groups[2].Value);
+            return found;
+        }
+        var wpf = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "ConditioningControlPanel", "App.xaml.cs"));
+        var here = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "CCP.Avalonia", "App.axaml.cs"));
+        var expected = Steps(wpf, "splash?.SetProgress", "splash?.SetProgress(0.0, \"Starting...\")", "\"Opening main window...\")");
+        expected.Add("0.95 Opening main window...");
+        var actual = Steps(here, "await step", "private async Task StartDesktop(", "\"Opening main window...\")");
+        actual.Add("0.95 Opening main window...");
+        Assert.Equal(12, expected.Count);
+        Assert.Equal(expected, actual);
+    }
+
+    private static string Here([System.Runtime.CompilerServices.CallerFilePath] string path = "") => path;
+
+    [Fact]
+    public Task ForceWindowToFrontRestoresAndLeavesTopmostAsItWas() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        var window = new Window();
+        try
+        {
+            window.Show();
+            window.WindowState = WindowState.Minimized;
+            App.ForceWindowToFront(window);
+            Assert.Equal(WindowState.Normal, window.WindowState);
+            Assert.False(window.Topmost);
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task WithoutASplashStartupRunsInline() => AvaloniaTestDispatcher.RunAsync(() =>
     {

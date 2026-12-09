@@ -53,7 +53,7 @@ internal static class LightsDownOverlay
     private static MandatoryVideoOverlay? _video;
     private static LightsDownRun? _run;
     private static DispatcherTimer? _timer;
-    private static double _last, _gazeX, _gazeY, _gazeAt = double.NegativeInfinity;
+    private static double _last, _due, _gazeX, _gazeY, _gazeAt = double.NegativeInfinity;
     private static bool _gazeHooked, _accessHooked;
     private static uint _halo = LightsDownRun.FallbackHalo;
 
@@ -153,6 +153,7 @@ internal static class LightsDownOverlay
         if (!floating && !OpenLayers(video)) { Stop(); return; }
         Clock.Restart();
         _last = 0;
+        _due = LightsDownRun.FrameSeconds(false);   // the first frame a step in, as WPF's
         if (!_gazeHooked) { WebcamTracker.Instance.OnGazeMove += OnGaze; _gazeHooked = true; }
         _timer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(15) };
         _timer.Tick += Tick;
@@ -254,6 +255,21 @@ internal static class LightsDownOverlay
         catch (Exception ex) { Serilog.Log.Warning(ex, "Super Lights Down: stopped after a frame failed"); CloseAll(); }
     }
 
+    /// <summary>
+    /// Is a frame due on this timer tick? WPF steps on CompositionTarget.Rendering (60 Hz) and draws when a whole
+    /// <paramref name="step"/> has passed since the last frame, which is every second tick: 30 fps. This head's timer
+    /// ticks on a coarse clock (15.6 ms on Windows), so "a whole step since the last frame" lands on every THIRD tick
+    /// (46.8 ms, 21 fps). Frames are kept on a fixed schedule instead: one is due when the clock reaches the next slot,
+    /// so the rate averages the asked 30 (20) whatever the tick; a late tick never queues a burst of catch-up frames.
+    /// </summary>
+    internal static bool FrameDue(ref double due, double now, double step)
+    {
+        if (now < due) return false;
+        due += step;
+        if (due <= now) due = now + step;   // a stall: start the schedule again from here
+        return true;
+    }
+
     /// <summary>One frame, at 30 fps (20 on the Performance tier). Tests pass <paramref name="forcedDt"/>.</summary>
     internal static void Frame(double? forcedDt = null)
     {
@@ -261,7 +277,7 @@ internal static class LightsDownOverlay
         var run = _run;
         if (v == null || run == null) { CloseAll(); return; }
         double now = forcedDt is { } f ? _last + f : Clock.Elapsed.TotalSeconds;
-        if (forcedDt == null && now - _last < LightsDownRun.FrameSeconds(AmbientFxCanvas.Env.CurrentTier == PerformanceTier.Performance)) return;
+        if (forcedDt == null && !FrameDue(ref _due, now, LightsDownRun.FrameSeconds(AmbientFxCanvas.Env.CurrentTier == PerformanceTier.Performance))) return;
         double dt = now - _last;
         _last = now;
 
