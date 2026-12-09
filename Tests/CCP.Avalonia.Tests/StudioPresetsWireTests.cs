@@ -88,6 +88,29 @@ public sealed class StudioPresetsWireTests
         Assert.False(dash.CardFlash.IsActive);
     });
 
+    /// <summary>WPF LoadPreset re-seeds every editor with LoadSettings() (MainWindow.Presets.cs:2337);
+    /// here an editor open at that moment follows the settings' PropertyChanged (audit c22 open point).</summary>
+    [Fact]
+    public Task AnOpenEditorFollowsAPresetLoad() => Run(shell =>
+    {
+        var s = CoreSettings.Current;
+        var tab = shell.Named<PresetsTabView>("PresetsTab")!;
+        var editor = new FlashFeatureControl();
+        var host = new Window { Content = editor, Width = 600, Height = 800 };
+        host.Show();
+        try
+        {
+            var freq = s.FlashFrequency;
+            var preset = Preset.FromSettings(s, "reseed");
+            preset.FlashFrequency = freq == 3 ? 4 : 3;
+            Assert.Equal(freq, (int)editor.SliderFrequency.Value);
+            Assert.True(tab.LoadPreset(preset));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(preset.FlashFrequency, (int)editor.SliderFrequency.Value);
+        }
+        finally { host.Close(); }
+    });
+
     private static Task Run(System.Action<MainShellWindow> body) => AvaloniaTestDispatcher.RunAsync(() =>
     {
         if (Application.Current is null)
