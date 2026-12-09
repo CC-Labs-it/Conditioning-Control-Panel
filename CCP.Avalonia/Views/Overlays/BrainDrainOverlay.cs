@@ -115,14 +115,15 @@ internal static class BrainDrainOverlay
     private static double _fade = 1;
     private static bool _fadingOut;
     private static long _fadeStamp;
-    private static readonly DispatcherTimer FadeTimer = new() { Interval = TimeSpan.FromMilliseconds(33) };
+    // The fade rides the shared 30 fps beat on the drain's own host window (BeatLoop, AmbientBeatLoopsTests ratchet),
+    // never a free-running 33 ms timer. The hosts are never activated, so the beat runs unfocused.
+    private static BeatLoop? FadeBeat;
     internal static double FadeAlpha => _fade;
     internal static bool FadingOut => _fadingOut;
 
     static BrainDrainOverlay()
     {
         Timer.Tick += (_, _) => Reconcile();
-        FadeTimer.Tick += (_, _) => StepFade();
         FirstFrameWatchdog.Tick += (_, _) => {
             FirstFrameWatchdog.Stop();
             if (Frames.Count > 0 && !_receivedFrame) NotifyNoFrames();
@@ -332,6 +333,12 @@ internal static class BrainDrainOverlay
                 Serilog.Log.Information("Brain Drain started, intensity {Intensity}%, melt {Melt}, frames {Frames}", Intensity(s), _runMelt, Frames.Count > 0);
                 StartFade(fromZero: true);
             }
+            else if (Hosts.Count > 0 && _fade < 1)
+            {
+                // Hosts rebuilt mid-rise (a monitor change): the fade carries on from where it stood on the new hosts.
+                _fadeStamp = System.Diagnostics.Stopwatch.GetTimestamp();
+                ArmFadeBeat();
+            }
         }
         // WPF OverlayService.cs:2814-2823,3786: creation, live change and replacement.
         foreach (var w in Hosts) if (!Capture(w, affinity)) { TearDownHosts(); _retryAfterUtc = utcNow.AddSeconds(_retrySeconds); _retrySeconds = Math.Min(_retrySeconds * 2, 60); return; } _retryAfterUtc = DateTime.MinValue; _retrySeconds = 5;
@@ -375,10 +382,10 @@ internal static class BrainDrainOverlay
     /// <summary>Gentle Visuals on: the drain rises from nothing (a fresh run) and walks to full over the fade.</summary>
     private static void StartFade(bool fromZero = false)
     {
-        if (!Services.Safety.GentleVisuals.On) { _fade = 1; FadeTimer.Stop(); return; }
+        if (!Services.Safety.GentleVisuals.On) { _fade = 1; StopFadeBeat(); return; }
         if (fromZero) _fade = 0;
         _fadeStamp = System.Diagnostics.Stopwatch.GetTimestamp();
-        FadeTimer.Start();
+        ArmFadeBeat();
         ApplyLook(CoreSettings.Current);
     }
 
@@ -390,8 +397,17 @@ internal static class BrainDrainOverlay
         if (_fadingOut) return;
         _fadingOut = true;
         _fadeStamp = System.Diagnostics.Stopwatch.GetTimestamp();
-        FadeTimer.Start();
+        ArmFadeBeat();
     }
+
+    private static void ArmFadeBeat()
+    {
+        if (FadeBeat != null || Hosts.Count == 0) return;
+        FadeBeat = new BeatLoop(Hosts[0], _ => StepFade(), pauseWhenInactive: false);
+        FadeBeat.Start();
+    }
+
+    private static void StopFadeBeat() { FadeBeat?.Stop(); FadeBeat = null; }
 
     private static void StepFade()
     {
@@ -401,7 +417,7 @@ internal static class BrainDrainOverlay
         double seconds = Services.Safety.GentleVisuals.FadeSeconds;
         _fade = Services.Compositor.GentleFade.Step(_fade, _fadingOut ? 0 : 1, dt, seconds);
         if (_fadingOut && _fade <= 0) { EndRun(); return; }
-        if (!_fadingOut && _fade >= 1) FadeTimer.Stop();
+        if (!_fadingOut && _fade >= 1) StopFadeBeat();
         if (Hosts.Count > 0) ApplyLook(CoreSettings.Current);
     }
     // WPF OverlayService.cs:3199-3215: sink after the rest of the z-order sweep.
@@ -460,7 +476,7 @@ internal static class BrainDrainOverlay
     {
         TearDownHosts();
         _runMelt = null; _rampIntensity = null; _sustained = false;
-        _fadingOut = false; _fade = 1; FadeTimer.Stop();
+        _fadingOut = false; _fade = 1; StopFadeBeat();
     }
 
     /// <summary>Close the hosts only (a monitor change rebuilds them inside the same run).</summary>
@@ -468,6 +484,7 @@ internal static class BrainDrainOverlay
     {
         FirstFrameWatchdog.Stop(); _receivedFrame = false;
         FrameBeat?.Stop(); FrameBeat = null;
+        StopFadeBeat();   // its owner is one of the hosts closing here
         foreach (var state in Frames.Values)
         {
             state.Pump.Shutdown(); state.Canvas.SetFrame(null);
