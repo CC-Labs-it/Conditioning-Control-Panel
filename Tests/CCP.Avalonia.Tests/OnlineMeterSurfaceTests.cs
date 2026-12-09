@@ -474,6 +474,36 @@ public sealed class OnlineMeterSurfaceTests
         return Task.CompletedTask;
     });
 
+    /// <summary>WPF MainWindow.OnlineMeter.cs:199-212: the pill opens Assets AND brings the Remote media block into view.</summary>
+    [Fact]
+    public Task Pill_click_opens_assets_and_scrolls_to_media() => Run(() =>
+    {
+        CoreSettings.Current.RemoteMediaConsented = true;
+        CoreSettings.Current.MediaSource = "mixed";
+        ScrolllerPolicy.Apply(true, null);
+        var shell = new MainShellWindow();
+        try
+        {
+            shell.Show();
+            shell.ShowTab("settings");
+            var tab = shell.FindControl<AssetsTabView>("AssetsTab")!;
+            var scrolled = false;
+            tab.RemoteMediaBlock.AddHandler(Control.RequestBringIntoViewEvent, (_, _) => scrolled = true);
+            shell.PaintOnlineMeterPill(State(42));
+            var pill = shell.OnlinePill!;
+            var pointer = new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true);
+            var press = new PointerPressedEventArgs(pill, pointer, shell, new Point(5, 5), 0,
+                new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed), KeyModifiers.None, 1);
+            pill.RaiseEvent(press);
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.True(press.Handled);
+            Assert.Equal("assets", shell.CurrentTab);
+            Assert.True(scrolled, $"vis={tab.IsEffectivelyVisible} block={tab.RemoteMediaBlock.IsEffectivelyVisible} b={tab.RemoteMediaBlock.Bounds}");
+        }
+        finally { shell.Close(); }
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task Plans_link_is_inline_and_does_not_add_a_card_row() => Run(() =>
     {
