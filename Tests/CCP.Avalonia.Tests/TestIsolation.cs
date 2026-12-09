@@ -144,9 +144,15 @@ internal sealed class IsolateProcessStateAttribute : BeforeAfterTestAttribute
     private static void MemLog(MethodInfo m)
     {
         if (MemLogPath is null) return;
-        GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+        // Private bytes (commit) as the suite really runs, read BEFORE the forced collection below: native memory a
+        // finalizer would free is what piles up between collections, and on Windows MemoryTrim.Trim (#6499) empties
+        // the working set after every game window close, so RSS alone hides it.
+        long privateBefore;
+        using (var before = System.Diagnostics.Process.GetCurrentProcess()) privateBefore = before.PrivateMemorySize64;
+        // CCP_TEST_MEMLOG_RAW=1 skips the forced collection so the log shows the suite's own collection rhythm.
+        if (Environment.GetEnvironmentVariable("CCP_TEST_MEMLOG_RAW") != "1") { GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); }
         using var p = System.Diagnostics.Process.GetCurrentProcess();
-        File.AppendAllText(MemLogPath, $"{p.WorkingSet64 >> 20}\t{GC.GetTotalMemory(false) >> 20}\t{OpenWindows.Count}\t{m.DeclaringType?.Name}.{m.Name}\n");
+        File.AppendAllText(MemLogPath, $"{p.WorkingSet64 >> 20}\t{privateBefore >> 20}\t{p.PrivateMemorySize64 >> 20}\t{GC.GetTotalMemory(false) >> 20}\t{OpenWindows.Count}\t{m.DeclaringType?.Name}.{m.Name}\n");
         // CCP_TEST_HOLD_AT=N parks the testhost after test N so roots.sh can take a heap dump.
         if (++_memLogged == int.Parse(Environment.GetEnvironmentVariable("CCP_TEST_HOLD_AT") ?? "-1"))
         {
