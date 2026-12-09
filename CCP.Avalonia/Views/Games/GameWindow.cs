@@ -149,16 +149,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             catch (Exception ex) { Log.Warning(ex, "[Game] gate for {Id} threw; refused", spec.Id); return false; }
         }
 
+        /// <summary>WPF runs the Back Room, Breakout and the Breakout demo in ONE host window (BackRoomHostService.LaunchCore
+        /// :308-328): one of them is open at a time, and opening another asks before it replaces the open one.</summary>
+        internal static bool IsRoomHostGame(string id) => id is BackRoomId or "breakout" or BreakoutDemoId;
+
         private static GameWindow? LaunchWindow(Game spec, bool gated = false, string? room = null,
             Windows.MainShellWindow? panel = null, bool duckMainWindow = true)
         {
             GameWindow? live;
             lock (Open) live = Open.FirstOrDefault(w => string.Equals(w.Spec.Id, spec.Id, StringComparison.OrdinalIgnoreCase)
-                || ((spec.Id is "breakout" or "breakoutdemo") && w.IsBreakout));
+                || (IsRoomHostGame(spec.Id) && IsRoomHostGame(w.Spec.Id)));
             if (live != null)
             {
                 // WPF BreakoutHostService.LaunchFull gates even a focus of the live game.
                 if (spec.Id == "breakout" && !BreakoutGate()) return null;
+                // WPF BackRoomHostService.cs:312-318: the room's sign-in check runs before the switch question.
+                if (spec.Id == BackRoomId && live.Spec.Id != BackRoomId && !PassesGate(spec)) return null;
                 live.HandoffRaceRoom(room);
                 // #4286: a feed the WM hid (ghost restored on hide) comes back with its door.
                 if (live.Spec.Id == FypId && !live.IsVisible) live.Show();
@@ -171,9 +177,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 // WPF PieceByPieceHostService.cs:165 and DtrhHostService.cs:142: reopening returns the page its keyboard too.
                 if (live.Spec.Id == PbpId || live.IsDtrh)
                     Dispatcher.UIThread.Post(() => { if (!live._closing) live.Web.FocusPage(); }, DispatcherPriority.Loaded);
-                if (live.IsBreakout && live.Spec.Id != spec.Id)
+                if (live.Spec.Id != spec.Id && IsRoomHostGame(live.Spec.Id))
                 {
-                    _ = live.SwitchBreakoutAsync(spec.Id);
+                    _ = live.SwitchRoomHostAsync(spec.Id);
                     return null; // the existing run stays alive until the user answers
                 }
                 return live;
