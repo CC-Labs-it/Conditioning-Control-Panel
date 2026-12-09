@@ -223,6 +223,41 @@ public sealed class ChasterMenuLimitsTests
         finally { w.MouseUp(point, MouseButton.Left); Dispatcher.UIThread.RunJobs(); }
     }));
 
+    // WPF ChasterTabView.xaml:456-462: the tag hangs on a 14 px string (#B0F3EAD9, 1.4) and its paper, 12 px lower,
+    // throws a DropShadowEffect (blur 14, depth 4 at 315 degrees, 0.45 black), drawn here as a BoxShadow, never an Effect.
+    [Fact]
+    public Task PaperTagHangsOnItsStringAndThrowsWpfsShadow() => AvaloniaTestDispatcher.RunAsync(() => Run(async (chaster, tab, w) =>
+    {
+        await chaster.RefreshLockAsync();
+        tab.Refresh();
+        w.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+        if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } evidence)
+        {
+            Directory.CreateDirectory(evidence);
+            using var frame = w.CaptureRenderedFrame();
+            frame?.Save(Path.Combine(evidence, "Chaster-" + (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_TAG") ?? "page") + ".png"));
+        }
+        var tag = tab.FindControl<Button>("PaperTag")!;
+        Assert.True(tag.IsVisible);
+        var line = Assert.Single(tag.GetVisualDescendants().OfType<global::Avalonia.Controls.Shapes.Line>());
+        Assert.Equal(new Point(0, 0), line.StartPoint);
+        Assert.Equal(new Point(0, 14), line.EndPoint);
+        Assert.Equal(1.4, line.StrokeThickness);
+        Assert.Equal(Color.Parse("#B0F3EAD9"), Assert.IsAssignableFrom<ISolidColorBrush>(line.Stroke).Color);
+        Assert.Equal(HorizontalAlignment.Center, line.HorizontalAlignment);
+        var presenter = tag.GetVisualDescendants().OfType<ContentPresenter>().Single(p => p.Name == "PART_ContentPresenter");
+        var paper = Assert.IsType<Border>(presenter.GetVisualParent());
+        Assert.Equal(new Thickness(0, 12, 0, 0), paper.Margin);
+        Assert.Equal(1, paper.BoxShadow.Count);
+        var shadow = paper.BoxShadow[0];
+        Assert.Equal(14, shadow.Blur);
+        Assert.Equal(4 * Math.Cos(Math.PI / 4), shadow.OffsetX, 2);
+        Assert.Equal(4 * Math.Cos(Math.PI / 4), shadow.OffsetY, 2);
+        Assert.Equal(Color.FromArgb(0x73, 0, 0, 0), shadow.Color);
+        Assert.Null(paper.Effect);
+        Assert.Null(tag.Effect);
+    }));
+
     // WPF ChasterTabView.xaml:465,477-487,565; CalMono supplies the Linux fallback.
     [Fact]
     public Task BalanceTagTypographyMatchesThePaperSpec() => AvaloniaTestDispatcher.RunAsync(() => Run(async (_, tab, _) =>

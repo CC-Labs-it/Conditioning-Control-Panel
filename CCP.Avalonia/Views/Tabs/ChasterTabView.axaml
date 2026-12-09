@@ -31,24 +31,68 @@
             <Style Selector="^:pointerover /template/ Border#Bg"><Setter Property="Opacity" Value="0.92"/></Style>
             <Style Selector="^:disabled /template/ Border#Bg"><Setter Property="Opacity" Value="0.4"/></Style>
         </ControlTheme>
+        <!-- WPF ChasterTabView.xaml:110-133: a muted 12 px text link, 4,2 padding, underlined and lit on hover. -->
         <ControlTheme x:Key="CirceLink" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Padding" Value="4,2"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Background="Transparent" Padding="{TemplateBinding Padding}">
+                        <TextBlock Name="Txt" Text="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:pointerover /template/ TextBlock#Txt">
+                <Setter Property="TextDecorations" Value="Underline"/>
+                <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
+            </Style>
+        </ControlTheme>
+        <!-- WPF's own bare templates (BtnPause :386-392, the raffle Hyperlink :1179): no chrome, the content is the face. -->
+        <ControlTheme x:Key="CirceBareButton" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <ControlTemplate>
-                    <ContentPresenter Content="{TemplateBinding Content}" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"/>
+                    <ContentPresenter Content="{TemplateBinding Content}" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"
+                                      VerticalContentAlignment="Center"/>
                 </ControlTemplate>
             </Setter>
         </ControlTheme>
-        <!-- WPF ChasterTabView.xaml:444-491: plain paper with no hover or pressed fill. -->
+        <!-- WPF ChasterTabView.xaml:342-357: the chaster.app chip, lit and rimmed pink on hover. -->
+        <ControlTheme x:Key="CirceSiteChip" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Name="Chip" Height="26" CornerRadius="13" Padding="8,0,10,0"
+                            Background="#26FFFFFF" BorderBrush="#40FFFFFF" BorderThickness="1">
+                        <ContentPresenter Content="{TemplateBinding Content}" VerticalAlignment="Center"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:pointerover /template/ Border#Chip">
+                <Setter Property="Background" Value="#44FFFFFF"/>
+                <Setter Property="BorderBrush" Value="#99FF6B8A"/>
+            </Style>
+        </ControlTheme>
+        <!-- WPF ChasterTabView.xaml:444-491: plain paper with no hover or pressed fill, hung on the 14 px string up to the
+             lock (:458) with the paper 12 px lower (:459). WPF's DropShadowEffect on the paper (:460-462: blur 14, depth 4
+             at 315 degrees, 0.45 black) is a BoxShadow here, drawn with the border and never an Effect under the swing. -->
         <ControlTheme x:Key="CircePaperTag" TargetType="Button">
             <Setter Property="Template">
                 <ControlTemplate>
-                    <Border Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}"
-                            Padding="{TemplateBinding Padding}">
-                        <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
-                                          ContentTemplate="{TemplateBinding ContentTemplate}"/>
-                    </Border>
+                    <Panel>
+                        <Line StartPoint="0,0" EndPoint="0,14" Stroke="#B0F3EAD9" StrokeThickness="1.4"
+                              HorizontalAlignment="Center" VerticalAlignment="Top"/>
+                        <Border Margin="0,12,0,0" Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}"
+                                Padding="{TemplateBinding Padding}" BoxShadow="2.83 2.83 14 0 #73000000">
+                            <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                                              ContentTemplate="{TemplateBinding ContentTemplate}"/>
+                        </Border>
+                    </Panel>
                 </ControlTemplate>
             </Setter>
         </ControlTheme>
@@ -224,8 +268,7 @@
                                                 TextElement.Foreground="{DynamicResource TextLightBrush}"/>
                         <TextBlock Text="{loc:Str chaster_account_linked}" FontSize="12" Margin="6,0,0,0" Foreground="#5FFFD0" VerticalAlignment="Center"/>
                         <Rectangle Width="1" Height="16" Fill="{DynamicResource GlassBorderBrush}" Margin="10,0" VerticalAlignment="Center"/>
-                        <Button x:Name="BtnChasterSite" Theme="{StaticResource CirceLink}" VerticalAlignment="Center" Click="BtnChasterSite_Click">
-                            <Border Height="26" CornerRadius="13" Padding="8,0,10,0" Background="#26FFFFFF" BorderBrush="#40FFFFFF" BorderThickness="1">
+                        <Button x:Name="BtnChasterSite" Theme="{StaticResource CirceSiteChip}" VerticalAlignment="Center" Click="BtnChasterSite_Click">
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <fx:IconGlyph Kind="LockClosed" Variant="Filled" Size="12" Foreground="#FF8FA3" VerticalAlignment="Center" Margin="0,0,6,0"/>
                                     <TextBlock x:Name="TxtAccountLock" FontSize="12" MaxWidth="170" TextTrimming="CharacterEllipsis"
@@ -236,12 +279,10 @@
                                                Foreground="#FF8FA3" Margin="8,0,0,0" VerticalAlignment="Center" IsVisible="False"/>
                                     <fx:IconGlyph Kind="Open" Size="12" Margin="7,0,0,0" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
                                 </StackPanel>
-                            </Border>
                         </Button>
                         <Border BorderBrush="#99FF6B8A" BorderThickness="1" CornerRadius="13" Height="26" Margin="10,0,0,0" VerticalAlignment="Center">
-                            <Button x:Name="BtnAccountUnlink" Theme="{StaticResource CirceLink}" Padding="10,2" VerticalAlignment="Center" Click="BtnUnlink_Click">
-                                <TextBlock Text="{loc:Str chaster_unlink}" Foreground="#FF8FA3" FontWeight="SemiBold"/>
-                            </Button>
+                            <Button x:Name="BtnAccountUnlink" Theme="{StaticResource CirceLink}" Content="{loc:Str chaster_unlink}"
+                                    Foreground="#FF8FA3" FontWeight="SemiBold" Padding="10,2" VerticalAlignment="Center" Click="BtnUnlink_Click"/>
                         </Border>
                     </StackPanel>
                 </Border>
@@ -249,7 +290,7 @@
                 <Border x:Name="PausePill" VerticalAlignment="Center" IsVisible="False" Margin="0,0,10,0"
                         Background="{DynamicResource SurfaceBgBrush}" BorderBrush="{DynamicResource GlassBorderBrush}"
                         BorderThickness="1.5" CornerRadius="19" Height="38">
-                    <Button x:Name="BtnPause" Theme="{StaticResource CirceLink}" Padding="14,0" VerticalAlignment="Stretch" Click="BtnPause_Click">
+                    <Button x:Name="BtnPause" Theme="{StaticResource CirceBareButton}" Padding="14,0" VerticalAlignment="Center" Click="BtnPause_Click">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <fx:IconGlyph x:Name="PauseGlyph" Kind="Pause" Variant="Filled" Size="14" VerticalAlignment="Center" Margin="0,0,7,0"
                                           Foreground="{DynamicResource TextLightBrush}"/>
@@ -297,8 +338,11 @@
                         RenderTransform="rotate(-6deg)" RenderTransformOrigin="50%,0%" ZIndex="7"
                         Click="PaperTag_Click">
                     <StackPanel>
-                        <TextBlock Text="{loc:Str chaster_tag_eyebrow}" FontFamily="Consolas, Courier New, monospace" FontSize="10" FontWeight="Bold" Foreground="#241A2E" Opacity="0.7" VerticalAlignment="Center"/>
-                        <TextBlock x:Name="TxtTagAmount" FontFamily="Fredoka, Segoe UI" FontSize="30" FontWeight="Bold"/>
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse Width="9" Height="9" Stroke="#FF241A2E" StrokeThickness="1.4" Fill="#FF1A1230" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="{loc:Str chaster_tag_eyebrow}" FontFamily="Consolas, Courier New, monospace" FontSize="10" FontWeight="Bold" Foreground="#241A2E" Opacity="0.7" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <TextBlock x:Name="TxtTagAmount" FontFamily="Fredoka, Segoe UI" FontSize="30" FontWeight="Bold" Margin="0,2,0,0"/>
                         <Grid ColumnDefinitions="*,Auto" Margin="0,2,0,0">
                             <TextBlock x:Name="TxtTagLands" FontFamily="Consolas, Courier New, monospace" FontSize="9.5" Foreground="#241A2E"
                                        Opacity="0.75" TextWrapping="Wrap" VerticalAlignment="Center"/>
@@ -323,7 +367,7 @@
                         <StackPanel x:Name="Sheet" Margin="0,0,0,6" RenderTransform="rotate(-1.5deg)">
                             <Path Fill="#FFF3EAD9" Stretch="Fill" Height="9" Margin="0,0,0,-1"
                                   Data="M 0,9 L 0,5 L 6,2 L 12,6 L 18,1 L 25,5 L 31,2 L 38,6 L 44,0 L 51,5 L 57,2 L 64,6 L 70,1 L 77,5 L 83,3 L 90,6 L 96,1 L 100,4 L 100,9 Z"/>
-                            <Border Background="#FFF3EAD9" Padding="10,12,10,10">
+                            <Border Background="#FFF3EAD9" Padding="10,12,10,10" BoxShadow="2.83 2.83 14 0 #73000000">
                                 <StackPanel>
                                 <Border x:Name="GridLines" BorderBrush="#38241A2E" BorderThickness="1,1,0,0" HorizontalAlignment="Left">
                                     <UniformGrid x:Name="Calendar" Columns="8" HorizontalAlignment="Left" VerticalAlignment="Top"/>
@@ -349,7 +393,7 @@
                         </Border>
                     </Panel>
                     <StackPanel Grid.Column="1" VerticalAlignment="Top">
-                    <StackPanel x:Name="HeroClockRow" Orientation="Horizontal" IsVisible="False">
+                    <StackPanel x:Name="HeroClockRow" Orientation="Horizontal" Margin="0,-6,0,0" IsVisible="False">
                         <StackPanel x:Name="HeroClock" Orientation="Horizontal"/>
                         <TextBlock Text="{loc:Str chaster_lock_lead}" FontSize="13" VerticalAlignment="Bottom"
                                    Margin="12,0,0,12" Foreground="{DynamicResource TextMutedBrush}"/>
@@ -359,12 +403,14 @@
                                TextWrapping="Wrap" MaxWidth="480" HorizontalAlignment="Left" Margin="0,8,0,12" PointerReleased="SetupHint_PointerReleased"/>
                     <WrapPanel x:Name="HeroPills" Margin="0,10,0,0"/>
                     <StackPanel x:Name="LockRow" Orientation="Horizontal" Margin="0,8,0,0" IsVisible="False">
-                        <ComboBox x:Name="CmbLock" FontSize="16" MinWidth="260" SelectionChanged="CmbLock_SelectionChanged"/>
+                        <ComboBox x:Name="CmbLock" FontSize="16" Width="320" MinHeight="48" SelectionChanged="CmbLock_SelectionChanged"/>
+                        <Border x:Name="UseLockPill" IsVisible="{Binding #BtnUseLock.IsVisible}" BorderBrush="#99E0B052" BorderThickness="1.5"
+                                CornerRadius="12" MinHeight="48" Background="#E0B052" ToolTip.Tip="{loc:Str chaster_lock_use_tip}">
                         <Button x:Name="BtnUseLock" Theme="{StaticResource CirceCta}" Padding="20,0" Height="48" Background="#E0B052"
-                                ToolTip.Tip="{loc:Str chaster_lock_use_tip}"
-                                Click="BtnUseLock_Click">
+                                VerticalAlignment="Center" Click="BtnUseLock_Click">
                             <TextBlock x:Name="TxtUseLock" FontSize="16" FontWeight="Bold" Foreground="#21152E"/>
                         </Button>
+                        </Border>
                     </StackPanel>
                     </StackPanel>
                     </Grid>
@@ -381,9 +427,7 @@
                             <StackPanel x:Name="LinkingRow" Orientation="Horizontal" IsVisible="False" Margin="16,0,0,0" VerticalAlignment="Center">
                                 <TextBlock Text="{loc:Str chaster_linking}" VerticalAlignment="Center" FontSize="13"
                                            Foreground="{DynamicResource TextLightBrush}" Margin="0,0,10,0"/>
-                                <Button Theme="{StaticResource CirceLink}" Click="BtnCancelLink_Click">
-                                    <TextBlock Text="{loc:Str chaster_cancel}" Foreground="{DynamicResource TextLightBrush}" TextDecorations="Underline"/>
-                                </Button>
+                                <Button Theme="{StaticResource CirceLink}" Content="{loc:Str chaster_cancel}" Click="BtnCancelLink_Click"/>
                             </StackPanel>
                         </StackPanel>
                         <TextBlock Text="{loc:Str chaster_link_browser_hint}" TextWrapping="Wrap" FontSize="11" MaxWidth="460"
@@ -394,69 +438,30 @@
                 </Panel>
             </Border>
 
-            <!-- The first switch-on, and only the first: four facts, one button. -->
-            <Border x:Name="ConsentCard" Grid.Row="2" IsVisible="False" Background="{DynamicResource SurfaceBgBrush}"
-                    BorderBrush="#FF6B8A" BorderThickness="1.5" CornerRadius="18" Padding="22,18" Margin="0,0,0,14">
-                <StackPanel>
-                    <TextBlock Text="{loc:Str chaster_consent_title}" FontFamily="Fredoka, Segoe UI" FontSize="18"
-                               FontWeight="SemiBold" Foreground="{DynamicResource TextLightBrush}" Margin="0,0,0,12"/>
-                    <UniformGrid Columns="4" Margin="0,0,-10,0">
-                        <Border Theme="{StaticResource CirceFact}">
-                            <StackPanel>
-                                <TextBlock x:Name="TxtFactCap2" Text="3:00:00" FontFamily="Fredoka, Segoe UI" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource TextLightBrush}"/>
-                                <TextBlock Text="{loc:Str chaster_fact_cap}" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                            </StackPanel>
-                        </Border>
-                        <Border Theme="{StaticResource CirceFact}">
-                            <StackPanel>
-                                <fx:IconGlyph Kind="ArrowCounterclockwise" Size="22" Margin="0,4,0,4" HorizontalAlignment="Left" Foreground="{DynamicResource TextLightBrush}"/>
-                                <TextBlock Text="{loc:Str chaster_fact_floor}" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                            </StackPanel>
-                        </Border>
-                        <Border Theme="{StaticResource CirceFact}">
-                            <StackPanel>
-                                <TextBlock Text="PANIC" FontFamily="Fredoka, Segoe UI" FontSize="22" FontWeight="Bold" Foreground="#FF6B8A"/>
-                                <TextBlock Text="{loc:Str chaster_fact_panic}" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                            </StackPanel>
-                        </Border>
-                        <Border Theme="{StaticResource CirceFact}">
-                            <StackPanel>
-                                <TextBlock Text="LIVE" FontFamily="Fredoka, Segoe UI" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource TextLightBrush}"/>
-                                <TextBlock Text="{loc:Str chaster_fact_push}" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                            </StackPanel>
-                        </Border>
-                    </UniformGrid>
-                    <Button x:Name="BtnConsentOk" Theme="{StaticResource CirceCta}" HorizontalAlignment="Left" Height="46"
-                            Margin="0,14,0,0" Click="BtnConsentOk_Click">
-                        <TextBlock Text="{loc:Str chaster_consent_ok}" FontSize="16"/>
-                    </Button>
-                </StackPanel>
-            </Border>
-
             <!-- Unlinked: three facts, no paragraphs. -->
             <UniformGrid x:Name="FactRow" Grid.Row="2" Columns="3" IsVisible="False" Margin="0,4,-10,0">
                 <Border Theme="{StaticResource CirceFact}">
                     <StackPanel>
-                        <TextBlock x:Name="TxtFactCap1" Text="3:00:00" FontFamily="Fredoka, Segoe UI" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource TextLightBrush}"/>
+                        <TextBlock x:Name="TxtFactCap1" Text="3:00:00" FontFamily="Fredoka, Segoe UI" FontSize="22" FontWeight="Bold" Opacity="0.9" Foreground="{DynamicResource TextLightBrush}"/>
                         <TextBlock Text="{loc:Str chaster_fact_cap}" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/>
                     </StackPanel>
                 </Border>
                 <Border Theme="{StaticResource CirceFact}">
                     <StackPanel>
-                        <fx:IconGlyph Kind="ArrowCounterclockwise" Size="22" Margin="0,4,0,4" HorizontalAlignment="Left" Foreground="{DynamicResource TextLightBrush}"/>
+                        <fx:IconGlyph Kind="ArrowCounterclockwise" Size="22" Margin="0,4,0,4" HorizontalAlignment="Left" Opacity="0.9" Foreground="{DynamicResource TextLightBrush}"/>
                         <TextBlock Text="{loc:Str chaster_fact_floor}" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/>
                     </StackPanel>
                 </Border>
                 <Border Theme="{StaticResource CirceFact}">
                     <StackPanel>
-                        <TextBlock Text="PANIC" FontFamily="Fredoka, Segoe UI" FontSize="22" FontWeight="Bold" Foreground="#FF6B8A"/>
+                        <TextBlock Text="PANIC" FontFamily="Fredoka, Segoe UI" FontSize="22" FontWeight="Bold" Opacity="0.9" Foreground="#FF6B8A"/>
                         <TextBlock Text="{loc:Str chaster_fact_panic}" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/>
                     </StackPanel>
                 </Border>
             </UniformGrid>
 
             <!-- 3. THREE NUMBERS and the receipt under them (WPF ChasterTabView.xaml:641-687, linked only). Code in ChasterTabView.Numbers.cs. -->
-            <StackPanel x:Name="NumbersPanel" Grid.Row="3" Margin="0,14,0,0" IsVisible="False">
+            <StackPanel x:Name="NumbersPanel" Grid.Row="3" IsVisible="False">
                 <UniformGrid Columns="3" Margin="0,0,-12,14">
                     <Border x:Name="StatTab" Theme="{StaticResource CirceCard}" Margin="0,0,12,0">
                         <StackPanel>
@@ -637,7 +642,7 @@
                             <TextBlock Text="{loc:Str chaster_raffle_net_note}" FontSize="11" Foreground="#FFA898B8" Margin="2,10,0,0" TextWrapping="Wrap"/>
                             <Panel Margin="2,2,0,0">
                                 <TextBlock Text="{loc:Str chaster_raffle_rule}" FontSize="11" Foreground="#FFA898B8" TextWrapping="Wrap" Margin="0,0,48,0"/>
-                                <Button x:Name="LnkRaffleRules" Theme="{StaticResource CirceLink}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Click="LnkRaffleRules_Click">
+                                <Button x:Name="LnkRaffleRules" Theme="{StaticResource CirceBareButton}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Click="LnkRaffleRules_Click">
                                     <TextBlock Text="{loc:Str chaster_raffle_rules}" FontSize="11" Foreground="#FFFF9BB0" TextDecorations="Underline"/>
                                 </Button>
                             </Panel>
@@ -649,11 +654,50 @@
             <!-- 5. THE MENU: two boards, always in view (WPF ChasterTabView.xaml:896-976, linked only). Code in
                  ChasterTabView.Menu.cs, the how-it-works card / hint / reset in .Help.cs, the price box in .PriceEdit.cs. -->
             <StackPanel x:Name="MenuPanel" Grid.Row="5" IsVisible="False">
+                <!-- The first switch-on, and only the first: four facts, one button. WPF ChasterTabView.xaml:870-905 puts it
+                     in LinkedPanel after the added row and before the menu, with CirceCard's 20,16 padding. -->
+                <Border x:Name="ConsentCard" IsVisible="False" Background="{DynamicResource SurfaceBgBrush}"
+                        BorderBrush="#FF6B8A" BorderThickness="1.5" CornerRadius="18" Padding="20,16" Margin="0,0,0,14">
+                    <StackPanel>
+                        <TextBlock Text="{loc:Str chaster_consent_title}" FontFamily="Fredoka, Segoe UI" FontSize="18"
+                                   FontWeight="SemiBold" Foreground="{DynamicResource TextLightBrush}" Margin="0,0,0,12"/>
+                        <UniformGrid Columns="4" Margin="0,0,-10,0">
+                            <Border Theme="{StaticResource CirceFact}">
+                                <StackPanel>
+                                    <TextBlock x:Name="TxtFactCap2" Text="3:00:00" FontFamily="Fredoka, Segoe UI" FontSize="22" FontWeight="Bold" Opacity="0.9" Foreground="{DynamicResource TextLightBrush}"/>
+                                    <TextBlock Text="{loc:Str chaster_fact_cap}" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Theme="{StaticResource CirceFact}">
+                                <StackPanel>
+                                    <fx:IconGlyph Kind="ArrowCounterclockwise" Size="22" Margin="0,4,0,4" HorizontalAlignment="Left" Opacity="0.9" Foreground="{DynamicResource TextLightBrush}"/>
+                                    <TextBlock Text="{loc:Str chaster_fact_floor}" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Theme="{StaticResource CirceFact}">
+                                <StackPanel>
+                                    <TextBlock Text="PANIC" FontFamily="Fredoka, Segoe UI" FontSize="22" FontWeight="Bold" Opacity="0.9" Foreground="#FF6B8A"/>
+                                    <TextBlock Text="{loc:Str chaster_fact_panic}" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Theme="{StaticResource CirceFact}">
+                                <StackPanel>
+                                    <TextBlock Text="LIVE" FontFamily="Fredoka, Segoe UI" FontSize="22" FontWeight="Bold" Opacity="0.9" Foreground="{DynamicResource TextLightBrush}"/>
+                                    <TextBlock Text="{loc:Str chaster_fact_push}" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                </StackPanel>
+                            </Border>
+                        </UniformGrid>
+                        <Button x:Name="BtnConsentOk" Theme="{StaticResource CirceCta}" HorizontalAlignment="Left" Height="46"
+                                Margin="0,14,0,0" Click="BtnConsentOk_Click">
+                            <TextBlock Text="{loc:Str chaster_consent_ok}" FontSize="16"/>
+                        </Button>
+                    </StackPanel>
+                </Border>
+
                 <Grid Margin="4,18,0,2">
                     <TextBlock Text="{loc:Str chaster_menu_eyebrow}" Theme="{StaticResource CirceEyebrow}" VerticalAlignment="Center"/>
-                    <Button x:Name="BtnHowItWorks" Theme="{StaticResource CirceLink}" Padding="4,2" HorizontalAlignment="Right" Click="BtnHowItWorks_Click">
-                        <TextBlock Text="{loc:Str chaster_how_title}" FontSize="12" Foreground="{DynamicResource TextMutedBrush}"/>
-                    </Button>
+                    <Button x:Name="BtnHowItWorks" Theme="{StaticResource CirceLink}" Content="{loc:Str chaster_how_title}"
+                            HorizontalAlignment="Right" Click="BtnHowItWorks_Click"/>
                 </Grid>
                 <Border x:Name="HowItWorksCard" IsVisible="False" Theme="{StaticResource CirceCard}" Margin="0,4,0,10">
                     <StackPanel>
@@ -664,10 +708,8 @@
                     </StackPanel>
                 </Border>
                 <DockPanel Margin="4,0,0,8" LastChildFill="True">
-                    <Button x:Name="BtnResetPrices" DockPanel.Dock="Right" Theme="{StaticResource CirceLink}" Padding="4,2" IsVisible="False"
-                            VerticalAlignment="Center" Click="BtnResetPrices_Click">
-                        <TextBlock Text="{loc:Str chaster_price_reset}" FontSize="12" Foreground="{DynamicResource TextMutedBrush}"/>
-                    </Button>
+                    <Button x:Name="BtnResetPrices" DockPanel.Dock="Right" Theme="{StaticResource CirceLink}" IsVisible="False"
+                            Content="{loc:Str chaster_price_reset}" VerticalAlignment="Center" Click="BtnResetPrices_Click"/>
                     <TextBlock x:Name="TxtMenuHint" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"
                                Foreground="{DynamicResource TextSecondaryBrush}"/>
                 </DockPanel>
@@ -756,7 +798,7 @@
 
                 <!-- the two limits, behind one link: most players never touch them -->
                 <Grid Margin="0,10,0,0">
-                    <Button x:Name="BtnLimits" Theme="{StaticResource CirceLink}" FontSize="12" Foreground="{DynamicResource TextMutedBrush}" Padding="4,2" Content="{loc:Str chaster_limits}"
+                    <Button x:Name="BtnLimits" Theme="{StaticResource CirceLink}" Content="{loc:Str chaster_limits}"
                             HorizontalAlignment="Left" Click="BtnLimits_Click"/>
                 </Grid>
                 <Border x:Name="LimitsCard" IsVisible="False" Theme="{StaticResource CirceCard}" Margin="0,10,0,0">
