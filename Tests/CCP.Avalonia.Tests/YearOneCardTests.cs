@@ -225,4 +225,53 @@ public sealed class YearOneCardTests
             YearOneWear.ResetForTests();
         }
     }
+
+    /// <summary>WPF YearOneWear.WearBand = LookWardrobe.Wear(card, band) over the real account store: "Wear them" puts
+    /// the band on the Deck cards at once (the card row shows the gift worn) and pushes it as the card look through
+    /// <c>/v2/equip</c> family looks, as WPF does.</summary>
+    [Fact]
+    public async Task WearThemPutsTheBandOnAndPushesItThroughTheEquipLooks()
+    {
+        var calls = new System.Collections.Generic.List<(HttpMethod Method, string Path, Newtonsoft.Json.Linq.JObject? Body)>();
+        var server = new EquipServer(calls);
+        var store = new ConditioningControlPanel.Services.Prizes.AccountLooks.AccountLookStore(new HttpClient(server), () => "u_me",
+            () => ("u_me", "tok"), g => g == "cos." + YearOneRules.Band, null, null, "https://equip.test");
+        var hooks = (YearOneWear.WearFrame, YearOneWear.AskForGrants, LookWardrobe.Store, ConditioningControlPanel.Services.Prizes.WornLooks.Source);
+        try
+        {
+            YearOneWear.ResetForTests();
+            LookWardrobe.Store = store;
+            ConditioningControlPanel.Services.Prizes.WornLooks.Source = LookWardrobe.ReadWorn;
+            var frames = 0;
+            YearOneWear.WearFrame = _ => { frames++; return true; };
+            YearOneWear.AskForGrants = () => throw new InvalidOperationException("both halves wore: nothing to wait for");
+
+            YearOneWear.Wear();
+            Assert.Equal(1, frames);
+            Assert.Equal(YearOneRules.Band, ConditioningControlPanel.Services.Prizes.WornLooks.Get(ConditioningControlPanel.Services.Prizes.WornLooks.Card));
+            var gift = LookWardrobe.Choices(ConditioningControlPanel.Services.Prizes.WornLooks.Card).Single(c => c.Gift);
+            Assert.True(gift.Worn);
+            await store.PushAsync();
+            var put = Assert.Single(calls, c => c.Method == HttpMethod.Put);
+            Assert.Equal("/v2/equip", put.Path);
+            Assert.Equal("looks", (string?)put.Body!["family"]);
+            Assert.Equal(YearOneRules.Band, (string?)put.Body["value"]!["card"]);
+        }
+        finally
+        {
+            (YearOneWear.WearFrame, YearOneWear.AskForGrants, LookWardrobe.Store, ConditioningControlPanel.Services.Prizes.WornLooks.Source) = hooks;
+            YearOneWear.ResetForTests();
+        }
+    }
+
+    private sealed class EquipServer(System.Collections.Generic.List<(HttpMethod, string, Newtonsoft.Json.Linq.JObject?)> calls) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken ct)
+        {
+            var body = req.Content == null ? null : Newtonsoft.Json.Linq.JObject.Parse(await req.Content.ReadAsStringAsync(ct));
+            lock (calls) calls.Add((req.Method, req.RequestUri!.AbsolutePath, body));
+            var reply = new Newtonsoft.Json.Linq.JObject { ["ok"] = true, ["equip"] = new Newtonsoft.Json.Linq.JObject { ["looks"] = body?["value"]?.DeepClone() } };
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(reply.ToString()) };
+        }
+    }
 }

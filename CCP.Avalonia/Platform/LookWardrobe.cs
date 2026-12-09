@@ -1,18 +1,17 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading.Tasks;
-using ConditioningControlPanel.Avalonia.Views.Games;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services.PrizeCounter;
 using ConditioningControlPanel.Services.Prizes;
-using Newtonsoft.Json.Linq;
-using Serilog;
+using ConditioningControlPanel.Services.Prizes.AccountLooks;
+using FogLooks = ConditioningControlPanel.SuperCore.FogLooks;
 
 namespace ConditioningControlPanel.Avalonia.Platform;
 
-/// <summary>One look on a Studio "Look" row (WPF Services/Prizes/LookWardrobe.cs LookChoice).</summary>
-internal sealed record LookChoice(string Id, string Slot, bool Worn, bool Gift = false)
+/// <summary>One look on a Studio "Look" row: the shop's row id, its price, and whether this account owns and wears it
+/// (WPF Services/Prizes/LookWardrobe.cs LookChoice).</summary>
+internal sealed record LookChoice(string Id, string Slot, int Price, bool Owned, bool Worn, bool Gift = false)
 {
     /// <summary>The shop's own name key (<c>shop_item_fx_bubble_heart_name</c>).</summary>
     public string NameKey => "shop_item_" + Id.Replace('.', '_').Replace('-', '_') + "_name";
@@ -20,24 +19,47 @@ internal sealed record LookChoice(string Id, string Slot, bool Worn, bool Gift =
     public string TipKey => "shop_sheet_tip_" + Id.Replace('.', '_').Replace('-', '_');
 }
 
+/// <summary>Free only (WPF FreeOnlyLookStore): only the free row of each slot is owned and worn, everything else is
+/// locked, and nothing is ever sent anywhere. The store before startup wired the account one, and in tests.</summary>
+internal sealed class FreeOnlyLookStore : ILookStore
+{
+    public bool Owns(string itemId) => LookWardrobe.Catalogue.Any(e => e.Id == itemId && e.Price == 0);
+    public string? Worn(string slot) => null;
+    public bool Equip(string slot, string? itemId) => itemId == null || itemId == WornLooks.DefaultOf(slot);
+}
+
+#if DEBUG
+/// <summary>The DEBUG shop preview (WPF PreviewLookStore): the SAME state file and rules the shop page uses, so a look
+/// worn here shows as worn in the shop on its next open, and the other way round.</summary>
+internal sealed class PreviewLookStore : ILookStore
+{
+    private readonly ShopPreviewBackend _backend;
+    public PreviewLookStore(ShopPreviewBackend backend) { _backend = backend; }
+    public bool Owns(string itemId) => _backend.Owns(itemId);
+    public string? Worn(string slot) => _backend.Worn(slot);
+    public bool Equip(string slot, string? itemId)   // the backend raises the slots it changed
+        => _backend.Handle(ShopPreviewBackend.OpEquip, new Newtonsoft.Json.Linq.JObject { ["slot"] = slot, ["itemId"] = itemId }, null)["ok"]?.ToObject<bool>() == true;
+}
+#endif
+
 /// <summary>
-/// WPF Services/Prizes/LookWardrobe.cs: what a Studio "Look" row lists and wears. Baubles (owner 2026-12-01) is a free
-/// bubble skin for everyone, offered on the Bubbles page beside Soap. It is no shop row and never reaches the server: the
-/// pick lives in <see cref="AppSettings.BubbleBaubles"/> on this PC and shows only while the account's worn bubble is the
-/// free Soap. What the effects read stays <see cref="WornLooks"/>; <see cref="Wire"/> puts the pick there.
-/// <para>A slot lists the shop's rows in shelf order (WPF <c>Catalogue</c>), the free row first, then the rows this
-/// account owns (grants <c>cos.&lt;id&gt;</c>), then any gift it owns (the Year One band). A wear goes to the server's
-/// equip (<c>/v2/shop/equip</c>, the call the shop sheet's Wear makes), whose answer settles the account look store and
-/// so <see cref="WornLooks"/>.</para>
-/// shortcut: unowned rows are left out (WPF shows them locked with their price and a door to the shop on that item), and
-/// a wear lands when the server answers rather than at once (WPF's AccountLookStore keeps an owed local wear); port both
-/// with the shop on this head.
+/// THE LOOK WARDROBE (WPF Services/Prizes/LookWardrobe.cs): the one seam the Studio "Look" rows talk to. What this
+/// account owns and wears per slot, wear one, Two-tone's switch and second colour. What the EFFECTS read stays
+/// <see cref="WornLooks"/>; a wear here lands there at once (the account store keeps it owed until <c>/v2/equip</c>
+/// takes it), so new bubbles, the next card, the next word and the fog's next frame follow before the server answers.
+/// <para>Baubles (owner 2026-12-01) is a free bubble skin for everyone, offered beside Soap. It is no shop row and never
+/// reaches the server: the pick lives in <see cref="AppSettings.BubbleBaubles"/> on this PC and shows only while the
+/// account's worn bubble is the free Soap, so wearing any other skin takes it off.</para>
+/// <para>A look is not a session value: sessions and presets never write it.</para>
 /// </summary>
 internal static class LookWardrobe
 {
     public const string FreeBaubles = "fx.bubble.baubles";
 
-    /// <summary>The settings the pick lives in, and their save (tests swap both).</summary>
+    /// <summary>The desktop's catalogue of looks, in shelf order (prices as the shop's). "Not out yet" rows are left out.</summary>
+    internal static IEnumerable<PreviewEffect> Catalogue => ShopPreviewRules.Effects.Where(e => !e.Todo);
+
+    /// <summary>The settings the Baubles pick lives in, and their save (tests swap both).</summary>
     internal static Func<AppSettings?> Settings = () => App.Settings?.Current;
     internal static Action Save = () => App.Settings?.Save();
 
@@ -46,133 +68,140 @@ internal static class LookWardrobe
         get { try { return Settings()?.BubbleBaubles == true; } catch { return false; } }
     }
 
-    /// <summary>WPF Worn: the account's row; on the bubble slot Baubles while the free Soap is worn and Baubles is picked.</summary>
-    internal static string? Worn(string slot, string? account)
-    {
-        var free = WornLooks.DefaultOf(slot);
-        return slot == WornLooks.Bubble && (account == null || account == free) && BaublesPicked ? FreeBaubles : account;
-    }
-
-    /// <summary>Startup, after the account store wired <see cref="WornLooks"/>: the Baubles pick rides on its answers.</summary>
-    internal static void Wire()
-    {
-        var account = WornLooks.Source;
-        WornLooks.Source = slot =>
-        {
-            string? id = null;
-            try { id = account?.Invoke(slot); } catch { }
-            return Worn(slot, id);
-        };
-    }
-
-    /// <summary>Does the account own <paramref name="itemId"/>? The free row of a slot and Baubles always (tests swap it).</summary>
-    internal static Func<string, bool> Owns = id => PrizeOwnership.IsGranted("cos." + id);
-
-    /// <summary>WPF Owned: the free rows, Baubles, and what the account's grants hold.</summary>
-    internal static bool Owned(string itemId)
-    {
-        if (itemId == FreeBaubles) return true;
-        if (ShopPreviewRules.Effects.Any(e => e.Id == itemId && e.Price == 0)) return true;
-        try { return Owns(itemId); } catch { return false; }
-    }
-
-    /// <summary>WPF Choices: a slot's free row first, Baubles beside Soap, the owned shelf rows in shelf order, then any
-    /// owned gift. Fog has none (Two-tone is its own block).</summary>
-    internal static IReadOnlyList<LookChoice> Choices(string slot)
-    {
-        if (WornLooks.DefaultOf(slot) is null || slot is WornLooks.Fog or WornLooks.Fog2 or WornLooks.Mix) return Array.Empty<LookChoice>();
-        var worn = WornLooks.Get(slot);
-        var list = ShopPreviewRules.Effects.Where(e => e.Slot == slot && !e.Todo && !e.Special && Owned(e.Id))
-            .Select(e => new LookChoice(e.Id, slot, e.Id == worn)).ToList();
-        if (slot == WornLooks.Bubble)
-            list.Insert(Math.Min(1, list.Count), new LookChoice(FreeBaubles, slot, worn == FreeBaubles));
-        list.AddRange(ShopPreviewRules.Gifts.Where(e => e.Slot == slot && Owned(e.Id))
-            .Select(e => new LookChoice(e.Id, slot, e.Id == worn, Gift: true)));
-        return list;
-    }
-
-    /// <summary>Sends one wear to the server (slot, row id or null for the free row); tests swap it.</summary>
-    internal static Func<string, string?, Task<bool>> Equip = SendEquip;
-
-    private static async Task<bool> SendEquip(string slot, string? itemId)
+    private static void SetBaubles(bool on)
     {
         try
         {
-            var identity = FriendsHead.Identity();
-            var url = GameWindow.CounterServerBase();
-            if (identity == null || CoreSettings.Current.OfflineMode || url == null) return false;
-            var account = identity.Value.UnifiedId;
-            var relay = new PrizeCounterRelay(GameWindow.CounterHttp(),
-                () => FriendsHead.Identity() is { } id && id.UnifiedId == account ? id : null,
-                () => CoreSettings.Current.OfflineMode,
-                (acc, _, sp) => global::Avalonia.Threading.Dispatcher.UIThread.Post(() => V2PurchaseHead.AdoptSp(acc, false, sp)),
-                PrizeOwnership.ApplySnapshot, url);
-            var body = new JObject { ["slot"] = slot, ["itemId"] = itemId == null ? JValue.CreateNull() : itemId };
-            var reply = await relay.RelayAsync(PrizeCounterRelay.OpEquip, body, null).ConfigureAwait(false);
-            return reply["ok"] is JValue { Type: JTokenType.Boolean } ok && ok.Value<bool>();
+            var s = Settings();
+            if (s == null || s.BubbleBaubles == on) return;
+            s.BubbleBaubles = on;
+            Save();
         }
-        catch (Exception ex) { Log.Debug("LookWardrobe equip {Slot} failed: {E}", slot, ex.Message); return false; }
+        catch { }
     }
 
-    /// <summary>WPF Wear: Baubles sets the pick (and takes a bought skin off), a free row takes the slot's look off, an
-    /// owned row is worn. Refused (false) for an unowned or unknown id, or one of another slot.</summary>
+    /// <summary>The account store startup handed over (null before, and on the render path).</summary>
+    internal static AccountLookStore? Account { get; private set; }
+
+    private static ILookStore? _store;
+    internal static ILookStore Store
+    {
+        get => _store ??= DefaultStore();
+        set => _store = value;
+    }
+
+    private static ILookStore DefaultStore()
+    {
+#if DEBUG
+        if (ShopPreviewBackend.Enabled) return new PreviewLookStore(ShopPreviewBackend.Shared);
+#endif
+        return Account ?? (ILookStore)new FreeOnlyLookStore();
+    }
+
+    /// <summary>Startup, after the account store wired itself (WPF AccountLookStore.Wire): outside the preview the
+    /// effects read the wardrobe, which asks the account store and adds the free Baubles pick.</summary>
+    internal static void Wire(AccountLookStore? account = null)
+    {
+        if (account != null) { Account = account; _store = null; }
+#if DEBUG
+        if (ShopPreviewBackend.Enabled) return;
+#endif
+        WornLooks.Source = ReadWorn;
+    }
+
+    /// <summary>The account store's once-per-launch read of <c>/v2/equip</c> family looks (WPF
+    /// MainWindow.ProfileCosmetics OnProfileEquipProfileLoaded). No store, or the preview: nothing.</summary>
+    internal static System.Threading.Tasks.Task PullOnceAsync()
+    {
+#if DEBUG
+        if (ShopPreviewBackend.Enabled) return System.Threading.Tasks.Task.CompletedTask;
+#endif
+        return Account?.PullOnceAsync() ?? System.Threading.Tasks.Task.CompletedTask;
+    }
+
+    /// <summary>The effects' question through the wardrobe (WPF AccountLookStore.ReadWorn; owned checked here).</summary>
+    internal static string? ReadWorn(string slot) => slot switch
+    {
+        WornLooks.Mix => TwoToneOn ? FogLooks.Twotone : null,
+        WornLooks.Fog2 => TwoToneOn ? SecondFogColour : null,
+        WornLooks.Fog => null,
+        _ => Worn(slot),
+    };
+
+    /// <summary>The looks of a slot for a Studio row: the shelf in order (the free row first, owned and worn marked,
+    /// the rest locked with their price), Baubles beside Soap, then a gift this account owns. A gift look is never
+    /// listed locked. Fog has none (Two-tone is its own block).</summary>
+    internal static IReadOnlyList<LookChoice> Choices(string slot)
+    {
+        var worn = Worn(slot);
+        var list = Catalogue.Where(e => e.Slot == slot && !e.Special)
+            .Select(e => new LookChoice(e.Id, slot, e.Price, Owned(e.Id), e.Id == worn))
+            .ToList();
+        if (slot == WornLooks.Bubble)
+            list.Insert(Math.Min(1, list.Count), new LookChoice(FreeBaubles, slot, 0, true, worn == FreeBaubles));
+        list.AddRange(ShopPreviewRules.Gifts.Where(e => e.Slot == slot && Owned(e.Id))
+            .Select(e => new LookChoice(e.Id, slot, 0, true, e.Id == worn, Gift: true)));
+        return list;
+    }
+
+    /// <summary>The free row of a slot and Baubles are always owned; the rest asks the store.</summary>
+    internal static bool Owned(string itemId)
+    {
+        if (itemId == FreeBaubles) return true;
+        if (Catalogue.Any(e => e.Id == itemId && e.Price == 0)) return true;
+        try { return Store.Owns(itemId); } catch { return false; }
+    }
+
+    /// <summary>The row worn in a slot; its free row when nothing (or something no longer owned) is worn.</summary>
+    internal static string Worn(string slot)
+    {
+        string? id = null;
+        try { id = Store.Worn(slot); } catch { }
+        var worn = id != null && Owned(id) ? id : WornLooks.DefaultOf(slot) ?? "";
+        return slot == WornLooks.Bubble && worn == WornLooks.DefaultOf(slot) && BaublesPicked ? FreeBaubles : worn;
+    }
+
+    /// <summary>Wear a look: it lands at once (the chip presses in, the effects follow) and the account store pushes it.
+    /// Refused (false) for an unowned or unknown id, or one of another slot.</summary>
     internal static bool Wear(string slot, string itemId)
     {
         if (itemId == FreeBaubles)
         {
             if (slot != WornLooks.Bubble) return false;
-            if (WornLooks.Get(slot) is { } on && on != FreeBaubles && on != WornLooks.DefaultOf(slot)) _ = Equip(slot, null);
-            return SetBaubles(true, slot);
+            if (Worn(slot) == FreeBaubles) return true;
+            try { Store.Equip(slot, null); } catch { }   // a bought skin comes off, so the free one shows
+            SetBaubles(true);
+            WornLooks.Raise(slot);
+            return true;
         }
-        var e = ShopPreviewRules.Look(itemId);
-        if (e == null || e.Slot != slot || e.Special || e.Todo || !Owned(itemId)) return false;
-        bool free = e.Price == 0 && !e.Gift;
-        if (slot == WornLooks.Bubble && BaublesPicked && !SetBaubles(false, slot)) return false;
-        var worn = WornLooks.Get(slot);
-        if (worn == itemId || (free && worn == WornLooks.DefaultOf(slot))) return true;
-        _ = Equip(slot, free ? null : itemId);
-        return true;
+        var e = Catalogue.FirstOrDefault(x => x.Id == itemId) ?? ShopPreviewRules.Gifts.FirstOrDefault(x => x.Id == itemId);
+        if (e == null || e.Slot != slot || e.Special || !Owned(itemId)) return false;
+        if (Worn(slot) == itemId) return true;
+        bool hadBaubles = slot == WornLooks.Bubble && BaublesPicked;
+        if (hadBaubles) SetBaubles(false);
+        bool ok;
+        try { ok = Store.Equip(slot, e.Price == 0 && !e.Gift ? null : itemId); } catch { ok = false; }
+        if (hadBaubles) WornLooks.Raise(slot);
+        return ok;
     }
 
-    private static bool SetBaubles(bool on, string slot)
-    {
-        try
-        {
-            var s = Settings();
-            if (s == null) return false;
-            if (s.BubbleBaubles == on) return true;
-            s.BubbleBaubles = on;
-            Save();
-        }
-        catch { return false; }
-        WornLooks.Raise(slot);
-        return true;
-    }
+    internal static bool TwoToneOwned => Owned(FogLooks.Twotone);
 
-    /// <summary>WPF TwoToneOwned / TwoToneOn / SecondFogColour: Two-tone's switch and second colour, refused while
-    /// Two-tone is not owned.</summary>
-    internal static bool TwoToneOwned => Owned(ConditioningControlPanel.SuperCore.FogLooks.Twotone);
-
+    /// <summary>Two-tone's switch. Setting it is refused while Two-tone is not owned.</summary>
     internal static bool TwoToneOn
     {
-        get => TwoToneOwned && WornLooks.Get(WornLooks.Mix) != null;
-        set { if (TwoToneOwned && value != TwoToneOn) _ = Equip(WornLooks.Mix, value ? ConditioningControlPanel.SuperCore.FogLooks.Twotone : null); }
+        get { try { return TwoToneOwned && Store.Worn(WornLooks.Mix) != null; } catch { return false; } }
+        set { if (TwoToneOwned && value != TwoToneOn) { try { Store.Equip(WornLooks.Mix, value ? FogLooks.Twotone : null); } catch { } } }
     }
 
+    /// <summary>Two-tone's second colour (a <c>FogLooks.Palette</c> row). Setting it is refused while Two-tone is not
+    /// owned or for a non-palette id.</summary>
     internal static string SecondFogColour
     {
-        get
-        {
-            var id = WornLooks.Get(WornLooks.Fog2);
-            return ConditioningControlPanel.SuperCore.FogLooks.IsPalette(id) ? id! : ConditioningControlPanel.SuperCore.FogLooks.DefaultSecond;
-        }
-        set
-        {
-            if (TwoToneOwned && ConditioningControlPanel.SuperCore.FogLooks.IsPalette(value) && value != SecondFogColour)
-                _ = Equip(WornLooks.Fog2, value);
-        }
+        get { string? id = null; try { id = Store.Worn(WornLooks.Fog2); } catch { } return FogLooks.IsPalette(id) ? id! : FogLooks.DefaultSecond; }
+        set { if (TwoToneOwned && FogLooks.IsPalette(value) && value != SecondFogColour) { try { Store.Equip(WornLooks.Fog2, value); } catch { } } }
     }
 
     /// <summary>The price of a row (0 when unknown).</summary>
-    internal static int PriceOf(string itemId) => ShopPreviewRules.Effects.FirstOrDefault(e => e.Id == itemId)?.Price ?? 0;
+    internal static int PriceOf(string itemId) => Catalogue.FirstOrDefault(e => e.Id == itemId)?.Price ?? 0;
 }
