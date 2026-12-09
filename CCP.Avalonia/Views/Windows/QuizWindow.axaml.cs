@@ -930,7 +930,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (_isTrickQuestion)
             {
                 _isTrickQuestion = false;
-                PlayGoodGirl();
+                PlayCorrectPraise();
             }
             else
             {
@@ -1172,7 +1172,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private static void PlayRandomChime() => PlaySound(ChimeFiles[_random.Next(ChimeFiles.Length)], 0.5f);
 
-        private static void PlayGoodGirl() => PlaySound("GOOD GIRL.mp3", 0.5f);
+        /// <summary>WPF QuizWindow.xaml.cs:1442-1453 (PlayCorrectPraise): no mod or CCP Default gets the reward chime,
+        /// never the persona's "GOOD GIRL" clip; a themed mod's clip comes through the mod resolver.</summary>
+        private static void PlayCorrectPraise()
+        {
+            var voice = PraiseVoice(CoreMods.ActiveModId);
+            if (voice == null) { PlayRandomChime(); return; }
+            try { if (System.IO.File.Exists(voice)) CoreAudio.PlayOneShot(voice, GetVolume(0.5f), "quiz-sfx"); }
+            catch (Exception ex) { Log.Debug("QuizWindow: praise failed: {Error}", ex.Message); }
+        }
+
+        /// <summary>The praise clip for <paramref name="modId"/>, or null for the chime (WPF IsVanillaMod, :1456-1461).</summary>
+        internal static string? PraiseVoice(string? modId) =>
+            string.IsNullOrWhiteSpace(modId) || string.Equals(modId, ConditioningControlPanel.Models.BuiltInMods.CCPDefaultId, StringComparison.OrdinalIgnoreCase)
+                ? null : Platform.SoundPath.Resolve("GOOD GIRL.mp3");
 
         private static void PlayResultSound() => PlaySound("result.mp3", 1f);
 

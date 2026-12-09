@@ -54,6 +54,19 @@ public sealed class SoundPathModCueTests : IDisposable
         Assert.EndsWith(Path.Combine("Resources", "sounds", "chime1.mp3"), shipped);
     }
 
+    // Audit c18 unread list (Quiz sound code), WPF QuizWindow.xaml.cs:1442-1461: a trick question answered right
+    // praises with the persona clip only under a themed mod; no mod and CCP Default get the reward chime.
+    [Fact]
+    public void QuizPraiseIsAChimeOnTheNeutralModAndTheModsClipElsewhere()
+    {
+        Assert.Null(QuizWindow.PraiseVoice(null));
+        Assert.Null(QuizWindow.PraiseVoice(""));
+        Assert.Null(QuizWindow.PraiseVoice(ConditioningControlPanel.Models.BuiltInMods.CCPDefaultId));
+        Assert.Null(QuizWindow.PraiseVoice(ConditioningControlPanel.Models.BuiltInMods.CCPDefaultId.ToUpperInvariant()));
+        Assert.EndsWith("GOOD GIRL.mp3", QuizWindow.PraiseVoice(ConditioningControlPanel.Models.BuiltInMods.BambiSleepId));
+        Assert.Equal(ModCue("GOOD GIRL.mp3"), QuizWindow.PraiseVoice(ConditioningControlPanel.Models.BuiltInMods.SissyHypnoId));
+    }
+
     [Fact]
     public void AChaosCueThatIsAbsentFallsBackToTheModsPlainPop()
     {
