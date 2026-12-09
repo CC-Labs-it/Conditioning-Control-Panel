@@ -727,6 +727,7 @@
                 <Border x:Name="LbWellFloor" CornerRadius="10" IsHitTestVisible="False"
                         MaxWidth="{StaticResource LbBlockWidth}" Background="{DynamicResource DepthWellFloorBrush}"/>
                 <ListBox x:Name="LstLeaderboard" Background="Transparent" DoubleTapped="LstLeaderboard_DoubleTapped"
+                         AutoScrollToSelectedItem="False"
                          BorderThickness="0" Margin="0,1,0,2" Padding="0"
                          MaxWidth="{StaticResource LbBlockWidth}" HorizontalAlignment="Stretch"
                          FontSize="13"

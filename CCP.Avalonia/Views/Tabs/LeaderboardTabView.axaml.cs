@@ -557,23 +557,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             }
         }
 
-        /// <summary>
-        /// "Jump to me". WPF animate-scrolls until the row sits CENTRED and then flares it, and
-        /// bounces off the end of travel when you are off the board
-        /// (MainWindow.Leaderboard.cs:108 + MainWindow.LeaderboardFx.cs). That FX partial is not on
-        /// this head, so this is the scroll without the flare - the row lands on screen, which is
-        /// the whole promise of the button.
-        ///
-        /// <para>ponytail: the off-the-board branch needs LeaderboardService.YourRank for its
-        /// message; with no service, and with your row merely filtered out rather than absent, the
-        /// honest thing is to do nothing rather than bounce the list at you.</para>
-        /// </summary>
-        private void BtnJumpToMe_Click(object? sender, RoutedEventArgs e)
-        {
-            if (_roster.ItemsSource is not IEnumerable<object> items) return;
-            var me = items.OfType<LeaderboardRow>().FirstOrDefault(r => r.IsCurrentUser);
-            if (me != null) _roster.ScrollIntoView(me);
-        }
+        // "Jump to me" (BtnJumpToMe_Click) lives in LeaderboardTabView.JumpToMe.cs, as WPF MainWindow.Leaderboard.cs:108-712.
 
         /// <summary>MainWindow.Leaderboard.cs:1412.</summary>
         private static string FormatCompact(double value) =>
