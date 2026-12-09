@@ -93,6 +93,9 @@ internal sealed partial class GameWindow
                 else Dispatcher.UIThread.Post(() => { if (!_closing) Post(message); });
             },
             Relay = BackRoomRelay(sp => _room?.AdoptSp(sp, SameRoomAccount)),
+            // WPF BackRoomHostService.cs:429 Fx = Fx: picture washes, GIF rain and station subliminals. WPF :431 also
+            // passes Voice; this head has no recorded-clip room voice yet, so the bridge keeps its silent default.
+            Fx = HubRoomEffects,
             Media = new BundledRoomMedia(() => _server!),
             BuildInit = BackRoomInit,
             SlotLanded = ChasterHead.SlotLanded,
