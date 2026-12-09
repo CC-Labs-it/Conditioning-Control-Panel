@@ -46,9 +46,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 if (gate.Allowed) Try("--fyp", () => ArgsLaunch(FypId));
                 else Log.Information("--fyp ignored: {Reason}", gate.Reason);
             }
-            // WPF :4219-4233: in a Release build without a debugger WPF opens the Arcademy by its front door; this head has
-            // no dev door (init.devDoor), so the front door it is in every build.
-            if (Has("--arcademy")) Try("--arcademy", () => ArgsLaunch("arcademy"));
+            // WPF :4219-4233: the Arcademy through its ordinary gates; the dev door (init.devDoor) only in a Debug build or
+            // with a debugger attached (LaunchArcademyFromArgs carries it to the next window).
+            if (Has("--arcademy")) Try("--arcademy", () => { LaunchArcademyFromArgs(args, ArgsLaunch); return null; });
         }
 
         private static void Try(string flag, Func<GameWindow?> open)
