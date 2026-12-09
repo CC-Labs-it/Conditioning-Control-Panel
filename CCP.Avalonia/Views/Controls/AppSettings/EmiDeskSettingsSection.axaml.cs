@@ -223,8 +223,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 TxtHotkeyHint.Text = Loc.Get("set2_emi_desk_hotkey_hint");
                 RefreshHotkeyButton();
 
-                EmiDeskService.Instance.ApplyHotkey();
-                RefreshHotkeyHint();
+                var desk = EmiDeskService.Instance;
+                desk.ApplyHotkey();
+                if (desk.UsesPortal()) RefreshHotkeyHint();
+                else if (!desk.HotkeyArmed)
+                {
+                    // WPF EmiDeskSettingsSection.xaml.cs:232-236: registration can still fail (another process
+                    // holds the combo), said right after this rebind and nowhere else.
+                    TxtHotkeyHint.Text = Loc.GetF("emi_desk_hotkey_err_taken", chord);
+                }
             }
             catch (Exception ex)
             {
@@ -233,11 +240,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             }
         }
 
+        /// <summary>
+        /// The live hint for the Wayland shortcut portal only: there the grab answers later, from the portal, so
+        /// the line follows <see cref="EmiDeskService.HotkeyStateChanged"/> (a Linux limit, named in the parity log).
+        /// Everywhere else WPF's rule holds (EmiDeskSettingsSection.xaml.cs:56-91, 232-236): opening the section and
+        /// a state change never touch the hint (the markup's normal line), and "taken" shows only right after a
+        /// failed rebind; a good rebind puts the normal line back.
+        /// </summary>
         private void RefreshHotkeyHint()
         {
             if (_capturing) return;
             var s = CoreSettings.Current;
             var desk = EmiDeskService.Instance;
+            if (!desk.UsesPortal()) return;
             var chord = string.IsNullOrWhiteSpace(s.EmiDeskHotkey) ? EmiDeskChord.DefaultHotkey : s.EmiDeskHotkey;
             TxtHotkeyHint.Text = s.EmiDeskEnabled && !desk.HotkeyPending && !desk.HotkeyArmed
                 ? Loc.GetF(desk.UsesPortal() ? "emi_desk_hotkey_err_portal" : "emi_desk_hotkey_err_taken", chord)
