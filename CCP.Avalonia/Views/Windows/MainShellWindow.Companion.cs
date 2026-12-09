@@ -87,7 +87,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             RefreshCompanionCards();
             var name = CoreMods.MakeModAware(CompanionDefinition.GetById(id).Name);
             if (CompanionCore.MilestoneNotification(name, level) is not { } notice) return;
-            Platform.OsNotifications.Show(notice.Title, notice.Body);
+            ShowTrayBalloon(notice.Title, notice.Body);   // WPF Companion.cs:62-70: the same tray balloon and icon rule
             PlayHeroLevelSound();   // WPF PlayLevelUpSound (MainWindow.xaml.cs:784-831): one handle with the player's level-up
         });
 

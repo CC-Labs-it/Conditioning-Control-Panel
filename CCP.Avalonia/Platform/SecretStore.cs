@@ -35,6 +35,12 @@ internal static class SecretStore
     /// <summary>A CCP_USERDATA_DIR sandbox (tests, kc) does not isolate the keyring, so it never touches it: memory only.</summary>
     internal static bool Sandboxed = Environment.GetEnvironmentVariable("CCP_USERDATA_DIR") != null;
 
+    /// <summary>True where the OS store is a keyring that can be missing or locked (Linux, the Secret Service).
+    /// Only there do <see cref="NotRemembered"/> and <see cref="ClearFailed"/> raise the shell's two notices
+    /// ("sign-in not remembered", "logout not complete"). On Windows the store is WPF's own DPAPI files, and WPF
+    /// shows neither dialog when one fails (it logs, as this head still does). Settable for tests only.</summary>
+    internal static bool KeyringPlatform = OperatingSystem.IsLinux();
+
     internal static void ClearCache() => _cache.Clear();
 
     internal static void Seed()
@@ -67,13 +73,13 @@ internal static class SecretStore
             // "logout not complete" over a keyring that was never there): nothing was stored there this session.
             if (Sandboxed || NotRemembered || Libsecret.Gate.NeverReached) return false;
             Log.Warning("Could not clear {Name} from the secret store", name);
-            ClearFailed = true;
+            if (KeyringPlatform) ClearFailed = true;
             return false;
         }
         // A sandbox is memory-only on purpose, not a missing Secret Service: no warning, no "no secret store" notice.
         if (Sandboxed) return false;
         Log.Warning("No usable secret store: {Name} is kept in memory for this run only", name);
-        NotRemembered = true;
+        if (KeyringPlatform) NotRemembered = true;
         return false;
     }
 

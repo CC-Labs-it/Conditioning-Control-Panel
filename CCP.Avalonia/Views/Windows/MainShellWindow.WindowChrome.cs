@@ -8,8 +8,9 @@
 //   DragMove()                         -> BeginMoveDrag(PointerPressedEventArgs)
 //   WindowState = Minimized/Maximized  -> unchanged; Avalonia has the same enum
 //   e.ClickCount == 2                  -> e.ClickCount == 2 on PointerPressedEventArgs
-//   PointToScreen + Left/Top fixup     -> dropped. BeginMoveDrag restores from maximized itself
-//                                         on every backend, so the manual re-anchor is not needed.
+//   PointToScreen + Left/Top fixup     -> kept on Windows (MaximizedDragAnchor): the restored window lands
+//                                         centred under the cursor, 15 DIP below its top, as WPF's.
+//                                         On Linux the window manager owns the move and places it.
 //   OnDpiChanged / OnStateChanged      -> no such overrides on Avalonia's Window. Scaling changes
 //                                         arrive as ScalingChanged; WindowState is an
 //                                         AvaloniaProperty you observe. See the WorkAreaFit
@@ -141,11 +142,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 return;
             }
 
-            // BeginMoveDrag hands the drag to the window manager, which is what makes an
-            // undecorated window draggable on X11 the way DragMove() did on Win32. It also
-            // un-maximizes on the way, so the WPF PointToScreen re-anchor above it is gone.
+            // WPF WindowChrome.cs:45-52: a drag from a maximised window restores it and re-anchors it under
+            // the cursor (Left = x - Width/2, Top = y - 15) before DragMove. Windows does the same here; on
+            // Linux BeginMoveDrag hands the move to the window manager, which un-maximises and places it.
+            if (WindowState == WindowState.Maximized && OperatingSystem.IsWindows())
+            {
+                var cursor = this.PointToScreen(e.GetPosition(this));
+                WindowState = WindowState.Normal;
+                Position = MaximizedDragAnchor(cursor, ClientSize.Width, RenderScaling);
+            }
             BeginMoveDrag(e);
         }
+
+        /// <summary>Where WPF puts a window restored by a title-bar drag: centred on the cursor, its top 15 DIP above
+        /// it. WPF mixes the cursor's device pixels with DIP (`Left = point.X - Width / 2`), which is only right at
+        /// 100 % scaling; this uses device pixels throughout so it lands the same at every scale.</summary>
+        internal static PixelPoint MaximizedDragAnchor(PixelPoint cursor, double restoredWidth, double scaling) =>
+            new(cursor.X - (int)Math.Round(restoredWidth * scaling / 2), cursor.Y - (int)Math.Round(15 * scaling));
 
         private void BtnMinimize_Click(object? sender, RoutedEventArgs e)
         {
