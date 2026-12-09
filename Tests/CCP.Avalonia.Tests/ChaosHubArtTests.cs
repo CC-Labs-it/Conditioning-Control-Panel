@@ -118,7 +118,7 @@ public class ChaosHubArtTests
             }
             if (part == "boon") Assert.True(HasArt(hub.FindControl<Panel>("TilesHabits")!, "boons", "blank_eyes"));
             var charm = hub.FindControl<Panel>("TilesHabits")!.Children.OfType<StackPanel>()
-                .First(c => (ToolTip.GetTip(c) as string)?.StartsWith("? ? ?\n") == true);
+                .First(c => TipText(c)?.StartsWith("? ? ?\n") == true);
             if (part == "mystery") Assert.True(HasArt(charm, "hub", "tile_unknown"));
             if (part == "empty") Assert.True(HasArt(hub.FindControl<StackPanel>("PocketSlotsHost")!, "hub", "pockets_empty"));
             if (part == "codex") Assert.True(HasArt(hub.FindControl<StackPanel>("DiaryHost")!, "bubbles", "tease"));
@@ -182,4 +182,7 @@ public class ChaosHubArtTests
         }
         return Task.CompletedTask;
     });
+    // The hub's hover cards are ChaosTips cards (WPF ChaosTips.Attach): their lines joined, or a plain string tip.
+    private static string? TipText(Control c) => ToolTip.GetTip(c) is ToolTip { Content: StackPanel sp }
+        ? string.Join("\n", sp.Children.OfType<TextBlock>().Select(t => t.Text)) : ToolTip.GetTip(c) as string;
 }

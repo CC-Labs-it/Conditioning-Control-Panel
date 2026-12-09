@@ -1648,6 +1648,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                     });
                 ToolTip.SetTip(target, sp);
             }
+
+            /// <summary><see cref="Attach"/> for a window without this one's ToolTip selector (the Chaos hub):
+            /// the card carries WPF's chrome itself (ChaosTips.cs:47-55) and opens after 250 ms, as
+            /// ChaosToyButtonWindow already does for its disc.</summary>
+            public static void AttachCard(Control target, string title, string? desc,
+                                          string? extra = null, Color? accent = null, string? flavor = null)
+            {
+                Attach(target, title, desc, extra, accent, flavor);
+                ToolTip.SetTip(target, new ToolTip
+                {
+                    Content = ToolTip.GetTip(target),
+                    Background = new SolidColorBrush(Color.FromArgb(0xF2, 0x15, 0x12, 0x26)),
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(0x55, 0xFF, 0x69, 0xB4)),
+                    Foreground = Brushes.White,
+                    Padding = new Thickness(10, 8, 10, 8),
+                });
+                ToolTip.SetShowDelay(target, 250);
+            }
         }
 
         // ChaosBoonColors is no longer stubbed here: the head's class is a pure id -> family
