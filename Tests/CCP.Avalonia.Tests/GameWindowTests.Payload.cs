@@ -236,6 +236,49 @@ public sealed partial class GameWindowTests
         finally { CoreEngine.Video = old; }
     }
 
+    // WPF CaucusHostService.cs:217,556-593: a covering mandatory video pauses the race page, its end resumes it
+    // and hands the keyboard back; the window close unhooks both events.
+    [Fact]
+    public void Race_MandatoryVideoPausesThePageAndGivesFocusBack()
+    {
+        var old = CoreEngine.Video;
+        var video = new MandatoryVideoScheduler(null!);
+        FieldInfo VideoEvent(string name) => typeof(MandatoryVideoScheduler)
+            .GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!;
+        void Raise(string name) => ((Action?)VideoEvent(name).GetValue(video))!.Invoke();
+        try
+        {
+            RunRace("rt.original.03", (_, _, _) =>
+            {
+                CoreEngine.Video = video;
+                var w = GameWindow.Launch("raceclassic")!;
+                var states = new List<bool>();
+                w.Posted += json =>
+                {
+                    var m = JObject.Parse(json);
+                    if ((string?)m["type"] == "pause") states.Add((bool)m["on"]!);
+                };
+                try
+                {
+                    w.HandleMessage("{type:'ready'}");
+                    Dispatcher.UIThread.RunJobs();
+                    Raise("VideoStarted");
+                    Dispatcher.UIThread.RunJobs();
+                    MoveFocusOffWeb(w, w.Web);
+                    Raise("VideoEnded");
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.Equal(new[] { true, false }, states);
+                    Assert.True(w.Web.IsFocused);
+                }
+                finally { w.Close(); }
+                Dispatcher.UIThread.RunJobs();
+                Assert.Null(VideoEvent("VideoStarted").GetValue(video));
+                Assert.Null(VideoEvent("VideoEnded").GetValue(video));
+            });
+        }
+        finally { CoreEngine.Video = old; }
+    }
+
     // WPF DtrhHostService.cs, CaucusHostService.cs:347,529; a settling page opens no dialog.
     [Theory]
     [InlineData("dtrh")]

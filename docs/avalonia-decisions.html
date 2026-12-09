@@ -2068,5 +2068,11 @@ WPF (WebView2 on Windows) has no counterpart. A user who needs it sets <code>NO_
 <li>Visible difference: none. The full edition's menu row, transmission card, download and the walk behave as in WPF on both systems; the Linux "menu row stays on wait" gap of the 12-06 entry is gone.</li>
 <li>Tests: <code>Assets/web/fuzz/tests/editions.test.mjs</code> (the loopback rule and its refusals), <code>Tests/CCP.Avalonia.Tests/GameWindowTests.TcExpo.cs</code> (offered to the full edition, the https base on a mapping engine, a pack ready at launch mapped once the core exists, and the download against a real loopback HTTP server: Range resume, sha check, refused after two bad passes).</li>
 </ul>
+<h2 id="2026-12-09-race-mandatory-video-pause">2026-12-09: The Classic race pauses under a mandatory video and takes the keyboard back after it, as WPF (wave H q5 item 1; owner 1 to 1)</h2>
+<ul>
+<li>Supersedes: the Classic race half of the 2026-12-08 entry "DtRH and Classic race payloads stop with panic and close", which hooked the covering video for DtRH only.</li>
+<li>Decision: <code>GameWindow.Race.cs</code> hooks <code>CoreEngine.Video</code>'s <code>VideoStarted</code> / <code>VideoEnded</code> on open and unhooks them on close, posts <code>{type:"pause", on}</code> to the page (the page's <code>bridge.on('pause')</code> in <code>dtrh/race/run.js</code>), and on the end hands the keyboard back with <code>ActivateAndFocusWeb</code>, exactly WPF <code>CaucusHostService.cs:217,556-593</code> (<code>HookVideoEvents</code>, <code>OnVideoStarted</code>, <code>OnVideoEnded</code>, <code>PostPause</code>). Both posts go through the race queue, so a closing or settling window posts nothing, as WPF's session-guarded <code>QueueSession</code>. Same on Windows and Linux.</li>
+<li>Tests: <code>GameWindowTests.Race_MandatoryVideoPausesThePageAndGivesFocusBack</code>.</li>
+</ul>
 </body>
 </html>
