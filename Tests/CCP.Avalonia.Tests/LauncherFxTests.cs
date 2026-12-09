@@ -1224,8 +1224,15 @@ public sealed class LauncherFxTests
         Assert.Equal(new CornerRadius(8), frame.CornerRadius);
 
         // WPF RelativeTransform: a quarter turn carries the band's right-middle end to the bottom-middle.
+        // Ten Games tiles (Back Room and Arcademy since ffe82797ae) grow the window once by their overflow, to a square
+        // 1280x1280 here (WPF LauncherWindow.xaml.cs:620-630 GrowToFitTiles, once per window, never fighting a resize).
+        // A square box cannot tell a relative turn from an absolute one, so put the launcher back on WPF's 1280x800
+        // (LauncherWindow.xaml:10) by hand first.
+        launcher.Height = 800;
+        Dispatcher.UIThread.RunJobs();
+        launcher.UpdateLayout();
         var b = launcher.FindControl<Border>("EdgeGlint")!.Bounds;
-        Assert.True(b.Width > b.Height && b.Height > 0);
+        Assert.True(b.Width > b.Height && b.Height > 0, $"glint {b} window {launcher.Bounds}");
         launcher.EdgeGlintSpin.Angle = 90;
         launcher.ApplyGlintSpin();
         var p = new Point(b.Width, b.Height / 2) * launcher.EdgeGlintRel.Matrix;
