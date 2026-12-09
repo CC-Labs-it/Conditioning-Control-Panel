@@ -119,7 +119,7 @@
                                               Theme="{StaticResource RowComboBoxStyle}"
                                               VerticalAlignment="Center"
                                               ToolTip.Tip="{loc:Str tooltip_devices_cam_pick}"/>
-                                    <Button x:Name="BtnWebcamDeviceRefresh"
+                                    <Button x:Name="BtnWebcamDeviceRefresh" Theme="{StaticResource Aero2Button}"
                                             ToolTip.Tip="{loc:Str tooltip_devices_cam_refresh}"
                                             AutomationProperties.Name="{loc:Str tooltip_devices_cam_refresh}"
                                             Padding="9,3" Margin="6,0,0,0" VerticalAlignment="Center"
@@ -155,24 +155,24 @@
 
                                 <!-- actions -->
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,4,0,4">
-                                    <Button x:Name="BtnWebcamReviewPrivacy" Content="{loc:Str btn_devices_privacy_info}"
+                                    <Button x:Name="BtnWebcamReviewPrivacy" Theme="{StaticResource Aero2Button}" Content="{loc:Str btn_devices_privacy_info}"
                                             ToolTip.Tip="{loc:Str tooltip_webcam_review_privacy}"
                                             Padding="10,6" Margin="0,0,6,0" VerticalAlignment="Center"
                                             Background="Transparent" Foreground="{DynamicResource TextSecondaryBrush}"
                                             BorderBrush="{DynamicResource PanelAccentBrush}" BorderThickness="1"
                                             FontSize="11" Cursor="Hand" CornerRadius="8"/>
-                                    <Button x:Name="BtnWebcamDebugCalibrate" Content="{loc:Str btn_devices_calibrate}"
+                                    <Button x:Name="BtnWebcamDebugCalibrate" Theme="{StaticResource Aero2Button}" Content="{loc:Str btn_devices_calibrate}"
                                             ToolTip.Tip="{loc:Str tooltip_webcam_calibrate}"
                                             Padding="11,6" Margin="0,0,6,0" VerticalAlignment="Center"
                                             Background="Transparent" Foreground="{DynamicResource PinkBrush}"
                                             BorderBrush="{DynamicResource PinkBrush}" BorderThickness="1"
                                             FontSize="11" FontWeight="SemiBold" Cursor="Hand" CornerRadius="8"/>
-                                    <Button x:Name="BtnWebcamDebugQuickRecal" Content="{loc:Str btn_devices_quick_recal}"
+                                    <Button x:Name="BtnWebcamDebugQuickRecal" Theme="{StaticResource Aero2Button}" Content="{loc:Str btn_devices_quick_recal}"
                                             Padding="11,6" Margin="0,0,6,0" VerticalAlignment="Center"
                                             Background="Transparent" Foreground="{DynamicResource PinkBrush}"
                                             BorderBrush="{DynamicResource PinkBrush}" BorderThickness="1"
                                             FontSize="11" FontWeight="SemiBold" Cursor="Hand" CornerRadius="8"/>
-                                    <Button x:Name="BtnWebcamDebugStart" Content="Start tracking"
+                                    <Button x:Name="BtnWebcamDebugStart" Theme="{StaticResource Aero2Button}" Content="Start tracking"
                                             ToolTip.Tip="{loc:Str tooltip_webcam_start_tracking}"
                                             Padding="14,7" VerticalAlignment="Center"
                                             Background="{DynamicResource SuccessGreenBrush}" Foreground="Black" BorderThickness="0"
@@ -184,13 +184,13 @@
                             <Expander Header="{loc:Str label_devices_advanced}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11" Margin="0,12,0,0">
                                 <StackPanel Margin="4,8,0,0">
                                     <WrapPanel Orientation="Horizontal">
-                                        <Button x:Name="BtnWebcamDebugTrackerTest" Content="{loc:Str btn_devices_tracker_test}"
+                                        <Button x:Name="BtnWebcamDebugTrackerTest" Theme="{StaticResource Aero2Button}" Content="{loc:Str btn_devices_tracker_test}"
                                                 ToolTip.Tip="{loc:Str tooltip_webcam_tracker_test}"
                                                 Padding="11,6" Margin="0,0,10,8" VerticalAlignment="Center"
                                                 Background="Transparent" Foreground="{DynamicResource SecondaryBrush}"
                                                 BorderBrush="{DynamicResource SecondaryBrush}" BorderThickness="1"
                                                 FontSize="11" FontWeight="SemiBold" Cursor="Hand" CornerRadius="8"/>
-                                        <Button x:Name="BtnWebcamRevokeConsent" Content="{loc:Str btn_devices_revoke_consent}"
+                                        <Button x:Name="BtnWebcamRevokeConsent" Theme="{StaticResource Aero2Button}" Content="{loc:Str btn_devices_revoke_consent}"
                                                 ToolTip.Tip="{loc:Str tooltip_devices_revoke_consent}"
                                                 Padding="11,6" Margin="0,0,10,8" VerticalAlignment="Center"
                                                 Background="Transparent" Foreground="{DynamicResource DangerBrush}"
