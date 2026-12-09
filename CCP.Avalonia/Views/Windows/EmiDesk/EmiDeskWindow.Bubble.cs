@@ -61,11 +61,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         {
             if (!IsVisible || PresentationActive) return;
             if (PropUp) HideProp();
+            // WPF Bubble.cs:603: a question takes the face from a live channel as a decline. First, so the
+            // CancelHold below drops the effectDeclined hold's timer before the dots start.
+            CloseChannel(declined: true);
             StopAskTimer();
             CancelChain();
             CancelHold();
             ClearAsk();
-            CloseGlass();
             StopIdleBeats();
             EnsureBubble();
             _ask = ask;

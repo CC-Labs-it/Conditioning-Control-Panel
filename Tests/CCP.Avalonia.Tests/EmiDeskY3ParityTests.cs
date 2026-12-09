@@ -164,6 +164,27 @@ public sealed class EmiDeskY3ParityTests
         Assert.False(window.AskLive);
     });
 
+    // WPF EmiDeskWindow.Bubble.cs:525-526: a line spoken over a live channel closes it as a decline.
+    [Fact]
+    public Task ALineSpokenOverALiveChannelClosesItAsADecline() => Glass(desk =>
+    {
+        var moments = new List<string>();
+        var svc = EmiDeskService.Instance;
+        var previous = svc.MomentFired;
+        svc.MomentFired = (id, _) => moments.Add(id);
+        try
+        {
+            LandOffAir(desk);
+            desk.SpeakLine(new LineDraw("y3line", "test", "hello there", "^_^", null, 3, false, 0), EmiLineEngine.Instance);
+            Assert.False(desk.GlassIsLive);
+            Assert.Empty(desk.GlassHost.Children);
+            Assert.Contains("effectDeclined", moments);
+            Assert.Equal(".", desk.BubbleText);   // the line itself still starts on its dots
+            Assert.False(desk.HoldPending);        // the decline's hold never lands on the line
+        }
+        finally { svc.MomentFired = previous; }
+    });
+
     // WPF EmiDeskWindow.Glass.cs:411-412, 466-490: the untouched 10 s expiry is a channel exit like any other, so
     // the once-a-session wrong channel can ride it, behind the effectDeclined hold.
     [Fact]

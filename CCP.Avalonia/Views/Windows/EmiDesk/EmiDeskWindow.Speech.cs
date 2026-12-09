@@ -12,6 +12,10 @@ public partial class EmiDeskWindow
         if (PresentationActive || !IsVisible) return;
         if (!AskLive) StopAskTimer();
         if (PropUp) HideProp();
+        // WPF Bubble.cs:525-526 SpeakLine: a line takes the face from a live glass channel as a DECLINE (rest face,
+        // effectDeclined, the wrong-channel roll). A hold does the same inside HoldFace. The CancelHold below then
+        // drops the effectDeclined hold's own timer, so its rest face never lands on top of this line.
+        if (!line.Hold) CloseChannel(declined: true);
         CancelChain();
         CancelHold();
         engine.Ack(line.Id, spoke: !line.Hold);
