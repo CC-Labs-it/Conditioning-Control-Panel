@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using Avalonia;
 using Avalonia.Controls;
+using ConditioningControlPanel.Avalonia.Views.Overlays;
 using SkiaSharp;
 
 namespace ConditioningControlPanel.Avalonia.Platform;
@@ -18,8 +19,17 @@ internal sealed class FirstShowCapture
     private byte[]? _pending;
 
     internal static Func<string, string?> GetEnv = Environment.GetEnvironmentVariable;
+    // The monitor shrunk to 1/4 (even sizes) by the X11 composer, with the show's own windows left out (the stage is
+    // override-redirect, EMI and her speech card keep-above), as WPF's GDI shrink leaves its layered windows out.
     internal static Func<PixelRect, byte[]?> ReadX11 = bounds =>
-        X11ScreenCapture.Read(new CaptureMonitor("", new System.Drawing.Rectangle(bounds.X, bounds.Y, bounds.Width, bounds.Height), 1));
+    {
+        if (DesktopFrames.Session != FrameSession.X11 || DesktopFrames.Source is not { } source) return null;
+        using var frame = source.Capture(bounds, 4);
+        if (frame == null) return null;
+        var bytes = new byte[frame.Width * frame.Height * 4];
+        Buffer.BlockCopy(frame.Pixels, 0, bytes, 0, bytes.Length);
+        return bytes;
+    };
     // Wayland keeps the milky veil: an XWayland root grab is black over native windows (ScreenFrameSource.cs:26-30).
     internal static bool IsWaylandSession() =>
         !string.IsNullOrEmpty(GetEnv("WAYLAND_DISPLAY")) ||
@@ -38,7 +48,7 @@ internal sealed class FirstShowCapture
     internal void Stop() { _stop = true; Interlocked.Exchange(ref _pending, null); }
 
     // WPF BrainDrainCapturePump.cs:106-112: exclude every show window from the blit.
-    // Linux X11 grabs one snapshot per beat (no WDA_EXCLUDEFROMCAPTURE); Wayland keeps the veil.
+    // Linux X11 composes the desktop without the show windows, live like Windows; Wayland keeps the veil.
     internal static bool CanCapture(Window stage)
     {
         var handle = stage.TryGetPlatformHandle();
@@ -78,36 +88,24 @@ internal sealed class FirstShowCapture
     {
         if (!IsX11Session() || bounds.Width <= 0 || bounds.Height <= 0) return null;
         var bytes = ReadX11(bounds);
-        long expected = (long)bounds.Width * bounds.Height * 4;
-        if (bytes == null || bytes.LongLength != expected) return null;
         int w = Math.Max(2, (bounds.Width / 4) & ~1), h = Math.Max(2, (bounds.Height / 4) & ~1);
-        // Rgb888x ignores the 4th byte as GDI does; RenderFrame swaps R/B back.
-        using var full = SKImage.FromPixelCopy(new SKImageInfo(bounds.Width, bounds.Height, SKColorType.Rgb888x, SKAlphaType.Opaque), bytes, checked(bounds.Width * 4));
-        if (full == null) return null;
-        using var surface = SKSurface.Create(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Opaque));
-        if (surface == null) return null;
-        surface.Canvas.DrawImage(full, new SKRect(0, 0, w, h), new SKSamplingOptions(SKFilterMode.Linear));
-        return surface.Snapshot();
+        if (bytes == null || bytes.LongLength != (long)w * h * 4) return null;
+        // The small BGRX frame wrapped as Rgb888x, its fourth byte ignored as GDI's (WrapPixels); RenderFrame swaps R/B back.
+        return SKImage.FromPixelCopy(new SKImageInfo(w, h, SKColorType.Rgb888x, SKAlphaType.Opaque), bytes, checked(w * 4));
     }
 
     private void RunOnceX11()
     {
         try
         {
-            using var raw = GrabX11(_bounds);
-            if (raw == null) return;
+            // Live, as the Windows blit below: the show's windows are not in the frame, so nothing feeds back.
             using var tile = _melt ? MakeNoise() : null;
             var clock = Stopwatch.StartNew();
-            if (!_melt)
-            {
-                var png = RenderFrame(raw, null, 0);
-                if (!_stop && png != null) Interlocked.Exchange(ref _pending, png);
-                while (!_stop) Thread.Sleep(40);
-                return;
-            }
             while (!_stop)
             {
                 long start = clock.ElapsedMilliseconds;
+                using var raw = GrabX11(_bounds);
+                if (raw == null) return;
                 var png = RenderFrame(raw, tile, (float)clock.Elapsed.TotalSeconds);
                 if (!_stop && png != null) Interlocked.Exchange(ref _pending, png);
                 int wait = (int)Math.Clamp(40 - (clock.ElapsedMilliseconds - start), 0, 40);

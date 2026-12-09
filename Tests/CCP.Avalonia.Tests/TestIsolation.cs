@@ -392,6 +392,10 @@ internal sealed class ProcessStateSnapshot
                      || (t.Assembly == core && t.IsAbstract && t.IsSealed && t.Name.StartsWith("Core", StringComparison.Ordinal))))
             foreach (var m in t.GetMembers(AnyStatic).Where(Settable)) found.Add(m);
 
+        // The Linux frame source is probed once and cached; a test that swaps its factory must not leave a fake source behind.
+        foreach (var f in typeof(ConditioningControlPanel.Avalonia.Views.Overlays.DesktopFrames).GetFields(AnyStatic)
+                     .Where(f => !f.IsInitOnly && !f.IsLiteral)) found.Add(f);
+
         // Video teardown uses a wall-clock quarantine that must not leak across stepped-clock tests.
         found.Add(typeof(ConditioningControlPanel.Avalonia.Views.Chaos.ChaosRunHost)
             .GetField("_videoQuarantineUntilUtc", AnyStatic)!);

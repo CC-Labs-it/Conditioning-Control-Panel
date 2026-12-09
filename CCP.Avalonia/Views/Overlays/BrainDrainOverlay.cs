@@ -21,7 +21,8 @@ using ConditioningControlPanel.Services.Super;
 using SkiaSharp;
 namespace ConditioningControlPanel.Avalonia.Views.Overlays;
 // WPF OverlayService.cs:456-465,2232-2250,2598-2610,3199-3248,3760-3764: passive blur hosts.
-// Windows uses an off-thread desktop capture; other supported desktops use native blur.
+// Windows and Linux (X11 composer, ScreenCast portal) blur and melt off-thread desktop frames; KWin's native blur is
+// the fallback where a desktop gives no frames.
 // ONE drain, as WPF's OverlayService keeps it (:23-42, :1101-1106, :1213-1251, :1291-1296): the player's own
 // feature, timed holds (a Brain Drain bubble pop, the keyword trigger, a Deeper timed effect) and one sustained
 // Deeper band all share the same hosts; the melt flag is fixed for one run (WPF StartBrainDrainBlur :2336-2341).
@@ -45,14 +46,18 @@ internal static class BrainDrainOverlay
     }
     /// <summary>The run's fixed look handed to a pump: the tier's downscale and the melt flag.</summary>
     internal readonly record struct PumpLook(int Downscale, bool Melt);
-    /// <summary>One frame source per monitor. Windows grabs the desktop through GDI; any other frame source
-    /// (an X11 or portal capture) plugs in here and <see cref="FramesAvailable"/>, and the pump blurs and melts
-    /// what it hands over (Core <c>BrainDrainFrameFx</c>).</summary>
-    internal static Func<PixelRect, TimeSpan, PumpLook, BrainDrainCapturePump?> CreatePump = (bounds, interval, look) => OperatingSystem.IsWindows()
-        ? new BrainDrainCapturePump(bounds, interval, look.Downscale, look.Melt) : null;
-    /// <summary>True where this head has frames of its own to blur and warp (Windows today). False leaves the
-    /// desktop's own blur (KWin's blur-behind) or, without one, the drain veil.</summary>
-    internal static Func<bool> FramesAvailable = () => OperatingSystem.IsWindows();
+    /// <summary>One frame source per monitor. Windows grabs the desktop through GDI; Linux hands the pump this desktop's
+    /// own frames (<see cref="DesktopFrames"/>: X11 composed without our overlays, or the ScreenCast portal), and the
+    /// pump blurs and melts what it hands over (Core <c>BrainDrainFrameFx</c>).</summary>
+    internal static Func<PixelRect, TimeSpan, PumpLook, BrainDrainCapturePump?> CreatePump = (bounds, interval, look) => DesktopFrames.OnWindows()
+        ? new BrainDrainCapturePump(bounds, interval, look.Downscale, look.Melt)
+        : DesktopFrames.Source is { } source
+            ? new BrainDrainCapturePump(() => source.Capture(bounds, look.Downscale), interval, look.Downscale, look.Melt)
+            : null;
+    /// <summary>True where the drain draws frames of its own (Windows, and Linux with a frame source). Those frames win over
+    /// KWin's blur-behind where both exist, so the picture, the melt, the strength curve and the Undertow lens match WPF
+    /// everywhere; KWin's blur stays the fallback for a desktop that gives no frames.</summary>
+    internal static Func<bool> FramesAvailable = () => DesktopFrames.OnWindows() || DesktopFrames.Available;
     private static Window? _owner;
     private static AppSettings? _settings;
     private static SettingsService? _service;
@@ -61,15 +66,15 @@ internal static class BrainDrainOverlay
     private static DateTime _retryAfterUtc = DateTime.MinValue; private static int _retrySeconds = 5;
     private static readonly DispatcherTimer Timer = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private static readonly Func<Window, bool> DefaultPrepare = w => FramesAvailable()
-        ? X11Overlay.SetClickThrough(w, true) : X11Overlay.EnableDesktopBlur(w);
+        ? X11Overlay.SetClickThrough(w, true) && DesktopFrames.Adopt(w) : X11Overlay.EnableDesktopBlur(w);
     internal static Func<Window, bool> Prepare = DefaultPrepare;
     internal static Func<bool> CanUseDesktopBlur = () => FramesAvailable() || X11Overlay.HasKwinBlur();
     /// <summary>Whether a drain can come up on this desktop at all (frames, or the desktop's own blur).</summary>
     internal static bool CanShow => !ReferenceEquals(Prepare, DefaultPrepare) || CanUseDesktopBlur();
     internal static Func<IReadOnlyList<Window>, IReadOnlyList<BrainDrainKeepClear.BandEntry>> ReadBand = X11Overlay.VisibleOwnBand;
     internal static Action<Control> InvalidateFrame = canvas => canvas.InvalidateVisual();
-    /// <summary>True while a host carries captured frames (the Windows path), so Super Undertow can cut its lens
-    /// in them. KWin's native blur on Linux has no frames to cut, so Undertow never lights there.</summary>
+    /// <summary>True while a host carries captured frames (Windows, and Linux with a frame source), so Super Undertow can
+    /// cut its lens in them. KWin's native blur fallback has no frames to cut, so Undertow never lights on it.</summary>
     internal static bool CarriesFrames => Frames.Count > 0;
     /// <summary>The frame canvases, one per monitor (tests and the render proof).</summary>
     internal static IEnumerable<UndertowCanvas> Canvases => Frames.Values.Select(f => f.Canvas);
@@ -78,9 +83,19 @@ internal static class BrainDrainOverlay
     // one window out of a screen capture (no X11 extension or EWMH property; the Wayland ext_surface_capture_control
     // proposal and KWin's ExcludeFromCapture are unmerged), so there the drain shows and is visible in captures, as WPF
     // on a Windows without the call. Windows keeps the protect-before-show order below.
-    internal static readonly Func<Window, uint, bool> DefaultCapture = (w, affinity) => !OperatingSystem.IsWindows() || Win32Overlay.SetCaptureAffinity(w, affinity);
+    internal static readonly Func<Window, uint, bool> DefaultCapture = (w, affinity) => !DesktopFrames.OnWindows() || Win32Overlay.SetCaptureAffinity(w, affinity);
     internal static Func<Window, uint, bool> Capture = DefaultCapture;
-    internal static Action<Window, double> Alpha = (w, a) => X11Overlay.SetOpacity(w, a);
+    /// <summary>The blur's alpha. X11 carries it in the window opacity (as Windows does); a Wayland compositor need not
+    /// honour an XWayland window's <c>_NET_WM_WINDOW_OPACITY</c> (sway ignores it), so there the canvas draws the frame
+    /// at that alpha into a per-pixel transparent window, which every compositor blends.</summary>
+    internal static Action<Window, double> Alpha = (w, a) => { if (!PixelAlpha(w.Content, a)) X11Overlay.SetOpacity(w, a); };
+    internal static bool PixelAlpha(object? content, double alpha)
+    {
+        if (!DesktopFrames.PixelAlpha() || content is not UndertowCanvas canvas) return false;
+        canvas.Alpha = (byte)Math.Round(Math.Clamp(alpha, 0, 1) * 255);
+        InvalidateFrame(canvas);
+        return true;
+    }
     internal static Action<Window> Raise = w => X11Overlay.Raise(w);
     internal static Action<Window, Window> Below = (w, a) => X11Overlay.InsertBelow(w, a);
     internal static Func<Window, IReadOnlyList<(PixelRect Bounds, double Scaling, bool IsPrimary)>> Screens =
@@ -125,6 +140,7 @@ internal static class BrainDrainOverlay
         FadeTimer.Tick += (_, _) => StepFade();
         FirstFrameWatchdog.Tick += (_, _) => {
             FirstFrameWatchdog.Stop();
+            if (Frames.Count > 0 && !_receivedFrame && DesktopFrames.Pending()) { FirstFrameWatchdog.Start(); return; }   // the share dialog is open
             if (Frames.Count > 0 && !_receivedFrame) NotifyNoFrames();
         };
 
@@ -276,6 +292,9 @@ internal static class BrainDrainOverlay
             return;
         }
         _blurUnavailableLogged = false;
+        // Hosts built for our own frames, but the desktop has since refused them (the share dialog was cancelled):
+        // rebuild on what is left (KWin's blur where there is one).
+        if (Frames.Count > 0 && !FramesAvailable()) TearDownHosts();
         if (utcNow < _retryAfterUtc) return;
         var screens = Screens(_owner);
         if (screens.Count == 0) { EndRun(); NotifyNoFrames(); return; } // WPF OverlayService.cs:2324-2330.
@@ -369,7 +388,11 @@ internal static class BrainDrainOverlay
         foreach (var entry in Frames.Values) entry.Pump.SetBlur(intensity);
         double alpha = _pulseIntensity != null && _pulseSlam ? 1.0 : AlphaFor(intensity);
         foreach (var w in Hosts) Alpha(w, alpha * _fade);
+        ShownAlpha = alpha * _fade;
     }
+    /// <summary>The hosts' opacity now (worker threads read it: the Wayland stream takes our host back out with it).</summary>
+    internal static volatile float ShownAlphaValue;
+    internal static double ShownAlpha { get => ShownAlphaValue; set => ShownAlphaValue = (float)value; }
     internal static double AlphaFor(int intensity) => BrainDrainLook.AlphaFor(intensity);
 
     /// <summary>Gentle Visuals on: the drain rises from nothing (a fresh run) and walks to full over the fade.</summary>
@@ -430,6 +453,8 @@ internal static class BrainDrainOverlay
                 var image = SKImage.FromPixelCopy(new SKImageInfo(frame.Width, frame.Height, SKColorType.Bgra8888, SKAlphaType.Opaque),
                     frame.Pixels, frame.Width * 4);
                 if (image == null) continue;
+                // What this host now draws (blurred and melted): the Wayland stream sees it and takes it back out.
+                if (!DesktopFrames.OnWindows()) DesktopFrames.Source?.Shown(state.Bounds, frame);
                 state.Canvas.SetFrame(image);
                 fresh.Add(state.Canvas);
             }
