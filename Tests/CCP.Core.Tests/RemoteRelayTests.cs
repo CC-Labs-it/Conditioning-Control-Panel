@@ -1468,17 +1468,17 @@ public sealed class RemoteRelayTests
     {
         var f = new FakeRelay();
         using var r = Relay(f);
-        Assert.False(await r.SendMoreSignalAsync());
+        Assert.False(await r.SendSignalAsync("more"));
         await r.StartAsync("light");
         Assert.True((await r.SendEmoteAsync("hello", "", "custom")).ok);
-        Assert.True(await r.SendMoreSignalAsync());
+        Assert.True(await r.SendSignalAsync("more"));
         var body = f.Seen.Last(s => s.Path == "/v2/remote/emote").Body;
         Assert.Equal("uid-1", (string?)body["unified_id"]);
         Assert.Equal("more", (string?)body["text"]);
         Assert.Equal("", (string?)body["icon"]);
         Assert.Equal("signal", (string?)body["kind"]);
         f.Answer = _ => Json(HttpStatusCode.ServiceUnavailable, "{}");
-        Assert.False(await r.SendMoreSignalAsync());
+        Assert.False(await r.SendSignalAsync("more"));
         await r.StopAsync();
     }
 
