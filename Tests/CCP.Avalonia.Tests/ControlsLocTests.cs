@@ -115,7 +115,7 @@ public sealed class ControlsLocTests
             try
             {
                 SwitchLang("de"); Assert.Equal(Loc.Get("lockcard_voice_hint_off"), c.FindControl<TextBlock>("TxtVoiceHint")!.Text);
-                Assert.Equal(LocText("setting_lockcard_solve_by_voice"), ((Grid)c.FindControl<CheckBox>("ChkVoiceMode")!.Parent!).Children.OfType<IconLabel>().First().Label.Text);
+                Assert.Equal(LocText("setting_lockcard_solve_by_voice"), ((Grid)c.FindControl<CheckBox>("ChkVoiceMode")!.Parent!).Children.OfType<ConditioningControlPanel.Avalonia.Controls.Rows.RowLabel>().First().Text);
             }
             finally { CoreSettings.Current.LockCardVoiceMode = saved; }
         });
