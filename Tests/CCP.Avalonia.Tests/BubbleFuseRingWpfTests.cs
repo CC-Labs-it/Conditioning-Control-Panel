@@ -22,10 +22,10 @@ public sealed class BubbleFuseRingWpfTests
     [Fact]
     public void Ring_pens_carry_wpf_widths()
     {
-        Assert.Equal(5, BubbleOverlay.FuseRingDip);
-        Assert.Equal(4, BubbleOverlay.TelegraphRingDip);
-        Assert.Equal(5, BubbleOverlay.RingPen(0xFFFFD228u, BubbleOverlay.FuseRingDip).Thickness);
-        Assert.Equal(4, BubbleOverlay.RingPen(0xFFFFD228u, BubbleOverlay.TelegraphRingDip).Thickness);
+        Assert.Equal(5, BubbleOverlayWindow.FuseRingDip);
+        Assert.Equal(4, BubbleOverlayWindow.TelegraphRingDip);
+        Assert.Equal(5, BubbleOverlayWindow.RingPen(0xFFFFD228u, BubbleOverlayWindow.FuseRingDip).Thickness);
+        Assert.Equal(4, BubbleOverlayWindow.RingPen(0xFFFFD228u, BubbleOverlayWindow.TelegraphRingDip).Thickness);
     }
 
     [Fact]

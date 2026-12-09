@@ -2398,14 +2398,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                             {
                                 // WPF BubbleLayer.cs:405-411: a 4 DIP ring of radius half x (1 + 0.30 x left), 0.85 x left opaque.
                                 double frac = b.TelegraphFraction, r = size / 2 * b.FrothScale * (1 + 0.30 * frac);
-                                using (dc.PushOpacity(0.85 * frac)) dc.DrawEllipse(null, BubbleOverlay.RingPen(rabbit.Tint, BubbleOverlay.TelegraphRingDip * k), new Point(cx, cy), r, r);
+                                using (dc.PushOpacity(0.85 * frac)) dc.DrawEllipse(null, BubbleOverlayWindow.RingPen(rabbit.Tint, BubbleOverlayWindow.TelegraphRingDip * k), new Point(cx, cy), r, r);
                             }
                             if (b.FuseTotalMs > 0 && !b.Popping)
                             {
                                 // WPF BubbleLayer.cs:351-357 (BubbleService.cs:5165-5172, :4365-4368): a 5 DIP ring of radius
                                 // half x (0.45 + 0.55 x fuse left); yellow, the yellow-red flash, the red brink.
                                 double rr = size / 2 * b.FrothScale * (0.45 + 0.55 * b.FuseFraction);
-                                dc.DrawEllipse(null, BubbleOverlay.RingPen(b.FuseRingArgb, BubbleOverlay.FuseRingDip * k), new Point(cx, cy), rr, rr);
+                                dc.DrawEllipse(null, BubbleOverlayWindow.RingPen(b.FuseRingArgb, BubbleOverlayWindow.FuseRingDip * k), new Point(cx, cy), rr, rr);
                             }
                             if (b.Spec?.IsEcho == true)   // WPF BubbleLayer.cs:371-376: the doubled, ghosted outline, offset 5,4 at 110 alpha
                                 dc.DrawEllipse(null, EchoPen(b.Spec.Tint, k), new Point(cx + 5 * k, cy + 4 * k), size / 2 * b.FrothScale, size / 2 * b.FrothScale);
