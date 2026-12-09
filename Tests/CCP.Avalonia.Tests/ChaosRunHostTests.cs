@@ -2017,10 +2017,11 @@ public sealed class ChaosRunHostTests
         });
     }
 
+    // Misses the Echo and the Chaperone rolls (WPF ChaosModeService.cs:1244, :1264), then hits everything.
     private sealed class ChaperoneMissDice : Random
     {
-        private bool _rolled;
-        public override double NextDouble() { if (_rolled) return 0; _rolled = true; return 0.99; }
+        private int _rolled;
+        public override double NextDouble() => _rolled++ < 2 ? 0.99 : 0;
         public override int Next(int minValue, int maxValue) => minValue;
     }
     private sealed class TeaseDice : Random
@@ -2059,7 +2060,7 @@ public sealed class ChaosRunHostTests
         Assert.False(ChaosRunHost.TrySpawnTease(cfg, 0.5));
         ChaosMeta.State.RunsCompleted = 10; cfg.ScriptedFirstRun = true;
         Assert.False(ChaosRunHost.TrySpawnTease(cfg, 0.5));
-        // WPF rolls the Chaperone first (ChaosModeService.cs:1264): miss it, then the Tease roll hits.
+        // WPF rolls the Echo, then the Chaperone first (ChaosModeService.cs:1244, :1264): miss both, then the Tease roll hits.
         cfg.ScriptedFirstRun = false; ChaosRunHost.Rng = new ChaperoneMissDice(); ChaosRunHost.SpawnTick();
         Assert.Single(BubbleOverlay.Field.Bubbles, b => b.Spec?.IsTease == true);
         Assert.True(ChaosMeta.State.SeenTease); Assert.Equal("Tease: nicht berühren", ChaosAnnouncerOverlay.Active!.Current!.Text);

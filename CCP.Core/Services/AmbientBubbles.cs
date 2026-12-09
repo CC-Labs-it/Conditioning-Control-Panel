@@ -421,6 +421,9 @@ namespace ConditioningControlPanel.Services
 
         internal (double X, double Y) Velocity => (_vx, _vy);
 
+        /// <summary>The Echo's skip roll (WPF _random in AnimateFrame). Tests may seed it.</summary>
+        public static Random EchoSkip { get; set; } = new();
+
         /// <summary>WPF DANGER_TELEGRAPH_MS: the last stretch of a live fuse breathes faster and deeper.</summary>
         public const double DangerTelegraphMs = 1200;
 
@@ -484,12 +487,52 @@ namespace ConditioningControlPanel.Services
         /// pickups keep their natural disc.</summary>
         public static double ChaosHitSize(Chaos.EffectBubbleSpec spec, double size, double hitboxScale, bool liveMagnet)
         {
-            bool plain = !spec.IsDarter && !spec.IsFreeze && !spec.IsGolden && !spec.IsHeart
-                && !spec.IsDroplet && !spec.IsPrism && !spec.IsEscort && !spec.IsTease && !spec.IsBrittle;
-            if (!plain) return size;
+            if (!IsPlainEffect(spec)) return size;
             double mult = Math.Clamp(hitboxScale, 1, 2);
             if (liveMagnet && spec.IsLive) mult = Math.Clamp(mult * 1.4, 1, 2);
             return Math.Max(size, Math.Round(size * mult));
+        }
+
+        /// <summary>WPF plainEffectBubble (BubbleService.cs:3446-3449): pickups, prism, escorts, the Tease and the Brittle are
+        /// not plain, so they keep their natural hitbox and stay fully visible under the Blindfold.</summary>
+        public static bool IsPlainEffect(Chaos.EffectBubbleSpec spec) =>
+            !spec.IsDarter && !spec.IsFreeze && !spec.IsGolden && !spec.IsHeart
+            && !spec.IsDroplet && !spec.IsPrism && !spec.IsEscort && !spec.IsTease && !spec.IsBrittle;
+
+        /// <summary>WPF _baseOpacity (BubbleService.cs:3456): the Blindfold's spawn-time opacity for a plain effect bubble.</summary>
+        public double BaseOpacity { get; private set; } = 1.0;
+
+        /// <summary>WPF opacityMult at spawn: a plain effect bubble takes it, clamped 0.2-1; everything else stays at 1.</summary>
+        public void ApplyBlindfold(double opacityMult) =>
+            BaseOpacity = Spec != null && IsPlainEffect(Spec) ? Math.Clamp(opacityMult, 0.2, 1.0) : 1.0;
+
+        /// <summary>WPF BubbleService.cs:5306-5307: a rabbit born under the Spanker carries no catch hint (a click smacks it).</summary>
+        public bool HintSuppressed { get; set; }
+
+        /// <summary>WPF BubbleService.cs:4299-4331. The Pull (positive) leans a chaos bubble toward the cursor outside a 30 DIP
+        /// dead zone; Cam Girl's flee (negative) pushes it away inside 260 DIP, fading with distance and kept on its screen.
+        /// The cursor is in the bubble's own DIPs; slow-mo scales the step.</summary>
+        public void ApplyCursorPull(double pull, double cursorX, double cursorY, double timeScale)
+        {
+            if (pull == 0 || Spec == null || Popping) return;
+            double ts = Math.Max(0, timeScale), cx = X + Size / 2.0, cy = Y + Size / 2.0;
+            if (pull > 0)
+            {
+                double dx = cursorX - cx, dy = cursorY - cy, d = Math.Sqrt(dx * dx + dy * dy);
+                if (d <= 30) return;
+                double step = pull * ts;
+                X += dx / d * step;
+                Y += dy / d * step;
+                _startX += dx / d * step;   // Float and Rain re-base X from _startX: keep the drift
+                return;
+            }
+            const double FleeRadius = 260;
+            double fdx = cx - cursorX, fdy = cy - cursorY, fd = Math.Sqrt(fdx * fdx + fdy * fdy);
+            if (fd >= FleeRadius || fd <= 1) return;
+            double flee = -pull * ts * (1.0 - fd / FleeRadius);
+            X = Math.Clamp(X + fdx / fd * flee, _left, Math.Max(_left, _right));
+            Y = Math.Clamp(Y + fdy / fd * flee, _top + Size, Math.Max(_top + Size, _bottom - Size));
+            _startX = Math.Clamp(_startX + fdx / fd * flee, _left, Math.Max(_left, _right));
         }
 
         private double _hitSize;
@@ -639,6 +682,12 @@ namespace ConditioningControlPanel.Services
                 case 1: offset = Math.Sin(_timeAlive * 7.5) * 30; Angle = (Angle + 0.14) % 360; break;
                 case 2: offset = Math.Cos(_timeAlive * 5.4) * 25; Angle = (Angle - 0.66) % 360; break;
                 case 3: offset = Math.Sin(_timeAlive * 3) * 30 + Math.Cos(_timeAlive * 6) * 15; Angle = (Angle + 0.54) % 360; break;
+            }
+            // WPF BubbleService.cs:4193-4198: a doubled thing never floats clean, its drift stutters and skips.
+            if (Spec?.IsEcho == true)
+            {
+                offset += Math.Sin(_timeAlive * 27) * 3.5;
+                if (EchoSkip.NextDouble() < 0.05) _timeAlive += 0.05;
             }
             if (Spec is { IsChaperoneLive: true })
             {
@@ -837,6 +886,8 @@ namespace ConditioningControlPanel.Services
                 {
                     missed++;
                     if (b.Spec == null) AmbientMissed?.Invoke(b);
+                    // WPF BubbleService.cs:4419: a Brittle drifting off intact is the dodge done right.
+                    else if (b.Spec.IsBrittle && !b.AmbientTrigger) Chaos.ChaosVerbHints.MarkLearned("brittle");
                 }
             }
             FreezeVibrateRemainingMs = Math.Max(0, FreezeVibrateRemainingMs - 32);

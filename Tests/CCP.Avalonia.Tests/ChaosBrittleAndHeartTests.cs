@@ -204,16 +204,16 @@ public sealed class ChaosBrittleAndHeartTests
                 ChaosRunHost.State!.GoldenChance = 0;
                 ChaosRunHost.State!.MagnetEnabled = true;
 
-                // Roll order at Tempted: Chaperone (miss 0.99), Golden (miss 0.99), Brittle (0.02 -> miss on Easy).
+                // Roll order at Tempted: Echo (miss 0.99), Chaperone (miss 0.99), Golden (miss 0.99), Brittle (0.02 -> miss on Easy).
                 BubbleOverlay.Field.Bubbles.Clear();
-                ChaosRunHost.Rng = new SequenceRandom(fallback: 0.99, 0.99, 0.99, 0.02);
+                ChaosRunHost.Rng = new SequenceRandom(fallback: 0.99, 0.99, 0.99, 0.99, 0.02);
                 ChaosRunHost.SpawnTick();
                 Assert.DoesNotContain(BubbleOverlay.Field.Bubbles, b => b.Spec?.IsBrittle == true);
                 Assert.False(ChaosMeta.State.SeenBrittle);
 
                 // Roll 0.01 (< 0.0175) hits on Easy and triggers debut announcement + event line.
                 BubbleOverlay.Field.Bubbles.Clear();
-                ChaosRunHost.Rng = new SequenceRandom(fallback: 0.99, 0.99, 0.99, 0.01);
+                ChaosRunHost.Rng = new SequenceRandom(fallback: 0.99, 0.99, 0.99, 0.99, 0.01);
                 ChaosRunHost.SpawnTick();
                 var brittle = Assert.Single(BubbleOverlay.Field.Bubbles, b => b.Spec?.IsBrittle == true);
                 Assert.Equal(brittle.Size, brittle.HitSize);
@@ -227,7 +227,7 @@ public sealed class ChaosBrittleAndHeartTests
                 // Second Brittle spawn does not re-announce debut.
                 ChaosAnnouncerOverlay.CloseActive();
                 BubbleOverlay.Field.Bubbles.Clear();
-                ChaosRunHost.Rng = new SequenceRandom(fallback: 0.99, 0.99, 0.99, 0.01);
+                ChaosRunHost.Rng = new SequenceRandom(fallback: 0.99, 0.99, 0.99, 0.99, 0.01);
                 ChaosRunHost.SpawnTick();
                 Assert.Single(BubbleOverlay.Field.Bubbles, b => b.Spec?.IsBrittle == true);
                 Assert.Null(ChaosAnnouncerOverlay.Active?.Current);
