@@ -56,14 +56,22 @@ public sealed class RequiredDisplayNameTests
             try
             {
                 host.Show(); host.UpdateLayout();
+                // WPF VideoFeatureControl.xaml:319-385 (7.4.5, Readable Rows port 53f0c106bb): the replay row is a RowLabel
+                // row inside the Mini game "Options" section, closed on a PC that never opened it. Open it at once
+                // (Motion Off snaps instead of the 220 ms slide) to read the row.
+                var section = view.FindControl<OptionSection>("SectionMiniGame")!;
+                var motion = CoreSettings.Current.MotionLevel;
+                CoreSettings.Current.MotionLevel = ConditioningControlPanel.Models.MotionLevel.Off;
+                try { section.IsOpen = true; } finally { CoreSettings.Current.MotionLevel = motion; }
+                host.UpdateLayout();
                 var label = Assert.Single(view.GetVisualDescendants().OfType<TextBlock>(),
                     text => text.Text == Loc.Get("setting_video_replay_failed_check"));
                 Assert.True(label.IsEffectivelyVisible && label.Bounds.Width > 0 && label.Bounds.Height > 0);
                 var row = Assert.IsType<Grid>(toggle.Parent);
-                Assert.Same(row, label.Parent);
+                Assert.Same(row, label.FindAncestorOfType<ConditioningControlPanel.Avalonia.Controls.Rows.RowLabel>()!.Parent);
                 var size = view.FindControl<Slider>("SliderTargetSize")!;
-                var panel = Assert.IsType<StackPanel>(row.Parent);
-                Assert.Equal(panel.Children.IndexOf((Control)size.Parent!) + 1, panel.Children.IndexOf(row));
+                var rows = section.Body.Children;
+                Assert.Equal(rows.IndexOf((Control)size.Parent!) + 1, rows.IndexOf(row));
             }
             finally { host.Close(); }
             return Task.CompletedTask;
