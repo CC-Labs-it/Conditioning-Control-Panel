@@ -103,10 +103,12 @@ public sealed class FriendLeashOfferTests
         Click(card, "leash-offer");
         Assert.Empty(sent);
         Assert.False(Button(card, "leash-offer").IsEnabled);
-        Assert.Equal(Loc.Get("leash_res_failed"), ((StackPanel)Button(card, "leash-offer").Content!).Children.OfType<TextBlock>().Single().Text);
-        // No local Opacity, so the drawer's Pill:disabled style fades the error pill (WPF FriendsLook.cs:135).
-        Assert.False(Button(card, "leash-offer").IsSet(Visual.OpacityProperty));
+        Assert.Equal(Loc.Get("leash_res_failed"), Label(card).Text);
+        // WPF LeashDrawerSection.cs:266-267: the refused tile keeps its name and fades as disabled (DareLook.Bare 0.45).
+        Assert.Equal(0.45, Button(card, "leash-offer").Opacity);
+        Assert.Equal(Loc.Get("leash_offer"), global::Avalonia.Automation.AutomationProperties.GetName(Button(card, "leash-offer")));
     });
+    private static TextBlock Label(Control root) => root.GetLogicalDescendants().OfType<TextBlock>().Single(t => (string?)t.Tag == "leash-offer-label");
     [Fact]
     public void SentReceiptAndHoldingStatesAreShown() => AvaloniaTestDispatcher.Run(() =>
     {
@@ -116,10 +118,11 @@ public sealed class FriendLeashOfferTests
         service.OfferAsync("friend").GetAwaiter().GetResult();
         service.ApplyReceipts(new[] { new LeashReceipt("0123456789abcdef", LeashItemKind.Offer, "friend", "Mia", LeashStep.Seen, DateTimeOffset.UtcNow) });
         var offered = new FriendLeashOffer(Friend(), service, sent);
-        var step = ((StackPanel)Button(offered, "leash-offer").Content!).Children.OfType<TextBlock>().Single(t => (string?)t.Tag == "leash-offer-step:seen");
+        var step = Button(offered, "leash-offer").GetLogicalDescendants().OfType<TextBlock>().Single(t => (string?)t.Tag == "leash-offer-step:seen");
         Assert.Equal("  ·  " + Loc.Get("leash_step_seen"), step.Text);
-        Assert.Equal(FriendsDrawer.Lilac, step.Foreground);
+        Assert.Equal(ConditioningControlPanel.Avalonia.Views.Controls.Dares.DareLook.PrintBrush, step.Foreground);   // WPF :238
         Assert.False(Button(offered, "leash-offer").IsEnabled);
+        Assert.Equal(1, Button(offered, "leash-offer").Opacity);   // WPF :254: done sits pressed in at full strength
         var held = new JObject
         {
             ["who"] = new JObject { ["id"] = "friend", ["name"] = "Mia" }, ["online"] = true,
@@ -128,8 +131,9 @@ public sealed class FriendLeashOfferTests
         };
         service.ApplyBlock(new JObject { ["holding"] = new JArray { held }, ["offers"] = new JArray(), ["events"] = new JArray() });
         var holding = new FriendLeashOffer(Friend(), service, sent);
-        Assert.Equal(Loc.Get("leash_offer_holding"), ((StackPanel)Button(holding, "leash-offer").Content!).Children.OfType<TextBlock>().Single().Text);
+        Assert.Equal(Loc.Get("leash_offer_holding"), Label(holding).Text);
         Assert.False(Button(holding, "leash-offer").IsEnabled);
+        Assert.Equal(1, Button(holding, "leash-offer").Opacity);
     });
 
     [Fact]
@@ -180,23 +184,106 @@ public sealed class FriendLeashOfferTests
     {
         Setup();
         var wire = new Wire(); var service = new LeashService(wire, () => "me");
-        foreach (var (friend, sent, state, ink, border) in new[]
+        // WPF LeashDrawerSection.cs:218-279: a wide Dares press tile on a ledge of the state's hue (Tick sent, Camera Off
+        // tone away too long, Gold otherwise), the link block in that hue, pressed in when done, and a square (?) tile in
+        // the same hue joined on: no ovals.
+        foreach (var (friend, sent, state, hue, on, enabled, word) in new[]
         {
-            (Friend(), false, "offer", FriendsDrawer.Gold, Color.FromRgb(0x6b, 0x53, 0x20)),
-            (Friend(), true, "sent", FriendsDrawer.Mint, Color.FromRgb(0x28, 0x5d, 0x4f)),
-            (Friend(false), false, "greyed", FriendsDrawer.Dim, Color.FromRgb(0x6b, 0x53, 0x20)),
+            (Friend(), false, "offer", Color.FromRgb(0xB0, 0x7A, 0x00), false, true, "leash_offer"),
+            (Friend(), true, "sent", Color.FromRgb(0x1F, 0xA8, 0x77), true, false, "leash_offer_sent"),
+            (Friend(false), false, "greyed", Color.FromRgb(0x7A, 0x6A, 0x8F), false, false, "leash_offer"),
         })
         {
             var card = new FriendLeashOffer(friend, service, sent ? new HashSet<string> { "friend" } : new HashSet<string>());
             var chip = Button(card, "leash-offer");
-            Assert.Equal(ink, chip.Foreground);
-            Assert.Equal(border, ((SolidColorBrush)chip.BorderBrush!).Color);
-            Assert.Equal(Color.FromArgb(0x22, 0xff, 0xcf, 0x6b), ((SolidColorBrush)chip.Background!).Color);
+            Assert.Equal(enabled, chip.IsEnabled);
+            Assert.Equal(Loc.Get(word), Label(card).Text);
+            Assert.Equal(Loc.Get(word), global::Avalonia.Automation.AutomationProperties.GetName(chip));
+            var tile = (Grid)chip.Content!;
+            var ledge = (Border)tile.Children[0];
+            var face = (Border)tile.Children[1];
+            Assert.Equal(hue, ((ISolidColorBrush)ledge.Background!).Color);
+            Assert.Equal(7, face.CornerRadius.TopLeft);
+            if (on) { Assert.Same(Brushes.White, face.Background); Assert.Same(ConditioningControlPanel.Avalonia.Views.Controls.Dares.DareLook.InkBrush, face.BorderBrush); }
+            else Assert.NotSame(Brushes.White, face.Background);
+            // The link block wears the same hue.
+            Assert.Contains(chip.GetLogicalDescendants().OfType<Border>(), b => b.Background is ISolidColorBrush s && s.Color == hue && b.CornerRadius.TopLeft == 5);
+            Assert.Contains(chip.GetLogicalDescendants().OfType<ConditioningControlPanel.Avalonia.Controls.IconGlyph>(), x => x.Kind == FluentIcons.Common.Symbol.Link);
+            Assert.Equal(state == "greyed" ? Loc.Get("leash_offer_greyed") : null, ToolTip.GetTip(chip));
             Assert.Contains(card.GetLogicalDescendants().OfType<Grid>(), g => (string?)g.Tag == "leash-offer-chip:" + state);
-            var help = Button(card, "leash-offer-help");
-            Assert.Equal(22, help.Width); Assert.Equal(22, help.Height); Assert.Equal(FriendsDrawer.Lilac, help.Foreground);
-            Click(card, "leash-offer-help"); Assert.NotNull(card.Intro); Assert.Equal(0, wire.Calls); card.Intro!.Close();
+            var help = Button(card, "leash-help:offer");
+            Assert.True(help.IsEnabled);
+            Assert.Equal(Loc.Get("leash_help"), ToolTip.GetTip(help));
+            Assert.Equal(Loc.Get("leash_help"), global::Avalonia.Automation.AutomationProperties.GetName(help));
+            Assert.Equal(hue, ((ISolidColorBrush)((Border)((Grid)help.Content!).Children[0]).Background!).Color);
+            Assert.Equal("?", help.GetLogicalDescendants().OfType<TextBlock>().Single().Text);
+            Click(card, "leash-help:offer"); Assert.NotNull(card.Intro); Assert.Equal(0, wire.Calls); card.Intro!.Close();
         }
+    });
+
+    /// <summary>Every state of the tile drawn on the drawer's card, side by side (stills into CCP_TEST_EVIDENCE_DIR when set):
+    /// to offer, sent with its step, held, away too long, refused, someone else holds it, and waiting on the answer.</summary>
+    [Fact]
+    public Task EveryOfferStateDraws() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        Setup(); CoreSettings.Current.LeashIntroSeenHolder = true;
+        var receipts = new LeashService(new Wire(), () => "me");
+        await receipts.OfferAsync("friend");
+        receipts.ApplyReceipts(new[] { new LeashReceipt("0123456789abcdef", LeashItemKind.Offer, "friend", "Mia", LeashStep.Arrived, DateTimeOffset.UtcNow) });
+        var holding = new LeashService(new Wire(), () => "me");
+        holding.ApplyBlock(new JObject
+        {
+            ["holding"] = new JArray { new JObject { ["who"] = new JObject { ["id"] = "friend", ["name"] = "Mia" }, ["online"] = true, ["intensity"] = "soft",
+                ["since"] = DateTimeOffset.UtcNow.ToString("o"), ["day"] = 1, ["week"] = new JArray(), ["pending"] = new JArray(), ["punished_today"] = 0 } },
+            ["offers"] = new JArray(), ["events"] = new JArray(),
+        });
+        var waiting = new Wire { Hold = new TaskCompletionSource<JObject?>() };
+        var cards = new List<(string Name, FriendLeashOffer Card)>
+        {
+            ("offer", new FriendLeashOffer(Friend(), new LeashService(new Wire(), () => "me"), new HashSet<string>())),
+            ("sent", new FriendLeashOffer(Friend(), receipts, new HashSet<string> { "friend" })),
+            ("held", new FriendLeashOffer(Friend(), holding, new HashSet<string>())),
+            ("greyed", new FriendLeashOffer(Friend(false), new LeashService(new Wire(), () => "me"), new HashSet<string>())),
+        };
+        foreach (var (name, status) in new[] { ("refused", "refused"), ("leashed", "taken") })
+        {
+            var c = new FriendLeashOffer(Friend(), new LeashService(new Wire { Status = status }, () => "me"), new HashSet<string>());
+            Click(c, "leash-offer");
+            await FriendsDrawerTests.Until(() => !Label(c).Text!.Equals(Loc.Get("leash_offer")));
+            cards.Add((name, c));
+        }
+        var sending = new FriendLeashOffer(Friend(), new LeashService(waiting, () => "me"), new HashSet<string>());
+        Click(sending, "leash-offer");
+        cards.Add(("disabled", sending));
+
+        Assert.Equal(Loc.Get("leash_res_refused"), Label(cards.Single(c => c.Name == "refused").Card).Text);
+        Assert.Equal(Loc.Get("leash_res_taken"), Label(cards.Single(c => c.Name == "leashed").Card).Text);
+        Assert.Contains(cards.Single(c => c.Name == "sent").Card.GetLogicalDescendants().OfType<TextBlock>(), t => (string?)t.Tag == "leash-offer-step:arrived");
+        foreach (var (name, card) in cards)
+            Assert.Equal(name is "offer", Button(card, "leash-offer").IsEnabled);
+
+        var stack = new StackPanel { Margin = new Thickness(14), Spacing = 6 };
+        foreach (var (name, card) in cards)
+            stack.Children.Add(new StackPanel { Spacing = 2, Children = { new TextBlock { Text = name, Foreground = Brushes.Gray, FontSize = 11 }, card } });
+        var window = new Window { Width = 340, Height = 640, Background = new SolidColorBrush(Color.FromRgb(0x1E, 0x14, 0x2E)), Content = stack };
+        try
+        {
+            window.Show(); global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            foreach (var (_, card) in cards)
+            {
+                card.AdvancePop(360);   // a press's pop settles (it runs on the frame clock, which a still does not tick)
+                var chip = Button(card, "leash-offer"); var help = Button(card, "leash-help:offer");
+                Assert.True(chip.Bounds.Width > 3 * help.Bounds.Width);   // a wide tile
+                Assert.Equal(chip.Bounds.Height, help.Bounds.Height, 1);  // the (?) joined on at the same height
+            }
+            if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } dir)
+            {
+                System.IO.Directory.CreateDirectory(dir);
+                HeadlessRendering.RenderLiveTree(window);
+                global::Avalonia.Headless.HeadlessWindowExtensions.CaptureRenderedFrame(window)?.Save(System.IO.Path.Combine(dir, "leash-offer-states.png"));
+            }
+        }
+        finally { window.Close(); waiting.Hold.TrySetResult(null); }
     });
 
     [Fact]
@@ -224,6 +311,19 @@ public sealed class FriendLeashOfferTests
         LeashHead.Service = new LeashService(new Wire(), () => "me");
         var drawer = new FriendsDrawer(friends);
         drawer.Toggle("u_on");
+        if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } dir)
+        {
+            // The tile on the expanded friend card, under the four action tiles (WPF FriendsDrawer.cs:688).
+            var window = new Window { Width = 380, Height = 560, Content = drawer };
+            try
+            {
+                window.Show();
+                HeadlessRendering.RenderLiveTree(window);
+                System.IO.Directory.CreateDirectory(dir);
+                global::Avalonia.Headless.HeadlessWindowExtensions.CaptureRenderedFrame(window)?.Save(System.IO.Path.Combine(dir, "leash-offer-friend-card.png"));
+            }
+            finally { window.Content = null; window.Close(); }
+        }
         Click(drawer, "leash-offer");
         Assert.NotNull(drawer.GetLogicalDescendants().OfType<FriendLeashOffer>().Single().Intro);
         drawer.GetLogicalDescendants().OfType<FriendLeashOffer>().Single().Intro!.Close();
@@ -295,7 +395,7 @@ public sealed class FriendLeashOfferTests
         Assert.Equal(Loc.GetF("leash_explain_offer_title", "Mia"), intro.Title);
         Assert.Equal(4, intro.GetLogicalDescendants().OfType<global::Avalonia.Controls.Shapes.Path>().Count(p => ((string?)p.Tag)?.StartsWith("leash-explain-art:") == true));
         Click(intro, "leash-explain-not-now"); Assert.Equal(0, wire.Calls); Assert.False(CoreSettings.Current.LeashIntroSeenHolder);
-        Click(card, "leash-offer-help"); intro = card.Intro!;
+        Click(card, "leash-help:offer"); intro = card.Intro!;
         Assert.Equal(Loc.Get("leash_explain_title"), intro.Title);
         Assert.Null(intro.GetLogicalDescendants().OfType<Button>().FirstOrDefault(b => (string?)b.Tag == "leash-explain-offer"));
         Click(intro, "leash-explain-not-now"); Assert.Equal(0, wire.Calls);
