@@ -296,14 +296,31 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             if (!_running) return;
             var s = CoreSettings.Current;
-            if (_wantHosted != WantsHosted(s)) { OnScreensChanged(null, EventArgs.Empty); return; }   // Show Over Videos moved: rebuild, keep a pause
-            Engine.RefreshSpeed(s);
-            Engine.RefreshFontSize(s);   // both re-measure the logos when their setting moved
-            Engine.RefreshFont(s);
-            ResetScrawlForFont();
-            foreach (var w in Windows) w.Restyle(Engine.FontSize, Family(), s.BouncingTextOpacity);
-            if (s.BouncingTextColorMode == 1) Engine.ApplyFixedColor(s);
-            for (var i = 0; i < Engine.Logos.Count; i++) UpdateText(i);
+            if (_wantHosted != WantsHosted(s)) OnScreensChanged(null, EventArgs.Empty);   // Show Over Videos moved: rebuild, keep a pause
+            else
+            {
+                Engine.RefreshSpeed(s);
+                Engine.RefreshFontSize(s);   // both re-measure the logos when their setting moved
+                Engine.RefreshFont(s);
+                ResetScrawlForFont();
+                foreach (var w in Windows) w.Restyle(Engine.FontSize, Family(), s.BouncingTextOpacity);
+                if (s.BouncingTextColorMode == 1) Engine.ApplyFixedColor(s);
+                for (var i = 0; i < Engine.Logos.Count; i++) UpdateText(i);
+            }
+            // WPF BouncingTextService.cs:528-535: Show Over Videos toggled mid-video resumes or pauses the loop at once.
+            if (_running && VideoPlaying()) PauseForVideo(!s.BouncingTextAlwaysOnTop);
+        }
+
+        /// <summary>WPF <c>App.Video.IsPlaying</c>: a mandatory video is on screen (a seam for tests).</summary>
+        internal static Func<bool> VideoPlaying = () => CoreEngine.Video?.IsPlaying == true;
+
+        /// <summary>WPF Animate (BouncingTextService.cs:345-352) re-checks every frame: while a mandatory video plays and
+        /// Show Over Videos is off the words hide at once and the loop stops. True when this frame paused the loop.</summary>
+        internal static bool VideoGate()
+        {
+            if (!_running || _paused || !VideoPlaying() || CoreSettings.Current.BouncingTextAlwaysOnTop) return false;
+            PauseForVideo(true);
+            return true;
         }
 
         /// <summary>The word and Scrawl stamp face: the picked font, then Segoe UI (Windows), then the bundled
@@ -373,6 +390,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         private static void OnFrame(TimeSpan now)
         {
+            if (VideoGate()) return;   // the pause dropped this chain; the video's end resumes it
             NextFrame();
 
             // WPF Animate: baseline on the first frame, skip duplicates, clamp a stall at 0.1 s,
