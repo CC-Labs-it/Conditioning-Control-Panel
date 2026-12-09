@@ -159,16 +159,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 ClearRaceLaunch(cancel);
                 if (token.IsCancellationRequested || _closing) { shell?.Dispose(); if (!_closing) Close(); return; }
                 if (shell != null) { AttachRaceShell(shell, server, url, room); return; }
-                ShowRaceCard(room, failed: false); CenterDefaultFrame(); Show();
+                ShowRaceCard(room, failed: false); ShowLateRaceCard();
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested || _closing) { ClearRaceLaunch(cancel); if (!_closing) Close(); }
             catch (Exception ex)
             {
                 ClearRaceLaunch(cancel);
                 Serilog.Log.Warning(ex, "Glassroad: race shell did not start");
-                if (!token.IsCancellationRequested && !_closing) { ShowRaceCard(room, failed: true); CenterDefaultFrame(); Show(); }
+                if (!token.IsCancellationRequested && !_closing) { ShowRaceCard(room, failed: true); ShowLateRaceCard(); }
             }
             finally { ClearRaceLaunch(cancel); }
+        }
+        // LaunchWindow returned before its owner attach; WPF GlassroadHostService.cs:118 keeps the race owned by the main window.
+        private void ShowLateRaceCard()
+        {
+            CenterDefaultFrame(); Show();
+            if (Windows.MainShellWindow.Current is { } main) AttachEligibleGameOwner(main);
         }
         private async Task<bool?> StartRaceShellAsync(string? room, CancellationToken ct)
         {
