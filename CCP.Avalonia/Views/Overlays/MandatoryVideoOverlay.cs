@@ -1622,11 +1622,37 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)),
                     TransparencyLevelHint = new[] { WindowTransparencyLevel.Transparent },
                     WindowStartupLocation = WindowStartupLocation.Manual,
-                    Width = _w, Height = _h, Content = Root,
+                    Content = Root,
                 };
+                // Before any geometry and before the map (X11Overlay.SetOverrideRedirect: a WM replays a geometry
+                // request made before override-redirect), so the window never appears as an activatable frame.
+                try { PresentOwnWindow(Own, OwnPixelRect); }
+                catch (Exception ex) { Log.Debug("Attention target window: passive overlay setup failed - {Error}", ex.Message); }
+                (Own.Width, Own.Height) = (_w, _h);
                 Place();
                 Own.Show();
             }
+
+            /// <summary>The window's spot in screen pixels: the work-area origin plus the DIP position at the screen's scale.</summary>
+            internal PixelRect OwnPixelRect => new(
+                _area.X + (int)Math.Round(_x * _scale), _area.Y + (int)Math.Round(_y * _scale),
+                Math.Max(1, (int)Math.Ceiling(_w * _scale)), Math.Max(1, (int)Math.Ceiling(_h * _scale)));
+
+            /// <summary>WPF FloatingText (VideoService.cs:9089-9116): a tool window, out of Alt+Tab, pinned topmost with
+            /// SWP_NOACTIVATE. Here the head's passive overlay recipe (the clickable flash's, FlashOverlay.Present): on
+            /// Windows WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE at HWND_TOPMOST, so a click scores without taking focus from
+            /// the video window that holds the Esc and panic handlers; on X11 an override-redirect window, which the
+            /// window manager never stacks under another window or focuses. Headless and Wayland: false, and the window
+            /// stays the plain Topmost, ShowActivated = false one.</summary>
+            internal static Func<Window, PixelRect, bool> PresentOwnWindow =
+                (w, rect) => X11Overlay.SetOverrideRedirect(w, rect, passive: true, topmost: true);
+
+            /// <summary>WPF FloatingText's 16 ms timer (VideoService.cs:9078-9086): every second tick the window is put
+            /// back at the top of the topmost band without activation, so a subliminal or flash opened later never
+            /// covers the target.</summary>
+            internal static Func<Window, bool> RaiseOwnWindow = w => X11Overlay.Raise(w);
+            internal const double OwnRaiseSeconds = 0.032;
+            private double _ownRaiseClock;
 
             /// <summary>WPF AttentionTargetVisual.Build: the styled pill for the current settings, sized
             /// like WPF. Shared with the editor's Test target (AttentionTestTarget).</summary>
@@ -1674,6 +1700,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (_y < _minY) { _y = _minY; _vy = Math.Abs(_vy); }
                 if (_y + _h > _maxY) { _y = _maxY - _h; _vy = -Math.Abs(_vy); }
                 Place();
+                if (Own == null || _ownGone || (_ownRaiseClock += dt) < OwnRaiseSeconds) return;
+                _ownRaiseClock = 0;
+                try { RaiseOwnWindow(Own); }
+                catch (Exception ex) { Log.Debug("Attention target window: topmost re-assert failed - {Error}", ex.Message); }
             }
 
             private void Place()

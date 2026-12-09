@@ -168,6 +168,81 @@ public sealed class MandatoryVideoAuditC9Tests
         Assert.Equal(0, o.LiveTargets);
     });
 
+    /// <summary>y31, WPF FloatingText (VideoService.cs:9034, 9078-9116): the target window on a screen without video is
+    /// topmost and never takes activation. It goes through the head's passive overlay recipe BEFORE it is shown
+    /// (Windows: WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE at HWND_TOPMOST; X11: override-redirect), at its own spot inside
+    /// the work area, and is put back on top without activation about every 32 ms while it bounces. A headless window has
+    /// no HWND or XID, so the recipe answers false here and the window keeps Topmost and ShowActivated = false; what a
+    /// real window manager does with it is not something this test can see.</summary>
+    [Fact]
+    public Task The_target_window_without_video_is_topmost_and_never_activates() => Run((o, _) =>
+    {
+        var other = new PixelRect(1920, 0, 1920, 1080);
+        var surfaces = (List<MandatoryVideoOverlay.Surface>)typeof(MandatoryVideoOverlay)
+            .GetField("_surfaces", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(o)!;
+        surfaces.Add(o.Build(null, strict: false));
+        o.AttentionScreens = () => new Screen?[] { MakeScreen(other) };
+        var present = MandatoryVideoOverlay.Target.PresentOwnWindow;
+        var presented = new List<(Window Window, PixelRect Rect, bool VisibleThen, bool Answer)>();
+        MandatoryVideoOverlay.Target.PresentOwnWindow = (w, rect) =>
+        {
+            var answer = present(w, rect);   // the real recipe: false on the headless platform, geometry still applied
+            presented.Add((w, rect, w.IsVisible, answer));
+            return answer;
+        };
+        var raised = new List<TopLevel>();
+        var prevRaise = global::ConditioningControlPanel.Avalonia.Platform.X11Overlay.RaiseRequestedForTests;
+        global::ConditioningControlPanel.Avalonia.Platform.X11Overlay.RaiseRequestedForTests = raised.Add;
+        try
+        {
+            o.Spawn(0);
+            var w = o.GazeTargets.Single(t => t.Own != null).Own!;
+            var call = Assert.Single(presented);
+            Assert.Same(w, call.Window);
+            Assert.False(call.VisibleThen);                    // set up before the map, never shown as a normal frame
+            Assert.False(call.Answer);                         // headless: no native window to restyle
+            Assert.True(other.Contains(call.Rect.Position) && other.Contains(new PixelPoint(call.Rect.Right - 1, call.Rect.Bottom - 1)),
+                $"inside the other screen's work area: {call.Rect}");
+            Assert.True(w.IsVisible && w.Topmost && !w.ShowActivated && !w.ShowInTaskbar);
+            Assert.Equal(call.Rect.Position, w.Position);
+            Assert.Equal(call.Rect.Width, (int)Math.Ceiling(w.Width));   // sized to the pill, not the screen
+            if (Environment.GetEnvironmentVariable("CCP_Y31_PROOF") is { Length: > 0 } dir)
+            {
+                System.IO.Directory.CreateDirectory(dir);
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                using var shot = w.CaptureRenderedFrame();
+                shot!.Save(System.IO.Path.Combine(dir, "target-window-no-video-screen.png"));
+            }
+
+            // The Windows form of the recipe: a clickable tool window that never activates.
+            var style = global::ConditioningControlPanel.Avalonia.Platform.Win32Overlay.Style(0, clickThrough: false, passive: true);
+            Assert.NotEqual(0u, style & global::ConditioningControlPanel.Avalonia.Platform.Win32Overlay.WsExNoActivate);
+            Assert.NotEqual(0u, style & global::ConditioningControlPanel.Avalonia.Platform.Win32Overlay.WsExToolWindow);
+            Assert.Equal(0u, style & global::ConditioningControlPanel.Avalonia.Platform.Win32Overlay.WsExTransparent);
+
+            // The re-assert: about every 32 ms of bounce (WPF every second 16 ms tick), through the non-activating raise.
+            o.Step(0.02, 0.02);
+            Assert.DoesNotContain(raised, r => ReferenceEquals(r, w));
+            o.Step(0.04, 0.02);
+            Assert.Single(raised, r => ReferenceEquals(r, w));
+            for (var i = 3; i <= 10; i++) o.Step(i * 0.02, 0.02);
+            Assert.InRange(raised.Count(r => ReferenceEquals(r, w)), 4, 6);
+
+            o.CloseAll();
+            var after = raised.Count(r => ReferenceEquals(r, w));
+            o.Step(0.5, 0.1);
+            Assert.Equal(after, raised.Count(r => ReferenceEquals(r, w)));   // a closed window is never raised again
+            Assert.False(w.IsVisible);
+        }
+        finally
+        {
+            MandatoryVideoOverlay.Target.PresentOwnWindow = present;
+            global::ConditioningControlPanel.Avalonia.Platform.X11Overlay.RaiseRequestedForTests = prevRaise;
+            o.CloseAll();
+        }
+    });
+
     /// <summary>Proof stills for the lane log (only with CCP_Y14_PROOF set to a folder): the pill on a dark frame,
     /// without the shadow (the head before c9 #13) and with it.</summary>
     [Fact]
