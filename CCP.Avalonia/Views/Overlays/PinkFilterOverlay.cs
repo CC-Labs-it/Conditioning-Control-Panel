@@ -436,6 +436,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }
         }
 
+        /// <summary>WPF RecreateOverlays (OverlayService.cs:3519-3546) for the tint: its own windows are closed and built
+        /// again with every hold kept. A tint on the shared stage is left to the stage.</summary>
+        internal static void RecreateWindows()
+        {
+            if (Windows.Count == 0 || _hookedOwner is not { } owner) return;
+            CloseWindows();
+            Refresh(owner);
+        }
+
         public static void CloseAll()
         {
             PayloadHold.Clear();

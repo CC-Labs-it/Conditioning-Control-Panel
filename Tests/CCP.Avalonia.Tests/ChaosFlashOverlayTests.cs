@@ -22,6 +22,16 @@ namespace CCP.Avalonia.Tests;
 /// a late fade step cannot bring it back, a refused platform shows nothing.</summary>
 public sealed class ChaosFlashOverlayTests
 {
+    // WPF EffectPayloadFiring.Overlay (:55-59): the glitch pop's 30 % for the payload's duration; a Chaos one the defaults.
+    [Fact]
+    public void A_braindrain_payload_with_its_own_opacity_washes_at_it_for_its_duration()
+    {
+        Assert.Equal((4320, 0.30), ChaosFlashOverlay.WashFor(0.30, 4320));
+        Assert.Equal((global::ConditioningControlPanel.ChaosFlashWash.DefaultDurationMs, global::ConditioningControlPanel.ChaosFlashWash.DefaultOpacity),
+            ChaosFlashOverlay.WashFor(null, 4320));
+        Assert.Equal(0.30, new global::ConditioningControlPanel.Services.Chaos.OverlayPayload("braindrain", 0.30).BraindrainOpacity);
+    }
+
     // 4x4, three frames, 30 ms each, looping (same bytes as SpiralOverlayTests).
     private const string TinyGif =
         "R0lGODlhBAAEAIEAAP8AAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAAwAAACwAAAAABAAEAAAICQABCBxIsCCAgAAh+QQBAwABACwAAAAABAAEAIEA/wAAAAAAAAAAAAAICQABCBxIsCCAgAAh+QQBAwABACwAAAAABAAEAIEAAP8AAAAAAAAAAAAICQABCBxIsCCAgAA7";

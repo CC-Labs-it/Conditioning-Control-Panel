@@ -216,6 +216,18 @@ public sealed class DesktopFramesTests
         });
     }
 
+    /// <summary>The drain's frame is premultiplied and thins at the monitor edges (WPF's Decal blur): an edge pixel
+    /// of coverage k showed s = a * o + (1 - a * k) * d, so the desktop comes back exactly there too.</summary>
+    [Fact]
+    public void Unblend_reads_a_thin_edge_pixel_by_its_coverage()
+    {
+        byte[] desktop = { 10, 200, 90, 255 }, overlay = { 120, 10, 64, 128 };   // premultiplied, half coverage
+        var screen = new byte[4];
+        for (int c = 0; c < 3; c++) screen[c] = (byte)Math.Round(0.6 * overlay[c] + (1 - 0.6 * 128 / 255.0) * desktop[c]);
+        Assert.True(DesktopFrameRules.Unblend(screen, overlay, 0.6, 4));
+        for (int c = 0; c < 3; c++) Assert.InRange(screen[c], desktop[c] - 2, desktop[c] + 2);
+    }
+
     // ---- the Wayland ScreenCast source ----
 
     [Fact]

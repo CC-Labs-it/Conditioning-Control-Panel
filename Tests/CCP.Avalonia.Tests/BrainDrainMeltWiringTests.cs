@@ -245,6 +245,57 @@ public sealed class BrainDrainMeltWiringTests
         Assert.Empty(BrainDrainOverlay.Active);
     });
 
+    /// <summary>WPF BaseLayer.SetActive (CCP.Core BaseLayer.cs:71-73): a layer re-shown during its gentle fade-out
+    /// climbs back from the alpha it stands at; BrainDrainLayer.Start re-arms the pump with the new run's variant. A
+    /// timed drain arriving while the last one fades away keeps the hosts and the fade level, on new pumps.</summary>
+    [Fact]
+    public Task ADrainCalledBackMidFadeOutClimbsFromWhereItStands() => Run(async (owner, pumps) =>
+    {
+        CoreSession.IsEngineRunningProvider = () => false;
+        CoreSettings.Current.GentleVisuals = true;
+        CoreSettings.Current.GentleFadeSeconds = 2;
+        Assert.True(BrainDrainOverlay.ShowTimed(owner, 80, melt: false, durationMs: 1200));
+        await Until(() => BrainDrainOverlay.FadingOut, 5000);
+        await Until(() => BrainDrainOverlay.FadeAlpha < 0.9, 5000);   // a gentle rise then a fall: well under the top
+        Assert.True(BrainDrainOverlay.FadingOut);
+        var hosts = BrainDrainOverlay.Active.ToArray();
+        double before = BrainDrainOverlay.FadeAlpha;
+        Assert.InRange(before, 0.02, 0.9);
+        int pumpsBefore = pumps.Count;
+
+        Assert.True(BrainDrainOverlay.ShowTimed(owner, 50, melt: true, durationMs: 60_000));
+        Assert.False(BrainDrainOverlay.FadingOut);
+        Assert.Equal(hosts, BrainDrainOverlay.Active);   // the same hosts, never torn down
+        Assert.InRange(BrainDrainOverlay.FadeAlpha, before - 0.05, before + 0.05);   // not from 0
+        Assert.True(BrainDrainOverlay.RunMelt);   // the new run's variant
+        Assert.Equal(pumpsBefore + hosts.Length, pumps.Count);   // re-armed pumps
+        Assert.All(pumps.Skip(pumpsBefore), p => Assert.True(p.Melt));
+        Assert.Equal(50, BrainDrainOverlay.LiveIntensity);
+        await Until(() => BrainDrainOverlay.FadeAlpha >= 1, 5000);
+        Assert.Equal(1, BrainDrainOverlay.FadeAlpha, 3);   // climbs back up
+        Assert.Equal(hosts, BrainDrainOverlay.Active);
+    });
+
+    // WPF RecreateOverlays (OverlayService.cs:3519-3546) after 3 s of topmost loss: new host windows, same run.
+    [Fact]
+    public Task RecreatingTheHostsKeepsTheRunAndItsHolds() => Run((owner, pumps) =>
+    {
+        CoreSession.IsEngineRunningProvider = () => false;
+        Assert.True(BrainDrainOverlay.ShowTimed(owner, 70, melt: true, durationMs: 60_000));
+        var before = BrainDrainOverlay.Active.ToArray();
+        int pumpsBefore = pumps.Count;
+        BrainDrainOverlay.RecreateHosts();
+        Assert.Equal(before.Length, BrainDrainOverlay.Active.Count);
+        Assert.All(BrainDrainOverlay.Active, w => Assert.DoesNotContain(w, before));   // rebuilt
+        Assert.All(before, w => Assert.False(w.IsVisible));
+        Assert.True(BrainDrainOverlay.TimedActive);                                    // the hold survives
+        Assert.True(BrainDrainOverlay.RunMelt);
+        Assert.Equal(70, BrainDrainOverlay.LiveIntensity);
+        Assert.Equal(pumpsBefore + before.Length, pumps.Count);
+        Assert.All(pumps.Skip(pumpsBefore), p => Assert.True(p.Melt));
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task DeeperBandHoldsRampsAndReleases() => Run((owner, pumps) =>
     {
@@ -334,6 +385,61 @@ public sealed class BrainDrainMeltWiringTests
         CoreSettings.Current.BrainDrainBlurStrength = 0;   // dial at 0: XP only
         BubblePayloadHost.Fire(new BrainDrainMeltPayload());
         Assert.Empty(BrainDrainOverlay.Active);
+        return Task.CompletedTask;
+    });
+
+    /// <summary>WPF BrainDrainLayer.Pulse (:296-302): the slam moves the blur radius and the draw alpha only, and the
+    /// pump keeps the melt amplitude SetIntensity last set (<c>_pump?.SetBlur(Sigma, _meltAmplitude)</c>); the gentle
+    /// pulse goes through SetIntensity, so there the warp follows the eased strength.</summary>
+    [Fact]
+    public Task APulseSlamKeepsTheMeltAmplitude() => Run((owner, pumps) =>
+    {
+        CoreSettings.Current.BrainDrainBlurStrength = 40;
+        BrainDrainOverlay.Start(owner);
+        Assert.All(pumps, p => Assert.True(p.Melt));
+        BrainDrainOverlay.SetPulse(1, slam: true);
+        Assert.Equal(80, BrainDrainOverlay.PulseIntensity);
+        Assert.All(pumps, p => Assert.Equal(BrainDrainLook.Sigma(80, 4), p.Sigma, 5));
+        Assert.All(pumps, p => Assert.Equal(BrainDrainLook.MeltAmplitude(40, 4), p.MeltAmplitude, 5));
+        Assert.Equal(1.0, BrainDrainOverlay.Active[0].Opacity, 6);
+        BrainDrainOverlay.SetPulse(1, slam: false);   // gentle peak: SetIntensity(80) moves the warp too
+        Assert.All(pumps, p => Assert.Equal(BrainDrainLook.MeltAmplitude(80, 4), p.MeltAmplitude, 5));
+        BrainDrainOverlay.SetPulse(null, slam: false);
+        Assert.All(pumps, p => Assert.Equal(BrainDrainLook.Sigma(40, 4), p.Sigma, 5));
+        Assert.All(pumps, p => Assert.Equal(BrainDrainLook.MeltAmplitude(40, 4), p.MeltAmplitude, 5));
+        return Task.CompletedTask;
+    });
+
+    /// <summary>WPF OverlayService.cs:675-688, 708-727, 747-748: the pulse doubles <c>_currentBrainDrainIntensity</c>,
+    /// the strength whichever owner set it (StartBrainDrainBlur :2396, UpdateBrainDrainBlurOpacity :2727: a timed or
+    /// Chaos drain's start strength, a Deeper band's ramp), capped at 200, and restores to that live value.</summary>
+    [Fact]
+    public Task APulseDoublesTheLiveStrengthOfEveryOwner() => Run((owner, pumps) =>
+    {
+        CoreSettings.Current.BrainDrainBlurStrength = 40;
+        // A Deeper band at 60 over the player's own 40: the band owns the strength.
+        BrainDrainOverlay.Start(owner);
+        Assert.True(BrainDrainOverlay.HoldSustained(owner, 60, melt: true));
+        Assert.True(BrainDrainOverlay.RampSustained(60));
+        BrainDrainOverlay.SetPulse(1, slam: true);
+        Assert.Equal(120, BrainDrainOverlay.PulseIntensity);
+        BrainDrainOverlay.SetPulse(0, slam: false);   // the gentle pulse eases up from the live value, not the dial
+        Assert.Equal(60, BrainDrainOverlay.PulseIntensity);
+        BrainDrainOverlay.SetPulse(null, slam: false);
+        Assert.Equal(60, BrainDrainOverlay.LiveIntensity);
+        BrainDrainOverlay.RampSustained(150);
+        BrainDrainOverlay.SetPulse(1, slam: true);
+        Assert.Equal(200, BrainDrainOverlay.PulseIntensity);   // capped
+        BrainDrainOverlay.SetPulse(null, slam: false);
+        BrainDrainOverlay.CloseAll();
+
+        // A timed drain at 70 with the dial at 0 (no picture of its own): the timed strength doubles.
+        CoreSettings.Current.BrainDrainBlurStrength = 0;
+        Assert.True(BrainDrainOverlay.ShowTimed(owner, 70, melt: false, durationMs: 5000));
+        BrainDrainOverlay.SetPulse(1, slam: true);
+        Assert.Equal(140, BrainDrainOverlay.PulseIntensity);
+        BrainDrainOverlay.SetPulse(null, slam: false);
+        Assert.Equal(70, BrainDrainOverlay.LiveIntensity);
         return Task.CompletedTask;
     });
 

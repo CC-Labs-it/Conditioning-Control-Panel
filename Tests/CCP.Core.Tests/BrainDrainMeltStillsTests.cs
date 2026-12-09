@@ -59,7 +59,7 @@ public sealed class BrainDrainMeltStillsTests
     }
 
     private static SKImage Image(byte[] px, int w, int h) =>
-        SKImage.FromPixelCopy(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Opaque), px, w * 4);
+        SKImage.FromPixelCopy(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul), px, w * 4);
 
     /// <summary>WPF BrainDrainCapturePump.CaptureOnce, melt branch, as written there.</summary>
     private static SKImage WpfChain(SKImage raw, float sigma, float amp)
@@ -141,14 +141,15 @@ public sealed class BrainDrainMeltStillsTests
         using var expectedSmall = WpfChain(raw, sigma, amp);
         var expected = Pixels(expectedSmall);
 
-        // Inside the frame (WPF's blur is decal, ours clamps; the edge rows differ by that alone).
+        // The whole frame, edge rows and coverage included: both blurs are Decal onto a transparent surface, so the
+        // frame thins at the monitor edges the same way (WPF BrainDrainCapturePump.cs:402, 439, 511).
         int exact = 0, n = 0; double gap = 0, warp = 0;
-        for (int y = 4; y < SH - 4; y++)
-            for (int x = 4; x < SW - 4; x++)
+        for (int y = 0; y < SH; y++)
+            for (int x = 0; x < SW; x++)
             {
                 int o = (y * SW + x) * 4;
                 bool same = true;
-                for (int ch = 0; ch < 3; ch++)
+                for (int ch = 0; ch < 4; ch++)
                 {
                     gap += Math.Abs(ours[o + ch] - expected[o + ch]);
                     warp += Math.Abs(plain[o + ch] - expected[o + ch]);
@@ -157,7 +158,7 @@ public sealed class BrainDrainMeltStillsTests
                 if (same) exact++;
                 n++;
             }
-        gap /= n * 3; warp /= n * 3;
+        gap /= n * 4; warp /= n * 4;
         Assert.True(warp > 1.0, $"WPF's chain barely moved the frame at {intensity} ({warp:F2})");
         Assert.True(gap < warp * 0.2, $"intensity {intensity}: ours is {gap:F2} from WPF's chain, the warp itself {warp:F2}");
         Assert.True(exact > n * 0.85, $"intensity {intensity}: only {exact} of {n} pixels within 3 levels of WPF's");

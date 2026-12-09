@@ -77,7 +77,8 @@ namespace ConditioningControlPanel.Services
     /// SMALL capture (the frame is already shrunk by the tier's downscale), and the host only stretches the result,
     /// so the warp costs what WPF's does (AGENTS.md SKIA STRETCH TRAP: warp the small pixels, then stretch).
     ///
-    /// <para>Works on any frame source: plain opaque BGRA bytes in, the same bytes out. WPF draws the raw capture
+    /// <para>Works on any frame source: plain opaque BGRA bytes in, premultiplied BGRA out (opaque inside, thinning
+    /// to transparent at the edges as WPF's Decal blur onto a transparent surface does). WPF draws the raw capture
     /// scaled about the centre by the gutter through a paint whose image filter is
     /// <c>DisplacementMap(R, G, amp, Paint(drifted turbulence tile, bilinear), Blur(sigma))</c>, on SkiaSharp 2.88's
     /// raster backend. That is reproduced here step by step: the capture is drawn into the frame under the centre
@@ -97,8 +98,9 @@ namespace ConditioningControlPanel.Services
     {
         private float[]? _noise;   // premultiplied B,G,R,A bytes as floats, NoiseTilePx squared x 4
         private byte[]? _scratch;
+        private int[]? _columns;
 
-        /// <summary>Blur (and melt) <paramref name="pixels"/> in place: opaque BGRA, <paramref name="width"/> x
+        /// <summary>Blur (and melt) <paramref name="pixels"/> in place: opaque BGRA in, premultiplied out, <paramref name="width"/> x
         /// <paramref name="height"/>. <paramref name="meltAmplitude"/> at or under 0.05 is a plain blur (WPF's
         /// own threshold), and a sigma at or under 0.05 skips the gaussian but still warps, as WPF does.</summary>
         internal void Apply(byte[] pixels, int width, int height, float sigma, bool melt, float meltAmplitude,
@@ -109,18 +111,23 @@ namespace ConditioningControlPanel.Services
             else Blur(pixels, width, height, sigma);
         }
 
-        /// <summary>WPF BrainDrainCapturePump.cs:431-439,524-529: the gaussian on the small capture.</summary>
+        /// <summary>WPF BrainDrainCapturePump.cs:402, 439, 511, 527: the gaussian on the small capture, drawn with
+        /// <c>SKImageFilter.CreateBlur(sigma, sigma)</c> (Skia's default Decal tile mode) onto a premultiplied surface
+        /// cleared to transparent. Outside the frame there is nothing, so the blurred frame thins toward the monitor
+        /// edges and the real screen shows through there more. In and out are premultiplied BGRA; an opaque capture
+        /// comes back opaque inside and partly transparent within about three sigma of an edge.</summary>
         internal static void Blur(byte[] pixels, int width, int height, float sigma)
         {
             if (sigma <= 0.05f) return;
-            var info = new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Opaque);
+            var info = new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
             using var src = new SKBitmap(info);
             using var dst = new SKBitmap(info);
             System.Runtime.InteropServices.Marshal.Copy(pixels, 0, src.GetPixels(), checked(width * height * 4));
-            using var filter = SKImageFilter.CreateBlur(sigma, sigma, SKShaderTileMode.Clamp);
+            using var filter = SKImageFilter.CreateBlur(sigma, sigma, SKShaderTileMode.Decal);
             using var paint = new SKPaint { ImageFilter = filter };
             using (var canvas = new SKCanvas(dst))
             {
+                canvas.Clear(SKColors.Transparent);
                 canvas.DrawBitmap(src, 0, 0, paint);
                 canvas.Flush();
             }
@@ -133,28 +140,45 @@ namespace ConditioningControlPanel.Services
         {
             EnsureNoise();
             var noise = _noise!;
-            int length = checked(width * height * 4);
-            if (_scratch == null || _scratch.Length < length) _scratch = new byte[length];
-            var scaled = _scratch;
 
             float gutter = BrainDrainLook.Gutter(amplitude);
             float sx = (width + 2f * gutter) / width, sy = (height + 2f * gutter) / height;
             float cx = width * 0.5f, cy = height * 0.5f;
-            int maxX = width - 1, maxY = height - 1, stride = width * 4;
+            float scaledSigma = sigma * sx;
+            // WPF's image under the centre scale reaches the gutter past every frame edge, and the Decal blur and the
+            // displacement both read transparent beyond it. The scaled picture is laid out on a margin wide enough for
+            // the gutter and three sigma, so its edge and the blur's fall where WPF's do (mostly off-frame).
+            int pad = (int)MathF.Ceiling(gutter + 3f * Math.Max(0f, scaledSigma)) + 2;
+            int pw = width + 2 * pad, ph = height + 2 * pad;
+            int length = checked(pw * ph * 4);
+            if (_scratch == null || _scratch.Length < length) _scratch = new byte[length];
+            var scaled = _scratch;
 
-            // 1. The capture drawn under the centre scale, nearest (WPF's _meltPaint sets no filter quality).
-            for (int y = 0; y < height; y++)
+            // 1. The capture drawn under the centre scale, nearest (WPF's _meltPaint sets no filter quality);
+            //    transparent where the scaled image does not reach. Whole pixels move as one 32-bit word.
+            if (_columns == null || _columns.Length < pw) _columns = new int[pw];
+            var columns = _columns;
+            for (int u = 0; u < pw; u++)
             {
-                int ly = Math.Clamp((int)MathF.Floor(cy + (y + 0.5f - cy) / sy), 0, maxY);
-                int srcRow = ly * stride, row = y * stride;
-                for (int x = 0; x < width; x++)
+                float fx = cx + (u - pad + 0.5f - cx) / sx;
+                columns[u] = fx < 0 || fx >= width ? -1 : (int)fx;
+            }
+            var frameWords = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(pixels.AsSpan(0, checked(width * height * 4)));
+            var scaledWords = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(scaled.AsSpan(0, length));
+            for (int v = 0; v < ph; v++)
+            {
+                float fy = cy + (v - pad + 0.5f - cy) / sy;
+                var dstRow = scaledWords.Slice(v * pw, pw);
+                if (fy < 0 || fy >= height) { dstRow.Clear(); continue; }
+                var srcRow = frameWords.Slice((int)fy * width, width);
+                for (int u = 0; u < pw; u++)
                 {
-                    int lx = Math.Clamp((int)MathF.Floor(cx + (x + 0.5f - cx) / sx), 0, maxX);
-                    Buffer.BlockCopy(pixels, srcRow + lx * 4, scaled, row + x * 4, 4);
+                    int lx = columns[u];
+                    dstRow[u] = lx < 0 ? 0u : srcRow[lx];
                 }
             }
-            // 2. The blur runs in the scaled frame, its sigma mapped by the same CTM.
-            Blur(scaled, width, height, sigma * sx);
+            // 2. The blur runs in the scaled frame (Decal, as WPF's), its sigma mapped by the same CTM.
+            Blur(scaled, pw, ph, scaledSigma);   // reads and writes the first pw x ph x 4 bytes only
 
             // 3. The displacement.
             float coverage = BrainDrainLook.TileCoverage(Math.Min(width, height));
@@ -168,7 +192,7 @@ namespace ConditioningControlPanel.Services
                 int ty0 = (int)MathF.Floor(ty);
                 float fy = ty - ty0;
                 int ry0 = Wrap(ty0, T) * T * 4, ry1 = Wrap(ty0 + 1, T) * T * 4;
-                int row = y * stride;
+                int row = y * width;
                 for (int x = 0; x < width; x++)
                 {
                     float tx = (cx + (x + 0.5f - cx) / sx - dx) * tileScale - 0.5f;
@@ -188,15 +212,10 @@ namespace ConditioningControlPanel.Services
                         g = Math.Min(255, (pg * 255 + a / 2) / a);
                     }
                     // Skia: scaleAdj = 0.5 - scale x 0.5, then truncated toward zero.
-                    int srcX = x + (int)(ampX / 255f * r + (0.5f - ampX * 0.5f));
-                    int srcY = y + (int)(ampY / 255f * g + (0.5f - ampY * 0.5f));
-                    if (srcX < 0) srcX = 0; else if (srcX > maxX) srcX = maxX;
-                    if (srcY < 0) srcY = 0; else if (srcY > maxY) srcY = maxY;
-                    int o = row + x * 4, p = srcY * stride + srcX * 4;
-                    pixels[o] = scaled[p];
-                    pixels[o + 1] = scaled[p + 1];
-                    pixels[o + 2] = scaled[p + 2];
-                    pixels[o + 3] = 255;   // frames are opaque (the pump's contract)
+                    int srcX = x + pad + (int)(ampX / 255f * r + (0.5f - ampX * 0.5f));
+                    int srcY = y + pad + (int)(ampY / 255f * g + (0.5f - ampY * 0.5f));
+                    // Skia's displacement reads transparent outside its input; inside, the premultiplied pixel as is.
+                    frameWords[row + x] = (uint)srcX >= (uint)pw || (uint)srcY >= (uint)ph ? 0u : scaledWords[srcY * pw + srcX];
                 }
             }
         }
