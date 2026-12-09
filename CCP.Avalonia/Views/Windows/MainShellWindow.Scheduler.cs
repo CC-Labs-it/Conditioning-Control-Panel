@@ -48,7 +48,7 @@ public partial class MainShellWindow
         }
         else if (action == SchedulerRun.Action.Stop)
         {
-            StopEngine();
+            StopEngineKeepingSession();   // WPF :878 StopEngine(): a session it ran keeps counting and completes
             Platform.OsNotifications.Show(Loc.Get("scheduler_ended_title"), Loc.Get("scheduler_ended_body"));
         }
     }

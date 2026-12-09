@@ -277,6 +277,8 @@ public sealed class EngineRampLifecycleTests
                 Assert.True(engine.Progress.IsUnlocked("relapse"));
                 engine.Reset();
                 var runner = ConditioningControlPanel.Avalonia.App.Sessions = new SessionRunner(new SessionLogService());
+                // The startup wiring arms Relapse on every early stop (WPF SessionEngine.cs:481-492).
+                ConditioningControlPanel.Avalonia.App.WireQuestRewards(runner);
                 shell.StartSession(new ConditioningControlPanel.Models.Session { Id = "stop", Name = "Stop", DurationMinutes = 10 });
                 var stop = shell.Named<PresetsTabView>("PresetsTab")!.BtnStartSession;
                 stop.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

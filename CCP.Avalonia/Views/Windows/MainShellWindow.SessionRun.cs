@@ -50,7 +50,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var yes = dialog.FindControl<Button>("BtnOk")!;
             yes.Content = new IconLabel { Text = startText ?? "Start Session", Kind = startText == null ? IconKind.Play : null };
             dialog.UseStyledYesNoOrder();
-            if (await dialog.ShowDialogSafe<bool?>(this) == true) StartSession(selected);
+            if (await dialog.ShowDialogSafe<bool?>(this) != true) return;
+            // WPF Presets.cs:1636-1639: with the engine off the list's start goes through BtnStart_Click: the
+            // ignition (StartStop.cs:40), then, unless a controller holds START (:43), the manual-stop memory is
+            // cleared (:111) and StartEngineFromUser ends the post-panic quiet (:129). Takeover stays off after
+            // a panic (StartSession below, owner call).
+            if (!CoreEngine.IsRunning)
+            {
+                FlashStartIgnition();
+                if (!RemoteControllerConnected)
+                {
+                    Scheduler.NoteManualStart();
+                    ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+                }
+            }
+            StartSession(selected);
         }
 
         /// <summary>WPF StartSession: the engine start (through the portal wrapper, so the panic key is
@@ -86,6 +100,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         PinkFilterOverlay.Stop();
                         SpiralOverlay.Stop();
                     }
+                    // WPF StartEngine :444, before StartSessionAsync applies the session: it reads the
+                    // player's own video switch, scans off the UI thread and asks once per launch. Every
+                    // session start runs it there, the list (Presets.cs:1636), Programs (ProgramsTab.cs:2214)
+                    // and a remote or leash start alike (RemoteControl.cs:1319 calls StartEngine()).
+                    if (!engineWasRunning)
+                        _ = MaybePromptMandatoryVideoEnhancement(this, () => CoreEngine.IsRunning,
+                            () => Platform.WebcamTracker.Instance.IsRunning, () => Named<Tabs.SettingsTabView>("SettingsTab")?.BtnWebcamTracking_Click(null, new()));
                     runner.Start(session);
                     if (remote)
                     {
@@ -151,8 +172,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var confirmed = await dialog.ShowDialogSafe<bool?>(this) == true;
             if (!confirmed || !ReferenceEquals(runner.CurrentSession, session)) return;
             Log.Information("Session stop confirmed by the user");
-            runner.Stop(completed: false);
-            App.Achievements?.TrackPanicPressed(); // WPF SessionEngine.cs:477-478, every confirmed early stop
+            runner.Stop(completed: false);   // arms Relapse through the runner's Stopped (App.Quests.cs, WPF SessionEngine.cs:491)
             Platform.AccountSeed.Sync?.Nudge("session end");   // explicit end: the runner no longer counts as running
         }
 

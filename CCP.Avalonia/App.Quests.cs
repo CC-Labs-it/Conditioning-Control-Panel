@@ -46,7 +46,9 @@ public partial class App
             runner.Abandoned += () => Achievements?.TrackSessionAbandoned();
             runner.Stopped += (session, completed) =>
             {
-                if (!completed) return;
+                // WPF SessionEngine.cs:481-492: every stop short of completion arms Relapse (remote stop,
+                // program withdraw, leash stop, exit), whoever asked for it.
+                if (!completed) { Achievements?.TrackPanicPressed(); return; }
                 // WPF SessionEngine.cs:461-466: start-time panic and Strict Lock, not the restored settings.
                 Achievements?.TrackSessionComplete(session.Name, runner.StoppedElapsed.TotalMinutes,
                     !runner.StartPanicKey, runner.StartStrictLock);
