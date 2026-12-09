@@ -196,8 +196,9 @@
             <Style Selector="^:disabled /template/ Border#TrackBg"><Setter Property="Opacity" Value="0.15"/></Style>
         </ControlTheme>
 
-        <!-- Local Deeper input themes, WPF DeeperEditorWindow.xaml. TextBox and ComboBox
-             retain Fluent templates; EditorComboBoxItem replaces the row template as WPF does. -->
+        <!-- Local Deeper input themes, WPF DeeperEditorWindow.xaml. TextBox retains the Fluent template;
+             ComboBox takes the app's input template (InputComboBoxTheme) restyled to WPF's editor chrome;
+             EditorComboBoxItem replaces the row template as WPF does. -->
         <ControlTheme x:Key="EditorTextBox" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
             <Setter Property="Background" Value="{DynamicResource PanelBgBrush}"/>
             <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
@@ -248,7 +249,7 @@
             </Style>
         </ControlTheme>
 
-        <ControlTheme x:Key="EditorComboBox" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+        <ControlTheme x:Key="EditorComboBox" TargetType="ComboBox" BasedOn="{StaticResource InputComboBoxTheme}">
             <Setter Property="ItemContainerTheme" Value="{StaticResource EditorComboBoxItem}"/>
             <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
             <Setter Property="Background" Value="{DynamicResource PanelBgBrush}"/>
@@ -260,6 +261,34 @@
             <Setter Property="Margin" Value="0,0,0,8"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <!-- WPF DeeperEditorWindow.xaml:369-432 (EditorComboBox template): text at 8,5 with 24 px kept on the
+                 right, a 20 px column holding a filled 7x3.5 accent triangle, the border turning DeeperAccent on
+                 hover and while open (no glow), and a DarkerBg list in an accent-40 frame (padding 3, 2 px below
+                 the box) that scrolls past 240 px. The list's corners stay square: WPF de-layers every ComboBox
+                 popup (see InputComboBoxTheme). The arrow and list selectors name both :disabled states on purpose:
+                 a value written in the template outranks a style unless the style is a trigger. -->
+            <Setter Property="Padding" Value="8,5,4,5"/>
+            <Setter Property="MaxDropDownHeight" Value="240"/>
+            <Style Selector="^ /template/ Panel#ArrowHost">
+                <Setter Property="Width" Value="20"/>
+            </Style>
+            <Style Selector="^:not(:disabled) /template/ Path#Arrow, ^:disabled /template/ Path#Arrow">
+                <Setter Property="Margin" Value="0"/>
+                <Setter Property="HorizontalAlignment" Value="Center"/>
+                <Setter Property="Data" Value="M 0 0 L 3.5 3.5 L 7 0 Z"/>
+                <Setter Property="Fill" Value="{DynamicResource DeeperAccentBrush}"/>
+                <Setter Property="StrokeThickness" Value="0"/>
+            </Style>
+            <Style Selector="^:pointerover /template/ Border#Background, ^:dropdownopen /template/ Border#Background">
+                <Setter Property="BorderBrush" Value="{DynamicResource DeeperAccentBrush}"/>
+                <Setter Property="fx:InputFx.GlowOpacity" Value="0"/>
+            </Style>
+            <Style Selector="^:not(:disabled) /template/ Border#PopupBorder, ^:disabled /template/ Border#PopupBorder">
+                <Setter Property="Background" Value="{DynamicResource DarkerBgBrush}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource DeeperAccentTransparent40Brush}"/>
+                <Setter Property="Padding" Value="3"/>
+                <Setter Property="Margin" Value="0,2,0,0"/>
+            </Style>
         </ControlTheme>
         <!-- WPF DeeperEditorWindow.xaml:155,266: hero effect menu surface and rows. -->
         <ControlTheme x:Key="HeroEffectMenuPresenter" TargetType="MenuFlyoutPresenter"
