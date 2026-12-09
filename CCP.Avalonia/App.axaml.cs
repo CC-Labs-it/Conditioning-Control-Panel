@@ -1954,6 +1954,9 @@ namespace ConditioningControlPanel.Avalonia
                 // WPF App.xaml.cs:505: the Reconnect answer for gates (Core PatreonReconnectRule).
                 TierGate.ReconnectIsTheAnswerProvider = Views.Windows.MainShellWindow.ReconnectIsTheAnswerNow;
                 var shell = (Views.Windows.MainShellWindow)desktop.MainWindow;
+                // WPF App.xaml.cs:3780-3781 starts the pending-outcome report + background update check during service
+                // init (then its own 500 ms), not after the first frame; this is the first point with a shell to own it.
+                _ = Platform.AppUpdater.StartupAsync(shell);
                 Platform.AfterFirstFrame.Schedule(shell, StartRichPresence);
                 CoreEngine.StartedHook = shell.OnEngineStarted;
                 CoreEngine.StoppedHook = shell.OnEngineStopped;
@@ -2074,8 +2077,6 @@ namespace ConditioningControlPanel.Avalonia
                         command is null ? null : "Copy command",
                         command is null ? null : () => _ = shell.Clipboard?.SetTextAsync(command));
                 });
-                // WPF App.xaml.cs:4858: pending-outcome report + background update check.
-                Platform.AfterFirstFrame.Schedule(shell, async () => await Platform.AppUpdater.StartupAsync(shell));
                 // The startup art list for the next launch: what the shell, the boot surface and their first
                 // repaints loaded. Nothing is recorded without a splash (tests, renders, checks).
                 if (Helpers.StartupArt.Recording)

@@ -276,6 +276,21 @@ public sealed class AppUpdaterTests
         });
     }
 
+    // WPF App.xaml.cs:3780-3781 starts the update check during service init (then 500 ms), not after the panel's
+    // first frame: here it starts as soon as the shell that owns its pill exists.
+    [Fact]
+    public void TheUpdateCheckStartsWithTheShellNotAfterItsFirstFrame()
+    {
+        var root = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Here())!, "..", ".."));
+        var source = File.ReadAllText(Path.Combine(root, "CCP.Avalonia", "App.axaml.cs"));
+        Assert.DoesNotContain("AfterFirstFrame.Schedule(shell, async () => await Platform.AppUpdater.StartupAsync(shell))", source);
+        var built = source.IndexOf("var shell = (Views.Windows.MainShellWindow)desktop.MainWindow;", StringComparison.Ordinal);
+        var check = source.IndexOf("_ = Platform.AppUpdater.StartupAsync(shell);", StringComparison.Ordinal);
+        Assert.True(built > 0 && check > built && check - built < 400, "the check starts right after the shell is built");
+    }
+
+    private static string Here([System.Runtime.CompilerServices.CallerFilePath] string path = "") => path;
+
     // WPF UpdateFailedDialog.ShowFor (:46-77) via OfferManualUpdateDownload (App.xaml.cs:5683-5687): Topmost, centred
     // on a visible owner, else on the screen with no owner; the ladder's turn lasts until it closes (WPF ShowDialog).
     [Fact]
