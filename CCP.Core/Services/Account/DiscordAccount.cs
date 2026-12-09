@@ -105,6 +105,17 @@ namespace ConditioningControlPanel.Services
                 await ValidateAndRefreshUserAsync(forceRefresh: true);
             }
             finally { IsVerifying = false; }
+            RaiseAuthenticationChanged(true);   // WPF DiscordService.StartOAuthFlowAsync :77, after a completed flow only
+        }
+
+        /// <summary>WPF DiscordService.AuthenticationChanged: true after a completed sign-in, false on <see cref="Logout"/>.
+        /// The WPF head raises its own from its wrapper and never subscribes here.</summary>
+        public event EventHandler<bool>? AuthenticationChanged;
+
+        private void RaiseAuthenticationChanged(bool authenticated)
+        {
+            try { AuthenticationChanged?.Invoke(this, authenticated); }
+            catch (Exception ex) { Log.Debug("Discord AuthenticationChanged subscriber error: {Error}", ex.Message); }
         }
 
         /// <summary>Validate the user, refreshing if needed. Never throws: a failure leaves what was there.</summary>
@@ -296,6 +307,7 @@ namespace ConditioningControlPanel.Services
             ClearTokens();
             ClearUserInfo();
             Log.Information("Discord logout completed");
+            RaiseAuthenticationChanged(false);   // WPF DiscordService.Logout :383
         }
 
         /// <summary>
