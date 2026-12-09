@@ -549,6 +549,53 @@ public sealed class BackRoomWindowTests
         public void WarmForRoomOpen() => Warms++;
         public void ReleaseWarmPool() => Releases++;
     }
+    // WPF BackRoomHostService.OnRoomMessage (:512-519) and App.xaml.cs:3148: the in-room Breakout station's cleared wall
+    // claims its Sparkles medal and the slip lands in the room; the end cards' funnel reaches the one funnel path;
+    // opening the room is an EMI open (WPF :331 NoteOpen("backroom")).
+    [Fact]
+    public void RoomBreakoutWallClaimsItsMedal_FunnelIsRouted_AndTheOpenIsNoted() => Run(() =>
+    {
+        var (oldService, oldFunnel, oldNote) = (SparklesHead.Service, BackRoomBridge.FunnelMessage, GameWindow.RaceNoteUsage);
+        Assert.NotNull(BackRoomBridge.FunnelMessage);   // seeded with the room's registration
+        var funnels = new List<(string? Event, bool MayOpen)>();
+        var noted = new List<string>();
+        BackRoomBridge.FunnelMessage = (m, mayOpen) => funnels.Add(((string?)m["event"], mayOpen));
+        GameWindow.RaceNoteUsage = noted.Add;
+        var wire = new ClaimWire();
+        using var http = new System.Net.Http.HttpClient(wire);
+        SparklesHead.Service = new ConditioningControlPanel.Services.Sparkles.Claims.SparklesClaimService(http, () => ("account", "test-token"), "http://localhost");
+        try
+        {
+            var room = GameWindow.Launch(GameWindow.BackRoomId)!;
+            Assert.Equal(GameWindow.BackRoomId, Assert.Single(noted));
+            var sent = new List<JObject>();
+            room.Posted += json => sent.Add(JObject.Parse(json));
+            void Send(string json) { room.Web.OnWebMessage(json); Dispatcher.UIThread.RunJobs(); }
+            room.Web.OnNavigationCompleted(room.PageUrl!);
+            Send("{\"type\":\"ready\"}");
+            Send("{type:'funnel',event:'cta_clicked',a:'breakout',b:'demo_end',plan:'prime'}");
+            Assert.Equal(("cta_clicked", true), Assert.Single(funnels));
+            Send("{type:'breakout-wall',walls:1,ballsLost:0,wallMs:600000}");
+            var deadline = DateTime.UtcNow.AddSeconds(10);
+            while ((!room.SparklesPending.IsCompleted || wire.Calls == 0) && DateTime.UtcNow < deadline) { Dispatcher.UIThread.RunJobs(); Thread.Sleep(1); }
+            Assert.Equal(1, wire.Calls);
+            Assert.Single(sent.Where(o => (string?)o["type"] == "sparkles-receipt"));
+            Send("{\"type\":\"exit-done\"}");
+        }
+        finally { (SparklesHead.Service, BackRoomBridge.FunnelMessage, GameWindow.RaceNoteUsage) = (oldService, oldFunnel, oldNote); }
+    });
+    private sealed class ClaimWire : System.Net.Http.HttpMessageHandler
+    {
+        internal int Calls;
+        protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(System.Net.Http.HttpRequestMessage req, CancellationToken ct)
+        {
+            Interlocked.Increment(ref Calls);
+            return Task.FromResult(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new System.Net.Http.StringContent("{ok:true,receipt:{paid:8,credited:8,sp:80,result:{kind:'wall',outcome:'win'},shadow:false}}"),
+            });
+        }
+    }
     // WPF BackRoomHostService.cs:435-437: NoteEvent = FeatureDayLog.Note and Haptic = BackRoomHapticDirector.OnHaptic.
     // A station opening writes e_backroom_<station>; a station's pulse reaches the toy, and suspend / station-close stop it.
     [Fact]

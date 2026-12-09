@@ -33,8 +33,13 @@ internal sealed partial class GameWindow
             sp => { if (Identity() != null) adopt(sp); }, PrizeOwnership.ApplySnapshot, url);
     };
     // WPF BackRoomHostService.cs:26,312-318: free room with one account gate.
-    static partial void RegisterBackRoom(Dictionary<string, Game> games) =>
+    static partial void RegisterBackRoom(Dictionary<string, Game> games)
+    {
         games[BackRoomId] = new(BackRoomId, "play_backroom_title", "backroom/index.html", BackRoomGate);
+        // WPF App.xaml.cs:3148: the room page's end-card funnel message (Core BackRoomBridge, contract C10) counts and
+        // opens a plan's checkout through the one funnel path; unseeded, the bridge drops it.
+        BackRoomBridge.FunnelMessage ??= (m, mayOpen) => FunnelPageMessage.Handle(m, mayOpen);
+    }
     partial void HandleBackRoomMessage(JObject message, ref bool handled)
     {
         HandleBackRoom(message);
@@ -130,6 +135,7 @@ internal sealed partial class GameWindow
             // WPF :441: the room's balance goes through the Sparkles ledger, tagged as the Back Room's.
             SetSp = sp => { if (SameRoomAccount()) ConditioningControlPanel.Services.Prizes.SparklesLedger.Write(CoreSettings.Current, sp, ConditioningControlPanel.Services.Prizes.SparkleSource.BackRoom); },
             SetOption = option => Dispatcher.UIThread.Post(() => ApplyBackRoomOption(option)),
+            Log = msg => Serilog.Log.Debug("BackRoom: {Msg}", msg),   // WPF :445
         });
         _roomService = CoreSettings.Service;
         if (_roomService != null) _roomService.CurrentReplaced += ReplaceRoomSettings;
@@ -187,6 +193,13 @@ internal sealed partial class GameWindow
         else if ((string?)message["type"] == "boot-error") Close();
         else if ((string?)message["type"] == "game-open") OpenRaceFromRoom(message);
         else if (IsCounterRequest(message, out var tab)) OpenRoomCounter(tab);
+        else if (message["type"]?.Type == JTokenType.String && (string?)message["type"] == "breakout-wall")
+        {
+            // WPF BackRoomHostService.cs:514-519 (Sparkles B1): one medal per wall the in-room Breakout station clears;
+            // the results slip lands over the play field when the receipt comes in.
+            DeliverSparkles(ConditioningControlPanel.Services.Sparkles.Claims.SparklesPageResults.Send(
+                ConditioningControlPanel.Services.Sparkles.Claims.SparklesPageResults.BreakoutWall(message), SparklesHead.Service));
+        }
         else _room?.Handle(message);
     }
 
