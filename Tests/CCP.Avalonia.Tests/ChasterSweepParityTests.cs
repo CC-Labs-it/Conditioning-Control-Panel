@@ -76,9 +76,9 @@ public sealed class ChasterSweepParityTests
             Assert.Equal(1.4, hole.StrokeThickness);
             Assert.Equal(0.9, tab.FindControl<TextBlock>("TxtFactCap1")!.Opacity);
             Assert.Equal(0.9, tab.FindControl<TextBlock>("TxtFactCap2")!.Opacity);
-            var sheetPaper = tab.FindControl<StackPanel>("Sheet")!.Children.OfType<Border>().Single();
+            var sheetPaper = tab.FindControl<StackPanel>("SheetBody")!.Children.OfType<Border>().Single();   // the paper sits in the body since the pin joined the rotated sheet (e56f12fcd0)
             Assert.Equal(14, sheetPaper.BoxShadow[0].Blur);
-            Assert.Null(tab.FindControl<StackPanel>("Sheet")!.Effect);
+            Assert.Null(tab.FindControl<Panel>("Sheet")!.Effect);
         }
         finally { w.Close(); }
     });
