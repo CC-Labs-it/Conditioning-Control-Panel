@@ -1245,16 +1245,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 {
                     EStimHops.Remove(hop!);
                     if (Field.HoldChaos || _chaosPopped == null || !Field.Bubbles.Contains(target) || !IsChainable(target)) return;
-                    PopChaos(target);
+                    // WPF :2015 target.Pop(): a dashboard trigger bubble caught in the burst pops as itself (its
+                    // reward, word and payload), never as a chaos treat, and its own pop chains no further.
+                    if (target.AmbientTrigger) Pop(target); else PopChaos(target);
                     RequestFrame();
                 }, TimeSpan.FromMilliseconds(ChainHopMs));
                 EStimHops.Add(hop);
             }
         }
 
-        /// <summary>WPF Bubble.IsChainable: alive, a chaos bubble, not shielded, not the Tease or the Brittle.</summary>
-        private static bool IsChainable(AmbientBubble b) =>
-            !b.Popping && !b.AmbientTrigger && b.Spec is { IsTease: false, IsBrittle: false } && !IsShielded(b);
+        /// <summary>WPF Bubble.IsChainable (BubbleService.cs:3141-3142): alive, carries a spec (a chaos bubble OR a
+        /// dashboard trigger bubble, which WPF builds with a spec too), not shielded, not the Tease or the Brittle.</summary>
+        internal static bool IsChainable(AmbientBubble b) =>
+            !b.Popping && b.Spec is { IsTease: false, IsBrittle: false } && !IsShielded(b);
 
         internal static void StrikeEStimBolts(IReadOnlyList<(Point From, Point To)> bolts)
         {

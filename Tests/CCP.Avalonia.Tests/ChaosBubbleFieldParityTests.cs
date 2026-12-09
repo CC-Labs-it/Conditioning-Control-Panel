@@ -176,6 +176,7 @@ public sealed class ChaosBubbleFieldParityTests
     {
         Setup(); FreshMeta();
         var (cue, announcer) = (ChaosRunHost.RunCue, CoreSettings.Current.ChaosAnnouncerEnabled);
+        var strays = new System.Collections.Generic.List<AmbientBubble>();
         try
         {
             ChaosRunHost.RunCue = (_, _) => { };
@@ -194,16 +195,32 @@ public sealed class ChaosBubbleFieldParityTests
             await Task.Delay(BubbleOverlay.ChainHopMs * 3);
             Assert.False(near.Popping);   // reach 1 = off
             ChaosRunHost.State!.ChainReactionReach = 1.6;
+            // WPF Bubble.IsChainable (BubbleService.cs:3141) asks only for a spec, so a dashboard trigger bubble caught in
+            // the burst pops too (as itself, through its own pop), and being an ambient pop it chains no further.
+            var trigger = new AmbientBubble { AmbientTrigger = true, Size = size, X = 300 - size * 1.15, Y = 400 + size * 0.5,
+                Spec = new EffectBubbleSpec { VariantId = "pink" } };
+            var beyond = new AmbientBubble { AmbientTrigger = true, Size = size, X = 300 - size * 2.2, Y = 400 + size * 0.5,
+                Spec = new EffectBubbleSpec { VariantId = "pink" } };
+            var plain = new AmbientBubble { Size = size, X = 300 + size * 0.2, Y = 400 - size * 0.5 };
+            strays.AddRange(new[] { trigger, beyond, plain });   // EndChaos keeps ambient bubbles: removed in finally
+            BubbleOverlay.Field.Bubbles.Add(trigger); BubbleOverlay.Field.Bubbles.Add(beyond); BubbleOverlay.Field.Bubbles.Add(plain);
+            Assert.True(BubbleOverlay.IsChainable(trigger));
+            Assert.False(BubbleOverlay.IsChainable(plain));   // no spec: a plain ambient bubble never chains
             var b2 = Treat(300);
             BubbleOverlay.PopChaos(b2);
             Assert.False(near.Popping);   // the hop is staggered
-            for (var end = DateTime.UtcNow.AddSeconds(3); !near.Popping && DateTime.UtcNow < end;) await Task.Delay(15);
+            for (var end = DateTime.UtcNow.AddSeconds(3); !(near.Popping && trigger.Popping) && DateTime.UtcNow < end;) await Task.Delay(15);
             Assert.True(near.Popping);
+            Assert.True(trigger.Popping);
+            await Task.Delay(BubbleOverlay.ChainHopMs * 3);
+            Assert.False(beyond.Popping);   // the trigger's own pop sweeps nothing
+            Assert.False(plain.Popping);
             Assert.False(far.Popping);
             Assert.False(tease.Popping);   // the Tease never chains
         }
         finally
         {
+            foreach (var s in strays) BubbleOverlay.Field.Bubbles.Remove(s);
             ChaosRunHost.ForceShutdown(); ChaosRunHost.RunCue = cue;
             CoreSettings.Current.ChaosAnnouncerEnabled = announcer;
             FreshMeta();
