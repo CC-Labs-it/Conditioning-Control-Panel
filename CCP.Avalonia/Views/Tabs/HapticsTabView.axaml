@@ -53,6 +53,8 @@
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
              xmlns:hx="clr-namespace:ConditioningControlPanel.Views.Controls;assembly=CCP.Core"
+             xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
+             rows:RowHue.TintSliders="True"
              x:Class="ConditioningControlPanel.Avalonia.Views.Tabs.HapticsTabView"
              mc:Ignorable="d"
              d:DesignHeight="450" d:DesignWidth="800">
@@ -471,7 +473,8 @@
          FunScript because both ride HapticLayer.Pattern, and relabelling, reordering or splitting
          that row is a documented regression. -->
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Margin="6,2,18,22" MaxWidth="1280" HorizontalAlignment="Center">
+        <StackPanel Margin="6,2,18,22" MaxWidth="1280" HorizontalAlignment="Stretch"
+                    Grid.IsSharedSizeScope="True" rows:RowHue.Hue="#B47BFF">
 
             <!-- Interactive controls + translucent premium gate. The hero lives INSIDE
                  HapticsContentGrid: the master enable rides the hero pill, and the WPF Patreon
@@ -720,14 +723,15 @@
                                                            Foreground="{StaticResource TextDimBrush}" FontSize="11"
                                                            TextWrapping="Wrap" Margin="0,0,0,10"/>
 
-                                                <Grid Height="34" Background="Transparent" ColumnDefinitions="*,Auto"
+                                                <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ColumnDefinitions="*,Auto"
                                                       ToolTip.Tip="{loc:Str tooltip_automatically_connect_to_your_haptic_device_w}">
                                                     <CheckBox x:Name="ChkHapticAutoConnect"
                                                               Grid.Column="0"
                                                               Foreground="{DynamicResource TextSecondaryBrush}"
                                                               VerticalAlignment="Center"
                                                               IsCheckedChanged="ChkHapticAutoConnect_Changed">
-                                                        <TextBlock Text="{loc:Str setting_auto_connect_on_startup}" FontSize="12"/>
+                                                        <rows:RowLabel Text="{loc:Str setting_auto_connect_on_startup}" Emblem="Power"
+                                                                       IsOn="{Binding #ChkHapticAutoConnect.IsChecked}"/>
                                                     </CheckBox>
                                                     <Button x:Name="BtnHapticTest" Grid.Column="1"
                                                             Background="{DynamicResource SurfaceBgBrush}"
@@ -764,23 +768,19 @@
                                                    FontSize="11" TextWrapping="Wrap" Margin="0,0,0,4"/>
 
                                         <!-- THE one slider on first paint -->
-                                        <Grid Height="36" Background="Transparent"
+                                        <Grid Theme="{StaticResource OptionRow}" Background="Transparent"
                                               ToolTip.Tip="{loc:Str haptics_master_intensity_tip}">
                                             <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto" MinWidth="120"/>
+                                                <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
                                                 <ColumnDefinition Width="*"/>
                                                 <ColumnDefinition Width="Auto" MinWidth="56"/>
                                             </Grid.ColumnDefinitions>
-                                            <TextBlock Grid.Column="0" Text="{loc:Str haptics_intensity}" FontSize="13"
-                                                       FontWeight="SemiBold" Foreground="{StaticResource TextLightBrush}"
-                                                       VerticalAlignment="Center"/>
+                                            <rows:RowLabel Grid.Column="0" Text="{loc:Str haptics_intensity}" Emblem="Much"/>
                                             <Slider x:Name="SliderHapticIntensity" Grid.Column="1"
                                                     Theme="{StaticResource PinkSlider}" Minimum="0" Maximum="100" Value="70"
                                                     VerticalAlignment="Center" Margin="14,0"
                                                     ValueChanged="SliderHapticIntensity_ValueChanged"/>
-                                            <TextBlock x:Name="TxtHapticIntensity" Grid.Column="2"
-                                                       Text="70%" Foreground="{DynamicResource PinkBrush}" FontSize="13"
-                                                       FontWeight="Bold" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                            <rows:RowValue Grid.Column="2" x:Name="TxtHapticIntensity" Text="70%"/>
                                         </Grid>
 
                                         <Border Theme="{StaticResource HapticRowDivider}"/>
@@ -818,22 +818,13 @@
                             </Border>
                         </StackPanel>
 
-                            <!-- SIDE ART. The art is the Border's BACKGROUND (painted in code from
-                                 features/vibe.png, mod first): a Border clips its Background to
-                                 CornerRadius but not a child Image. -->
+                            <!-- Live Preview (WPF 7.4.5): the side card is a slice of a mock desktop where a
+                                 drawn pulse monitor shows what the toy would feel (Controls/Preview/Scenes/
+                                 HapticsPreviewScene.cs; drawn only, it never reaches a toy). The art brush stays
+                                 (ApplyFeatureArt writes it) but is parked in Tag, so nothing shows behind it. -->
                             <Border x:Name="HapticsSideArt" Grid.Column="1" Margin="10,0,0,10" CornerRadius="14"
                                     BorderThickness="2" BorderBrush="{StaticResource VelvetCardBorderBrush}"
-                                    VerticalAlignment="Stretch" MinHeight="200" MaxHeight="560">
-                                <!-- Scrim so the plate sits under the page instead of fighting it. -->
-                                <Border CornerRadius="12">
-                                    <Border.Background>
-                                        <LinearGradientBrush StartPoint="0%,100%" EndPoint="0%,0%">
-                                            <GradientStop Color="#66000000" Offset="0"/>
-                                            <GradientStop Color="#00000000" Offset="0.45"/>
-                                        </LinearGradientBrush>
-                                    </Border.Background>
-                                </Border>
-                            </Border>
+                                    Background="#06050D" VerticalAlignment="Stretch" MinHeight="200" MaxHeight="560"/>
                         </Grid>
 
                         <!-- ============ TIER 1.3 - TOY CARDS ============
@@ -943,12 +934,12 @@
                                         <!-- - Extras: the switches that belong to no single row -
                                              DELIBERATELY NOT converted to the kit's 34px toggle rows: five
                                              stacked rows is ~170px, this two-column labelled grid is ~100px,
-                                             and density is the point. -->
+                                             and density is the point. WPF 7.4.5 (rows pass) stacks them in ONE column, in this order. -->
                                         <TextBlock Text="{loc:Str haptics_extras}" Theme="{StaticResource HapticSubHeader}"/>
                                         <TextBlock Text="{loc:Str haptics_extras_sub}" Theme="{StaticResource HapticSubCaption}"/>
                                         <Border Background="{DynamicResource PanelBgBrush}" CornerRadius="10" Padding="14,12"
                                                 BorderBrush="{StaticResource TabHueBorderBrush}" BorderThickness="1">
-                                            <Grid ColumnDefinitions="*,20,*" RowDefinitions="Auto,Auto,Auto">
+                                            <Grid ColumnDefinitions="*" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
 
                                                 <CheckBox x:Name="ChkHapticFunScript"
                                                           Grid.Row="0" Grid.Column="0"
@@ -956,42 +947,47 @@
                                                           Margin="0,0,0,10"
                                                           IsCheckedChanged="ChkHapticFunScript_Changed"
                                                           ToolTip.Tip="{loc:Str haptics_funscript_enable_tip}">
-                                                    <TextBlock Text="{loc:Str haptics_funscript_enable}" FontSize="12"/>
+                                                    <rows:RowLabel Text="{loc:Str haptics_funscript_enable}" Emblem="Plug"
+                                                                   IsOn="{Binding #ChkHapticFunScript.IsChecked}"/>
                                                 </CheckBox>
                                                 <CheckBox x:Name="ChkHapticLuminance"
-                                                          Grid.Row="0" Grid.Column="2"
+                                                          Grid.Row="1" Grid.Column="0"
                                                           Foreground="{DynamicResource TextLightBrush}"
                                                           Margin="0,0,0,10"
                                                           IsCheckedChanged="ChkHapticLuminance_Changed"
                                                           ToolTip.Tip="{loc:Str haptics_luminance_enable_tip}">
-                                                    <TextBlock Text="{loc:Str haptics_luminance_enable}" FontSize="12"/>
+                                                    <rows:RowLabel Text="{loc:Str haptics_luminance_enable}" Emblem="Link"
+                                                                   IsOn="{Binding #ChkHapticLuminance.IsChecked}"/>
                                                 </CheckBox>
 
                                                 <CheckBox x:Name="ChkHapticToyInput"
-                                                          Grid.Row="1" Grid.Column="0"
+                                                          Grid.Row="2" Grid.Column="0"
                                                           Foreground="{DynamicResource TextLightBrush}"
                                                           Margin="0,0,0,10"
                                                           IsCheckedChanged="ChkHapticToyInput_Changed"
                                                           ToolTip.Tip="{loc:Str haptics_toy_input_enable_tip}">
-                                                    <TextBlock Text="{loc:Str haptics_toy_input_enable}" FontSize="12"/>
+                                                    <rows:RowLabel Text="{loc:Str haptics_toy_input_enable}" Emblem="Plug"
+                                                                   IsOn="{Binding #ChkHapticToyInput.IsChecked}"/>
                                                 </CheckBox>
                                                 <CheckBox x:Name="ChkHapticBandSplit"
-                                                          Grid.Row="1" Grid.Column="2"
+                                                          Grid.Row="4" Grid.Column="0"
                                                           Foreground="{DynamicResource TextLightBrush}"
                                                           Margin="0,0,0,10"
                                                           IsCheckedChanged="ChkHapticBandSplit_Changed"
                                                           ToolTip.Tip="{loc:Str haptics_band_split_tip}">
-                                                    <TextBlock Text="{loc:Str haptics_band_split}" FontSize="12"/>
+                                                    <rows:RowLabel Text="{loc:Str haptics_band_split}" Emblem="Plug"
+                                                                   IsOn="{Binding #ChkHapticBandSplit.IsChecked}"/>
                                                 </CheckBox>
 
                                                 <!-- Depends on the toy-input master above, so it sits under it. -->
                                                 <CheckBox x:Name="ChkHapticToyAttentionCheck"
-                                                          Grid.Row="2" Grid.Column="0"
+                                                          Grid.Row="3" Grid.Column="0"
                                                           Foreground="{DynamicResource TextSecondaryBrush}"
                                                           Margin="18,0,0,0"
                                                           IsCheckedChanged="ChkHapticToyAttentionCheck_Changed"
                                                           ToolTip.Tip="{loc:Str haptics_toy_attention_check_tip}">
-                                                    <TextBlock Text="{loc:Str haptics_toy_attention_check}" FontSize="12"/>
+                                                    <rows:RowLabel Text="{loc:Str haptics_toy_attention_check}" Emblem="Click"
+                                                                   IsOn="{Binding #ChkHapticToyAttentionCheck.IsChecked}"/>
                                                 </CheckBox>
                                             </Grid>
                                         </Border>
@@ -1022,23 +1018,20 @@
                                         <Border Theme="{StaticResource HapticAdvBlock}">
                                             <StackPanel>
                                                 <TextBlock Text="{loc:Str haptics_safety}" Theme="{StaticResource HapticSubHeader}"/>
-                                                <Grid Height="34" Background="Transparent"
+                                                <Grid Theme="{StaticResource OptionRow}" Background="Transparent"
                                                       ToolTip.Tip="{loc:Str haptics_max_power_tip}">
                                                     <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="Auto" MinWidth="120"/>
+                                                        <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
                                                         <ColumnDefinition Width="*"/>
                                                         <ColumnDefinition Width="Auto" MinWidth="52"/>
                                                     </Grid.ColumnDefinitions>
-                                                    <TextBlock Grid.Column="0" Text="{loc:Str haptics_max_power}"
-                                                               Foreground="{StaticResource TextLightBrush}" FontSize="13"
-                                                               FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                                    <rows:RowLabel Grid.Column="0" Text="{loc:Str haptics_max_power}" Emblem="Most"
+                                                                   Value="{Binding #SliderHapticMaxPower.Value}"/>
                                                     <Slider x:Name="SliderHapticMaxPower" Grid.Column="1"
                                                             Theme="{StaticResource PinkSlider}" Minimum="5" Maximum="100" Value="70"
                                                             VerticalAlignment="Center" Margin="14,0"
                                                             ValueChanged="SliderHapticMaxPower_ValueChanged"/>
-                                                    <TextBlock x:Name="TxtHapticMaxPower" Grid.Column="2"
-                                                               Text="70%" Foreground="{DynamicResource PinkBrush}" FontSize="13"
-                                                               FontWeight="Bold" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                                    <rows:RowValue Grid.Column="2" x:Name="TxtHapticMaxPower" Text="70%" Unit="{loc:Str row_unit_at_most}"/>
                                                 </Grid>
                                                 <Border x:Name="HapticMaxPowerWarning" IsVisible="False"
                                                         Background="#33FFB020" BorderBrush="#88FFB020" BorderThickness="1"
@@ -1053,25 +1046,20 @@
                                         <Border Theme="{StaticResource HapticAdvBlock}">
                                             <StackPanel>
                                                 <TextBlock Text="{loc:Str haptics_toy_input}" Theme="{StaticResource HapticSubHeader}"/>
-                                                <Grid Height="34" Background="Transparent"
+                                                <Grid Theme="{StaticResource OptionRow}" Background="Transparent"
                                                       ToolTip.Tip="{loc:Str haptics_toy_input_sub}">
                                                     <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="Auto" MinWidth="120"/>
+                                                        <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
                                                         <ColumnDefinition Width="*"/>
                                                         <ColumnDefinition Width="Auto" MinWidth="52"/>
                                                     </Grid.ColumnDefinitions>
-                                                    <TextBlock Grid.Column="0" Text="{loc:Str haptics_override_cooldown}"
-                                                               Foreground="{StaticResource TextLightBrush}" FontSize="13"
-                                                               FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                                    <rows:RowLabel Grid.Column="0" Text="{loc:Str haptics_override_cooldown}" Emblem="Long"/>
                                                     <Slider x:Name="SliderHapticOverrideCooldown"
                                                             Grid.Column="1" Theme="{StaticResource PinkSlider}"
                                                             Minimum="5" Maximum="120" Value="30" VerticalAlignment="Center"
                                                             Margin="14,0" ValueChanged="SliderHapticOverrideCooldown_Changed"
                                                             ToolTip.Tip="{loc:Str haptics_override_cooldown_tip}"/>
-                                                    <TextBlock x:Name="TxtHapticOverrideCooldown"
-                                                               Grid.Column="2" Text="30s" Foreground="{DynamicResource PinkBrush}"
-                                                               FontSize="13" FontWeight="Bold" HorizontalAlignment="Right"
-                                                               VerticalAlignment="Center"/>
+                                                    <rows:RowValue Grid.Column="2" x:Name="TxtHapticOverrideCooldown" Text="30s"/>
                                                 </Grid>
                                             </StackPanel>
                                         </Border>
@@ -1080,12 +1068,10 @@
                                         <Border Theme="{StaticResource HapticAdvBlock}">
                                             <StackPanel>
                                                 <TextBlock Text="{loc:Str haptics_funscript}" Theme="{StaticResource HapticSubHeader}"/>
-                                                <Grid Height="34" Background="Transparent" ColumnDefinitions="*,Auto"
+                                                <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ColumnDefinitions="*,Auto"
                                                       ToolTip.Tip="{loc:Str haptics_funscript_sub}">
-                                                    <TextBlock Grid.Column="0" Text="{loc:Str haptics_funscript_vibe}"
-                                                               Foreground="{StaticResource TextLightBrush}" FontSize="13"
-                                                               FontWeight="SemiBold" VerticalAlignment="Center"
-                                                               TextTrimming="CharacterEllipsis"/>
+                                                    <rows:RowLabel Grid.Column="0" Text="{loc:Str haptics_funscript_vibe}" Emblem="Plug"
+                                                                   IsOn="{Binding #ChkHapticFunScriptVibe.IsChecked}"/>
                                                     <CheckBox x:Name="ChkHapticFunScriptVibe"
                                                               Grid.Column="1" Theme="{StaticResource ToggleStyle}"
                                                               VerticalAlignment="Center"
@@ -1101,25 +1087,20 @@
                                         <Border Theme="{StaticResource HapticAdvBlock}">
                                             <StackPanel>
                                                 <TextBlock Text="{loc:Str haptics_luminance}" Theme="{StaticResource HapticSubHeader}"/>
-                                                <Grid Height="34" Background="Transparent"
+                                                <Grid Theme="{StaticResource OptionRow}" Background="Transparent"
                                                       ToolTip.Tip="{loc:Str haptics_luminance_sub}">
                                                     <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="Auto" MinWidth="120"/>
+                                                        <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
                                                         <ColumnDefinition Width="*"/>
                                                         <ColumnDefinition Width="Auto" MinWidth="52"/>
                                                     </Grid.ColumnDefinitions>
-                                                    <TextBlock Grid.Column="0" Text="{loc:Str haptics_luminance_intensity}"
-                                                               Foreground="{StaticResource TextLightBrush}" FontSize="13"
-                                                               FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                                    <rows:RowLabel Grid.Column="0" Text="{loc:Str haptics_luminance_intensity}" Emblem="Much"/>
                                                     <Slider x:Name="SliderHapticLuminance"
                                                             Grid.Column="1" Theme="{StaticResource PinkSlider}"
                                                             Minimum="0" Maximum="100" Value="50" VerticalAlignment="Center"
                                                             Margin="14,0" ValueChanged="SliderHapticLuminance_Changed"
                                                             ToolTip.Tip="{loc:Str haptics_luminance_intensity_tip}"/>
-                                                    <TextBlock x:Name="TxtHapticLuminance"
-                                                               Grid.Column="2" Text="50%" Foreground="{DynamicResource PinkBrush}"
-                                                               FontSize="13" FontWeight="Bold" HorizontalAlignment="Right"
-                                                               VerticalAlignment="Center"/>
+                                                    <rows:RowValue Grid.Column="2" x:Name="TxtHapticLuminance" Text="50%"/>
                                                 </Grid>
                                             </StackPanel>
                                         </Border>
@@ -1129,34 +1110,27 @@
                                             <StackPanel>
                                                 <TextBlock Text="{loc:Str label_dtrh_haptics}" Theme="{StaticResource HapticSubHeader}"/>
 
-                                                <Grid Height="34" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_dtrh_ambient}">
+                                                <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_dtrh_ambient}">
                                                     <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="Auto" MinWidth="120"/>
+                                                        <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
                                                         <ColumnDefinition Width="*"/>
                                                         <ColumnDefinition Width="Auto" MinWidth="52"/>
                                                     </Grid.ColumnDefinitions>
-                                                    <TextBlock Grid.Column="0" Text="{loc:Str haptics_dtrh_ambient_label}"
-                                                               Foreground="{StaticResource TextLightBrush}" FontSize="13"
-                                                               FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                                    <rows:RowLabel Grid.Column="0" Text="{loc:Str haptics_dtrh_ambient_label}" Emblem="Much"/>
                                                     <Slider x:Name="SliderHapticDtrhAmbient"
                                                             Grid.Column="1" Theme="{StaticResource PinkSlider}"
                                                             Minimum="0" Maximum="60" Value="12" VerticalAlignment="Center"
                                                             Margin="14,0" ValueChanged="SliderHapticDtrhAmbient_Changed"/>
-                                                    <TextBlock x:Name="TxtHapticDtrhAmbient"
-                                                               Grid.Column="2" Text="12%" Foreground="{DynamicResource PinkBrush}"
-                                                               FontSize="13" FontWeight="Bold" HorizontalAlignment="Right"
-                                                               VerticalAlignment="Center"/>
+                                                    <rows:RowValue Grid.Column="2" x:Name="TxtHapticDtrhAmbient" Text="12%"/>
                                                 </Grid>
 
                                                 <Border Theme="{StaticResource HapticRowDivider}"/>
 
-                                                <Grid Height="34" ColumnDefinitions="*,Auto">
-                                                    <TextBlock Grid.Column="0" Text="{loc:Str label_dtrh_density}"
-                                                               Foreground="{StaticResource TextLightBrush}" FontSize="13"
-                                                               FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                                <Grid Theme="{StaticResource OptionRow}" ColumnDefinitions="*,Auto">
+                                                    <rows:RowLabel Grid.Column="0" Text="{loc:Str label_dtrh_density}" Emblem="Often"/>
                                                     <ComboBox x:Name="CmbHapticDtrhDensity" Grid.Column="1"
                                                               Width="140" Height="24" VerticalAlignment="Center"
-                                                              Theme="{StaticResource DarkComboBoxStyle}" FontSize="11"
+                                                              Theme="{StaticResource RowComboBoxStyle}"
                                                               SelectedIndex="1" SelectionChanged="CmbHapticDtrhDensity_SelectionChanged">
                                                         <ComboBoxItem Content="{loc:Str btn_density_sparse}"/>
                                                         <ComboBoxItem Content="{loc:Str btn_density_balanced}"/>
@@ -1199,46 +1173,34 @@
                                                         Margin="0,6,0,0" IsVisible="False">
                                                     <Grid ColumnDefinitions="*,16,*">
 
-                                                        <Grid Grid.Column="0" Height="34" Background="Transparent"
+                                                        <Grid Grid.Column="0" Theme="{StaticResource OptionRow}" Background="Transparent"
                                                               ToolTip.Tip="{loc:Str tooltip_adjust_haptic_timing_positive_earlier_negativ}">
                                                             <Grid.ColumnDefinitions>
                                                                 <ColumnDefinition Width="Auto" MinWidth="70"/>
                                                                 <ColumnDefinition Width="*"/>
                                                                 <ColumnDefinition Width="Auto" MinWidth="52"/>
                                                             </Grid.ColumnDefinitions>
-                                                            <TextBlock Grid.Column="0" Text="{loc:Str label_delay_2}"
-                                                                       Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"
-                                                                       VerticalAlignment="Center"/>
+                                                            <rows:RowLabel Grid.Column="0" Text="{loc:Str label_delay_2}" Emblem="When"/>
                                                             <Slider x:Name="SliderVideoHapticDelay"
                                                                     Grid.Column="1" Theme="{StaticResource PinkSlider}"
                                                                     Minimum="-600" Maximum="600" Value="0" Margin="10,0"
                                                                     VerticalAlignment="Center" ValueChanged="SliderVideoHapticDelay_Changed"/>
-                                                            <TextBlock x:Name="TxtVideoHapticDelay"
-                                                                       Grid.Column="2" Text="{loc:Str label_0ms}"
-                                                                       Foreground="{DynamicResource PinkBrush}" FontSize="12"
-                                                                       FontWeight="Bold" HorizontalAlignment="Right"
-                                                                       VerticalAlignment="Center"/>
+                                                            <rows:RowValue Grid.Column="2" x:Name="TxtVideoHapticDelay" Text="{loc:Str label_0ms}"/>
                                                         </Grid>
 
-                                                        <Grid Grid.Column="2" Height="34" Background="Transparent"
+                                                        <Grid Grid.Column="2" Theme="{StaticResource OptionRow}" Background="Transparent"
                                                               ToolTip.Tip="{loc:Str tooltip_live_intensity_control_reduce_if_vibration_is}">
                                                             <Grid.ColumnDefinitions>
                                                                 <ColumnDefinition Width="Auto" MinWidth="70"/>
                                                                 <ColumnDefinition Width="*"/>
                                                                 <ColumnDefinition Width="Auto" MinWidth="52"/>
                                                             </Grid.ColumnDefinitions>
-                                                            <TextBlock Grid.Column="0" Text="{loc:Str label_power_2}"
-                                                                       Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"
-                                                                       VerticalAlignment="Center"/>
+                                                            <rows:RowLabel Grid.Column="0" Text="{loc:Str label_power_2}" Emblem="Much"/>
                                                             <Slider x:Name="SliderVideoHapticPower"
                                                                     Grid.Column="1" Theme="{StaticResource PinkSlider}"
                                                                     Minimum="0" Maximum="100" Value="100" Margin="10,0"
                                                                     VerticalAlignment="Center" ValueChanged="SliderVideoHapticPower_Changed"/>
-                                                            <TextBlock x:Name="TxtVideoHapticPower"
-                                                                       Grid.Column="2" Text="100%"
-                                                                       Foreground="{DynamicResource PinkBrush}" FontSize="12"
-                                                                       FontWeight="Bold" HorizontalAlignment="Right"
-                                                                       VerticalAlignment="Center"/>
+                                                            <rows:RowValue Grid.Column="2" x:Name="TxtVideoHapticPower" Text="100%"/>
                                                         </Grid>
                                                     </Grid>
                                                 </Border>
@@ -1263,124 +1225,95 @@
 
                                                         <Grid ColumnDefinitions="*,16,*" RowDefinitions="Auto,Auto,Auto">
 
-                                                            <Grid Grid.Row="0" Grid.Column="0" Height="34" Background="Transparent"
+                                                            <Grid Grid.Row="0" Grid.Column="0" Theme="{StaticResource OptionRow}" Background="Transparent"
                                                                   ToolTip.Tip="{loc:Str haptics_dsp_sensitivity_tip}">
                                                                 <Grid.ColumnDefinitions>
                                                                     <ColumnDefinition Width="Auto" MinWidth="92"/>
                                                                     <ColumnDefinition Width="*"/>
                                                                     <ColumnDefinition Width="Auto" MinWidth="46"/>
                                                                 </Grid.ColumnDefinitions>
-                                                                <TextBlock Grid.Column="0" Text="{loc:Str haptics_dsp_sensitivity}"
-                                                                           Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"
-                                                                           VerticalAlignment="Center"/>
+                                                                <rows:RowLabel Grid.Column="0" Text="{loc:Str haptics_dsp_sensitivity}" Emblem="Reacts"/>
                                                                 <Slider x:Name="SliderDspSensitivity"
                                                                         Grid.Column="1" Theme="{StaticResource PinkSlider}"
                                                                         Minimum="10" Maximum="300" Value="100" Margin="10,0"
                                                                         VerticalAlignment="Center" ValueChanged="SliderDspSensitivity_Changed"/>
-                                                                <TextBlock x:Name="TxtDspSensitivity"
-                                                                           Grid.Column="2" Text="1.00" Foreground="{DynamicResource PinkBrush}"
-                                                                           FontSize="12" FontWeight="Bold" HorizontalAlignment="Right"
-                                                                           VerticalAlignment="Center"/>
+                                                                <rows:RowValue Grid.Column="2" x:Name="TxtDspSensitivity" Text="1.00"/>
                                                             </Grid>
 
-                                                            <Grid Grid.Row="0" Grid.Column="2" Height="34" Background="Transparent"
+                                                            <Grid Grid.Row="0" Grid.Column="2" Theme="{StaticResource OptionRow}" Background="Transparent"
                                                                   ToolTip.Tip="{loc:Str haptics_dsp_smoothing_tip}">
                                                                 <Grid.ColumnDefinitions>
                                                                     <ColumnDefinition Width="Auto" MinWidth="92"/>
                                                                     <ColumnDefinition Width="*"/>
                                                                     <ColumnDefinition Width="Auto" MinWidth="46"/>
                                                                 </Grid.ColumnDefinitions>
-                                                                <TextBlock Grid.Column="0" Text="{loc:Str haptics_dsp_smoothing}"
-                                                                           Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"
-                                                                           VerticalAlignment="Center"/>
+                                                                <rows:RowLabel Grid.Column="0" Text="{loc:Str haptics_dsp_smoothing}" Emblem="Motion"/>
                                                                 <Slider x:Name="SliderDspSmoothing"
                                                                         Grid.Column="1" Theme="{StaticResource PinkSlider}"
                                                                         Minimum="0" Maximum="95" Value="30" Margin="10,0"
                                                                         VerticalAlignment="Center" ValueChanged="SliderDspSmoothing_Changed"/>
-                                                                <TextBlock x:Name="TxtDspSmoothing"
-                                                                           Grid.Column="2" Text="30%" Foreground="{DynamicResource PinkBrush}"
-                                                                           FontSize="12" FontWeight="Bold" HorizontalAlignment="Right"
-                                                                           VerticalAlignment="Center"/>
+                                                                <rows:RowValue Grid.Column="2" x:Name="TxtDspSmoothing" Text="30%"/>
                                                             </Grid>
 
-                                                            <Grid Grid.Row="1" Grid.Column="0" Height="34" Background="Transparent"
+                                                            <Grid Grid.Row="1" Grid.Column="0" Theme="{StaticResource OptionRow}" Background="Transparent"
                                                                   ToolTip.Tip="{loc:Str haptics_dsp_bass_tip}">
                                                                 <Grid.ColumnDefinitions>
                                                                     <ColumnDefinition Width="Auto" MinWidth="92"/>
                                                                     <ColumnDefinition Width="*"/>
                                                                     <ColumnDefinition Width="Auto" MinWidth="46"/>
                                                                 </Grid.ColumnDefinitions>
-                                                                <TextBlock Grid.Column="0" Text="{loc:Str haptics_dsp_bass}"
-                                                                           Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"
-                                                                           VerticalAlignment="Center"/>
+                                                                <rows:RowLabel Grid.Column="0" Text="{loc:Str haptics_dsp_bass}" Emblem="Loud"/>
                                                                 <Slider x:Name="SliderDspBass"
                                                                         Grid.Column="1" Theme="{StaticResource PinkSlider}"
                                                                         Minimum="0" Maximum="100" Value="40" Margin="10,0"
                                                                         VerticalAlignment="Center" ValueChanged="SliderDspBass_Changed"/>
-                                                                <TextBlock x:Name="TxtDspBass"
-                                                                           Grid.Column="2" Text="40%" Foreground="{DynamicResource PinkBrush}"
-                                                                           FontSize="12" FontWeight="Bold" HorizontalAlignment="Right"
-                                                                           VerticalAlignment="Center"/>
+                                                                <rows:RowValue Grid.Column="2" x:Name="TxtDspBass" Text="40%"/>
                                                             </Grid>
 
-                                                            <Grid Grid.Row="1" Grid.Column="2" Height="34" Background="Transparent"
+                                                            <Grid Grid.Row="1" Grid.Column="2" Theme="{StaticResource OptionRow}" Background="Transparent"
                                                                   ToolTip.Tip="{loc:Str haptics_dsp_rms_tip}">
                                                                 <Grid.ColumnDefinitions>
                                                                     <ColumnDefinition Width="Auto" MinWidth="92"/>
                                                                     <ColumnDefinition Width="*"/>
                                                                     <ColumnDefinition Width="Auto" MinWidth="46"/>
                                                                 </Grid.ColumnDefinitions>
-                                                                <TextBlock Grid.Column="0" Text="{loc:Str haptics_dsp_rms}"
-                                                                           Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"
-                                                                           VerticalAlignment="Center"/>
+                                                                <rows:RowLabel Grid.Column="0" Text="{loc:Str haptics_dsp_rms}" Emblem="Loud"/>
                                                                 <Slider x:Name="SliderDspRms"
                                                                         Grid.Column="1" Theme="{StaticResource PinkSlider}"
                                                                         Minimum="0" Maximum="100" Value="35" Margin="10,0"
                                                                         VerticalAlignment="Center" ValueChanged="SliderDspRms_Changed"/>
-                                                                <TextBlock x:Name="TxtDspRms"
-                                                                           Grid.Column="2" Text="35%" Foreground="{DynamicResource PinkBrush}"
-                                                                           FontSize="12" FontWeight="Bold" HorizontalAlignment="Right"
-                                                                           VerticalAlignment="Center"/>
+                                                                <rows:RowValue Grid.Column="2" x:Name="TxtDspRms" Text="35%"/>
                                                             </Grid>
 
-                                                            <Grid Grid.Row="2" Grid.Column="0" Height="34" Background="Transparent"
+                                                            <Grid Grid.Row="2" Grid.Column="0" Theme="{StaticResource OptionRow}" Background="Transparent"
                                                                   ToolTip.Tip="{loc:Str haptics_dsp_onset_tip}">
                                                                 <Grid.ColumnDefinitions>
                                                                     <ColumnDefinition Width="Auto" MinWidth="92"/>
                                                                     <ColumnDefinition Width="*"/>
                                                                     <ColumnDefinition Width="Auto" MinWidth="46"/>
                                                                 </Grid.ColumnDefinitions>
-                                                                <TextBlock Grid.Column="0" Text="{loc:Str haptics_dsp_onset}"
-                                                                           Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"
-                                                                           VerticalAlignment="Center"/>
+                                                                <rows:RowLabel Grid.Column="0" Text="{loc:Str haptics_dsp_onset}" Emblem="Loud"/>
                                                                 <Slider x:Name="SliderDspOnset"
                                                                         Grid.Column="1" Theme="{StaticResource PinkSlider}"
                                                                         Minimum="0" Maximum="100" Value="25" Margin="10,0"
                                                                         VerticalAlignment="Center" ValueChanged="SliderDspOnset_Changed"/>
-                                                                <TextBlock x:Name="TxtDspOnset"
-                                                                           Grid.Column="2" Text="25%" Foreground="{DynamicResource PinkBrush}"
-                                                                           FontSize="12" FontWeight="Bold" HorizontalAlignment="Right"
-                                                                           VerticalAlignment="Center"/>
+                                                                <rows:RowValue Grid.Column="2" x:Name="TxtDspOnset" Text="25%"/>
                                                             </Grid>
 
-                                                            <Grid Grid.Row="2" Grid.Column="2" Height="34" Background="Transparent"
+                                                            <Grid Grid.Row="2" Grid.Column="2" Theme="{StaticResource OptionRow}" Background="Transparent"
                                                                   ToolTip.Tip="{loc:Str haptics_dsp_max_tip}">
                                                                 <Grid.ColumnDefinitions>
                                                                     <ColumnDefinition Width="Auto" MinWidth="92"/>
                                                                     <ColumnDefinition Width="*"/>
                                                                     <ColumnDefinition Width="Auto" MinWidth="46"/>
                                                                 </Grid.ColumnDefinitions>
-                                                                <TextBlock Grid.Column="0" Text="{loc:Str haptics_dsp_max}"
-                                                                           Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"
-                                                                           VerticalAlignment="Center"/>
+                                                                <rows:RowLabel Grid.Column="0" Text="{loc:Str haptics_dsp_max}" Emblem="Most"
+                                                                               Value="{Binding #SliderDspMax.Value}"/>
                                                                 <Slider x:Name="SliderDspMax"
                                                                         Grid.Column="1" Theme="{StaticResource PinkSlider}"
                                                                         Minimum="50" Maximum="100" Value="100" Margin="10,0"
                                                                         VerticalAlignment="Center" ValueChanged="SliderDspMax_Changed"/>
-                                                                <TextBlock x:Name="TxtDspMax"
-                                                                           Grid.Column="2" Text="100%" Foreground="{DynamicResource PinkBrush}"
-                                                                           FontSize="12" FontWeight="Bold" HorizontalAlignment="Right"
-                                                                           VerticalAlignment="Center"/>
+                                                                <rows:RowValue Grid.Column="2" x:Name="TxtDspMax" Text="100%" Unit="{loc:Str row_unit_at_most}"/>
                                                             </Grid>
                                                         </Grid>
 

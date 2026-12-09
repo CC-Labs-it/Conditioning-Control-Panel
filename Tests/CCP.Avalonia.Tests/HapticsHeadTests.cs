@@ -318,7 +318,7 @@ public sealed class HapticsHeadTests
                     Layout();
                     Assert.True(tab.HapticsSideArt.IsVisible);
                     Assert.True(tab.HapticsSideArt.Bounds.Width > 300, $"plate {tab.HapticsSideArt.Bounds.Width}");
-                    Assert.IsType<global::Avalonia.Media.ImageBrush>(tab.HapticsSideArt.Background);   // vibe.png painted
+                    Assert.IsType<global::Avalonia.Media.ImageBrush>(tab.HapticsSideArt.Tag);   // vibe.png parked (WPF 7.4.5: the card hosts the Live Preview)
                     Assert.Equal(780, grid.ColumnDefinitions[0].MaxWidth);
 
                     grid.Width = 900;

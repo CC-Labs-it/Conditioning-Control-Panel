@@ -37,12 +37,39 @@ public sealed class TabRowsR3Tests
     internal static Control Make(string page) => page switch
     {
         "BambiTakeoverTabView" => new global::ConditioningControlPanel.Avalonia.Views.Tabs.BambiTakeoverTabView(),
+        "HapticsTabView" => new global::ConditioningControlPanel.Avalonia.Views.Tabs.HapticsTabView(),
         _ => throw new ArgumentOutOfRangeException(nameof(page)),
     };
+
+    private static string RepoRoot([System.Runtime.CompilerServices.CallerFilePath] string here = "")
+        => Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here)!, "..", ".."));
+
+    /// <summary>
+    /// The Dollhouse setup rows (WPF 7.4.5 16876c9d44), checked as TEXT: building ChaosHubWindow starts its
+    /// menu music, and a render test must be silent (AGENTS.md), so the window is never constructed here.
+    /// </summary>
+    [Fact]
+    public void Dollhouse_setup_rows_wear_readable_rows_checked_as_text()
+    {
+        var xaml = File.ReadAllText(Path.Combine(RepoRoot(), "CCP.Avalonia", "Views", "Chaos", "ChaosHubWindow.axaml"));
+        Assert.Contains("<StackPanel x:Name=\"SetupBody\" rows:RowHue.Hue=\"#FFE84393\">", xaml);
+        var labels = System.Text.RegularExpressions.Regex.Matches(xaml, "<rows:RowLabel [^>]*Emblem=\"\\w+\"");
+        Assert.Equal(20, labels.Count);
+        foreach (var chk in new[] { "ChkShake", "ChkFlashes", "ChkSkiaFx", "ChkPinTop", "ChkSharedHost", "ChkAnnouncer",
+                     "ChkNarrative", "ChkBackdrop", "ChkTunnel", "ChkDarters", "ChkBoonDraft", "ChkCurses" })
+        {
+            Assert.Contains($"IsOn=\"{{Binding #{chk}.IsChecked}}\"", xaml);
+            Assert.DoesNotMatch($"<CheckBox x:Name=\"{chk}\"[^>]*Content=", xaml);
+        }
+        foreach (var old in new[] { "Text=\"Length\" Theme=\"{StaticResource Lbl}\"", "Text=\"Toy 1\" Theme=\"{StaticResource Lbl}\"",
+                     "Text=\"Effect intensity\" Foreground", "Text=\"Backdrop opacity\" Foreground", "Text=\"Loops\" Foreground" })
+            Assert.DoesNotContain(old, xaml);
+    }
 
     /// <summary>The page's option rows as WPF 7.4.5 writes them (RowLabels in the page's own markup).</summary>
     [Theory]
     [InlineData("BambiTakeoverTabView", 27)]
+    [InlineData("HapticsTabView", 21)]
     public Task Page_reads_as_its_WPF_rows(string page, int rowLabels) => AvaloniaTestDispatcher.RunAsync(() =>
     {
         Boot();
@@ -71,8 +98,19 @@ public sealed class TabRowsR3Tests
                 window.Height = Math.Max(400, Math.Ceiling(view.DesiredSize.Height));
                 Dispatcher.UIThread.RunJobs();
                 Dispatcher.UIThread.RunJobs();
-                using var frame = window.CaptureRenderedFrame();
-                frame?.Save(Path.Combine(evidence, $"{page}.png"));
+                using (var frame = window.CaptureRenderedFrame())
+                    frame?.Save(Path.Combine(evidence, $"{page}.png"));
+
+                // Second still with every fold open, so the rows behind a fold get an eye check too.
+                foreach (var ex in view.GetLogicalDescendants().OfType<Expander>()) ex.IsExpanded = true;
+                Dispatcher.UIThread.RunJobs();
+                view.InvalidateMeasure();
+                view.Measure(new Size(1100, double.PositiveInfinity));
+                window.Height = Math.Max(400, Math.Ceiling(view.DesiredSize.Height));
+                Dispatcher.UIThread.RunJobs();
+                Dispatcher.UIThread.RunJobs();
+                using (var open = window.CaptureRenderedFrame())
+                    open?.Save(Path.Combine(evidence, $"{page}-open.png"));
             }
         }
         finally { window.Close(); }

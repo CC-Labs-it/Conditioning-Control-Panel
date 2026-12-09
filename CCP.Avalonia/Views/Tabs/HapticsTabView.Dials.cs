@@ -105,7 +105,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             SetDspSlider(SliderDspMax, TxtDspMax, a.MaxIntensity * 100, "%");
         }
 
-        private static void SetDspSlider(Slider slider, TextBlock label, double value100, string unit)
+        private static void SetDspSlider(Slider slider, ConditioningControlPanel.Avalonia.Controls.Rows.RowValue label, double value100, string unit)
         {
             var v = Math.Clamp(value100, slider.Minimum, slider.Maximum);
             slider.Value = v;
@@ -332,7 +332,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             CoreSettings.Save();
         }
 
-        private void OnDspSliderChanged(Slider? slider, TextBlock? label, string unit, Action<double> apply)
+        private void OnDspSliderChanged(Slider? slider, ConditioningControlPanel.Avalonia.Controls.Rows.RowValue? label, string unit, Action<double> apply)
         {
             if (slider == null) return;
             if (label != null) label.Text = FormatDsp(slider.Value, unit);
