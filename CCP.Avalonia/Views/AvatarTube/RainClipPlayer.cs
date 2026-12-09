@@ -33,6 +33,16 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube;
         public int FrameCount => _durations.Length;
         public int FrameIndex => _index;
         public event Action<RainClipPlayer>? Completed;
+        /// <summary>Playback speed: 1 plays as encoded, 0.5 at half speed (the 3D tube's loops under Motion Reduced and
+        /// Gentle Visuals). Every frame's time is divided by it; anything not above zero reads as 1.</summary>
+        public double Rate { get => _rate; set => _rate = value > 0 && double.IsFinite(value) ? value : 1; }
+        private double _rate = 1;
+        private long FrameMs(int i) => _rate == 1 ? _durations[i] : Math.Max(1, (long)Math.Round(_durations[i] / _rate));
+        /// <summary>Loaded but kept off its Image until <see cref="Reveal"/>: the 3D tube loads two layers (or the next
+        /// loop) ahead and puts them up in one dispatcher turn. Pause the player before loading it held.</summary>
+        public bool Held { get; set; }
+        /// <summary>Puts a held player's current frame up and lets it run.</summary>
+        public void Reveal() { Held = false; Show(); Resume(); }
         public Func<long> Now { get; set; } = static () => Environment.TickCount64;
         internal bool ManualClock { get; set; } internal bool TimerRunning => _timer.IsRunning; internal long FrameStarted => _frameStartMs; internal int Decodes { get; private set; }
         public async Task Load(Uri source) {
@@ -108,20 +118,20 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube;
             if (!IsReady || IsComplete || _pausedAtMs != null || (_codec == null && _strip == null)) return;
             bool moved = false;
             if (Loop && _durations.Length > 1) { // skip whole cycles after a long gap (sleep): WPF shows the next frame, never replays missed ones
-                long cycle = 0; foreach (int ms in _durations) cycle += ms;
+                long cycle = 0; for (int i = 0; i < _durations.Length; i++) cycle += FrameMs(i);
                 long gap = nowMs - _frameStartMs; if (gap >= cycle) _frameStartMs += gap / cycle * cycle;
             }
-            while (nowMs - _frameStartMs >= _durations[_index]) {
+            while (nowMs - _frameStartMs >= FrameMs(_index)) {
                 if (_index >= _durations.Length - 1) {
                     if (!Loop) { Finish(moved); return; }
-                    _frameStartMs += _durations[_index];
+                    _frameStartMs += FrameMs(_index);
                     if (_durations.Length <= 1) return;
                     _index = 0;
                     if (!DecodeInto(0)) { Finish(moved); return; }
                     moved = true;
                     continue;
                 }
-                _frameStartMs += _durations[_index++];
+                _frameStartMs += FrameMs(_index++);
                 if (!DecodeInto(_index)) { Finish(moved); return; }
                 moved = true;
             }
@@ -153,7 +163,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube;
                 _bitmap = new WriteableBitmap(new PixelSize(_info.Width, _info.Height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul); }
             return _bitmap;
         }
-        private void Show() { if (_bitmap != null) _target.Source = _bitmap; _target.InvalidateVisual(); }
+        private void Show() { if (Held) return; if (_bitmap != null) _target.Source = _bitmap; _target.InvalidateVisual(); }
         public void Pause() { if (_pausedAtMs != null) return; _pausedAtMs = Now(); _timer.Stop(); } public void Resume() { if (_pausedAtMs is not long paused) return; _frameStartMs += Now() - paused; _pausedAtMs = null; if (IsReady && !IsComplete && !ManualClock && (!Loop || _durations.Length > 1)) _timer.Start(); }
         public void Stop() {
             _generation++; _timer.Stop(); _pausedAtMs = null; IsReady = false; IsComplete = false; ReleaseCodec();
