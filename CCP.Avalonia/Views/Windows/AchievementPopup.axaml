@@ -64,7 +64,7 @@
                 <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                     <fx:IconGlyph x:Name="TxtHeaderIcon" Kind="Trophy" Variant="Filled" Size="16" Foreground="{DynamicResource IconGoldBrush}"
                                   VerticalAlignment="Center" Margin="0,0,8,0"/>
-                    <TextBlock x:Name="TxtHeaderText" Text="ACHIEVEMENT UNLOCKED!" Foreground="#FFD700"
+                    <TextBlock x:Name="TxtHeaderText" Text="{loc:Str achievement_unlocked}" Foreground="#FFD700"
                                FontWeight="Bold" FontSize="12" VerticalAlignment="Center"/>
                 </StackPanel>
 
