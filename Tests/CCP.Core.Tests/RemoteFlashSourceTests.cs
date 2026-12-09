@@ -45,6 +45,31 @@ public sealed class RemoteFlashSourceTests
             (RemoteFlashSource.Settings, RemoteFlashSource.Fetch, RemoteFlashSource.Download, RemoteFlashSource.ClipConsumer) = (settings, fetch, download, consumer);
         }
     }
+    /// <summary>Lane s10 item 4: a shown online pick names its URL for the Media Log (WPF logs FlashImage.FilePath, the
+    /// clip URL), whether the overlay showed its poster or its clip copy; a local file names none.</summary>
+    [Fact]
+    public Task ShownPickNamesItsUrlForTheMediaLog() => WithSource(async () =>
+    {
+        var dir = Directory.CreateTempSubdirectory("ccp-clip-url-").FullName;
+        try
+        {
+            var clip = Path.Combine(dir, "clip.mp4");
+            var poster = Path.Combine(dir, "poster.jpg");
+            File.WriteAllBytes(clip, new byte[] { 1, 2, 3 });
+            File.WriteAllBytes(poster, new byte[] { 4 });
+            RemoteFlashSource.Download = (url, _, _) => Task.FromResult<string?>(url == Clip.Url ? clip : poster);
+            RemoteFlashSource.EnsurePrefetch();
+            await RemoteFlashSource.Prefetching;
+            var item = RemoteFlashSource.TryTake(new Random(1))!.Value;
+            Assert.Equal(Clip.Url, RemoteFlashSource.SourceUrlOf(item.PosterPath));
+            Assert.Equal(Clip.Url, RemoteFlashSource.SourceUrlOf(item.ClipPath));
+            Assert.Null(RemoteFlashSource.SourceUrlOf(Path.Combine(dir, "mine.jpg")));
+            Assert.Null(RemoteFlashSource.SourceUrlOf(null));
+            RemoteFlashSource.CleanupCache();
+            Assert.Null(RemoteFlashSource.SourceUrlOf(item.PosterPath));   // released with the pool
+        }
+        finally { Directory.Delete(dir, recursive: true); }
+    });
     [Fact]
     public Task OwnedClipSurvivesDeviceCacheEvictionAndIsReleasedByPanic() => WithSource(async () =>
     {

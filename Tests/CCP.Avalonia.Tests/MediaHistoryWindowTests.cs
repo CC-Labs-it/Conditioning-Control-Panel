@@ -115,6 +115,96 @@ public sealed class MediaHistoryWindowTests
         return Task.CompletedTask;
     });
 
+    /// <summary>Lane s10 item 4, WPF MediaHistoryWindow.xaml.cs:186-354 (ShowPreview with RemoteMediaCache.IsCached,
+    /// ShowRemotePreview fetch false): an online still the device still holds previews at once, from that copy, with no
+    /// fetch and whatever the consent (it reads only what is already here); a copy dropped since the pick (24 h, the
+    /// Scrolller off switch, a purge) is the streamed-only card; a held copy that cannot be read is "no preview".</summary>
+    [Fact]
+    public Task MediaLog_previews_an_online_still_from_the_device_cache_without_a_fetch() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<App>()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        var dir = Directory.CreateTempSubdirectory("ccp-mhw-cache-").FullName;
+        var png = Path.Combine(dir, "held.png");
+        using (var rt = new RenderTargetBitmap(new PixelSize(8, 8))) rt.Save(png);
+        var junk = Path.Combine(dir, "junk.jpg");
+        File.WriteAllBytes(junk, new byte[] { 1, 2, 3 });
+        const string held = "https://images.scrolller.com/held.jpg", unreadable = "https://images.scrolller.com/junk.jpg";
+        var history = new MediaHistoryService(Path.Combine(dir, "media_history.json"));
+        var s = ConditioningControlPanel.CoreSettings.Current;
+        var (before, source, consent) = (App.MediaHistory, s.MediaSource, s.RemoteMediaConsented);
+        var (fetch, cached, file) = (MediaHistoryWindow.FetchRemote, MediaHistoryWindow.RemoteCached, MediaHistoryWindow.RemoteCachedFile);
+        var store = new System.Collections.Generic.Dictionary<string, string> { [held] = png, [unreadable] = junk };
+        MediaHistoryWindow? w = null;
+        try
+        {
+            MediaHistoryWindow.FetchRemote = (u, _) => throw new Xunit.Sdk.XunitException("a row click fetched " + u);
+            MediaHistoryWindow.RemoteCached = u => store.ContainsKey(u);
+            MediaHistoryWindow.RemoteCachedFile = u => store.TryGetValue(u, out var f) ? f : null;
+            App.MediaHistory = history;
+            history.RecordImages(new[] { unreadable });
+            history.RecordImages(new[] { held });
+            (s.MediaSource, s.RemoteMediaConsented) = ("mixed", false);
+
+            w = new MediaHistoryWindow();
+            w.Show();
+            Dispatcher.UIThread.RunJobs();
+            var list = w.FindControl<ListBox>("MediaList")!;
+            bool Shown(string name) => w.FindControl<Control>(name)!.IsVisible;
+            string Missing() => w.FindControl<TextBlock>("PreviewMissing")!.Text ?? "";
+            void Settle(System.Func<bool> done)
+            {
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                while (!done() && sw.Elapsed < System.TimeSpan.FromSeconds(10)) Dispatcher.UIThread.RunJobs();
+            }
+
+            list.SelectedIndex = 0;                                          // held: drawn at once, no consent needed, no fetch
+            Settle(() => Shown("PreviewImage"));
+            Assert.True(Shown("PreviewImage"));
+            Assert.NotNull(w.FindControl<Image>("PreviewImage")!.Source);
+            Assert.False(Shown("PreviewMissing"));
+            Assert.False(Shown("BtnPreviewLoad"));
+            Assert.True(Shown("BtnPreviewCopyLink"));                        // still an online row: link, never a folder
+            Assert.False(Shown("BtnPreviewOpenFolder"));
+            Assert.True(w.Credit.Shown);                                     // "via Scrolller"
+
+            list.SelectedIndex = 1;                                          // held, but not readable
+            Settle(() => Shown("PreviewMissing"));
+            Assert.Equal(Loc.Get("label_no_preview"), Missing());
+            Assert.False(Shown("BtnPreviewLoad"));                           // no consent: no fetch button even then
+
+            store.Remove(held);                                              // expired or switched off since: streamed only
+            list.SelectedIndex = 1;
+            Settle(() => Shown("PreviewMissing"));
+            list.SelectedIndex = 0;
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(Shown("PreviewImage"));
+            Assert.Equal(Loc.Get("label_media_streamed_only"), Missing());
+
+            // Picked while held, dropped before the draw: the re-ask finds nothing and it is the streamed-only card.
+            MediaHistoryWindow.RemoteCached = _ => true;
+            s.RemoteMediaConsented = true;
+            list.SelectedIndex = 1;
+            Settle(() => Missing() == Loc.Get("label_no_preview"));
+            list.SelectedIndex = 0;
+            Settle(() => Shown("PreviewMissing"));
+            Assert.Equal(Loc.Get("label_media_streamed_only"), Missing());
+            Assert.True(Shown("BtnPreviewLoad"));                            // the retry, now that consent allows one
+        }
+        finally
+        {
+            w?.Close();
+            (MediaHistoryWindow.FetchRemote, MediaHistoryWindow.RemoteCached, MediaHistoryWindow.RemoteCachedFile) = (fetch, cached, file);
+            (App.MediaHistory, s.MediaSource, s.RemoteMediaConsented) = (before, source, consent);
+            history.Dispose();
+            Dispatcher.UIThread.RunJobs();
+            Directory.Delete(dir, true);
+        }
+        return Task.CompletedTask;
+    });
+
     /// <summary>WPF ExplorerLauncher (the file selected; its folder when gone or when the desktop cannot
     /// select) and WPF Load preview (only with remote-media consent, only stills, retry after a failed draw).</summary>
     [Fact]
