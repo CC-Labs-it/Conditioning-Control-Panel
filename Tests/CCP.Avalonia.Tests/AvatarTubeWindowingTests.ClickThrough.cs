@@ -48,6 +48,8 @@ public sealed partial class AvatarTubeWindowingTests
     [Fact]
     public async System.Threading.Tasks.Task TheTubeHasOneNativeHookAndItAnswersTransparentOnTheMargin()
     {
+        // The hook is Win32's window procedure: the tube adds none on Linux, where the X11 input shape does this job.
+        if (!OperatingSystem.IsWindows()) Assert.Skip("Windows only: the tube has no native window hook on Linux");
         var hooks = new List<(global::Avalonia.Controls.TopLevel Window, global::Avalonia.Controls.Win32Properties.CustomWndProcHookCallback Hook)>();
         var (savedAdd, savedOrigin) = (Win32Overlay.AddWndProcHook, Win32Overlay.WindowOrigin);
         Win32Overlay.AddWndProcHook = (w, h) => { lock (hooks) hooks.Add((w, h)); };
