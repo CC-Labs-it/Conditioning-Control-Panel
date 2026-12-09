@@ -147,12 +147,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
 
         /// <summary>WPF Mount: lay a sheet over <paramref name="host"/> (the window's root panel) under <paramref name="bar"/>,
         /// and warm its page <see cref="CounterSheetRules.WarmDelayMs"/> after the window is up (<paramref name="warm"/> false:
-        /// a game sheet, made on a press, opens cold).</summary>
-        internal static CounterSheetView Mount(Window door, Panel host, Control bar, string from, Func<Control?>? walletChip = null, bool warm = true)
+        /// a game sheet, made on a press, opens cold). <paramref name="insertAt"/>: WPF Mount's insertAt, the sheet's place
+        /// among the host's children (the launcher's is under its Lockdown veil); -1 = on top.</summary>
+        internal static CounterSheetView Mount(Window door, Panel host, Control bar, string from, Func<Control?>? walletChip = null,
+            bool warm = true, int insertAt = -1)
         {
             var view = new CounterSheetView(door, bar, from, walletChip) { _warms = warm };
             if (host is Grid) { Grid.SetRowSpan(view, 99); Grid.SetColumnSpan(view, 99); }
-            host.Children.Add(view);
+            if (insertAt >= 0 && insertAt <= host.Children.Count) host.Children.Insert(insertAt, view);
+            else host.Children.Add(view);
             view.ScheduleWarm();
             return view;
         }

@@ -42,7 +42,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (MainShellWindow.LockdownActive || _whatsNew != null) return;
             try
             {
-                _whatsNew = new Dialogs.WhatsNewDialog(Loc.GetF("set2_whats_new_title_0", CoreReleaseContent.AppVersion),
+                // WPF xaml.cs:727 titles it "What's New in v" + version; upgrade_notes_title_fmt carries those very
+                // English words (the panel's upgrade notes use it) and keeps the other languages translated.
+                _whatsNew = new Dialogs.WhatsNewDialog(Loc.GetF("upgrade_notes_title_fmt", CoreReleaseContent.AppVersion),
                     CoreReleaseContent.PatchNotes);
                 await _whatsNew.ShowDialogSafe(this);
             }
