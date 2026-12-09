@@ -4,8 +4,7 @@
      Deviations, all forced:
        Style="{StaticResource X}"    -> Theme="{StaticResource X}"  (local ControlThemes below)
        ControlTemplate.Triggers      -> ^:pointerover / ^:disabled styles inside the theme
-       DlgCheckbox BasedOn implicit  -> local copy of Theme/Styles.xaml:DotCheckBoxStyle with a
-                                        Grid instead of a StackPanel, so long labels wrap
+       DlgCheckbox BasedOn implicit  -> BasedOn InputCheckBoxTheme, the implicit CheckBox twin
        ResizeMode="NoResize"         -> CanResize="False"
        Visibility="Collapsed"        -> IsVisible="False"
        Hyperlink                     -> HyperlinkButton NavigateUri (native; replaces Process.Start)
@@ -70,30 +69,13 @@
         <ControlTheme x:Key="DlgSecondaryButton" TargetType="Button" BasedOn="{StaticResource DlgButton}">
             <Setter Property="Background" Value="#3A3A52"/>
         </ControlTheme>
-        <ControlTheme x:Key="DlgCheckbox" TargetType="CheckBox">
+        <!-- WPF MicConsentDialog.xaml:68-73: BasedOn the implicit Inputs.xaml CheckBox (the house 18px dot, white core when
+             checked), so the same here: BasedOn InputCheckBoxTheme, the twin of that implicit style. -->
+        <ControlTheme x:Key="DlgCheckbox" TargetType="CheckBox" BasedOn="{StaticResource InputCheckBoxTheme}">
             <Setter Property="Foreground" Value="#E8E8E8"/>
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="Margin" Value="0,8,0,0"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <ControlTemplate TargetType="CheckBox">
-                    <Grid ColumnDefinitions="Auto,*" Background="Transparent">
-                        <Border x:Name="dot" Width="16" Height="16" CornerRadius="8" Margin="0,0,10,0"
-                                Background="#3A3A48" BorderBrush="#5A5A6A" BorderThickness="1"
-                                VerticalAlignment="Center"/>
-                        <ContentPresenter Grid.Column="1" Content="{TemplateBinding Content}"
-                                          ContentTemplate="{TemplateBinding ContentTemplate}"
-                                          VerticalAlignment="Center"/>
-                    </Grid>
-                </ControlTemplate>
-            </Setter>
-            <Style Selector="^:checked /template/ Border#dot">
-                <Setter Property="Background" Value="{DynamicResource PinkBrush}"/>
-                <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
-            </Style>
-            <Style Selector="^:pointerover /template/ Border#dot">
-                <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
-            </Style>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
         </ControlTheme>
     </Window.Resources>
 
