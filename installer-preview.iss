@@ -15,7 +15,7 @@
 
 #define MyAppName "Conditioning Control Panel Preview"
 #define MyAppVersion "7.4.5"
-#define MyAppPreviewBuild "1207"
+#define MyAppPreviewBuild "1209"
 #define MyAppPublisher "CodeBambi"
 #define MyAppURL "https://github.com/CC-Labs-it/Conditioning-Control-Panel"
 #define MyAppExeName "CCP.Avalonia.exe"
