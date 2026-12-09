@@ -2857,7 +2857,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 // source bytes under a name no player can open.
                 FileTypeChoices = new[]
                 {
-                    new FilePickerFileType("Media (" + srcExt + ")") { Patterns = new[] { "*" + srcExt } },
+                    // WPF xaml.cs:4608: the filter reads "Media (*.mp4)".
+                    new FilePickerFileType("Media (*" + srcExt + ")") { Patterns = new[] { "*" + srcExt } },
                 },
             });
             var destPath = dest?.TryGetLocalPath();
