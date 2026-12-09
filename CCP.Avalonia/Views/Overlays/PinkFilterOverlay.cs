@@ -123,7 +123,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             // WPF OverlayService.cs:657-660 captures endpoints before the gentle timer starts.
             if (_pulseWeight == null && weight != null)
             {
-                _pulseBase = (App.Sessions?.PinkOpacity ?? CoreSettings.Current.PinkFilterOpacity) / 100.0;
+                // WPF StartGentlePulse (:741): base = _rampPinkOpacity ?? setting, and the ramp value is parked by a
+                // voice or sustained hold (:1246), a session ramp (:1333) and a timed payload's raise (:1058).
+                _pulseBase = VoiceOpacity ?? (App.Sessions?.PinkOpacity ?? CoreSettings.Current.PinkFilterOpacity) / 100.0;
+                if (HasTimedPayload) _pulseBase = Math.Max(_pulseBase, PayloadHold.Opacity);
                 _pulsePeak = Math.Min(CoreSettings.Current.PinkFilterOpacity * 2, 100) / 100.0;
             }
             _pulseWeight = weight;
