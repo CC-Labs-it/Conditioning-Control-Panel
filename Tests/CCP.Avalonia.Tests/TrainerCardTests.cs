@@ -322,7 +322,7 @@ public sealed partial class AccountSeedTests
     public void TrainerCardText_MatchesWpfRules()
     {
         Assert.Equal(($"{1.2:F1}M", $"{3.4:F1}k", "999"), (TrainerCardText.Number(1_234_567), TrainerCardText.Number(3_420), TrainerCardText.Number(999)));
-        Assert.Equal(("1.3h", "59m"), (TrainerCardText.Video(75.5), TrainerCardText.Video(59)));
+        Assert.Equal(($"{75.5 / 60:F1}h", "59m"), (TrainerCardText.Video(75.5), TrainerCardText.Video(59)));
         Assert.Equal(("#12", "#-", "#-"), (TrainerCardText.Rank(12), TrainerCardText.Rank(0), TrainerCardText.Rank(null)));
     }
 }
