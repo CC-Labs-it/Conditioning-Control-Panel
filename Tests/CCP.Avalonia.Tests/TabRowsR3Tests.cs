@@ -38,6 +38,7 @@ public sealed class TabRowsR3Tests
     {
         "BambiTakeoverTabView" => new global::ConditioningControlPanel.Avalonia.Views.Tabs.BambiTakeoverTabView(),
         "HapticsTabView" => new global::ConditioningControlPanel.Avalonia.Views.Tabs.HapticsTabView(),
+        "AwarenessTabView" => new global::ConditioningControlPanel.Avalonia.Views.Tabs.AwarenessTabView(),
         _ => throw new ArgumentOutOfRangeException(nameof(page)),
     };
 
@@ -70,6 +71,7 @@ public sealed class TabRowsR3Tests
     [Theory]
     [InlineData("BambiTakeoverTabView", 27)]
     [InlineData("HapticsTabView", 21)]
+    [InlineData("AwarenessTabView", 10)]
     public Task Page_reads_as_its_WPF_rows(string page, int rowLabels) => AvaloniaTestDispatcher.RunAsync(() =>
     {
         Boot();
@@ -81,7 +83,7 @@ public sealed class TabRowsR3Tests
             Dispatcher.UIThread.RunJobs();
 
             var labels = view.GetLogicalDescendants().OfType<RowLabel>().ToList();
-            Assert.Equal(rowLabels, labels.Count);
+            Assert.True(rowLabels == labels.Count, $"{labels.Count} labels: " + string.Join(" | ", labels.Select(l => l.Text)));
             Assert.All(labels, l => Assert.NotNull(l.Emblem));
             Assert.All(labels, l => Assert.False(string.IsNullOrWhiteSpace(l.ShownText), "a row label drew no text"));
 
