@@ -334,6 +334,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             RaceStopTrack();
             _raceTrackClock = null;
             _raceClock = null;
+            if (_racePlayer != null) _racePlayer.Ended -= OnRaceTrackEnded;
             try { _racePlayer?.Dispose(); } catch (Exception ex) { Log.Debug("RaceHost: player dispose: {E}", ex.Message); }
             _racePlayer = null;
         }
