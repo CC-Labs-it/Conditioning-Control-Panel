@@ -1196,10 +1196,12 @@ namespace ConditioningControlPanel.Avalonia.Controls
                 if (!_fogOnly && (layers & AmbientFxLayers.EdgeDrift) != 0) CollectEdge(plusSprites, w, h, intensity);
                 if (!_fogOnly && (layers & AmbientFxLayers.SheenSweep) != 0) CollectSheen(plusSprites, w, h, intensity);
                 CollectBurst(plusSprites, w, h, min);
-                if (plusSprites.Count > 0)
-                    context.Custom(new PlusDrawOp(new Rect(0, 0, w, h), plusSprites.ToArray()));
-                if ((layers & AmbientFxLayers.VaultMotes) != 0) DrawVault(context, w, h);
-                DrawTokens(context, w, h, min);
+                // WPF AmbientFxCanvas.cs:1226-1228: vault motes and bank tokens draw with Plus on the SAME canvas as
+                // the fog and glow, so where they cross it they add light. They join the one additive layer here.
+                CollectTokens(plusSprites, w, h, min);
+                var vault = (layers & AmbientFxLayers.VaultMotes) != 0 ? CollectVault(w, h) : null;
+                if (plusSprites.Count > 0 || vault != null)
+                    context.Custom(new PlusDrawOp(new Rect(0, 0, w, h), plusSprites.ToArray(), vault));
             }
             catch (Exception ex)
             {
@@ -1319,7 +1321,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
         /// scales, which is how everything else on this canvas gets a glow without a second brush.
         /// Drawn last, over the bursts: THE BANK is the thing being read.
         /// </summary>
-        private void DrawTokens(DrawingContext ctx, float w, float h, float min)
+        private void CollectTokens(List<PlusSprite> dst, float w, float h, float min)
         {
             if (_tok == null || _tokN == 0 || _tokDot is not IImmutableBrush brush) return;
             var sprites = new System.Collections.Generic.List<FogSprite>(_tokN * 2);
@@ -1339,9 +1341,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
 
                 AddTokenSprites(sprites, x, y, core, a, p);
             }
-            if (sprites.Count == 0) return;
-            var plus = sprites.ConvertAll(s => new PlusSprite(s.X, s.Y, s.Size, s.Size, s.Alpha, _tokColor, brush));
-            ctx.Custom(new PlusDrawOp(new Rect(0, 0, w, h), plus.ToArray()));
+            foreach (var s in sprites) dst.Add(new PlusSprite(s.X, s.Y, s.Size, s.Size, s.Alpha, _tokColor, brush));
         }
 
         internal static void AddTokenSprites(System.Collections.Generic.List<FogSprite> sprites,
