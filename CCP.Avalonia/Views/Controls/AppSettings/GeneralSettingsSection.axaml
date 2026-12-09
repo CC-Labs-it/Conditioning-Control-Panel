@@ -11,6 +11,8 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+             xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
+             rows:RowHue.TintSliders="True"
              xmlns:feat="clr-namespace:ConditioningControlPanel.Avalonia.Views.Features"
              xmlns:local="clr-namespace:ConditioningControlPanel.Avalonia.Views.Controls.AppSettings"
              x:Class="ConditioningControlPanel.Avalonia.Views.Controls.AppSettings.GeneralSettingsSection"
@@ -40,7 +42,7 @@
 
         <!-- ============================= language ============================= -->
         <Border Theme="{StaticResource SectionPanel}" Padding="0" Margin="0,0,0,10"
-                BorderBrush="{StaticResource SectionHueGeneralBorderBrush}">
+                BorderBrush="{StaticResource SectionHueGeneralBorderBrush}" rows:RowHue.Hue="{StaticResource SectionHueGeneral}">
             <Grid>
                 <Border CornerRadius="11" Background="{StaticResource SectionHueGeneralWashBrush}"/>
                 <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
@@ -53,11 +55,10 @@
                                    Foreground="{StaticResource SectionHueGeneralBrush}" VerticalAlignment="Center" Margin="0"/>
                     </StackPanel>
 
-                    <Grid MinHeight="34" ColumnDefinitions="*,Auto" ToolTip.Tip="{loc:Str set2_general_language_hint}">
-                        <TextBlock Grid.Column="0" Theme="{StaticResource SettingLabel}" Text="{loc:Str label_language}"
-                                   Margin="0,0,14,0" TextTrimming="CharacterEllipsis"/>
+                    <Grid Theme="{StaticResource OptionRow}" ColumnDefinitions="*,Auto" ToolTip.Tip="{loc:Str set2_general_language_hint}">
+                        <rows:RowLabel Grid.Column="0" Text="{loc:Str label_language}" Emblem="Words" Margin="0,0,14,0"/>
                         <ComboBox Grid.Column="1" x:Name="CmbLanguageSetting"
-                                  Theme="{StaticResource DarkComboBoxStyle}" FontSize="11"
+                                  Theme="{StaticResource RowComboBoxStyle}"
                                   Width="190" MinHeight="28" VerticalAlignment="Center"
                                   ToolTip.Tip="{loc:Str set2_general_language_hint}"/>
                     </Grid>
@@ -67,7 +68,7 @@
 
         <!-- ============================== display ============================= -->
         <Border x:Name="DisplayGeneralCard" Theme="{StaticResource SectionPanel}" Padding="0" Margin="0,0,0,10"
-                BorderBrush="{StaticResource SectionHueGeneralBorderBrush}">
+                BorderBrush="{StaticResource SectionHueGeneralBorderBrush}" rows:RowHue.Hue="{StaticResource SectionHueGeneral}">
             <Grid>
                 <Border CornerRadius="11" Background="{StaticResource SectionHueGeneralWashBrush}"/>
                 <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
@@ -83,24 +84,19 @@
                     <!-- Nav rework (2026-10-06, WPF 5a3123f71): the monitor picker lives in Settings > Monitors only. -->
 
                     <!-- The START button's MM:SS while a session runs. Default on; AppSettings.ShowSessionCountdown. -->
-                    <Border Theme="{StaticResource SettingChip}" Margin="0,8,0,0"
-                            ToolTip.Tip="{loc:Str set2_general_show_countdown_tip}">
-                        <Grid MinHeight="22" ColumnDefinitions="*,Auto">
-                            <TextBlock Grid.Column="0" Text="{loc:Str set2_general_show_countdown}"
-                                       Foreground="{DynamicResource TextLightBrush}"
-                                       FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap"
-                                       VerticalAlignment="Center" Margin="0,0,10,0"/>
-                            <CheckBox Grid.Column="1" x:Name="ChkShowSessionCountdown"
-                                      Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
-                        </Grid>
-                    </Border>
+                    <Grid Theme="{StaticResource OptionRow}" Background="Transparent" Margin="0,8,0,0" ColumnDefinitions="*,Auto"
+                          ToolTip.Tip="{loc:Str set2_general_show_countdown_tip}">
+                        <rows:RowLabel Grid.Column="0" Text="{loc:Str set2_general_show_countdown}" Emblem="Long" IsOn="{Binding #ChkShowSessionCountdown.IsChecked}" Margin="0,0,10,0"/>
+                        <CheckBox Grid.Column="1" x:Name="ChkShowSessionCountdown"
+                                  Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                    </Grid>
                 </StackPanel>
             </Grid>
         </Border>
 
         <!-- ============================== startup ============================= -->
         <Border Theme="{StaticResource SectionPanel}" Padding="0" Margin="0,0,0,10"
-                BorderBrush="{StaticResource SectionHueStartupBorderBrush}">
+                BorderBrush="{StaticResource SectionHueStartupBorderBrush}" rows:RowHue.Hue="{StaticResource SectionHueStartup}">
             <Grid>
                 <Border CornerRadius="11" Background="{StaticResource SectionHueStartupWashBrush}"/>
                 <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
@@ -113,65 +109,44 @@
                                    Foreground="{StaticResource SectionHueStartupBrush}" VerticalAlignment="Center" Margin="0"/>
                     </StackPanel>
 
-                    <!-- Four related switches = one 2-column chip grid. ChkWinStart keeps Click (NOT
-                         IsCheckedChanged) on purpose: the handler registers an OS shortcut and may
+                    <!-- Four related switches, one option row each (WPF 7.4.5). ChkWinStart keeps Click
+                         (NOT IsCheckedChanged) on purpose: the handler registers an OS shortcut and may
                          revert the box, and a Click handler does not re-fire when it does. -->
-                    <Grid ColumnDefinitions="*,6,*" RowDefinitions="Auto,Auto">
+                    <StackPanel>
 
-                        <Border Grid.Row="0" Grid.Column="0" Theme="{StaticResource SettingChip}"
-                                ToolTip.Tip="{loc:Str tooltip_launch_automatically_when_windows_starts}">
-                            <Grid MinHeight="22" ColumnDefinitions="*,Auto">
-                                <TextBlock Grid.Column="0" Text="{loc:Str setting_win_start}"
-                                           Foreground="{DynamicResource TextLightBrush}"
-                                           FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap"
-                                           VerticalAlignment="Center" Margin="0,0,10,0"/>
-                                <CheckBox Grid.Column="1" x:Name="ChkWinStart"
-                                          Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
-                            </Grid>
-                        </Border>
+                        <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ColumnDefinitions="*,Auto"
+                              ToolTip.Tip="{loc:Str tooltip_launch_automatically_when_windows_starts}">
+                            <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_win_start}" Emblem="Power" IsOn="{Binding #ChkWinStart.IsChecked}" Margin="0,0,10,0"/>
+                            <CheckBox Grid.Column="1" x:Name="ChkWinStart"
+                                      Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                        </Grid>
 
-                        <Border Grid.Row="0" Grid.Column="2" Theme="{StaticResource SettingChip}"
-                                ToolTip.Tip="{loc:Str tooltip_start_minimized_to_system_tray}">
-                            <Grid MinHeight="22" ColumnDefinitions="*,Auto">
-                                <TextBlock Grid.Column="0" Text="{loc:Str setting_start_hidden}"
-                                           Foreground="{DynamicResource TextLightBrush}"
-                                           FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap"
-                                           VerticalAlignment="Center" Margin="0,0,10,0"/>
-                                <CheckBox Grid.Column="1" x:Name="ChkStartHidden"
-                                          Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
-                            </Grid>
-                        </Border>
+                        <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ColumnDefinitions="*,Auto"
+                              ToolTip.Tip="{loc:Str tooltip_start_minimized_to_system_tray}">
+                            <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_start_hidden}" Emblem="Power" IsOn="{Binding #ChkStartHidden.IsChecked}" Margin="0,0,10,0"/>
+                            <CheckBox Grid.Column="1" x:Name="ChkStartHidden"
+                                      Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                        </Grid>
 
-                        <Border Grid.Row="1" Grid.Column="0" Theme="{StaticResource SettingChip}"
-                                ToolTip.Tip="{loc:Str tooltip_start_the_engine_automatically_on_launch}">
-                            <Grid MinHeight="22" ColumnDefinitions="*,Auto">
-                                <TextBlock Grid.Column="0" Text="{loc:Str setting_auto_run}"
-                                           Foreground="{DynamicResource TextLightBrush}"
-                                           FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap"
-                                           VerticalAlignment="Center" Margin="0,0,10,0"/>
-                                <CheckBox Grid.Column="1" x:Name="ChkAutoRun"
-                                          Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
-                            </Grid>
-                        </Border>
+                        <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ColumnDefinitions="*,Auto"
+                              ToolTip.Tip="{loc:Str tooltip_start_the_engine_automatically_on_launch}">
+                            <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_auto_run}" Emblem="Power" IsOn="{Binding #ChkAutoRun.IsChecked}" Margin="0,0,10,0"/>
+                            <CheckBox Grid.Column="1" x:Name="ChkAutoRun"
+                                      Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                        </Grid>
 
-                        <Border Grid.Row="1" Grid.Column="2" Theme="{StaticResource SettingChip}"
-                                ToolTip.Tip="{loc:Str tooltip_play_a_mandatory_video_when_app_opens}">
-                            <Grid MinHeight="22" ColumnDefinitions="*,Auto">
-                                <TextBlock Grid.Column="0" Text="{loc:Str setting_vid_launch}"
-                                           Foreground="{DynamicResource TextLightBrush}"
-                                           FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap"
-                                           VerticalAlignment="Center" Margin="0,0,10,0"/>
-                                <CheckBox Grid.Column="1" x:Name="ChkVidLaunch"
-                                          Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
-                            </Grid>
-                        </Border>
-                    </Grid>
+                        <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ColumnDefinitions="*,Auto"
+                              ToolTip.Tip="{loc:Str tooltip_play_a_mandatory_video_when_app_opens}">
+                            <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_vid_launch}" Emblem="Many" Subject="Video" IsOn="{Binding #ChkVidLaunch.IsChecked}" Margin="0,0,10,0"/>
+                            <CheckBox Grid.Column="1" x:Name="ChkVidLaunch"
+                                      Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
+                        </Grid>
+                    </StackPanel>
 
                     <!-- Startup video picker, one line. -->
-                    <Grid MinHeight="34" Margin="0,2,0,0" ColumnDefinitions="Auto,*,Auto,Auto"
+                    <Grid Theme="{StaticResource OptionRow}" Margin="0,2,0,0" ColumnDefinitions="Auto,*,Auto,Auto"
                           ToolTip.Tip="{loc:Str tooltip_select_a_specific_video_to_play_on_startup_wh}">
-                        <TextBlock Grid.Column="0" Theme="{StaticResource SettingLabel}"
-                                   Text="{loc:Str label_startup_video}" Margin="0,0,10,0"/>
+                        <rows:RowLabel Grid.Column="0" Text="{loc:Str label_startup_video}" Emblem="Folder" Margin="0,0,10,0"/>
                         <TextBlock Grid.Column="1" x:Name="TxtStartupVideo"
                                    Text="{loc:Str label_random}" TextTrimming="CharacterEllipsis"
                                    Foreground="{DynamicResource PinkBrush}" FontSize="11"
@@ -197,7 +172,7 @@
         <!-- ========================== window & tray ========================== -->
         <!-- Read-only by design: closing always minimises to the tray, there is no setting behind it. -->
         <Border Theme="{StaticResource SectionPanel}" Padding="0" Margin="0,0,0,10"
-                BorderBrush="{StaticResource SectionHueGeneralBorderBrush}">
+                BorderBrush="{StaticResource SectionHueGeneralBorderBrush}" rows:RowHue.Hue="{StaticResource SectionHueGeneral}">
             <Grid>
                 <Border CornerRadius="11" Background="{StaticResource SectionHueGeneralWashBrush}"/>
                 <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
@@ -217,7 +192,7 @@
         <!-- ============================== Deeper ============================= -->
         <Border x:Name="DeeperGeneralCard" CornerRadius="12" Padding="0" Margin="0,0,0,10"
                 Background="{DynamicResource ElevatedSurfaceBrush}"
-                BorderBrush="{StaticResource SectionHueGeneralBorderBrush}" BorderThickness="1">
+                BorderBrush="{StaticResource SectionHueGeneralBorderBrush}" BorderThickness="1" rows:RowHue.Hue="{StaticResource SectionHueGeneral}">
             <Grid>
                 <Border CornerRadius="11" Background="{StaticResource SectionHueGeneralWashBrush}"/>
                 <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
@@ -228,10 +203,8 @@
                         <TextBlock Theme="{StaticResource SectionHeader}" Text="{loc:Str section_deeper}"
                                    Foreground="{DynamicResource DeeperAccentBrush}" VerticalAlignment="Center" Margin="0"/>
                     </StackPanel>
-                    <Grid MinHeight="34" ColumnDefinitions="*,Auto" ToolTip.Tip="{loc:Str tooltip_deeper_enable}">
-                        <TextBlock Grid.Column="0" Theme="{StaticResource SettingLabel}"
-                                   Text="{loc:Str setting_deeper_enable}"
-                                   Margin="0,0,14,0" TextTrimming="CharacterEllipsis"/>
+                    <Grid Theme="{StaticResource OptionRow}" ColumnDefinitions="*,Auto" ToolTip.Tip="{loc:Str tooltip_deeper_enable}">
+                        <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_deeper_enable}" Emblem="Link" IsOn="{Binding #ChkEnableDeeper.IsChecked}" Margin="0,0,14,0"/>
                         <CheckBox Grid.Column="1" x:Name="ChkEnableDeeper"
                                   Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center" IsChecked="True"/>
                     </Grid>
