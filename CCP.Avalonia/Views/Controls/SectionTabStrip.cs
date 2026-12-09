@@ -183,7 +183,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             };
             _track = new Border
             {
-                CornerRadius = new CornerRadius(21), Padding = new Thickness(4), MinHeight = 50,
+                CornerRadius = new CornerRadius(21), Padding = new Thickness(4), MinHeight = 49,   // WPF SectionTabStrip.xaml PillTrack: 38 + 2 x 4 + 2 x 1.5
                 BorderThickness = new Thickness(1.5), BorderBrush = new SolidColorBrush(Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF)),
                 Background = new SolidColorBrush(Color.FromArgb(0x12, 0xFF, 0xFF, 0xFF)),
                 HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
