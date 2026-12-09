@@ -48,14 +48,6 @@ namespace ConditioningControlPanel.Avalonia
             if (System.IO.File.Exists(conf)) setenv("FONTCONFIG_FILE", conf, 0);
         }
 
-        /// <summary>Remembers the log file the sink has open, for the bug report.</summary>
-        internal sealed class ReportLogFile : Serilog.Sinks.File.FileLifecycleHooks
-        {
-            internal volatile string? CurrentFile;
-            public override System.IO.Stream OnFileOpened(string path, System.IO.Stream stream, System.Text.Encoding encoding)
-            { CurrentFile = path; return stream; }
-        }
-
         /// <summary>WPF LogPipeline.VerboseRequested (:65-86): Debug on disk for this run, asked by support either as
         /// <c>--verbose</c> (also <c>-verbose</c>, <c>/verbose</c>) on a shortcut or as <c>CCP_LOG_VERBOSE=1</c> (or true).</summary>
         internal static bool VerboseRequested(string[]? args, Func<string, string?>? env = null)
@@ -76,7 +68,12 @@ namespace ConditioningControlPanel.Avalonia
         public static int Main(string[] args)
         {
             try { return Run(args); }
-            finally { Serilog.Log.CloseAndFlush(); }
+            finally
+            {
+                // WPF App.OnExit:6850: close the session file with its "== end:" line, then flush.
+                Platform.LogPipeline.WriteSessionFooter();
+                Serilog.Log.CloseAndFlush();
+            }
         }
 
         private static int Run(string[] args)
@@ -112,24 +109,29 @@ namespace ConditioningControlPanel.Avalonia
                     return 0;
                 }
             }
-            // WPF logs to a file under UserData/logs (App.xaml.cs:1967, LogPipeline.cs); stderr stays for CI and kc.
-            // ponytail: WPF's path redaction and per-run naming come with the bug-report port.
-            // The bug report attaches the current log file (#3811): WPF names it session-*.log, this head
-            // ccp-avalonia-*.log, so the file sink reports what it opened, rollovers included.
-            var reportLog = new ReportLogFile();
-            ConditioningControlPanel.Services.BugReportService.SessionLogFile = () => reportLog.CurrentFile;
+            // WPF App.xaml.cs:2405-2431 and Services/Logging/LogPipeline.cs: one session-yyyyMMdd-HHmmss.log per run
+            // under UserData/logs (a temp folder when that cannot be created), with WPF's header, footer, category
+            // column, redaction, repeat cap, 8 MB cap and retention. Stderr stays for CI and kc.
+            string logsDir;
+            try
+            {
+                logsDir = System.IO.Path.Combine(ConditioningControlPanel.CorePaths.UserData, "logs");
+                System.IO.Directory.CreateDirectory(logsDir);
+            }
+            catch
+            {
+                logsDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ConditioningControlPanel", "logs");
+                try { System.IO.Directory.CreateDirectory(logsDir); } catch { }
+            }
             // WPF LogPipeline.cs:96-146: Debug reaches only the flight recorder ring; stderr and the file keep their floor.
             var floor = Views.Windows.TabSwitchTiming.Enabled ? Serilog.Events.LogEventLevel.Debug : Serilog.Events.LogEventLevel.Information;
-            var recorder = Platform.FlightRecorder.Install(System.IO.Path.Combine(ConditioningControlPanel.CorePaths.UserData, "logs"));
-            Serilog.Log.Logger = new Serilog.LoggerConfiguration().MinimumLevel.Debug()
-                .WriteTo.Sink(recorder)
-                .WriteTo.Sink(new StderrSink(), restrictedToMinimumLevel: floor)
-                .WriteTo.File(System.IO.Path.Combine(ConditioningControlPanel.CorePaths.UserData, "logs", "ccp-avalonia-.log"),
-                    restrictedToMinimumLevel: VerboseRequested(args) ? Serilog.Events.LogEventLevel.Debug : floor,   // WPF LogPipeline.cs:146-150
-                    rollingInterval: Serilog.RollingInterval.Day, retainedFileCountLimit: 14,
-                    fileSizeLimitBytes: 10_000_000, rollOnFileSizeLimit: true,
-                    flushToDiskInterval: TimeSpan.FromSeconds(1), hooks: reportLog)
-                .CreateLogger();
+            var recorder = Platform.FlightRecorder.Install(logsDir);
+            Serilog.Log.Logger = Platform.LogPipeline.Build(logsDir, VerboseRequested(args), recorder, floor, (new StderrSink(), floor));
+            // WPF App.xaml.cs:471: the bug report attaches THIS session's file.
+            ConditioningControlPanel.Services.BugReportService.SessionLogFile = () => Platform.LogPipeline.SessionFilePath;
+            // WPF App.xaml.cs:2438: the runtime version and the memory baseline.
+            Serilog.Log.Information("Application starting v{Version} | workingSet {WS}MB",
+                Platform.LogPipeline.VersionProvider(), Environment.WorkingSet / (1024 * 1024));
             Platform.CrashLog.Install();
             // WPF App.xaml.cs:2395: repair a damaged Windows bundle before opening any window.
             if (OperatingSystem.IsWindows() && !Platform.NativeBundleGuard.VerifyOrRepair()) return 1;
@@ -370,7 +372,13 @@ namespace ConditioningControlPanel.Avalonia
             }
 
             // WPF App.xaml.cs:4069: end protection after initialization, not an intermediate splash frame.
-            App.DesktopStartupCompleted = instance.EndStartupPhase;
+            App.DesktopStartupCompleted = () =>
+            {
+                instance.EndStartupPhase();
+                // WPF App.xaml.cs:2445-2449: "App ready in N ms" at the first idle frame after startup.
+                global::Avalonia.Threading.Dispatcher.UIThread.Post(Platform.LogPipeline.LogAppReady,
+                    global::Avalonia.Threading.DispatcherPriority.ApplicationIdle);
+            };
             App.Handoffs = handoffs;
             var app = BuildAvaloniaApp().AfterPlatformServicesSetup(_ => Platform.CrashLog.RegisterDispatcherLast());
 #if DEBUG

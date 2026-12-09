@@ -2382,7 +2382,7 @@ namespace ConditioningControlPanel.Avalonia
             => global::ConditioningControlPanel.Services.Reset.UiThreadExit.Begin(0,
                 () => Serilog.Log.Warning("Exit still running after {Ms} ms at step {Step}; killing the process", graceMs, _exitStep),
                 exit: _ => { },   // the lifetime is already exiting; only the backstop is wanted
-                terminate: terminate ?? (_ => { Serilog.Log.CloseAndFlush(); System.Diagnostics.Process.GetCurrentProcess().Kill(); }),
+                terminate: terminate ?? (_ => { Platform.LogPipeline.WriteSessionFooter(); System.Diagnostics.Process.GetCurrentProcess().Kill(); }),
                 graceMs: graceMs);
 
         private void OnDesktopExit(object? sender, ControlledApplicationLifetimeExitEventArgs e)

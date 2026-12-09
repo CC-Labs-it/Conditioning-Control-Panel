@@ -32,10 +32,13 @@ internal sealed class CrashLog
 
     internal static void Install()
     {
-        Current = new CrashLog(Path.Combine(CorePaths.UserData, "logs"), CoreReleaseContent.AppVersion, ShowError);
+        // The version comes from the head's assembly: Install runs before App.Initialize seeds CoreReleaseContent,
+        // which still answers "0.0.0" here (WPF reads its UpdateService constant).
+        Current = new CrashLog(Path.Combine(CorePaths.UserData, "logs"), LogPipeline.VersionProvider(), ShowError);
         Current.Rotate();
         RenderFailureReport.WarmAdapters();   // WPF App.xaml.cs:2540: the crash path only prints the list
-        AppDomain.CurrentDomain.UnhandledException += (_, e) => Current?.DomainFault(e, Serilog.Log.CloseAndFlush);
+        // WPF App.xaml.cs:2618-2631: a terminating fault closes the session file with its footer.
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => Current?.DomainFault(e, LogPipeline.WriteSessionFooter);
         TaskScheduler.UnobservedTaskException += Current.TaskFault;
     }
 
@@ -92,6 +95,8 @@ internal sealed class CrashLog
 
     private static void BeginExit() => BeginExit(() =>
     {
+        // WPF App.xaml.cs:2584: the render-failure exit writes the session footer before it terminates.
+        try { LogPipeline.WriteSessionFooter(); } catch { }
         try { Serilog.Log.CloseAndFlush(); } catch { }
         Environment.Exit(1);
     }, () => Environment.FailFast("Unrecoverable render failure"), 5000);

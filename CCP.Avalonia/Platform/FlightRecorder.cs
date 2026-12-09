@@ -5,29 +5,31 @@ using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Logging;
 using Serilog.Core;
 using Serilog.Events;
-using Serilog.Formatting.Display;
 
 namespace ConditioningControlPanel.Avalonia.Platform;
 
 // WPF Services/Logging/FlightRecorderSink.cs: the last 4,096 events, Debug included, kept in memory and
-// written to logs/diag-*.log on an error, a crash or a bug report. WPF redacts through its enricher;
-// this head has none, so the dump is redacted as it is written.
+// written to logs/diag-*.log on an error, a crash or a bug report. Values arrive redacted by the pipeline's
+// enricher (Platform/LogPipeline.cs), and each line goes through WPF's CcpLineFormatter, which redacts the
+// finished line too (an interpolated message carries its path in the template, where no enricher sees it).
 internal sealed class FlightRecorder : ILogEventSink
 {
     internal const int Capacity = 4096;
     internal const int KeepDumps = 5;
     private const int AutoDumpCooldownMs = 60_000;
 
-    private static readonly MessageTemplateTextFormatter Formatter =
-        new("{Timestamp:yyyy-MM-dd HH:mm:ss.fff} [{Level:u3}] {Message:lj}{NewLine}{Exception}");
-
     private readonly LogEvent?[] _ring = new LogEvent?[Capacity];
     private readonly object _gate = new();
     private readonly string _logsDir;
+    private readonly string _sessionId;
     private int _next;
     private long _lastAutoDump = -AutoDumpCooldownMs;
 
-    internal FlightRecorder(string logsDir) => _logsDir = logsDir;
+    internal FlightRecorder(string logsDir, string? sessionId = null)
+    {
+        _logsDir = logsDir;
+        _sessionId = sessionId ?? LogPipeline.SessionId;
+    }
 
     internal static FlightRecorder? Current;
 
@@ -78,6 +80,7 @@ internal sealed class FlightRecorder : ILogEventSink
             var events = new LogEvent?[Capacity];
             int start;
             lock (_gate) { Array.Copy(_ring, events, Capacity); start = _next; }
+            var formatter = new CcpLineFormatter();
             var sb = new StringBuilder(64 * 1024);
             int count = 0;
             using (var sw = new StringWriter(sb))
@@ -87,15 +90,16 @@ internal sealed class FlightRecorder : ILogEventSink
                 {
                     var e = events[(start + i) % Capacity];
                     if (e == null) continue;
-                    try { Formatter.Format(e, sw); count++; } catch { }
+                    try { formatter.Format(e, sw); count++; } catch { }
                 }
             }
             if (count == 0) return null;
             var safeReason = Sanitise(reason);
-            var header = $"== CCP diag dump reason={safeReason} v{CoreReleaseContent.AppVersion} pid {Environment.ProcessId} {DateTime.Now:yyyy-MM-dd HH:mm:ss zzz} events={count} =={Environment.NewLine}";
+            // WPF FlightRecorderSink.cs:1327-1331, word for word.
+            var header = $"== CCP diag dump reason={safeReason} v{SafeVersion()} session {_sessionId} {DateTime.Now:yyyy-MM-dd HH:mm:ss zzz} events={count} =={Environment.NewLine}";
             Directory.CreateDirectory(_logsDir);
             var path = Path.Combine(_logsDir, $"diag-{DateTime.Now:yyyyMMdd-HHmmss}-{safeReason}.log");
-            File.WriteAllText(path, header + LogRedactor.Redact(sb.ToString()), Encoding.UTF8);
+            File.WriteAllText(path, header + sb.ToString(), Encoding.UTF8);
             Prune();
             return path;
         }
@@ -126,6 +130,12 @@ internal sealed class FlightRecorder : ILogEventSink
             }
         }
         catch { }
+    }
+
+    private static string SafeVersion()
+    {
+        try { return LogPipeline.VersionProvider() ?? "?"; }
+        catch { return "?"; }
     }
 
     private static string Sanitise(string reason)
