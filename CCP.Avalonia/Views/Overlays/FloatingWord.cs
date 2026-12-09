@@ -179,7 +179,7 @@ internal sealed class FloatingWord : Window
         if (owner == null || !owner.IsVisible || string.IsNullOrWhiteSpace(word)) return null;
         try
         {
-            var w = new FloatingWord(word, pink, small ? 22 : 34, AmbientFxCanvas.Env.Level, AmbientFxCanvas.Env.AllowFeedbackParticles);   // a poke: kept on the CPU path (fix3 pop 1b)
+            var w = new FloatingWord(word, pink, small ? 22 : 34, AmbientFxCanvas.Env.Level, AmbientFxCanvas.Env.FeedbackParticlesAllowedByLevel);   // WPF FloatingWord.cs:107: ParticlesAllowedByLevel, kept on CPU path
             var k = owner.DesktopScaling > 0 ? owner.DesktopScaling : 1;
             var size = owner.ClientSize;
             w.WindowStartupLocation = WindowStartupLocation.Manual;

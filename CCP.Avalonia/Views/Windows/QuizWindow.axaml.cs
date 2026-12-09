@@ -1145,7 +1145,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 var path = ResolveDrone("quiz_drone.mp3");
                 if (!System.IO.File.Exists(path)) path = ResolveDrone("00 Bimbo Drone.mp3");
                 if (System.IO.File.Exists(path))
+                {
                     _drone = PlayDrone(path!, GetVolume(0.35f), true, () => { });
+                    if (_drone != null)
+                        Services.Audio.RecentSounds.Shared.Note("quiz-drone", path, CoreEngine.IsRunning || CoreSession.IsSessionRunning, false, DateTime.Now);
+                }
             }
             catch (Exception ex) { Log.Debug(ex, "Quiz drone playback failed"); StopDrone(); }
         }

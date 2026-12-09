@@ -21,6 +21,7 @@ public partial class SettingsTabView
     // WPF binds discovery on App.DeeperHost (App.xaml.cs:3520), apart from the library bridge's own host
     // (BrowserEnhancementBridge.cs:21), so a library re-evaluation never touches a discovered enhancement.
     private readonly EnhancementHostService _browserDiscoveryHost = new();
+    private IDisposable? _browserDiscoveryAchievements;
     private WebHostVideoTimeSource? _browserDiscoverySource;
     private CancellationTokenSource? _browserDiscoveryCancellation;
     private bool _browserDiscoveryPanicStopped;
@@ -37,7 +38,7 @@ public partial class SettingsTabView
         Interlocked.Increment(ref _browserPanicGeneration);
         _browserDiscoverySource?.RetirePlayback();
         _browserWebcamPromptShownForUrl = null;
-        StopBrowserDiscovery();
+        StopBrowserDiscovery(suppressCompletion: true);
         StopBrowserEnhancement();
     }
 
@@ -48,17 +49,33 @@ public partial class SettingsTabView
     }
 
     /// <summary>Navigation start, panic, detach and engine stop: cancel and unbind the discovered enhancement.</summary>
-    internal void StopBrowserDiscovery()
+    internal void StopBrowserDiscovery(bool suppressCompletion = false)
     {
         CancelBrowserDiscovery();
-        UnloadBrowserDiscovery();
+        UnloadBrowserDiscovery(suppressCompletion);
     }
 
-    private void UnloadBrowserDiscovery()
+    private void UnloadBrowserDiscovery(bool suppressCompletion = false)
     {
-        _browserDiscoveryHost.Unload();
-        _browserDiscoverySource?.Dispose();
+        var achievements = _browserDiscoveryAchievements;
+        _browserDiscoveryAchievements = null;
+        var source = _browserDiscoverySource;
         _browserDiscoverySource = null;
+        // Panic, Six-Blink Stop and Bind failures must unsubscribe before Unload so duration-less Stop fallback never credits.
+        if (suppressCompletion)
+        {
+            achievements?.Dispose();
+            achievements = null;
+        }
+        try
+        {
+            _browserDiscoveryHost.Unload();
+        }
+        finally
+        {
+            achievements?.Dispose();
+            source?.Dispose();
+        }
     }
     internal Func<string, CancellationToken, Task<Enhancement?>>? BrowserDiscoveryFetch;
     internal Func<CancellationToken, Task>? BrowserDiscoveryDelay;
@@ -132,10 +149,12 @@ public partial class SettingsTabView
             var webcam = new BrowserEnhancementWebcam();
             // WPF BrowserAutoDiscovery.cs:167 binds on the real dispatcher, which runs Speak (IActionDispatcher.cs:374).
             var dispatcher = new SpeakActionDispatcher(BrowserSpeakSessionFactory ?? BrowserSpeakRuntime.CreateSession, new BrowserEnhancementDispatcher());
+            _browserDiscoveryAchievements?.Dispose();
+            _browserDiscoveryAchievements = App.WatchEnhancementCompletions(_browserDiscoveryHost);
             if (!_browserDiscoveryHost.Bind(source, source.Attach, source.Detach, dispatcher, webcam))
             {
                 webcam.Dispose();
-                StopBrowserDiscovery();
+                StopBrowserDiscovery(suppressCompletion: true);
                 return;
             }
             var name = string.IsNullOrEmpty(enhancement.Metadata?.Name) ? "(untitled)" : enhancement.Metadata.Name;

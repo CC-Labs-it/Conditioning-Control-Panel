@@ -202,10 +202,59 @@ public sealed class PanelQuietTests
         {
             var text = File.ReadAllText(f);
             return text.Contains("Env.AllowAmbientLoops ") || text.Contains("Env.AllowAmbientLoops)")
-                || text.Contains("Env.AllowAmbientLoops;") || text.Contains("Env.AllowParticles");
+                || text.Contains("Env.AllowAmbientLoops;") || text.Contains("Env.AllowParticles")
+                || text.Contains("Env.AllowFeedbackParticles");
         }).Select(Path.GetFileName).ToArray();
         Assert.True(bad.Length == 0, "asks the panel gate: " + string.Join(", ", bad));
     }
+
+    [Fact]
+    public void AllowFeedbackParticles_respects_PanelQuiet() => Run(() =>
+    {
+        Assert.False(Env.PanelQuiet);
+        Assert.True(Env.AllowFeedbackParticles);
+        Assert.True(Env.FeedbackParticlesAllowedByLevel);
+
+        Env.SetShowRunning(true); Flush();
+        Assert.True(Env.PanelQuiet);
+        Assert.False(Env.AllowFeedbackParticles);
+        Assert.True(Env.FeedbackParticlesAllowedByLevel);
+
+        Env.SetShowRunning(false); Flush();
+        Assert.False(Env.PanelQuiet);
+        Assert.True(Env.AllowFeedbackParticles);
+
+        Env.SetLockdownRunning(true); Flush();
+        Assert.True(Env.PanelQuiet);
+        Assert.False(Env.AllowFeedbackParticles);
+        Assert.True(Env.FeedbackParticlesAllowedByLevel);
+
+        Env.SetLockdownRunning(false); Flush();
+        Assert.False(Env.PanelQuiet);
+        Assert.True(Env.AllowFeedbackParticles);
+    });
+
+    [Fact]
+    public void Panel_burst_stands_down_while_PanelQuiet_but_show_canvas_bursts() => Run(() =>
+    {
+        var panelCanvas = new AmbientFxCanvas { Width = 300, Height = 200 };
+        var showCanvas = new AmbientFxCanvas { Width = 300, Height = 200, RunDuringShow = true };
+        var w = new Window { Width = 300, Height = 200, Content = new Grid { Children = { panelCanvas, showCanvas } } };
+        w.Show(); w.Activate(); Flush();
+        try
+        {
+            Env.SetShowRunning(true); Flush();
+            panelCanvas.Burst(150, 100, null, 80);
+            showCanvas.Burst(150, 100, null, 80);
+            Assert.Equal(0, panelCanvas.BurstCount);
+            Assert.Equal(80, showCanvas.BurstCount);
+
+            Env.SetShowRunning(false); Flush();
+            panelCanvas.Burst(150, 100, null, 80);
+            Assert.Equal(80, panelCanvas.BurstCount);
+        }
+        finally { w.Close(); }
+    });
 
     private static string RepoRoot([CallerFilePath] string here = "") =>
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here)!, "..", ".."));

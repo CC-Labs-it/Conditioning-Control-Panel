@@ -810,6 +810,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         public void Duck(int strength)
         {
             if (CoreSettings.Current?.MasterVolume == 0) return; // as WPF: nothing of ours will play
+            var caller = CoreAudio.CurrentDuckCaller;
             lock (_duckLock)
             {
                 _duckCount++;
@@ -825,6 +826,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 LayeredAudio.Instance?.ApplyDuck((float)(1 - keep));
                 Enqueue(() => DuckSweep(keep, epoch));
             }
+            // WPF AudioService.cs:976,1013: record every duck that really lowers other apps with its caller.
+            try { RecentSounds.Shared.Note("duck", caller, CoreEngine.IsRunning || CoreSession.IsSessionRunning, false, DateTime.Now); }
+            catch (Exception ex) { Log.Debug("[Audio] recent-sounds duck note failed: {E}", ex.Message); }
         }
 
         public void Unduck(long generation)
