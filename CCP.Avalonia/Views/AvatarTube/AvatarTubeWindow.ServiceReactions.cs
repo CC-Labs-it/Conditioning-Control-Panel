@@ -20,6 +20,8 @@ public partial class AvatarTubeWindow
     private int _subliminalCounter;
     private int _bubblePopCounter;
     private int _mindWipeCounter;
+    private int _brainDrainCounter;
+    private Platform.BrainDrainPlayer? _reactionBrainDrain;
     private BubbleCountScheduler? _reactionGame;
     private int _gameReactionGeneration;
     internal Action<string>? GameReactionSink;
@@ -45,6 +47,9 @@ public partial class AvatarTubeWindow
         Overlays.BubbleOverlay.Popped += OnTubeBubblePopped;
         Overlays.BubbleOverlay.Missed += OnTubeBubbleMissed;
         Platform.MindWipePlayer.Triggered += OnTubeMindWipeTriggered;
+        // WPF AvatarTubeWindow.xaml.cs:331-335: Brain Drain clips get an occasional reaction too.
+        _reactionBrainDrain = Platform.BrainDrainPlayer.Instance;
+        if (_reactionBrainDrain != null) _reactionBrainDrain.Triggered += OnTubeBrainDrainTriggered;
         _reactionMainShell = _parentWindow as Windows.MainShellWindow;
         if (_reactionMainShell != null) _reactionMainShell.EngineStopped += OnTubeEngineStopped;
     }
@@ -65,6 +70,8 @@ public partial class AvatarTubeWindow
         Overlays.BubbleOverlay.Popped -= OnTubeBubblePopped;
         Overlays.BubbleOverlay.Missed -= OnTubeBubbleMissed;
         Platform.MindWipePlayer.Triggered -= OnTubeMindWipeTriggered;
+        if (_reactionBrainDrain != null) _reactionBrainDrain.Triggered -= OnTubeBrainDrainTriggered;
+        _reactionBrainDrain = null;
         if (_reactionMainShell != null) _reactionMainShell.EngineStopped -= OnTubeEngineStopped;
         _reactionMainShell = null;
     }
@@ -215,6 +222,12 @@ public partial class AvatarTubeWindow
     private void OnTubeMindWipeTriggered() => PostServiceReaction(() =>
     {
         if (++_mindWipeCounter % 6 == 0) GiggleFromCategory("MindWipe");
+    });
+
+    // WPF AvatarTubeWindow.Reactions.cs:616-626: react to 1 in 6 Brain Drain clips.
+    private void OnTubeBrainDrainTriggered(object? sender, EventArgs e) => PostServiceReaction(() =>
+    {
+        if (++_brainDrainCounter % 6 == 0) GiggleFromCategory("BrainDrain");
     });
 
     // WPF AvatarTubeWindow.Reactions.cs:631-635: stop retires queued ambient reactions from the ended run,

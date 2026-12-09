@@ -55,6 +55,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 try { if (_rosterAvatarSwitchPending) CancelAvatarSwitch(finishRoster: true); } catch { }
                 try { _stopSpoken(); } catch { }
                 _stopSpoken = static () => { };
+                try { PanicStopEmoteLine(); } catch { }   // the line's talk clips stop with its voice
                 try { _stopNoteClip(); } catch { }
                 _stopNoteClip = static () => { };
                 // WPF KillAllAudio -> Subliminal.Stop (App.xaml.cs:1293): a trigger whisper plays while the

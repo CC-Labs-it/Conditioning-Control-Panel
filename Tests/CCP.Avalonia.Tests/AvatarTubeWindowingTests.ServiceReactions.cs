@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -93,6 +94,9 @@ public sealed partial class AvatarTubeWindowingTests
                 shell.Show(); Dispatcher.UIThread.RunJobs();
                 var tube = shell.Tube!; Assert.NotNull(tube);
                 tube.SpeechClock = clock; tube.TriggerLoopScheduler = static (_, _) => static () => { };
+                // WPF Speech.cs:646-661: a preset line waits the flat 0.6 s lead-in; these cadence checks take it at once.
+                var gaps = tube.SpeechDelayScheduler;
+                tube.SpeechDelayScheduler = (delay, fire) => { if (delay == TimeSpan.FromSeconds(0.6)) { fire(); return static () => { }; } return gaps(delay, fire); };
                 body(shell, tube, clock, player, subAudio);
             }
             finally
@@ -152,6 +156,42 @@ public sealed partial class AvatarTubeWindowingTests
             shell.OnEngineStopped(); Dispatcher.UIThread.RunJobs();
             Assert.False(tube.HasBubbleUp);
         });
+
+    // WPF AvatarTubeWindow.xaml.cs:331-335 + Reactions.cs:616-626: every sixth Brain Drain clip gets a line.
+    [Fact]
+    public async Task BrainDrainClipsDrawALineOneInSixAndDetachOnClose()
+    {
+        var old = BrainDrainPlayer.Instance;
+        var player = new BrainDrainPlayer((_, _) => null);
+        BrainDrainPlayer.Instance = player;
+        var field = typeof(BrainDrainPlayer).GetField("Triggered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        void Fire() => ((EventHandler?)field.GetValue(player))?.Invoke(player, EventArgs.Empty);
+        try
+        {
+            await RunServiceReactionTest((shell, tube, clock, _, _) =>
+            {
+                var s = CoreSettings.Current;
+                for (var i = 0; i < (CoreMods.GetPhrases("BrainDrain")?.Length ?? 0); i++) s.DisabledPhraseIds.Add($"BrainDrain:{i}");
+                s.CustomCompanionPhrases.Add(new() { Id = "c-drain", Category = "BrainDrain", Text = "brain drain custom", Enabled = true });
+                tube.SpeechAudioPlayer = (_, _, _, done) => done?.Invoke();
+
+                for (var i = 0; i < 5; i++) Fire();
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(tube.HasBubbleUp);
+                Fire(); Dispatcher.UIThread.RunJobs();
+                Assert.True(tube.HasBubbleUp); Assert.Equal("brain drain custom", FinishLine(tube));
+                tube.EndSpeechBubble(); Dispatcher.UIThread.RunJobs(); clock.Advance(TimeSpan.FromSeconds(10));
+
+                tube.Close(); Dispatcher.UIThread.RunJobs();
+                var handlers = (EventHandler?)field.GetValue(player);
+                Assert.True(handlers == null || handlers.GetInvocationList().All(d => !ReferenceEquals(d.Target, tube)));
+                for (var i = 0; i < 6; i++) Fire();
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(tube.HasBubbleUp);
+            });
+        }
+        finally { player.Stop(); BrainDrainPlayer.Instance = old; }
+    }
 
     [Fact]
     public Task EngineStopSilencesReactionsAndStopWinsOverQueuedStart() =>

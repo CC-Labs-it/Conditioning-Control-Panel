@@ -57,9 +57,9 @@ public partial class AvatarTubeWindow
         try { Dispatcher.UIThread.Post(() => { if (!_avatarSetsClosed) _ = RefreshRainPlayback(); }, DispatcherPriority.Normal); }
         catch (Exception ex) { Serilog.Log.Debug("Avatar tube: Rain look refresh failed ({Error})", ex.Message); }
     }
-    private string? ResolveRainReaction(string emotionLineId) => _rainMap?["stemPrefix"] is not JObject prefixes || string.IsNullOrEmpty(emotionLineId) ? null
-        : prefixes.Properties().Where(p => emotionLineId.StartsWith(p.Name, StringComparison.OrdinalIgnoreCase)).Select(p => (string?)p.Value)
-            .FirstOrDefault(clip => !string.IsNullOrEmpty(clip) && RainPackReader.IsValidClip(clip) && (_rainPack == null || _rainPack.Clips.ContainsKey(clip)));
+    // WPF ResolveReaction (CirceEmotes.cs:888-904): stem prefix longest first, then mood, through the Core map.
+    private string? ResolveRainReaction(string emotionLineId, string? mood = null) => _emoteMap == null ? null
+        : EmoteLinePlan.ResolveReaction(_emoteMap, emotionLineId, mood);
     internal async Task RefreshRainPlayback() {
         StopRainPlayback();
         StopLegacyGif();
@@ -71,9 +71,15 @@ public partial class AvatarTubeWindow
                 hash => (_rainPack = RainPackReader.TryRead(RainPackRoot, hash))?.Folder, ResolveV1EmoteFolder);
             UpdateGenerationPill();
             if (_rainFolder == null) { if (!IsPortraitMode) await LoadLegacyGifAsync(_currentAvatarSet); return; }
-            using var stream = OpenRainFile("emotes.json");
-            using var map = new StreamReader(stream);
-            _rainMap = JObject.Parse(map.ReadToEnd());
+            string emotesJson;
+            using (var stream = OpenRainFile("emotes.json"))
+            using (var map = new StreamReader(stream)) emotesJson = map.ReadToEnd();
+            _rainMap = JObject.Parse(emotesJson);
+            // WPF LoadCirceMap (CirceEmotes.cs:1248-1376): talk pool, timings, reactions, pools pruned to shipped clips.
+            string? timingJson = null;
+            using (var timing = TryOpenRainFile("clip_timing.json"))
+                if (timing != null) { using var reader = new StreamReader(timing); timingJson = reader.ReadToEnd(); }
+            _emoteMap = EmoteMap.Parse(emotesJson, timingJson, RainClipExists);
             if (IsVisible) await PlayRainClip(PickRainIdle());
         }
         catch (Exception ex) { Serilog.Log.Warning(ex, "Rain emote playback could not start"); StopRainPlayback(); UpdateGenerationPill(); }
@@ -109,8 +115,29 @@ public partial class AvatarTubeWindow
     private Stream OpenRainFile(string name) => Path.IsPathRooted(_rainFolder!)
         ? File.OpenRead(Path.Combine(_rainFolder!, name))
         : Helpers.ShippedAsset.Open($"{_rainFolder}/{name}");
+    private Stream? TryOpenRainFile(string name) {
+        try {
+            if (!Path.IsPathRooted(_rainFolder!)) return Helpers.ShippedAsset.TryOpen($"{_rainFolder}/{name}");
+            var path = Path.Combine(_rainFolder!, name);
+            return File.Exists(path) ? File.OpenRead(path) : null;
+        }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+    }
+    // WPF CirceClipExists (CirceEmotes.cs:1242-1246): the clip ships in this folder (a baked pack names its own).
+    private bool RainClipExists(string clip) {
+        if (!IsPlayableClipName(clip)) return false;
+        if (_rainPack != null) return _rainPack.Clips.ContainsKey(clip);
+        if (Path.IsPathRooted(_rainFolder!)) return File.Exists(Path.Combine(_rainFolder!, clip + ".webp")) || File.Exists(Path.Combine(_rainFolder!, clip + ".gif"));
+        return Helpers.ShippedAsset.Exists($"{_rainFolder}/{clip}.webp") || Helpers.ShippedAsset.Exists($"{_rainFolder}/{clip}.gif");
+    }
+    // A baked pack keeps its strict lowercase names; a shipped or mod folder names clips as WPF does
+    // (avatar0 "talkA".."talkF", Circe "kiss_fast"), so only a path-safe name is required there.
+    private bool IsPlayableClipName(string clip) => _rainPack != null ? RainPackReader.IsValidClip(clip)
+        : clip.Length is >= 1 and <= 64 && clip.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-');
     private double RainLayout(string key, double fallback = 0) => (double?)_rainMap?["layout"]?[key] ?? fallback;
     private string PickRainIdle() {
+        if (_emoteMap != null) return EmoteLinePlan.PickWeightedIdle(_emoteMap, _rainClip, _random);
         var all = (_rainMap?["idleRotation"] as JArray)?.Where(v => (string?)v["clip"] != _rainClip).ToArray() ?? Array.Empty<JToken>();
         if (all.Length == 0) all = (_rainMap?["idleRotation"] as JArray)?.ToArray() ?? Array.Empty<JToken>();
         int weight = all.Sum(v => Math.Max(1, (int?)v["weight"] ?? 1));
@@ -120,13 +147,14 @@ public partial class AvatarTubeWindow
         return "idle";
     }
     internal async Task PlayRainClip(string clip) {
-        if (_rainMap == null || _rainFolder == null || _avatarSetsClosed || !IsVisible || !RainPackReader.IsValidClip(clip)) return;
+        if (_rainMap == null || _rainFolder == null || _avatarSetsClosed || !IsVisible || !IsPlayableClipName(clip)) return;
         int version = ++_rainVersion, next = 1 - _rainLayer; _rainLoading = true;
         var image = this.FindControl<Image>(next == 0 ? "ImgAvatarAnimated" : "ImgAvatarAnimatedB")!;
         var outgoing = this.FindControl<Image>(_rainLayer == 0 ? "ImgAvatarAnimated" : "ImgAvatarAnimatedB")!;
         _rainPlayers[next]?.Dispose();
         var player = _rainPlayers[next] = new RainClipPlayer(image);
-        player.Completed += sender => { if (ReferenceEquals(sender, RainActivePlayer) && !_rainLoading && IsVisible && _rainPending == null) _ = PlayRainClip(PickRainIdle()); };
+        // WPF OnCirceLayerCompleted (CirceEmotes.cs:953-960): mid-line the talk timer owns the transitions.
+        player.Completed += sender => { if (ReferenceEquals(sender, RainActivePlayer) && !_rainLoading && IsVisible && _rainPending == null && !_talkSeqActive) _ = PlayRainClip(PickRainIdle()); };
         if (_rainPack != null && _rainPack.Clips.TryGetValue(clip, out var entry))
             await player.LoadStrip(Path.Combine(_rainFolder, entry.File), entry.Frames, entry.Fps);
         else
@@ -146,13 +174,17 @@ public partial class AvatarTubeWindow
         _rainFade = DispatcherTimer.RunOnce(() => { if (version == _rainVersion) _rainPlayers[1 - next]?.Stop(); }, TimeSpan.FromMilliseconds(fade));
     }
     // WPF CirceClickEmote (CirceEmotes.cs:866): a click plays one click emote per 3 s, then idle resumes.
+    // The pool is the map's (WPF :1304-1312, 1342): emotes.json "clickEmotes", else the five defaults, pruned to shipped clips.
     internal bool RainClickEmote() {
         long now = RainClock();
-        var pool = (_rainMap?["clickEmotes"] as JArray)?.Select(c => (string?)c).Where(c => c != null && (_rainPack?.Clips.ContainsKey(c) ?? true)).ToList();
-        if (!IsVisible || pool == null || pool.Count == 0 || now - _rainClickTick < 3000) return false;
-        if (pool.Count > 1) pool.Remove(_rainClip);
+        var map = _emoteMap;
+        if (!IsVisible || map == null || now - _rainClickTick < EmoteLinePlan.ClickCooldownMs) return false;
+        var pool = map.ClickEmotes.Where(c => map.Known.Contains(c) && c != _rainClip).ToList();
+        if (pool.Count == 0) pool = map.ClickEmotes.Where(map.Known.Contains).ToList();
+        if (pool.Count == 0) return false;
         _rainClickTick = now;
-        RequestRainClip(pool[_random.Next(pool.Count)]!);
+        StopTalkSequence();   // WPF :880: a click interrupts any in-flight spoken line
+        RequestRainClip(pool[_random.Next(pool.Count)]);
         return true;
     }
     // WPF CirceCrossfadeTo holds the current clip for 2 s and coalesces requests.
@@ -166,6 +198,7 @@ public partial class AvatarTubeWindow
     }
     private void UpdateRainVisibility(bool visible) {
         if (!visible) {
+            StopTalkSequence();   // WPF CircePause (CirceEmotes.cs:1430): an off-screen tube drops the spoken line
             ++_rainVersion; ++_rainHoldVersion; _rainLoading = false; _rainFade?.Dispose(); _rainHold?.Dispose(); _rainFade = _rainHold = null; _rainPending = null;
             foreach (var player in _rainPlayers) player?.Pause();
             for (int i = 0; i < _rainPlayers.Length; i++) if (i != _rainLayer || _rainClip == null) { _rainPlayers[i]?.Dispose(); _rainPlayers[i] = null; }
@@ -175,6 +208,7 @@ public partial class AvatarTubeWindow
         }
     }
     private void StopRainPlayback() {
+        StopTalkSequence(); _emoteMap = null; _emoteAudioLeadInMs = 0;   // WPF LeaveCirceEmoteMode (CirceEmotes.cs:470)
         ++_rainVersion; ++_rainHoldVersion; _rainLoading = false; _rainFade?.Dispose(); _rainHold?.Dispose(); _rainFade = _rainHold = null; _rainPending = null; _rainFailures = 0;
         foreach (var player in _rainPlayers) player?.Dispose();
         Array.Clear(_rainPlayers);

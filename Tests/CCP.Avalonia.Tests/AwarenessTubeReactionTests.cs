@@ -210,6 +210,7 @@ public sealed class AwarenessTubeReactionTests
                 .SetValue(awareness, DateTime.MinValue);
             Dispatcher.UIThread.RunJobs();
             tube._startupTime = DateTime.MinValue;   // past WPF's 3 s startup quiet
+            tube.SpeechDelayScheduler = static (_, fire) => { fire(); return static () => { }; };   // WPF Speech.cs:646-661: past the preset lead-in
             var bubble = tube.FindControl<Border>("SpeechBubble")!;
             var text = tube.FindControl<TextBlock>("TxtSpeech")!;
             bubble.IsVisible = false;

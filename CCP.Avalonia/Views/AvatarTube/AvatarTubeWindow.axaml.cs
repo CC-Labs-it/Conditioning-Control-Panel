@@ -1389,7 +1389,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         }
 
         /// <summary>WPF ClearStaleSpeechLatch (Speech.cs:3070): drop a latch nothing can lower any more.
-        /// This head has no lead-in timer.</summary>
+        /// A pending spoken-line lead-in holds the latch, as WPF's _speechLeadInTimer does.</summary>
+        private bool _speechLeadInPending;
         private void ClearStaleSpeechLatch()
         {
             if (!ConditioningControlPanel.Services.Companion.SpeechLatchRule.IsLatchStale(
@@ -1397,7 +1398,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                     bubbleVisible: _speechBubble.IsVisible,
                     waitingForAi: _isWaitingForAi,
                     queueEmpty: _speechQueue.Count == 0,
-                    leadInPending: false,
+                    leadInPending: _speechLeadInPending,
                     delayPending: _cancelSpeechDelay != NoSpeechDelay))
                 return;
             _isGiggling = false;
@@ -1540,28 +1541,35 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                     // Publish this line BEFORE cutting the last: the cut fires the old clip's onSpoken on the
                     // thread pool, and a voice waiter woken by it must already see this line in the air.
                     bool heldIdle = !MayVoice(unprompted);
-                    if (!trigger) PlayPortraitLine(emotionLineId ?? (phraseAudioPath == null ? null : System.IO.Path.GetFileNameWithoutExtension(phraseAudioPath)), phraseAudioPath, text, mood, heldIdle);
+                    // WPF ShowGiggle PlayEmotionForLine (Speech.cs:501-505): emote set first, else the portrait.
+                    if (!trigger) PlayEmotionForLine(emotionLineId ?? (phraseAudioPath == null ? null : System.IO.Path.GetFileNameWithoutExtension(phraseAudioPath)), phraseAudioPath, text, mood, heldIdle);
                     SpokenAudioDone = clipDone.Task;
                     _stopSpoken();   // WPF ShowGiggle StopSpokenAudio (Speech.cs:474): every new line cuts the last
                     _stopSpoken = static () => { };
 
-                    if (preset && !trigger && IsPortraitMode)
+                    // WPF Speech.cs:114,646-661: a non-AI line waits EmoteAudioLeadInSeconds(0.6): the flat 0.6 s
+                    // so a pose leads, 0 for a talking emote line (voice first), the clip's hold + 250 ms for a
+                    // giggle or a held line in emote mode. A zero lead-in speaks at once.
+                    double leadIn = preset && !trigger ? EmoteAudioLeadInSeconds(0.6) : 0;
+                    if (leadIn > 0)
                     {
-                        // WPF Speech.cs:114,646-661: the expression leads the bubble and voice by 0.6 s.
                         _isGiggling = true;
                         spokenHandled = true;
                         _clipPlaying = Task.CompletedTask;   // WPF _isSpeakingAudio stays false until the clip plays
                         var generation = _triggerAnimationGeneration;
-                        var stop = SpeechDelayScheduler(TimeSpan.FromSeconds(0.6), () =>
+                        _speechLeadInPending = true;   // WPF _speechLeadInTimer != null (ClearStaleSpeechLatch)
+                        Action stop = static () => { };
+                        _cancelTriggerAnimation = () => { _speechLeadInPending = false; stop(); spoken(); };   // superseded or panicked: never speaks
+                        stop = SpeechDelayScheduler(TimeSpan.FromSeconds(leadIn), () =>
                         {
                             if (generation != _triggerAnimationGeneration) return;
+                            _speechLeadInPending = false;
                             _cancelTriggerAnimation = static () => { };
                             var handled = false;
                             try { handled = Speak(); }
                             catch (Exception ex) { Log.Warning(ex, "AvatarTube preset lead-in failed"); }
                             finally { if (!handled) spoken(); }
                         });
-                        _cancelTriggerAnimation = () => { stop(); spoken(); };   // superseded or panicked: never speaks
                         return;
                     }
                     spokenHandled = Speak();
@@ -1806,8 +1814,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         }
 
         /// <summary>
-        /// One of giggle5-8. Bambi Sleep suppresses the canned "hehehe" outright - it sounds cheap
-        /// next to that mod's real voiceline barks, so a clip-less bubble there stays silent.
+        /// One of giggle5-8. ModAudioPolicy.SuppressesGiggleSfx keeps it silent on Bambi Sleep (real voiceline
+        /// barks) and on the gender-neutral CCP Default (the giggle is feminine-coded), as WPF.
         ///
         /// <para>A MOD's override wins, else the shipped Resources/sounds copy. File.Exists means a
         /// miss is silence rather
@@ -1826,7 +1834,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
 
         private void PlayGiggleSound(float curvedVolume, string? soundCaller = null)
         {
-            if (CoreMods.ActiveModId.Contains("bambi", StringComparison.OrdinalIgnoreCase)) return;
+            // WPF PlayGiggleSound (Speech.cs:2451-2457) asks the shared policy: silent on CCP Default and every Bambi mod.
+            if (ConditioningControlPanel.Services.ModAudioPolicy.SuppressesGiggleSfx(CoreMods.ActiveModId)) return;
 
             var name = $"giggle{5 + _random.Next(4)}.mp3";
             var path = CoreModArt.OverridePath($"sounds/{name}")

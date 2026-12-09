@@ -376,16 +376,17 @@
     <AvaloniaResource Include="..\ConditioningControlPanel\Fonts\Dares\*.ttf" Link="Resources\fonts\dares\%(Filename)%(Extension)" />
     <Content Include="..\ConditioningControlPanel\Fonts\OFL-Fredoka.txt;..\ConditioningControlPanel\Fonts\OFL-Nunito.txt;..\ConditioningControlPanel\Fonts\Promo\OFL.txt;..\Assets\fonts\OFL-NotoEmoji.txt;..\Assets\emi\fonts\OFL-NotoSansMono.txt;..\Assets\fonts\OFL-CCPSans.txt;..\Assets\fonts\OFL-Anton.txt;..\Assets\fonts\OFL-ComicNeue.txt;..\ConditioningControlPanel\Fonts\Dares\OFL-*.txt" Link="ThirdPartyNotices\%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <!-- WPF ConditioningControlPanel.csproj:393-394: the V1 avatar0 emote set (BambiSleep, Sissy, CCP Default) plays on the tube. -->
-    <Content Include="..\Assets\avatar0_emotes\*.gif;..\Assets\avatar0_emotes\emotes.json" Link="Resources\avatar0_emotes\%(Filename)%(Extension)"
+    <!-- WPF ConditioningControlPanel.csproj:403-416: every emote set the tube plays, loose under Resources\ (Helpers.ShippedAsset):
+         avatar0 (BambiSleep, Sissy, CCP Default at set 1) with its clip_timing.json, and Circe's four poses (Locked, sets 1-4). -->
+    <Content Include="..\Assets\avatar0_emotes\*.gif;..\Assets\avatar0_emotes\emotes.json;..\Assets\avatar0_emotes\clip_timing.json" Link="Resources\avatar0_emotes\%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
-    <Content Include="..\Assets\circe_emotes\idle.gif" Link="Resources\circe_emotes\idle.gif"
+    <Content Include="..\Assets\circe_emotes\*.gif;..\Assets\circe_emotes\emotes.json" Link="Resources\circe_emotes\%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
-    <Content Include="..\Assets\circe_emotes_p2\idle.gif" Link="Resources\circe_emotes_p2\idle.gif"
+    <Content Include="..\Assets\circe_emotes_p2\*.gif;..\Assets\circe_emotes_p2\emotes.json" Link="Resources\circe_emotes_p2\%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
-    <Content Include="..\Assets\circe_emotes_p3\idle.gif" Link="Resources\circe_emotes_p3\idle.gif"
+    <Content Include="..\Assets\circe_emotes_p3\*.gif;..\Assets\circe_emotes_p3\emotes.json" Link="Resources\circe_emotes_p3\%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
-    <Content Include="..\Assets\circe_emotes_p4\idle.gif" Link="Resources\circe_emotes_p4\idle.gif"
+    <Content Include="..\Assets\circe_emotes_p4\*.gif;..\Assets\circe_emotes_p4\emotes.json" Link="Resources\circe_emotes_p4\%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <Content Include="..\Assets\rain_emotes\*.webp;..\Assets\rain_emotes\*.json;..\Assets\rain_emotes\ATTRIBUTION.txt" Link="Resources\rain_emotes\%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />

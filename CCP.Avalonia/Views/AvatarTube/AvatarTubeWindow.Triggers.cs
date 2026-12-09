@@ -132,9 +132,12 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             CancelTriggerAnimation();
             _isGiggling = true;
             var generation = _triggerAnimationGeneration;
-            _cancelTriggerAnimation = SpeechDelayScheduler(TimeSpan.FromSeconds(0.6), () =>
+            _speechLeadInPending = true;   // WPF _speechLeadInTimer (Speech.cs:2194-2202) holds the stale-latch check off
+            var stopLeadIn = SpeechDelayScheduler(TimeSpan.FromSeconds(0.6), () =>
             {
-                if (generation != _triggerAnimationGeneration || !_triggersAttached) return;
+                if (generation != _triggerAnimationGeneration) return;
+                _speechLeadInPending = false;
+                if (!_triggersAttached) return;
                 if (PanicAftermath.TriggersSilenced()) { PanicSilence(); return; }
                 SubliminalWhisperShow.PlayTriggerAudio(trigger);
                 ShowSpeech(trigger, playSound: false, aiGenerated: false, null, false, preset: true, trigger: true);
@@ -145,6 +148,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                     return true;
                 });
             });
+            _cancelTriggerAnimation = () => { _speechLeadInPending = false; stopLeadIn(); };
         }
 
         // WPF Speech.cs:2922-2989: trigger, preset and priority bubbles share typing.

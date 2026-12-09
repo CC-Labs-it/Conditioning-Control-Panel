@@ -86,8 +86,11 @@ public class RainPlaybackTests
             Assert.True(tube.RainActivePlayer!.IsReady); Assert.True(tube.RainActivePlayer.FrameCount > 1); Assert.False(tube.FindControl<Image>("ImgAvatar")!.IsVisible);
             Assert.True(tube.FindControl<Control>("AnimatedAvatarGlow")!.IsVisible);
             Assert.False(tube.IsFloating);
-            // A mod row whose clips this head does not embed keeps the static poses.
+            // The Locked mod's first pose is Circe's embedded set (WPF registry row, ConditioningControlPanel.csproj:404).
             CoreMods.ActiveModIdProvider = () => "builtin-locked"; await tube.RefreshRainPlayback();
+            Assert.Equal("circe_emotes", tube.RainFolder);
+            // A mod with no registry row keeps the static poses.
+            CoreMods.ActiveModIdProvider = () => "no-emote-row-mod"; await tube.RefreshRainPlayback();
             Assert.Null(tube.RainFolder); Assert.True(tube.FindControl<Image>("ImgAvatar")!.IsVisible);
             Assert.False(tube.FindControl<Control>("AnimatedAvatarGlow")!.IsVisible);
             Assert.True(tube.IsFloating);
