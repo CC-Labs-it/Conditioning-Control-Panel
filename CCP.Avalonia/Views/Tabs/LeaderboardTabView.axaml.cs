@@ -318,7 +318,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// <summary>
         /// MainWindow.Leaderboard.cs:953 RefreshLeaderboardAsync + RankLeaderboardEntries. Offline or a failed fetch leaves
         /// the board empty and says so in the status line, as WPF does. Never throws.
-        /// ponytail: no profile push before the fetch (write, unit 7); no Bark hook.
+        /// Before the fetch the player's own stats go up first, under "Syncing...", so the board shows their latest
+        /// standing (WPF :972-994, <see cref="SyncBeforeRefresh"/>).
         /// </summary>
         internal async Task RefreshLeaderboardAsync()
         {
@@ -328,10 +329,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             var stale = false;
             var status = this.FindControl<TextBlock>("TxtLeaderboardStatus")!;
             var button = this.FindControl<Button>("BtnRefreshLeaderboard")!;
-            status.Text = Loc.Get("label_loading_2");
+            status.Text = Loc.Get("label_syncing");
             button.IsEnabled = false;
             try
             {
+                // WPF :976-990: sync local stats to the cloud first so the board shows the latest data. A fault here
+                // lands in the catch below, as it does on WPF (the push itself never throws on the wire).
+                await SyncBeforeRefresh();
+                status.Text = Loc.Get("label_loading_2");
                 // WPF LeaderboardService.RefreshAsync: offline returns false with no error text.
                 var (page, error) = CoreSettings.Current.OfflineMode
                     ? (null, null)
@@ -378,6 +383,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 if (stale) await RefreshLeaderboardAsync();
             }
         }
+
+        /// <summary>WPF :976-990: when sync is on (signed in, the profile read this session) save pending achievements and
+        /// push the profile (ProfileSync.SyncProfileAsync = <c>SyncPush.PushAsync</c> here). Settable for tests.</summary>
+        internal static Func<Task> SyncBeforeRefresh = async () =>
+        {
+            var sync = Platform.AccountSeed.Sync;
+            var enabled = sync is { Loaded: true } && CoreAccount.IsLoggedIn;
+            Log.Information("Leaderboard refresh: IsSyncEnabled={SyncEnabled}, ProfileSync={HasProfileSync}", enabled, sync != null);
+            if (!enabled) return;
+            Log.Information("Syncing profile before leaderboard refresh...");
+            App.Achievements?.Save();
+            await sync!.PushAsync("leaderboard");
+            Log.Information("Profile sync completed");
+        };
 
         private bool _fetching;
         private int? _youPreviousRank;

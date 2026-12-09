@@ -77,6 +77,31 @@ public sealed class LeaderboardRowDoorsTests
         finally { LeaderboardTabView.OpenDiscordProfile = old; }
     });
 
+    [Fact]
+    public Task A_refresh_syncs_the_profile_first_and_says_Syncing() => Run(async (tab, window, wire) =>
+    {
+        var status = tab.FindControl<TextBlock>("TxtLeaderboardStatus")!;
+        var steps = new List<string>();
+        var old = LeaderboardTabView.SyncBeforeRefresh;
+        try
+        {
+            LeaderboardTabView.SyncBeforeRefresh = () => { steps.Add("sync:" + status.Text); return Task.CompletedTask; };
+            wire.Before = () => "fetch:" + status.Text;
+            await tab.RefreshLeaderboardAsync();
+            Assert.Equal(new[] { "sync:" + Loc.Get("label_syncing") }, steps);
+            Assert.Equal(new[] { "fetch:" + Loc.Get("label_loading_2") }, wire.Seen);
+
+            // a local fault in the sync ends the refresh in the error line, as WPF's outer catch does
+            steps.Clear(); wire.Seen.Clear();
+            LeaderboardTabView.SyncBeforeRefresh = () => throw new InvalidOperationException("boom");
+            await tab.RefreshLeaderboardAsync();
+            Assert.Empty(wire.Seen);
+            Assert.Equal(Loc.Get("label_error_loading_leaderboard"), status.Text);
+            Assert.True(tab.FindControl<Button>("BtnRefreshLeaderboard")!.IsEnabled);
+        }
+        finally { LeaderboardTabView.SyncBeforeRefresh = old; }
+    });
+
     private static Task Run(Func<LeaderboardTabView, Window, BoardWire, Task> body) => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         if (Application.Current == null)
