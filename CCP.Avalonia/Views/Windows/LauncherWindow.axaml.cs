@@ -716,7 +716,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         /// <summary>WPF LauncherHost.LaunchGame for the destinations this head has. False like WPF :335-375:
         /// the sign-in ask or a game whose gate refused; the leash gate and a panel tab count as handled.</summary>
-        internal bool Play(LauncherCard card)
+        /// <param name="cue">False when the caller already played its own sound (Continue): no tile beat, no shake.</param>
+        internal bool Play(LauncherCard card, bool cue = true)
         {
             if (!CanStartGame(card.Id) || !Destinations.TryGetValue(card.Id, out var dest)) return false;
             var launchId = LaunchIdFor(card.Id);
@@ -726,7 +727,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // game's gate runs in GameWindow.Launch. A pending leash punishment sends the tile to the gate
             // on the panel first (WPF LauncherHost.cs:360-366).
             bool locked = Locked(dest);
-            FxPlayBeat(card.Id, needsAccount || locked);
+            if (cue) FxPlayBeat(card.Id, needsAccount || locked);
             var step = LauncherRules.Game(needsAccount, locked, MainShellWindow.LeashBlocksGames);
             if (step == LauncherGameStep.SignIn)
             {

@@ -640,10 +640,24 @@ public partial class LauncherWindow
         go.Click += (_, e) =>
         {
             e.Handled = true;
-            // Play owns the cue (Click, or Denied with the shake) and every refusal: sign-in, lock, leash.
-            if (!MainShellWindow.LockdownActive) Play(last);
+            ContinueClick(last);
         };
         return go;
+    }
+
+    /// <summary>WPF Doors.cs:363-373: an account it needs = Denied and the sign-in; locked or not available here =
+    /// Denied, else Click; then the launch, whose own rules refuse (no tile beat and no shake on Continue).
+    /// Stricter here, kept: nothing under Lockdown, and a card this head cannot open stops after its Denied unless a
+    /// pending leash punishment sends it to the gate (WPF LauncherHost.LaunchGame runs the leash first).</summary>
+    internal bool ContinueClick(LauncherCard last)
+    {
+        if (MainShellWindow.LockdownActive) return false;
+        if (last.RequiresAccount && !CoreAccount.IsLoggedIn) { LauncherSfx.Denied(); OpenSignIn(); return false; }
+        bool available = Available(last);
+        bool locked = !Destinations.TryGetValue(last.Id, out var dest) || Locked(dest);
+        if (!available || locked) LauncherSfx.Denied(); else LauncherSfx.Click();
+        if (!available && !MainShellWindow.LeashBlocksGames) return false;
+        return Play(last, cue: false);
     }
 
     // ------------------------------------------------------------------ poses
