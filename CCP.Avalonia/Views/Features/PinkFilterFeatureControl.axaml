@@ -1,4 +1,4 @@
-<!-- PORTED from ConditioningControlPanel/Features/PinkFilterFeatureControl.xaml.
+<!-- PORTED from ConditioningControlPanel/Features/PinkFilterFeatureControl.xaml (7.4.5, Readable Rows).
      Structure, order, spacing, every x:Name and every loc key are preserved so the two diff
      directly. Deviations, all forced by real WPF/Avalonia differences:
 
@@ -20,9 +20,11 @@
              xmlns:sessionLock="using:ConditioningControlPanel.Avalonia.Views.Features"
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+             xmlns:rows="using:ConditioningControlPanel.Avalonia.Controls.Rows"
+             rows:RowHue.TintSliders="True"
              x:Class="ConditioningControlPanel.Avalonia.Views.Features.PinkFilterFeatureControl">
 
-    <StackPanel>
+    <StackPanel Grid.IsSharedSizeScope="True">
 
         <!-- HERO -->
         <Border Height="72" CornerRadius="16" Background="{DynamicResource SurfaceBgBrush}"
@@ -68,33 +70,33 @@
                                 Background="{StaticResource SectionHueStudioBrush}"/>
                         <StackPanel Margin="16,8,16,8">
 
-                            <Grid Height="36" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_filter_opacity_5_50}">
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_filter_opacity_5_50}">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" MinWidth="120"/>
+                                    <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto" MinWidth="56"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str setting_opacity}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_opacity}" Emblem="Clear"/>
                                 <Slider Grid.Column="1" Theme="{StaticResource PinkSlider}" x:Name="SliderOpacity" sessionLock:SessionLock.Owned="True" Minimum="5" Maximum="50" Value="10"
                                         VerticalAlignment="Center" Margin="14,0"/>
-                                <TextBlock Grid.Column="2" x:Name="TxtOpacity" Text="10%" HorizontalAlignment="Right"
-                                           VerticalAlignment="Center" Foreground="{DynamicResource PinkBrush}"
-                                           FontSize="13" FontWeight="Bold"/>
+                                <rows:RowValue Grid.Column="2" x:Name="TxtOpacity" Text="10%"/>
                             </Grid>
-                            <!-- Accessibility limit (Settings > Performance) holds this value back: say so. -->
+                            <!-- Accessibility limit (Settings > Performance) holds this value back: say so.
+                                 Readable Rows: the note sits under the Opacity label's text (past the 34 px emblem
+                                 and its 10 px gap), in the rows' small Nunito, like the unit under a number. -->
                             <TextBlock x:Name="TxtComfortClip" IsVisible="False" TextWrapping="Wrap"
-                                       FontSize="11" Margin="0,0,0,4" Foreground="{StaticResource TextMutedBrush}"/>
+                                       FontFamily="{x:Static rows:RowFonts.Nunito}" FontWeight="Bold"
+                                       FontSize="{x:Static rows:RowFonts.UnitSize}" Margin="44,0,0,4"
+                                       Foreground="{DynamicResource TextMutedBrush}"/>
 
                             <Border Height="1" Background="{DynamicResource GlassBorderBrush}" Margin="0,6"/>
 
-                            <Grid Height="40" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_pink_filter_color}">
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_pink_filter_color}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str setting_filter_color}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_filter_color}" Emblem="Colour"/>
                                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                     <Border x:Name="ColorSwatch" Width="26" Height="26" CornerRadius="8"
                                             BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1"
@@ -109,27 +111,28 @@
                                 </StackPanel>
                             </Grid>
 
-                            <Grid Height="36" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_effect_monitor}">
+                            <Border Height="1" Background="{DynamicResource GlassBorderBrush}" Margin="0,6"/>
+
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_effect_monitor}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str setting_effect_monitor}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_effect_monitor}" Emblem="Screens"/>
                                 <ComboBox Grid.Column="1" x:Name="CmbMonitor"
                                           Width="180" VerticalAlignment="Center"
-                                          Theme="{DynamicResource DarkComboBoxStyle}"/>
+                                          Theme="{StaticResource RowComboBoxStyle}"/>
                             </Grid>
 
                             <!-- #1546: tint under spirals, subliminals, bubbles and text instead of over them
                                  (WPF PinkFilterFeatureControl.xaml:124-135). -->
-                            <Grid Height="36" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_pink_filter_under_effects}">
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_pink_filter_under_effects}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str setting_pink_filter_under_effects}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_pink_filter_under_effects}" Emblem="Layers"
+                                               IsOn="{Binding #ChkUnderEffects.IsChecked}"/>
                                 <CheckBox Grid.Column="1" x:Name="ChkUnderEffects"
                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                             </Grid>
