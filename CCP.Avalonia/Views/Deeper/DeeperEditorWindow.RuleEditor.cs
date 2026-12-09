@@ -1222,7 +1222,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 v => te.SpeakCueMode = v);
             AddIntField(host, "Flash interval (ms)", te.SpeakCueIntervalMs, v => te.SpeakCueIntervalMs = Math.Max(80, v));
 
-            AddIntField(host, "Times to say it (1-5)", te.SpeakRequiredReps, v => te.SpeakRequiredReps = Math.Clamp(v, 1, 5));
+            AddIntField(host, "Times to say it (1–5)", te.SpeakRequiredReps, v => te.SpeakRequiredReps = Math.Clamp(v, 1, 5));
 
             AddSpeakEnumCombo(host, "Completion", te.SpeakCompletion,
                 new[] { (SpeakCompletion.UntilSatisfied, "Until satisfied"), (SpeakCompletion.Duration, "For the region (soft)") },
