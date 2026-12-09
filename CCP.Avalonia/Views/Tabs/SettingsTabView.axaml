@@ -1559,14 +1559,16 @@
       <Grid x:Name="MarqueeFadeHost" ClipToBounds="True">
         <Canvas x:Name="MarqueeCanvas" ClipToBounds="True">
           <!-- Text comes from SettingsTabView.Marquee.cs (the saved message); no {loc:Str} under it.
-               ponytail: WPF's 8px text glow is dropped - a blur on the scrolling text is the trap above. -->
-          <TextBlock x:Name="MarqueeText"
+               WPF's 8px DarkPink text glow at 0.8 (SettingsTabView.xaml:2116-2118) is BAKED once by GlowTextBlock and
+               blitted under the glyphs, so the scroll moves a cached bitmap and never re-blurs per frame. -->
+          <fx:GlowTextBlock x:Name="MarqueeText"
                      FontFamily="Impact, Arial Black, Segoe UI" FontSize="28" FontWeight="Bold"
-                     Foreground="{DynamicResource PinkBrush}" Canvas.Top="8">
-            <TextBlock.RenderTransform>
+                     Foreground="{DynamicResource PinkBrush}" Canvas.Top="8"
+                     GlowColor="{DynamicResource DarkPink}" GlowRadius="8" GlowOpacity="0.8">
+            <fx:GlowTextBlock.RenderTransform>
               <TranslateTransform/>
-            </TextBlock.RenderTransform>
-          </TextBlock>
+            </fx:GlowTextBlock.RenderTransform>
+          </fx:GlowTextBlock>
         </Canvas>
         <!-- WPF SettingsTabView.xaml:2089 MarqueeRead: the interlude stage, empty and invisible until
              SettingsTabView.MarqueeReads.cs takes the ticker off stage. -->
