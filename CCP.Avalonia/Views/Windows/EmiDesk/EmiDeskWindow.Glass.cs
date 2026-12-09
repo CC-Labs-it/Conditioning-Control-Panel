@@ -121,7 +121,7 @@ public partial class EmiDeskWindow
         try
         {
             return !_rainGlass && !_closingForGood && IsVisible && !PresentationActive && !InputLocked &&
-                !Transiting && !ChainLive && !AskLive && !RainAskLive && _bubble is not { IsVisible: true } &&
+                !Transiting && !ChainLive && !AskLive && _bubble is not { IsVisible: true } &&
                 !RingOpen && CoreSettings.Current.EmiDeskGlass && !EmiLineEngine.BedtimeSet &&
                 EmiLineEngine.Instance?.HoldActive != true && CoreEngine.Video?.IsPlaying != true;
         }
@@ -190,7 +190,7 @@ public partial class EmiDeskWindow
         // presentation (WPF closes its channel silently before one, so no exit can roll there). Kept on purpose
         // as comfort and safety guards: Gentle visuals (WPF reaches the same answer through MotionFx.Level, which
         // Gentle visuals caps at Reduced) and the five-minute post-panic quiet (it is a flash).
-        if (_wrongAired || _glassLive || _rainGlass || RainAskLive || AskLive || _closingForGood || !IsVisible ||
+        if (_wrongAired || _glassLive || _rainGlass || AskLive || _closingForGood || !IsVisible ||
             PresentationActive || ChainLive || AmbientFxCanvas.Env.Level != MotionLevel.Full ||
             ConditioningControlPanel.Services.Safety.GentleVisuals.On ||
             ConditioningControlPanel.Services.Safety.PanicAftermath.TriggersSilenced() ||
@@ -419,7 +419,6 @@ public partial class EmiDeskWindow
         CloseChannel(declined: false, silent: true);
         // The rain channel, its ask and a pending or owned cascade go with the glass on panic.
         CloseRainGlass(declined: false, silent: true);
-        CancelRainOffer();
         EmiGifRain.Stop();
         EmiOffers.ClearVideoOwnership();
     }
@@ -433,6 +432,13 @@ public partial class EmiDeskWindow
     private void CloseChannel(bool declined, bool silent = false)
     {
         if (_glassOffering) return; // WPF: the offer cannot close its own channel.
+        // WPF has one CloseChannel for every channel (Glass.cs:440-491), so a question, a spoken line or a
+        // hold that takes her face closes the rain channel too; rain draws on its own layer here.
+        if (_rainGlass)
+        {
+            CloseRainGlass(declined, silent);
+            if (!_glassLive) return;
+        }
         bool wasLive = _glassLive;
         string? id = _glassChannel;
         _glassLive = _glassLanded = false;

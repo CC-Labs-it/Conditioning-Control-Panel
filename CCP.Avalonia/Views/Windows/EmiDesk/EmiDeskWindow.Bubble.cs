@@ -70,6 +70,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             ClearAsk();
             StopIdleBeats();
             EnsureBubble();
+            _askFromRain = _glassOffering && _rainGlass;
             _ask = ask;
             _askEngine = engine;
             engine.Ack(ask.Id);
@@ -191,6 +192,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             var ask = _ask;
             var engine = _askEngine;
             if (ask == null || engine == null || _askStage < 3) return;
+            if (DropUnsafeRainOffer()) return;
             ClearAsk();
             engine.NoteAskAnswered();
             EmiDeskService.Instance.Fire("askAnswered", new { answer = index == 0 ? "yes" : "no" });
@@ -278,6 +280,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             StopAskTimer();
             _ask = null;
             _askEngine = null;
+            _askFromRain = false;
             if (_askChips != null) { _askChips.Children.Clear(); _askChips.IsVisible = false; }
             _bubbleCanvas.IsHitTestVisible = false;
             HideBubble();

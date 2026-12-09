@@ -43,9 +43,7 @@ public partial class EmiDeskWindow
 
     private void RainTick(object? sender, EventArgs e)
     {
-        if (RainAskLive && (PresentationActive || CoreSession.IsSessionRunning || CoreEngine.Video?.IsPlaying == true ||
-            MainShellWindow.LockdownActive || IntakeHostWindow.IsAnyOpen() ||
-            ConditioningControlPanel.Services.Safety.PanicAftermath.TriggersSilenced())) CancelRainOffer();
+        DropUnsafeRainOffer();
         if (!IsVisible) return;
         if (_rainGlass)
         {
@@ -54,7 +52,7 @@ public partial class EmiDeskWindow
             {
                 if (elapsed < 220) { int frame = (int)(elapsed / 55); if (frame != _rainGlitchFrame) { _rainGlitchFrame = frame; PaintRainGlitch(); } return; }
                 _glassCanvas.Children.Remove(_rainGlitch); _rainGlitch = null; _rainOpened = DateTime.UtcNow;
-                if (!_rainOfferSent) { _rainOfferSent = true; FireRainOffer(); }
+                if (!_rainOfferSent) { _rainOfferSent = true; OfferRainGlass(); }
                 return;
             }
             if (elapsed >= 10000) { CloseRainGlass(declined: true); return; }   // WPF Glass.cs:411-412 untouched expiry
@@ -68,7 +66,7 @@ public partial class EmiDeskWindow
     {
         if (!IsVisible || PresentationActive || InputLocked || Transiting || ChainLive || RingOpen ||
             !CoreSettings.Current.EmiDeskGlass || EmiLineEngine.BedtimeSet || EmiLineEngine.Instance.HoldActive ||
-            CoreEngine.Video?.IsPlaying == true || _rainGlass || _glassLive || RainAskLive) return false;
+            CoreEngine.Video?.IsPlaying == true || _rainGlass || _glassLive || AskLive) return false;
         try
         {
             var files = EmiGifRain.Images().OrderBy(_ => _rainRandom.Next()).Take(4);
@@ -105,7 +103,7 @@ public partial class EmiDeskWindow
             _rainOpened = DateTime.UtcNow;
             _rainGlass = true;
             if (_rainWatch != null) _rainWatch.Interval = RainLiveBeat;
-            if (_rainGlitch == null) { _rainOfferSent = true; FireRainOffer(); }
+            if (_rainGlitch == null) { _rainOfferSent = true; OfferRainGlass(); }
             RainTick(null, EventArgs.Empty);
             return true;
         }
@@ -160,7 +158,6 @@ public partial class EmiDeskWindow
     private void TearDownRain()
     {
         CloseRainGlass(silent: true);
-        CancelRainOffer();
         EmiGifRain.Stop();
     }
 }

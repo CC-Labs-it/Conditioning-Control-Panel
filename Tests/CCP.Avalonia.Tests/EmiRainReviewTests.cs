@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
 using Avalonia;
@@ -8,6 +9,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Views.Chaos;
@@ -75,6 +77,10 @@ public sealed class EmiRainReviewTests
         finally { Directory.Delete(root, true); }
     }
 
+    // WPF has no separate rain offer: the rain channel lands, fires glassOffer with channel=rain like every channel
+    // (EmiDeskWindow.Glass.cs:386-419), and the question goes up through ShowAsk (Bubble.cs:596-650): ".", "..",
+    // "...", then the question with its chip row 12 DIP under the bubble. GlassOfferForTest stands in for
+    // EmiDeskService.Fire("glassOffer", {channel}) with this file's own lines.
     [Fact]
     public async Task FeasibleOfferAcceptsRainAndDismissalCancelsAnUnansweredOffer()
     {
@@ -86,6 +92,7 @@ public sealed class EmiRainReviewTests
             {
                 Setup(); var oldPath = CorePaths.EffectiveAssetsProvider; bool oldOffers = CoreSettings.Current.EmiDeskOffers; bool oldGlass = CoreSettings.Current.EmiDeskGlass;
                 var oldBedtime = EmiState.Current.BedtimeUntil; EmiDeskWindow? w = null;
+                var oldSituation = EmiLineEngine.AskSituationProbe; var oldFeasible = EmiLineEngine.EffectFeasibleProbe;
                 ChaosGifCascadeOverlay? rain = null;
                 var entered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                 var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -98,21 +105,26 @@ public sealed class EmiRainReviewTests
                 {
                     CorePaths.EffectiveAssetsProvider = () => root; CoreSettings.Current.EmiDeskOffers = true; CoreSettings.Current.EmiDeskGlass = true;
                     EmiState.Current.BedtimeUntil = DateTime.MinValue;
+                    Probes();
                     ChaosGifCascadeOverlay.CloseActive(); ChaosGifCascadeOverlay.SkipPlatformChecksForTests = true;
                     ChaosGifCascadeOverlay.ManualFramesForTests = true;
                     ChaosGifCascadeOverlay.BeforeDecodeForTests = path => { if (!string.Equals(path, Path.Combine(root, "images", "a.gif"), StringComparison.OrdinalIgnoreCase)) { oldDecode?.Invoke(path); return; } using var file = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read); entered.TrySetResult(true); release.Task.GetAwaiter().GetResult(); System.Threading.Thread.Sleep(1000); };
                     w = new EmiDeskWindow(); w.Show(); Dispatcher.UIThread.RunJobs();
-                    w.FireRainOffer(EmiLineEngine.FromJson(Lines), "m");
+                    WireOffer(w);
+                    // No pictures, no rain channel, so no offer.
+                    Assert.False(w.TryShowRainChannel());
                     Assert.False(w.RainAskLive);
                     var dir = Directory.CreateDirectory(Path.Combine(root, "images"));
                     File.WriteAllBytes(Path.Combine(dir.FullName, "a.gif"), Convert.FromBase64String(Gif));
-                    w.FireRainOffer(EmiLineEngine.FromJson(Lines), "m");
+                    LandRain(w);
                     Assert.True(w.RainAskLive);
+                    AskCadence(w);
+                    // One bubble on the layer: the chips are their own row beside it, never inside it.
+                    var bubble = Assert.Single(w.BubbleHost.Children.OfType<Border>());
+                    Assert.DoesNotContain(w.AskChipRow!, bubble.GetVisualDescendants());
+                    Assert.InRange(Canvas.GetTop(w.AskChipRow!) - (Canvas.GetTop(bubble) + bubble.Bounds.Height), 11, 13);
                     Assert.False(w.TryShowRainChannel());
-                    var border = Assert.IsType<Border>(Assert.Single(w.BubbleHost.Children));
-                    var panel = Assert.IsType<StackPanel>(border.Child);
-                    var chips = Assert.IsType<StackPanel>(panel.Children[1]);
-                    Assert.IsType<Button>(chips.Children[0]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Chip(w, 0);
                     Assert.False(w.RainAskLive);
                     Assert.NotNull(EmiGifRain.LastPick);
                     await EmiGifRain.LastPick!; Dispatcher.UIThread.RunJobs();
@@ -122,23 +134,23 @@ public sealed class EmiRainReviewTests
                     Assert.False(rain!.PendingDecodes.IsCompleted); // The worker still owns the file.
                     decodes = ChaosGifCascadeOverlay.Active!.PendingDecodes;
                     EmiGifRain.Stop();
-                    w.FireRainOffer(EmiLineEngine.FromJson(Lines), "m");
+                    CloseRain(w); LandRain(w);
                     Assert.True(w.RainAskLive);
+                    AskCadence(w);
                     var lastPick = EmiGifRain.LastPick;
                     ConditioningControlPanel.Services.Safety.PanicAftermath.ArmQuiet();
-                    border = Assert.IsType<Border>(Assert.Single(w.BubbleHost.Children));
-                    panel = Assert.IsType<StackPanel>(border.Child); chips = Assert.IsType<StackPanel>(panel.Children[1]);
-                    Assert.IsType<Button>(chips.Children[0]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Chip(w, 0);
                     Assert.False(w.RainAskLive); Assert.Null(ChaosGifCascadeOverlay.Active);
                     Assert.Same(lastPick, EmiGifRain.LastPick);
-                    w.FireRainOffer(EmiLineEngine.FromJson(Lines), "m"); Assert.False(w.RainAskLive);
+                    CloseRain(w); LandRain(w); Assert.False(w.RainAskLive);
                     ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
-                    w.FireRainOffer(EmiLineEngine.FromJson(Lines), "m"); Assert.True(w.RainAskLive);
+                    CloseRain(w); LandRain(w); Assert.True(w.RainAskLive);
                     ConditioningControlPanel.Services.Safety.PanicAftermath.ArmQuiet();
                     typeof(EmiDeskWindow).GetMethod("RainTick", Private)!.Invoke(w, new object?[] { null, EventArgs.Empty });
                     Assert.False(w.RainAskLive);
+                    Assert.False(w.AskLive);
                     ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
-                    w.FireRainOffer(EmiLineEngine.FromJson(Lines), "m");
+                    CloseRain(w); LandRain(w);
                     Assert.True(w.RainAskLive);
                     w.RunDismiss();
                     Assert.False(w.RainAskLive);
@@ -147,6 +159,7 @@ public sealed class EmiRainReviewTests
                 finally
                 {
                     ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+                    EmiLineEngine.AskSituationProbe = oldSituation; EmiLineEngine.EffectFeasibleProbe = oldFeasible;
                     rain ??= ChaosGifCascadeOverlay.Active;
                     w?.ShutDown(); EmiGifRain.Stop();
                     var stillOpen = ChaosGifCascadeOverlay.Active?.PendingDecodes;
@@ -182,8 +195,10 @@ public sealed class EmiRainReviewTests
                 Setup();
                 var oldPath = CorePaths.EffectiveAssetsProvider;
                 var oldOffers = CoreSettings.Current.EmiDeskOffers;
+                bool oldGlass = CoreSettings.Current.EmiDeskGlass;
                 var oldBedtime = EmiState.Current.BedtimeUntil;
                 var oldLockdown = LockdownService.Current;
+                var oldSituation = EmiLineEngine.AskSituationProbe; var oldFeasible = EmiLineEngine.EffectFeasibleProbe;
                 using var lockdown = new LockdownService();
                 EmiDeskWindow? w = null;
                 IntakeHostWindow? intake = null;
@@ -191,30 +206,33 @@ public sealed class EmiRainReviewTests
                 {
                     LockdownService.Current = lockdown;
                     CorePaths.EffectiveAssetsProvider = () => root;
-                    CoreSettings.Current.EmiDeskOffers = true;
+                    CoreSettings.Current.EmiDeskOffers = true; CoreSettings.Current.EmiDeskGlass = true;
                     EmiState.Current.BedtimeUntil = DateTime.MinValue;
+                    Probes();
                     var dir = Directory.CreateDirectory(Path.Combine(root, "images"));
                     File.WriteAllBytes(Path.Combine(dir.FullName, "a.gif"), Convert.FromBase64String(Gif));
                     w = new EmiDeskWindow(); w.Show(); Dispatcher.UIThread.RunJobs();
-                    w.FireRainOffer(EmiLineEngine.FromJson(Lines), "m");
+                    WireOffer(w);
+                    LandRain(w);
                     Assert.True(w.RainAskLive);
+                    AskCadence(w);
                     if (scenario == "intakeTick") { intake = new IntakeHostWindow(); intake.Show(); }
                     else lockdown.Activate(TimeSpan.FromMinutes(30));
                     var lastPick = EmiGifRain.LastPick;
-                    if (scenario == "lockdownYes")
-                        typeof(EmiDeskWindow).GetMethod("AnswerRainOffer", Private)!.Invoke(w, new object[] { 0 });
-                    else
-                        typeof(EmiDeskWindow).GetMethod("RainTick", Private)!.Invoke(w, new object?[] { null, EventArgs.Empty });
+                    if (scenario == "lockdownYes") Chip(w, 0);
+                    else typeof(EmiDeskWindow).GetMethod("RainTick", Private)!.Invoke(w, new object?[] { null, EventArgs.Empty });
                     Assert.False(w.RainAskLive);
+                    Assert.False(w.AskLive);
                     Assert.Same(lastPick, EmiGifRain.LastPick);
-                    w.FireRainOffer(EmiLineEngine.FromJson(Lines), "m");
+                    CloseRain(w); LandRain(w);
                     Assert.False(w.RainAskLive);
                 }
                 finally
                 {
                     intake?.Close(); w?.ShutDown(); EmiGifRain.Stop(); lockdown.Deactivate();
                     LockdownService.Current = oldLockdown;
-                    CorePaths.EffectiveAssetsProvider = oldPath; CoreSettings.Current.EmiDeskOffers = oldOffers;
+                    EmiLineEngine.AskSituationProbe = oldSituation; EmiLineEngine.EffectFeasibleProbe = oldFeasible;
+                    CorePaths.EffectiveAssetsProvider = oldPath; CoreSettings.Current.EmiDeskOffers = oldOffers; CoreSettings.Current.EmiDeskGlass = oldGlass;
                     EmiState.Current.BedtimeUntil = oldBedtime;
                 }
                 return Task.CompletedTask;
@@ -222,6 +240,87 @@ public sealed class EmiRainReviewTests
         }
         finally { Directory.Delete(root, true); }
     }
+
+    // WPF has one CloseChannel for every channel (Glass.cs:440-491): a line she says over the live rain glass
+    // closes it as a decline (Bubble.cs:526), exactly as it closes any other channel.
+    [Fact]
+    public async Task ALineOverTheRainGlassClosesItAsADecline()
+    {
+        var root = Directory.CreateTempSubdirectory("emi-rain-line-").FullName;
+        try
+        {
+            await AvaloniaTestDispatcher.RunAsync(() =>
+            {
+                Setup(); var oldPath = CorePaths.EffectiveAssetsProvider; bool oldGlass = CoreSettings.Current.EmiDeskGlass;
+                var oldBedtime = EmiState.Current.BedtimeUntil; var oldFired = EmiDeskService.Instance.MomentFired;
+                var fired = new System.Collections.Generic.List<string>();
+                EmiDeskWindow? w = null;
+                try
+                {
+                    CorePaths.EffectiveAssetsProvider = () => root; CoreSettings.Current.EmiDeskGlass = true;
+                    EmiState.Current.BedtimeUntil = DateTime.MinValue;
+                    var dir = Directory.CreateDirectory(Path.Combine(root, "images"));
+                    File.WriteAllBytes(Path.Combine(dir.FullName, "a.gif"), Convert.FromBase64String(Gif));
+                    w = new EmiDeskWindow(); w.Show(); Dispatcher.UIThread.RunJobs();
+                    w.GlassOfferForTest = _ => { };
+                    LandRain(w);
+                    Assert.NotEmpty(w.GlassHost.Children);
+                    EmiDeskService.Instance.MomentFired = (m, _) => fired.Add(m);
+                    w.SpeakLine(new LineDraw("say", "test", "hi", "^_^", null, 3, false, 0), EmiLineEngine.FromJson(Lines));
+                    Assert.Empty(w.GlassHost.Children);
+                    Assert.Contains("effectDeclined", fired);
+                }
+                finally
+                {
+                    EmiDeskService.Instance.MomentFired = oldFired;
+                    w?.ShutDown(); CorePaths.EffectiveAssetsProvider = oldPath; CoreSettings.Current.EmiDeskGlass = oldGlass; EmiState.Current.BedtimeUntil = oldBedtime;
+                }
+                return Task.CompletedTask;
+            });
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    // The service's probes look at the shared desk, which these tests do not register: stand in for them.
+    private static void Probes()
+    {
+        EmiLineEngine.AskSituationProbe = () => true;
+        EmiLineEngine.EffectFeasibleProbe = effect => string.Equals(effect?.Trim(), "rain", StringComparison.OrdinalIgnoreCase) && EmiGifRain.Images().Count > 0;
+    }
+
+    private static void WireOffer(EmiDeskWindow w) => w.GlassOfferForTest = channel =>
+    {
+        var engine = EmiLineEngine.FromJson(Lines);
+        var ctx = EmiLineEngine.ToCtx(new { channel });
+        engine.Draw("m", ctx);
+        var ask = engine.DrawAsk("m", ctx);
+        if (ask != null) w.ShowAsk(ask, engine);
+    };
+
+    private static void LandRain(EmiDeskWindow w)
+    {
+        Assert.True(w.TryShowRainChannel());
+        typeof(EmiDeskWindow).GetField("_rainOpened", Private)!.SetValue(w, DateTime.UtcNow.AddSeconds(-1));
+        typeof(EmiDeskWindow).GetMethod("RainTick", Private)!.Invoke(w, new object?[] { null, EventArgs.Empty });
+    }
+
+    private static void CloseRain(EmiDeskWindow w) =>
+        typeof(EmiDeskWindow).GetMethod("CloseRainGlass", Private)!.Invoke(w, new object[] { false, true });
+
+    private static void AskCadence(EmiDeskWindow w)
+    {
+        Assert.Equal(".", w.BubbleText);
+        w.AdvanceAskTimer(); Assert.Equal("..", w.BubbleText);
+        w.AdvanceAskTimer(); Assert.Equal("...", w.BubbleText);
+        Assert.False(w.AskChipRow!.IsVisible);
+        w.AdvanceAskTimer(); Assert.Equal("rain?", w.BubbleText);
+        Assert.True(w.AskChipRow.IsVisible);
+        Assert.Equal(2, w.AskChipRow.Children.Count);
+        w.UpdateLayout();
+    }
+
+    private static void Chip(EmiDeskWindow w, int index) =>
+        Assert.IsType<Button>(w.AskChipRow!.Children[index]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
     private static void Setup()
     {
