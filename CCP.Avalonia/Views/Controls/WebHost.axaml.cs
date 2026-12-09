@@ -660,6 +660,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         {
             if (!ReferenceEquals(_web, native)) return;
             handle ??= native.TryGetPlatformHandle();
+            Platform.WebKitContextPin.Pin(handle);   // no SIGABRT in exit() (WebKitContextPin)
             try { _localContextMenu ??= Platform.LocalPageContextMenu.Attach(handle, uri => Platform.WebAssetServer.SuppressSharedContextMenu(uri, !GateScrolller)); }
             catch (Exception ex) { Log.Debug(ex, "Local context menu hook failed"); }
             if (ConfigureNative is not { } configure) return;

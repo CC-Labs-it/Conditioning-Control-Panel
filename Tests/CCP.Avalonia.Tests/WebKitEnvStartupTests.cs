@@ -10,7 +10,7 @@ namespace CCP.Avalonia.Tests;
 // Runs the real Program.Main in a child process so the native setenv never touches this test host.
 public class WebKitEnvStartupTests
 {
-    private static string[] Run(string nvidiaProbe, string? userValue, string? userPulseProp = null)
+    private static string[] Run(string nvidiaProbe, string? userValue, string? userPulseProp = null, string? userAtBridge = null)
     {
         var dir = AppContext.BaseDirectory;
         var info = new ProcessStartInfo(Path.GetFullPath(Path.Combine(
@@ -28,6 +28,8 @@ public class WebKitEnvStartupTests
         if (userValue != null) info.Environment["WEBKIT_DISABLE_DMABUF_RENDERER"] = userValue;
         info.Environment.Remove("PULSE_PROP");
         if (userPulseProp != null) info.Environment["PULSE_PROP"] = userPulseProp;
+        info.Environment.Remove("NO_AT_BRIDGE");
+        if (userAtBridge != null) info.Environment["NO_AT_BRIDGE"] = userAtBridge;
         using var proc = Process.Start(info)!;
         var stderr = proc.StandardError.ReadToEndAsync();
         var stdout = proc.StandardOutput.ReadToEnd();
@@ -62,5 +64,29 @@ public class WebKitEnvStartupTests
     {
         if (!OperatingSystem.IsLinux()) Assert.Skip("PulseAudio and the libc environment are Linux only.");
         Assert.Equal(expected, Run("/nonexistent", null, user)[1]);
+    }
+
+    // GTK's ATK bridge segfaulted the app in spi_register_object_to_path when the a11y bus refused it and a web game opened
+    // (cores 2664541, 2684701): NO_AT_BRIDGE=1 in the native environment, unless the user set a value.
+    [Theory]
+    [InlineData(null, "=1")]
+    [InlineData("0", "=0")]
+    public void StartupDisablesTheAtkBridgeUnlessTheUserSetIt(string? user, string expected)
+    {
+        if (!OperatingSystem.IsLinux()) Assert.Skip("GTK's ATK bridge and the libc environment are Linux only.");
+        Assert.Equal(expected, Run("/nonexistent", null, userAtBridge: user)[2]);
+    }
+
+    // Even when ApplyWebKitEnv touches no .NET env vars (PULSE_PROP already user-set, non-NVIDIA probe),
+    // libc-only NO_AT_BRIDGE=1 must not leak into .NET's Process.Start environment.
+    [Fact]
+    public void StartupKeepsNoAtBridgeOutOfDotNetChildEnvironmentWhenApplyWebKitEnvIsANoOp()
+    {
+        if (!OperatingSystem.IsLinux()) Assert.Skip("GTK's ATK bridge and the libc environment are Linux only.");
+        var lines = Run("/nonexistent", userValue: null, userPulseProp: "media.role=game", userAtBridge: null);
+        Assert.Equal("=1", lines[2]);
+        Assert.Equal("unset", lines[3]);
+        Assert.Equal("unset", lines[4]);
+        Assert.Equal("unset", lines[5]);
     }
 }
