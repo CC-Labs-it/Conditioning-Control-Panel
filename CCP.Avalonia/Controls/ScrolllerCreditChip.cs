@@ -81,6 +81,19 @@ internal static class ScrolllerCreditChip
         return true;
     }
 
+    /// <summary>Panic (PanicSurfaces "scrolller-credit"): every holder is dropped and the window closes now, with no
+    /// fade. A surface that releases later finds nothing to release.</summary>
+    internal static void CloseForPanic()
+    {
+        Holders.Clear();
+        _fadeGeneration++;
+        var w = _window;
+        _window = null;
+        _badge = null;
+        try { w?.Close(); }
+        catch (Exception ex) { Serilog.Log.Debug("Scrolller credit close: {Error}", ex.Message); }
+    }
+
     internal static void Release(object owner)
     {
         if (!Holders.Remove(owner) || Holders.Count != 0) return;

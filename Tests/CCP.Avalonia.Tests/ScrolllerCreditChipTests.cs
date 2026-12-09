@@ -6,6 +6,7 @@ using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
+using ConditioningControlPanel.Avalonia.Views.Windows;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -79,5 +80,32 @@ public sealed class ScrolllerCreditChipTests
             ScrolllerCreditChip.Release(b);
             ChaosFlashOverlay.SkipPlatformChecksForTests = skip;
         }
+    });
+    /// <summary>A panic closes the chip at once: no fade, every holder dropped, and a later release is a no-op.</summary>
+    [Fact]
+    public Task PanicClosesTheChipAtOnceWithoutAFade() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        var skip = ChaosFlashOverlay.SkipPlatformChecksForTests;
+        ChaosFlashOverlay.SkipPlatformChecksForTests = true;
+        var (a, b) = (new object(), new object());
+        try
+        {
+            Assert.True(ScrolllerCreditChip.Hold(a, new PixelRect(0, 0, 1920, 1080)));
+            Assert.True(ScrolllerCreditChip.Hold(b, new PixelRect(0, 0, 1920, 1080)));
+            var w = Assert.IsType<Window>(ScrolllerCreditChip.CurrentWindow);
+            var surface = Assert.Single(PanicSurfaces.All, x => x.Id == "scrolller-credit");
+            surface.Stop(null);
+            Assert.Null(ScrolllerCreditChip.CurrentWindow);
+            Assert.False(w.IsVisible);
+            Assert.Equal(0, ScrolllerCreditChip.HolderCount);
+            ScrolllerCreditChip.Release(a);   // the surface stopping after the panic finds nothing to release
+            Assert.Null(ScrolllerCreditChip.CurrentWindow);
+        }
+        finally
+        {
+            ScrolllerCreditChip.CloseForPanic();
+            ChaosFlashOverlay.SkipPlatformChecksForTests = skip;
+        }
+        return Task.CompletedTask;
     });
 }

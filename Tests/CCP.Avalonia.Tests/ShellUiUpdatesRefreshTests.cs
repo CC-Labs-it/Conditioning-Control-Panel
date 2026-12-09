@@ -137,7 +137,7 @@ public sealed class ShellUiUpdatesRefreshTests
 
             var tab = new AssetsTabView();
             (string Title, string Message)? informed = null;
-            tab.Inform = (title, message) => { informed = (title, message); return Task.CompletedTask; };
+            tab.Inform = (title, message, _) => { informed = (title, message); return Task.CompletedTask; };
             tab.OnTabShown();
 
             // Mutate disk: remove both old videos, add one new video and one new image.

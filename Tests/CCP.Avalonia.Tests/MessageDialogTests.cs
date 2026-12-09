@@ -119,11 +119,11 @@ public sealed class MessageDialogTests
     });
 
     [Theory]
-    [InlineData(MessageIcon.Information, SystemSound.Kind.Asterisk)]
-    [InlineData(MessageIcon.Warning, SystemSound.Kind.Exclamation)]
-    [InlineData(MessageIcon.Error, SystemSound.Kind.Hand)]
-    [InlineData(MessageIcon.Question, SystemSound.Kind.Question)]
-    public Task OpeningSoundsTheIconsAlertOnWindows(MessageIcon icon, SystemSound.Kind kind) => AvaloniaTestDispatcher.RunAsync(() =>
+    [InlineData(MessageIcon.Information, 0x40)]
+    [InlineData(MessageIcon.Warning, 0x30)]
+    [InlineData(MessageIcon.Error, 0x10)]
+    [InlineData(MessageIcon.Question, 0x20)]
+    public Task OpeningSoundsTheIconsAlertOnWindows(MessageIcon icon, int kindValue) => AvaloniaTestDispatcher.RunAsync(() =>
     {
         var (oldIsWin, oldBeep) = (SystemSound.IsWindows, SystemSound.Beep);
         var played = new List<SystemSound.Kind>();
@@ -135,7 +135,7 @@ public sealed class MessageDialogTests
             owner.Show();
             _ = MessageDialog.ShowAsync(owner, "t", "m", icon);
             Dispatcher.UIThread.RunJobs();
-            Assert.Equal(new[] { kind }, played);
+            Assert.Equal(new[] { (SystemSound.Kind)kindValue }, played);
             owner.OwnedWindows.OfType<MessageDialog>().Single().Close();
         }
         finally { (SystemSound.IsWindows, SystemSound.Beep) = (oldIsWin, oldBeep); owner.Close(); }
@@ -165,5 +165,33 @@ public sealed class MessageDialogTests
         }
         finally { (SystemSound.IsWindows, SystemSound.Beep) = (oldIsWin, oldBeep); owner.Close(); }
         return Task.CompletedTask;
+    });
+    /// <summary>The 18+ gate keeps WPF's default No (App.xaml.cs:4353) through the order change, and Escape answers No
+    /// too: Enter and Escape both leave the gate unpassed.</summary>
+    [Theory]
+    [InlineData(global::Avalonia.Input.Key.Enter)]
+    [InlineData(global::Avalonia.Input.Key.Escape)]
+    public Task TheAgeGateAnswersNoToEnterAndEscape(global::Avalonia.Input.Key key) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var owner = new Window();
+        owner.Show();
+        try
+        {
+            var gate = ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow.BuildAgeGateDialog();
+            Assert.Equal(MessageIcon.Warning, gate.Icon);
+            Assert.True(Btn(gate, "BtnCancel").IsDefault);
+            Assert.True(Btn(gate, "BtnCancel").IsCancel);
+            Assert.False(Btn(gate, "BtnOk").IsDefault);
+            var shown = ConditioningControlPanel.Avalonia.OwnedDialog.ShowDialogSafe<bool?>(gate, owner);
+            Dispatcher.UIThread.RunJobs();
+            gate.RaiseEvent(new global::Avalonia.Input.KeyEventArgs
+            {
+                RoutedEvent = global::Avalonia.Input.InputElement.KeyDownEvent, Key = key, Source = gate,
+            });
+            Dispatcher.UIThread.RunJobs();
+            if (gate.IsVisible) gate.Close(true);   // a miss would read as Yes and fail below
+            Assert.NotEqual(true, await shown);
+        }
+        finally { owner.Close(); }
     });
 }

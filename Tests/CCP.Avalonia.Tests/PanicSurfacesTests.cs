@@ -290,6 +290,7 @@ public sealed class PanicSurfacesTests
     private static readonly string[] SafetyCritical =
     {
         "foreground-grab",
+        "scrolller-credit",
         "lights-down",
         "winter",
         "emergency-exit",
