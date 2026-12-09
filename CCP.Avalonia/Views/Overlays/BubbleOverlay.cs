@@ -1351,7 +1351,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (Stopped()) return;
             var master = s.MasterVolume / 100f;
             var vol = (float)Math.Pow(master * (s.BubblesVolume / 100f), 1.5);
-            var (path, chime) = ResolvePopSound(b.Lucky, s.SuppressPerkNotifications, Field.Random, b.Skin, s.BubbleClassicPop);
+            var (path, chime) = ResolvePopSound(b.Lucky, s.SuppressPerkNotifications, Field.Random, b.Skin, s.BubbleClassicPop,
+                Platform.WinterSounds.PlaysBaublePops);
             if (chime) vol *= 0.35f;
             vol *= volumeMultiplier;
             if (File.Exists(path)) CoreAudio.PlayOneShot(path, Math.Min(vol, 1f), "bubble-pop");
@@ -1418,8 +1419,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         // WPF BubbleService.cs:2275-2285: a skinned bubble plays one of its own three clips (BubbleSkinSounds),
         // soap and unknown skins the three pops, a skin clip missing on disk falls back to them, and the
         // Classic pop sound switch (BubbleClassicPop) gives every skin the original pop.
+        // WPF BubbleService.cs:2278 (7.4.5): with the winter sounds started (WinterSounds.PlaysBaublePops, true from app
+        // start) a Baubles pop plays NO pop of its own, because the winter sounds were to play it from SeasonCues.
+        // BaublePopped; nothing on WPF raises that cue (BubbleLayer.Skins.Baubles.cs:130 has no caller), so a Baubles
+        // pop is silent there unless it is a lucky chime or Classic pop is on. An empty path here plays nothing.
         internal static (string Path, bool Chime) ResolvePopSound(bool lucky, bool suppressed, Random random,
-            string? skin = null, bool classicPop = false)
+            string? skin = null, bool classicPop = false, bool winterPlaysBaubles = false)
         {
             string Resolve(string cue) => CoreModArt.AudioOverridePath(cue)
                 ?? Path.Combine(AppContext.BaseDirectory, "Resources", "sounds", cue);
@@ -1429,6 +1434,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (File.Exists(chime)) return (chime, true);
             }
             if (classicPop) skin = null;
+            else if (skin == ConditioningControlPanel.BubbleCore.BubbleSkinIds.Baubles && winterPlaysBaubles) return (string.Empty, false);
             var clips = ConditioningControlPanel.BubbleCore.BubbleSkinSounds.PopClips(skin);
             var pop = Resolve(clips[random.Next(clips.Count)]);
             if (!File.Exists(pop) && ConditioningControlPanel.BubbleCore.BubbleSkinSounds.HasOwnPop(skin))

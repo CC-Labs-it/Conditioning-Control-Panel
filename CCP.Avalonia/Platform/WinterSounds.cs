@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Safety;
 using ConditioningControlPanel.Services.Season;
@@ -35,11 +36,19 @@ internal sealed class WinterSounds : IDisposable
 
     private sealed class Shot { public Action Stop = static () => { }; public volatile bool Done; }
 
+    private static int _liveCount;
+
+    /// <summary>WPF <c>WinterSounds.PlaysBaublePops</c> (true once Start ran, so from app start): the winter sounds own
+    /// the Baubles pop, so the bubble pop plays none of its own for that skin (BubbleService.cs:2278). Here: a
+    /// WinterSounds is live (App start-up makes one).</summary>
+    internal static bool PlaysBaublePops => Volatile.Read(ref _liveCount) > 0;
+
     internal WinterSounds(Func<string, WinterClip?>? load = null, TimeProvider? clock = null, Func<string, string?>? resolve = null)
     {
         _load = load ?? LoadClip;
         _resolve = resolve ?? ResolvePath;
         _clock = clock ?? TimeProvider.System;
+        Interlocked.Increment(ref _liveCount);
         SeasonCues.SnowKnocked += SnowKnocked;
         SeasonCues.BaublePopped += BaublePopped;
         SeasonCues.GiftOpened += GiftOpened;
@@ -50,8 +59,9 @@ internal sealed class WinterSounds : IDisposable
 
     // WPF WinterSounds.cs:135-160 leaves snow knocks silent, including clicks.
     private static void SnowKnocked(double amount, double x) { }
-    // WPF OnBaublePopped. Nothing raises the cue on either head since owner 2026-12-01 (85975d8059: Baubles pops
-    // with the plain soap pop, its crack and chime were removed); the listener stays as WPF keeps it.
+    // WPF OnBaublePopped (:162-172). Nothing raises the cue on WPF 7.4.5 (BubbleLayer.Skins.Baubles.cs:130
+    // SkinPainter.BaublePopped has no caller) nor on this head, and the bubble pop skips Baubles while this class is
+    // live (PlaysBaublePops), so a Baubles pop is silent on both heads; the listener stays as WPF keeps it.
     private void BaublePopped(double x)
     {
         lock (_gate)
@@ -130,6 +140,7 @@ internal sealed class WinterSounds : IDisposable
             if (_disposed) return;
             StopShots();
             _disposed = true;
+            Interlocked.Decrement(ref _liveCount);
             SeasonCues.SnowKnocked -= SnowKnocked;
             SeasonCues.BaublePopped -= BaublePopped;
             SeasonCues.GiftOpened -= GiftOpened;

@@ -113,6 +113,43 @@ public sealed class WinterSoundsTests
         File.Delete(file);
     }
 
+    // WPF OnMutedChanged (:185-192): unmuting answers with one quiet tink at -32 dBFS peak, times the master.
+    [Fact]
+    public void UnmutingPlaysTheTinkThroughTheOneShotPlayer()
+    {
+        using var sc = new Scope(new DateTime(2026, 12, 20));
+        var (sounds, player, file) = Make(sc);
+        try
+        {
+            using (sounds)
+            {
+                WinterAudio.Muted = true;
+                Assert.Empty(player.Played);
+                WinterAudio.Muted = false;
+                var tink = Assert.Single(player.Played);
+                Assert.Equal(("winter", 0.8f * (float)Math.Pow(10, -31 / 20.0)), (tink.Tag, tink.Gain));
+            }
+        }
+        finally { File.Delete(file); }
+    }
+
+    /// <summary>NAUDIO SMALL BUFFER TRAP (AGENTS.md, WPF 71ca8e97bb): the winter cues open no output device of their own
+    /// (WPF's was 60 ms over three buffers and replayed its ring); every cue is one clip on the app's one-shot player,
+    /// which is LibVLC's per-clip player on this head (CoreAudio.PlayStoppableProvider = LibVlcAudio.PlayOneShot).</summary>
+    [Fact]
+    public void TheWinterCuesOpenNoDeviceOfTheirOwn()
+    {
+        var src = File.ReadAllText(Path.Combine(RepoRoot(), "CCP.Avalonia", "Platform", "WinterSounds.cs"));
+        foreach (var device in new[] { "WaveOutEvent", "WasapiOut", "DirectSoundOut", "DesiredLatency", "NumberOfBuffers", "CreateWaveOut", "new MediaPlayer" })
+            Assert.DoesNotContain(device, src);
+        Assert.Contains("CoreAudio.PlayStoppable(", src);
+        var vlc = File.ReadAllText(Path.Combine(RepoRoot(), "CCP.Avalonia", "Platform", "LibVlcAudio.cs"));
+        Assert.Contains("CoreAudio.PlayStoppableProvider = PlayOneShot;", vlc);
+    }
+
+    private static string RepoRoot([System.Runtime.CompilerServices.CallerFilePath] string here = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here)!, "..", ".."));
+
     [Fact]
     public void GentleVisualsPlaysTheCuesFourDecibelsLower()
     {
