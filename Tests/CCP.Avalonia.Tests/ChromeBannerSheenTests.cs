@@ -39,6 +39,8 @@ public sealed class ChromeBannerSheenTests
         CoreSettings.Current.Welcomed = true;
         CoreSettings.Current.HasAcceptedAgeVerification = true;
         CoreSettings.Current.WhatMovedCardShown = 1;
+        // WPF MainWindow.xaml.cs:620-621: an accepted profile with an empty library gets the launch assets nudge, which walks the panel off Home and parks the banner; the folder prompt (#4809) is a modal 500 ms after Show. Both spent.
+        CoreSettings.Current.AssetsNudgeShown = CoreSettings.Current.FirstRunAssetsPromptShown = true;
         CoreSettings.Current.MotionLevel = motion;
         CoreSettings.Current.SeenFeatureIntros.AddRange(FeatureIntros.All.Keys);
         var shell = new MainShellWindow { Width = 600, Height = 100 };
@@ -113,6 +115,8 @@ public sealed class ChromeBannerSheenTests
         CoreSettings.Current.Welcomed = true;
         CoreSettings.Current.HasAcceptedAgeVerification = true;
         CoreSettings.Current.WhatMovedCardShown = 1;
+        // WPF MainWindow.xaml.cs:620-621: an accepted profile with an empty library gets the launch assets nudge, which walks the panel off Home and parks the banner; the folder prompt (#4809) is a modal 500 ms after Show. Both spent.
+        CoreSettings.Current.AssetsNudgeShown = CoreSettings.Current.FirstRunAssetsPromptShown = true;
         CoreSettings.Current.MotionLevel = MotionLevel.Full;
         CoreSettings.Current.SeenFeatureIntros.AddRange(FeatureIntros.All.Keys);
         var shell = new MainShellWindow();

@@ -48,13 +48,16 @@ public sealed class WinterHatsTests
     }
     private static bool SeasonSubscribed(object target) =>
         (typeof(WinterSeason).GetField(nameof(WinterSeason.Changed), System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null) as Delegate)?.GetInvocationList().Any(d => ReferenceEquals(d.Target, target)) == true;
-    private static int CountGreen(Control root, int w, int h, int k = 4)
+    // Counts green over the left `cols` DIP of the render. The wallet's croupier sits in its first 31 DIP column
+    // (WPF SparkleWallet.xaml:29); the label line beside it carries the gold SHOP tag (WPF SparkleWallet.xaml:52-59,
+    // ported in 1d31515dc7), whose glyph edges read as green pixels and are not the visor.
+    private static int CountGreen(Control root, int w, int h, int k = 4, int cols = int.MaxValue)
     {
-        int pw = w * k, ph = h * k, green = 0; var px = new byte[pw * ph * 4];
+        int pw = w * k, ph = h * k, green = 0, limit = Math.Min(pw, cols == int.MaxValue ? pw : cols * k); var px = new byte[pw * ph * 4];
         using var bmp = new global::Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(pw, ph), new Vector(96 * k, 96 * k)); bmp.Render(root);
         var handle = System.Runtime.InteropServices.GCHandle.Alloc(px, System.Runtime.InteropServices.GCHandleType.Pinned);
         try { bmp.CopyPixels(new PixelRect(0, 0, pw, ph), handle.AddrOfPinnedObject(), px.Length, pw * 4); } finally { handle.Free(); }
-        for (int i = 0; i < px.Length; i += 4) if (px[i + 3] > 200 && px[i + 1] > Math.Max(px[i], px[i + 2]) + 30) green++;
+        for (int i = 0; i < px.Length; i += 4) if (i / 4 % pw < limit && px[i + 3] > 200 && px[i + 1] > Math.Max(px[i], px[i + 2]) + 30) green++;
         return green;
     }
 
@@ -76,12 +79,12 @@ public sealed class WinterHatsTests
     {
         using var scope = new Scope();
         var wallet = new SparkleWallet(); var host = new Window { Width = 138, Height = 29, Content = wallet }; scope.Host = host; host.Show(); Dispatcher.UIThread.RunJobs();
-        var croupier = Assert.IsType<Grid>(wallet.FindControl<Grid>("CroupierBody")); int visorBefore = CountGreen(wallet, 138, 29);
+        var croupier = Assert.IsType<Grid>(wallet.FindControl<Grid>("CroupierBody")); int visorBefore = CountGreen(wallet, 138, 29, cols: 31);
         var previewHat = WinterHats.DressCroupier(croupier, always: true); Dispatcher.UIThread.RunJobs();
         Assert.True(previewHat.Pixel && !previewHat.IsHitTestVisible && RenderOptions.GetEdgeMode(previewHat) == EdgeMode.Unspecified);
         Assert.Equal(croupier.Children.IndexOf(wallet.FindControl<Control>("MascotFace")!) - 1, croupier.Children.IndexOf(previewHat));
         Assert.True(croupier.Children.IndexOf(previewHat) > croupier.Children.IndexOf(wallet.FindControl<Control>("WaveArm")!));
-        int visorAfter = CountGreen(wallet, 138, 29); Assert.True(visorBefore > 50 && visorAfter * 10 < visorBefore, $"visor green {visorAfter} of {visorBefore}");
+        int visorAfter = CountGreen(wallet, 138, 29, cols: 31); Assert.True(visorBefore > 50 && visorAfter * 10 < visorBefore, $"visor green {visorAfter} of {visorBefore}");
         host.Close();
         var shell = new ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow { Width = 1400, Height = 900 }; scope.Host = shell; shell.Show(); Dispatcher.UIThread.RunJobs();
         var hat = Assert.Single(shell.FindControl<SparkleWallet>("HeaderSparkleWallet")!.FindControl<Grid>("CroupierBody")!.Children.OfType<SantaHat>());

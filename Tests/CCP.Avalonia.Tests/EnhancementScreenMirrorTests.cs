@@ -287,6 +287,9 @@ public sealed class EnhancementScreenMirrorTests {
         CoreSettings.Current.StrictLockEnabled = false; var popup = player.FindControl<global::Avalonia.Controls.Primitives.Popup>("ChangePopup")!; popup.IsOpen = true; Assert.True(popup.IsOpen); Assert.True(player.IsVisible);
         player.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
         player.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.Escape });
+        // WPF EnhancementPlayerWindow.xaml:304-306 PopupAnimation="Fade": the popup is a FadePopup (lane j9), held open
+        // through its 150 ms fade-out; settle the fade before reading IsOpen.
+        global::ConditioningControlPanel.Avalonia.Controls.FadePopup.SettleAll();
         Assert.False(popup.IsOpen); Assert.True(player.IsVisible); });
     [Fact]
     public Task RunRestoresItsStateAfterAFailedCheck() => Run(false, (player, host, topo, mirror) => {

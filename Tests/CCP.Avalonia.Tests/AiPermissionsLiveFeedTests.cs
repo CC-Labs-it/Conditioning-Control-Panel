@@ -362,6 +362,10 @@ public sealed class AiPermissionsLiveFeedTests
             s.AwarenessModeEnabled = false;
             s.Welcomed = true;
             s.HasAcceptedAgeVerification = true;
+            // An accepted profile with an empty library is offered the launch assets nudge (WPF MainWindow.xaml.cs:620-621),
+            // whose first card walks the panel to Library and leaves the permissions page unlaid; the content folder prompt
+            // (#4809) opens 500 ms after Show as a modal. Both are spent here so the page under test is the one on screen.
+            s.AssetsNudgeShown = s.FirstRunAssetsPromptShown = true;
             foreach (var key in FeatureIntros.All.Keys)
                 if (!s.SeenFeatureIntros.Contains(key)) s.SeenFeatureIntros.Add(key);
             s.UnifiedId = CoreAccount.UnifiedUserId = "test-account";

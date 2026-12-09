@@ -51,8 +51,9 @@ public sealed class CompanionEffectsTests
             var all = CompanionEffects.Activities();
             // WPF CompanionActivities.cs:15 offers every LauncherCatalogue game, Classic included (:249), and the one
             // Breakout card (declutter 2026-11-15) beside the unlisted demo, as WPF LauncherCatalogue.Games does;
-            // T&C sits first, ahead of the demo, as in WPF LauncherCatalogue.cs:262 (Back Room has no door here).
-            Assert.Equal(new[] { "game.tc", "game.breakoutdemo", "game.breakout", "game.piecebypiece", "game.race", "game.raceclassic", "game.dtrh", "game.goon", "game.intake", "page.studio", "page.presets", "page.quests", "page.assets" },
+            // the Back Room leads (WPF LauncherCatalogue.cs:243, free and never locked; its tile joined this head's
+            // Destinations in ffe82797ae), then T&C ahead of the demo (WPF :248-250), and the Arcademy behind its open door (WPF :298, ArcademyExposed).
+            Assert.Equal(new[] { "game.backroom", "game.tc", "game.breakoutdemo", "game.breakout", "game.piecebypiece", "game.race", "game.raceclassic", "game.dtrh", "game.arcademy", "game.goon", "game.intake", "page.studio", "page.presets", "page.quests", "page.assets" },
                 all.Select(a => a.Id));
             var race = all.Single(a => a.Id == "game.race");
             var intake = all.Single(a => a.Id == "game.intake");
@@ -68,7 +69,7 @@ public sealed class CompanionEffectsTests
             CoreAccount.IsLoggedInProvider = () => false;          // the tile would ask to sign in
             Assert.False(intake.Allowed);
             Assert.False(race.Allowed);
-            Assert.True(all[1].Allowed && all[2].Allowed);          // the free demo and the free board need no account
+            Assert.True(all.Single(a => a.Id == "game.breakoutdemo").Allowed && all.Single(a => a.Id == "game.breakout").Allowed);   // the free demo and the free board need no account
             Assert.False(dtrh.Allowed);
             Assert.False(goon.Allowed);
             CoreAccount.IsLoggedInProvider = () => true;
