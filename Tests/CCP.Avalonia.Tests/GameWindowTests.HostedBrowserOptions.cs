@@ -31,6 +31,18 @@ public sealed partial class GameWindowTests
     });
 
     [Fact]
+    public void GoonKeepsItsMatchClockRunningBehindOtherWindows() => Run((_, _) =>
+    {
+        var w = new GameWindow(GameWindow.Games[GameWindow.GoonId]);
+        try
+        {
+            Assert.Equal("--autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-backgrounding-occluded-windows",
+                w.Web.WindowsBrowserArguments);
+        }
+        finally { w.Close(); }
+    });
+
+    [Fact]
     public void OneArgumentStringPerHostedProfileFolder()
     {
         var ids = new[] { GameWindow.BackRoomId, "breakout", GameWindow.BreakoutDemoId, "raceclassic", GameWindow.GlassroadId, GameWindow.GoonId };

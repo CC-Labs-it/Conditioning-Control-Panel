@@ -326,11 +326,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             BackRoomId or "breakout" or BreakoutDemoId => (AutoplayArgument, "browser_data_avalonia_backroom"),
             "raceclassic" => (AutoplayArgument, "browser_data_avalonia_race"),
             GlassroadId => (AutoplayArgument, "browser_data_avalonia_glassroad"),
-            GoonId => (AutoplayArgument, "browser_data_avalonia_goon"),
+            GoonId => (GoonBrowserArguments, "browser_data_avalonia_goon"),
             _ => null,
         };
 
         internal const string AutoplayArgument = "--autoplay-policy=no-user-gesture-required";
+        /// <summary>WPF GoonHostService.cs:305-312: a match is a live shared clock; Chromium must not throttle its timers in a
+        /// backgrounded or occluded window, or Alt-Tab alone desyncs the duel.</summary>
+        internal const string GoonBrowserArguments = AutoplayArgument + " --disable-background-timer-throttling --disable-backgrounding-occluded-windows";
 
         internal static void ConfigureHostedPageMotion(WebViewEnvironmentRequestedEventArgs args)
         {
