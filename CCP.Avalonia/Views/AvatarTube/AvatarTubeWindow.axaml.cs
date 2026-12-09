@@ -240,7 +240,14 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             if (showLog != null) showLog.Click += (_, _) => ShowChatHistory();
             else Log.Warning("AvatarTubeWindow: MenuItemShowChatHistory not found; chat log unreachable from the menu");
             _btnSendChat.Click += (_, _) => _ = SendChatAsync();
-            _txtUserInput.KeyDown += (_, e) => { if (e.Key == Key.Enter) _ = SendChatAsync(); };
+            // WPF TxtUserInput_KeyDown (ChatInput.cs:728-739): Enter sends, Escape closes the box. The box is
+            // not an EscapeClaim surface (WPF marks none here), so the global panic listener still has the
+            // same press: closing the box never swallows a panic.
+            _txtUserInput.KeyDown += (_, e) =>
+            {
+                if (e.Key == Key.Enter) { _ = SendChatAsync(); e.Handled = true; }
+                else if (e.Key == Key.Escape) { _inputPanel.IsVisible = false; e.Handled = true; }
+            };
             // WPF WireModerationCounter (AvatarTubeWindow.xaml.cs:374), cooldown half.
             if (CoreModerationLog.Counter is { } counter)
             {
@@ -433,6 +440,36 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         public void ShowSafe() => RunOnAvatar(() =>
         {
             try { Show(); } catch (Exception ex) { Log.Debug("AvatarTube ShowSafe failed: {Error}", ex.Message); }
+        });
+
+        /// <summary>Seam: the process owning the foreground window (0 = none or unknown). Windows reads user32;
+        /// X11 reads _NET_WM_PID of the active window; a native Wayland session cannot say and answers 0.</summary>
+        internal static Func<TopLevel, uint> ForegroundProcessId = static tube => Platform.X11Overlay.BackendOf(tube.TryGetPlatformHandle()) switch
+        {
+            Platform.OverlayBackend.Win32 => Platform.Win32Windows.ForegroundProcessId(),
+            Platform.OverlayBackend.X11 => Platform.X11ActiveWindow.ReadForegroundPid(),
+            _ => 0u,   // headless, Wayland-native: unknown, so the show goes ahead
+        };
+
+        /// <summary>WPF ShowTube (Windowing.cs:1442-1488), the shell's "show her" path: while a game host owns
+        /// the screen an attached tube is pushed back to main's level instead; a deliberate show clears the
+        /// fullscreen-hidden flag; and an attached tube only comes up while this app holds the foreground,
+        /// so it never stands alone over another program. A detached tube always shows.</summary>
+        public void ShowTube() => RunOnAvatar(() =>
+        {
+            try
+            {
+                if (SuppressSelfRaiseForGameHost) { SinkToMainZOrder(); return; }
+                _hiddenForFullscreen = false;
+                if (_isAttached && _parentWindow != null)
+                {
+                    var foreground = ForegroundProcessId(this);
+                    if (foreground != 0 && foreground != (uint)Environment.ProcessId) return;
+                }
+                Show();
+                if (_parentWindow is { IsVisible: true } p && p.WindowState != WindowState.Minimized) UpdatePosition();
+            }
+            catch (Exception ex) { Log.Warning("Error showing tube: {Error}", ex.Message); }
         });
 
         public void CloseSafe() => RunOnAvatar(() =>
@@ -644,6 +681,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// caption (UpdateTitleDisplay) upper-cases the companion branch of this.</summary>
         internal static string AvatarSetTitle(int setNumber)
         {
+            if (NeutralTubeTitle() is { } neutral) return neutral;   // WPF Avatar.cs:953
             if (CoreMods.ActiveModPackage?.Manifest.CustomAvatarSets?.FirstOrDefault(c => c.SetNumber == setNumber) is { } custom
                 && !string.IsNullOrWhiteSpace(custom.Label)) // WPF Avatar.cs:938 falls through
                 return CoreMods.MakeModAware(custom.Label);
@@ -1198,6 +1236,14 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// </summary>
         private void UpdateTitleDisplay()
         {
+            // WPF Avatar.cs:544-551: CCP Default wears the house animated avatar under its own neutral
+            // companion name, upper-cased, never a legacy level title, and shows no level.
+            if (NeutralTubeTitle() is { } neutral)
+            {
+                _txtAvatarTitle.Text = neutral.ToUpperInvariant();
+                _txtAvatarLevel.IsVisible = false;
+                return;
+            }
             if (IsPortraitMode && _portrait != null) { UpdatePortraitTitle(); return; }
             var companionId = CompanionForAvatarSet(_currentAvatarSet);
             if (companionId.HasValue)
@@ -1219,6 +1265,15 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         }
 
         internal void RefreshTitleDisplay() => RunOnAvatar(UpdateTitleDisplay);
+
+        /// <summary>WPF NeutralTubeTitle (Avatar.cs:944-949): under CCP Default with a single emote set, the
+        /// mod's own companion name; null otherwise (or when the mod names none).</summary>
+        private static string? NeutralTubeTitle()
+        {
+            if (!CoreMods.IsCCPDefault || SingleEmoteSet() == null) return null;
+            var name = CoreMods.Service?.GetCompanionName();
+            return string.IsNullOrWhiteSpace(name) ? null : name;
+        }
 
         private void OnTubeLanguageChanged(object? sender, EventArgs e) => RunOnAvatar(() => { UpdateTitleDisplay(); UpdateGenerationPill(); });
 
@@ -1600,7 +1655,6 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                         else PlaySpeechAudio(playSound, phraseAudioPath, barkVoice, spoken, fallbackCue: preset && !trigger, soundCaller: soundCaller);
                         handled = true;
                         _clipPlaying = clipDone.Task;   // a silent or cue-only line has already completed it
-                        StartSpeakingMotion();
                     }
 
                     SyncAskButtonsFor(text);
@@ -1639,12 +1693,13 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             RunOnAvatar(() =>
             {
                 if (_isPlayingUninterruptibleClip) return;
+                StopThinkingAnimation();   // WPF Speech.cs:736-738: the mic prompt replaces the thinking dots and the wait
                 ClearSpeechQueue();   // WPF Speech.cs:719-721: nothing queued talks over the open mic
                 _speechTimer?.Stop();
                 _isGiggling = false;
                 _isShowingAiBubble = false;
                 _isListeningBubble = true;
-                if (IsMuted) return;
+                if (IsMuted || !IsAvatarVisibleOnScreen) return;   // WPF Speech.cs:747
                 if (_isShowingChatHistory)
                 {
                     _isShowingChatHistory = false;
@@ -2065,9 +2120,10 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 }
                 return;
             }
-            // No AI configured / not signed in: a preset phrase, no badge, nothing sent.
+            // No AI configured / not signed in: a preset phrase, no badge, nothing sent. WPF ChatInput.cs:858-859
+            // takes the PRESET path: queued, kept out of the chat log, giggle sound one line in five.
             AddToChatHistory(input, isUser: true);
-            GigglePriority(RandomBambiPhrase(), aiGenerated: false);
+            Giggle(RandomBambiPhrase());
         }
 
         /// <summary>WPF ShowModerationRefusalBubble (Speech.cs:368): the localized refusal with the POLICY badge.</summary>

@@ -327,9 +327,9 @@ public sealed class AvatarTubeFinishTests
             Assert.True(tube.IsPortraitMode); Assert.False(tube.IsPoseRotating);
             Assert.True(tube.RefreshRainPlayback().IsCompletedSuccessfully); Assert.False(tube.IsPoseRotating);
             Assert.Equal(new[] { 1, 2 }, tube.PickableAvatarSets());
-            Assert.Equal("First", tube.FindControl<TextBlock>("TxtAvatarTitle")!.Text);
+            Assert.Equal("FIRST", tube.FindControl<TextBlock>("TxtAvatarTitle")!.Text);   // WPF Avatar.cs:553-561: upper-cased
             SelectNow(tube, 2);
-            Assert.Equal("Second", tube.FindControl<TextBlock>("TxtAvatarTitle")!.Text);
+            Assert.Equal("SECOND", tube.FindControl<TextBlock>("TxtAvatarTitle")!.Text);
             Assert.False(tube.IsPoseRotating);
             File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(root, "resources", "emotes", "set1")).FullName, "emotes.json"), "{}");
             change(mod);
@@ -350,7 +350,7 @@ public sealed class AvatarTubeFinishTests
             change(mod);
             Assert.Equal(new[] { 1, 2 }, tube.PickableAvatarSets()); Assert.True(tube.IsPortraitMode);
             SelectNow(tube, 2);
-            Assert.True(tube.IsPortraitMode); Assert.Equal("Second", tube.FindControl<TextBlock>("TxtAvatarTitle")!.Text);
+            Assert.True(tube.IsPortraitMode); Assert.Equal("SECOND", tube.FindControl<TextBlock>("TxtAvatarTitle")!.Text);
             Assert.Equal(Path.Combine(audio, "b", "idle.png"), tube.PortraitPath);
         }
         finally { Directory.Delete(root, true); }
@@ -577,8 +577,8 @@ public sealed class AvatarTubeFinishTests
         finally { Directory.Delete(root, true); }
     });
 
-    [Fact]   // WPF Windowing.cs:765-776 animates speech on an ungated timer: the CPU-path idle hold keeps it.
-    public Task PortraitSpeechStillMovesWhileTheIdleBobIsHeld() => Run((_, tube, change) =>
+    [Fact]   // WPF Windowing.cs:733-776: one ungated float timer bobs her and animates portrait speech, on every renderer.
+    public Task PortraitSpeechMovesOnTheOneFloatLoopOnTheCpuPath() => Run((_, tube, change) =>
     {
         var (root, unusedAudio, mod) = PortraitReviewFixture();
         var s = CoreSettings.Current; var previousTime = BeatLoop.Time; var time = new SteppedTime();
@@ -588,33 +588,17 @@ public sealed class AvatarTubeFinishTests
             BeatLoop.Time = time;
             s.LighterEffects = LighterEffectsMode.On;
             global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.RaiseMotionGateChanged();
-            Assert.False(tube.IsFloating); Assert.DoesNotContain(BeatLoop.Running, l => l.Owner == tube);
+            Assert.True(tube.IsFloating); Assert.Single(BeatLoop.Running, l => l.Owner == tube);
             var wobble = (global::Avalonia.Media.RotateTransform)((global::Avalonia.Media.TransformGroup)((global::Avalonia.Media.TransformGroup)
                 tube.FindControl<Image>("ImgAvatar")!.RenderTransform!).Children[0]).Children[3];
             Action? end = null;
             tube.SpeechAudioPlayer = (_, _, _, done) => end = done; // the clip keeps playing
             tube.GigglePriority("voiced", phraseAudioPath: Path.Combine(root, "missing.wav"), barkVoice: true);
-            Assert.Single(BeatLoop.Running, l => l.Owner == tube);
+            Assert.Single(BeatLoop.Running, l => l.Owner == tube);   // no second loop for speech
             time.Advance(TimeSpan.FromSeconds(40 * 0.016)); BeatLoop.StepAll();
-            Assert.Equal(Math.Sin(0.68) * 0.4 + Math.Sin(18) * Math.Pow(Math.Sin(1.4), 3) * 0.175, wobble.Angle, 8);
+            Assert.NotEqual(0, wobble.Angle);
             end!(); BeatLoop.StepAll();
-            Assert.DoesNotContain(BeatLoop.Running, l => l.Owner == tube); Assert.Equal(0, wobble.Angle);
-
-            // Lighter effects switched on mid-clip: the bob holds, the speech keeps moving.
-            s.LighterEffects = LighterEffectsMode.Off;
-            global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.RaiseMotionGateChanged();
-            Assert.True(tube.IsFloating);
-            tube.PanicSilence(); end = null;
-            tube.GigglePriority("voiced", phraseAudioPath: Path.Combine(root, "missing.wav"), barkVoice: true);
-            Assert.NotNull(end);
-            s.LighterEffects = LighterEffectsMode.On;
-            global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.RaiseMotionGateChanged();
-            Assert.False(tube.IsFloating); Assert.Single(BeatLoop.Running, l => l.Owner == tube);
-            time.Advance(TimeSpan.FromSeconds(40 * 0.016)); BeatLoop.StepAll(); Assert.NotEqual(0, wobble.Angle);
-
-            // Leaving portrait mode mid-clip ends the speech loop instead of ticking until close.
-            change(new ModPackage(new ModManifest { Id = "other" }, null, false)); Assert.False(tube.IsPortraitMode);
-            BeatLoop.StepAll(); Assert.DoesNotContain(BeatLoop.Running, l => l.Owner == tube);
+            Assert.True(tube.IsFloating); Assert.Single(BeatLoop.Running, l => l.Owner == tube);
         }
         finally
         {

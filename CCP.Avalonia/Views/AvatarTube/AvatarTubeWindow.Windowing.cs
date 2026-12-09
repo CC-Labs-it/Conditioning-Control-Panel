@@ -239,9 +239,22 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             catch (Exception ex) { Log.Debug("Chaos companion handoff: {E}", ex.Message); }
         });
 
-        public void Detach() => RunOnAvatar(() => SetAttached(false));
+        /// <summary>WPF Detach (Windowing.cs:2260-2307): a hand-made detach says so; the automatic ones
+        /// (a Chaos run, the bubble egg) call <see cref="SetAttached"/> and stay quiet, as WPF's silent: true.</summary>
+        public void Detach() => RunOnAvatar(() =>
+        {
+            if (!_isAttached) return;
+            SetAttached(false);
+            Giggle("I'm free! Ctrl+scroll to resize!");
+        });
 
-        public void Attach() => RunOnAvatar(() => SetAttached(true));
+        /// <summary>WPF Attach (Windowing.cs:2321-2386).</summary>
+        public void Attach() => RunOnAvatar(() =>
+        {
+            if (_isAttached) return;
+            SetAttached(true);
+            Giggle("Back home~");
+        });
 
         /// <summary>WPF Detach/Attach (Windowing.cs:2182-2319): detach frees her where she is and makes
         /// her topmost; attach drops topmost and snaps back beside main. Both persist the mode.</summary>

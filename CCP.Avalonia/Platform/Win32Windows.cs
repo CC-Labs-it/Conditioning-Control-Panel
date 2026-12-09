@@ -90,6 +90,19 @@ internal static class Win32Windows
     internal static Func<string> ForegroundSource => OperatingSystem.IsWindows() ? ForegroundProcess : WaylandForeground.ForegroundProcess;
     internal static Func<List<string>> RunningAppsSource => OperatingSystem.IsWindows() ? RunningWindowedProcesses : WaylandForeground.RunningWindowedProcesses;
 
+    /// <summary>The process id owning the foreground window; 0 when there is none or it cannot be read.</summary>
+    internal static uint ForegroundProcessId()
+    {
+        try
+        {
+            var hwnd = GetForegroundWindow();
+            if (hwnd == IntPtr.Zero) return 0;
+            GetWindowThreadProcessId(hwnd, out var pid);
+            return pid;
+        }
+        catch { return 0; }
+    }
+
     /// <summary>Normalised process name owning the foreground window, or "" when unknown.</summary>
     internal static string ForegroundProcess()
     {

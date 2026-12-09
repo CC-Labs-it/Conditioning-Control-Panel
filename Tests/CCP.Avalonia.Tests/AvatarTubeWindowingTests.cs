@@ -137,11 +137,10 @@ public sealed partial class AvatarTubeWindowingTests
     [Fact]
     public Task InputShapeIsThePaintedPartsAndTheBubbleLeavesIt() => Run(detached: false, (main, tube) =>
     {
-        // Hold the idle bob (the CPU-path tier): it moves her on the real clock between the reads, which
-        // is not what this test is about (it flaked on CI at c1a1ef199f, linux shard 0).
-        var settings = CoreSettings.Current;
-        settings.LighterEffects = ConditioningControlPanel.Models.LighterEffectsMode.On;
-        global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.RaiseMotionGateChanged();
+        // Hold the idle bob: it moves her on the real clock between the reads, which is not what this
+        // test is about (it flaked on CI at c1a1ef199f, linux shard 0). WPF bobs on every renderer, so the
+        // hold is the Rain pause, the one thing that stops it.
+        tube.PauseFloatingForRain();
         try
         {
             Assert.False(tube.IsFloating);
@@ -173,11 +172,7 @@ public sealed partial class AvatarTubeWindowingTests
             Assert.True(TubeInputShape.SameRects(rects, tube.InputRects));   // not a pixel more over the desktop
             Assert.Equal(1, writes);
         }
-        finally
-        {
-            settings.LighterEffects = ConditioningControlPanel.Models.LighterEffectsMode.Auto;
-            global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.RaiseMotionGateChanged();
-        }
+        finally { tube.ResumeFloatingAfterRain(); }
     });
 
     /// <summary>Owner decision 11-06: WPF's bubble window (Speech.cs:1060-1140) on Linux too - its own

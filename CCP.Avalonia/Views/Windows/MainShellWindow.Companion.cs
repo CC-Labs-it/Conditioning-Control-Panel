@@ -189,9 +189,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 return;
             }
 
-            // ShowSafe is the ported twin of WPF's ShowTube: it marshals to the UI thread and
-            // shows. Z-order pairing is the tube's own business (see its OnOpened).
-            _avatarTubeWindow.ShowSafe();
+            // WPF MainWindow.Companion.cs:240 ShowTube: refuses an attached show while another app is in front
+            // and sinks the tube under a game host. Z-order pairing is the tube's own business (see its OnOpened).
+            _avatarTubeWindow.ShowTube();
             _avatarTubeWindow.StartPoseAnimation();
         }
 
