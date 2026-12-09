@@ -471,6 +471,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     if (ready && _goonNavigationConfirmed && !_closing)
                         HandleMessage("{\"type\":\"ready\"}");
                 };
+                GoonTransferCacheStart();   // WPF GoonHostService.cs:256-263, before the page can ask the cache anything
                 Opened += (_, _) => StartGoonWatch();
                 Closing += (_, e) => { if (e.CloseReason is WindowCloseReason.ApplicationShutdown or WindowCloseReason.OSShutdown) CancelGoonRestore(); };
                 Closed += (_, _) => { StopGoonWatch(); CloseGoonInbox(); RestoreGoonPanel(); };

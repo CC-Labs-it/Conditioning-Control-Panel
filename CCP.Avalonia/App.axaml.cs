@@ -1688,6 +1688,10 @@ namespace ConditioningControlPanel.Avalonia
                     Console.WriteLine($"[Audio] LibVLC unavailable, audio disabled: {ex.Message}");
                     Serilog.Log.Warning(ex, "[Audio] LibVLC unavailable; audio disabled on this head");
                 }
+                // WPF App.xaml.cs:269-271: the transfer cache's pool, its animated-webp test and its video engine.
+                ConditioningControlPanel.Services.Transfer.AssetCompressionPlanner.ActivePool = ConditioningControlPanel.Services.Chaos.GameMediaManifest.EnumerateActive;
+                ConditioningControlPanel.Services.Transfer.AssetCompressionPlanner.IsAnimatedWebp = ConditioningControlPanel.Services.Arcademy.ArcademyLocalAssets.IsAnimatedWebpFile;
+                Platform.VideoTranscodeEngines.Install();
                 _winterSounds ??= new Platform.WinterSounds();
                 // WPF App.xaml.cs:3469: the audio player with a playlist, its own player, list and level from the
                 // settings. Cheap; nothing opens until the first Play (no libvlc = no track opens).

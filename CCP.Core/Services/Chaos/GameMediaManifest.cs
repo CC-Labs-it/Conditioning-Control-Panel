@@ -93,6 +93,54 @@ namespace ConditioningControlPanel.Services.Chaos
             return Build(CorePaths.EffectiveAssets, assetUrl, CoreSettings.Current.DisabledAssetPaths, videos: false);
         }
 
+        /// <summary>WPF DtrhAssetManifest.EnumerateActive (:105-127, Scan :145-188): every active local file the page could
+        /// be handed, with its full path, forward-slashed relative path, size and lane, unsampled; the transfer cache's pool
+        /// (<see cref="ConditioningControlPanel.Services.Transfer.AssetCompressionPlanner.ActivePool"/>), so "the pool" means
+        /// what the games show. The walk is bounded like the manifest's.</summary>
+        internal static IEnumerable<(string Full, string Rel, long Bytes, bool IsImage)> EnumerateActive()
+        {
+            string? root;
+            HashSet<string> disabled;
+            try
+            {
+                root = CorePaths.EffectiveAssets;
+                disabled = new HashSet<string>((CoreSettings.Current.DisabledAssetPaths ?? new()).Select(p => p.Replace('\\', '/')),
+                    StringComparer.OrdinalIgnoreCase);
+            }
+            catch (Exception ex)
+            {
+                Log.Warning("GameMediaManifest.EnumerateActive setup failed: {E}", ex.Message);
+                return Array.Empty<(string, string, long, bool)>();
+            }
+            return string.IsNullOrEmpty(root) ? Array.Empty<(string, string, long, bool)>() : EnumerateActive(root, disabled);
+        }
+
+        internal static IEnumerable<(string Full, string Rel, long Bytes, bool IsImage)> EnumerateActive(string root, HashSet<string> disabled)
+        {
+            int accepted = 0;
+            foreach (var isImage in new[] { true, false })
+            {
+                var dir = Path.Combine(root, isImage ? "images" : "videos");
+                if (!Directory.Exists(dir)) continue;
+                var exts = isImage ? ImageExts : VideoExts;
+                long cap = isImage ? MaxImageBytes : MaxVideoBytes;
+                foreach (var f in Walk(dir, 0))
+                {
+                    if (accepted >= MaxEntries * 2) yield break;
+                    if (!exts.Contains(Path.GetExtension(f).ToLowerInvariant())) continue;
+                    string rel;
+                    try { rel = Path.GetRelativePath(root, f).Replace('\\', '/'); }
+                    catch { rel = Path.GetFileName(f); }
+                    if (disabled.Count > 0 && disabled.Contains(rel)) continue;
+                    long len;
+                    try { len = new FileInfo(f).Length; } catch { continue; }
+                    if (len <= 0 || len > cap) continue;
+                    accepted++;
+                    yield return (f, rel, len, isImage);
+                }
+            }
+        }
+
         /// <summary>The active library, images AND videos (WPF DtrhAssetManifest.Build's local half).</summary>
         internal static Manifest BuildActive(Func<string, string> assetUrl) =>
             Build(CorePaths.EffectiveAssets, assetUrl, CoreSettings.Current.DisabledAssetPaths);
