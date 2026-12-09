@@ -82,6 +82,27 @@ public sealed class RadioServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task The_wired_radio_hands_the_manifests_season_window_to_the_winter_gate()
+    {
+        WriteShipped(("bambi-1", "Bambi One", "bimbo"));
+        var manifest = "{\"winter\":{\"on\":true,\"from\":\"2026-12-01\",\"to\":\"2027-01-06\"},\"tracks\":[]}";
+        var seen = new List<(bool On, DateTime? From, DateTime? To)>();
+        var want = (true, (DateTime?)new DateTime(2026, 12, 1), (DateTime?)new DateTime(2027, 1, 6));
+
+        // wired before the manifest arrives: the block is passed on when it lands
+        var svc = CreateService(new FakePlayer(), new AppSettings { RadioAutoStart = false }, fetchText: _ => Task.FromResult<string?>(manifest));
+        RadioService.WireSeason(svc, (on, from, to) => seen.Add((on, from, to)));
+        svc.EnsureStarted();
+        await svc.WaitForPendingWorkAsync();
+        Assert.Contains(want, seen);
+
+        // wired after the manifest arrived: the block already held is replayed at once
+        var late = new List<(bool On, DateTime? From, DateTime? To)>();
+        RadioService.WireSeason(svc, (on, from, to) => late.Add((on, from, to)));
+        Assert.Equal(want, Assert.Single(late));
+    }
+
+    [Fact]
     public async Task Station_selection_Mix_Winter_and_never_auto_starts_by_itself()
     {
         WriteShipped(("bambi-1", "Bambi One", "bimbo"), ("drone-1", "Drone One", "drone"));

@@ -41,7 +41,25 @@ namespace ConditioningControlPanel.Avalonia.Platform
         }
 
         private static RadioService? _instance;
-        public static RadioService Instance => _instance ??= new RadioService();
+        public static RadioService Instance => _instance ??= WireSeason(new RadioService());
+
+        /// <summary>The app's own radio hands the manifest's season block to the winter gate, as WPF does
+        /// (ConditioningControlPanel/Services/Radio/RadioService.cs:103). Without it the head only knows the built-in
+        /// 15 December window and shows no snow while the server says the season has started. A block that arrived
+        /// before the wiring is replayed. Test instances are not wired: the season gate is shared static state.</summary>
+        internal static RadioService WireSeason(RadioService radio, Action<bool, DateTime?, DateTime?>? sink = null)
+        {
+            sink ??= ApplySeason;
+            radio.WinterChanged += w => sink(w.On, w.From, w.To);
+            if (radio.Winter is { } seen) sink(seen.On, seen.From, seen.To);
+            return radio;
+        }
+
+        internal static void ApplySeason(bool on, DateTime? from, DateTime? to)
+        {
+            try { global::ConditioningControlPanel.Services.Season.WinterSeason.SetServer(on, from, to); }
+            catch (Exception ex) { Log.Debug("Radio: season gate: {E}", ex.Message); }
+        }
         internal static void StopForPanic() => _instance?.Panic();
         internal static void ShutdownIfCreated() => _instance?.Shutdown();
         internal static IDisposable UseInstanceForTests(RadioService replacement)
