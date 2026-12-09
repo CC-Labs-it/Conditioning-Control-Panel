@@ -73,6 +73,43 @@ public sealed class FriendPokeNoticeTests
         }
     });
 
+    /// <summary>WPF FriendsLanding.cs:252-257: a poke landing outside a game when no window answers as its anchor
+    /// (the panel went to the tray as it landed, or an Inbox row reopened it) still has Emi say "{0} says {1}";
+    /// only the floating word needs a window to float over.</summary>
+    [Fact]
+    public Task APokeWithNoWindowUpStillHasEmiSayIt() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        Platform();
+        var (svc, _) = FriendsDrawerTests.Service();
+        var (world, anchor, active, service, says) = (FriendsLanding.World, FriendsLanding.Anchor, FriendsLanding.ActiveGameWindow, FriendsLanding.Service, FriendsLanding.EmiSays);
+        var bell = CoreSettings.Current.FriendNotificationsEnabled;
+        const string id = "00000000000000a4";
+        var said = new List<(string Line, string Face)>();
+        try
+        {
+            CoreSettings.Current.FriendNotificationsEnabled = true;
+            FriendsLanding.World = () => new LandingWorld(false, false, false, PanelVisible: true, LauncherVisible: false, GameHostActive: false, SessionRunning: false);
+            FriendsLanding.Anchor = () => null;
+            FriendsLanding.ActiveGameWindow = () => null;
+            FriendsLanding.EmiSays = (line, face) => said.Add((line, face));
+            FriendsLanding.Service = () => svc;
+            FriendsLanding.Tick();
+            FriendsLanding.Router!.OnDelivered(new InboxItem(id, SendKind.Poke, "u_on", "Mia", null, "hi", null, null, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddHours(1)));
+            var word = ConditioningControlPanel.Localization.Loc.Get("friends_poke_hi");
+            var line = string.Format(ConditioningControlPanel.Localization.Loc.Get("friends_land_emi_poke"), "Mia", word);
+            Assert.Equal((line, LandingRules.PokeFace("hi")), Assert.Single(said));
+        }
+        finally
+        {
+            FriendsLanding.Stop();
+            FriendNotices.CloseAll();
+            StartupLadder.Inbox.Remove("friends:" + id);
+            (FriendsLanding.World, FriendsLanding.Anchor, FriendsLanding.ActiveGameWindow, FriendsLanding.Service, FriendsLanding.EmiSays) = (world, anchor, active, service, says);
+            CoreSettings.Current.FriendNotificationsEnabled = bell;
+        }
+        await Task.CompletedTask;
+    });
+
     [Fact]
     public Task BellOffFilesTheRowAndShowsNothing() => AvaloniaTestDispatcher.RunAsync(async () =>
     {
