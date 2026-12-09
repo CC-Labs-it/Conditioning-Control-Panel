@@ -496,6 +496,28 @@ public sealed class WindowDropTests
         await WaitFor(() => Toast(shell, Loc.Get("drop_not_recognised")));
     });
 
+    // Lane j7 (wave H): WPF 7.4.5's session drop box became the catalogue chip (352e0f9f15) and its
+    // SessionDropZone_Drop (SessionIO.cs:1963, msg_only_session_json_files_allowed) has no caller, so a
+    // stray file dropped on the Presets tab, chip included, goes through Window_Drop's one door.
+    [Fact]
+    public Task AStrayFileOnThePresetsChipTakesTheWindowsDoorAsWpf() => Run(async (shell, root, _) =>
+    {
+        shell.ShowTab("presets");
+        Dispatcher.UIThread.RunJobs(); shell.CompleteTabTransition(); shell.UpdateLayout();
+        var tab = shell.Named<ConditioningControlPanel.Avalonia.Views.Tabs.PresetsTabView>("PresetsTab")!;
+        var chip = tab.FindControl<Border>("SessionDropZone")!;
+        var at = chip.TranslatePoint(new Point(chip.Bounds.Width / 2, chip.Bounds.Height / 2), shell)!.Value;
+        var txt = Path.Combine(root, "notes.txt");
+        File.WriteAllText(txt, "hello");
+        var file = shell.StorageProvider.TryGetFileFromPathAsync(txt).GetAwaiter().GetResult()!;
+        var data = new DataTransfer();
+        data.Add(DataTransferItem.CreateFile(file));
+        shell.DragDrop(at, RawDragEventType.DragEnter, data, DragDropEffects.Copy, RawInputModifiers.None);
+        shell.DragDrop(at, RawDragEventType.Drop, data, DragDropEffects.Copy, RawInputModifiers.None);
+        await WaitFor(() => Toast(shell, Loc.Get("drop_not_recognised")));
+        Assert.NotEqual(Loc.Get("msg_only_session_json_files_allowed"), tab.FindControl<TextBlock>("DropZoneStatus")!.Text);
+    });
+
     // WPF MainWindow.SessionIO.cs:1090-1092, 1451-1458: the native browser yields to the drop overlay.
     [Theory]
     [InlineData(false)]
