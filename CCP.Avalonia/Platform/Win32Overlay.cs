@@ -252,6 +252,18 @@ internal static class Win32Overlay
     internal static bool Raise(IntPtr hwnd, Func<IntPtr, IntPtr, int, int, int, int, uint, bool>? setPosition = null)
         => (setPosition ?? SetWindowPos)(hwnd, new IntPtr(-1), 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate);
 
+    // WPF OverlayService.cs:3540-3541: check whether a live Win32 window lost WS_EX_TOPMOST.
+    internal static bool LostTopmost(TopLevel window)
+    {
+        if (!OperatingSystem.IsWindows()) return false;
+        return window.TryGetPlatformHandle() is { HandleDescriptor: "HWND", Handle: var hwnd }
+            && LostTopmost(hwnd, IsWindow, IsWindowVisible, h => GetWindowLong(h, GwlExStyle));
+    }
+
+    internal static bool LostTopmost(IntPtr hwnd, Func<IntPtr, bool> isWindow,
+        Func<IntPtr, bool> isVisible, Func<IntPtr, uint> readExStyle) =>
+        hwnd != IntPtr.Zero && isWindow(hwnd) && isVisible(hwnd) && (readExStyle(hwnd) & WsExTopmost) == 0;
+
     /// <summary>WPF ApplyWindowStyles(stealsFocus): activation and mouse pass-through are independent.</summary>
     internal static bool AllowFocus(TopLevel window, IntPtr hwnd)
     {

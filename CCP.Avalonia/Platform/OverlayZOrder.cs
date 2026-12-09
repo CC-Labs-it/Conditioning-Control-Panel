@@ -28,6 +28,13 @@ internal static class OverlayZOrder
         return -1;
     }
 
+    // WPF OverlayService.cs:3540-3541: Windows effect windows that lost WS_EX_TOPMOST re-pin on tick.
+    internal static Func<Window, bool> NeedsTopmostPin = DefaultNeedsTopmostPin;
+    internal static Action<Window> RaiseEffect = w => X11Overlay.Raise(w);
+
+    private static bool DefaultNeedsTopmostPin(Window window) =>
+        OperatingSystem.IsWindows() && window.PlatformImpl != null && window.IsVisible && Win32Overlay.LostTopmost(window);
+
     internal static void Tick()
     {
         var videos = MandatoryVideoOverlay.Instance.Windows;
@@ -37,8 +44,8 @@ internal static class OverlayZOrder
         Reconcile(effects, videos, bubbles, BubbleCountHost.Instance.Scheduler.HoldsEffects,
             DisplayChangeCoordinator.RenderQuiesced, Monitor,
             w => w.Screens.ScreenFromWindow(w)?.IsPrimary == true,
-            Below, w => X11Overlay.Raise(w),
-            BrainDrainOverlay.SinkKeepClear, ref _hadAnchor);
+            Below, RaiseEffect,
+            BrainDrainOverlay.SinkKeepClear, ref _hadAnchor, NeedsTopmostPin);
     }
 
     // WPF ReassertZOrder: pink, spiral and Brain Drain first, corner GIFs last so the blur never covers them.
@@ -53,7 +60,7 @@ internal static class OverlayZOrder
     internal static void Reconcile(IEnumerable<Window> effects, IReadOnlyList<Window> videos,
         IReadOnlyList<Window> bubbles, bool holdsEffects, bool quiesced, Func<Window, int> monitor,
         Func<Window, bool> primary, Action<Window, Window> below, Action<Window> raise,
-        Action sinkKeepClear, ref bool hadAnchor)
+        Action sinkKeepClear, ref bool hadAnchor, Func<Window, bool>? needsPin = null)
     {
         if (quiesced) return;
         var anchors = videos.Count > 0 ? videos : holdsEffects ? bubbles : Array.Empty<Window>();
@@ -64,6 +71,9 @@ internal static class OverlayZOrder
             Pin(effects, anchors, fallback, monitor, below);
         else if (hadAnchor)
             foreach (var effect in effects) raise(effect); // WPF :3396-3406, after a top window closes.
+        else if (needsPin != null)
+            foreach (var effect in effects)
+                if (needsPin(effect)) raise(effect); // WPF :3541, :3551 PinTopmost: re-pin lost WS_EX_TOPMOST.
         hadAnchor = anchors.Count > 0;
         sinkKeepClear(); // WPF :3199-3201: keep-clear wins after every pin or raise.
     }
