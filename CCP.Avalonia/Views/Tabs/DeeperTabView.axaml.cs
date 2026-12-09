@@ -138,6 +138,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 AlignmentX = AlignmentX.Right,
             };
             DeeperSideArt.Background = new ImageBrush(art) { Stretch = Stretch.UniformToFill };
+            DeeperHeroWash.IsVisible = false; // WPF DeeperTabView.xaml:336: the art alone, no wash under it
         }
 
         // WPF's IsVisibleChanged -> OnDeeperTabVisibilityChanged is the shell's SwitchTabFx here.
