@@ -108,7 +108,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         /// <summary>EMI as the desk draws her: the shipped body sprite and her face on the glass by the desk's own
-        /// fractions (emi.css .emi-glass). Null when the sprite is not on disk; the card then stands without a hero.</summary>
+        /// fractions (emi.css .emi-glass) and the pixel Santa hat from the winter hats (WPF BuildEmi :138-145). Null when
+        /// the sprite is not on disk; the card then stands without a hero.</summary>
         private Grid? BuildEmi(double w, double h)
         {
             try
@@ -125,6 +126,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     Margin = new Thickness(w * 0.3446, h * 0.2946, 0, 0), Width = w * 0.4168, Height = h * 0.3763,
                 };
                 emi.Children.Add(_emiFace);
+                var hat = new SantaHat
+                {
+                    // the desk's anchor: the brim's middle on her CRT box (WinterHats.Dress); the pixel map carries size and tilt
+                    AnchorX = 575.0 / 859, AnchorY = 176.0 / 869, Pixel = true, Always = true,
+                    HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
+                };
+                hat.Refresh(animate: false);
+                emi.Children.Add(hat);
                 return emi;
             }
             catch (Exception ex)

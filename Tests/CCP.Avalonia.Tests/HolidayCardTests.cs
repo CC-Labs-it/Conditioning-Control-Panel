@@ -330,4 +330,43 @@ public sealed class HolidayCardTests
         finally { try { System.IO.File.Delete(png); } catch { } }
         return Task.CompletedTask;
     });
+
+    /// <summary>Lane s10 item 3: WPF PromoCardWindow.Holiday.cs:113-150 BuildEmi - EMI on the holiday card wears the pixel
+    /// Santa hat from the winter hats, anchored on her CRT box as the desk does (575/859, 176/869), always on, laid over
+    /// the whole sprite box. Set CCP_S10_PROOF_DIR to save the card as a PNG.</summary>
+    [Fact]
+    public Task HolidayCardEmiWearsThePixelSantaHat() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var scope = new Scope();
+        var wpf = WpfMotionParityTests.Wpf("Windows/PromoCardWindow.Holiday.cs");
+        Assert.Contains("AnchorX = 575.0 / 859, AnchorY = 176.0 / 869, Pixel = true, Always = true,", wpf);
+        var body = ConditioningControlPanel.Services.EmiDesk.EmiChains.BodyPath("idle");
+        Assert.True(body != null && System.IO.File.Exists(body), "the shipped EMI body sprite is in the test output");
+        var card = PromoCardWindow.NewHoliday(new HolidayCardModel { Today = () => Dec20, Status = () => null, Body = () => body, Snow = false });
+        try
+        {
+            card.Show();
+            // The entrance (PopIn after 240 ms, then its fade) settles before the still and the checks.
+            var settle = DateTime.UtcNow.AddSeconds(2);
+            while (DateTime.UtcNow < settle) { Dispatcher.UIThread.RunJobs(); AvaloniaHeadlessPlatform.ForceRenderTimerTick(); await Task.Delay(16); }
+            var dir = Environment.GetEnvironmentVariable("CCP_S10_PROOF_DIR");
+            if (!string.IsNullOrEmpty(dir))
+            {
+                System.IO.Directory.CreateDirectory(dir);
+                using var frame = card.CaptureRenderedFrame();
+                frame?.Save(System.IO.Path.Combine(dir, Environment.GetEnvironmentVariable("CCP_S10_PROOF_NAME") ?? "holiday-card.png"));
+            }
+            var emi = (Grid)typeof(PromoCardWindow).GetField("_emi", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(card)!;
+            var hat = Assert.Single(emi.Children.OfType<ConditioningControlPanel.Avalonia.Views.Overlays.SantaHat>());
+            Assert.Same(hat, emi.Children[^1]);   // over the body and the face
+            Assert.True(hat.Pixel);
+            Assert.True(hat.Always);
+            Assert.Equal((575.0 / 859, 176.0 / 869), (hat.AnchorX, hat.AnchorY));
+            Assert.Equal((global::Avalonia.Layout.HorizontalAlignment.Stretch, global::Avalonia.Layout.VerticalAlignment.Stretch), (hat.HorizontalAlignment, hat.VerticalAlignment));
+            Assert.True(hat.IsVisible);
+            Assert.Equal(1, hat.Opacity);
+            Assert.Equal(emi.Bounds.Size, hat.Bounds.Size);
+        }
+        finally { card.Close(); Dispatcher.UIThread.RunJobs(); }
+    });
 }
