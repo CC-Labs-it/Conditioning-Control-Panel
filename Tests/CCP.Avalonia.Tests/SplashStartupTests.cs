@@ -188,6 +188,33 @@ public sealed class SplashStartupTests
         }
     });
 
+    // WPF App.xaml.cs:2203-3836: the splash lines and bar values a player reads, in order, with the bar never running back.
+    [Fact]
+    public void TheSplashStepsReadAsWpfs()
+    {
+        var root = System.IO.Path.GetFullPath(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Here())!, "..", ".."));
+        static List<string> Steps(string source, string call, string from, string to)
+        {
+            var start = source.IndexOf(from, StringComparison.Ordinal);
+            var end = source.IndexOf(to, start, StringComparison.Ordinal);
+            var found = new List<string>();
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(
+                         source[start..end], System.Text.RegularExpressions.Regex.Escape(call) + @"\(([0-9.]+), ""([^""]+)""\)"))
+                found.Add(m.Groups[1].Value + " " + m.Groups[2].Value);
+            return found;
+        }
+        var wpf = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "ConditioningControlPanel", "App.xaml.cs"));
+        var here = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "CCP.Avalonia", "App.axaml.cs"));
+        var expected = Steps(wpf, "splash?.SetProgress", "splash?.SetProgress(0.0, \"Starting...\")", "\"Opening main window...\")");
+        expected.Add("0.95 Opening main window...");
+        var actual = Steps(here, "await step", "private async Task StartDesktop(", "\"Opening main window...\")");
+        actual.Add("0.95 Opening main window...");
+        Assert.Equal(12, expected.Count);
+        Assert.Equal(expected, actual);
+    }
+
+    private static string Here([System.Runtime.CompilerServices.CallerFilePath] string path = "") => path;
+
     [Fact]
     public Task ForceWindowToFrontRestoresAndLeavesTopmostAsItWas() => AvaloniaTestDispatcher.RunAsync(() =>
     {
