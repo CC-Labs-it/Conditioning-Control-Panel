@@ -45,7 +45,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         private IDisposable? _raceExitWatchdog;
         private DateTime _raceLastHeartbeatUtc;
         private int[] _raceOwnedTracks = Array.Empty<int>();
-        private bool _racePinged, _raceExiting, _raceStarted, _raceDisposed;
+        private bool _racePinged, _raceExiting, _raceStarted, _raceDisposed, _racePanicked;
+
+        /// <summary>The host cue player (WPF ChaosSfx.Play); tests swap it.</summary>
+        internal Action<string, float> RacePlaySfx = (name, scale) => Chaos.ChaosOverlayWindow.ChaosSfx.Play(name, scale);
 
         private WindowState _raceWindowedState = WindowState.Normal;
         private MandatoryVideoScheduler? _raceVideo;   // the publisher hooked at open (WPF HookVideoEvents :217)
@@ -124,6 +127,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                         Web.Focus();
                     });
                     return true;
+                case "sfx":
+                {
+                    // WPF CaucusHostService.cs:326-332: ChaosSfx.Play(name, scale) = Resources/sounds/chaos/{name}.mp3,
+                    // a mod's file first, at master x scale. Stricter than WPF: nothing new sounds once panic was pressed.
+                    if (_closing || _racePanicked) return true;
+                    var name = (string?)o["name"];
+                    if (!string.IsNullOrEmpty(name)) RacePlaySfx(name, (float?)o["scale"] ?? 0.6f);
+                    return true;
+                }
                 case "fire-payload":
                     FirePayload(o);   // WPF CaucusHostService.cs:333
                     return true;
@@ -159,6 +171,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         // WPF CaucusHostService.CloseActive: a ready page gets time to settle its run.
         private void CloseRaceForPanic()
         {
+            _racePanicked = true;   // the page's settling run sends no more host cues to the speakers
             StopPayload();
             try
             {
@@ -223,8 +236,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 masterVolume = RaceSafe(() => CoreSettings.Current.MasterVolume, 100),
                 // Reduced and Off both read as reduced motion: the page has no third state.
                 reducedMotion = RaceSafe(() => CoreSettings.Current.MotionLevel != MotionLevel.Full, false),
-                // The page plays the bundled host cues when this host does not handle sfx.
-                hostSfx = false,
+                // No hostSfx key, as WPF: the page counts as hosted (race/audio.js:198) and sends its
+                // eleven host cues as `sfx` frames, played by the sfx arm from Resources/sounds/chaos.
                 cloud = true,
                 racingTracks = RacingAccess.OwnedTracks,
                 returnToCasino = false,   // no Back Room cabinet on this head
