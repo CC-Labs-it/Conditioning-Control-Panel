@@ -418,7 +418,10 @@ public sealed partial class AccountSeedTests
     public void Heartbeat_SendsWpfsFourFields() => WithFreshInstall(async () =>
     {
         var (wire, sync, _) = SignIn("u1", profile: null);
-        Assert.True(await sync.HeartbeatAsync());
+        var previous = ActivityIdleTracker.Current;
+        ActivityIdleTracker.Current = null;   // no tracker yet reads as active, as WPF's null App.ActivityTracker
+        try { Assert.True(await sync.HeartbeatAsync()); }
+        finally { ActivityIdleTracker.Current = previous; }
         JObject body;
         lock (wire.Seen) body = wire.Seen.Single(r => r.Path == "POST /v2/user/heartbeat").Body!;
         Assert.Equal(new[] { "unified_id", "is_active", "in_session", "app_version" }, body.Properties().Select(p => p.Name));
@@ -634,6 +637,8 @@ public sealed partial class AccountSeedTests
             List<JObject> beats;
             lock (wire.Seen) beats = wire.Seen.Where(r => r.Path == "POST /v2/user/heartbeat").Select(r => r.Body!).ToList();
             Assert.Equal(new[] { true, false }, beats.Select(b => (bool)b["is_active"]!));
+            Assert.All(beats, b => Assert.True((bool)b["in_session"]!));   // the session flag is untouched by idle
+            Assert.All(beats, b => Assert.Equal("u1", (string?)b["unified_id"]));
         }
         finally { ActivityIdleTracker.Current = previous; }
     });

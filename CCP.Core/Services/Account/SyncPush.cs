@@ -21,8 +21,9 @@ namespace ConditioningControlPanel.Services
     /// Achievements = server-loaded ∪ local. Gates, all
     /// required: signed in, loaded THIS session (<see cref="MarkLoaded"/>), the 30 s cooldown and the XP watermark.
     /// The post-login failed-read fallback alone may send guarded XP and level without opening the loaded gate.
-    /// Also the 120 s heartbeat and the coalesced XP nudge. No periodic push (WPF has none).
-    /// ponytail: no 401 recovery or heartbeat adopt - add with the features that need them.
+    /// Also the 120 s heartbeat (is_active from <see cref="ActivityIdleTracker"/> as WPF ProfileSyncService.cs:639, a 401
+    /// through AuthRecovery, the reply handed to <see cref="HeartbeatBody"/> / <see cref="HeartbeatIdentityBody"/>) and
+    /// the coalesced XP nudge. No periodic push (WPF has none).
     /// </summary>
     public sealed class SyncPush
     {
