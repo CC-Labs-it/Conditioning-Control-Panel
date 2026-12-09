@@ -52,5 +52,6 @@ public partial class EmiDeskWindow
     {
         _holdTimer?.Stop();
         _holdTimer = null;
+        StopParkTimer();   // WPF releases a parked line on _holdTimer, so whatever cancels a hold cancels it too
     }
 }

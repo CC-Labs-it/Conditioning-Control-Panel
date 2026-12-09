@@ -16,6 +16,7 @@ public partial class EmiDeskWindow
     private readonly Random _rainRandom = new();
     private readonly List<Bitmap> _rainBitmaps = new();
     private readonly List<Image> _rainDrops = new();
+    private readonly List<double> _rainOffsets = new();
     private DispatcherTimer? _rainWatch;
     private DateTime _rainOpened;
     private bool _rainGlass, _rainGlassClick;
@@ -59,7 +60,7 @@ public partial class EmiDeskWindow
             if (elapsed >= 10000) { CloseRainGlass(); return; }
             double height = _glassCanvas.Height;
             for (int i = 0; i < _rainDrops.Count; i++)
-                Canvas.SetTop(_rainDrops[i], ((i * 37 + elapsed * (0.035 + (i % 4) * 0.012)) % (height + 40)) - 20);
+                Canvas.SetTop(_rainDrops[i], ((_rainOffsets[i] + elapsed * (0.035 + (i % 4) * 0.012)) % (height + 40)) - 20);
         }
     }
 
@@ -89,6 +90,9 @@ public partial class EmiDeskWindow
                 Canvas.SetLeft(image, (i * 37) % Math.Max(1, width - size));
                 _glassCanvas.Children.Add(image);
                 _rainDrops.Add(image);
+                // WPF RainPainter: each drop starts at a random height, so the glass opens mid-shower
+                // instead of on a staircase of drops.
+                _rainOffsets.Add(_rainRandom.NextDouble() * (height + size));
             }
             _rainOfferSent = false;
             // Gentle visuals: no glitch flicker; the rain shows at once and the offer follows.
@@ -142,6 +146,7 @@ public partial class EmiDeskWindow
         // Only rain's own drawing: the off-air / shop layer shares this canvas and closes through CloseGlass.
         if (wasLive) _glassCanvas.Children.Clear();
         _rainDrops.Clear();
+        _rainOffsets.Clear();
         foreach (var bitmap in _rainBitmaps) bitmap.Dispose();
         _rainBitmaps.Clear();
         if (!wasLive) return;

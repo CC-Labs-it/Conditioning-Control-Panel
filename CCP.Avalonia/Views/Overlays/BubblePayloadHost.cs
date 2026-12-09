@@ -82,6 +82,7 @@ internal static class BubblePayloadHost
         { Log.Debug("Bubble: brain drain {Kind} for {Ms} ms", kind, BrainDrainBubble.OverlayMs); return; }
         // FirstShowEffects.cs:89: 70/255 at the dial's 70, so the veil scales the same way.
         if (!OpenVeil(host, BrainDrainBubble.OverlayOpacity(strength) * 0.4)) return;
+        BrainDrainOverlay.NoteEmiOn(DrainPercent(BrainDrainBubble.OverlayOpacity(strength)), kind == BrainDrainBubble.MeltKind);
         Log.Debug("Bubble: brain drain {Kind} veil for {Ms} ms", BrainDrainBubble.OverlayKindFor(CoreSettings.Current.MotionLevel), BrainDrainBubble.OverlayMs);
         AddTimedHold(BrainDrainBubble.OverlayMs);
     }
@@ -100,12 +101,14 @@ internal static class BubblePayloadHost
     {
         if (DrainBlur() && BrainDrainOverlay.ShowTimed(host, DrainPercent(opacity), IsMelt(kind), durationMs)) return;
         if (UserDrainUp() || !OpenVeil(host, DeeperAlpha(opacity))) return;
+        BrainDrainOverlay.NoteEmiOn(DrainPercent(opacity), IsMelt(kind));
         AddTimedHold(durationMs);
     }
     internal static void DeeperDrainHold(Visual host, double opacity, string? kind = null)
     {
         if (DrainBlur() && BrainDrainOverlay.HoldSustained(host, DrainPercent(opacity), IsMelt(kind))) return;
         if (UserDrainUp() || !OpenVeil(host, DeeperAlpha(opacity))) return;
+        BrainDrainOverlay.NoteEmiOn(DrainPercent(opacity), IsMelt(kind));
         _drainSustained = true;
     }
     /// <summary>A ramp repaints a live hold and never reopens a released one (WPF OverlayService.cs:1247,1319-1362):
@@ -181,6 +184,7 @@ internal static class BubblePayloadHost
         _meltTimers.Clear();
         _drainTimedHolds = 0;
         _drainSustained = false;
+        if (MeltActive) BrainDrainOverlay.NoteEmiOff();   // the veil stands in for the drain: WPF StopBrainDrainBlur
         MeltActive = false;
         foreach (var w in MeltWindows)
         {
