@@ -39,6 +39,7 @@ public sealed class TabRowsR3Tests
         "BambiTakeoverTabView" => new global::ConditioningControlPanel.Avalonia.Views.Tabs.BambiTakeoverTabView(),
         "HapticsTabView" => new global::ConditioningControlPanel.Avalonia.Views.Tabs.HapticsTabView(),
         "AwarenessTabView" => new global::ConditioningControlPanel.Avalonia.Views.Tabs.AwarenessTabView(),
+        "LockdownTabView" => new global::ConditioningControlPanel.Avalonia.Views.Tabs.LockdownTabView(),
         _ => throw new ArgumentOutOfRangeException(nameof(page)),
     };
 
@@ -72,6 +73,7 @@ public sealed class TabRowsR3Tests
     [InlineData("BambiTakeoverTabView", 27)]
     [InlineData("HapticsTabView", 21)]
     [InlineData("AwarenessTabView", 10)]
+    [InlineData("LockdownTabView", 10)]
     public Task Page_reads_as_its_WPF_rows(string page, int rowLabels) => AvaloniaTestDispatcher.RunAsync(() =>
     {
         Boot();
