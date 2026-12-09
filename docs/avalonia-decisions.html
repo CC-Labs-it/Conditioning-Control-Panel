@@ -2074,5 +2074,11 @@ WPF (WebView2 on Windows) has no counterpart. A user who needs it sets <code>NO_
 <li>Decision: <code>GameWindow.Race.cs</code> hooks <code>CoreEngine.Video</code>'s <code>VideoStarted</code> / <code>VideoEnded</code> on open and unhooks them on close, posts <code>{type:"pause", on}</code> to the page (the page's <code>bridge.on('pause')</code> in <code>dtrh/race/run.js</code>), and on the end hands the keyboard back with <code>ActivateAndFocusWeb</code>, exactly WPF <code>CaucusHostService.cs:217,556-593</code> (<code>HookVideoEvents</code>, <code>OnVideoStarted</code>, <code>OnVideoEnded</code>, <code>PostPause</code>). Both posts go through the race queue, so a closing or settling window posts nothing, as WPF's session-guarded <code>QueueSession</code>. Same on Windows and Linux.</li>
 <li>Tests: <code>GameWindowTests.Race_MandatoryVideoPausesThePageAndGivesFocusBack</code>.</li>
 </ul>
+<h2 id="2026-12-09-home-xp-bar-no-tip-light">2026-12-09: Nothing rides the tip of the Home XP bar, as WPF 7.4.5 (wave H q5 item 2; owner 1 to 1)</h2>
+<ul>
+<li>Supersedes: the head-only white bead (<code>XPTubeBead</code>) and pulsing meniscus glow (<code>XPMeniscus</code>, <code>AnimateXpMeniscus</code>) that the Home XP fill still drew at its tip.</li>
+<li>Decision: both are gone from <code>MainShellWindow.axaml</code> and <code>MainShellWindow.HeroFx.cs</code>, so the fill ends in its own gloss and sheen only, exactly WPF <code>MainWindow.xaml:1906-1909</code> (&quot;No light rides the tip&quot;, owner 2026-10-31 &quot;the white dot is gone&quot;). <code>DepthTubeBead</code> and the beads on the Programs and Quests bars stay, as WPF still draws them. Same on Windows and Linux.</li>
+<li>Tests: <code>SyncSixTipAndWindowTests.NothingLightsTheTipOfTheXpFill</code> (port of WPF <code>XpBarTipTests</code>: centre rows at three fill fractions carry no brighter pixel at the tip), <code>HeroXpFxTests.NoLightRidesTheTipOfTheFill</code>, <code>SyncS6bDepthTests.FillTracksItsWidthOnLaunchWithNoBeadAtTheTip</code>. Still: <code>C:/Projects/ccp-p9-proof/q5/HeroXpTip.png</code>.</li>
+</ul>
 </body>
 </html>
