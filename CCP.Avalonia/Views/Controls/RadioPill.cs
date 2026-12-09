@@ -132,20 +132,12 @@ public sealed class RadioPill : Border
     private void OnWindowDeactivated(object? sender, EventArgs e) { if (!_popup.IsPointerOver && _popup.Child?.IsPointerOver != true) _popup.IsOpen = false; }
     private bool IsInside(object? src) { for (var v = src as Visual; v != null; v = v.GetVisualParent()) if (ReferenceEquals(v, this) || ReferenceEquals(v, _popup.Child)) return true; return false; }
 
-    private bool IsWinterSeason()
-    {
-        if (_winterActive != null) return _winterActive();
-        var w = Radio.Winter; if (w is { On: false }) return false;
-        var now = DateTime.Now;
-        if (w != null && (w.From.HasValue || w.To.HasValue)) return (!w.From.HasValue || now.Date >= w.From.Value.Date) && (!w.To.HasValue || now.Date <= w.To.Value.Date);
-        return (now.Month == 12 && now.Day >= 15) || (now.Month == 1 && now.Day <= 6);
-    }
-
     private void RenderList()
     {
         var current = Radio.Playlist; var mod = Radio.ModPlaylist;
         _chips.Children.Clear();
-        foreach (var id in RadioCatalog.Order(IsWinterSeason(), current))
+        // WPF RadioPill.cs:218: the one season gate (server switch, window and the debug force), never the pill's own.
+        foreach (var id in RadioCatalog.Order(_winterActive?.Invoke() ?? global::ConditioningControlPanel.Services.Season.WinterSeason.SeasonActive, current))
         {
             bool on = id == current, win = id == RadioCatalog.Winter;
             var text = new TextBlock { FontSize = 11.5, FontWeight = FontWeight.Bold, Foreground = on ? (win ? IceInk : PinkInk) : Ink };

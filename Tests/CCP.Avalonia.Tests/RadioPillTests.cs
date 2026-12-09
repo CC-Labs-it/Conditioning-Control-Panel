@@ -150,18 +150,23 @@ public sealed class RadioPillTests : IDisposable
         }
     });
 
+    /// <summary>WPF RadioPill.cs:218 orders the chips with <c>RadioCatalog.Order(WinterSeason.SeasonActive, ...)</c>: the
+    /// one season gate (server switch and window, CCP.Core WinterSeason.cs:54), never a window of the pill's own.</summary>
     [Theory]
-    [InlineData("{\"winter\":{\"on\":false}}", false)]
-    [InlineData("{\"winter\":{\"on\":true,\"from\":\"2000-01-01\",\"to\":\"2999-12-31\"}}", true)]
-    [InlineData("{\"winter\":{\"on\":true,\"from\":\"2999-01-01\"}}", false)]
-    public void Winter_chip_leads_only_inside_the_manifest_season_and_right_press_and_deactivation_follow_wpf(string manifest, bool winterFirst) => AvaloniaTestDispatcher.Run(() =>
+    [InlineData(false, 12, 20, false)]
+    [InlineData(true, 12, 20, true)]
+    [InlineData(true, 2, 1, false)]
+    public void Winter_chip_leads_only_while_the_season_gate_runs_and_right_press_and_deactivation_follow_wpf(bool serverOn, int month, int day, bool winterFirst) => AvaloniaTestDispatcher.Run(() =>
     {
         var settings = new AppSettings { OfflineMode = true };
-        var svc = MakeService(new FakePlayer(), settings, manifest: manifest, tracks: ("b1", "Bambi One", "bimbo"));
+        var svc = MakeService(new FakePlayer(), settings, tracks: ("b1", "Bambi One", "bimbo"));
         var pill = new RadioPill(svc, () => settings, () => { });
         var host = new Window { Content = pill, Width = 600, Height = 500 };
+        var clock = ConditioningControlPanel.Services.Season.WinterSeason.Clock;
         try
         {
+            ConditioningControlPanel.Services.Season.WinterSeason.Clock = () => new DateTime(2026, month, day, 12, 0, 0);
+            ConditioningControlPanel.Services.Season.WinterSeason.SetServer(serverOn);
             host.Show(); Dispatcher.UIThread.RunJobs();
             pill._now.RaiseEvent(new PointerPressedEventArgs(pill._now, new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true), host, default, 0, new PointerPointProperties(RawInputModifiers.RightMouseButton, PointerUpdateKind.RightButtonPressed), KeyModifiers.None));
             Assert.False(pill._popup.IsOpen);
@@ -169,7 +174,12 @@ public sealed class RadioPillTests : IDisposable
             Assert.Equal(winterFirst, (string?)pill._chips.Children.OfType<Border>().First().Tag == RadioCatalog.Winter);
             typeof(WindowBase).GetMethod("HandleDeactivated", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(host, null); Dispatcher.UIThread.RunJobs(); Assert.False(FadePopup.IsUp(pill._popup));
         }
-        finally { host.Close(); svc.Shutdown(); }
+        finally
+        {
+            ConditioningControlPanel.Services.Season.WinterSeason.Clock = clock;
+            ConditioningControlPanel.Services.Season.WinterSeason.SetServer(true);
+            host.Close(); svc.Shutdown();
+        }
     });
 
     /// <summary>WPF RadioPill.cs:102: the list fades in (and out) as a Popup with <c>PopupAnimation.Fade</c> when
