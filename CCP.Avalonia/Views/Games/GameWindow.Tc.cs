@@ -70,6 +70,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         internal bool TcWatchRunning => _tcWatch?.IsEnabled == true;
         internal bool TcCloseClockRunning => _tcCloseClock?.IsEnabled == true;
 
+        /// <summary>WPF TcHostService.Launch's browser options (TcHostService.cs:123,131): the page's save is its
+        /// localStorage, so T&amp;C keeps its own profile, and its music and voice start without a click. Linux adapters have
+        /// no autoplay-policy switch (WebKitGTK allows autoplay by default) and keep the engine's own per-user profile.</summary>
+        private void WireTc()
+        {
+            Web.WindowsBrowserArguments = TcBrowserArguments;
+            Web.WindowsUserDataFolder = System.IO.Path.Combine(CorePaths.UserData, TcProfileFolder);
+        }
+
+        internal const string TcBrowserArguments = "--autoplay-policy=no-user-gesture-required";
+        internal const string TcProfileFolder = "browser_data_avalonia_tc";
+
         /// <summary>WPF Launch after the window exists: the edition, the clocks, the focus hold.</summary>
         private void OpenTc()
         {

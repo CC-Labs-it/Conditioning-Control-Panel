@@ -353,6 +353,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 Web.BrowserProcessFailed += () => RecoverDtrh("process-failed");
             }
             if (spec.Id == "arcademy") WireArcademy();
+            if (IsTc) WireTc();   // own profile and autoplay, before the native view (GameWindow.Tc.cs)
             // Glassroad speaks only chrome.webview (WebView2 native); WebKitGTK gets it from the shim.
             if (spec.Id == "goon" || IsGlassroad || IsTc) Web.InjectCarrier = true; // before the native view or first navigation
             if (spec.Id == JustDropId) Web.BrowserProcessFailed += () => { ConditioningControlPanel.Services.Haptics.JustDropHapticDirector.Stop(); if (!_closing) Close(); };

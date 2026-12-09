@@ -135,4 +135,14 @@ public sealed partial class GameWindowTests
         Dispatcher.UIThread.RunJobs();
         Assert.Empty(wire.Bodies);
     });
+
+    /// <summary>WPF TcHostService.cs:123,131: the page's save is its localStorage, so T&amp;C keeps its own profile, and its
+    /// sound starts without a click (Windows; one argument string per profile folder, as WebView2 requires).</summary>
+    [Fact]
+    public void Tc_KeepsItsOwnProfileAndAutoplays() => RunTc("small", (_, w, _) =>
+    {
+        Assert.Equal(GameWindow.TcBrowserArguments, w.Web.WindowsBrowserArguments);
+        Assert.Contains("--autoplay-policy=no-user-gesture-required", w.Web.WindowsBrowserArguments);
+        Assert.Equal(Path.Combine(CorePaths.UserData, GameWindow.TcProfileFolder), w.Web.WindowsUserDataFolder);
+    });
 }
