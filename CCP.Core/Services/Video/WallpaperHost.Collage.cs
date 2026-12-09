@@ -235,6 +235,10 @@ public sealed partial class WallpaperHost
         });
     }
 
+    /// <summary>WPF QueueDesktopRepaint: Dynamic's stop makes every monitor repaint from the user's own picture by
+    /// setting it again ("" clears to their colour), in order with every other write.</summary>
+    public void QueueDesktopRepaint(string path) => _ = Queue(() => _platform.Apply(path));
+
     /// <summary>WPF StopAndFlush: exit and logoff take everything down and wait for the restore to land.</summary>
     public void StopAndFlush(TimeSpan timeout)
     {
