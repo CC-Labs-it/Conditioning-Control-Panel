@@ -1,0 +1,39 @@
+using System.Reflection;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
+using CCP.Avalonia.Testing;
+using ConditioningControlPanel.Avalonia.Views.Features;
+using Xunit;
+
+namespace CCP.Avalonia.Tests;
+
+/// <summary>The Home mosaic tiles' fixed numbers, each pinned to the WPF 7.4.5 line it copies.</summary>
+public sealed class HomeTileParityTests
+{
+    /// <summary>WPF Features/FeatureCard.xaml:135-141 (commit ce1b27b996): the on ring overhangs the content clip,
+    /// 6.5 thick at radius 13 with Margin -1.5, so 5 px show and no art sits outside it beside the V2 corner.</summary>
+    [Fact]
+    public void SingleTileRingOverhangsTheClipAsWpf() => AvaloniaTestDispatcher.Run(() =>
+    {
+        ShellTestPlatform.Ensure();
+        var card = new FeatureCard();
+        var ring = card.FindControl<Border>("ActiveBorder")!;
+        Assert.Equal(new Thickness(6.5), ring.BorderThickness);
+        Assert.Equal(new CornerRadius(13), ring.CornerRadius);
+        Assert.Equal(new Thickness(-1.5), ring.Margin);
+    });
+
+    /// <summary>WPF Features/SplitFeatureCard.xaml:106-107,146-147 and SplitFeatureCard.xaml.cs:71 (commit 06e57befeb,
+    /// ce1b27b996): each half's ring is a 5 px stroke inset 2.5, so its outer edge lands on the card edge.</summary>
+    [Fact]
+    public void SplitTileRingsAreFivePixelsInsetTwoAndAHalf() => AvaloniaTestDispatcher.Run(() =>
+    {
+        ShellTestPlatform.Ensure();
+        var card = new SplitFeatureCard();
+        Assert.Equal(5, card.FindControl<Path>("ActiveRingA")!.StrokeThickness);
+        Assert.Equal(5, card.FindControl<Path>("ActiveRingB")!.StrokeThickness);
+        var inset = typeof(SplitFeatureCard).GetField("RingInset", BindingFlags.NonPublic | BindingFlags.Static)!;
+        Assert.Equal(2.5, (double)inset.GetRawConstantValue()!);
+    });
+}

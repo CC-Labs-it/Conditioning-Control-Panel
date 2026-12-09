@@ -123,11 +123,15 @@
             </Border>
 
             <!-- Active overlay: mod-tinted ring when the underlying feature is enabled.
-                 Right-click a card to toggle the feature on/off. Breathes with the glow. -->
+                 Right-click a card to toggle the feature on/off. Breathes with the glow.
+                 WPF FeatureCard.xaml:135-141 (commit ce1b27b996): the ring overhangs the content
+                 clip (Margin -1.5, radius 13, 6.5 thick = 5 visible) so no art shows outside it,
+                 beside the V2 corner included. -->
             <Border x:Name="ActiveBorder"
                     BorderBrush="{DynamicResource FxGlowBrush}"
-                    BorderThickness="3.5"
-                    CornerRadius="12"
+                    BorderThickness="6.5"
+                    CornerRadius="13"
+                    Margin="-1.5"
                     IsHitTestVisible="False"
                     IsVisible="False"/>
 
