@@ -58,7 +58,7 @@
         xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
         xmlns:companion="clr-namespace:ConditioningControlPanel.Services.Companion;assembly=CCP.Core"
         xmlns:plat="clr-namespace:ConditioningControlPanel.Avalonia.Platform"
-        x:Class="ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow"
+        x:Class="ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow" FontFamily="Segoe UI"
         x:CompileBindings="False"
         Title="Conditioning Control Panel"
         Height="1002" Width="1661"

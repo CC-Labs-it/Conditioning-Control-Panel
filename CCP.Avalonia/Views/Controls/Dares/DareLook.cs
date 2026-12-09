@@ -82,7 +82,7 @@ internal static class DareLook
             Child = new TextBlock
             {
                 Text = label,
-                FontFamily = new FontFamily("Arial Narrow, Segoe UI"),
+                FontFamily = PrintFont,   // WPF DareLook.Words: Barlow Condensed
                 FontSize = 19,
                 FontWeight = FontWeight.Bold,
                 FontFeatures = new FontFeatureCollection { FontFeature.Parse("tnum") },

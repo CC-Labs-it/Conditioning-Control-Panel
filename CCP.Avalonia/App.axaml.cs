@@ -1073,9 +1073,10 @@ namespace ConditioningControlPanel.Avalonia
             Views.Chaos.ChaosStoryCards.WireDirector();   // WPF App.xaml.cs:509-513: the Madam's voice and story cards
             Platform.FontGuard.Startup.Verify(Resources, OperatingSystem.IsWindows()); // before any window, including the splash
             // Fluent names Inter for every control (ContentControlThemeFontFamily "fonts:Inter#Inter, $Default"), so the
-            // FontManager default alone never reached the UI. Off Windows, unstyled text draws WPF's Segoe UI stand-in.
-            if (!OperatingSystem.IsWindows())
-                Resources["ContentControlThemeFontFamily"] = new global::Avalonia.Media.FontFamily(Platform.AppFonts.Default);
+            // FontManager default alone never reached the UI. Unstyled text draws what WPF draws: Segoe UI on Windows,
+            // its bundled stand-in elsewhere (type faces decision 2026-12-09).
+            Platform.AppFonts.EnsureUiSans(global::Avalonia.Media.FontManager.Current);
+            Resources["ContentControlThemeFontFamily"] = new global::Avalonia.Media.FontFamily(Platform.AppFonts.Default);
             ConditioningControlPanel.Services.PlayerLook.KnownIdsProvider = () =>
                 (ConditioningControlPanel.Services.ShopCosmeticsRegistry.AllAvatarIds(), ConditioningControlPanel.Services.ShopCosmeticsRegistry.FrameIds());
             Controls.ButtonAccessibleName.Install();   // a panel-content button is not read as its type name

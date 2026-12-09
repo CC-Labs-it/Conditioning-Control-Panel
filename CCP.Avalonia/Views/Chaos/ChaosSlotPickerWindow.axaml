@@ -15,7 +15,7 @@
        LinearGradientBrush "0,0"/"1,1"          -> "0%,0%"/"100%,100%" (a bare pair is ABSOLUTE px,
                                                    which collapses the ramp to one pixel)
        DropShadowEffect ShadowDepth="0"         -> OffsetX="0" OffsetY="0"
-       FontFamily="Segoe UI"                    -> dropped (Windows-only face)
+       FontFamily="Segoe UI"                    -> kept (type faces 2026-12-09: Segoe UI on Windows, CCP Sans elsewhere)
        Click= / MouseLeftButtonDown=            -> wired in the constructor
 
      Buttons carry a TextBlock child rather than Content: Avalonia parses "_" in Content as an
@@ -26,7 +26,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
         xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
-        x:Class="ConditioningControlPanel.Avalonia.Views.Chaos.ChaosSlotPickerWindow"
+        x:Class="ConditioningControlPanel.Avalonia.Views.Chaos.ChaosSlotPickerWindow" FontFamily="Segoe UI"
         Title="{loc:Str launcher_game_dtrh_title}"
         SystemDecorations="None"
         TransparencyLevelHint="Transparent"

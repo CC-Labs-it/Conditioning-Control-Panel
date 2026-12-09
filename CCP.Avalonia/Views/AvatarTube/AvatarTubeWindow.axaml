@@ -54,13 +54,13 @@
                                           from CompanionPrompt.ChatShortcutKey and this window runs
                                           it from Loaded. Nothing to restore here.
        gif: xmlns                      -> dropped; the WPF XAML declares it and never uses it.
-       FontFamily="Segoe UI"           -> dropped; the head ships Inter and picks it in App.axaml. -->
+       FontFamily="Segoe UI"           -> kept (type faces 2026-12-09: Segoe UI on Windows, CCP Sans elsewhere) -->
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
         xmlns:at="clr-namespace:ConditioningControlPanel.Avalonia.Views.AvatarTube"
         xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
-        x:Class="ConditioningControlPanel.Avalonia.Views.AvatarTube.AvatarTubeWindow"
+        x:Class="ConditioningControlPanel.Avalonia.Views.AvatarTube.AvatarTubeWindow" FontFamily="Segoe UI"
         Title="{loc:Str dialog_avatar_tube}"
 
         SystemDecorations="None"
