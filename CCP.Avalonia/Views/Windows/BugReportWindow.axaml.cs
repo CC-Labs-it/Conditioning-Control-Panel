@@ -140,7 +140,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private void EnableTimer_Tick(object? sender, EventArgs e)
         {
             _enableTimer.Stop();
-            if (!_closed && !_submitting && !_submitted && _draft is not null)
+            // WPF BugReportWindow.xaml.cs:42-49: Send opens after 2 s even when the preview failed.
+            if (!_closed && !_submitting && !_submitted)
                 _btnSend.IsEnabled = true;
         }
 
@@ -179,14 +180,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
             catch (Exception ex)
             {
+                // WPF BugReportWindow.xaml.cs:142-145 logs it and shows nothing.
                 Log.Warning(ex, "[BugReport] preview render failed");
-                _txtStatus.Text = Loc.Get("bug_report_error_toast");
             }
         }
 
         private async void BtnSend_Click(object? sender, RoutedEventArgs e)
         {
-            if (_closed || _submitting || _submitted || !_btnSend.IsEnabled || _draft is null) return;
+            if (_closed || _submitting || _submitted || !_btnSend.IsEnabled) return;
 
             _submitting = true;
             _btnSend.IsEnabled = false;
@@ -199,6 +200,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var draft = _draft;
             try
             {
+                // No snapshot means the preview failed: WPF (BugReportWindow.xaml.cs:158-162) builds the
+                // draft at Send, and a failure here lands in the error dialog below as it does there.
+                draft ??= _service.CreateDraft(
+                    _txtDescription.Text,
+                    _txtSteps.Text,
+                    _chkIncludeAppLog.IsChecked == true,
+                    _kind);
                 var result = await _service.SubmitAsync(draft);
                 if (_closed) return;
 
