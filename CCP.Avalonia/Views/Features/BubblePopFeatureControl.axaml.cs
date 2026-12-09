@@ -51,7 +51,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             ChkBubbleGazePop.IsCheckedChanged += ChkBubbleGazePop_Changed;
 
             // WPF ApplyFeatureArt: the hero strip and side plate, repainted on a mod switch.
-            Helpers.ModArt.BindFeaturePlates(this, "features/Bubble_pop.png", HeroArt, SideArt);
+            Helpers.ModArt.BindFeaturePlates(this, "features/Bubble_pop.png", HeroArt, null);   // WPF 7.4.5: the side card hosts the Live Preview, its art is parked
             RowGetBubblesV2.RowChanged += (_, _) => RebuildMotionPicker();
             ChkBrainDrainBubble.IsCheckedChanged += ChkBrainDrainBubble_Changed;
             // WPF BubblePopFeatureControl.xaml.cs: the purchase is offered (the melt fires via BubblePayloadHost).

@@ -60,7 +60,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             BtnEditPhrases.Click += BtnEditPhrases_Click;
 
             // WPF ApplyFeatureArt: the hero strip and side plate, repainted on a mod switch.
-            Helpers.ModArt.BindFeaturePlates(this, "features/bouncing_text.png", HeroArt, SideArt);
+            Helpers.ModArt.BindFeaturePlates(this, "features/bouncing_text.png", HeroArt, null);   // WPF 7.4.5: the side card hosts the Live Preview, its art is parked
 
             LoadFromSettings();
         }

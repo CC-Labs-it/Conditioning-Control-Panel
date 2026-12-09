@@ -85,7 +85,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
 
             LoadFromSettings();
 
-            Helpers.ModArt.BindFeaturePlates(this, "features/flash.png", HeroArt, SideArt);
+            // WPF 7.4.5: the side card hosts the Live Preview; its mod art brush is parked (Tag), never shown,
+            // so only the hero plate is painted here.
+            Helpers.ModArt.BindFeaturePlates(this, "features/flash.png", HeroArt, null);
         }
 
         // ---- settings instance tracking (WPF: SettingsHook + ISettingsRebindable) --------------

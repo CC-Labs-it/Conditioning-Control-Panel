@@ -1,16 +1,20 @@
-<!-- PORTED from ConditioningControlPanel/Features/BubblePopFeatureControl.xaml.
+<!-- PORTED from ConditioningControlPanel/Features/BubblePopFeatureControl.xaml (7.4.5, Readable Rows).
      Structure, order, spacing, every x:Name and every loc key are preserved so the two diff
      directly. Deviations, all forced by real WPF/Avalonia differences:
-       Style="{StaticResource X}"        ->  Theme="{StaticResource X}"
+       Style="{StaticResource X}"        ->  Theme="{StaticResource X}" (OptionRow, RowComboBoxStyle too)
        ToolTip="..."                     ->  ToolTip.Tip="..."
        helpers:EmojiTextBlock            ->  TextBlock
        Visibility="Collapsed"            ->  IsVisible="False"
+       {Binding IsChecked, ElementName=X} -> {Binding #X.IsChecked}
        LinearGradientBrush "0,0"/"1,0"   ->  "0%,0%"/"100%,0%"
-       ImageBrush x:Name HeroArtBrush/SideArtBrush -> named plate Borders HeroArt/SideArt painted by
-                                            ModArt.BindFeaturePlates (features/Bubble_pop.png, mod override first)
+       ImageBrush x:Name HeroArtBrush    ->  named plate Border HeroArt painted by ModArt.BindFeaturePlates
+                                            (features/Bubble_pop.png, mod override first); the side card is the
+                                            Live Preview frame, its art parked as in WPF
        feat:AdaptiveSideArt.CollapseBelow -> sideart:AdaptiveSideArt (Helpers/AdaptiveSideArt.cs), same threshold as WPF
        feat:SessionLock.Owned            -> sessionLock:SessionLock.Owned (Views/Features/SessionLock.cs)
-       all event handlers                ->  wired in code-behind (porting convention) -->
+       all event handlers                ->  wired in code-behind (porting convention)
+     Head differences kept from the earlier port: the Bubbles v2 box stays its own box in the main card
+     (WPF 7.4.5 merges it into the gold SuperBox), the trigger types keep their loc keys. -->
 <UserControl xmlns:sideart="using:ConditioningControlPanel.Avalonia.Helpers" xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:super="using:ConditioningControlPanel.Avalonia.Controls.Super"
@@ -18,12 +22,16 @@
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
              xmlns:ctl="using:ConditioningControlPanel.Avalonia.Views.Controls"
-             x:Class="ConditioningControlPanel.Avalonia.Views.Features.BubblePopFeatureControl">
+             xmlns:rows="using:ConditioningControlPanel.Avalonia.Controls.Rows"
+             xmlns:feat="using:ConditioningControlPanel.Avalonia.Views.Features"
+             xmlns:pv="using:ConditioningControlPanel.Controls.Preview"
+             x:Class="ConditioningControlPanel.Avalonia.Views.Features.BubblePopFeatureControl"
+             rows:RowHue.TintSliders="True">
 
     <!-- Velvet Kit 2 density pass. The root IS the StackPanel (the old Grid wrapper is gone):
          MainWindow.SessionFeatureLock.cs inserts the session-lock banner at index 0 of
          content.Content, and into a Grid that banner would have overlapped the settings. -->
-    <StackPanel>
+    <StackPanel Grid.IsSharedSizeScope="True">
 
         <!-- HERO -->
         <Border Height="72" CornerRadius="16" Background="{DynamicResource SurfaceBgBrush}"
@@ -74,97 +82,97 @@
                                 Background="{StaticResource SectionHueStudioBrush}"/>
                         <StackPanel Margin="16,8,16,8">
 
-                            <Grid Height="36" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_bubble_spawn_rate}">
+                            <feat:OptionSection Key="bubblepop.basics" Title="{loc:Str studio_section_basics}" Theme="Main">
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_bubble_spawn_rate}">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" MinWidth="120"/>
+                                    <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto" MinWidth="56"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str label_per_min}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
-                                <Slider Grid.Column="1" x:Name="SliderFreq" sessionLock:SessionLock.Owned="True" Minimum="1" Maximum="60" Value="5"
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str label_per_min}" Emblem="Often">
+                                    <rows:RowLabel.Value>
+                                        <MultiBinding Converter="{x:Static rows:RowFraction.Instance}">
+                                            <Binding Path="Value" ElementName="SliderFreq"/>
+                                            <Binding Path="Maximum" ElementName="SliderFreq"/>
+                                        </MultiBinding>
+                                    </rows:RowLabel.Value>
+                                </rows:RowLabel>
+                                <Slider Grid.Column="1" x:Name="SliderFreq" feat:OptionSection.Setting="BubblesFrequency" sessionLock:SessionLock.Owned="True" Minimum="1" Maximum="60" Value="5"
                                         VerticalAlignment="Center" Margin="14,0"/>
-                                <TextBlock Grid.Column="2" x:Name="TxtFreq" Text="5" HorizontalAlignment="Right"
-                                           VerticalAlignment="Center" Foreground="{DynamicResource PinkBrush}"
-                                           FontSize="13" FontWeight="Bold"/>
+                                <rows:RowValue Grid.Column="2" x:Name="TxtFreq" Text="5" Unit="{loc:Str row_unit_a_minute}"/>
                             </Grid>
 
-                            <Grid Height="36" Background="Transparent" ToolTip.Tip="How fast bubbles travel across the screen">
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="How fast bubbles travel across the screen">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" MinWidth="120"/>
+                                    <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto" MinWidth="56"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str setting_speed}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
-                                <Slider Grid.Column="1" x:Name="SliderSpeed" sessionLock:SessionLock.Owned="True" Minimum="0" Maximum="500" Value="0"
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_speed}" Emblem="Fast"/>
+                                <Slider Grid.Column="1" x:Name="SliderSpeed" feat:OptionSection.Setting="BubbleSpeedBoost" sessionLock:SessionLock.Owned="True" Minimum="0" Maximum="500" Value="0"
                                         VerticalAlignment="Center" Margin="14,0"/>
-                                <TextBlock Grid.Column="2" x:Name="TxtSpeed" Text="+0%" HorizontalAlignment="Right"
-                                           VerticalAlignment="Center" Foreground="{DynamicResource PinkBrush}"
-                                           FontSize="13" FontWeight="Bold"/>
+                                <rows:RowValue Grid.Column="2" x:Name="TxtSpeed" Text="+0%"/>
                             </Grid>
 
-                            <!-- Size. Sits with Per Min / Speed: "these are too big" is a first-minute reaction. -->
-                            <Grid Height="36" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_bubble_size}">
+                            <!-- Size. Sits with Per Min / Speed: "these are too big" is a first-minute reaction.
+                                 setting_size as WPF (label_size carries a colon for the Presets tab). -->
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_bubble_size}">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" MinWidth="120"/>
+                                    <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto" MinWidth="56"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str label_size}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
-                                <Slider Grid.Column="1" x:Name="SliderSize" Minimum="50" Maximum="150" Value="100"
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_size}" Emblem="Big"/>
+                                <Slider Grid.Column="1" x:Name="SliderSize" feat:OptionSection.Setting="BubblesSize" Minimum="50" Maximum="150" Value="100"
                                         SmallChange="5" LargeChange="10" TickFrequency="5" IsSnapToTickEnabled="True"
                                         VerticalAlignment="Center" Margin="14,0"/>
-                                <TextBlock Grid.Column="2" x:Name="TxtSize" Text="100%" HorizontalAlignment="Right"
-                                           VerticalAlignment="Center" Foreground="{DynamicResource PinkBrush}"
-                                           FontSize="13" FontWeight="Bold"/>
+                                <rows:RowValue Grid.Column="2" x:Name="TxtSize" Text="100%"/>
                             </Grid>
+                            </feat:OptionSection>
 
-                            <Grid Height="36" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_bubble_pop_sound_volume}">
+                            <feat:OptionSection Key="bubblepop.sound" Title="{loc:Str studio_section_sound}" Theme="Sound">
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_bubble_pop_sound_volume}">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" MinWidth="120"/>
+                                    <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto" MinWidth="56"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str setting_volume}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
-                                <Slider Grid.Column="1" x:Name="SliderVolume" Minimum="0" Maximum="100" Value="50"
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_volume}" Emblem="Loud"/>
+                                <Slider Grid.Column="1" x:Name="SliderVolume" feat:OptionSection.Setting="BubblesVolume" Minimum="0" Maximum="100" Value="50"
                                         VerticalAlignment="Center" Margin="14,0"/>
-                                <TextBlock Grid.Column="2" x:Name="TxtVolume" Text="50%" HorizontalAlignment="Right"
-                                           VerticalAlignment="Center" Foreground="{DynamicResource PinkBrush}"
-                                           FontSize="13" FontWeight="Bold"/>
+                                <rows:RowValue Grid.Column="2" x:Name="TxtVolume" Text="50%"/>
                             </Grid>
+                            </feat:OptionSection>
 
-                            <Border Height="1" Background="{DynamicResource GlassBorderBrush}" Margin="0,6"/>
-
-                            <!-- Bubble skin: the looks worn here (WPF BubblePopFeatureControl.xaml:167-170, Controls/LookRow, Services/Prizes/LookWardrobe). -->
+                            <!-- Bubble skin: the looks the shop sells, worn here (Controls/LookRow, Services/Prizes/LookWardrobe). -->
+                            <feat:OptionSection Key="bubblepop.looks" Title="{loc:Str studio_section_shop_looks}" Theme="Shop">
                             <ctl:LookRow x:Name="BubbleLookRow" Slot="bubble"/>
+                            </feat:OptionSection>
 
-                            <Border Height="1" Background="{DynamicResource GlassBorderBrush}" Margin="0,6"/>
-
-                            <!-- Solid mode: render all bubbles on one shared host (the DTRH/Chaos path). -->
-                            <Grid Height="34" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_bubble_solid_mode}">
+                            <feat:OptionSection Key="bubblepop.extras" Title="{loc:Str studio_section_extras}" Theme="Advanced" DefaultOpen="False">
+                            <!-- Solid mode: render all bubbles on one shared host (the DTRH/Chaos path) for
+                                 stability under a dense field (high spawn rate / many on screen at once). -->
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_bubble_solid_mode}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str setting_bubble_solid_mode}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_bubble_solid_mode}" Emblem="Perf"
+                                               IsOn="{Binding #ChkSolidMode.IsChecked}"/>
                                 <CheckBox Grid.Column="1" x:Name="ChkSolidMode"
                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                             </Grid>
 
                             <!-- Trigger Bubbles: a share of bubbles fire a Chaos effect when popped. The egg
                                  hint stays VISIBLE (code-behind rewrites it with the active persona's name). -->
-                            <Grid Height="34" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_trigger_bubbles}">
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_trigger_bubbles}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock Text="{loc:Str setting_trigger_bubbles}" FontSize="13" FontWeight="SemiBold"
-                                               Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                    <rows:RowLabel Text="{loc:Str setting_trigger_bubbles}" Emblem="After"
+                                                   IsOn="{Binding #ChkTriggers.IsChecked}"/>
                                     <TextBlock x:Name="TxtTriggerEggHint"
                                                Text=""
                                                Foreground="{DynamicResource PinkBrush}" FontSize="10.5" FontStyle="Italic"
@@ -173,35 +181,35 @@
                                 <CheckBox Grid.Column="1" x:Name="ChkTriggers"
                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                             </Grid>
+                            </feat:OptionSection>
 
-                            <!-- Bubbles v2 (Back Room prizes, WPF BubblePopFeatureControl.xaml:195-224): its own
-                                 box, shown for the purchase row or an owned motion. -->
-                            <Border x:Name="V2Box" IsVisible="False" Margin="0,8,0,2"
+                            <!-- Bubbles v2 (Back Room prizes): its own box, shown for the purchase row or an
+                                 owned motion. Each row is lit by its own ownership (PrizeGrants), never by the tier. -->
+                            <Border x:Name="V2Box" IsVisible="False" Margin="0,8,0,2" rows:RowHue.Hue="#FFE08A"
                                     CornerRadius="10" Padding="12,8,12,8"
                                     Background="#14FFE08A" BorderBrush="#33FFE08A" BorderThickness="1">
                                 <StackPanel>
                                     <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
-                                        <TextBlock Text="{loc:Str label_bubbles_v2_box}" FontSize="12.5" FontWeight="SemiBold"
-                                                   Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                        <TextBlock Text="{loc:Str label_bubbles_v2_box}" FontSize="11.5" FontWeight="SemiBold"
+                                                   Foreground="#FFE08A" Opacity="0.85" VerticalAlignment="Center"/>
                                         <Border x:Name="V2BoxBadge" Margin="7,0,0,0" Padding="6,2,7,3" CornerRadius="7"
                                                 Background="#D91A1A2E" BorderBrush="#FFE08A" BorderThickness="1"
                                                 VerticalAlignment="Center" IsHitTestVisible="False">
-                                            <TextBlock Text="{loc:Str badge_v2}" FontSize="9" FontWeight="Bold" Foreground="#FFE08A"/>
+                                            <TextBlock Text="{loc:Str badge_extra}" FontSize="9" FontWeight="Bold" Foreground="#FFE08A"/>
                                         </Border>
                                     </StackPanel>
 
                                     <ctl:V2GetItRow x:Name="RowGetBubblesV2"/>
 
-                                    <Grid x:Name="MotionRow" Height="36" Background="Transparent"
+                                    <Grid x:Name="MotionRow" Theme="{StaticResource OptionRow}" Background="Transparent"
                                           ToolTip.Tip="{loc:Str tooltip_bubble_motion}">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="{loc:Str setting_bubble_motion}" FontSize="13" FontWeight="SemiBold"
-                                                   Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
-                                        <ComboBox Grid.Column="1" x:Name="CmbMotion" Width="150" sessionLock:SessionLock.Owned="True"
-                                                  VerticalAlignment="Center" Theme="{StaticResource DarkComboBoxStyle}"/>
+                                        <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_bubble_motion}" Emblem="Motion"/>
+                                        <ComboBox Grid.Column="1" x:Name="CmbMotion" feat:OptionSection.Setting="BubbleMotionStyle" Width="150" sessionLock:SessionLock.Owned="True"
+                                                  VerticalAlignment="Center" Theme="{StaticResource RowComboBoxStyle}"/>
                                     </Grid>
                                 </StackPanel>
                             </Border>
@@ -209,24 +217,22 @@
                     </Grid>
                 </Border>
 
-                <!-- Gaze interaction (WPF BubblePopFeatureControl.xaml:228-265). Its own card, mirroring the
-                     Flashes page: a distinct capability with its own hardware prerequisite. -->
+                <!-- Gaze interaction. Its own card, mirroring the Flashes page: a distinct
+                     capability with its own hardware prerequisite. -->
                 <Border Theme="{StaticResource SettingCardStyle}">
                     <Grid>
                         <Border Background="{StaticResource SectionHueStudioWashBrush}" CornerRadius="11"/>
                         <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
                                 Background="{StaticResource SectionHueStudioBrush}"/>
                         <StackPanel Margin="16,8,16,8">
-                            <TextBlock Text="{loc:Str label_gaze_interaction}" FontSize="13" FontWeight="SemiBold"
-                                       Foreground="{StaticResource TextLightBrush}" Margin="0,2,0,4"/>
-
-                            <Grid Height="34" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_bubble_gaze_pop}">
+                            <feat:OptionSection Key="bubblepop.gaze" Title="{loc:Str label_gaze_interaction}" Theme="Interaction" DefaultOpen="False">
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_bubble_gaze_pop}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str label_stare_to_pop}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str label_stare_to_pop}" Emblem="Eye"
+                                               IsOn="{Binding #ChkBubbleGazePop.IsChecked}"/>
                                 <CheckBox Grid.Column="1" x:Name="ChkBubbleGazePop"
                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                             </Grid>
@@ -238,6 +244,7 @@
                                        Text="{loc:Str label_gaze_needs_calibration}"
                                        Foreground="{DynamicResource PinkBrush}" FontSize="11" FontStyle="Italic"
                                        TextWrapping="Wrap" Margin="0,2,0,4"/>
+                            </feat:OptionSection>
                         </StackPanel>
                     </Grid>
                 </Border>
@@ -251,19 +258,16 @@
                                     Background="{StaticResource SectionHueStudioBrush}"/>
                             <StackPanel Margin="16,8,16,10">
 
-                                <Grid Height="36" Background="Transparent" ToolTip.Tip="How often a spawned bubble carries an effect">
+                                <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="How often a spawned bubble carries an effect">
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" MinWidth="120"/>
+                                        <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto" MinWidth="56"/>
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="Trigger chance" FontSize="13" FontWeight="SemiBold"
-                                               Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
-                                    <Slider Grid.Column="1" x:Name="SliderTriggerChance" Minimum="0" Maximum="50" Value="10"
+                                    <rows:RowLabel Grid.Column="0" Text="Trigger chance" Emblem="Random"/>
+                                    <Slider Grid.Column="1" x:Name="SliderTriggerChance" feat:OptionSection.Setting="BubbleTriggerChance" Minimum="0" Maximum="50" Value="10"
                                             VerticalAlignment="Center" Margin="14,0"/>
-                                    <TextBlock Grid.Column="2" x:Name="TxtTriggerChance" Text="10%" HorizontalAlignment="Right"
-                                               VerticalAlignment="Center" Foreground="{DynamicResource PinkBrush}"
-                                               FontSize="13" FontWeight="Bold"/>
+                                    <rows:RowValue Grid.Column="2" x:Name="TxtTriggerChance" Text="10%"/>
                                 </Grid>
 
                                 <Border Height="1" Background="{DynamicResource GlassBorderBrush}" Margin="0,6"/>
@@ -271,14 +275,33 @@
                                 <TextBlock Text="Effect types" FontSize="13" FontWeight="SemiBold"
                                            Foreground="{StaticResource TextLightBrush}" Margin="0,2,0,8"/>
                                 <WrapPanel Background="Transparent" ToolTip.Tip="Each ticked effect has an equal chance">
-                                    <CheckBox x:Name="ChkTypeFlash"      Tag="flash"      Foreground="White" Margin="0,0,16,8"><TextBlock Text="{loc:Str label_flash}"/></CheckBox>
-                                    <CheckBox x:Name="ChkTypeSubliminal" Tag="subliminal" Foreground="White" Margin="0,0,16,8"><TextBlock Text="{loc:Str label_allow_subliminal}"/></CheckBox>
-                                    <CheckBox x:Name="ChkTypePink"       Tag="pink"       Foreground="White" Margin="0,0,16,8"><TextBlock Text="{loc:Str label_pink_filter_2}"/></CheckBox>
-                                    <CheckBox x:Name="ChkTypeSpiral"     Tag="spiral"     Foreground="White" Margin="0,0,16,8"><TextBlock Text="{loc:Str label_spiral}"/></CheckBox>
-                                    <CheckBox x:Name="ChkTypeGlitch"     Tag="glitch"     Foreground="White" Margin="0,0,16,8"><TextBlock Text="{loc:Str option_flash_exit_glitch}"/></CheckBox>
-                                    <CheckBox x:Name="ChkTypeCascade"    Tag="htlink"     Content="Cascade"     Foreground="White" Margin="0,0,16,8"/>
-                                    <CheckBox x:Name="ChkTypeVideo"      Tag="video"      Foreground="White" Margin="0,0,16,8"><TextBlock Text="{loc:Str setting_video}"/></CheckBox>
-                                    <CheckBox x:Name="ChkBrainDrainBubble" Content="{loc:Str setting_bubble_braindrain}" ToolTip.Tip="{loc:Str tooltip_bubble_braindrain}" Foreground="White" Margin="0,0,16,8" IsVisible="False"/>
+                                    <!-- Readable Rows: a checklist, not label-left rows, so each CheckBox keeps its
+                                         place and only its text becomes a RowLabel wearing the effect's own picture. -->
+                                    <CheckBox x:Name="ChkTypeFlash"      Tag="flash"      Foreground="White" Margin="0,0,16,8" VerticalContentAlignment="Center">
+                                        <rows:RowLabel Text="{loc:Str label_flash}" Emblem="Many" Subject="Image" IsOn="{Binding #ChkTypeFlash.IsChecked}"/>
+                                    </CheckBox>
+                                    <CheckBox x:Name="ChkTypeSubliminal" Tag="subliminal" Foreground="White" Margin="0,0,16,8" VerticalContentAlignment="Center">
+                                        <rows:RowLabel Text="{loc:Str label_allow_subliminal}" Emblem="Words" IsOn="{Binding #ChkTypeSubliminal.IsChecked}"/>
+                                    </CheckBox>
+                                    <CheckBox x:Name="ChkTypePink"       Tag="pink"       Foreground="White" Margin="0,0,16,8" VerticalContentAlignment="Center">
+                                        <rows:RowLabel Text="{loc:Str label_pink_filter_2}" Emblem="Clear" IsOn="{Binding #ChkTypePink.IsChecked}"/>
+                                    </CheckBox>
+                                    <CheckBox x:Name="ChkTypeSpiral"     Tag="spiral"     Foreground="White" Margin="0,0,16,8" VerticalContentAlignment="Center">
+                                        <rows:RowLabel Text="{loc:Str label_spiral}" Emblem="Spiral" IsOn="{Binding #ChkTypeSpiral.IsChecked}"/>
+                                    </CheckBox>
+                                    <CheckBox x:Name="ChkTypeGlitch"     Tag="glitch"     Foreground="White" Margin="0,0,16,8" VerticalContentAlignment="Center">
+                                        <rows:RowLabel Text="{loc:Str option_flash_exit_glitch}" Emblem="Shatter" IsOn="{Binding #ChkTypeGlitch.IsChecked}"/>
+                                    </CheckBox>
+                                    <CheckBox x:Name="ChkTypeCascade"    Tag="htlink"     Foreground="White" Margin="0,0,16,8" VerticalContentAlignment="Center">
+                                        <rows:RowLabel Text="Cascade" Emblem="Splits" IsOn="{Binding #ChkTypeCascade.IsChecked}"/>
+                                    </CheckBox>
+                                    <CheckBox x:Name="ChkTypeVideo"      Tag="video"      Foreground="White" Margin="0,0,16,8" VerticalContentAlignment="Center">
+                                        <rows:RowLabel Text="{loc:Str setting_video}" Emblem="Many" Subject="Video" IsOn="{Binding #ChkTypeVideo.IsChecked}"/>
+                                    </CheckBox>
+                                    <CheckBox x:Name="ChkBrainDrainBubble" ToolTip.Tip="{loc:Str tooltip_bubble_braindrain}" Foreground="White" Margin="0,0,16,8"
+                                              VerticalContentAlignment="Center" IsVisible="False">
+                                        <rows:RowLabel Text="{loc:Str setting_bubble_braindrain}" Emblem="Fog" IsOn="{Binding #ChkBrainDrainBubble.IsChecked}"/>
+                                    </CheckBox>
                                 </WrapPanel>
                             </StackPanel>
                         </Grid>
@@ -289,18 +312,13 @@
                 <super:SuperBox x:Name="SuperBoxMain" Kind="InnerBloom"/>
             </StackPanel>
 
-            <!-- SIDE ART. Background painted from code (ModArt.BindFeaturePlates); scrim kept verbatim. -->
+            <!-- SIDE ART -> LIVE PREVIEW (owner 2026-11-24): the card is a framed slice of a desktop where
+                 Bubbles plays with fake content. The mod art is parked as in WPF, so nothing shows behind the
+                 preview; the card keeps its size and its AdaptiveSideArt collapse. -->
             <Border Grid.Column="1" x:Name="SideArt" Margin="10,0,0,0" CornerRadius="14"
                     BorderThickness="2" BorderBrush="{StaticResource VelvetCardBorderBrush}"
-                    VerticalAlignment="Stretch" MinHeight="200">
-                <Border CornerRadius="12">
-                    <Border.Background>
-                        <LinearGradientBrush StartPoint="0%,100%" EndPoint="0%,0%">
-                            <GradientStop Color="#66000000" Offset="0"/>
-                            <GradientStop Color="#00000000" Offset="0.45"/>
-                        </LinearGradientBrush>
-                    </Border.Background>
-                </Border>
+                    Background="#06050D" VerticalAlignment="Stretch" MinHeight="200">
+                <pv:EffectPreview Scene="bubbles"/>
             </Border>
         </Grid>
 
