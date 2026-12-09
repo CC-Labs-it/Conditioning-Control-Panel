@@ -123,7 +123,7 @@ import {
   densityMultFor, seedDues, optionWeight, PLAYTEST, POOL_KEYS, POOL_BY_KEY, PULSE_MS, STINGS,
   MEDIA_TEMPLATES, CUE_KEY,
 } from './vigil.js';
-import { createMontage, createLedger, hideTruthNode, mediaElFor, isAnimatedUrl } from './montage.js';
+import { createMontage, createLedger, hideTruthNode, mediaElFor, isAnimatedUrl, releaseVideo } from './montage.js';
 import { compositeFor, hardGates, flavorXp } from './grade.js';
 import { makeTaggedRoll } from '../../core/rng.js';
 
@@ -1613,6 +1613,18 @@ export default {
       if (qi === 0) armPlant(stop, question);
     }
 
+    function releaseTreeVideos(root) {
+      if (!root) return;
+      releaseVideo(root);
+      try {
+        if (typeof root.querySelectorAll === 'function') {
+          for (const v of root.querySelectorAll('video')) releaseVideo(v);
+          return;
+        }
+        for (const k of Array.from(root.children || [])) releaseTreeVideos(k);
+      } catch (e) { /* noop */ }
+    }
+
     /** One preview box. `mediaElFor` mints an <img> or a muted looping <video>;
      *  the box is aria-hidden, pointer-inert decoration inside its button. */
     function faceBox(cls, url, kind) {
@@ -1658,12 +1670,13 @@ export default {
        * about. It is decoration, never a hitbox. */
       const oldQFace = qFaceEl;
       qFaceEl = null;
-      if (oldQFace) { try { oldQFace.remove(); } catch (e) { /* noop */ } }
+      if (oldQFace) { releaseTreeVideos(oldQFace); try { oldQFace.remove(); } catch (e) { /* noop */ } }
       if (question.meta.kind === 'seen' && question.meta.preview) {
         qFaceEl = faceBox('g-ir-q-face', question.meta.preview,
           isAnimatedUrl(question.meta.preview) ? 'loop' : 'still');
         try { stopEl.insertBefore(qFaceEl, optsEl); } catch (e) { qFaceEl = null; }
       }
+      releaseTreeVideos(optsEl);
       optsEl.textContent = '';
       optEls = [];
       question.options.forEach((opt, i) => {
@@ -2056,7 +2069,7 @@ export default {
         stopEl.removeAttribute('data-kind');
         stopEl.removeAttribute('data-family');
       } catch (e) { /* noop */ }
-      if (qFaceEl) { try { qFaceEl.remove(); } catch (e) { /* noop */ } qFaceEl = null; }
+      if (qFaceEl) { releaseTreeVideos(qFaceEl); try { qFaceEl.remove(); } catch (e) { /* noop */ } qFaceEl = null; }
 
       if (stopsResolved >= plan.stopCount || stopIdx >= plan.stops.length) {
         after(reduced ? 400 : 900, () => finish(false));
@@ -2744,6 +2757,8 @@ export default {
         montage = null;
         if (pool && typeof pool.release === 'function') { try { pool.release(); } catch (e) { /* noop */ } }
         pool = null;
+        if (qFaceEl) { releaseTreeVideos(qFaceEl); qFaceEl = null; }
+        releaseTreeVideos(optsEl);
         live = null;
         optEls = [];
         payoutEl = null;               // removed with the stage below

@@ -424,7 +424,8 @@ export function createDriftChain({ getDepth }) {
     offMute();
     offLevels();
     document.removeEventListener('visibilitychange', onVisibility);
-    try { el.pause(); el.onended = null; el.removeAttribute('src'); } catch (e) { /* ignore */ }
+    try { el.pause(); } catch (e) { /* ignore */ }
+    try { el.onended = null; el.removeAttribute('src'); el.load?.(); } catch (e) { /* ignore */ }
   }
 
   // Is a voice line playing RIGHT NOW? scene.js sidechains the drone bed off

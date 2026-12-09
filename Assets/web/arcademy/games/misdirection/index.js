@@ -686,6 +686,12 @@ export default {
         }
       } catch (e) { /* the DOM double has no media semantics; fine */ }
     }
+    function releaseVideo(node) {
+      if (!node || String(node.tagName || '').toUpperCase() !== 'VIDEO') return;
+      try { node.onerror = null; } catch (e) { /* noop */ }
+      try { node.pause?.(); } catch (e) { /* noop */ }
+      try { node.removeAttribute?.('src'); node.load?.(); } catch (e) { /* noop */ }
+    }
     /** The media node that can SHOW this url: the face's <img>, swapped for a
      *  <video> when the url is a webm/mp4 loop (engine/util.js mediaEl
      *  semantics, repeated - games never import the engine). */
@@ -697,6 +703,7 @@ export default {
       const wantVideo = VIDEO_URL_RE.test(String(url || ''));
       const isVideo = !!(cur && String(cur.tagName || '').toUpperCase() === 'VIDEO');
       if (cur && wantVideo === isVideo) return cur;
+      if (cur && isVideo) releaseVideo(cur);
       const next = el(wantVideo ? 'video' : 'img', 'g-md-media');
       armMedia(next, wantVideo);
       try {
@@ -725,9 +732,13 @@ export default {
       try {
         for (const k of Array.from(face.children || [])) {
           if (k.classList && k.classList.contains('g-md-media')) {
-            if (String(k.tagName || '').toUpperCase() === 'VIDEO') { try { k.pause(); } catch (e) { /* noop */ } }
-            k.removeAttribute('src');
-            try { k.style.setProperty('filter', 'none'); k.style.setProperty('transform', 'none'); } catch (e) { /* noop */ }
+            if (String(k.tagName || '').toUpperCase() === 'VIDEO') {
+              releaseVideo(k);
+              try { k.remove?.(); } catch (e) { /* noop */ }
+            } else {
+              k.removeAttribute('src');
+              try { k.style.setProperty('filter', 'none'); k.style.setProperty('transform', 'none'); } catch (e) { /* noop */ }
+            }
           }
         }
         face.setAttribute('data-dressed', '0');
@@ -1781,6 +1792,7 @@ export default {
         pressure = null;
         if (pool && typeof pool.release === 'function') { try { pool.release(); } catch (e) { /* noop */ } }
         pool = null;
+        for (const shell of shellEls) clearFace(shell);
         shellEls.length = 0;
         try { ctx.root.textContent = ''; } catch (e) { /* noop */ }
         if (liveClass === instance) liveClass = null;
