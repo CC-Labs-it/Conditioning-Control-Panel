@@ -92,7 +92,7 @@ public partial class AvatarTubeWindow
             using var reader = new StreamReader(registry);
             var folder = AvatarGenerationRule.ParseRegistry(reader.ReadToEnd()).sets.FirstOrDefault(row =>
                 string.Equals(row.modId, CoreMods.ActiveModId, StringComparison.OrdinalIgnoreCase) && row.set == _currentAvatarSet).folder;
-            return folder != null && AssetLoader.Exists(new Uri($"avares://CCP.Avalonia/Resources/{folder}/emotes.json")) ? folder : null;
+            return folder != null && Helpers.ShippedAsset.Exists($"{folder}/emotes.json") ? folder : null;
         }
         catch (Exception ex) { Serilog.Log.Debug(ex, "V1 emote folder lookup failed"); return null; }
     }
@@ -102,12 +102,13 @@ public partial class AvatarTubeWindow
             var webp = Path.Combine(_rainFolder!, clip + ".webp");
             return new Uri(File.Exists(webp) ? webp : Path.Combine(_rainFolder!, clip + ".gif"));
         }
-        var embedded = new Uri($"avares://CCP.Avalonia/Resources/{_rainFolder}/{clip}.webp");
-        return AssetLoader.Exists(embedded) ? embedded : new Uri($"avares://CCP.Avalonia/Resources/{_rainFolder}/{clip}.gif");
+        return Helpers.ShippedAsset.ResolveUri($"{_rainFolder}/{clip}.webp")
+            ?? Helpers.ShippedAsset.ResolveUri($"{_rainFolder}/{clip}.gif")
+            ?? new Uri($"avares://CCP.Avalonia/Resources/{_rainFolder}/{clip}.gif");
     }
     private Stream OpenRainFile(string name) => Path.IsPathRooted(_rainFolder!)
         ? File.OpenRead(Path.Combine(_rainFolder!, name))
-        : AssetLoader.Open(new Uri($"avares://CCP.Avalonia/Resources/{_rainFolder}/{name}"));
+        : Helpers.ShippedAsset.Open($"{_rainFolder}/{name}");
     private double RainLayout(string key, double fallback = 0) => (double?)_rainMap?["layout"]?[key] ?? fallback;
     private string PickRainIdle() {
         var all = (_rainMap?["idleRotation"] as JArray)?.Where(v => (string?)v["clip"] != _rainClip).ToArray() ?? Array.Empty<JToken>();

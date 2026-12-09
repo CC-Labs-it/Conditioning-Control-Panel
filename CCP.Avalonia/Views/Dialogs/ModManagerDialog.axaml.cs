@@ -602,8 +602,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             if (file == null) return null;
             try
             {
-                using var stream = AssetLoader.Open(new Uri($"avares://CCP.Avalonia/Resources/features/{file}"));
-                return Bitmap.DecodeToWidth(stream, 400);
+                using var stream = Helpers.ShippedAsset.TryOpen($"features/{file}");
+                return stream == null ? null : Bitmap.DecodeToWidth(stream, 400);
             }
             catch
             {

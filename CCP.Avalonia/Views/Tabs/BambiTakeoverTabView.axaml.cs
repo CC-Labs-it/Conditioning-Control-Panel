@@ -172,7 +172,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// </summary>
         private void ApplyFeatureArt()
         {
-            var art = Helpers.ModArt.TryLoad(TakeoverArtPath);
+            var art = Helpers.ModArt.TryLoad(TakeoverArtPath, 640, downscaleOnly: true);
             if (art == null) return;
 
             TakeoverHeroArt.Background = new global::Avalonia.Media.ImageBrush(art)

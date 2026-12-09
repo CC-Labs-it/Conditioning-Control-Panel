@@ -42,9 +42,8 @@ public partial class QuestsTabView
             Bitmap? image = null;
             if (path.StartsWith(PackResources, StringComparison.Ordinal))
             {
-                var uri = new Uri("avares://CCP.Avalonia/Resources/" + path.Substring(PackResources.Length));
-                if (!AssetLoader.Exists(uri)) return null;
-                using var stream = AssetLoader.Open(uri);
+                using var stream = Helpers.ShippedAsset.TryOpen(path.Substring(PackResources.Length));
+                if (stream == null) return null;
                 image = Bitmap.DecodeToWidth(stream, 512);
             }
             else if (File.Exists(path)) image = new Bitmap(path);

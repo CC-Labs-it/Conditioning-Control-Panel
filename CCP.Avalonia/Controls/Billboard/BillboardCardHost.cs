@@ -539,7 +539,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
             }
             else if (card.Spec.ArtKey == BuiltInArtKeys.Poster && card.Spec.ArtData is string poster)
             {
-                try { root.Children.Add(new Image { Stretch = Stretch.UniformToFill, Source = new Bitmap(AssetLoader.Open(new Uri("avares://CCP.Avalonia/Resources/" + poster))) }); }
+                try { using var ps = Helpers.ShippedAsset.Open(poster); root.Children.Add(new Image { Stretch = Stretch.UniformToFill, Source = new Bitmap(ps) }); }
                 catch (Exception ex) { Log.Debug("Billboard poster {Poster} did not load: {E}", poster, ex.Message); }
             }
             if (!DashboardBillboard.IsFullBleed(card.Spec))

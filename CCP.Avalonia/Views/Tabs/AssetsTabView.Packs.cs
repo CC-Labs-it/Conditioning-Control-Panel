@@ -108,10 +108,8 @@ public partial class AssetsTabView
             if (StaticPackPreviews.TryGetValue(file, out var cached)) return cached;
             try
             {
-                var uri = new Uri($"avares://CCP.Avalonia/Resources/{file}");
-                if (!AssetLoader.Exists(uri)) return null;
-                using var stream = AssetLoader.Open(uri);
-                return StaticPackPreviews[file] = Bitmap.DecodeToWidth(stream, 240);
+                using var stream = Helpers.ShippedAsset.TryOpen(file);
+                return stream == null ? null : StaticPackPreviews[file] = Bitmap.DecodeToWidth(stream, 240);
             }
             catch (Exception ex) { Log.Debug("Failed to load static pack preview {File}: {Error}", file, ex.Message); return null; }
         }

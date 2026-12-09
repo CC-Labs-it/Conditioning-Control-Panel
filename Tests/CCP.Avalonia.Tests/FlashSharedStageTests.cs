@@ -34,7 +34,7 @@ public sealed class FlashSharedStageTests
         public override long GetTimestamp() => _now.Ticks;
     }
 
-    private static Bitmap Picture() => new(AssetLoader.Open(new Uri("avares://CCP.Avalonia/Resources/features/flash.png")));
+    private static Bitmap Picture() => new(global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.Open("features/flash.png"));
 
     /// <summary>Passive settings, a fake stage, recorded timers; restores everything after.</summary>
     private static void WithStage(Action<List<Timer>, Func<Window?>> body, bool stageAvailable = true)

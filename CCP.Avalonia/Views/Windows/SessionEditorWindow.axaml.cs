@@ -587,9 +587,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         bitmap = new Bitmap(filePath);
                     else
                     {
-                        var uri = new Uri("avares://CCP.Avalonia/" + feature.ImagePath.TrimStart('/'));
-                        if (AssetLoader.Exists(uri))
-                            using (var stream = AssetLoader.Open(uri)) bitmap = new Bitmap(stream);
+                        using var stream = Helpers.ShippedAsset.TryOpen(feature.ImagePath);
+                        if (stream != null) bitmap = new Bitmap(stream);
                     }
 
                     if (bitmap != null)

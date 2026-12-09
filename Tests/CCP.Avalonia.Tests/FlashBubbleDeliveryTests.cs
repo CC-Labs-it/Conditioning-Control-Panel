@@ -53,7 +53,7 @@ public sealed class FlashBubbleDeliveryTests
         var b = new AmbientBubble { Screen = -1, X = 100, Y = 200, Size = 100, Spec = new EffectBubbleSpec { VariantId = "flash", Payload = flash } };
         BubbleOverlay.PrepareFlashDelivery(b);
         Assert.Null(flash.OriginPx);   // no face on screen yet: a plain burst
-        using var face = new Bitmap(AssetLoader.Open(new System.Uri(FaceUri)));
+        using var face = new Bitmap(global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.Open(FaceUri));
         BubbleOverlay.TeaseFaces[b] = (new() { face }, 100, Environment.TickCount64, false);
         try
         {
@@ -80,7 +80,7 @@ public sealed class FlashBubbleDeliveryTests
         var host = new Window();
         try
         {
-            using (var src = AssetLoader.Open(new System.Uri(FaceUri))) using (var dst = File.Create(path)) src.CopyTo(dst);
+            using (var src = global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.Open(FaceUri)) using (var dst = File.Create(path)) src.CopyTo(dst);
             FlashOverlay.CloseAll(final: false);
             (s.FlashMotionStyle, s.MotionLevel, s.GentleVisuals, s.FlashGlowEnabled, s.FlashClickable, s.FadeDuration, s.FlashOpacity) =
                 (style, MotionLevel.Full, false, false, false, 200, 100);   // a 2 s Fade slider
@@ -181,7 +181,7 @@ public sealed class FlashBubbleDeliveryTests
         var host = new Window();
         try
         {
-            using (var src = AssetLoader.Open(new System.Uri(FaceUri))) using (var dst = File.Create(poster)) src.CopyTo(dst);
+            using (var src = global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.Open(FaceUri)) using (var dst = File.Create(poster)) src.CopyTo(dst);
             File.WriteAllBytes(clip, new byte[16]);
             // The marked form ChaosGifCascadeOverlay.PickFiles returns for a remote item: "\0poster\0clip".
             var marker = "\0" + poster + "\0" + clip;
@@ -254,7 +254,7 @@ public sealed class FlashBubbleDeliveryTests
         var host = new Window();
         try
         {
-            using (var src = AssetLoader.Open(new System.Uri(FaceUri))) using (var dst = File.Create(poster)) src.CopyTo(dst);
+            using (var src = global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.Open(FaceUri)) using (var dst = File.Create(poster)) src.CopyTo(dst);
             File.WriteAllBytes(clip, new byte[16]);
             RemoteFlashSource.CleanupCache();
             (s.MediaSource, s.RemoteMediaConsented, s.FypOnlineConsented) = ("online", true, false);
@@ -318,7 +318,7 @@ public sealed class FlashBubbleDeliveryTests
         var b = new AmbientBubble { Screen = -1, X = 100, Y = 200, Size = 100, Spec = new EffectBubbleSpec { VariantId = "flash", Payload = new FlashPayload() } };
         try
         {
-            using (var src = AssetLoader.Open(new System.Uri(FaceUri))) using (var dst = File.Create(poster)) src.CopyTo(dst);
+            using (var src = global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.Open(FaceUri)) using (var dst = File.Create(poster)) src.CopyTo(dst);
             BubbleOverlay.PickFlashFace = _ => "\0" + poster;
             ChaosFlashOverlay.SkipPlatformChecksForTests = true;
             var holders = ScrolllerCreditChip.HolderCount;

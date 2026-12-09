@@ -387,10 +387,10 @@ public sealed class FriendNoticesTests
         var panel = new Window();
         var urls = new List<string>();
         byte[] png;
-        using (var stream = global::Avalonia.Platform.AssetLoader.Open(new Uri(
-            "avares://CCP.Avalonia/Resources/" + LandingRules.KnockArt(new InboxItem(
+        using (var stream = global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.Open(
+            LandingRules.KnockArt(new InboxItem(
                 "x", SendKind.Invite, "f", "Friend", null, null, InviteDestination.Ramp, null, null,
-                DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(5))))))
+                DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(5)))))
         using (var ms = new MemoryStream()) { stream.CopyTo(ms); png = ms.ToArray(); }
         var previousFetch = KnockCard.FetchPicture;
         var previousAnchor = FriendsLanding.Anchor;

@@ -147,7 +147,7 @@ internal sealed partial class FirstShowStageWindow : Window
             StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(1, .7, RelativeUnit.Relative),
             GradientStops = { new(Colors.White, 0), new(Colors.SlateGray, .24), new(Colors.White, .45), new(Colors.DimGray, .7), new(Colors.Silver, 1) }
         };
-        try { using var art = global::Avalonia.Platform.AssetLoader.Open(new Uri("avares://CCP.Avalonia/Resources/features/ccp_banner.png")); _logo.Child = new Image { Source = new Bitmap(art), Stretch = Stretch.Uniform }; }
+        try { using var art = global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.TryOpen("features/ccp_banner.png"); if (art != null) _logo.Child = new Image { Source = new Bitmap(art), Stretch = Stretch.Uniform }; }
         catch (Exception ex) { Log.Debug("First show logo: {Error}", ex.Message); }
         _logo.RenderTransformOrigin = new RelativePoint(.5, .5, RelativeUnit.Relative);
         _stage.Children.Add(_logo);

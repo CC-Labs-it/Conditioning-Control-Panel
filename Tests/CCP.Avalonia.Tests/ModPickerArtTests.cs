@@ -42,7 +42,7 @@ public sealed class ModPickerArtTests
             foreach (var entry in ModPickerCatalog.All)
             {
                 // WPF binds ModPackCatalog.ArtUri directly to compiled art, bypassing the resolver.
-                using var stream = AssetLoader.Open(new Uri("avares://CCP.Avalonia/Resources/" + entry.ArtName));
+                using var stream = global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.Open(entry.ArtName);
                 using var shipped = new Bitmap(stream);
                 var actual = Assert.IsType<Bitmap>(cards.Single(c => c.ModId == entry.ModId).Art);
                 Assert.Equal(shipped.PixelSize, actual.PixelSize);

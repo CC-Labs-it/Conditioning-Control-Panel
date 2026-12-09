@@ -184,8 +184,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
                 var folder = AvatarGenerationRule.ParseRegistry(reader.ReadToEnd()).sets
                     .FirstOrDefault(e => string.Equals(e.modId, modId, StringComparison.OrdinalIgnoreCase) && e.set == set).folder;
                 if (string.IsNullOrEmpty(folder)) return null;
-                using var asset = global::Avalonia.Platform.AssetLoader.Open(new Uri($"avares://CCP.Avalonia/Resources/{folder}/idle.gif"));
-                return global::Avalonia.Media.Imaging.Bitmap.DecodeToWidth(asset, 240);
+                using var asset = global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.TryOpen($"{folder}/idle.gif");
+                return asset == null ? null : global::Avalonia.Media.Imaging.Bitmap.DecodeToWidth(asset, 240);
             }
             catch { return null; }
         }

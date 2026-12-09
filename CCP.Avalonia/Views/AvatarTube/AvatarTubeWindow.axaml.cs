@@ -1026,10 +1026,10 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 if (MidnightGlassWanted())
                 {
                     var midnightName = useAlternative ? "tube2_midnight.png" : "tube_midnight.png";
-                    art = ModArt.TryLoad(midnightName);
+                    art = ModArt.TryLoad(midnightName, 780, downscaleOnly: true);
                     if (art != null) name = midnightName;
                 }
-                art ??= ModArt.TryLoad(name);
+                art ??= ModArt.TryLoad(name, 780, downscaleOnly: true);
                 if (art != null) _imgTubeFrame.Source = art;
                 Log.Information("Tube style changed to: {Style}", name);
                 ApplyTubeMotes(useAlternative, name.Contains("_midnight"));
