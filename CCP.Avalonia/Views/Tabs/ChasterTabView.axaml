@@ -293,7 +293,7 @@
                 </Grid>
                 <!-- WPF ChasterTabView.xaml:444-491: the balance tag opens the run receipt. -->
                 <Button x:Name="PaperTag" Theme="{StaticResource CircePaperTag}" Cursor="Hand" IsVisible="False" HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                        Margin="0,0,204,14" Width="164" Padding="12,10" Background="#F3EAD9" CornerRadius="4"
+                        Margin="0,0,224,14" Width="164" Padding="12,10" Background="#F3EAD9" CornerRadius="4"
                         RenderTransform="rotate(-6deg)" RenderTransformOrigin="50%,0%" ZIndex="7"
                         Click="PaperTag_Click">
                     <StackPanel>
@@ -494,14 +494,14 @@
                         </Panel>
                     </Border>
                 </UniformGrid>
-                <Border x:Name="ReceiptHost" IsVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top" ClipToBounds="True">
+                <Border x:Name="ReceiptHost" IsVisible="False" Margin="0,0,0,14" HorizontalAlignment="Left" VerticalAlignment="Top" ClipToBounds="True">
                     <fx:ChasterReceiptView x:Name="Receipt" HorizontalAlignment="Left" VerticalAlignment="Top"/>
                 </Border>
             </StackPanel>
 
             <!-- THE HEADS-UP CLOCK and the pinned ladder scrap (WPF ChasterTabView.xaml:689-806, linked only).
                  Hover the clock (click to pin) and the raffle card unrolls under it. Code in ChasterTabView.Ladder.cs. -->
-            <Grid x:Name="AddedRow" Grid.Row="4" ColumnDefinitions="*,Auto" Margin="0,14,0,14" IsVisible="False">
+            <Grid x:Name="AddedRow" Grid.Row="4" ColumnDefinitions="*,Auto" Margin="0,0,0,14" IsVisible="False">
                 <!-- the scrap: the calendar's paper, torn top, a red pin through a punched hole, tilted -->
                 <Panel x:Name="LadderScrap" Grid.Column="1" Width="236" Margin="18,2,6,4" VerticalAlignment="Top"
                        RenderTransformOrigin="50%,0%" PointerEntered="LadderScrap_PointerEntered">
