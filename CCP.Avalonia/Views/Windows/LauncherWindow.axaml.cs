@@ -150,6 +150,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             HookPress(SpChip);
             HookLinks();
             SetUpSoundButton();
+            MountCounterSheet();   // LauncherWindow.CounterSheet.cs (WPF LauncherWindow.xaml.cs:71)
         }
 
         // WPF LauncherWindow.xaml.cs:83-90, also reapplied when the language changes.

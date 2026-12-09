@@ -17,7 +17,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     public partial class MainShellWindow : Games.ICounterSheetDoor
     {
         // WPF MountCounterSheet: the counter sheet slides down under the header bar the wallet sits in (the wallet's
-        // Grid inside the row-1 header Border), laid on the root grid outside the Viewbox. Mounted on the first press.
+        // Grid inside the row-1 header Border), laid on the root grid outside the Viewbox. Mounted with the wallet (WPF
+        // InitializeSparkleWallet -> MountCounterSheet), so its page warms 1.2 s after the panel shows.
         private CounterSheetView? _counterSheet;
 
         CounterSheetView? Games.ICounterSheetDoor.CounterSheet =>
@@ -34,6 +35,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             if (HeaderWallet is not { } wallet) return;
             _sparkleWalletActive = true;
+            _ = ((Games.ICounterSheetDoor)this).CounterSheet;   // WPF MountCounterSheet
             if (CoreSettings.Service is { } svc) svc.CurrentReplaced += ReplaceSparkleWalletSettings;
             SparklePointRewards.Awarded += OnSparklePointAwarded;
             wallet.VisitRequested += VisitFromSparkleWallet;

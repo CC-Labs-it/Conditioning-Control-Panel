@@ -102,7 +102,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         {
             if (_counter is not { } c || session != _session) return;
             c.Start(opener);
-            view.Load(session, new Uri(GameWindow.Server().Url("prizecounter/sheet.html")),
+            view.Load(session, CounterSheetView.SheetUrl(),
                 () => c.Handle(new JObject { ["type"] = "ready" }), c.Handle);
         }
 

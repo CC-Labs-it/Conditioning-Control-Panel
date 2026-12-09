@@ -76,6 +76,65 @@ public sealed class CounterSheetPageTests
         });
     });
 
+    /// <summary>WPF ScheduleWarm (CounterSheetView.cs:218): a door's sheet makes and loads its page about 1.2 s after the
+    /// door shows, hidden, so the first press takes the waiting page without a load; a hidden door warms only when it shows,
+    /// and a game sheet (made on a press) never warms.</summary>
+    [Fact]
+    public void AWarmPageIsLoadedBeforeThePressAndTheFirstOpenTakesItWithoutALoad() => AvaloniaTestDispatcher.Run(() =>
+    {
+        CounterSheetViewTests.Platform();
+        var url = new Uri("http://127.0.0.1:9/prizecounter/sheet.html");
+        var oldUrl = CounterSheetView.SheetUrl;
+        try
+        {
+            CounterSheetView.SheetUrl = () => url;
+            WithPlainPage(() =>
+            {
+                var d = CounterSheetViewTests.MakeDoor();
+                int made = 0;
+                var plain = CounterSheetView.PageFactory;
+                CounterSheetView.PageFactory = s => { made++; return plain(s); };
+                var sheet = CounterSheetView.Mount(d.Window, d.Root, d.Bar, CounterSheetRules.FromLauncher, () => d.Chip);
+                Assert.True(sheet.WarmPending);   // on its clock, never on the mount itself
+                Assert.Equal(0, made);
+                sheet.WarmNow();
+                Assert.Equal(1, made);
+                Assert.Equal(1, sheet.PageLoads);
+                sheet.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");   // the warm page waits for its init
+
+                int readies = 0;
+                int session = sheet.Open(_ => { });
+                sheet.Load(session, url, () => readies++, _ => { });
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(1, readies);
+                Assert.True(sheet.IsPageReady(session));
+                Assert.Equal(1, sheet.PageLoads);   // taken as it stood: no second load
+                Assert.Equal(1, made);
+                sheet.Close(session, animate: false);
+
+                var game = CounterSheetViewTests.MakeDoor();
+                var cold = CounterSheetView.Mount(game.Window, game.Root, game.Bar, "backroom", warm: false);
+                Assert.False(cold.WarmPending);
+                cold.WarmNow();
+                Assert.Equal(1, made);   // a game sheet opens cold: no page before its press
+                game.Window.Close();
+
+                var hidden = CounterSheetViewTests.MakeDoor();
+                hidden.Window.Hide();
+                var later = CounterSheetView.Mount(hidden.Window, hidden.Root, hidden.Bar, CounterSheetRules.FromWallet, () => hidden.Chip);
+                later.WarmNow();
+                Assert.Equal(1, made);   // a hidden door does not warm
+                Assert.False(later.WarmPending);
+                hidden.Window.Show();
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(later.WarmPending);   // it warms once it shows
+                hidden.Window.Close();
+                d.Window.Close();
+            });
+        }
+        finally { CounterSheetView.SheetUrl = oldUrl; }
+    });
+
     /// <summary>The sheet keeps its page hidden until <c>ready</c>, and layout never measures a hidden subtree: a templated
     /// page (WebHost is a UserControl) must still get its content into the visual tree while hidden, or its native view
     /// never attaches, no browser starts, no ready comes and the sheet waits on its card for good (desk run 2026-12-08).</summary>
