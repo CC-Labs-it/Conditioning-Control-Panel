@@ -433,7 +433,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                         scale.ScaleX = scale.ScaleY = .9 + .22 * phase;
                     });
                     loop.Start();
-                    token.Register(() => { loop.Stop(); glow.Opacity = .65; scale.ScaleX = scale.ScaleY = 1; });
+                    // Parked: back to the template's Opacity 0 (WPF ProgramsTabView.xaml:566).
+                    token.Register(() => { loop.Stop(); glow.Opacity = 0; scale.ScaleX = scale.ScaleY = 1; });
                 }
                 foreach (var flare in strip.GetVisualDescendants().OfType<Ellipse>().Where(e => e.Name == "PipIgnite"))
                 {

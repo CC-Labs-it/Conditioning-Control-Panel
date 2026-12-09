@@ -73,7 +73,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     ReasonText = canEnroll ? null : missing
                                  ?? Loc.Get(locked ? "programs_locked_hint" : "programs_unavailable"),
                     ReasonVisible = !canEnroll,
-                    CardOpacity = locked ? 0.72 : 1.0
+                    // WPF :627 and :635: a locked card and a refused one both fade to 0.72.
+                    CardOpacity = locked || !canEnroll ? 0.72 : 1.0
                 });
             }
 

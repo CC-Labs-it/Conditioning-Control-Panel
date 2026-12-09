@@ -233,7 +233,8 @@ public sealed class ProgramIgnitionTests
         CoreSettings.Current.MotionLevel = MotionLevel.Reduced;
         AmbientFxCanvas.Env.RaiseMotionGateChanged();
         Dispatcher.UIThread.RunJobs();
-        Assert.Equal(.65, glow.Opacity, 3);
+        // Parked at the template's Opacity 0, as WPF ProgramsTabView.xaml:566 draws it without its storyboard.
+        Assert.Equal(0, glow.Opacity, 3);
         Assert.Equal(1, scale.ScaleX, 3);
         Assert.DoesNotContain(BeatLoop.Running, loop => loop.Owner == glow);
         CoreSettings.Current.MotionLevel = MotionLevel.Full;
@@ -246,7 +247,7 @@ public sealed class ProgramIgnitionTests
         Assert.Contains(BeatLoop.Running, loop => loop.Owner == glow);
         tab.IsVisible = false;
         Assert.DoesNotContain(BeatLoop.Running, loop => loop.Owner == glow);
-        Assert.Equal(.65, glow.Opacity, 3);
+        Assert.Equal(0, glow.Opacity, 3);
     });
 
     [Fact]
