@@ -184,7 +184,9 @@ public sealed class BubbleOverlayTests
             try
             {
                 field.Bubbles.Clear();
-                field.Bubbles.Add(new AmbientBubble { X = 70, Y = 70, Size = 100,
+                // HintSuppressed: the unlearned "click to pop" verb pill (WPF BubbleService.cs:5300-5338) pulses on the
+                // wall clock, so two frames taken a moment apart differ under the bubble whatever the freeze does.
+                field.Bubbles.Add(new AmbientBubble { X = 70, Y = 70, Size = 100, HintSuppressed = true,
                     Spec = new ConditioningControlPanel.Services.Chaos.EffectBubbleSpec { Tint = 0xFF80A0FF } });
                 window.Show();
                 window.UpdateLayout();
@@ -902,7 +904,10 @@ public sealed class BubbleOverlayTests
             var w = new BubbleOverlayWindow(0, new PixelRect(0, 0, 1280, 720), 1) { Width = 1280, Height = 720 };
             ConditioningControlPanel.Services.Chaos.EffectBubbleSpec Spec(string label) => new()
                 { VariantId = "bambifreeze", IsFreeze = true, SizePx = 200, Tint = 0xFF8AE6FFu, Label = label };
-            var b = new AmbientBubble { Screen = 0, X = 400, Y = 200, Size = 200, Clickable = true, Spec = Spec("\u2744") };
+            // The first-contact verb pill under an unlearned freeze bubble ("click to freeze", WPF BubbleService.cs:5300-5338,
+            // ported with ChaosVerbHints) pulses 0.55-1 on the wall clock, so it differs between the two frames whenever the
+            // shared chaos_meta has not learned "freeze" yet; it is not the label under test, so this bubble skips it.
+            var b = new AmbientBubble { Screen = 0, X = 400, Y = 200, Size = 200, Clickable = true, Spec = Spec("\u2744"), HintSuppressed = true };
             int stride = 0;
             byte[] Frame()
             {
