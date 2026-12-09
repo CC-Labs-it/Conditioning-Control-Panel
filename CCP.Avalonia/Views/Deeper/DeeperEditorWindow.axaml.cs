@@ -3211,17 +3211,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         {
             var files = e.DataTransfer.TryGetFiles();
             if (files == null) return;
-            try
-            {
-                foreach (var f in files)
-                {
-                    var p = f.TryGetLocalPath();
-                    if (p == null) continue;
-                    if (IsEnhancementJsonPath(p)) { await LoadEnhancementFromDropAsync(p); return; }
-                    if (IsLocalMediaFile(p)) { await ApplyChangedMediaAsync(p, isLocal: true); return; }
-                }
-            }
+            try { await DropPathsAsync(files.Select(f => f.TryGetLocalPath()).OfType<string>().ToList()); }
             catch (Exception ex) { Log.Warning(ex, "DeeperEditor: drop failed"); }
+        }
+
+        /// <summary>WPF DeeperEditorWindow.xaml.cs:4821-4834: an enhancement file anywhere in the drop wins over
+        /// raw media, so a media file dropped together with its sidecar opens the project instead of relinking.</summary>
+        internal async Task DropPathsAsync(IReadOnlyList<string> paths)
+        {
+            var enhPath = paths.FirstOrDefault(IsEnhancementJsonPath);
+            if (!string.IsNullOrEmpty(enhPath)) { await LoadEnhancementFromDropAsync(enhPath); return; }
+            var mediaPath = paths.FirstOrDefault(IsLocalMediaFile);
+            if (!string.IsNullOrEmpty(mediaPath)) await ApplyChangedMediaAsync(mediaPath, isLocal: true);
         }
 
         private async Task LoadEnhancementFromDropAsync(string ccpenhJsonPath)
