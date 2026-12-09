@@ -149,11 +149,10 @@
                             <Border x:Name="SpotArtHost"
                                     Grid.Column="0" Grid.ColumnSpan="2" ClipToBounds="True"
                                     CornerRadius="12">
+                                <!-- WPF ExclusivesTabView.xaml:176: the art alone; a spotlight with no
+                                     picture draws no stand-in glyph (MainWindow.Exclusives.cs:532-552). -->
                                 <Grid>
                                     <Image x:Name="SpotArtImage" Stretch="UniformToFill"/>
-                                    <TextBlock x:Name="TxtSpotArtGlyph" FontSize="120" Opacity="0.14"
-                                               HorizontalAlignment="Left" VerticalAlignment="Center"
-                                               Margin="60,0,0,0"/>
                                 </Grid>
                             </Border>
                             <!-- fade the art into the copy column -->

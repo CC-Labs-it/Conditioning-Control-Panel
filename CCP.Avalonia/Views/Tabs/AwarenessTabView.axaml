@@ -88,16 +88,14 @@
                         <Image x:Name="ImgAwarenessFeature" Width="0" Height="0" IsVisible="False"
                                Source="avares://CCP.Avalonia/Resources/features/awareness.png"/>
 
-                        <!-- The hero plate now paints the real feature art, as the WPF original
-                             does, and keeps the same geometry, mask and scrim over it. The hue
-                             wash stays underneath so a missing or mod-swapped bitmap degrades to
-                             what this head drew before rather than to a hole. -->
-                        <Border CornerRadius="0,16,16,0" Width="240" HorizontalAlignment="Right"
-                                Background="{StaticResource TabHueWashBrush}">
+                        <!-- The hero plate paints the real feature art with WPF's geometry, mask and
+                             0.9 brush opacity (AwarenessTabView.xaml:66-78); nothing sits under it,
+                             as on WPF, whose fallback is the base art itself. -->
+                        <Border CornerRadius="0,16,16,0" Width="240" HorizontalAlignment="Right">
                             <Border x:Name="AwarenessHeroArt" CornerRadius="0,16,16,0">
                                 <Border.Background>
                                     <ImageBrush Source="avares://CCP.Avalonia/Resources/features/awareness.png"
-                                                Stretch="UniformToFill" AlignmentX="Right"/>
+                                                Stretch="UniformToFill" AlignmentX="Right" Opacity="0.9"/>
                                 </Border.Background>
                             </Border>
                             <Border.OpacityMask>

@@ -622,7 +622,6 @@
                   <Run Text="{loc:Str label_complete_all_steps_in_a_track_to_unlock_the_n}"/>
                 </TextBlock>
                 <TextBlock Foreground="#AAFFD700" FontSize="11" FontStyle="Italic" Margin="0,8,0,0"
-                           TextWrapping="Wrap"
                            Text="{loc:Str label_all_photos_are_stored_locally_on_your_pc_only}"/>
               </StackPanel>
             </Border>

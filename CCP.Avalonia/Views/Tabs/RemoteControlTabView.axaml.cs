@@ -210,6 +210,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             OptInSectionPanel.IsEnabled = !on;
             OptInSectionPanel.Opacity = on ? 0.5 : 1.0;
             if (!on) { ChkOptIntoDirectory.IsChecked = false; OptInFormPanel.IsVisible = false; _log.Clear(); }
+            // WPF MainWindow.RemoteControl.cs:110 shows the status row with a session and :759/:857
+            // collapse it when one stops; before the first session it stands as the markup draws it.
+            if (on) _sessionSeen = true;
+            RemoteStatusPanel.IsVisible = on || !_sessionSeen;
             UpdateRemoteStatus(false, idle: !on);
             UpdateDirectoryListingStatus();
             ImgRemoteQrCode.Source = on ? QrCode(RemoteRelay.PairingUrl(code!, pin)) : null;
@@ -235,10 +239,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         {
             BtnRemoteMore.IsVisible = connected && !idle;
             if (!connected || idle) CancelMoreConfirmation();
-            RemoteStatusDot.Fill = idle ? Grey : connected ? Green : Orange;
+            // WPF never paints the idle dot (RemoteControlTabView.xaml:397 has no Fill; only
+            // UpdateRemoteStatus :875/:883 writes green or orange), so idle leaves a bare gap.
+            RemoteStatusDot.Fill = idle ? null : connected ? Green : Orange;
             BindKey(TxtRemoteStatus, idle ? "label_remote_idle" : connected ? "label_controller_connected" : "label_waiting_for_controller");
-            TxtRemoteStatus.Foreground = connected ? Green : Grey;
+            // Idle keeps the markup's TextMutedBrush (WPF never repaints the idle line).
+            TxtRemoteStatus.Foreground = connected ? Green
+                : idle && this.TryFindResource("TextMutedBrush", out var muted) && muted is IBrush mb ? mb : Grey;
         }
+
+        /// <summary>True once a session has started: WPF collapses the status row on stop, not before.</summary>
+        private bool _sessionSeen;
 
         /// <summary>WPF AppendRemoteCommandLog: newest first, 50 entries, quiet verbs skipped.</summary>
         private void AppendRemoteCommandLog(string action)

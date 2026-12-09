@@ -178,8 +178,9 @@
                     BorderBrush="{StaticResource TabHueFrameBrush}"
                     Background="{DynamicResource SurfaceBgBrush}">
               <!-- Inner clip border - a parent's CornerRadius clips its own background, not its
-                   child's content, so the swapping images need their own clipped Border. -->
-              <Border CornerRadius="14" ClipToBounds="True" Background="{StaticResource TabHueWashBrush}">
+                   child's content, so the swapping images need their own clipped Border.
+                   Transparent as WPF BlinkTrainerTabView.xaml:206: an empty stage shows SurfaceBg. -->
+              <Border CornerRadius="14" ClipToBounds="True" Background="Transparent">
                 <Grid x:Name="BlinkTrainerStageContent">
                   <!-- Two overlapping images for the demo cross-fade; live mode hard-cuts.
                        Sources are set by the host, so both are empty here. -->
@@ -279,12 +280,12 @@
                cover is deliberate, so the gate is the last sibling of THIS grid. -->
           <!-- HorizontalAlignment: WPF authors "Left", which still fills to MaxWidth there because
                its Grid desires the whole star slot. Avalonia's does not (see the root StackPanel),
-               so Left would leave the three cards at their content width, ~330px. Stretch keeps the
-               940 measure; the cost is that Avalonia centres a Stretch child under a MaxWidth, so
-               the block sits ~44px in rather than flush with the hero. -->
+               so Left alone would leave the three cards at their content width, ~330px, and Stretch
+               centres the block under its MaxWidth. The code-behind gives it WPF's drawn width,
+               min(slot, 940), so it sits flush left with the hero as on WPF (BlinkTrainerTabView.xaml:332). -->
           <Grid Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2"
                 x:Name="BlinkTrainerGatedZone"
-                Margin="0,12,0,0" MaxWidth="940" HorizontalAlignment="Stretch">
+                Margin="0,12,0,0" MaxWidth="940" HorizontalAlignment="Left">
             <StackPanel x:Name="BlinkTrainerGatedContent">
 
               <!-- ── ASSET PACKS ── -->

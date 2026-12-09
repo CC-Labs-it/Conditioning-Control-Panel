@@ -700,8 +700,7 @@
                                 <TextBlock Text="{loc:Str sd_btn_new_session}"/>
                             </Button>
                             <Button Grid.Column="6" x:Name="HelpBtnSessions"
-                                    Theme="{StaticResource HelpButtonStyle}" Tag="Sessions"
-                                    IsEnabled="False" Opacity="0.5"/>
+                                    Theme="{StaticResource HelpButtonStyle}" Tag="Sessions"/>
                         </Grid>
 
                         <!-- THE RACK TOOLBAR. WPF is one 28px Grid row: chips left, an empty *
@@ -730,7 +729,7 @@
 
                             <ComboBox x:Name="CmbRackSort" SelectedIndex="0"
                                       Width="128" Height="26" VerticalAlignment="Center" FontSize="11"
-                                      Margin="8,0,7,0" Theme="{StaticResource DarkComboBoxStyle}"
+                                      Margin="8,0,7,0"
                                       ToolTip.Tip="{loc:Str tooltip_rack_sort}">
                                 <!-- Tag is the persisted token; the face text is localized. Never
                                      key the sort off SelectedIndex - reordering this list would

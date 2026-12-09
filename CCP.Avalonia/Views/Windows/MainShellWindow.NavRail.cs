@@ -418,6 +418,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 Margin = new Thickness(0, 0, 18, 0), MinWidth = 16, Height = 16, Padding = new Thickness(4, 0),
                 CornerRadius = new CornerRadius(8), BorderBrush = new SolidColorBrush(Color.FromUInt32(0xE6101020)),
                 BorderThickness = new Thickness(1.5), IsHitTestVisible = false, Child = row.BadgeText,
+                // WPF MainWindow.xaml:135 NavSectionBadge: a raised chip, DropShadowEffect #06020F at 315 deg,
+                // depth 1.5, blur 3, opacity 0.62; a BoxShadow on the pill draws the same shade down-right.
+                BoxShadow = new BoxShadows(new BoxShadow { OffsetX = 1.06, OffsetY = 1.06, Blur = 3, Color = Color.FromUInt32(0x9E06020F) }),
             };
             kids.Add(row.Badge);
         }

@@ -60,7 +60,7 @@
             <Setter Property="BorderBrush" Value="{DynamicResource DeeperAccentTransparent40Brush}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Padding" Value="12,5"/>
-            <Setter Property="Margin" Value="0,0,6,6"/>
+            <Setter Property="Margin" Value="0,0,6,0"/>
             <Setter Property="FontSize" Value="11"/>
             <Setter Property="Template">
                 <ControlTemplate TargetType="ToggleButton">
@@ -200,7 +200,7 @@
                     PointerExited="DeeperRow_MouseLeave"
                     ToolTip.Tip="{loc:Str deeper_hub_tip_row_open}">
                 <Border.ContextMenu>
-                    <ContextMenu Background="{DynamicResource PanelBgBrush}" Foreground="{DynamicResource TextLightBrush}"
+                    <ContextMenu Classes="deeper-menu" Background="{DynamicResource PanelBgBrush}" Foreground="{DynamicResource TextLightBrush}"
                                  BorderBrush="{DynamicResource DeeperAccentTransparent40Brush}" BorderThickness="1"
                                  CornerRadius="6" Padding="4" FontSize="12">
                         <MenuItem Header="{loc:Str deeper_hub_menu_open}" Click="DeeperRowMenuOpen_Click" Theme="{StaticResource DeeperMenuItemStyle}"/>
@@ -227,6 +227,7 @@
                     <!-- CENTER: name + meta line -->
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <TextBlock Text="{Binding Name}"
+                                   ToolTip.Tip="{Binding Name}"
                                    Foreground="{DynamicResource TextLightBrush}"
                                    FontSize="13" FontWeight="SemiBold"
                                    TextTrimming="CharacterEllipsis"/>
@@ -350,6 +351,18 @@
             <Setter Property="Background" Value="{DynamicResource DeeperAccentTransparent20Brush}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource DeeperAccentBrush}"/>
         </Style>
+        <!-- WPF DeeperMenuItemStyle (DeeperTabView.xaml:109-128): the row menu keeps its own rows,
+             Padding 12,6 on a radius-4 plate with no gap, lit in the Deeper violet, not the
+             app-wide pink context-menu row. -->
+        <Style Selector="ContextMenu.deeper-menu MenuItem">
+            <Setter Property="Padding" Value="12,6"/>
+            <Setter Property="Margin" Value="0"/>
+            <Setter Property="CornerRadius" Value="4"/>
+            <Setter Property="FontSize" Value="12"/>
+        </Style>
+        <Style Selector="ContextMenu.deeper-menu MenuItem:selected /template/ Border#PART_LayoutRoot">
+            <Setter Property="Background" Value="{DynamicResource DeeperAccentTransparent20Brush}"/>
+        </Style>
     </UserControl.Styles>
 
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -374,8 +387,9 @@
                          under the width the action cluster already gives the Auto column, so the
                          span can never inflate it. The accent wash below is the no-art
                          fallback; DeeperHeroArt overwrites it with deeper.png when the art
-                         resolves. -->
-                    <Border Grid.Column="0" Grid.ColumnSpan="2"
+                         resolves; WPF (DeeperTabView.xaml:336-351) draws the art alone, so the
+                         wash is hidden once the art paints. -->
+                    <Border x:Name="DeeperHeroWash" Grid.Column="0" Grid.ColumnSpan="2"
                             CornerRadius="0,16,16,0" Width="240" HorizontalAlignment="Right">
                         <Border.Background>
                             <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
@@ -508,7 +522,6 @@
                     <!-- 1. Choose a file: the library, newest first, or any file on disk. -->
                     <Grid Margin="0,0,0,6" ColumnDefinitions="*,Auto">
                         <ComboBox Grid.Column="0" x:Name="CmbDeeperPlayFile" x:FieldModifier="internal"
-                                  Theme="{StaticResource DarkComboBoxStyle}"
                                   Height="34" FontSize="13"
                                   HorizontalAlignment="Stretch"
                                   VerticalContentAlignment="Center"

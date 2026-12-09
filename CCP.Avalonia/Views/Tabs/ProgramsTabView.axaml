@@ -257,14 +257,14 @@
                                                            FontSize="11" FontStyle="Italic" Margin="0,8,0,0" TextWrapping="Wrap"/>
                                             </StackPanel>
 
-                                            <!-- Enroll (MainShellWindow.EnrollProgramAsync); disabled with its reason when refused. -->
+                                            <!-- Enroll (MainShellWindow.EnrollProgramAsync). As WPF ProgramsTabView.xaml:234-240:
+                                                 no tooltip and no dimming of its own; a refused card shows its reason line
+                                                 above and the whole card fades (CardOpacity). -->
                                             <Button Grid.Row="3" Margin="18,16,18,16"
                                                     HorizontalAlignment="Stretch"
                                                     HorizontalContentAlignment="Center"
                                                     Tag="{Binding ProgramId}"
                                                     IsEnabled="{Binding IsActionEnabled}"
-                                                    ToolTip.Tip="{Binding ReasonText}" ToolTip.ShowOnDisabled="True"
-                                                    Opacity="{Binding ActionOpacity}"
                                                     Theme="{StaticResource PinkButton}"
                                                     Click="BtnProgramEnroll_Click">
                                                 <TextBlock Text="{Binding ActionText}"/>
@@ -1306,6 +1306,7 @@
                                     </Button>
                                     <Button x:Name="BtnProgramLapsedWithdraw"
                                             Theme="{StaticResource SecondaryButton}" MinWidth="120"
+                                            Margin="10,0,0,0"
                                             HorizontalContentAlignment="Center"
                                             Click="BtnProgramWithdraw_Click">
                                         <TextBlock Text="{loc:Str btn_program_withdraw}"/>

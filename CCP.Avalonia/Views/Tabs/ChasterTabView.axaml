@@ -61,6 +61,7 @@
                                       VerticalContentAlignment="Center"/>
                 </ControlTemplate>
             </Setter>
+            <Style Selector="^:pointerover"><Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/></Style>
         </ControlTheme>
         <!-- WPF ChasterTabView.xaml:342-357: the chaster.app chip, lit and rimmed pink on hover. -->
         <ControlTheme x:Key="CirceSiteChip" TargetType="Button">
@@ -248,7 +249,7 @@
         </Border>
         <fx:AmbientFxCanvas x:Name="GroundAmbient" IsHitTestVisible="False"/>
     <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <Grid Margin="26,22,26,20" MaxWidth="1080" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto">
+        <Grid Margin="26,22,26,20" MaxWidth="1080" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto">
             <Grid x:Name="TrailerWarmHost" Width="320" Height="190" IsVisible="False" IsHitTestVisible="False">
                 <fx:ChasterTrailerView x:Name="TrailerWeb" IsVisible="False"/>
             </Grid>
@@ -365,6 +366,9 @@
                     <Panel x:Name="CalendarRow" IsVisible="False" VerticalAlignment="Top" Margin="0,2,18,0">
                         <!-- a torn-off wall-calendar sheet, pinned a little crooked -->
                         <StackPanel x:Name="Sheet" Margin="0,0,0,6" RenderTransform="rotate(-1.5deg)">
+                            <StackPanel.Effect>
+                                <DropShadowEffect Color="#000000" BlurRadius="14" OffsetX="0" OffsetY="4" Opacity="0.45"/>
+                            </StackPanel.Effect>
                             <Path Fill="#FFF3EAD9" Stretch="Fill" Height="9" Margin="0,0,0,-1"
                                   Data="M 0,9 L 0,5 L 6,2 L 12,6 L 18,1 L 25,5 L 31,2 L 38,6 L 44,0 L 51,5 L 57,2 L 64,6 L 70,1 L 77,5 L 83,3 L 90,6 L 96,1 L 100,4 L 100,9 Z"/>
                             <Border Background="#FFF3EAD9" Padding="10,12,10,10" BoxShadow="2.83 2.83 14 0 #73000000">
@@ -384,7 +388,14 @@
                         <Ellipse Width="9" Height="9" Fill="#FF1A1230" Stroke="#66241A2E" StrokeThickness="1"
                                  HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,8,0,0"/>
                         <Ellipse Width="11" Height="11" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="2,3,0,0"
-                                 Stroke="#FF8A1830" StrokeThickness="1" Fill="#FFC8244A"/>
+                                 Stroke="#FF8A1830" StrokeThickness="1">
+                            <Ellipse.Fill>
+                                <RadialGradientBrush GradientOrigin="35%,30%">
+                                    <GradientStop Color="#FFFF8FA8" Offset="0"/>
+                                    <GradientStop Color="#FFC8244A" Offset="1"/>
+                                </RadialGradientBrush>
+                            </Ellipse.Fill>
+                        </Ellipse>
                         <!-- WPF ChasterTabView.xaml:559-568, placed below tonight's square. -->
                         <Border x:Name="CalendarTag" IsVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top"
                                 ZIndex="5" Background="#E6120C1F" BorderBrush="#FF6B8A" BorderThickness="1" CornerRadius="5" Padding="5,1"
@@ -566,7 +577,7 @@
                             <TextBlock x:Name="TxtAddedMonth" FontFamily="Fredoka, Segoe UI" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource TextLightBrush}" Margin="0,2,0,0"/>
                             <TextBlock Text="{loc:Str chaster_added_note}" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Opacity="0.8" Margin="1,4,0,0" TextWrapping="Wrap"/>
                             <!-- this figure is the PC's own count; the ladder beside it is the server's Chaster reading (WPF c419d6201) -->
-                            <TextBlock Text="{loc:Str chaster_ladder_counts_note}" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Opacity="0.8" Margin="1,2,0,0" TextWrapping="Wrap"/>
+                            <TextBlock Text="{loc:Str chaster_ladder_counts_note}" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Opacity="0.8" Margin="1,4,0,0" TextWrapping="Wrap"/>
                         </StackPanel>
                         <Grid Grid.Column="2" VerticalAlignment="Center" RowDefinitions="Auto,Auto" ColumnDefinitions="Auto,Auto">
                             <TextBlock Text="{loc:Str chaster_raffle_post_days}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0" HorizontalAlignment="Right"
