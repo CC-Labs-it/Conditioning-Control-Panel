@@ -233,6 +233,35 @@ public sealed class BrainDrainMeltWiringTests
         return Task.CompletedTask;
     });
 
+    private sealed class StillClock : ConditioningControlPanel.Services.BackRoom.IFxScheduler
+    {
+        public long NowMs => 0;
+        public IDisposable After(int delayMs, Action action) => new System.Threading.CancellationTokenSource();
+    }
+
+    // WPF BackRoomFxServices.BrainDrain (:284-301) hands "braindrain_melt" to ShowOverlaySustained, which is
+    // StartBrainDrainBlur(melt: true) (OverlayService.cs:1214): the Back Room melt step runs the melting drain.
+    [Fact]
+    public Task BackRoomMeltStepRunsTheMeltingDrainAndTheHazeThePlainOne() => Run((owner, pumps) =>
+    {
+        CoreSession.IsEngineRunningProvider = () => false;
+        CoreSettings.Current.BrainDrainEnabled = false;
+        BubblePayloadHost.DrainBlur = () => true;
+        var fx = new ConditioningControlPanel.Avalonia.Views.BackRoom.RoomDesktopFx(owner, _ => null, () => null,
+            new StillClock());
+        fx.BrainDrain(60_000, ConditioningControlPanel.Services.BackRoom.BackRoomFxPlan.HazeLevel, melt: false);
+        Assert.Equal(2, BrainDrainOverlay.Active.Count);
+        Assert.False(BrainDrainOverlay.RunMelt);
+        fx.BrainDrain(60_000, ConditioningControlPanel.Services.BackRoom.BackRoomFxPlan.MeltAlpha, melt: true);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(BrainDrainOverlay.SustainedHeld);
+        Assert.True(BrainDrainOverlay.RunMelt);
+        Assert.True(pumps.Last().Melt);
+        fx.ReleaseBrainDrain();
+        Assert.Empty(BrainDrainOverlay.Active);
+        return Task.CompletedTask;
+    });
+
     [Theory]
     [InlineData(MotionLevel.Full, true)]
     [InlineData(MotionLevel.Reduced, false)]

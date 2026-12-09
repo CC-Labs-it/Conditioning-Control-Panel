@@ -20,8 +20,9 @@ internal sealed class RoomDesktopFx
     /// <summary>A room's one-shot flash: amount, duration ms (null keeps the player's), size %, the look, its owner.</summary>
     internal Action<int, int?, int, BurstLook, CancellationTokenSource> Burst;
     internal Action<CancellationTokenSource> StopBurst = FlashOverlay.StopOwned;
-    /// <summary>The drain veil: hold at a strength, repaint a live hold, let go.</summary>
-    internal Action<double> DrainHold;
+    /// <summary>The drain: hold at a strength with its kind ("braindrain" or "braindrain_melt", WPF ShowOverlaySustained),
+    /// repaint a live hold, let go.</summary>
+    internal Action<double, string> DrainHold;
     internal Action<double> DrainRamp = o => BubblePayloadHost.DeeperDrainRamp(o);
     internal Action DrainRelease = BubblePayloadHost.DeeperDrainRelease;
     internal Action<FxRgb, double, string?, PxRect?, Action> WashShow = (c, p, path, px, shown) => RoomWashOverlay.Show(c, p, path, px, shown);
@@ -60,7 +61,7 @@ internal sealed class RoomDesktopFx
         _clock = clock;
         Burst = (amount, ms, size, look, owner) => FlashOverlay.TriggerOwned(host, amount, ms, size, ambient: false, owner,
             suppressHaptic: true, delivery: null, look: look);
-        DrainHold = o => BubblePayloadHost.DeeperDrainHold(host, o);
+        DrainHold = (o, kind) => BubblePayloadHost.DeeperDrainHold(host, o, kind);
     }
 
     private long Now => _clock.NowMs;
@@ -108,6 +109,8 @@ internal sealed class RoomDesktopFx
     public void BrainDrain(int durationMs, double level, bool melt)
     {
         var kind = melt ? "braindrain_melt" : "braindrain";
+        // WPF :287: a step of the other kind lets the held one go first, so the melt never rides the haze still up.
+        if (_drainKind != null && _drainKind != kind) DrainRelease();
         _drainKind = kind;
         StopMeltRamp();
         if (melt)
@@ -115,13 +118,13 @@ internal sealed class RoomDesktopFx
             _meltPeak = Math.Clamp(level, 0.01, 1.0);
             _meltStart = Now;
             _meltMs = Math.Max(1, durationMs);
-            DrainHold(0.01);
+            DrainHold(0.01, kind);
             _meltTimer = _clock.After(MeltRampStepMs, MeltTick);
         }
         else
         {
             double strength = Math.Clamp(CoreSettings.Current.BrainDrainIntensity / 100.0 * level, 0.01, 1.0);
-            DrainHold(strength);
+            DrainHold(strength, kind);
         }
         _drainUntil = Math.Max(_drainUntil, Now + durationMs);
         _drainTimer?.Dispose();
