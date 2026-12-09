@@ -42,6 +42,42 @@ namespace ConditioningControlPanel.Avalonia.Controls
 
         public bool Shown { get; private set; }
 
+        /// <summary>The compositor flash's mark (WPF FlashLayer.DrawCredit, FlashLayer.cs:790-805): no pill, the words
+        /// in white with a dark copy one DIP down and right (white at the badge's 75 %, the copy at 80 % of that), the
+        /// right edge 8 DIP and the baseline 7 DIP in from the picture's corner. Two text blocks, no Effect.</summary>
+        internal bool LayerLook { get; private set; }
+
+        internal void UseLayerLook()
+        {
+            if (LayerLook) return;
+            LayerLook = true;
+            Background = null;
+            CornerRadius = default;
+            Padding = default;
+            // Segoe UI 11: about 2.8 DIP of the line sits under the baseline, so a 3 DIP margin under the 1 DIP shadow
+            // offset puts the baseline 7 DIP up, as WPF's y = fit.Bottom - 7.
+            Margin = new Thickness(0, 0, 7, 3);
+            Child = new Panel
+            {
+                IsHitTestVisible = false,
+                Children =
+                {
+                    new TextBlock
+                    {
+                        Text = ScrolllerCreditRules.Mark, FontSize = 11, Foreground = LayerShadow, Opacity = 0.8,
+                        Margin = new Thickness(1, 1, 0, 0), IsHitTestVisible = false,
+                    },
+                    new TextBlock
+                    {
+                        Text = ScrolllerCreditRules.Mark, FontSize = 11, Foreground = Brushes.White,
+                        Margin = new Thickness(0, 0, 1, 1), IsHitTestVisible = false,
+                    },
+                },
+            };
+        }
+
+        private static readonly IBrush LayerShadow = new global::Avalonia.Media.Immutable.ImmutableSolidColorBrush(Colors.Black);
+
         /// <summary>Fade the mark in or out. Idempotent; UI thread.</summary>
         public void SetShown(bool shown)
         {

@@ -258,6 +258,42 @@ public sealed class FlashSharedStageTests
             Assert.False(st.IsVisible);
         }));
 
+    // WPF FlashLayer.DrawCredit (FlashLayer.cs:790-805): a compositor flash's "via Scrolller" is bare words in white at
+    // 75 % over a dark copy one DIP down and right, 8 DIP from the right edge; the pill is the classic window's
+    // (FlashService.cs:2057-2067), which legacy solid mode keeps (WPF !useLayer).
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_staged_scrolller_flash_wears_the_compositor_credit(bool unified) => AvaloniaTestDispatcher.Run(() =>
+        WithStage((_, _) =>
+        {
+            (CoreSettings.Current.UnifiedOverlayHost, CoreSettings.Current.FlashSolidMode) = (unified, !unified);
+            Assert.True(FlashOverlay.Show(Picture(), new PixelRect(100, 100, 400, 300), "https://images.scrolller.com/picture.jpg",
+                new Window().Screens.All[0], 0.6, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(5), false, ambient: false, hydraGeneration: 0));
+            var (w, _) = FlashOverlay.Active[^1];
+            Assert.True(w.Staged);
+            var mark = Assert.IsType<ConditioningControlPanel.Avalonia.Controls.ScrolllerCreditBadge>(w.CreditMark);
+            Assert.True(mark.Shown);
+            Assert.Equal(0.75, mark.Opacity);
+            Assert.Equal(unified, mark.LayerLook);
+            if (!unified)
+            {
+                Assert.NotNull(mark.Background);
+                Assert.Equal(new Thickness(0, 0, 6, 4), mark.Margin);
+                return;
+            }
+            Assert.Null(mark.Background);
+            Assert.Equal(new Thickness(0, 0, 7, 3), mark.Margin);
+            var words = Assert.IsType<Panel>(mark.Child).Children.OfType<TextBlock>().ToList();
+            Assert.Equal(2, words.Count);
+            Assert.All(words, t => Assert.Equal("via Scrolller", t.Text));
+            Assert.All(words, t => Assert.Equal(11, t.FontSize));
+            Assert.Equal(Colors.Black, Assert.IsAssignableFrom<ISolidColorBrush>(words[0].Foreground).Color);
+            Assert.Equal(0.8, words[0].Opacity);
+            Assert.Equal(new Thickness(1, 1, 0, 0), words[0].Margin);
+            Assert.Equal(Colors.White, Assert.IsAssignableFrom<ISolidColorBrush>(words[1].Foreground).Color);
+        }));
+
     [Fact]
     public void A_refused_stage_falls_back_to_the_classic_window() => AvaloniaTestDispatcher.Run(() =>
         WithStage((_, stage) =>
