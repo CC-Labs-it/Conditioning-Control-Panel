@@ -531,6 +531,7 @@ namespace ConditioningControlPanel.Services
                 var clearing = !unread && _pendingCosmeticsClear;
                 var cosmetics = unread ? null : CosmeticsPayload(s, clearing);
                 StatsDayLog?.Invoke()?.Flush();
+                var spAtBuild = s.SkillPoints;
                 string body;
                 if (unread)
                 {
@@ -541,11 +542,15 @@ namespace ConditioningControlPanel.Services
                     body = JsonConvert.SerializeObject(recovery);
                 }
                 else body = SerializeBody(s, server?.Concat(_localAchievements() ?? Array.Empty<string>()), cosmetics, ConsentFields(s), _adopted, _knownProgress, StatsPayload(s));
-                // The server books level and bubble credits from this same request.
+                // WPF ProfileSyncService.cs:1671-1673: the balance as this request was built (the server never takes the
+                // body's skill_points; it books level and bubble credits from the level and bubble count sent here), so
+                // the reply may set the wallet once nothing was credited while it flew. Only a request that carried both
+                // counts can make that promise: before the stats are known no bubble evidence went up, and the reply
+                // stays raise-only (the stats guard, named in the hand-back).
                 var sent = JObject.Parse(body);
                 var sentSp = sent["level"]?.Type == JTokenType.Integer
                     && sent["stats"]?["total_bubbles_popped"]?.Type == JTokenType.Integer
-                    ? sent["skill_points"]?.Value<int>() : null;
+                    ? spAtBuild : (int?)null;
                 var tokenUsed = s.AuthToken;
                 HttpRequestMessage NewRequest()
                 {
@@ -802,6 +807,37 @@ namespace ConditioningControlPanel.Services
                     if (Loaded && (stats != null || streak != null)) _knownProgress |= SyncBody.Field.Stats;
                 }
                 catch (Exception ex) { Log.Debug("V2 Sync: stats merge failed: {Error}", ex.Message); }
+            });
+        }
+
+        /// <summary>The profile read's <c>user.stats</c>, merged take-higher into the head's stores exactly as a sync
+        /// reply's are (<see cref="ApplyStats"/>), so the push that follows the read already carries the stats block.
+        /// WPF sends its stats on that first push and max-merges the reply; this head never uploads stats it has not
+        /// reconciled, and a reconciled read is what lets the first reply of a session settle the wallet (WPF
+        /// ProfileSyncService.cs:1673, ccp-bugs #1680). Runs inline on the UI thread, queued from any other.</summary>
+        public void MergeReadStats(AppSettings s, string account, JObject? stats)
+        {
+            if (stats == null) return;
+            var session = Volatile.Read(ref _sessionVersion);
+            CoreDispatch.Post(() =>
+            {
+                if (!Loaded || session != Volatile.Read(ref _sessionVersion) || !ReferenceEquals(s, CoreSettings.Current)
+                    || !SignedIn(s) || s.UnifiedId != account || StatsEngine?.Invoke() is not { } engine) return;
+                var quests = StatsQuests?.Invoke();
+                try
+                {
+                    if (SyncStats.Merge(s, engine.Progress, quests?.Progress, () => quests?.RecalculateStreak(), stats, false))
+                    {
+                        s.CurrentStreak = engine.Progress.ConsecutiveDays;
+                        s.LastStreakDate = engine.Progress.LastLaunchDate;
+                        CoreSettings.Save();
+                        engine.Save();
+                        quests?.Save();
+                        StatsDayLog?.Invoke()?.Rebaseline("v2 cloud merge");
+                    }
+                    _knownProgress |= SyncBody.Field.Stats;
+                }
+                catch (Exception ex) { Log.Debug("Profile read: stats merge failed: {Error}", ex.Message); }
             });
         }
 
