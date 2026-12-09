@@ -8,12 +8,13 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+             xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
              x:Class="ConditioningControlPanel.Avalonia.Views.Controls.AppSettings.WinterSettingsCard"
              mc:Ignorable="d" d:DesignWidth="620" IsVisible="False">
 
     <Border CornerRadius="12" Padding="0" Margin="0,0,0,10"
             Background="{DynamicResource ElevatedSurfaceBrush}"
-            BorderBrush="{StaticResource SectionHueGeneralBorderBrush}" BorderThickness="1">
+            BorderBrush="{StaticResource SectionHueGeneralBorderBrush}" BorderThickness="1" rows:RowHue.Hue="{StaticResource SectionHueGeneral}">
         <Grid>
             <Border CornerRadius="11" Background="{StaticResource SectionHueGeneralWashBrush}"/>
             <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
@@ -24,34 +25,26 @@
                     <TextBlock Theme="{StaticResource SectionHeader}" Text="{loc:Str section_winter}"
                                Foreground="{StaticResource SectionHueGeneralBrush}" VerticalAlignment="Center" Margin="0"/>
                 </StackPanel>
-                <Grid MinHeight="34" ColumnDefinitions="*,Auto" ToolTip.Tip="{loc:Str tooltip_winter_look}">
-                    <TextBlock Grid.Column="0" Theme="{StaticResource SettingLabel}"
-                               Text="{loc:Str setting_winter_look}"
-                               Margin="0,0,14,0" TextTrimming="CharacterEllipsis"/>
+                <Grid Theme="{StaticResource OptionRow}" ColumnDefinitions="*,Auto" ToolTip.Tip="{loc:Str tooltip_winter_look}">
+                    <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_winter_look}" Emblem="Glow" IsOn="{Binding #ChkWinterLook.IsChecked}" Margin="0,0,14,0"/>
                     <CheckBox Grid.Column="1" x:Name="ChkWinterLook"
                               Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center" IsChecked="True"
                               IsCheckedChanged="Chk_Changed"/>
                 </Grid>
-                <Grid MinHeight="34" ColumnDefinitions="*,Auto" ToolTip.Tip="{loc:Str tooltip_winter_snowfall}">
-                    <TextBlock Grid.Column="0" Theme="{StaticResource SettingLabel}"
-                               Text="{loc:Str setting_winter_snowfall}"
-                               Margin="0,0,14,0" TextTrimming="CharacterEllipsis"/>
+                <Grid Theme="{StaticResource OptionRow}" ColumnDefinitions="*,Auto" ToolTip.Tip="{loc:Str tooltip_winter_snowfall}">
+                    <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_winter_snowfall}" Emblem="Motion" IsOn="{Binding #ChkWinterSnowfall.IsChecked}" Margin="0,0,14,0"/>
                     <CheckBox Grid.Column="1" x:Name="ChkWinterSnowfall"
                               Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center" IsChecked="True"
                               IsCheckedChanged="Chk_Changed"/>
                 </Grid>
-                <Grid MinHeight="34" ColumnDefinitions="*,Auto" ToolTip.Tip="{loc:Str tooltip_winter_heavy}">
-                    <TextBlock Grid.Column="0" Theme="{StaticResource SettingLabel}"
-                               Text="{loc:Str setting_winter_heavy}"
-                               Margin="0,0,14,0" TextTrimming="CharacterEllipsis"/>
+                <Grid Theme="{StaticResource OptionRow}" ColumnDefinitions="*,Auto" ToolTip.Tip="{loc:Str tooltip_winter_heavy}">
+                    <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_winter_heavy}" Emblem="Motion" IsOn="{Binding #ChkWinterHeavy.IsChecked}" Margin="0,0,14,0"/>
                     <CheckBox Grid.Column="1" x:Name="ChkWinterHeavy"
                               Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center" IsChecked="False"
                               IsCheckedChanged="Chk_Changed"/>
                 </Grid>
-                <Grid MinHeight="34" ColumnDefinitions="*,Auto" ToolTip.Tip="{loc:Str tooltip_winter_sounds}">
-                    <TextBlock Grid.Column="0" Theme="{StaticResource SettingLabel}"
-                               Text="{loc:Str setting_winter_sounds}"
-                               Margin="0,0,14,0" TextTrimming="CharacterEllipsis"/>
+                <Grid Theme="{StaticResource OptionRow}" ColumnDefinitions="*,Auto" ToolTip.Tip="{loc:Str tooltip_winter_sounds}">
+                    <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_winter_sounds}" Emblem="Loud" IsOn="{Binding #ChkWinterSounds.IsChecked}" Margin="0,0,14,0"/>
                     <CheckBox Grid.Column="1" x:Name="ChkWinterSounds"
                               Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center" IsChecked="True"
                               IsCheckedChanged="Chk_Changed"/>
