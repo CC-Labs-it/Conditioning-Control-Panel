@@ -257,7 +257,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             return border;
         }
 
-        private string GetFeatureDescription(FeatureDefinition feature)
+        internal static string GetFeatureDescription(FeatureDefinition feature)
         {
             return feature.Id switch
             {
@@ -269,7 +269,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 "bouncing_text" => "Displays bouncing text across the screen",
                 "pink_filter" => "Applies a pink color filter overlay",
                 "spiral" => "Shows a hypnotic spiral overlay",
-                "brain_drain" => "Intense visual distortion effect",
+                "brain_drain" => Loc.Get("session_feature_brain_drain_desc"),   // WPF SessionEditorWindow.xaml.cs:229
                 "bubbles" => "Floating interactive bubbles",
                 "lock_cards" => "Interactive lock card challenges",
                 "bubble_count" => "Bubble counting mini-game",
