@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Animation;
+using Avalonia.Animation.Easings;
 using System.Windows.Input;
 using Avalonia;
 using Avalonia.Controls;
@@ -830,24 +831,49 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 // A small random lean, so it reads as something that was PUT there.
                 if (card.RenderTransform is RotateTransform rot) rot.Angle = _random.Next(2) == 0 ? -3 : 3;
 
-                // ponytail: WPF ran a 260ms cubic-ease opacity Storyboard here. Avalonia's twin is a
-                // Transitions entry, which would also animate the hide below; the note is set
-                // straight to full instead, which is the same end state without a second code path.
-                card.Opacity = 1;
+                // WPF (AvatarTubeWindow.xaml.cs:849-855): from clear, 260 ms on a cubic ease-out.
+                _possessionNoteGen++;
+                card.Transitions = null;
+                card.Opacity = 0;
                 card.IsVisible = true;
+                card.Transitions = NoteFade(PossessionNoteInMs, new CubicEaseOut());
+                card.Opacity = 1;
             }
             catch (Exception ex) { Log.Debug("AvatarTube ShowPossessionNote failed: {Error}", ex.Message); }
         });
 
-        /// <summary>Take the note down. Safe when there never was one, and safe to call twice.</summary>
-        public void HidePossessionNote() => RunOnAvatar(() =>
+        /// <summary>WPF's possession note fades (AvatarTubeWindow.xaml.cs:851, :868).</summary>
+        internal const int PossessionNoteInMs = 260, PossessionNoteOutMs = 200;
+        private int _possessionNoteGen;
+
+        private static Transitions NoteFade(int ms, Easing ease) => new()
+        {
+            new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(ms), Easing = ease },
+        };
+
+        /// <summary>Take the note down. Safe when there never was one, and safe to call twice.
+        /// <paramref name="immediate"/>: the panic restore (Warden.Stop) takes it down at once, stricter than WPF's
+        /// fade, so panic never leaves anything of the possession on screen.</summary>
+        public void HidePossessionNote(bool immediate = false) => RunOnAvatar(() =>
         {
             try
             {
                 var card = _possessionNoteCard;
                 if (card == null || !card.IsVisible) return;
+                int gen = ++_possessionNoteGen;
+                void Collapse()
+                {
+                    if (gen != _possessionNoteGen) return;
+                    card.Transitions = null;
+                    card.Opacity = 0;
+                    card.IsVisible = false;
+                }
+                if (immediate) { Collapse(); return; }
+                // WPF (AvatarTubeWindow.xaml.cs:868-883): from where it is to clear over 200 ms on a cubic ease-in,
+                // then collapsed. A show inside the fade wins (the generation moved on).
+                card.Transitions = NoteFade(PossessionNoteOutMs, new CubicEaseIn());
                 card.Opacity = 0;
-                card.IsVisible = false;
+                DispatcherTimer.RunOnce(Collapse, TimeSpan.FromMilliseconds(PossessionNoteOutMs));
             }
             catch (Exception ex) { Log.Debug("AvatarTube HidePossessionNote failed: {Error}", ex.Message); }
         });
