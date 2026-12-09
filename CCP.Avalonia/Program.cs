@@ -26,11 +26,11 @@ namespace ConditioningControlPanel.Avalonia
                 Environment.SetEnvironmentVariable(pulse, props);
                 setenv(pulse, props, 0);
             }
-            var name = ConditioningControlPanel.Services.LinuxWebKitEnv.DisableDmabuf;
+            var name = ConditioningControlPanel.Services.LinuxWebKitEnv.ForceShm;
             // CCP_NVIDIA_PROBE replaces the probe paths, as in the tarball launcher: the test seam (WebKitEnvStartupTests).
             var seam = Environment.GetEnvironmentVariable("CCP_NVIDIA_PROBE")?.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             static bool Exists(string p) => System.IO.File.Exists(p) || System.IO.Directory.Exists(p);
-            if (ConditioningControlPanel.Services.LinuxWebKitEnv.DmabufDefault(Environment.GetEnvironmentVariable(name),
+            if (ConditioningControlPanel.Services.LinuxWebKitEnv.ForceShmDefault(Environment.GetEnvironmentVariable,
                     p => seam is null ? Exists(p) : Array.Exists(seam, Exists)) is not { } value) return;
             Environment.SetEnvironmentVariable(name, value);
             setenv(name, value, 0);
@@ -73,15 +73,20 @@ namespace ConditioningControlPanel.Avalonia
                 ApplyWebKitEnv();   // before any thread or WebKitGTK init (LinuxWebKitEnv)
                 DisableAtkBridge();   // before GTK init on the GLib thread
                 HideType1Fonts();   // before Skia or GTK first reads fontconfig
-                // --webkit-env-check prints native getenv values, then .NET's view of NO_AT_BRIDGE (WebKitEnvStartupTests).
+                // --webkit-env-check prints native getenv values (disable and force-shm on one line, then PULSE_PROP and
+                // NO_AT_BRIDGE), then .NET's view of NO_AT_BRIDGE (WebKitEnvStartupTests).
                 if (Array.IndexOf(args, "--webkit-env-check") >= 0)
                 {
                     static string Format(string? v) => v is null ? "unset" : "=" + v;
-                    foreach (var key in new[] { ConditioningControlPanel.Services.LinuxWebKitEnv.DisableDmabuf, ConditioningControlPanel.Services.LinuxWebKitEnv.PulseProp, ConditioningControlPanel.Services.LinuxWebKitEnv.NoAtBridge })
+                    static string Native(string n)
                     {
-                        var native = getenv(key);
-                        Console.WriteLine(Format(native == IntPtr.Zero ? null : System.Runtime.InteropServices.Marshal.PtrToStringUTF8(native)));
+                        var v = getenv(n);
+                        return Format(v == IntPtr.Zero ? null : System.Runtime.InteropServices.Marshal.PtrToStringUTF8(v));
                     }
+                    Console.WriteLine(Native(ConditioningControlPanel.Services.LinuxWebKitEnv.DisableDmabuf) + " "
+                        + Native(ConditioningControlPanel.Services.LinuxWebKitEnv.ForceShm));
+                    Console.WriteLine(Native(ConditioningControlPanel.Services.LinuxWebKitEnv.PulseProp));
+                    Console.WriteLine(Native(ConditioningControlPanel.Services.LinuxWebKitEnv.NoAtBridge));
                     var atBridge = ConditioningControlPanel.Services.LinuxWebKitEnv.NoAtBridge;
                     Console.WriteLine(Format(Environment.GetEnvironmentVariable(atBridge)));
                     Console.WriteLine(Format(Environment.GetEnvironmentVariables()[atBridge] as string));

@@ -1,28 +1,34 @@
+using System.Collections.Generic;
 using ConditioningControlPanel.Services;
 using Xunit;
 
 namespace CCP.Core.Tests;
 
-// live-safety S18: on NVIDIA every WebKitGTK view stayed blank ("Failed to create GBM buffer") until
-// WEBKIT_DISABLE_DMABUF_RENDERER=1. Set only on NVIDIA (it also turns off web view GPU acceleration) and never over the user.
+// live-safety S18: on NVIDIA every WebKitGTK view stayed blank ("Failed to create GBM buffer"). FORCE_SHM keeps GPU
+// rendering and shows the views (DISABLE_DMABUF_RENDERER=1 drew on the CPU, 2026-12-07). Set only on NVIDIA and never over the user.
 public sealed class LinuxWebKitEnvTests
 {
     [Theory]
     [InlineData("/proc/driver/nvidia/version")]
     [InlineData("/sys/module/nvidia")]
-    public void NvidiaDriverWithNothingSetDisablesTheDmabufRenderer(string probe) =>
-        Assert.Equal("1", LinuxWebKitEnv.DmabufDefault(null, p => p == probe));
+    public void NvidiaDriverWithNothingSetForcesSharedMemoryFrames(string probe) =>
+        Assert.Equal("1", LinuxWebKitEnv.ForceShmDefault(_ => null, p => p == probe));
 
     [Fact]
     public void WithoutNvidiaTheEnvironmentIsLeftAlone() =>
-        Assert.Null(LinuxWebKitEnv.DmabufDefault(null, p => p == "/sys/module/amdgpu" || p == "/sys/module/nouveau"));
+        Assert.Null(LinuxWebKitEnv.ForceShmDefault(_ => null, p => p == "/sys/module/amdgpu" || p == "/sys/module/nouveau"));
 
     [Theory]
-    [InlineData("0")]
-    [InlineData("1")]
-    [InlineData("")]
-    public void AValueTheUserSetWins(string current) =>
-        Assert.Null(LinuxWebKitEnv.DmabufDefault(current, _ => true));
+    [InlineData(LinuxWebKitEnv.DisableDmabuf, "0")]
+    [InlineData(LinuxWebKitEnv.DisableDmabuf, "1")]
+    [InlineData(LinuxWebKitEnv.DisableDmabuf, "")]
+    [InlineData(LinuxWebKitEnv.ForceShm, "0")]
+    [InlineData(LinuxWebKitEnv.ForceShm, "")]
+    public void AValueTheUserSetWins(string name, string current)
+    {
+        var env = new Dictionary<string, string> { [name] = current };
+        Assert.Null(LinuxWebKitEnv.ForceShmDefault(n => env.GetValueOrDefault(n), _ => true));
+    }
 
     [Fact]
     public void WebViewStreamsSkipWirePlumberRestoreUnlessTheUserSetPulseProp()
