@@ -19,7 +19,7 @@ using SkiaSharp;
 namespace ConditioningControlPanel.Avalonia.Views.Windows;
 
 /// <summary>PORTED from ConditioningControlPanel/Windows/PromoCardWindow.YearOne.cs: Year One face of the
-/// holiday card (Sparkles, Prime pass, Year One set preview). Wear them is skipped until the look wardrobe lands.</summary>
+/// holiday card (Sparkles, Prime pass, Year One set preview, and "Wear them" when the set came with it).</summary>
 public partial class PromoCardWindow
 {
     private const double FrameBox = 98, AvatarShare = 0.78, DeckW = 84, DeckH = 110;
@@ -48,8 +48,27 @@ public partial class PromoCardWindow
             MenuStack.Children.Add(Tilted(Reward(TicketIcon(), Loc.Get("year_one_card_pass"),
                 string.Format(CultureInfo.CurrentCulture, Loc.Get("year_one_card_until"), ShortDay(until.ToLocalTime())), Violet, Colors.White), 1.1, 12, 12));
         MenuStack.Children.Add(Tilted(SetPlate(p), -0.7, 0, 16));
-        var close = Loc.Get("holiday_card_close");
-        MenuStack.Children.Add(Clickable(Pill(close, null, Pink, Plum, 46, 20, 11.5, new Thickness(26, 0, 26, 0)).Visual, 1.0, 0, () => Leave(record: true), close, 16));
+        if (p.Set && _holiday!.Wear != null)
+        {
+            // WPF PromoCardWindow.YearOne.cs:98-107: the two buttons share a row, the card has to fit a small laptop screen
+            var wearLabel = Loc.Get("year_one_card_wear");
+            var wear = Clickable(Pill(wearLabel, null, Pink, Plum, 46, 20, 11.5, new Thickness(24, 0, 24, 0)).Visual, 1.2, 0, OnYearOneWear, wearLabel, 0);
+            var later = Clickable(NotNowPill(), -0.6, 0, () => Leave(record: true), Loc.Get("promo_not_now"), 0);
+            (later.Margin, later.VerticalAlignment) = (new Thickness(14, 0, 0, 0), VerticalAlignment.Center);
+            MenuStack.Children.Add(new StackPanel { Name = "YearOneButtons", Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 16, 0, 0), Children = { wear, later } });
+        }
+        else
+        {
+            var close = Loc.Get("holiday_card_close");
+            MenuStack.Children.Add(Clickable(Pill(close, null, Pink, Plum, 46, 20, 11.5, new Thickness(26, 0, 26, 0)).Visual, 1.0, 0, () => Leave(record: true), close, 16));
+        }
+    }
+
+    private void OnYearOneWear()
+    {
+        try { _holiday?.Wear?.Invoke(); }
+        catch (Exception ex) { Serilog.Log.Debug("Year One wear: {E}", ex.Message); }
+        Leave(record: false);
     }
 
     private static Control WrappedLine()
