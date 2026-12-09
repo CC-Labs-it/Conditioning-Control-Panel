@@ -36,6 +36,14 @@ public sealed class SectionEdgeLiftTests
         Assert.Equal(expected, SectionEdgeLift.LegAt(side, seconds), 8);
 
     [Fact]
+    public void LiftSharesTheShellThirtyFpsBeat()
+    {
+        var lift = new SectionEdgeLift();
+        Assert.Equal(TimeSpan.FromSeconds(1.0 / 30), lift.ClockInterval);
+        Assert.Equal(33, (long)Math.Round(lift.ClockInterval.TotalMilliseconds));
+    }
+
+    [Fact]
     public async Task LiftPausesResumesParksAndStopsOnDetach()
     {
         await AvaloniaTestDispatcher.RunAsync(() =>

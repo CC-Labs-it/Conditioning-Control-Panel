@@ -24,6 +24,7 @@ public sealed class SectionEdgeLift : Grid
     private bool _spin, _run, _attached;
     private double _lap, _lastSeconds;
     internal bool IsSpinning => _clock.IsEnabled;
+    internal TimeSpan ClockInterval => _clock.Interval;
     internal double OffsetOf(int side) => _offsets[side];
 
     public SectionEdgeLift()
@@ -55,7 +56,9 @@ public sealed class SectionEdgeLift : Grid
             _bands[i] = band;
             _moves[i] = move;
         }
-        _clock = new FrameClock(this) { Interval = TimeSpan.FromSeconds(1.0 / 24) };
+        // 30 fps shares TopLevelFrameSource's 33 ms beat with the shell's other loops (deviation from WPF 24 fps;
+        // motion is elapsed-time based, so the 12 s lap speed is unchanged: docs/avalonia-decisions.html).
+        _clock = new FrameClock(this) { Interval = TimeSpan.FromSeconds(1.0 / 30) };
         _clock.Tick += (_, _) =>
         {
             double now = _watch.Elapsed.TotalSeconds;

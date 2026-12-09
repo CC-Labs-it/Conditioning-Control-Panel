@@ -2027,6 +2027,12 @@ user value) before GTK starts.</li>
 <li>Deviation: screen readers no longer see the contents of web views through ATK on Linux; Avalonia's own AT-SPI tree is unchanged.
 WPF (WebView2 on Windows) has no counterpart. A user who needs it sets <code>NO_AT_BRIDGE=0</code>.</li>
 <li>Tests: <code>WebKitContextPinTests</code>, <code>WebKitEnvStartupTests.StartupDisablesTheAtkBridgeUnlessTheUserSetIt</code>.</li>
+<h2 id="2026-12-08-section-edge-lift-30fps-shared-beat">2026-12-08: SectionEdgeLift ticks on the shell's 30 fps shared beat, not 24 fps (perf-opt-1208)</h2>
+<ul>
+<li>Decision: <code>SectionEdgeLift</code> sets its <code>FrameClock</code> interval to <code>1/30 s</code> instead of <code>1/24 s</code> so it shares the 33 ms beat bucket in <code>TopLevelFrameSource</code> with every other shell loop.</li>
+<li>Why: live Release profiling on idle Home showed <code>SectionEdgeLift@42ms</code> as the sole non-33 ms clock on <code>MainShellWindow</code>, creating a second out-of-phase beat stream that nearly doubled window frame requests and compositor wakes.</li>
+<li>Deviation from WPF: WPF sets <code>DesiredFrameRate = 24</code> on its lift storyboard (<code>MainWindow.SectionEdge.cs</code>). Motion here is elapsed-time based, so the 12 s clockwise lap speed and positions are unchanged.</li>
+<li>Tests: <code>SectionEdgeLiftTests.LiftSharesTheShellThirtyFpsBeat</code>.</li>
 </ul>
 </body>
 </html>
