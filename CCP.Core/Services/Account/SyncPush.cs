@@ -310,6 +310,66 @@ namespace ConditioningControlPanel.Services
             });
         }
 
+        /// <summary>WPF ProfileSyncService.cs:1932-1987 and 2004-2015: the account fields a sync reply carries, each
+        /// server-authoritative and adopted only when present. The oopsie season compares with the season key held
+        /// BEFORE this reply's own season adopt (WPF reads it ahead of :2147). Does not save. True when anything moved.</summary>
+        internal static bool AdoptAccountFields(AppSettings s, JObject reply, DateTime utcNow)
+        {
+            var changed = false;
+            try
+            {
+                if (reply["oopsie_used_season"] is JValue { Type: JTokenType.String } usedSeason)
+                {
+                    var used = (string?)usedSeason == EnhancementAnalytics.CurrentSeasonKey(s, utcNow);
+                    if (s.SeasonalStreakRecoveryUsed != used)
+                    {
+                        s.SeasonalStreakRecoveryUsed = used;
+                        changed = true;
+                        Log.Information("V2 Sync: Oopsie insurance season sync - used={Used} (season={Season})", used, (string?)usedSeason);
+                    }
+                }
+                // The tile and "Fix Day (n)" repaint on the settings change (QuestsTabView.WatchStreakFixCharges).
+                if (Whole(reply["oopsie_credits"]) is { } credits && s.StreakFixCharges != credits)
+                {
+                    Log.Information("V2 Sync: Streak fix charges synced from server: {Old} -> {New}", s.StreakFixCharges, credits);
+                    s.StreakFixCharges = credits;
+                    changed = true;
+                }
+                var user = reply["user"] as JObject;
+                if (user?["display_name"] is JValue { Type: JTokenType.String } nameToken && (string?)nameToken is { Length: > 0 } name
+                    && name != s.UserDisplayName)
+                {
+                    Log.Information("V2 Sync: display name updated from server: \"{Old}\" -> \"{New}\"", s.UserDisplayName, name);
+                    s.UserDisplayName = name;
+                    changed = true;
+                }
+                if (reply["is_season0_og"] is JValue { Type: JTokenType.Boolean } og && s.IsSeason0Og != (bool)og)
+                {
+                    s.IsSeason0Og = (bool)og;
+                    changed = true;
+                    Log.Information("V2 Sync: OG status synced from server: {IsOg}", (bool)og);
+                }
+                // Admin-granted rerolls: either field present sets both, a missing one as 0 (WPF :1982-1987).
+                var (daily, weekly) = (Whole(reply["bonus_daily_rerolls"]), Whole(reply["bonus_weekly_rerolls"]));
+                if (daily != null || weekly != null)
+                {
+                    s.BonusDailyRerolls = daily ?? 0;
+                    s.BonusWeeklyRerolls = weekly ?? 0;
+                    changed = true;
+                }
+                if (Whole(user?["highest_level_ever"]) is { } highest && highest != s.HighestLevelEver)
+                {
+                    Log.Information("V2 Sync: highest_level_ever server={Server} local={Local} - using server value", highest, s.HighestLevelEver);
+                    s.HighestLevelEver = highest;
+                    changed = true;
+                }
+            }
+            catch (Exception ex) { Log.Debug("V2 Sync: account fields skipped: {Error}", ex.Message); }
+            return changed;
+
+            static int? Whole(JToken? t) => t is JValue { Type: JTokenType.Integer } v && v.Value<long>() is >= int.MinValue and <= int.MaxValue and var n ? (int)n : null;
+        }
+
         // WPF ProfileSyncService.cs:2149-2165 (restack b164, #4120): the mobile quest ledger stays apart from the
         // desktop counters and takes the server's totals verbatim.
         internal static void AdoptMobileQuestTotals(AppSettings s, JObject reply)
@@ -583,6 +643,8 @@ namespace ConditioningControlPanel.Services
                         RestoreCloudAchievements(s, achievements.Values<string>().Select(a => a!), session, id);
                     AdoptMobileQuestTotals(s, reply);
                     if (AdoptFromResponse(s, reply, id, sentSp)) _adopted = true;
+                    // WPF ProfileSyncService.cs:1932-2015, ahead of the season adopt in ApplyReplyAck below.
+                    AdoptAccountFields(s, reply, UtcNow());
                     // #3898: the loadout fill has run for this account (an answer that carries cosmetics, even null).
                     if (_sanitizeCosmetics != null
                         && (reply["cosmetics"] is JObject || reply["cosmetics"]?.Type == JTokenType.Null) && CosmeticsAccount != id)
