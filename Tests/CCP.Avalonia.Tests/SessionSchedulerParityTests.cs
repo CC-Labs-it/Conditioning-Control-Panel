@@ -253,4 +253,34 @@ public sealed class SessionSchedulerParityTests
         return Task.CompletedTask;
     });
 
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, false)]
+    public void EveryEarlyStopArmsRelapse(bool completed, bool suppressAbandon, bool armed)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "ccp-y17-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var oldAchievements = AvApp.Achievements;
+        var engine = new AchievementEngine(new AchievementStore(Path.Combine(dir, "achievements.json"))) { SuppressPopups = true };
+        var runner = new SessionRunner(new SessionLogService());
+        try
+        {
+            AvApp.Achievements = engine;
+            AvApp.WireQuestRewards(runner);
+            engine.Progress.LastPanicPressTime = null;
+            runner.Start(new Session { Id = "relapse", Name = "Relapse", DurationMinutes = 30 });
+            // A remote stop, a program withdraw (suppressed abandon), a leash stop or exit: WPF arms them all.
+            runner.Stop(completed, suppressAbandonTracking: suppressAbandon);
+            Assert.Equal(armed, engine.Progress.LastPanicPressTime != null);
+        }
+        finally
+        {
+            runner.Stop();
+            CoreEngine.Stop();
+            AvApp.Achievements = oldAchievements;
+            CoreSession.IsSessionRunningProvider = null;
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
 }
