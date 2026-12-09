@@ -206,6 +206,7 @@ public sealed class BillboardLiveAndFeaturedTests
         { NowMs = () => nowMs };
 
         var shell = new MainShellWindow { GetLobby = () => lobby };
+        var lobbyGoonJoin = AvailableSubjectsTabView.JoinGoonTable;
         try
         {
             Assert.False(lobbyTimer.Running);
@@ -265,6 +266,11 @@ public sealed class BillboardLiveAndFeaturedTests
             Dispatcher.UIThread.RunJobs();
 
             // Single Goon table without Goon host falls back to Lobby tab; with seam forwards join code.
+            // #6469 (goon coded-join, 8 Dec) gave AvailableSubjectsTabView.JoinGoonTable a real default that
+            // launches Goon straight into the table code, as WPF LiveProvider.cs:34 does, so "no Goon host"
+            // now only exists when both seams are empty: clear the lobby's one here (restored in finally),
+            // which also keeps this test from opening a real Goon window.
+            AvailableSubjectsTabView.JoinGoonTable = null;
             chessReply = new PbpLobbyReply(Array.Empty<PbpOpenSeat>(), Array.Empty<PbpPlayingGame>(), true);
             await lobby.RefreshAsync();
             Dispatcher.UIThread.RunJobs();
@@ -341,6 +347,7 @@ public sealed class BillboardLiveAndFeaturedTests
         finally
         {
             shell.Close();
+            AvailableSubjectsTabView.JoinGoonTable = lobbyGoonJoin;
             PbpFeaturedFeed.ResetForTests();
         }
     });

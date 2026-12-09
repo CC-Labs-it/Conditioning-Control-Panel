@@ -1137,6 +1137,11 @@ public sealed class ChaosRunHostTests
         // Keep the ripple tutorial from occupying the announcer in this scenario.
         ChaosMeta.State.SeenRippleTeach = true;
         var meta = ChaosMeta.State; meta.SeenDefuseTutorial = true; meta.RunsCompleted = 3; meta.LessonsComplete.Add("silk_touch");
+        // RunsCompleted = 3 is rank Tempted, where every spawn tick rolls the unseeded ChaosRunHost.Rng for a
+        // Chaperone (4 %) and a Brittle debut, each of which takes the announcer before the draft's first-sin
+        // line (CI 9 Dec, b36bc020e3: "THE CHAPERONE: its little escort first"). Not #6476: chance on the dice.
+        // Mark those debuts (and Tease / Bound) seen so only the line under test can reach the announcer.
+        (meta.SeenChaperone, meta.SeenBrittle, meta.SeenTease, meta.SeenBound) = (true, true, true, true);
         CoreSettings.Current.ChaosAnnouncerEnabled = true;
         var cfg = Cfg(); cfg.BoonDraftEnabled = true; cfg.AllowCurses = allow; cfg.SinChance = 0;
         ChaosRunHost.StartRun(cfg); var overlay = ChaosRunHost.Overlay!;
