@@ -305,6 +305,13 @@
                    VerticalAlignment="Center"
                    IsHitTestVisible="False"/>
 
+            <!-- The 3D tube's back layer (AvatarTubeWindow.Tube3d.cs): her chamber, caps and pipes, on the layers' crop
+                 rect in design units. Hidden unless the 3D tube shows; then ImgTubeFrame hides. -->
+            <Image x:Name="ImgTube3dBack"
+                   HorizontalAlignment="Left" VerticalAlignment="Top"
+                   Margin="228.5156,357.1875,0,0" Width="204.1406" Height="572.8125"
+                   Stretch="Fill" IsVisible="False" IsHitTestVisible="False"/>
+
             <!-- WPF polish wave 13: motes rising inside the glass, over the chamber and behind her.
                  Placed on the chamber's interior box by ApplyTubeMotes; only over OUR tube art. -->
             <fx:AmbientFxCanvas x:Name="TubeMotes"
@@ -463,6 +470,21 @@
                 </Grid>
                 </Grid>
             </Border>
+
+            <!-- The 3D tube's front layers, in front of her (AvatarTubeWindow.Tube3d.cs): the steam loop, the detach /
+                 attach puff while it plays, and the glass. Never hit-tested, so her clicks land on her. -->
+            <Image x:Name="ImgTube3dSteam"
+                   HorizontalAlignment="Left" VerticalAlignment="Top"
+                   Margin="228.5156,357.1875,0,0" Width="204.1406" Height="572.8125"
+                   Stretch="Fill" IsVisible="False" IsHitTestVisible="False"/>
+            <Image x:Name="ImgTube3dPuff"
+                   HorizontalAlignment="Left" VerticalAlignment="Top"
+                   Margin="228.5156,357.1875,0,0" Width="204.1406" Height="572.8125"
+                   Stretch="Fill" IsVisible="False" IsHitTestVisible="False"/>
+            <Image x:Name="ImgTube3dGlass"
+                   HorizontalAlignment="Left" VerticalAlignment="Top"
+                   Margin="228.5156,357.1875,0,0" Width="204.1406" Height="572.8125"
+                   Stretch="Fill" IsVisible="False" IsHitTestVisible="False"/>
 
             <!-- Possession (Lockdown R4): the warden's note, left in the tube while the companion is
                  away (Warden.LeaveAsync) and taken down by ReturnAsync. Crimson - the Lockdown THEME

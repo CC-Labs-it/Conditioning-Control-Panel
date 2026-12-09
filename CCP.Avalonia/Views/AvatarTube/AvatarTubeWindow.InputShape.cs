@@ -214,12 +214,13 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                     else TubeInputShape.AddBox(rects, dest);
                 }
             }
+            AddTube3dShape(rects, s);   // the 3D tube's pixels in the drawing's place (AvatarTubeWindow.Tube3d.cs)
 
             var solid = new List<PixelRect>(1);
             if (this.FindControl<Viewbox>("ContentViewbox")?.Child is Panel canvas)
                 foreach (var child in canvas.Children)
                 {
-                    if (!child.IsVisible || child == _imgTubeFrame) continue;
+                    if (!child.IsVisible || child == _imgTubeFrame || IsTube3dLayer(child)) continue;
                     if (child.Name == "TubeMotes") continue;   // decorative, inside the glass
                     if (child == _avatarBorder) { AddAvatar(rects, s); continue; }
                     // The title plate (pill, hanger) is opaque: past the dock seam it is drawn over the

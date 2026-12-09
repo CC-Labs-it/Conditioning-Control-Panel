@@ -273,6 +273,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             // read it needs is in Core now (CoreSettings for the chosen set, CoreModArt for a mod's
             // replacement PNG, CoreMods for the persona name), so the tube draws its glass, its
             // avatar and its caption instead of rendering as an empty frame.
+            InitTube3d();
             SetTubeStyle(!_isAttached);
             InitWindowing();
             WireQuickMenu();   // the right-click menu's handlers (AvatarTubeWindow.QuickMenu.cs)
@@ -368,6 +369,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             _imgAvatar.Source = null;
             ClearPortraitImage();
             CoreMods.ModChanged -= OnTubeModChanged;
+            ReleaseTube3d();
             CancelAvatarSwitch();
             StopFloatingAnimation(); // WPF Windowing.cs:1507
             ReleaseWindowing();
@@ -925,7 +927,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             // When the mod only overrides the ATTACHED tube image, force the attached layout in the
             // detached state too - otherwise the avatar lands outside the chamber the mod author
             // drew (bug report #172).
-            var useAttachedLayout = _isAttached || ModOverridesAttachedTubeOnly();
+            // The 3D tube's chamber never moves between states either (AvatarTubeWindow.Tube3d.cs).
+            var useAttachedLayout = _isAttached || ModOverridesAttachedTubeOnly() || _t3On;
 
             var avatarBorder = this.FindControl<Border>("AvatarBorder");
             var titleBox = this.FindControl<Border>("TitleBox");
@@ -1022,6 +1025,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         {
             try
             {
+                if (ApplyTube3d(useAlternative)) return;   // her 3D tube instead of the drawing (AvatarTubeWindow.Tube3d.cs)
                 if (useAlternative && ModOverridesAttachedTubeOnly()) useAlternative = false;
                 var name = useAlternative ? "tube2.png" : "tube.png";
                 global::Avalonia.Media.Imaging.Bitmap? art = null;

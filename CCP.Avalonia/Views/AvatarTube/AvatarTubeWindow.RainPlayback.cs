@@ -63,6 +63,7 @@ public partial class AvatarTubeWindow
         : prefixes.Properties().Where(p => emotionLineId.StartsWith(p.Name, StringComparison.OrdinalIgnoreCase)).Select(p => (string?)p.Value)
             .FirstOrDefault(clip => !string.IsNullOrEmpty(clip) && RainPackReader.IsValidClip(clip) && (_rainPack == null || _rainPack.Clips.ContainsKey(clip)));
     internal async Task RefreshRainPlayback() {
+        SyncTube3d();   // the pill or the slot may have brought or taken away her 3D tube
         StopRainPlayback();
         StopLegacyGif();
         if (_avatarSetsClosed) return;

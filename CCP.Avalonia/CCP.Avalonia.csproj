@@ -366,6 +366,8 @@
     <AvaloniaResource Include="..\Assets\rain_emotes\*.webp;..\Assets\rain_emotes\*.json;..\Assets\rain_emotes\ATTRIBUTION.txt" Link="Resources\rain_emotes\%(Filename)%(Extension)" />
     <!-- The V2 avatar's clips (owner 2026-12-08) are not in git yet: an empty glob must still build. -->
     <AvaloniaResource Include="..\Assets\avatar3d_emotes\*.webp;..\Assets\avatar3d_emotes\*.json" Link="Resources\avatar3d_emotes\%(Filename)%(Extension)" />
+    <!-- Her 3D tube layers (lane TUBE3D-APP, 2026-12-09), untracked like her clips: an empty glob must still build. -->
+    <AvaloniaResource Include="..\Assets\avatar3d_tube\*.webp;..\Assets\avatar3d_tube\*.png;..\Assets\avatar3d_tube\*.json" Link="Resources\avatar3d_tube\%(Filename)%(Extension)" />
     <AvaloniaResource Include="..\Assets\avatar_emotes_registry.json" Link="Resources\avatar_emotes_registry.json" />
     <AvaloniaResource Include="..\Assets\Pink filter.webp;..\Assets\prime subject.webp" Link="Resources\%(Filename)%(Extension)" />
     <AvaloniaResource Include="..\Assets\*.png"
