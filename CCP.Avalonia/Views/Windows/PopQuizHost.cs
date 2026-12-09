@@ -44,19 +44,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     mods?.GetQuizPraiseHeardQuestionOverride());
                 var question = pool[_random.Next(pool.Length)];
                 new PopQuizWindow(question, isTest).Show();
+                // WPF PopQuizService.Open TryStart(PopQuiz): the quiz holds the shared slot (and its 30-minute watch).
+                if (PopQuizWindow.IsAnyOpen())
+                    ConditioningControlPanel.Services.InteractionQueueCoordinator.Shared.Began(
+                        ConditioningControlPanel.Services.InteractionQueueCoordinator.InteractionType.PopQuiz);
                 if (!isTest) SeasonFeatureTracking.Track(CoreSettings.Current, ConditioningControlPanel.Models.SeasonFeatureKeys.PopQuiz, ev => App.FeatureDayLog?.Note(ev), DateTime.UtcNow);
                 Log.Information("Pop Quiz shown: {Question}", question.QuestionText);
             }
             catch (Exception ex)
             {
                 Log.Error("Failed to show pop quiz: {Error}", ex.Message);
+                // WPF :89 Complete(PopQuiz): a quiz that never opened lets the next waiting item start.
+                ConditioningControlPanel.Services.InteractionQueueCoordinator.Shared.Complete(
+                    ConditioningControlPanel.Services.InteractionQueueCoordinator.InteractionType.PopQuiz);
             }
         });
 
         public void CloseAll() => Dispatcher.UIThread.Invoke(() =>
         {
             LockCardWindow.DropQuiz();
-            LockCardWindow.DropHeld();   // first: the last quiz closing would replay a held card
             PopQuizWindow.ForceCloseAll();
         });
     }

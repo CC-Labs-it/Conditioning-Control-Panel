@@ -43,10 +43,12 @@ public sealed class PopQuizHostTests
             LockCardWindow.RetryPendingCard();
             Assert.True(PopQuizWindow.IsAnyOpen());    // replayed once the card left
 
-            // #763 the other way: a card waits behind an open quiz and replays when it closes.
+            // #763 the other way: a card waits behind an open quiz in the shared queue and starts on the
+            // next dispatcher turn after it closes (WPF Complete -> BeginInvoke).
             LockCardWindow.ShowOnAllMonitors("good girl", 1, strictMode: false, isTest: true);
             Assert.False(LockCardWindow.IsAnyOpen());
             PopQuizWindow.ForceCloseAll();
+            Dispatcher.UIThread.RunJobs();
             Assert.True(LockCardWindow.IsAnyOpen());
             LockCardWindow.ForceCloseAll();
 

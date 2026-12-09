@@ -2,6 +2,7 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Controls;
+using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Avalonia.Views.Features;
 using ConditioningControlPanel.Avalonia.Views.Windows;
@@ -263,8 +264,9 @@ public sealed class CompanionEffectsTests
         finally { dir.Delete(true); }
     }
 
-    /// <summary>The AI's lock card follows the user's strict switch and reports "fired" only when a card really came up: a
-    /// second request while one is open never stacks, so it is reported as not fired.</summary>
+    /// <summary>The AI's lock card follows the user's strict switch. A second request while one is open never stacks: as WPF
+    /// (App.AiEffects.cs:54 -> LockCardService.ShowLockCard, #676) it waits in the shared interaction queue and shows once the
+    /// first card has closed.</summary>
     [Fact]
     public void LockCardSurfaceReportsOnlyACardThatShowed()
     {
@@ -284,8 +286,17 @@ public sealed class CompanionEffectsTests
                 CompanionEffects.Seed();
                 Assert.True(MantraLockScreenCommand.Surface!("good girls obey", 1));
                 Assert.True(LockCardWindow.IsAnyOpen());
-                Assert.False(MantraLockScreenCommand.Surface!("again", 1));
+                Assert.True(MantraLockScreenCommand.Surface!("again", 1));   // queued, not stacked
+                Assert.Equal(1, InteractionQueueCoordinator.Shared.QueuedCount);
+                Assert.Equal("good girls obey", LockCardWindow.Primary!.PhraseShown);
+                Assert.True(MantraLockScreenCommand.Surface!("third", 1));   // one pending card per type: dropped
+                Assert.Equal(1, InteractionQueueCoordinator.Shared.QueuedCount);
+                LockCardWindow.Primary!.Close();
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal("again", LockCardWindow.Primary!.PhraseShown);
                 LockCardWindow.ForceCloseAll();
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(LockCardWindow.IsAnyOpen());
 
                 // Held behind the portal panic bind, then a panic: the start must be dropped when released.
                 System.Action? held = null;

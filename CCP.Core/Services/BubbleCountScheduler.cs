@@ -45,6 +45,8 @@ namespace ConditioningControlPanel.Services
         void SetEffectsHold(bool hold) { }
         /// <summary>WPF #1449: explain the empty local/pack video library in a warning toast.</summary>
         void ShowNoVideos() { }
+        /// <summary>The round left the screen (WPF Complete(BubbleCount) on every end path): the next waiting interaction may start.</summary>
+        void InteractionEnded() { }
     }
 
     /// <summary>
@@ -419,6 +421,8 @@ namespace ConditioningControlPanel.Services
             }
             CoreBubbles.Resume();
             if (cleanupTemps && !IsRunning) PackVideos?.CleanupTemps();
+            try { _host.InteractionEnded(); }
+            catch (Exception ex) { Log.Debug(ex, "BubbleCountService: interaction end notice failed"); }
         }
 
         /// <summary>WPF BubbleCountService.RefreshVideosPath (BubbleCountService.cs:986): drop both

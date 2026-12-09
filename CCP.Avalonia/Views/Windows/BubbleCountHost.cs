@@ -38,6 +38,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         public bool DeferTrigger(Action trigger) => LockCardWindow.DeferBubble(trigger);
 
+        // WPF BubbleCountService Complete(BubbleCount) on every end path: a waiting card, quiz or video starts next.
+        public void InteractionEnded() => ConditioningControlPanel.Services.InteractionQueueCoordinator.Shared.Complete(
+            ConditioningControlPanel.Services.InteractionQueueCoordinator.InteractionType.BubbleCount);
+
         public bool FeedOwnsTheScreen => Dispatcher.UIThread.Invoke(Games.GameWindow.IsForYouOnScreen);
 
         // ponytail: shared overlay parking is unported; reuse the existing video text hold.
