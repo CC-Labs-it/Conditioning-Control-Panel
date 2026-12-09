@@ -456,6 +456,19 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// <summary>Seam: WPF ReassertTopmost's raise (HWND_TOPMOST, no activation).</summary>
         internal static Func<TopLevel, bool> RaiseTopmost = Platform.X11Overlay.RaiseManaged;
 
+        /// <summary>Seam: WPF ReassertTopmost's PinBelowCompositorHost (Windowing.cs:1939-1953, #776): directly under the stage.</summary>
+        internal static Func<Window, Window, bool> StackUnderStage = static (w, stage) => Views.Overlays.SharedOverlayHost.StackBelow(w, new[] { stage });
+
+        /// <summary>WPF TryGetCompositorHostAnchor (Windowing.cs:1996-2011): no video playing and a visible stage (the
+        /// unified host) covers her centre, so she sits directly under it and the tint covers her steadily.</summary>
+        internal Window? StageAnchor()
+        {
+            if (!CoreSettings.Current.UnifiedOverlayHost || CoreEngine.Video?.IsPlaying == true) return null;
+            var k = RenderScaling > 0 ? RenderScaling : 1;
+            return Views.Overlays.SharedOverlayHost.VisibleStageAt(new PixelPoint(
+                Position.X + (int)(Bounds.Width * k / 2), Position.Y + (int)(Bounds.Height * k / 2)));
+        }
+
         /// <summary>Seam: periodic Windows restack of an attached visible tube directly above main
         /// (WPF Windowing.cs:215, 277-284). Off on X11, where WM_TRANSIENT_FOR holds ownership.</summary>
         internal static Func<bool> PeriodicRestackEnabled = OperatingSystem.IsWindows;
@@ -528,6 +541,13 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 if (_hiddenForFullscreen && enabled) { _hiddenForFullscreen = false; Show(); }
                 // WPF ReassertTopmost (Windowing.cs:1921): not over a quiz or her own open menu; the bubble rides above.
                 if (Windows.PopQuizWindow.IsOpen || Windows.QuizWindow.IsOpen || this.FindControl<ContextMenu>("AvatarContextMenu")?.IsOpen == true) return;
+                if (StageAnchor() is { } stage)
+                {
+                    // Stage over her, then the bubble, then the tube (WPF: host > bubble > tube).
+                    StackUnderStage(this, stage);
+                    if (_bubbleWindow is { IsVisible: true } under) StackUnderStage(under, stage);
+                    return;
+                }
                 RaiseTopmost(this);
                 if (_bubbleWindow is { IsVisible: true } bubble) RaiseTopmost(bubble);
             }

@@ -79,8 +79,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var glow = w.GlowPadPx - pad;   // the picture and its glow keep the mouse, the grown margin does not
             w.DeckInputPx = new[] { new PixelRect(pad, pad, rect.Width + 2 * glow, rect.Height + 2 * glow) };
             w.DeckRect = rect;
-            w.PointerEntered += (_, _) => DeckHover(w, true);
-            w.PointerExited += (_, _) => DeckHover(w, false);
+            w.HitTarget.PointerEntered += (_, _) => DeckHover(w, true);   // staged: the slot on the stage
+            w.HitTarget.PointerExited += (_, _) => DeckHover(w, false);
             // WPF ApplyDeckSwap (:3007): a new face deserves a full look, and the one after it is got ready.
             w.DeckSwapped = () =>
             {
@@ -141,14 +141,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             List<FlashOverlayWindow>? raise = null;
             foreach (var (w, _) in Active)
             {
-                if (w.DeckInputPx is { } input) { any = true; DeckInput(w, input); }   // still a card's size after the switch goes off
+                if (w.DeckInputPx is { } input) { any = true; if (!w.Staged) DeckInput(w, input); }   // still a card's size after the switch goes off
                 if (w.Deck != null && w.StepDeck(dt, level, gilt)) (raise ??= new()).Add(w);
             }
             foreach (var w in Exiting)
                 if (w.Deck != null) { any = true; w.StepDeck(dt, level, gilt); }
             if (raise != null) foreach (var w in raise) RaiseDeck(w);
             // WPF UpdateDeckHover runs every tick: a raise or a new flash moves no still pointer, so no crossing event.
-            foreach (var (w, _) in Active) if (w.Deck != null && w.IsPointerOver) DeckHover(w, true);
+            foreach (var (w, _) in Active) if (w.Deck != null && w.HitTarget.IsPointerOver) DeckHover(w, true);
             if (!any) StopDeckTick();
         }
 
@@ -162,7 +162,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var entry = Active[i];
             Active.RemoveAt(i);
             Active.Add(entry);
-            X11Overlay.Raise(w);
+            w.BringToFront();   // staged: last of the flash layer; classic: the window
         }
 
         /// <summary>WPF FlashLayer.UpdateDeckHover (:839): only a buried card peeks, away from the middle

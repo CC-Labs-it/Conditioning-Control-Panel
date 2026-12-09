@@ -63,9 +63,13 @@ internal static class SharedOverlayHost
         return true;
     }
 
-    // WPF ChaosWindowZ.cs:41-52 and ChaosBubbleHostOverlay.cs:183: a Free Desktop (pin off) chaos run
-    // keeps the stage out of the topmost band, born and on every raise.
-    private static bool Pinned => !ConditioningControlPanel.Avalonia.Views.Chaos.ChaosRunHost.IsActive
+    // Under the unified host this stage is WPF's compositor host (CompositorEngine), which is always in the topmost
+    // band: a Chaos run's bubbles leave it for their own windows, as WPF's go to ChaosBubbleHostOverlay
+    // (BubbleOverlay.OnDemandStageAllowed). In legacy solid mode it is WPF's ChaosBubbleHostOverlay itself
+    // (solid flashes and cards), which a Free Desktop (pin off) run keeps out of the topmost band, born and on
+    // every raise (ChaosWindowZ.cs:41-52, ChaosBubbleHostOverlay.cs:183).
+    private static bool Pinned => ConditioningControlPanel.CoreSettings.Current.UnifiedOverlayHost
+        || !ConditioningControlPanel.Avalonia.Views.Chaos.ChaosRunHost.IsActive
         || ConditioningControlPanel.CoreSettings.Current.ChaosPinOnTop;
 
     internal static Func<Window, bool> Demote = X11Overlay.Demote;
@@ -127,6 +131,25 @@ internal static class SharedOverlayHost
     internal sealed class Stage { internal Window Window = null!; internal Grid Canvas = null!; internal int Leases; internal bool WmManaged; }
     private static readonly Dictionary<PixelRect, Stage> Stages = new();
 
+    /// <summary>A stage slot above every compositor layer, for what WPF draws in its own topmost window raised over
+    /// the host: bouncing text (BouncingTextService.cs:365-372 re-raises HWND_TOPMOST every 0.5 s).</summary>
+    internal const int OwnWindowBand = 200;
+
+    /// <summary>WPF CompositorEngine.FindHostAnchorAt: the visible stage covering this desktop px, if any.</summary>
+    internal static Window? VisibleStageAt(PixelPoint px)
+    {
+        foreach (var (bounds, stage) in Stages)
+            if (stage.Window.IsVisible && bounds.Contains(px)) return stage.Window;
+        return null;
+    }
+
+    /// <summary>Every visible stage (Lights Down keeps its dim under them, as WPF's host is re-pinned directly
+    /// under the video on every 500 ms reconcile and so always lands between the video and the dim).</summary>
+    internal static void AddVisibleStages(List<TopLevel> into)
+    {
+        foreach (var stage in Stages.Values) if (stage.Window.IsVisible) into.Add(stage.Window);
+    }
+
     // WPF ChaosBubbleHostOverlay.GetActiveHandle: only a visible, pinned stage; a Free Desktop stage is never dragged back up.
     internal static IEnumerable<Window> ActivePinnedStages() =>
         Stages.Values.Select(s => s.Window).Where(w => w.IsVisible && w.Topmost).ToArray();
@@ -178,10 +201,85 @@ internal static class SharedOverlayHost
         foreach (var stage in Stages.Values) Raise(stage.Window);
     }
 
+    // ---- Stage input (WPF: the host is click-through and global mouse hooks hit-test bubbles,
+    // BubbleService.cs:661, and clickable layer flashes, FlashService.cs:2648-2720) ----
+
+    private sealed class StageInput
+    {
+        internal readonly Dictionary<object, (PixelRect[] Rects, int Count)> ByOwner = new();
+        internal PixelRect[] Union = new PixelRect[64];
+        internal int Count;
+        internal bool Passive;
+    }
+    private static readonly Dictionary<Window, StageInput> Inputs = new();
+
+    /// <summary>How the union reaches the platform (tests swap it): an X11 input shape, or on Windows the
+    /// cursor-polled click-through toggle (<see cref="X11Overlay.SetInputRects"/>).</summary>
+    internal static Func<Window, PixelRect[], int, bool> ApplyInput = (w, rects, n) => X11Overlay.SetInputRects(w, rects, n);
+
+    /// <summary>The input rects <paramref name="owner"/> wants on <paramref name="stage"/> (stage px; count 0 drops
+    /// them). The stage takes the mouse only over the union of every owner's rects: the bubble field's discs
+    /// and the clickable flashes, so neither owner can clear the other's. Applied on every call, as the bubble
+    /// field always did (Windows polls the cursor with it); buffers are kept, so a per-frame caller allocates
+    /// nothing. UI thread only.</summary>
+    internal static void SetInputRects(Window stage, object owner, PixelRect[] rects, int count)
+    {
+        if (!Inputs.TryGetValue(stage, out var input))
+        {
+            if (count == 0)
+            {
+                stage.IsHitTestVisible = false;
+                if (stage.IsVisible) ApplyInput(stage, rects, 0);
+                return;
+            }
+            Inputs[stage] = input = new StageInput();
+        }
+        if (count == 0) input.ByOwner.Remove(owner);
+        else
+        {
+            var buf = input.ByOwner.TryGetValue(owner, out var had) && had.Rects.Length >= count ? had.Rects : new PixelRect[Math.Max(count, 16)];
+            Array.Copy(rects, buf, count);
+            input.ByOwner[owner] = (buf, count);
+        }
+        var n = 0;
+        foreach (var part in input.ByOwner.Values) n += part.Count;
+        if (n > input.Union.Length) input.Union = new PixelRect[Math.Max(n, input.Union.Length * 2)];
+        n = 0;
+        foreach (var part in input.ByOwner.Values) { Array.Copy(part.Rects, 0, input.Union, n, part.Count); n += part.Count; }
+        input.Count = n;
+        stage.IsHitTestVisible = n > 0;
+        if (n > 0 && !input.Passive)
+        {
+            // Windows: keep WS_EX_NOACTIVATE even while the toggle clears WS_EX_TRANSPARENT over a target.
+            X11Overlay.SetPassive(stage);
+            input.Passive = true;
+        }
+        if (stage.IsVisible) ApplyInput(stage, input.Union, n);
+        if (input.ByOwner.Count == 0) Inputs.Remove(stage);
+    }
+
+    /// <summary>The union the stage takes the mouse over now (tests).</summary>
+    internal static PixelRect[] InputOf(Window stage) =>
+        Inputs.TryGetValue(stage, out var input) ? input.Union.AsSpan(0, input.Count).ToArray() : Array.Empty<PixelRect>();
+
+    /// <summary>A stage's children in draw order, bottom to top: ZIndex, then insertion (tests, stills).</summary>
+    internal static IReadOnlyList<Control> LayerOrder(Grid canvas) =>
+        canvas.Children.Select((c, i) => (c, i)).OrderBy(t => t.c.ZIndex).ThenBy(t => t.i).Select(t => t.c).ToArray();
+
+    // Only a StageInputSlot (a clickable flash) takes the pointer inside a stage; every other child is a picture.
+    private static void KeepPicturesPassive(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+    {
+        if (e.NewItems == null) return;
+        foreach (var item in e.NewItems)
+            if (item is Control c and not StageInputSlot) c.IsHitTestVisible = false;
+    }
+
     internal static Lease? Acquire(PixelRect bounds, bool syncTint = true)
     {
         if (Stages.TryGetValue(bounds, out var live)) { live.Leases++; return new Lease(live); }
-        var canvas = new Grid { IsHitTestVisible = false };
+        // Hit-testable so a clickable flash's slot gets its press; KeepPicturesPassive keeps every picture out of it.
+        var canvas = new Grid { IsHitTestVisible = true };
+        canvas.Children.CollectionChanged += KeepPicturesPassive;
         var window = new SharedOverlayStageWindow
         {
             WindowDecorations = WindowDecorations.None,
@@ -202,6 +300,7 @@ internal static class SharedOverlayHost
         window.Closed += (_, _) =>
         {
             if (Stages.TryGetValue(bounds, out var s) && s == stage) Stages.Remove(bounds);
+            Inputs.Remove(window);
             if (Stages.Count == 0) RecoveryTimer.Stop();
         };
         RecoveryTimer.Start();

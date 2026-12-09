@@ -388,8 +388,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _lifetimeTimer?.Stop(); _lifetimeTimer = null;
             StopFadeClock();
             SyncLiveSettings();
-            IsHitTestVisible = false;
-            X11Overlay.SetClickThrough(this, true);
+            StopTakingClicks();
             Position = bounds.Position;
             Width = bounds.Width / scale;
             Height = bounds.Height / scale;

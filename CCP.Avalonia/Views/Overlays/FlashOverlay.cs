@@ -38,8 +38,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
     /// <para>The ambient rhythm is Core <c>CoreFlash</c>, which calls this.</para>
     ///
     /// <para>ponytail: not here yet, each a later branch - the subliminal whisper source,
-    /// the lucky glow pulse, Natasha's favourite, gaze pop/linger and shared-stage hosting of clickable,
-    /// gazed, moving or glowing flashes.</para>
+    /// the lucky glow pulse, Natasha's favourite and gaze pop/linger. Clickable, gazed, moving and glowing
+    /// flashes ride the shared stage in a slot (FlashOverlayWindow.Staged.cs), as WPF's FlashLayer items.</para>
     /// </summary>
     internal static partial class FlashOverlay
     {
@@ -66,15 +66,64 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         // for non-fading hosted flashes (skipping unified stages while a mandatory video is playing, #497).
         internal static void RaiseAll(Action<Window> raise)
         {
-            foreach (var (window, _) in Active) if (window.IsVisible && !window.IsFadingOut) raise(window);
-            if (Hosted.Count == 0) return;
             var videoPlaying = CoreEngine.Video?.IsPlaying == true || SharedOverlayHost.LiveVideos().Count > 0;
             HashSet<Window>? stages = null;
+            // A staged flash has no window of its own (WPF UsesLayer): its stage is raised once, never over a video (:364).
+            foreach (var (window, _) in Active)
+            {
+                if (!window.IsVisible || window.IsFadingOut) continue;
+                if (!window.Staged) raise(window);
+                else if (!(videoPlaying && CoreSettings.Current.UnifiedOverlayHost) && window.StageWindow is { IsVisible: true } st
+                    && (stages ??= new()).Add(st)) raise(st);
+            }
             foreach (var h in Hosted)
             {
                 if (h.IsFadingOut || (h.Unified && videoPlaying)) continue;
                 if (h.Stage is { IsVisible: true } stage && (stages ??= new()).Add(stage)) raise(stage);
             }
+        }
+
+        // ---- Clickable flashes on the stage: their rects join the stage's input (WPF's layer hook, FlashService.cs:2648) ----
+
+        private static readonly object StageInputOwner = new();
+        private static readonly Dictionary<Window, (PixelRect[] Rects, int Count)> StageInputBuf = new();
+        private static readonly List<Window> StageInputGone = new();
+        private static DispatcherTimer? _stageInputPump;
+
+        /// <summary>True while the stage-input pump runs (a clickable flash is on a stage).</summary>
+        internal static bool StageInputPumping => _stageInputPump != null;
+
+        /// <summary>Send every stage the rects of its clickable flashes (their live, moved rects; a card's picture box),
+        /// joined with the bubble field's by <see cref="SharedOverlayHost.SetInputRects"/>. A 30 Hz pump keeps the rects on
+        /// moving flashes (and, on Windows, polls the cursor) while any clickable flash is staged, and stops with the last.</summary>
+        internal static void RefreshStageInput()
+        {
+            foreach (var key in StageInputBuf.Keys) StageInputGone.Add(key);
+            foreach (var key in StageInputGone) StageInputBuf[key] = (StageInputBuf[key].Rects, 0);
+            StageInputGone.Clear();
+            var any = false;
+            foreach (var (w, r) in Active)
+            {
+                if (w.StageWindow is not { } sw || w.StageInputRect(r) is not { } rect) continue;
+                var (buf, n) = StageInputBuf.TryGetValue(sw, out var had) ? had : (new PixelRect[8], 0);
+                if (n == buf.Length) Array.Resize(ref buf, buf.Length * 2);
+                buf[n++] = rect;
+                StageInputBuf[sw] = (buf, n);
+                any = true;
+            }
+            foreach (var (sw, (buf, n)) in StageInputBuf)
+            {
+                SharedOverlayHost.SetInputRects(sw, StageInputOwner, buf, n);
+                if (n == 0) StageInputGone.Add(sw);
+            }
+            foreach (var sw in StageInputGone) StageInputBuf.Remove(sw);
+            StageInputGone.Clear();
+            if (any && _stageInputPump == null)
+            {
+                _stageInputPump = new DispatcherTimer(TimeSpan.FromMilliseconds(33), DispatcherPriority.Input, (_, _) => RefreshStageInput());
+                _stageInputPump.Start();
+            }
+            else if (!any && _stageInputPump != null) { _stageInputPump.Stop(); _stageInputPump = null; }
         }
         internal static Random Rng = new();
         // #627: one shuffled walk of the folder (WPF FlashService DiskBag), so every image comes up
@@ -524,7 +573,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         }
 
         /// <summary>WPF FlashService.cs:1697: the compositor (or solid host) takes the flash unless it needs
-        /// input, gaze, motion, glow or a credit badge, which still ride the classic window.
+        /// input, gaze, motion, glow or a credit badge, which keep their window as a state bag and ride the stage in a slot (Spawn).
         /// The gaze settings default on, so they only count while the gaze tracker runs.</summary>
         internal static bool CanHost(AppSettings s, bool clickable, bool glow, FlashMotionStyle? inheritMotion, string path, bool gazeActive) =>
             (s.UnifiedOverlayHost || s.FlashSolidMode) && !MouseClickable(s, clickable) && !glow
@@ -730,6 +779,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private static bool Spawn(FlashOverlayWindow w, PixelRect rect, PixelRect screen, double scaling, FlashGlowLook glow,
             double alpha, TimeSpan fade, TimeSpan lifetime, bool clickable)
         {
+            // WPF FlashService.cs:1702-1773: with the compositor on, EVERY flash (clickable, glowing, gazed, moving, a
+            // card) is a layer item on the monitor's one host, and its FlashWindow is a state bag never shown. Staged
+            // first, so the click and deck handlers below attach to the stage slot. Refused: the classic window.
+            var s0 = CoreSettings.Current;
+            var staged = (s0.UnifiedOverlayHost || s0.FlashSolidMode) && SharedOverlayHost.CanUseHost
+                && w.TryStage(screen, scaling, rect, s0.UnifiedOverlayHost);
             var pad = w.ApplyGlow(glow, scaling);
             w.ApplyCorners(FlashCorners.Resolve(CoreSettings.Current.FlashRoundedCorners, PrizeOwnership.OwnsFlashV2(), glow.HasGlow,
                 Math.Min(rect.Width, rect.Height) / (scaling > 0 ? scaling : 1), dpiScale: 1.0));
@@ -739,7 +794,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             AttachDeck(w, rect, scaling, clickable);
             pad = w.GlowPadPx;
             var winRect = new PixelRect(rect.X - pad, rect.Y - pad, rect.Width + 2 * pad, rect.Height + 2 * pad);
-            if (!Present(w, winRect, clickable))
+            if (staged)
+            {
+                var k = scaling > 0 ? scaling : 1;
+                w.Width = winRect.Width / k;
+                w.Height = winRect.Height / k;
+                w.Position = winRect.Position;
+            }
+            else if (!Present(w, winRect, clickable))
             {
                 if (!_warnedUnavailable) Log.Warning("Flash: the platform refused a click-through topmost overlay window; flashes skipped");
                 _warnedUnavailable = true;
@@ -747,10 +809,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 return false;
             }
             // A card's grown margin stays click-through: only the picture and its glow take the mouse.
-            // Windows: polled by the deck tick (DeckInput).
-            if (w.DeckInputPx is { } input) X11Overlay.SetInputRect(w, input[0]);
+            // Windows: polled by the deck tick (DeckInput). Staged: the stage's input takes the card rect.
+            if (!staged && w.DeckInputPx is { } input) X11Overlay.SetInputRect(w, input[0]);
             var entry = (w, rect);
-            w.Closed += (_, _) => Active.RemoveAll(e => e.Window == w);
+            w.Closed += (_, _) => { Active.RemoveAll(e => e.Window == w); if (w.Staged) RefreshStageInput(); };
             Active.Add(entry);
             EnsurePoolTick();
             w.ApplyCorners(CoreSettings.Current.FlashRoundedCorners, OwnsMotion, glow.HasGlow,
@@ -758,6 +820,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (w.IsNatasha) w.AttachNatashaRing();
             w.Show();
             SubliminalOverlay.RestackStages(); // CompositorLayers: Flash (30) stays under a hosted subliminal card (40)
+            if (staged) RefreshStageInput();
             // WPF FlashService.cs:3614-3618: a delivered picture fades in over .18 s (0 with motion Off), not the Fade slider.
             w.Run(alpha, fade, lifetime, w.Delivery == null ? null
                 : TimeSpan.FromSeconds(global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.Level == MotionLevel.Off ? 0 : .18));
@@ -863,6 +926,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     var p = new PixelPoint((int)Math.Round(m.X), (int)Math.Round(m.Y));
                     var pad = (w as FlashOverlayWindow)?.GlowPadPx ?? 0;   // the glow card sits round the picture
                     if (w is FlashOverlayWindow flash && m.Style == FlashMotionStyle.Pendulum) flash.ApplyMotion(m);
+                    else if (w is FlashOverlayWindow moved) moved.Position = new PixelPoint(p.X - pad, p.Y - pad);   // staged: the slot moves
                     else w.Position = new PixelPoint(p.X - pad, p.Y - pad);
                     // The overlap check of later bursts reads the LIVE rect, as WPF reads MotionState X/Y.
                     for (var i = 0; i < Active.Count; i++)   // a loop, not FindIndex: no closure per frame

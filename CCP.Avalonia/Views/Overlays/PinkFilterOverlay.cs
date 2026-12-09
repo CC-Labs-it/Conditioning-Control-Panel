@@ -273,9 +273,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
             // Same monitors as last time: repaint the brushes and leave the windows alone. This is
             // the whole reason the slider does not tear down a full-screen window per tick.
-            // A Chaos run raises bubble stages above a mandatory video (BubbleOverlay.RaiseAll, skipping Seat); WPF lifts
-            // only the bubbles (ChaosModeService.cs:776), so the tint stays on its own window below the video.
-            var wantHosted = s.UnifiedOverlayHost && ConfigureWindowForTests == null && !ConditioningControlPanel.Avalonia.Views.Chaos.ChaosRunHost.IsActive;
+            // WPF PinkTintLayer rides the compositor host whenever it is on (OverlayService.cs:253), a Chaos run too: the
+            // run's bubbles have their own windows (BubbleOverlay.OnDemandStageAllowed), so lifting them never lifts the tint.
+            var wantHosted = s.UnifiedOverlayHost && ConfigureWindowForTests == null;
             if (IsShowing && _hostMode == wantHosted && layout.SequenceEqual(_shownOn))
             {
                 foreach (var w in Windows) Paint(w, r, g, b, opacity);
