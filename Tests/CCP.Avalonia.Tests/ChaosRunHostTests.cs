@@ -2940,6 +2940,7 @@ public sealed class ChaosRunHostTests
                 { ["test-mod"] = new() { ["Clip"] = "https://127.0.0.1/video/chaos-takeover" } };
             var cfg = Cfg(); cfg.AmbientMode = false;
             ChaosRunHost.StartRun(cfg); ChaosRunHost.Overlay!.FinishCountdown(); ChaosRunHost.StopTimerForTests();
+            ChaosRunHost.State!.Config.AmbientMode = false;   // Free Desktop softens HT links (WPF :326); this case drives the takeover itself
 
             ChaosRunHost.FirePayloadForDetonation(new EffectBubbleSpec { VariantId = "htlink", Payload = new HtLinkPayload() });
             Assert.Single(navigated);
