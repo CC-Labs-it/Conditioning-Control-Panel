@@ -134,7 +134,7 @@ public sealed class ChaosPopTextTests
                 ChaosRunHost.StopTimerForTests();
                 CoreSettings.Current.ChaosAnnouncerEnabled = enabled;
                 ChaosRunHost.State!.Combo = combo;
-                var b = BubbleOverlay.SpawnChaos(new EffectBubbleSpec { VariantId = "flash", SizePx = 100, TreatLifeMs = 64 });
+                var b = BubbleOverlay.SpawnChaos(new EffectBubbleSpec { VariantId = "flash", SizePx = 100, TreatLifeMs = 51 });   // two steps burn 2 x 32 x 0.8 = 51.2 ms
                 BubbleOverlay.Field.Step();
                 BubbleOverlay.Field.Step();
                 Dispatcher.UIThread.RunJobs();
@@ -200,7 +200,7 @@ public sealed class ChaosPopTextTests
                 foreach (var (payload, golden, name) in cases)
                 {
                     ChaosRunHost.State!.Combo = 1;
-                    BubbleOverlay.SpawnChaos(new EffectBubbleSpec { VariantId = golden ? "golden" : "prism", IsPrism = !golden, Payload = payload, IsGolden = golden, SizePx = 100, TreatLifeMs = 32 });
+                    BubbleOverlay.SpawnChaos(new EffectBubbleSpec { VariantId = golden ? "golden" : "prism", IsPrism = !golden, Payload = payload, IsGolden = golden, SizePx = 100, TreatLifeMs = 25 });   // one step burns 32 x 0.8 = 25.6 ms
                     BubbleOverlay.Field.Step();
                     Assert.Equal($"💨 {name} ist verblasst", ChaosRunHost.State.RecentEvents[0]);
                 }

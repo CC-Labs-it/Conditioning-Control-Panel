@@ -28,13 +28,13 @@ public sealed class ChaosEscortOrbitTests
         Assert.True(x != escort.CenterX || y != escort.CenterY);
         live.Popping = true;
         field.Step();
-        Assert.True(escort.Popping && escort.Deflating);
+        Assert.True(escort.Popping && escort.Dissolving && !escort.Deflating);   // WPF :4135-4139: an orphaned escort dissolves
 
         var orphan = new AmbientBubble { Spec = new EffectBubbleSpec { IsEscort = true }, OrbitTarget = live };
         field.Bubbles.Add(orphan);
         field.Bubbles.Remove(live);
         field.Step();
-        Assert.True(orphan.Popping && orphan.Deflating);
+        Assert.True(orphan.Popping && orphan.Dissolving && !orphan.Deflating);
     }
     [Fact]
     public void Escort_breathes_on_each_orbit_step()

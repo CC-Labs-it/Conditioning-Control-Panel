@@ -40,7 +40,9 @@ public sealed class AmbientBubbleEggTests
         Assert.Equal(0, field.Pop(b, new AppSettings()));
         Assert.False(b.Popping);
         b.ReleaseAvatarClaim();
-        for (int i = 0; i < 31; i++) b.Step();
+        for (int i = 0; i < 69; i++) b.Step();   // 5000 ms at 32 x 0.8 a step lasts 196 steps, 126 ran before the claim
+        Assert.False(b.Popping);
+        b.Step();
         Assert.True(b.Popping);
     }
 

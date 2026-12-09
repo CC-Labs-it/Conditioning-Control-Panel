@@ -10375,7 +10375,7 @@
   "chaos_capstone_prefix": "max: {0}",
   "brain_drain_capture_failed": "Brain Drain could not capture the screen. Please send a bug report.",
   "avatar_companion_switch_greeting": "Hi. {0} is here now~",
-  "bubble_avatar_pop_fallback": "Ooh, let me pop this one for you~",
+  "bubble_avatar_pop_fallback": "Ooh — let me pop this one for you~",
   "emi_arcademy_bye_fallback": "bye bye. see you at school.",
   "title_please_wait": "Please Wait",
   "msg_another_interaction_in_progress_0": "Another interaction is in progress ({0}).\n\nIf this seems stuck, click Yes to force reset and try again.",

@@ -84,7 +84,7 @@ public sealed class BubbleAvatarEggTests
             _ => null, _ => throw new Exception(), (bubble, _) => bubble.Popping = true);
         egg.Delay = (ms, ct) => { delays.Add(ms); return Task.CompletedTask; };
         egg.Scan(); await egg.Running!;
-        Assert.Equal("Ooh, let me pop this one for you~", spoken);
+        Assert.Equal("Ooh — let me pop this one for you~", spoken);   // WPF BubbleService.cs:817, word for word
         Assert.Equal(Math.Clamp(spoken!.Length * 55 + 600, 1500, 4500), delays[0]);
         Assert.Equal(2500, delays[1]); Assert.True(b.Popping);
     }
