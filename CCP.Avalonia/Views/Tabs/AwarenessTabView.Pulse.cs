@@ -35,7 +35,8 @@ public partial class AwarenessTabView
         AwarenessPulseFeed.Children.Clear();
         if (fires.Count == 0)
         {
-            TxtAwarenessPulseEmpty.Text = Loc.Get("awareness_pulse_empty");
+            // The text is the markup's live {loc:Str awareness_pulse_empty} binding (WPF AwarenessTabView.xaml:170);
+            // setting it here would cut that binding.
             AwarenessPulseFeed.Children.Add(TxtAwarenessPulseEmpty);
             TxtAwarenessFireCount.Text = "";
             return;
