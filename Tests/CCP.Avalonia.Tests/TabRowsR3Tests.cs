@@ -139,4 +139,32 @@ public sealed class TabRowsR3Tests
         finally { window.Close(); }
         return Task.CompletedTask;
     });
+
+    // WPF 04e98156d9: the editor's one option row (duration) is a Readable Row with the Long emblem.
+    [Fact]
+    public Task Session_editor_duration_is_a_readable_row() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Boot();
+        var editor = new global::ConditioningControlPanel.Avalonia.Views.Windows.SessionEditorWindow(
+            new global::ConditioningControlPanel.Models.TimelineSession());
+        try
+        {
+            editor.Show();
+            Dispatcher.UIThread.RunJobs();
+            var label = Assert.Single(editor.GetLogicalDescendants().OfType<RowLabel>());
+            Assert.Equal(global::ConditioningControlPanel.Emblems.EmblemKind.Long, label.Emblem);
+            Assert.NotNull(editor.FindControl<RowValue>("TxtDurationValue"));
+            Assert.True(label.FindLogicalAncestorOfType<Grid>()!.MinHeight >= 46);
+
+            if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } evidence)
+            {
+                Directory.CreateDirectory(evidence);
+                Dispatcher.UIThread.RunJobs();
+                using var frame = editor.CaptureRenderedFrame();
+                frame?.Save(Path.Combine(evidence, "SessionEditorWindow.png"));
+            }
+        }
+        finally { editor.Close(); }
+        return Task.CompletedTask;
+    });
 }
