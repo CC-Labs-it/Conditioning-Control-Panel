@@ -214,13 +214,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             var payday = ArcademyWalletSyncService.ServerPayday ?? ArcademyEconomy.PickPayday(
                 DateTime.UtcNow.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), _arcademyMeta?.EnrolledGameKeys());
             var (extra, honors) = _arcademyMeta?.LeverUnlocks() ?? (false, false);
+            // WPF :712-715: ONE shuffled draw feeds both projections, so triggers[i] and words[i] are the same phrase.
+            var phrases = ArcademyWords(s.SubliminalPool);
             return new {
                 type = "init", protocol = 1,
                 economy = new { catalog = ArcademyEconomy.CatalogJson(), payday = new { gameKey = payday.GameKey, mult = payday.Mult },
                     leverUnlocks = new { extra, honors }, settingUnlocks = new[] { new { key = "de_board_size", value = "5x5",
                         sku = ArcademyEconomy.SkuDeepEndWideBoard, owned = _arcademyMeta?.WalletOwns(ArcademyEconomy.SkuDeepEndWideBoard) == true } } },
                 modId = CoreMods.ActiveModId, lexicon = ArcademyLexicon(), palette = ArcademyModPalette(),
-                words = s.SubliminalPool.Where(kv => kv.Value && !string.IsNullOrWhiteSpace(kv.Key)).Select(kv => kv.Key.Trim()).OrderBy(_ => Random.Shared.Next()).Take(60).ToArray(),
+                words = phrases,
+                triggers = ArcademyInitTriggers(phrases, s.SubAudioAudible),   // WPF :764
+                houseTriggers = ArcademyHouseTriggers(s.SubAudioAudible),     // WPF :771
                 platform = new { isTouch = false, hasHaptics = false, host = "desktop" },
                 masterIntensity = s.ArcademyMasterIntensity, effectIntensity = s.ChaosEffectIntensity,
                 caps = new { flashRate = s.ArcademyCapFlashRate, flashOpacity = s.ArcademyCapFlashOpacity,
