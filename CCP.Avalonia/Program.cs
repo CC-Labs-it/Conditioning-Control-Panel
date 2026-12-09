@@ -393,6 +393,7 @@ namespace ConditioningControlPanel.Avalonia
             // A cold WSLg / on-demand Xwayland first reports a 640x480 placeholder screen; Avalonia would keep it all run.
             Platform.X11ScreenSettle.WaitForRealMonitors();
             App.SplashOnStartup = true;
+            Platform.SystemSound.Arm();   // WPF's SystemSounds on Windows: a real launch only, never a test
             Platform.SoftwareRender.Armed = true;   // a CPU-only Skia backend takes WPF's Performance-mode FX tier
             app.StartWithClassicDesktopLifetime(args);
             App.StartupFailure?.Throw();   // a failed startup crashes non-zero, as it did before the splash

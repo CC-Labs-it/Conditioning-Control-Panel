@@ -11,6 +11,7 @@ using Avalonia.Skia;
 using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
+using SystemSound = ConditioningControlPanel.Avalonia.Platform.SystemSound;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
@@ -47,11 +48,14 @@ public sealed class AchievementUnlockAnnounceTests
                     .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
             var s = CoreSettings.Current;
             var (oldShare, oldSecret, oldId, oldPlay) = (s.DiscordShareAchievements, CoreSecrets.RetrieveProvider, CoreAccount.UnifiedUserId, CoreAudio.PlayOneShotProvider);
+            var (oldIsWin, oldBeep) = (SystemSound.IsWindows, SystemSound.Beep);
             var dir = Directory.CreateTempSubdirectory("ccp-ach-announce-").FullName;
             var proxy = new Proxy();
             var played = new List<string>();
             try
             {
+                SystemSound.IsWindows = () => false;   // the Linux branch: the bundled chime stands in
+                SystemSound.Beep = _ => played.Add("beep");
                 s.DiscordShareAchievements = share;
                 CoreSecrets.RetrieveProvider = n => n == CoreSecrets.AuthToken ? "tok" : null; // AppSettings.AuthToken reads secrets
                 CoreAccount.UnifiedUserId = "u-1";
@@ -77,10 +81,42 @@ public sealed class AchievementUnlockAnnounceTests
             finally
             {
                 (s.DiscordShareAchievements, CoreSecrets.RetrieveProvider, CoreAccount.UnifiedUserId, CoreAudio.PlayOneShotProvider) = (oldShare, oldSecret, oldId, oldPlay);
+                (SystemSound.IsWindows, SystemSound.Beep) = (oldIsWin, oldBeep);
                 Directory.Delete(dir, true);
             }
         });
     }
+
+    /// <summary>WPF App.xaml.cs:6091 SystemSounds.Asterisk (and :527 / Roadmap :461 Exclamation): on Windows the
+    /// unlock asks for the Windows scheme's Asterisk alert and plays no bundled file; unarmed (any test or probe)
+    /// it stays silent.</summary>
+    [Fact]
+    public void OnWindowsAnUnlockAsksForTheSystemAsteriskAndNoBundledFile() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var (oldIsWin, oldBeep, oldPlay) = (SystemSound.IsWindows, SystemSound.Beep, CoreAudio.PlayOneShotProvider);
+        var share = CoreSettings.Current.DiscordShareAchievements;
+        var asked = new List<string>();
+        try
+        {
+            CoreSettings.Current.DiscordShareAchievements = false;
+            SystemSound.IsWindows = () => true;
+            CoreAudio.PlayOneShotProvider = (p, _, tag, _, done) => { asked.Add("file " + Path.GetFileName(p)); done?.Invoke(); };
+
+            SystemSound.Beep = null;   // unarmed: silent
+            AvApp.AnnounceAchievement(new Achievement { Id = "a", Name = "A" }, null);
+            Assert.Empty(asked);
+
+            SystemSound.Beep = k => asked.Add(k.ToString() + " " + (uint)k);
+            AvApp.AnnounceAchievement(new Achievement { Id = "a", Name = "A" }, null);
+            AvApp.PlayExclamationChime("quest-complete");
+            Assert.Equal(new[] { "Asterisk 64", "Exclamation 48" }, asked);
+        }
+        finally
+        {
+            (SystemSound.IsWindows, SystemSound.Beep, CoreAudio.PlayOneShotProvider) = (oldIsWin, oldBeep, oldPlay);
+            CoreSettings.Current.DiscordShareAchievements = share;
+        }
+    });
 
     [Fact]
     public void ToastsSitInTheCornerInDevicePixelsWithItemToastsStackedAbove()

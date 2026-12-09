@@ -536,17 +536,10 @@ namespace ConditioningControlPanel.Avalonia
             _ = CoreHaptics.Service?.PostEvent(ConditioningControlPanel.Services.Haptics.Core.HapticEventKind.QuestComplete);
         }
 
-        /// <summary>Linux stand-in for WPF's SystemSounds.Exclamation: the bundled chime at master volume.</summary>
-        internal static void PlayExclamationChime(string tag)
-        {
-            try
-            {
-                CoreAudio.PlayOneShot(
-                    System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Resources", "sounds", "chime1.mp3"),
-                    Math.Clamp(CoreSettings.Current.MasterVolume / 100f, 0f, 1f), tag);
-            }
-            catch (Exception ex) { Serilog.Log.Debug("Chime failed: {E}", ex.Message); }
-        }
+        /// <summary>WPF's SystemSounds.Exclamation (quest :527, roadmap step :461): the Windows scheme's sound on
+        /// Windows, the bundled chime1 on Linux (Platform/SystemSound).</summary>
+        internal static void PlayExclamationChime(string tag) => Platform.SystemSound.Play(Platform.SystemSound.Kind.Exclamation,
+            tag == "roadmap-step" ? "system:roadmap" : "system:quest", "chime1.mp3", tag);
 
         // WPF App.xaml.cs:677: the real effects dispatcher. Webcam events are not seeded here: each
         // binder passes its own adapter (browser card, mandatory video) and the player window seeds its own.
@@ -2154,12 +2147,11 @@ namespace ConditioningControlPanel.Avalonia
         }
 
         /// <summary>WPF PlayAchievementSound + the DiscordShareAchievements post (App.xaml.cs:4180-4205).
-        /// WPF plays SystemSounds.Asterisk; Linux has no stock one, so a bundled chime (quests use chime1).
+        /// WPF plays SystemSounds.Asterisk: so does Windows here; Linux has no stock one, so the bundled chime2.
         /// The name is always CustomDisplayName-first for privacy, as WPF.</summary>
         internal static Task<bool>? AnnounceAchievement(Models.Achievement a, DiscordAccount? discord)
         {
-            CoreAudio.PlayOneShot(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Resources", "sounds", "chime2.mp3"),
-                Math.Clamp(CoreSettings.Current.MasterVolume / 100f, 0f, 1f), "achievement");
+            Platform.SystemSound.Play(Platform.SystemSound.Kind.Asterisk, "system:achievement", "chime2.mp3", "achievement");
             if (!CoreSettings.Current.DiscordShareAchievements)
             {
                 Serilog.Log.Information("Achievement '{Name}' not shared to Discord: DiscordShareAchievements is off", a.Name);
