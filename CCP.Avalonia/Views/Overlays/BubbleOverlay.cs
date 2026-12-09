@@ -1579,7 +1579,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 ConditioningControlPanel.Services.Remote.RemoteScreenFeed.Note("pop");   // WPF: OnBubblePopped once per part
                 if (Stopped()) return;
             }
-            if (FrothOn && (b.Spec == null || (b.AmbientTrigger && b.Spec.VariantId == "flash")))
+            // WPF OnFrothPopped (BubbleService.Froth.cs:200) blasts only an IsFrothKind bubble (:321-322): plain or a picture
+            // trigger, and never the red one.
+            if (FrothOn && !b.IsNatasha && (b.Spec == null || (b.AmbientTrigger && b.Spec.VariantId == "flash")))
             {
                 double scale = ScaleFor(b), radius = b.FrothRadius * scale, fresh = FrothFresh * scale;
                 double reach = FrothRules.Chains(radius, fresh) ? FrothRules.Reach(radius) * FrothOptions.ReachFactor(s.FrothPopReach) : 0;
