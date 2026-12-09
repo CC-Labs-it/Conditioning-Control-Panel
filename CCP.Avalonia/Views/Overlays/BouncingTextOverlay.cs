@@ -66,6 +66,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private static TimeSpan _cpuAtStart;
 
         public static bool IsRunning => _running;
+        /// <summary>The per-screen windows and whether they ride the shared stage now (tests, stills).</summary>
+        internal static IReadOnlyList<BouncingTextOverlayWindow> OpenWindows => Windows;
+        internal static bool OnStage => _hostedMode;
         internal static bool SkipPlatformChecksForTests;
         internal static bool ManualFramesForTests;
         internal static event Action? Bounced;

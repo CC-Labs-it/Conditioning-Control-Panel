@@ -334,6 +334,162 @@ public sealed class StageOrderTests
             finally { video.Close(); SharedOverlayHost.ResetDeeperOverlayBands(); }
         }));
 
+    // ---- Lane s7: the Brain Drain pair against every other layer ----
+
+    /// <summary>A drain on the one headless screen with every native call recorded (no frames unless the body sets a pump).</summary>
+    private static void WithDrain(Action<List<string>> body)
+    {
+        var s = CoreSettings.Current;
+        var saved = (s.BrainDrainEnabled, s.BrainDrainBlurStrength, s.BrainDrainKeepPicturesClear, s.BrainDrainMeltEnabled);
+        var seams = (BrainDrainOverlay.Prepare, BrainDrainOverlay.Capture, BrainDrainOverlay.Alpha, BrainDrainOverlay.Screens,
+            BrainDrainOverlay.CreatePump, BrainDrainOverlay.Raise, BrainDrainOverlay.Below, BrainDrainOverlay.UnderVideo,
+            BrainDrainOverlay.ReadBand, BrainDrainOverlay.OwnWindows, BrainDrainOverlay.Handle, BrainDrainOverlay.InvalidateFrame);
+        var events = new List<string>();
+        try
+        {
+            (s.BrainDrainEnabled, s.BrainDrainBlurStrength, s.BrainDrainKeepPicturesClear, s.BrainDrainMeltEnabled) = (true, 60, false, false);
+            BrainDrainOverlay.CloseAll();
+            BrainDrainOverlay.Prepare = _ => true;
+            BrainDrainOverlay.Capture = (_, _) => true;
+            BrainDrainOverlay.Alpha = (w, a) => w.Opacity = a;
+            BrainDrainOverlay.Screens = _ => new[] { (ScreenBounds, 1.0, true) };
+            BrainDrainOverlay.CreatePump = (_, _, _) => null;
+            BrainDrainOverlay.InvalidateFrame = _ => { };
+            BrainDrainOverlay.Raise = _ => events.Add("raise drain");
+            BrainDrainOverlay.UnderVideo = (_, _) => { events.Add("drain under video"); return true; };
+            BrainDrainOverlay.Below = (_, a) => events.Add(a is SharedOverlayStageWindow ? "drain under stage" : "drain under other");
+            SharedOverlayHost.Raise = w => { events.Add(w is SharedOverlayStageWindow ? "raise stage" : "raise other"); return true; };
+            SharedOverlayHost.StackBelow = (w, _) => { events.Add(w is SharedOverlayStageWindow ? "stage under video" : "other under video"); return true; };
+            body(events);
+        }
+        finally
+        {
+            BrainDrainOverlay.CloseAll();
+            (s.BrainDrainEnabled, s.BrainDrainBlurStrength, s.BrainDrainKeepPicturesClear, s.BrainDrainMeltEnabled) = saved;
+            (BrainDrainOverlay.Prepare, BrainDrainOverlay.Capture, BrainDrainOverlay.Alpha, BrainDrainOverlay.Screens,
+                BrainDrainOverlay.CreatePump, BrainDrainOverlay.Raise, BrainDrainOverlay.Below, BrainDrainOverlay.UnderVideo,
+                BrainDrainOverlay.ReadBand, BrainDrainOverlay.OwnWindows, BrainDrainOverlay.Handle, BrainDrainOverlay.InvalidateFrame) = seams;
+        }
+    }
+
+    // WPF draws Brain Drain on the compositor's capture-excluded second surface, its own window per monitor
+    // (CompositorEngine.cs:19-21, :510), and ReassertZOrder places it after the main host on every pass, forced every 5 s
+    // (GetVisibleHostHandles :140-147, OverlayService.cs:950-957, 3248-3251): over the whole host, directly under a playing
+    // video above the host, over both in a Deeper band; keep-clear sinks it under our windows last (:3307).
+    [Fact]
+    public void Brain_Drain_follows_every_stage_placement_so_it_sits_over_every_stage_layer() => AvaloniaTestDispatcher.Run(() =>
+        WithStage((stage, screen, host) => WithDrain(events =>
+        {
+            var s = CoreSettings.Current;
+            var video = new Window();
+            try
+            {
+                BrainDrainOverlay.Start(host);
+                var drain = Assert.Single(BrainDrainOverlay.Active);
+                Assert.True(Flash(screen, new PixelRect(40, 40, 200, 150), clickable: false));
+                var st = stage()!;
+                Assert.Equal("raise drain", events[^1]);   // a fresh stage maps on top: the drain goes back over it
+
+                events.Clear();
+                SharedOverlayHost.RecoverPinnedStages();   // WPF's forced 5 s pass
+                Assert.Equal(new[] { "raise stage", "raise drain" }, events);
+
+                video.Show();
+                SharedOverlayHost.LiveVideos = () => new[] { video };
+                events.Clear();
+                SharedOverlayHost.ReassertVideoOrder();
+                Assert.Equal(new[] { "stage under video", "drain under video" }, events);   // video > drain > stage
+
+                events.Clear();
+                SharedOverlayHost.BeginDeeperOverlayBand();
+                try { Assert.Equal(new[] { "raise stage", "raise drain" }, events); }   // band: drain > stage > video
+                finally { SharedOverlayHost.EndDeeperOverlayBand(); }
+                Assert.Equal(new[] { "stage under video", "drain under video" }, events.Skip(2));
+                SharedOverlayHost.LiveVideos = () => Array.Empty<Window>();
+
+                // Keep pictures clear: after the follow, the drain sinks under the lowest window of ours (the stage).
+                BrainDrainOverlay.OwnWindows = () => new Window[] { st };
+                BrainDrainOverlay.Handle = w => ReferenceEquals(w, drain) ? (IntPtr)1 : ReferenceEquals(w, st) ? (IntPtr)2 : IntPtr.Zero;
+                BrainDrainOverlay.ReadBand = _ => new[] { new BrainDrainKeepClear.BandEntry((IntPtr)1, true, false), new BrainDrainKeepClear.BandEntry((IntPtr)2, true, false) };
+                s.BrainDrainKeepPicturesClear = true;
+                events.Clear();
+                SharedOverlayHost.RecoverPinnedStages();
+                Assert.Equal(new[] { "raise stage", "raise drain", "drain under stage" }, events);
+                s.BrainDrainKeepPicturesClear = false;
+
+                // The unified host off: WPF's legacy drain window sits under the attention layer, so it never follows.
+                s.UnifiedOverlayHost = false;
+                events.Clear();
+                BrainDrainOverlay.FollowStage();
+                Assert.Empty(events);
+                s.UnifiedOverlayHost = true;
+
+                // Panic: the drain goes at once and a later stage placement moves nothing of it.
+                BrainDrainOverlay.CloseAll();
+                Assert.Empty(BrainDrainOverlay.Active);
+                events.Clear();
+                SharedOverlayHost.RecoverPinnedStages();
+                Assert.Equal(new[] { "raise stage" }, events);
+            }
+            finally { video.Close(); SharedOverlayHost.ResetDeeperOverlayBands(); }
+        })));
+
+    // WPF ReassertZOrder (OverlayService.cs:3213-3244): legacy windows, then corner GIFs, then the hosts with the excluded
+    // Brain Drain surface last; with the host off its legacy drain windows go before the corner GIFs.
+    [Fact]
+    public void The_reconciler_places_the_drain_after_the_corner_gifs_under_the_unified_host() => AvaloniaTestDispatcher.Run(() =>
+    {
+        SubliminalSilentHintTests.EnsureAvalonia();
+        Window tint = new(), spiral = new(), blur = new(), corner = new();
+        Assert.Equal(new[] { tint, spiral, corner, blur },
+            global::ConditioningControlPanel.Avalonia.Platform.OverlayZOrder.Effects(new[] { tint }, new[] { spiral }, new[] { blur }, new[] { corner }, unifiedHost: true));
+        Assert.Equal(new[] { tint, spiral, blur, corner },
+            global::ConditioningControlPanel.Avalonia.Platform.OverlayZOrder.Effects(new[] { tint }, new[] { spiral }, new[] { blur }, new[] { corner }, unifiedHost: false));
+    });
+
+    // WPF bouncing text is its own topmost window re-raised every 0.5 s (BouncingTextService.cs:365-372), so it stays over
+    // the drain. Here it rides the stage at OwnWindowBand, which the drain now covers, so while a drain is up the words move
+    // to their own windows, and back once it is gone, without restarting the run.
+    [Fact]
+    public void Bouncing_text_leaves_the_stage_for_its_own_windows_while_a_drain_is_up() => AvaloniaTestDispatcher.Run(() =>
+        WithStage((stage, screen, host) => WithDrain(events =>
+        {
+            var s = CoreSettings.Current;
+            var saved = (BouncingTextOverlay.SkipPlatformChecksForTests, BouncingTextOverlay.ManualFramesForTests, s.BouncingTextAlwaysOnTop);
+            try
+            {
+                (BouncingTextOverlay.SkipPlatformChecksForTests, BouncingTextOverlay.ManualFramesForTests, s.BouncingTextAlwaysOnTop) = (true, true, false);
+                BouncingTextOverlay.Start(host);
+                Assert.True(BouncingTextOverlay.OnStage);
+                BouncingTextOverlay.Advance(0.016);
+                var w = Assert.Single(BouncingTextOverlay.OpenWindows);
+                Assert.Same(stage(), w.StageWindow);
+                Assert.False(w.IsVisible);
+
+                BrainDrainOverlay.Start(host);
+                Assert.Single(BrainDrainOverlay.Active);
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                Assert.True(BouncingTextOverlay.IsRunning);
+                Assert.False(BouncingTextOverlay.OnStage);
+                Assert.Null(w.StageWindow);
+                Assert.True(w.IsVisible);
+                Assert.Same(w.Canvas, w.Content);
+                Assert.Equal(SharedOverlayHost.OwnWindowBand, w.Canvas.ZIndex);
+
+                BrainDrainOverlay.CloseAll();
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                Assert.True(BouncingTextOverlay.OnStage);
+                Assert.False(w.IsVisible);
+                BouncingTextOverlay.Advance(0.016);
+                Assert.NotNull(w.StageWindow);
+            }
+            finally
+            {
+                BouncingTextOverlay.Stop();
+                (BouncingTextOverlay.SkipPlatformChecksForTests, BouncingTextOverlay.ManualFramesForTests, s.BouncingTextAlwaysOnTop) = saved;
+            }
+        })));
+
     private static Window MockVideo()
     {
         var picture = new Bitmap(global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.Open("features/breakout.png"));
