@@ -339,6 +339,65 @@ public class PreviewScenesATests
         KeepsToItself(nameof(PreviewBubbleGlass));
     }
 
+    // ---------------------------------------------------------------- Bubble Count
+
+    private static BubbleCountPreviewScene Count(AppSettings s, MotionLevel level = MotionLevel.Full, int seed = 4)
+        => Laid(new BubbleCountPreviewScene(() => s, () => level, () => false, new Random(seed)) { Particles = () => true });
+
+    [Fact]
+    public void Bubble_count_wakes_and_sleeps_and_off_never_animates()
+    {
+        using var scene = Count(new AppSettings());
+        WakesAndSleeps(scene, nameof(AppSettings.BubbleCountDifficulty), nameof(AppSettings.FlashFrequency));
+        using var off = Count(new AppSettings(), MotionLevel.Off);
+        OffNeverAnimates(off, nameof(AppSettings.BubbleCountFrequency));
+    }
+
+    [Theory]
+    [InlineData(0, 3)]
+    [InlineData(1, 5)]
+    [InlineData(2, 8)]
+    public void A_round_pops_the_difficultys_count_then_the_pad_types_it(int difficulty, int baseCount)
+    {
+        var s = new AppSettings { BubbleCountDifficulty = difficulty, BubbleCountFrequency = 10 };
+        using var scene = Count(s);
+        scene.Start();
+        Run(scene, 0.3);
+        Assert.Equal(BubbleCountPreviewScene.Phase.Bubbles, scene.Now);
+        Assert.InRange(scene.Target, Math.Max(3, baseCount - 1), baseCount + 1);
+        int guard = 0;
+        while (scene.Now == BubbleCountPreviewScene.Phase.Bubbles && guard++ < 600) scene.Tick(1 / 30.0);
+        Assert.Equal(BubbleCountPreviewScene.Phase.Card, scene.Now);
+        Assert.Equal(scene.Target, scene.Popped);
+        Run(scene, 1.0);
+        Assert.True(scene.DigitsLit >= 1);
+        Run(scene, 3);
+        Assert.Equal(1, scene.Rounds);
+    }
+
+    [Fact]
+    public void A_click_pops_a_bubble_of_the_round_early()
+    {
+        var s = new AppSettings { BubbleCountDifficulty = 2 };
+        using var scene = Count(s);
+        scene.Start();
+        Run(scene, 0.5);
+        var item = scene.Items.First();
+        int popped = scene.Popped;
+        scene.Click(new SKPoint((float)item.CenterXPx, (float)item.CenterYPx));
+        Assert.Equal(popped + 1, scene.Popped);
+        scene.Click(new SKPoint(-40, -40));
+        Assert.Equal(popped + 1, scene.Popped);
+    }
+
+    [Fact]
+    public void Bubble_count_is_found_by_its_id_and_keeps_to_itself()
+    {
+        using var scene = ById("bubblecount");
+        Assert.IsType<BubbleCountPreviewScene>(scene);
+        KeepsToItself(nameof(BubbleCountPreviewScene));
+    }
+
     // ---------------------------------------------------------------- renders
 
     [Fact]
@@ -365,6 +424,26 @@ public class PreviewScenesATests
             bubbles.Click(new SKPoint((float)hit.CenterXPx, (float)hit.CenterYPx));
             Run(bubbles, 0.1);
         });
+
+        var cs = new AppSettings { BubbleCountDifficulty = 1, BubbleCountStrictLock = true };
+        var count = new BubbleCountPreviewScene(() => cs, () => MotionLevel.Full, () => false, new Random(4)) { Particles = () => true };
+        Shoot("bubblecount", count, 0, dir, () =>
+        {
+            int g = 0;
+            while (count.Now != BubbleCountPreviewScene.Phase.Card && g++ < 900) count.Tick(1 / 30.0);
+            for (int i = 0; i < 18; i++) count.Tick(1 / 30.0);
+        });
+        // Mid-round: the bubbles rising and popping before the card.
+        var rising = new BubbleCountPreviewScene(() => cs, () => MotionLevel.Full, () => false, new Random(4)) { Particles = () => true };
+        Shoot("bubblecount-round", rising, 1.6, dir);
+        // Bubble Count's own page is short (about 220 DIP): the card shrinks to the band.
+        var shortCount = new BubbleCountPreviewScene(() => cs, () => MotionLevel.Full, () => false, new Random(4)) { Particles = () => true };
+        Shoot("bubblecount-short", shortCount, 0, dir, () =>
+        {
+            int g = 0;
+            while (shortCount.Now != BubbleCountPreviewScene.Phase.Card && g++ < 900) shortCount.Tick(1 / 30.0);
+            for (int i = 0; i < 18; i++) shortCount.Tick(1 / 30.0);
+        }, height: 208, minDiff: 800);
     });
 
     private static void Shoot(string name, IPreviewScene scene, double seconds, string? dir, Action? advance = null, float height = 1078, int minDiff = 2000)
