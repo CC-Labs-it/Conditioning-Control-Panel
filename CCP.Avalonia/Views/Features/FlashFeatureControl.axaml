@@ -21,6 +21,7 @@
              xmlns:ctl="clr-namespace:ConditioningControlPanel.Avalonia.Views.Controls"
              xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
              xmlns:feat="using:ConditioningControlPanel.Avalonia.Views.Features"
+             xmlns:pv="using:ConditioningControlPanel.Controls.Preview"
              x:Class="ConditioningControlPanel.Avalonia.Views.Features.FlashFeatureControl"
              rows:RowHue.TintSliders="True">
 
@@ -437,7 +438,9 @@
                  its AdaptiveSideArt collapse. -->
             <Border x:Name="SideArt" Grid.Column="1" Margin="10,0,0,0" CornerRadius="14"
                     BorderThickness="2" BorderBrush="{StaticResource VelvetCardBorderBrush}"
-                    Background="#06050D" VerticalAlignment="Stretch" MinHeight="200"/>
+                    Background="#06050D" VerticalAlignment="Stretch" MinHeight="200">
+                <pv:EffectPreview Scene="flash"/>
+            </Border>
         </Grid>
 
     </StackPanel>
