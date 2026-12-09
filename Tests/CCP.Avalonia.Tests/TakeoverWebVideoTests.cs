@@ -421,6 +421,7 @@ public sealed class TakeoverWebVideoTests
                 Assert.True(media.IsTakeover);
                 Assert.True(LockCardWindow.WebVideoClaimed);
                 host.OnNativeFullscreenEntered();
+                Dispatcher.UIThread.RunJobs();   // #6481 defers the fullscreen request to the next dispatcher pass
                 Assert.NotNull(shell.BrowserTakeoverWindow);
             }
 
