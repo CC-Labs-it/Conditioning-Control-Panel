@@ -47,7 +47,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             Loaded += (_, _) => RebindToCurrentSettings();
             Unloaded += (_, _) => Unhook();
 
-            Helpers.ModArt.BindFeaturePlates(this, "features/Bubble_count.png", HeroArt, SideArt);
+            Helpers.ModArt.BindFeaturePlates(this, "features/Bubble_count.png", HeroArt, null);   // WPF 7.4.5: the side card hosts the Live Preview, its art is parked
 
             RebindToCurrentSettings();
         }

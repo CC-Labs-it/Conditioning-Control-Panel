@@ -1,13 +1,15 @@
-<!-- PORTED from ConditioningControlPanel/Features/BubbleCountFeatureControl.xaml.
+<!-- PORTED from ConditioningControlPanel/Features/BubbleCountFeatureControl.xaml (7.4.5, Readable Rows).
      Structure, order, spacing, every x:Name and every loc key are preserved so the two diff
      directly. Deviations, all forced by real WPF/Avalonia differences:
 
-       Style="{StaticResource X}"        -> Theme="{StaticResource X}"
+       Style="{StaticResource X}"        -> Theme="{StaticResource X}" (OptionRow, RowComboBoxStyle too)
+       {Binding IsChecked, ElementName=X} -> {Binding #X.IsChecked}
        ToolTip="..."                     -> ToolTip.Tip="..."
        helpers:EmojiTextBlock            -> TextBlock
        Content="{loc:Str btn_test_now}"  -> a TextBlock child (Avalonia parses "_" as an access key)
-       ImageBrush x:Name HeroArtBrush/SideArtBrush -> named plate Borders HeroArt/SideArt painted by
-                                            ModArt.BindFeaturePlates (features/Bubble_count.png, mod override first)
+       ImageBrush x:Name HeroArtBrush    -> named plate Border HeroArt painted by ModArt.BindFeaturePlates
+                                            (features/Bubble_count.png, mod override first); the side card is the
+                                            Live Preview frame, its art parked as in WPF
        feat:SessionLock.Owned            -> sessionLock:SessionLock.Owned (Views/Features/SessionLock.cs)
        feat:AdaptiveSideArt.CollapseBelow-> sideart:AdaptiveSideArt (Helpers/AdaptiveSideArt.cs), same threshold as WPF
        LinearGradientBrush "0,1"/"0,0"   -> "0%,100%"/"0%,0%" (bare numbers are pixels here)
@@ -19,9 +21,12 @@
              xmlns:sessionLock="using:ConditioningControlPanel.Avalonia.Views.Features"
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
-             x:Class="ConditioningControlPanel.Avalonia.Views.Features.BubbleCountFeatureControl">
+             xmlns:rows="using:ConditioningControlPanel.Avalonia.Controls.Rows"
+             x:Class="ConditioningControlPanel.Avalonia.Views.Features.BubbleCountFeatureControl"
+             rows:RowHue.TintSliders="True">
 
-    <StackPanel>
+    <!-- Readable Rows: slider rows share one label column (SharedSizeGroup RowLabel). -->
+    <StackPanel Grid.IsSharedSizeScope="True">
 
         <!-- HERO. No subtitle line: this module's only description string is three lines long and
              would overflow the 72px strip, so it rides the enable pill as a ToolTip instead. -->
@@ -67,58 +72,62 @@
                                 Background="{StaticResource SectionHueStudioBrush}"/>
                         <StackPanel Margin="16,8,16,8">
 
-                            <Grid Height="36" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_challenges_per_hour_1_10}">
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_challenges_per_hour_1_10}">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" MinWidth="120"/>
+                                    <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto" MinWidth="56"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str setting_per_hour}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_per_hour}" Emblem="Often">
+                                    <rows:RowLabel.Value>
+                                        <MultiBinding Converter="{x:Static rows:RowFraction.Instance}">
+                                            <Binding Path="Value" ElementName="SliderFreq"/>
+                                            <Binding Path="Maximum" ElementName="SliderFreq"/>
+                                        </MultiBinding>
+                                    </rows:RowLabel.Value>
+                                </rows:RowLabel>
                                 <Slider Grid.Column="1" Theme="{StaticResource PinkSlider}" x:Name="SliderFreq" sessionLock:SessionLock.Owned="True" Minimum="1" Maximum="10" Value="2"
                                         VerticalAlignment="Center" Margin="14,0"/>
-                                <TextBlock Grid.Column="2" x:Name="TxtFreq" Text="2" HorizontalAlignment="Right"
-                                           VerticalAlignment="Center" Foreground="{DynamicResource PinkBrush}"
-                                           FontSize="13" FontWeight="Bold"/>
+                                <rows:RowValue Grid.Column="2" x:Name="TxtFreq" Text="2" Unit="{loc:Str row_unit_an_hour}"/>
                             </Grid>
 
                             <Border Height="1" Background="{DynamicResource GlassBorderBrush}" Margin="0,6"/>
 
-                            <Grid Height="36">
+                            <Grid Theme="{StaticResource OptionRow}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str setting_difficulty}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_difficulty}" Emblem="Much"/>
                                 <ComboBox Grid.Column="1" x:Name="CmbDifficulty" sessionLock:SessionLock.Owned="True" Width="130"
                                           VerticalAlignment="Center"
-                                          Theme="{DynamicResource DarkComboBoxStyle}">
+                                          Theme="{StaticResource RowComboBoxStyle}">
                                     <ComboBoxItem Content="{loc:Str btn_easy}" Tag="0"/>
                                     <ComboBoxItem Content="{loc:Str btn_medium}" Tag="1"/>
                                     <ComboBoxItem Content="{loc:Str btn_hard}" Tag="2"/>
                                 </ComboBox>
                             </Grid>
 
-                            <Grid Height="34" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_prevent_closing_until_correctly_answered}">
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_prevent_closing_until_correctly_answered}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str setting_strict_lock}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_strict_lock}" Emblem="Lock"
+                                               IsOn="{Binding #ChkStrict.IsChecked}"/>
                                 <CheckBox Grid.Column="1" x:Name="ChkStrict"
                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                             </Grid>
 
-                            <Grid Height="34" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_bubble_count_pause_effects}">
+                            <!-- #1418: off by default. On, a round holds flashes, spirals and the
+                                 overlays the way a mandatory video does. -->
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_bubble_count_pause_effects}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str setting_bubble_count_pause_effects}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"
-                                           TextTrimming="CharacterEllipsis"/>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_bubble_count_pause_effects}" Emblem="Reacts"
+                                               IsOn="{Binding #ChkPauseEffects.IsChecked}"/>
                                 <CheckBox Grid.Column="1" x:Name="ChkPauseEffects"
                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                             </Grid>
@@ -131,20 +140,12 @@
                 </Button>
             </StackPanel>
 
-            <!-- SIDE ART. Background painted from code (ModArt.BindFeaturePlates); scrim kept verbatim. -->
+            <!-- SIDE ART -> LIVE PREVIEW (owner 2026-11-24): the card is a framed slice of a desktop where
+                 Bubble Count plays with fake content. The mod art is parked as in WPF, so nothing shows behind
+                 the preview; the card keeps its size and its AdaptiveSideArt collapse. -->
             <Border Grid.Column="1" x:Name="SideArt" Margin="10,0,0,0" CornerRadius="14"
                     BorderThickness="2" BorderBrush="{StaticResource VelvetCardBorderBrush}"
-                    VerticalAlignment="Stretch" MinHeight="200">
-                <!-- Scrim so the plate sits under the page instead of fighting it. -->
-                <Border CornerRadius="12">
-                    <Border.Background>
-                        <LinearGradientBrush StartPoint="0%,100%" EndPoint="0%,0%">
-                            <GradientStop Color="#66000000" Offset="0"/>
-                            <GradientStop Color="#00000000" Offset="0.45"/>
-                        </LinearGradientBrush>
-                    </Border.Background>
-                </Border>
-            </Border>
+                    Background="#06050D" VerticalAlignment="Stretch" MinHeight="200"/>
         </Grid>
 
     </StackPanel>
