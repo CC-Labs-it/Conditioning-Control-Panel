@@ -246,7 +246,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 var tier = OnlineMeterRules.SpentNoticePlansTier(ScrolllerAllowance.Plan, LockdownActive);
                 var notice = new FriendNotice(NoticeKind.Watch, "ccp:online-media", Loc.Get("online_meter_label"),
                     DateTimeOffset.UtcNow, OnlineMeterRules.NoticeLifetimeMs);
-                FriendNotices.Present(FriendsLanding.ActiveGameWindow() ?? FriendsLanding.Anchor(), notice, new NoticeLook
+                FriendNotices.Present(FriendsLanding.NoticeAnchor(), notice, new NoticeLook   // WPF MainWindow.OnlineMeter.cs:530
                 {
                     Line = Loc.Get("online_toast_spent"),
                     Icon = () => new Grid
