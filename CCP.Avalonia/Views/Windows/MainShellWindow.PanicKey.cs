@@ -141,6 +141,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             try { WelcomeShow.FirstShowService.Stop(); } catch (Exception ex) { Serilog.Log.Warning(ex, "Panic: first show stop failed"); }
             // WPF MainWindow.xaml.cs:1635: the weekly Super try ends here too, before any rung below returns early.
             try { global::ConditioningControlPanel.Avalonia.Controls.Super.SuperPreview.End(panic: true); } catch (Exception ex) { Serilog.Log.Warning(ex, "Panic: super preview end failed"); }
+            // WPF MainWindow.xaml.cs:1664 and :1668: the Sparkles flight with its bells and the Lights Down dim go on
+            // EVERY press, before any rung below can return (lock card, palette, grace pause, game hand-offs, chaos).
+            // The stop pass repeats both ("sparkle-flight", "lights-down"); each is safe to run twice.
+            try { Games.SparkleFlightDirector.Stop(); } catch (Exception ex) { Serilog.Log.Warning(ex, "Panic: sparkle flight stop failed"); }
+            try { Overlays.LightsDownOverlay.CloseAll(); } catch (Exception ex) { Serilog.Log.Warning(ex, "Panic: lights down close failed"); }
             try { EmiDesk.EmiDeskService.Instance.PanicSilence(); } catch (Exception ex) { Serilog.Log.Warning(ex, "EMI panic silence failed"); } // WPF MainWindow.xaml.cs:1620
             // WPF MainWindow.xaml.cs:1620: Circe's Tab safety hold, armed up here because the lock-card, palette and
             // grace-pause rungs below return before the stop pass ("chaster-hold"). A game's pause above is no panic.
