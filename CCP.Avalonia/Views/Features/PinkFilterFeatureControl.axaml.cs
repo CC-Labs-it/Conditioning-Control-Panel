@@ -47,7 +47,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             BtnChooseColor.Click += BtnChooseColor_Click;
             BtnResetColor.Click += BtnResetColor_Click;
 
-            Helpers.ModArt.BindFeaturePlates(this, "features/Pink_filter.png", HeroArt, SideArt);
+            Helpers.ModArt.BindFeaturePlates(this, "features/Pink_filter.png", HeroArt, SideArtPlate); // 7.4.5: the side card shows the live preview; the art is parked
 
             LoadFromSettings();
         }

@@ -16,6 +16,8 @@
        Checked/Unchecked/Click/...       -> wired in the constructor -->
 <UserControl xmlns:sideart="using:ConditioningControlPanel.Avalonia.Helpers" xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:feat="using:ConditioningControlPanel.Avalonia.Views.Features"
+             xmlns:pv="using:ConditioningControlPanel.Controls.Preview"
              xmlns:super="using:ConditioningControlPanel.Avalonia.Controls.Super"
              xmlns:sessionLock="using:ConditioningControlPanel.Avalonia.Views.Features"
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
@@ -69,7 +71,7 @@
                         <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
                                 Background="{StaticResource SectionHueStudioBrush}"/>
                         <StackPanel Margin="16,8,16,8">
-
+                            <feat:OptionSection Key="pinkfilter.basics" Title="{loc:Str studio_section_basics}" Theme="Main">
                             <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_filter_opacity_5_50}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
@@ -77,7 +79,7 @@
                                     <ColumnDefinition Width="Auto" MinWidth="56"/>
                                 </Grid.ColumnDefinitions>
                                 <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_opacity}" Emblem="Clear"/>
-                                <Slider Grid.Column="1" Theme="{StaticResource PinkSlider}" x:Name="SliderOpacity" sessionLock:SessionLock.Owned="True" Minimum="5" Maximum="50" Value="10"
+                                <Slider Grid.Column="1" Theme="{StaticResource PinkSlider}" x:Name="SliderOpacity" feat:OptionSection.Setting="PinkFilterOpacity" sessionLock:SessionLock.Owned="True" Minimum="5" Maximum="50" Value="10"
                                         VerticalAlignment="Center" Margin="14,0"/>
                                 <rows:RowValue Grid.Column="2" x:Name="TxtOpacity" Text="10%"/>
                             </Grid>
@@ -89,8 +91,9 @@
                                        FontSize="{x:Static rows:RowFonts.UnitSize}" Margin="44,0,0,4"
                                        Foreground="{DynamicResource TextMutedBrush}"/>
 
-                            <Border Height="1" Background="{DynamicResource GlassBorderBrush}" Margin="0,6"/>
+                            </feat:OptionSection>
 
+                            <feat:OptionSection Key="pinkfilter.look" Title="{loc:Str studio_section_look}" Theme="Look">
                             <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_pink_filter_color}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
@@ -111,15 +114,16 @@
                                 </StackPanel>
                             </Grid>
 
-                            <Border Height="1" Background="{DynamicResource GlassBorderBrush}" Margin="0,6"/>
+                            </feat:OptionSection>
 
+                            <feat:OptionSection Key="pinkfilter.extras" Title="{loc:Str studio_section_extras}" Theme="Advanced" DefaultOpen="False">
                             <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_effect_monitor}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_effect_monitor}" Emblem="Screens"/>
-                                <ComboBox Grid.Column="1" x:Name="CmbMonitor"
+                                <ComboBox Grid.Column="1" x:Name="CmbMonitor" feat:OptionSection.Setting="PinkFilterTargetMonitor"
                                           Width="180" VerticalAlignment="Center"
                                           Theme="{StaticResource RowComboBoxStyle}"/>
                             </Grid>
@@ -136,6 +140,7 @@
                                 <CheckBox Grid.Column="1" x:Name="ChkUnderEffects"
                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                             </Grid>
+                            </feat:OptionSection>
                         </StackPanel>
                     </Grid>
                 </Border>
@@ -144,18 +149,17 @@
                 <super:SuperBox x:Name="SuperBoxMain" Kind="Creep"/>
             </StackPanel>
 
-            <!-- SIDE ART. Background painted from code (ModArt.BindFeaturePlates); scrim kept verbatim. -->
+            <!-- SIDE ART -> LIVE PREVIEW (WPF 7.4.5, owner 2026-11-24): the card is a framed slice of a desktop
+                 where the effect plays with fake content (Controls/Preview/EffectPreview.cs). The mod art is still
+                 painted (ModArt), but into the plate parked in Tag, so nothing shows behind the preview; the card
+                 keeps its name, size and its AdaptiveSideArt collapse. -->
             <Border Grid.Column="1" x:Name="SideArt" Margin="10,0,0,0" CornerRadius="14"
                     BorderThickness="2" BorderBrush="{StaticResource VelvetCardBorderBrush}"
-                    VerticalAlignment="Stretch" MinHeight="200">
-                <Border CornerRadius="12">
-                    <Border.Background>
-                        <LinearGradientBrush StartPoint="0%,100%" EndPoint="0%,0%">
-                            <GradientStop Color="#66000000" Offset="0"/>
-                            <GradientStop Color="#00000000" Offset="0.45"/>
-                        </LinearGradientBrush>
-                    </Border.Background>
-                </Border>
+                    Background="#06050D" VerticalAlignment="Stretch" MinHeight="200">
+                <Border.Tag>
+                    <Border x:Name="SideArtPlate"/>
+                </Border.Tag>
+                <pv:EffectPreview Scene="pinkfilter"/>
             </Border>
         </Grid>
 
