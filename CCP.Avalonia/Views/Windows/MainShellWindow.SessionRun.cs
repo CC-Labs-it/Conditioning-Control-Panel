@@ -387,8 +387,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                             dialog.Topmost = false;
                             dialog.Activate();
                         }, DispatcherPriority.Render);
-                        if (IsVisible) _ = dialog.ShowDialogSafe(this);
-                        else dialog.Show();   // shell in the tray: an owned modal needs a visible owner
+                        // WPF :1800-1848 ShowDialog, the shell in the tray included (its Owner is the hidden main
+                        // window and the dialog shows all the same). ShowDialogSafe swaps a hidden shell for a visible
+                        // window, else opens the recap ownerless, so it is never a modal behind a hidden owner.
+                        _ = dialog.ShowDialogSafe(this);
                     }
                 }
                 catch (Exception ex) { Log.Error(ex, "Failed to show post-session log dialog"); }
