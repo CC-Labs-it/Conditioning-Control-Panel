@@ -71,6 +71,8 @@ public sealed class CompanionQuietTests
         tube.SpeechAudioPlayer = (_, _, _, done) => { audio++; done?.Invoke(); };
         Action? pending = null;
         tube.SpeechDelayScheduler = (_, fire) => { pending = fire; return () => { }; };
+        // A gap, then the preset's 0.6 s lead-in (WPF Speech.cs:646-661): run what waits until the bubble is up.
+        void Drain() { for (var i = 0; i < 3 && !tube.FindControl<Border>("SpeechBubble")!.IsVisible && pending is { } next; i++) { pending = null; next(); } }
         try
         {
             tube.Show();
@@ -92,12 +94,12 @@ public sealed class CompanionQuietTests
                     .SetValue(AvApp.WindowAwareness, DateTime.MinValue);
             var change = new ActivityChangedEventArgs(ActivityCategory.Gaming, ActivityCategory.Unknown, "Steam", "Steam");
             await tube.ReactToActivityAsync(change);
-            pending?.Invoke();
+            Drain();
             Assert.True(tube.FindControl<Border>("SpeechBubble")!.IsVisible);
             Assert.Equal(0, audio);
             tube.EndSpeechBubble();
             await tube.ReactStillOnAsync(change);
-            pending?.Invoke();
+            Drain();
             Assert.True(tube.FindControl<Border>("SpeechBubble")!.IsVisible);
             Assert.Equal(0, audio);
         }

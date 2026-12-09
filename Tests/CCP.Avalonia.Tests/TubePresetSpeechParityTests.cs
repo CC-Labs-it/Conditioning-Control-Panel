@@ -157,7 +157,7 @@ public sealed class TubePresetSpeechParityTests
             tube.SpeechDelayScheduler = static (_, fire) => { fire(); return static () => { }; };   // past the preset lead-in
             Assert.Equal(!plays, ModAudioPolicy.SuppressesGiggleSfx(modId));
             tube.GigglePriority("requested giggle", playSound: true, aiGenerated: false);
-            Assert.Equal(plays ? new[] { "giggle" } : Array.Empty<string>(), tags.Where(t => t.StartsWith("giggle")).ToArray());
+            Assert.Equal(plays ? 1 : 0, tags.Count(t => t.StartsWith("giggle")));   // "giggle (caller)" ring tag
             tube.EndSpeechBubble();
             tags.Clear();
             for (var i = 0; i < 5 && !tags.Contains("bubble-fallback"); i++)   // 4 in 5 presets take the quiet cue
