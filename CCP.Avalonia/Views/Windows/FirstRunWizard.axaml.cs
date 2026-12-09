@@ -202,8 +202,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     ///
     /// <para><see cref="Run"/> is real, and <c>MainShellWindow.FirstRun.cs</c> calls it: the
     /// shell claims the gate in its constructor and opens this window once it is on screen. The
-    /// content-folder picker is <c>MainShellWindow.PickAssetsFolder</c>, opened at once from the
-    /// button (docs/avalonia-decisions.html).</para>
+    /// content-folder picker is <c>MainShellWindow.PickAssetsFolder</c>, queued by the button and
+    /// opened on the shell once this window has closed, as WPF does.</para>
     ///
     /// <para>Step 2 commits for real: <see cref="PrepareModStep"/> spends (or, offline, latches)
     /// the picker's one-shot offer and <see cref="CommitModChoice"/> switches through the shell's
@@ -257,8 +257,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private bool _populatingLanguage;
 
-        /// <summary>The folder the Welcome step's button applied, shown on that button.</summary>
-        private string? _pickedFolder;
+        /// <summary>WPF PickAssetsFolderRequested (FirstRunWizard.xaml.cs:309): "Choose a content folder"
+        /// was pressed, so the shell's picker opens the moment this window is gone.</summary>
+        public bool PickAssetsFolderRequested { get; private set; }
 
         /// <summary>
         /// The only constructor. WPF's took the owning MainWindow so the mod commit could call
@@ -442,7 +443,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         /// <summary>
         /// Opens the wizard modally on <paramref name="owner"/> and opens the quiet window on the way
-        /// out (the folder picker already ran from its button). Never throws - a first-run screen
+        /// out (after the folder picker, when the Welcome step asked for it). Never throws - a first-run screen
         /// must never be the reason a fresh install fails to start.
         ///
         /// <para>WPF's <c>Run(MainWindow)</c> is synchronous because <c>ShowDialog</c> is;
@@ -482,7 +483,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 return;
             }
 
-            // The far side of the first run (WPF FirstRunWizard.xaml.cs:502): ten minutes in which
+            await AfterAccepted(owner, wizard.PickAssetsFolderRequested);
+        }
+
+        /// <summary>WPF Run's tail (FirstRunWizard.xaml.cs:511-526): the folder picker asked for on
+        /// the Welcome step opens now, on the shell (WPF's picker is modal, so the quiet window
+        /// opens after it answers), then the far side of the first run begins.</summary>
+        internal static async Task AfterAccepted(MainShellWindow owner, bool pickFolder)
+        {
+            if (pickFolder)
+            {
+                try { await owner.RequestPickAssetsFolder(); }
+                catch (Exception ex) { Log.Warning(ex, "[FirstRun] Assets folder picker failed"); }
+            }
+
+            // The far side of the first run (WPF FirstRunWizard.xaml.cs:524): ten minutes in which
             // passive surfaces go to the Inbox instead of popping.
             Platform.StartupLadder.BeginFirstLaunchQuiet(TimeSpan.FromMinutes(10));
             Platform.RemoteMediaOffer.FlushPending();
@@ -599,9 +614,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _txtFolderHint.Text = Str("fr8_welcome_folder_hint",
                 "Optional. Point the app at a folder of your own images and videos.");
 
-            // Keep the chosen folder if one was already picked: this method also runs on a
-            // language switch, and repainting the button would quietly un-say it.
-            _txtPickFolder.Text = _pickedFolder ?? Str("fr8_welcome_pick_folder", "Choose a content folder");
+            // Keep the queued confirmation if the folder was already asked for: this method also
+            // runs on a language switch, and repainting the button would quietly un-say it.
+            _txtPickFolder.Text = PickAssetsFolderRequested
+                ? Str("fr8_welcome_pick_folder_queued", "The folder picker opens right after this")
+                : Str("fr8_welcome_pick_folder", "Choose a content folder");
 
             _txtAgeConfirm.Text = Str("fr8_age_confirm", "I am 18 or older and I have read the content policy.");
             _txtContentPolicy.Text = Str("fr8_age_policy_link", "Read the content policy");
@@ -1073,7 +1090,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private void BtnNext_Click(object? sender, RoutedEventArgs e)
         {
-            if (!_btnPickFolder.IsEnabled) return;   // folder picker still open: finish after it answers
             if (_step == 1)
             {
                 // Belt and braces, as WPF: the button is disabled until the box is ticked, but the
@@ -1102,24 +1118,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             CloseSafely();
         }
 
-        private async void BtnPickFolder_Click(object? sender, RoutedEventArgs e)
+        private void BtnPickFolder_Click(object? sender, RoutedEventArgs e)
         {
-            // Opened here, owned by this window: WPF deferred it (FirstRunWizard.xaml.cs:1175) only
-            // to dodge a modal-on-modal Win32 folder browser, and the user saw nothing happen
-            // (docs/avalonia-decisions.html). Same guard, write and follow-ups as the shell's picker.
+            // WPF FirstRunWizard.xaml.cs:1198-1206: deferred rather than opened here, so no picker
+            // stacks over this modal; Run opens the shell's picker the instant this window is gone.
+            // (Supersedes the 2026-09-29 open-at-once row in docs/avalonia-decisions.html: wave H
+            // brings the head to WPF 7.4.5 one to one.)
+            PickAssetsFolderRequested = true;
             _btnPickFolder.IsEnabled = false;
-            if (await MainShellWindow.PickAssetsFolder(this) is { } chosen)
-            {
-                _pickedFolder = chosen;
-                _txtPickFolder.Text = chosen;
-            }
-            _btnPickFolder.IsEnabled = true;
+            _txtPickFolder.Text = Str("fr8_welcome_pick_folder_queued", "The folder picker opens right after this");
         }
 
         private void Window_PreviewKeyDown(object? sender, KeyEventArgs e)
         {
             if (e.Key != Key.Escape) return;
-            if (!_btnPickFolder.IsEnabled) { e.Handled = true; return; }   // same: don't close under the picker
             e.Handled = true;
             CloseSafely();
         }

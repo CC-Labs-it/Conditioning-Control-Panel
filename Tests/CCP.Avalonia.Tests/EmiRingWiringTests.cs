@@ -56,14 +56,14 @@ public sealed class EmiRingWiringTests
     });
 
     [Fact]
-    public Task CatalogueHidesDoorsWithNoSurfaceAndComposesInTableOrder() => WithFreshState(() =>
+    public Task CatalogueCarriesEveryDoorAndComposesInTableOrder() => WithFreshState(() =>
     {
         var ids = EmiTargets.All.Select(t => t.Id).ToList();
-        // Table order, minus exactly the doors this head cannot open.
-        var hidden = new[] { "arcademy", "spiral", "goon", "backroom" };
-        Assert.Equal(EmiDoors.All.Select(d => d.Id).Except(hidden), ids);
+        // Table order, every WPF door (lane j7: arcademy, spiral, goon and backroom have their surfaces now).
+        Assert.Equal(EmiDoors.All.Select(d => d.Id), ids);
 
-        // A brand new user: no pins, no usage, so the first six available doors in order.
+        // A brand new user without the tiers: no pins, no usage, so the first six unlocked doors in order
+        // (the Arcademy and the feed are padlocked and six unlocked cards fill the ring, as on WPF).
         var ring = EmiSuggester.Compose(EmiTargets.All).Select(s => s.Target.Id);
         Assert.Equal(new[] { "loom", "sessions", "flashes", "codex", "videos", "subliminals" }, ring);
 
