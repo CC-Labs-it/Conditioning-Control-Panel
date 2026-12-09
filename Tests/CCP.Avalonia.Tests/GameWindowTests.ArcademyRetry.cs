@@ -4,71 +4,50 @@ using System.Threading.Tasks;
 using ConditioningControlPanel.Avalonia.Views.Games;
 using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Avalonia.Views.Windows;
-using ConditioningControlPanel.Localization;
+using ConditioningControlPanel;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
 
-/// <summary>WPF MainWindow.Lab.cs:266-297 and ArcademyHostService.BootFailedThisSession: the panel's Arcademy door asks
-/// "try again?" after the last boot failed, and says so when opening throws.</summary>
+/// <summary>WPF 7.4.5 doors: the Play wall card (PlayTabView.Cards.cs:63) and the Exclusives card (MainWindow.Exclusives.cs:209)
+/// both go through LaunchExclusiveGame -> LauncherCatalogue.TryLaunch (:198-212), which never asks and only logs a throw.
+/// The "try again?" handler (MainWindow.Lab.cs:266 BtnStartArcademy_Click) has no caller, so no door asks.</summary>
 public sealed partial class GameWindowTests
 {
     [Fact]
-    public void Arcademy_PanelDoor_AsksAfterAFailedBootAndReportsAThrow() => Run((shell, _) =>
+    public void Arcademy_PanelDoors_NeverAskAfterAFailedBootAndOnlyLogAThrow() => Run((shell, _) =>
     {
-        var (oldAsk, oldShow, oldLaunch, oldBootShow) = (MainShellWindow.AskArcademyRetry, MainShellWindow.ShowArcademyOpenFailed, PlayTabView.LaunchGame, GameWindow.ShowArcademyBootError);
-        var asked = 0; var answer = false;
+        var (oldLaunch, oldBootShow, oldIn) = (PlayTabView.LaunchGame, GameWindow.ShowArcademyBootError, CoreAccount.IsLoggedInProvider);
         var launched = new List<string>();
-        var failed = new List<string>();
-        MainShellWindow.AskArcademyRetry = _ => { asked++; return Task.FromResult(answer); };
-        MainShellWindow.ShowArcademyOpenFailed = (_, body) => { failed.Add(body); return Task.CompletedTask; };
+        var dialogs = 0;
         PlayTabView.LaunchGame = launched.Add;
-        GameWindow.ShowArcademyBootError = _ => { };
+        GameWindow.ShowArcademyBootError = _ => dialogs++;
+        CoreAccount.IsLoggedInProvider = () => true;
         GameWindow.ArcademyBootFailedThisSession = false;
         var w = new GameWindow(GameWindow.ArcademySpec);
-        var w2 = new GameWindow(GameWindow.ArcademySpec);
         try
         {
-            // No failure yet: straight through, no question.
-            Assert.True(shell.LaunchPlayArcademyAsync().IsCompleted);
-            Assert.Equal(new[] { "arcademy" }, launched);
-            Assert.Equal(0, asked);
-
-            // A page boot-error remembers the failure for the next click.
+            // A page boot-error remembers the failure (WPF BootFailedThisSession) ...
             w.Show();
             w.HandleMessage("{\"type\":\"boot-error\",\"msg\":\"renderer failed\"}");
             Assert.True(GameWindow.ArcademyBootFailedThisSession);
-            Assert.Null(GameWindow.OpenForTests("arcademy"));
+            Assert.Equal(1, dialogs);   // the boot error itself is said once, by the window (WPF :5986-6005)
 
-            // "No" spares a second black window; "Yes" opens it.
-            answer = false;
-            shell.LaunchPlayArcademyAsync().GetAwaiter().GetResult();
-            Assert.Equal(1, asked);
-            Assert.Single(launched);
-            answer = true;
-            shell.LaunchPlayArcademyAsync().GetAwaiter().GetResult();
-            Assert.Equal(2, asked);
-            Assert.Equal(2, launched.Count);
+            // ... and still both panel doors open the Arcademy straight away, with no question.
+            shell.LaunchPlayLauncherGame("arcademy");                 // Play wall card
+            shell.OpenExclusiveFeature("arcademy");                  // Exclusives card
+            Assert.Equal(new[] { "arcademy", "arcademy" }, launched);
+            Assert.Equal(1, dialogs);
 
-            // A boot that reaches ready clears the memory: no question next time.
-            w2.Show();
-            w2.HandleMessage("{\"type\":\"ready\"}");
-            Assert.False(GameWindow.ArcademyBootFailedThisSession);
-            w2.Close();
-            shell.LaunchPlayArcademyAsync().GetAwaiter().GetResult();
-            Assert.Equal(2, asked);
-            Assert.Equal(3, launched.Count);
-
-            // Opening throws: WPF's arcademy_open_failed_body with the reason.
+            // Opening throws: logged only, as TryLaunch does; nothing escapes the click.
             PlayTabView.LaunchGame = _ => throw new InvalidOperationException("no web runtime");
-            shell.LaunchPlayArcademyAsync().GetAwaiter().GetResult();
-            Assert.Equal(Loc.GetF("arcademy_open_failed_body", "no web runtime"), Assert.Single(failed));
-            Assert.Contains("no web runtime", failed[0]);
+            shell.LaunchPlayLauncherGame("arcademy");
+            Assert.Equal(1, dialogs);
         }
         finally
         {
-            w.Close(); w2.Close();
-            (MainShellWindow.AskArcademyRetry, MainShellWindow.ShowArcademyOpenFailed, PlayTabView.LaunchGame, GameWindow.ShowArcademyBootError) = (oldAsk, oldShow, oldLaunch, oldBootShow);
+            w.Close();
+            (PlayTabView.LaunchGame, GameWindow.ShowArcademyBootError, CoreAccount.IsLoggedInProvider) = (oldLaunch, oldBootShow, oldIn);
             GameWindow.ArcademyBootFailedThisSession = false;
         }
     });

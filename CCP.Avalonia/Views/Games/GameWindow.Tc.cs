@@ -252,17 +252,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         }
 
         /// <summary>WPF OpenTierCard: the run holds (suspend focus) until this window is active again. A patron whose
-        /// grant died on this PC gets Reconnect instead. Lockdown refuses the door before the run is held (PLAYBOOK P05,
-        /// as every other door on this head).</summary>
+        /// grant died on this PC gets Reconnect instead. WPF (TcHostService.cs:319-331) has no Lockdown check here and
+        /// docs/avalonia-decisions.html records no owner decision against it, so the card opens during Lockdown as well.</summary>
         private void OpenTcTierCard()
         {
-            if (MainShellWindow.LockdownActive) { Log.Information("Tc: tier card refused during Lockdown"); return; }
-            if (MainShellWindow.Current is not { } shell) return;
             Post(TcHostRules.Suspend(true, TcHostRules.ReasonFocus));
             _tcFocusHeld = true;
             StopTcPulse();   // the run is held: the toy goes quiet with it (WPF TcHostService.cs:317)
-            shell.OpenPricedCard(null, 1);
+            TcShell()?.OpenTierCardFromGame(1);
         }
+        /// <summary>The shell the card opens over (WPF App.MainWindowRef); tests hand theirs.</summary>
+        internal static Func<MainShellWindow?> TcShell = () => MainShellWindow.Current;
 
         private void OnTcActivated(object? sender, EventArgs e)
         {

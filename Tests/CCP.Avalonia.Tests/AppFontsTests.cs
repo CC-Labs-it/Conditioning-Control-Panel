@@ -99,12 +99,14 @@ public sealed class AppFontsTests
         {
             ("Impact, Arial Black, Segoe UI", FontWeight.Bold, "Anton", 400),
             ("Segoe UI", FontWeight.Normal, "CCP Sans", 400),
+            // WPF draws Medium from Segoe UI Semibold (lane-q6.log); Avalonia's own nearest match would draw Regular.
+            ("Segoe UI", FontWeight.Medium, "CCP Sans", 600),
             ("Segoe UI", FontWeight.SemiBold, "CCP Sans", 600),
             ("Segoe UI", FontWeight.Bold, "CCP Sans", 700),
             ("Comic Sans MS, Segoe UI", FontWeight.Normal, "Comic Neue", 400),
             ("Comic Sans MS", FontWeight.Bold, "Comic Neue", 700),
-            // The bundled Inter package tops out at Bold (as before this mapping); Selawik's own max is Bold too.
-            ("Segoe UI Black, Segoe UI", FontWeight.Black, "Inter", 700),
+            // Segoe UI Black is a Segoe UI face in WPF, so its stand-in is CCP Sans too (Bold, emboldened: no Black cut).
+            ("Segoe UI Black, Segoe UI", FontWeight.Black, "CCP Sans", 700),
             ("$Default", FontWeight.Normal, "CCP Sans", 400),
         })
         {
@@ -136,13 +138,14 @@ public sealed class AppFontsTests
     });
 
     /// <summary>The default face must reach controls, not only FontManager: a theme resource
-    /// (Fluent ContentControlThemeFontFamily) naming Inter would keep every unstyled label in Inter.</summary>
+    /// (Fluent ContentControlThemeFontFamily) naming Inter would keep every unstyled label in Inter.
+    /// Type faces 2026-12-09: Segoe UI on Windows (what WPF 7.4.5 draws), CCP Sans elsewhere.</summary>
     [Fact]
-    public Task UnstyledTextDrawsTheDefaultFaceOffWindows() => AvaloniaTestDispatcher.RunAsync(() =>
+    public Task UnstyledTextDrawsTheDefaultFace() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         EnsureApplication();
-        if (OperatingSystem.IsWindows()) return Task.CompletedTask;
         if (FontManager.Current.DefaultFontFamily.Name != new FontFamily(AppFonts.Default).Name) return Task.CompletedTask;
+        var expected = OperatingSystem.IsWindows() ? "Segoe UI" : "CCP Sans";
         var text = new TextBlock { Text = "Settings" };
         var button = new Button { Content = "Start" };
         var host = new Window { Content = new StackPanel { Children = { text, button } } };
@@ -150,15 +153,84 @@ public sealed class AppFontsTests
         try
         {
             Dispatcher.UIThread.RunJobs();
-            foreach (var family in new[] { text.FontFamily, button.FontFamily })
+            Assert.True(Application.Current!.TryFindResource("ContentControlThemeFontFamily", out var theme));
+            Assert.Equal(new FontFamily(AppFonts.Default).Name, Assert.IsType<FontFamily>(theme).Name);
+            foreach (var family in new[] { text.FontFamily, button.FontFamily, host.FontFamily })
             {
                 Assert.True(FontManager.Current.TryGetGlyphTypeface(new Typeface(family), out var face), family.ToString());
-                Assert.True(face!.FamilyName.StartsWith("CCP Sans", StringComparison.Ordinal), $"{family} -> {face.FamilyName}");
+                Assert.True(face!.FamilyName == expected, $"{family} -> {face.FamilyName}");
             }
         }
         finally { host.Close(); }
         return Task.CompletedTask;
     });
+
+    /// <summary>Type faces 2026-12-09: the per-system rule. Windows draws the system Segoe UI and maps nothing but
+    /// Fredoka; every other system draws the bundled CCP Sans for every Segoe UI name WPF writes.</summary>
+    [Fact]
+    public void TheDefaultFaceIsWpfsSegoeUiOnWindowsAndItsStandInElsewhere()
+    {
+        Assert.Equal("Segoe UI", AppFonts.DefaultFor(windows: true));
+        Assert.Equal(AppFonts.UiSans, AppFonts.DefaultFor(windows: false));
+        var win = AppFonts.Options(systemEmoji: false, windows: true);
+        Assert.Equal("Segoe UI", win.DefaultFamilyName);
+        Assert.Equal(new[] { "Fredoka" }, win.FontFamilyMappings!.Keys);
+        var linux = AppFonts.Options(systemEmoji: false, windows: false);
+        Assert.Equal(AppFonts.UiSans, linux.DefaultFamilyName);
+        foreach (var (name, family) in new[]
+        {
+            ("Segoe UI", "CCP Sans"), ("Segoe UI Semibold", "CCP Sans Semibold"), ("Segoe UI Light", "CCP Sans Light"),
+            ("Segoe UI Black", "CCP Sans Black"), ("Impact", "Anton"), ("Comic Sans MS", "Comic Neue"), ("Consolas", "Noto Sans Mono"),
+        })
+            Assert.Equal(family, linux.FontFamilyMappings![name].Name);
+    }
+
+    /// <summary>On Windows "Segoe UI" draws, weight by weight, the face WPF 7.4.5 draws (measured with WPF's own
+    /// Typeface.TryGetGlyphTypeface, lane-q6.log): Medium is Semibold and ExtraBold is Black, never a synthetic bold.</summary>
+    [Fact]
+    public Task OnWindowsSegoeUiDrawsWpfsFaceForEachWeight() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        EnsureApplication();
+        if (!OperatingSystem.IsWindows()) return Task.CompletedTask;
+        foreach (var (weight, family, face) in WpfSegoeUi)
+        {
+            Assert.True(FontManager.Current.TryGetGlyphTypeface(new Typeface(new FontFamily("Segoe UI"), FontStyle.Normal, weight), out var g), weight.ToString());
+            Assert.True(g!.FamilyName == family && (int)g.Weight == face && g.FontSimulations == FontSimulations.None,
+                $"{weight} -> {g.FamilyName} {(int)g.Weight} {g.FontSimulations}");
+        }
+        return Task.CompletedTask;
+    });
+
+    /// <summary>The bundled stand-in answers each weight with the Segoe UI face WPF would draw, on any host (the
+    /// collection is registered on every system): Medium -> Semibold, ExtraBold/Black -> its heaviest (Bold, emboldened).</summary>
+    [Fact]
+    public Task TheSegoeUiStandInDrawsWpfsWeightForEachAskedWeight() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        EnsureApplication();
+        AppFonts.EnsureUiSans(FontManager.Current);
+        foreach (var (weight, _, face) in WpfSegoeUi)
+        {
+            Assert.True(FontManager.Current.TryGetGlyphTypeface(new Typeface(new FontFamily(AppFonts.UiSans), FontStyle.Normal, weight), out var g), weight.ToString());
+            Assert.StartsWith("CCP Sans", g!.FamilyName);
+            if (face < 900)
+                Assert.True((int)g.Weight == face && g.FontSimulations == FontSimulations.None, $"{weight} -> {g.FamilyName} {(int)g.Weight} {g.FontSimulations}");
+            else
+                Assert.True(g.FontSimulations.HasFlag(FontSimulations.Bold), $"{weight} -> {g.FamilyName} {(int)g.Weight} {g.FontSimulations}");
+        }
+        Assert.True(FontManager.Current.TryGetGlyphTypeface(new Typeface(new FontFamily(AppFonts.UiSansBlack)), out var black));
+        Assert.True(black!.FontSimulations.HasFlag(FontSimulations.Bold), $"{black.FamilyName} {black.FontSimulations}");
+        Assert.Equal(FontWeight.SemiBold, ConditioningControlPanel.Avalonia.Platform.UiSansFontCollection.SegoeUiWeight(FontWeight.Medium));
+        Assert.Equal(FontWeight.Black, ConditioningControlPanel.Avalonia.Platform.UiSansFontCollection.SegoeUiWeight(FontWeight.ExtraBold));
+        return Task.CompletedTask;
+    });
+
+    // WPF 7.4.5 on Segoe UI (Windows 11, measured 2026-12-09): asked weight -> the face's family and weight.
+    private static readonly (FontWeight Weight, string Family, int Face)[] WpfSegoeUi =
+    {
+        (FontWeight.Light, "Segoe UI Light", 300), (FontWeight.Normal, "Segoe UI", 400), (FontWeight.Medium, "Segoe UI Semibold", 600),
+        (FontWeight.SemiBold, "Segoe UI Semibold", 600), (FontWeight.Bold, "Segoe UI", 700),
+        (FontWeight.ExtraBold, "Segoe UI Black", 900), (FontWeight.Black, "Segoe UI Black", 900),
+    };
 
     // Deliberately bypass Program.BuildAvaloniaApp, as the headless hosts and designer do.
     [Fact]

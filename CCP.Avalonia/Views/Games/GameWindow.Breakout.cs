@@ -199,12 +199,13 @@ internal sealed partial class GameWindow
     internal static Action<string> BreakoutNoteEvent { get; set; } = key => App.FeatureDayLog?.Note(key);
     private bool _breakoutSwitchPending;
 
-    // WPF BackRoomHostService.cs:295-325: focus, ask with No as default, then replace.
+    // WPF BackRoomHostService.cs:295-325: focus, ask with No as default, then replace. The room, Breakout and the demo
+    // share WPF's one host, so the same question stands between any two of them (IsRoomHostGame).
     internal static Func<GameWindow, Task<bool>> ConfirmBreakoutSwitch = owner =>
         MessageDialog.ConfirmAsync(owner, Loc.Get("launcher_switch_title"), Loc.Get("launcher_switch_body"),
             defaultToCancel: true, okText: Loc.Get("btn_yes"), cancelText: Loc.Get("btn_no"));
 
-    private async Task SwitchBreakoutAsync(string id)
+    private async Task SwitchRoomHostAsync(string id)
     {
         if (_breakoutSwitchPending) return;
         _breakoutSwitchPending = true;

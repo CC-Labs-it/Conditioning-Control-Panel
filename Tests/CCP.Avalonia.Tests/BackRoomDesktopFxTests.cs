@@ -193,6 +193,7 @@ public sealed class BackRoomDesktopFxTests
     {
         public readonly List<string> Calls = new();
         public readonly List<double> Drain = new();
+        public readonly List<string> Kinds = new();
         public (int Amount, int? Ms, int Size, BurstLook Look, CancellationTokenSource Owner)? Burst;
         public CancellationTokenSource? StoppedBurst;
         public (FxRgb Color, double Peak, string? Path, PxRect? Screen)? Wash;
@@ -210,7 +211,7 @@ public sealed class BackRoomDesktopFxTests
         {
             Burst = (a, ms, size, look, owner) => seen.Burst = (a, ms, size, look, owner),
             StopBurst = owner => seen.StoppedBurst = owner,
-            DrainHold = o => { seen.Calls.Add("hold"); seen.Drain.Add(o); },
+            DrainHold = (o, kind) => { seen.Calls.Add("hold"); seen.Drain.Add(o); seen.Kinds.Add(kind); },
             DrainRamp = o => { seen.Calls.Add("ramp"); seen.Drain.Add(o); },
             DrainRelease = () => seen.Calls.Add("release"),
             WashShow = (c, p, path, px, shown) => { seen.Wash = (c, p, path, px); shown(); },
@@ -282,6 +283,20 @@ public sealed class BackRoomDesktopFxTests
         Assert.Equal("release", seen.Calls.Last());
         fx.ReleaseBrainDrain();
         Assert.Single(seen.Calls, c => c == "release");
+    }
+
+    // WPF BackRoomFxServices.cs:284-301: the kind reaches ShowOverlaySustained, so the melt step is StartBrainDrainBlur(melt: true),
+    // and a step of the other kind hides the held one first.
+    [Fact]
+    public void TheMeltStepHoldsTheMeltKindAndASwitchLetsTheHazeGoFirst()
+    {
+        var (fx, seen, _) = Desktop();
+        fx.BrainDrain(5000, BackRoomFxPlan.HazeLevel, melt: false);
+        fx.BrainDrain(5000, BackRoomFxPlan.MeltAlpha, melt: true);
+        Assert.Equal(new[] { "braindrain", "braindrain_melt" }, seen.Kinds);
+        Assert.Equal(new[] { "hold", "release", "hold" }, seen.Calls);
+        fx.BrainDrain(5000, BackRoomFxPlan.MeltAlpha, melt: true);
+        Assert.Equal(new[] { "hold", "release", "hold", "hold" }, seen.Calls);   // the same kind again re-holds, no release
     }
 
     [Fact]
@@ -656,7 +671,10 @@ public sealed class BackRoomDesktopFxTests
             Assert.True(BubblePayloadHost.MeltActive);
             var veil = BubblePayloadHost.Melt[0];
             Still(veil, "haze");
-            fx.BrainDrain(4000, BackRoomFxPlan.MeltAlpha, melt: true);
+            fx.BrainDrain(4000, BackRoomFxPlan.MeltAlpha, melt: true);   // WPF :287 lets the haze go, then holds the melt
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(BubblePayloadHost.MeltActive);
+            veil = BubblePayloadHost.Melt[0];
             BubblePayloadHost.DeeperDrainRamp(BackRoomFxPlan.MeltAlpha);
             Still(veil, "melt-peak");
             fx.ReleaseBrainDrain();

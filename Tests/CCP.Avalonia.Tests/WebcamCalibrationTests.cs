@@ -537,9 +537,50 @@ public sealed class WebcamCalibrationTests
             WebcamTracker.SourceFactory = () => new ClosedSource();
             Assert.False(tracker.Start());
             Dispatcher.UIThread.RunJobs();
-            Assert.Equal(tracker.LastError, shell.WebcamLoadingSplashForTests!.FindControl<TextBlock>("TxtStatus")!.Text);
+            // WPF MainWindow.LabTab.cs:646-648: no camera opened reads as CameraDenied, WPF's fixed line, not the tracker's text.
+            Assert.Equal(WebcamTrackingState.CameraDenied, tracker.State);
+            Assert.Equal("Camera access denied — enable it in Windows Settings ▸ Privacy ▸ Camera, then try again.",
+                shell.WebcamLoadingSplashForTests!.FindControl<TextBlock>("TxtStatus")!.Text);
         }
         finally { tracker.OnStartupProgress -= spy; shell.Close(); }
+    });
+
+    // WPF MainWindow.LabTab.cs:637-656, the three fixed lines; every other state leaves the splash up.
+    [Theory]
+    [InlineData(WebcamTrackingState.CameraInUse, true, "Camera unavailable — it may be in use by another app, or blocked by antivirus / Windows camera privacy.")]
+    [InlineData(WebcamTrackingState.CameraDenied, true, "Camera access denied — enable it in Windows Settings ▸ Privacy ▸ Camera, then try again.")]
+    [InlineData(WebcamTrackingState.Error, true, "Eye-tracking engine failed to start. See the webcam debug log for details.")]
+    [InlineData(WebcamTrackingState.Stopped, true, null)]
+    [InlineData(WebcamTrackingState.Starting, false, null)]
+    [InlineData(WebcamTrackingState.Tracking, false, null)]
+    [InlineData(WebcamTrackingState.FaceLost, false, null)]
+    public void WebcamSplashSpeaksWpfsThreeLines(WebcamTrackingState state, bool ends, string? line)
+    {
+        Assert.Equal(ends, MainShellWindow.WebcamSplashEnds(state, out var shown));
+        Assert.Equal(line, shown);
+    }
+
+    [Fact]
+    public void AFailedModelLoadShowsWpfsEngineLine() => WithTracker(start: false, (tracker, _) =>
+    {
+        var shell = new MainShellWindow();
+        shell.Show();
+        Dispatcher.UIThread.RunJobs();
+        Action<double, string> spy = (_, _) => { };
+        tracker.OnStartupProgress += spy;
+        var oldDir = WebcamTracker.ModelDir;
+        try
+        {
+            tracker.Stop();
+            WebcamTracker.ModelDir = Path.Combine(Path.GetTempPath(), "ccp-q5-no-models-" + Guid.NewGuid().ToString("N"));
+            Assert.False(tracker.Start());
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(WebcamTrackingState.Error, tracker.State);
+            Assert.NotNull(tracker.LastError);   // the tracker's own text stays in the log
+            Assert.Equal("Eye-tracking engine failed to start. See the webcam debug log for details.",
+                shell.WebcamLoadingSplashForTests!.FindControl<TextBlock>("TxtStatus")!.Text);
+        }
+        finally { WebcamTracker.ModelDir = oldDir; tracker.OnStartupProgress -= spy; shell.Close(); }
     });
 
     /// <summary>Opens only when the test releases it, so a Stop can land mid-start deterministically.</summary>

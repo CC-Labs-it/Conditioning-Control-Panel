@@ -149,16 +149,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             catch (Exception ex) { Log.Warning(ex, "[Game] gate for {Id} threw; refused", spec.Id); return false; }
         }
 
+        /// <summary>WPF runs the Back Room, Breakout and the Breakout demo in ONE host window (BackRoomHostService.LaunchCore
+        /// :308-328): one of them is open at a time, and opening another asks before it replaces the open one.</summary>
+        internal static bool IsRoomHostGame(string id) => id is BackRoomId or "breakout" or BreakoutDemoId;
+
         private static GameWindow? LaunchWindow(Game spec, bool gated = false, string? room = null,
             Windows.MainShellWindow? panel = null, bool duckMainWindow = true)
         {
             GameWindow? live;
             lock (Open) live = Open.FirstOrDefault(w => string.Equals(w.Spec.Id, spec.Id, StringComparison.OrdinalIgnoreCase)
-                || ((spec.Id is "breakout" or "breakoutdemo") && w.IsBreakout));
+                || (IsRoomHostGame(spec.Id) && IsRoomHostGame(w.Spec.Id)));
             if (live != null)
             {
                 // WPF BreakoutHostService.LaunchFull gates even a focus of the live game.
                 if (spec.Id == "breakout" && !BreakoutGate()) return null;
+                // WPF BackRoomHostService.cs:312-318: the room's sign-in check runs before the switch question.
+                if (spec.Id == BackRoomId && live.Spec.Id != BackRoomId && !PassesGate(spec)) return null;
                 live.HandoffRaceRoom(room);
                 // #4286: a feed the WM hid (ghost restored on hide) comes back with its door.
                 if (live.Spec.Id == FypId && !live.IsVisible) live.Show();
@@ -171,9 +177,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 // WPF PieceByPieceHostService.cs:165 and DtrhHostService.cs:142: reopening returns the page its keyboard too.
                 if (live.Spec.Id == PbpId || live.IsDtrh)
                     Dispatcher.UIThread.Post(() => { if (!live._closing) live.Web.FocusPage(); }, DispatcherPriority.Loaded);
-                if (live.IsBreakout && live.Spec.Id != spec.Id)
+                if (live.Spec.Id != spec.Id && IsRoomHostGame(live.Spec.Id))
                 {
-                    _ = live.SwitchBreakoutAsync(spec.Id);
+                    _ = live.SwitchRoomHostAsync(spec.Id);
                     return null; // the existing run stays alive until the user answers
                 }
                 return live;
@@ -314,6 +320,27 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         internal const string ChromiumCompositionArguments =
             "--disable-direct-composition-video-overlays --disable-features=CalculateNativeWinOcclusion";
 
+        /// <summary>WPF ExtraBrowserArguments for the room and the four games that ride the hosted profile here: the Back Room
+        /// and Breakout (one host, BackRoomHostService.cs:30,370,376), Racing Thoughts Classic (CaucusHostService.cs:194,207),
+        /// Glassroad (GlassroadHostService.cs:114,121) and Goon (GoonHostService.cs:293,309-312), whose match is a live shared
+        /// clock Chromium must not throttle behind another window. Windows only: WebKitGTK plays without a gesture by default
+        /// (media-playback-requires-user-gesture FALSE, website-policies autoplay ALLOW, and the 12.1 adapter sets neither).
+        /// Each string is a constant and has its own folder, because WebView2 refuses a folder reopened with other
+        /// arguments (AGENTS.md).</summary>
+        internal static (string Arguments, string Folder)? HostedBrowserOptions(string id) => id switch
+        {
+            BackRoomId or "breakout" or BreakoutDemoId => (AutoplayArgument, "browser_data_avalonia_backroom"),
+            "raceclassic" => (AutoplayArgument, "browser_data_avalonia_race"),
+            GlassroadId => (AutoplayArgument, "browser_data_avalonia_glassroad"),
+            GoonId => (GoonBrowserArguments, "browser_data_avalonia_goon"),
+            _ => null,
+        };
+
+        internal const string AutoplayArgument = "--autoplay-policy=no-user-gesture-required";
+        /// <summary>WPF GoonHostService.cs:305-312: a match is a live shared clock; Chromium must not throttle its timers in a
+        /// backgrounded or occluded window, or Alt-Tab alone desyncs the duel.</summary>
+        internal const string GoonBrowserArguments = AutoplayArgument + " --disable-background-timer-throttling --disable-backgrounding-occluded-windows";
+
         internal static void ConfigureHostedPageMotion(WebViewEnvironmentRequestedEventArgs args)
         {
             args.EnableDevTools = false;   // WPF ChaosWebViewHost.cs:1527, every engine
@@ -356,6 +383,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 var motion = CoreSettings.Current.MotionLevel == ConditioningControlPanel.Models.MotionLevel.Off ? "reduce" : "motion";
                 Web.WindowsUserDataFolder = System.IO.Path.Combine(CorePaths.UserData, "browser_data_avalonia_dtrh_" + motion);
                 Web.BrowserProcessFailed += () => RecoverDtrh("process-failed");
+            }
+            if (HostedBrowserOptions(spec.Id) is { } hosted)
+            {
+                Web.WindowsBrowserArguments = hosted.Arguments;
+                Web.WindowsUserDataFolder = System.IO.Path.Combine(CorePaths.UserData, hosted.Folder);
             }
             if (spec.Id == "arcademy") WireArcademy();
             if (IsTc) WireTc();   // own profile and autoplay, before the native view (GameWindow.Tc.cs)
@@ -402,7 +434,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             }
             Opened += (_, _) => { RegisterOpen(this); if (!_memoryGuardAcquired) { _memoryGuardAcquired = true; Platform.WebProcessMemoryGuard.Acquire(); } if (IsRace) StartRace(); if (IsDtrh) StartDtrh(); if (Spec.Id == "arcademy") StartArcademyWatch(); StartBreakoutAccessWatch(); };
             Activated += (_, _) => { FunnelPageMessage.OnAppActivated(); ResumeBreakoutAfterPanic(DateTime.Now); };   // WPF's Application.Activated covers every window
-            Closing += (_, _) => { _closing = true; _backRoomFx?.CancelAll(); if (IsBreakout) StopBreakoutHaptic(); CancelRaceFetch(); CancelRaceLaunch(); };
+            Closing += (_, _) => { _closing = true; _backRoomFx?.CancelAll(); if (IsBreakout) { StopBreakoutHaptic(); StopBreakoutVoice(); } CancelRaceFetch(); CancelRaceLaunch(); };
             Closed += (_, _) => { UnregisterOpen(this); StopPayload(); if (_memoryGuardAcquired) { _memoryGuardAcquired = false; Platform.WebProcessMemoryGuard.Release(); } DisposeRace(); DisposeDtrh(); if (Spec.Id == "arcademy") StopArcademyWatch(); if (Spec.Id == FypId) { DisableFypEyes(); CloseFypVisit(); } StopBreakoutAccessWatch(); DisposeBreakoutMedia(); _raceRooms.Clear(); Platform.MemoryTrim.Trim("game-window-close", compactLoh: true); };
             // WPF BackRoom/BackRoomHostService.cs:390,792: Breakout presence lasts until close.
             if (spec.Id == BreakoutDemoId || spec.Id == "breakout")
@@ -439,6 +471,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     if (ready && _goonNavigationConfirmed && !_closing)
                         HandleMessage("{\"type\":\"ready\"}");
                 };
+                GoonTransferCacheStart();   // WPF GoonHostService.cs:256-263, before the page can ask the cache anything
                 Opened += (_, _) => StartGoonWatch();
                 Closing += (_, e) => { if (e.CloseReason is WindowCloseReason.ApplicationShutdown or WindowCloseReason.OSShutdown) CancelGoonRestore(); };
                 Closed += (_, _) => { StopGoonWatch(); CloseGoonInbox(); RestoreGoonPanel(); };
@@ -617,6 +650,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 case "haptic" when IsBreakout:
                     HandleBreakoutHaptic(o);
                     break;
+                case "word.speak" when IsBreakout:
+                    HandleBreakoutWord(o);   // WPF BackRoomBridge.cs:218 via BackRoomHostService Voice (:431)
+                    break;
+                case "word.stop" when IsBreakout:
+                    StopBreakoutVoice();
+                    break;
                 case "room-option" when IsBreakout:
                     HandleBreakoutOption(o);   // #3921
                     break;
@@ -685,7 +724,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 case "exit":
                     // The page winds down and answers exit-done; WPF's ArmExitWatchdog closes it anyway.
                     _backRoomFx?.CancelAll();
-                    if (IsBreakout) StopBreakoutHaptic();
+                    if (IsBreakout) { StopBreakoutHaptic(); StopBreakoutVoice(); }
                     if (Spec.Id == GoonId) ConditioningControlPanel.Services.GoonGame.GoonToyCues.Close();
                     _shellExiting = true;   // on its way out: it no longer keeps an Escape (GameWindow.Escape.cs)
                     DispatcherTimer.RunOnce(Close, TimeSpan.FromMilliseconds(1200));

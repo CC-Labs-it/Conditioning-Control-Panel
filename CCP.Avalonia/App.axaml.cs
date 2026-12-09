@@ -160,8 +160,8 @@ namespace ConditioningControlPanel.Avalonia
         {
             var memory = new ConditioningControlPanel.Services.Awareness.StubCompanionMemory();
             var scorer = new ConditioningControlPanel.Services.Awareness.WorthinessScorer();
-            var arbiter = new ConditioningControlPanel.Services.Awareness.ReactionArbiter(scorer: scorer, memory: memory)
-                { SilentOnCancel = true };   // docs/avalonia-decisions.html: a stop or panic never falls back to a bark
+            // As WPF :3091-3099: a cancelled request falls back to a bark (ReactionArbiter.cs:161-163), decision 2026-12-09.
+            var arbiter = new ConditioningControlPanel.Services.Awareness.ReactionArbiter(scorer: scorer, memory: memory);
             ConditioningControlPanel.Services.Awareness.AwarenessLive.Memory = memory;   // WPF :3103, the wipe forgets it
             return new ConditioningControlPanel.Services.Awareness.AwarenessObserver(ledger, scorer, arbiter, memory, null,
                 foreground, input, microphone, null, new AwarenessAppStateProbe(), null);
@@ -603,6 +603,7 @@ namespace ConditioningControlPanel.Avalonia
             // WPF App.xaml.cs:317/327: discard stale voice context on a switch or content replacement.
             CoreModsHooks.ModSwitched = name => Brain?.OnModSwitched(name);
             CoreModsHooks.CloseDtrhHost = Views.Games.GameWindow.CloseDtrhForModSwitch;
+            CoreModsHooks.CloseArcademyHost = Views.Games.GameWindow.CloseArcademy;   // WPF App.xaml.cs:372 CloseActive
             // WPF App.xaml.cs:358: drop cached art (the startup prewarm and the program art chains)
             // before mod or pack change notifications.
             CoreModsHooks.ClearModResourceCache = () => { Helpers.StartupArt.InvalidateOverrides(); Helpers.ModArt.ClearModCache(); };
@@ -1072,9 +1073,10 @@ namespace ConditioningControlPanel.Avalonia
             Views.Chaos.ChaosStoryCards.WireDirector();   // WPF App.xaml.cs:509-513: the Madam's voice and story cards
             Platform.FontGuard.Startup.Verify(Resources, OperatingSystem.IsWindows()); // before any window, including the splash
             // Fluent names Inter for every control (ContentControlThemeFontFamily "fonts:Inter#Inter, $Default"), so the
-            // FontManager default alone never reached the UI. Off Windows, unstyled text draws WPF's Segoe UI stand-in.
-            if (!OperatingSystem.IsWindows())
-                Resources["ContentControlThemeFontFamily"] = new global::Avalonia.Media.FontFamily(Platform.AppFonts.Default);
+            // FontManager default alone never reached the UI. Unstyled text draws what WPF draws: Segoe UI on Windows,
+            // its bundled stand-in elsewhere (type faces decision 2026-12-09).
+            Platform.AppFonts.EnsureUiSans(global::Avalonia.Media.FontManager.Current);
+            Resources["ContentControlThemeFontFamily"] = new global::Avalonia.Media.FontFamily(Platform.AppFonts.Default);
             ConditioningControlPanel.Services.PlayerLook.KnownIdsProvider = () =>
                 (ConditioningControlPanel.Services.ShopCosmeticsRegistry.AllAvatarIds(), ConditioningControlPanel.Services.ShopCosmeticsRegistry.FrameIds());
             Controls.ButtonAccessibleName.Install();   // a panel-content button is not read as its type name
@@ -1688,6 +1690,10 @@ namespace ConditioningControlPanel.Avalonia
                     Console.WriteLine($"[Audio] LibVLC unavailable, audio disabled: {ex.Message}");
                     Serilog.Log.Warning(ex, "[Audio] LibVLC unavailable; audio disabled on this head");
                 }
+                // WPF App.xaml.cs:269-271: the transfer cache's pool, its animated-webp test and its video engine.
+                ConditioningControlPanel.Services.Transfer.AssetCompressionPlanner.ActivePool = ConditioningControlPanel.Services.Chaos.GameMediaManifest.EnumerateActive;
+                ConditioningControlPanel.Services.Transfer.AssetCompressionPlanner.IsAnimatedWebp = ConditioningControlPanel.Services.Arcademy.ArcademyLocalAssets.IsAnimatedWebpFile;
+                Platform.VideoTranscodeEngines.Install();
                 _winterSounds ??= new Platform.WinterSounds();
                 // WPF App.xaml.cs:3469: the audio player with a playlist, its own player, list and level from the
                 // settings. Cheap; nothing opens until the first Play (no libvlc = no track opens).
@@ -1720,6 +1726,9 @@ namespace ConditioningControlPanel.Avalonia
                 Sessions.Stopped += (_, _) => Controls.AmbientFxCanvas.Env.SyncShowRunning();
                 Sessions.Started += Services.Season.WinterSeason.RaiseChanged;
                 Sessions.Stopped += (_, _) => Services.Season.WinterSeason.RaiseChanged();
+                // WPF SessionEngine.cs:1766: the restored settings go through ApplySessionSettings ->
+                // LoadSettings, which refreshes the Takeover voice hint (TakeoverVoiceHint).
+                Sessions.Stopped += (_, _) => Views.Tabs.TakeoverVoiceHint.NoteSettingsReloaded();
                 IntakePunchCard = new IntakePunchCardService();
                 WireIntakeSessionCredit(Sessions);
                 // WPF Services/Session/SessionEngine.cs:396: clear session presence on every stop.
@@ -1987,6 +1996,8 @@ namespace ConditioningControlPanel.Avalonia
                 {
                     try { Views.Games.GameWindow.LaunchDtrhFromArgs(desktop.Args); }
                     catch (Exception ex) { Serilog.Log.Warning(ex, "--dtrh launch failed"); }
+                    // WPF App.xaml.cs:4105-4234, after --dtrh: --race, --race-track, --race-cloud, --goon, --fyp, --arcademy.
+                    Views.Games.GameWindow.LaunchShortcutsFromArgs(desktop.Args);
                 }, DispatcherPriority.ApplicationIdle);
                 var boot = Views.Windows.LauncherWindow.Boot;
                 bool panelHidden = Services.Launcher.LauncherBoot.PanelStartsHidden(boot, Views.Windows.MainShellWindow.LockdownActive);
@@ -2482,6 +2493,7 @@ namespace ConditioningControlPanel.Avalonia
             try { Views.Overlays.BlinkTrainerSession.Stop(); } catch { /* WPF Application.Exit += Stop */ }
             try { Views.Chaos.ChaosRunHost.ForceShutdown(); } catch { /* WPF App.OnExit:6241 Chaos.ForceShutdown */ }
             try { Views.Games.GameWindow.CloseDtrhForExit(); } catch { /* WPF App.OnExit:5948 DtrhHostService.CloseActive */ }
+            try { Views.Games.GameWindow.CloseArcademyForExit(); } catch { /* WPF App.OnExit:6664 ArcademyHostService.ShutdownFlush */ }
             try { Views.Games.GameWindow.CloseCounterForExit(); } catch { /* WPF App.OnExit:6433 CloseFor(CloseAppExit) */ }
             try { Views.Games.GameWindow.DrainGoonInboxForExit(TimeSpan.FromSeconds(3)); } catch { /* partner media never outlives the app */ }
             try { global::ConditioningControlPanel.Avalonia.Possession.PossessionAvaloniaHead.Warden?.Dispose(); } catch { }

@@ -1,11 +1,14 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
 using Avalonia.Headless;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Helpers;
@@ -127,7 +130,9 @@ public sealed class HeroXpFxTests
     });
 
     [Fact]
-    public Task MeniscusRidesFillAndParksAtRestInReducedMotion() => AvaloniaTestDispatcher.RunAsync(() =>
+    // WPF 7.4.5 XpBarTipTests (owner 2026-10-31, "the white dot is gone"): neither the 8 px bead nor the
+    // pulsing meniscus rides the tip of the fill; the fill, its gloss, the sheen sweep and the level flash stay.
+    public Task NoLightRidesTheTipOfTheFill() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         if (Application.Current is null)
             global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
@@ -136,30 +141,38 @@ public sealed class HeroXpFxTests
         var service = new SettingsService();
         CoreSettings.ServiceProvider = () => service;
         var s = CoreSettings.Current;
-        (s.PlayerLevel, s.PlayerXP, s.MotionLevel) = (10, 100, MotionLevel.Off);
+        (s.PlayerLevel, s.PlayerXP, s.MotionLevel) = (10, 100, MotionLevel.Full);
         var shell = new MainShellWindow();
         try
         {
             shell.Show();
+            shell.Activate();
             Dispatcher.UIThread.RunJobs();
-            var bar = shell.FindControl<Border>("XPBar")!;
-            var dot = shell.FindControl<Border>("XPMeniscus")!;
-            Assert.True(bar.Width >= 5);
-            Assert.Equal(0.55, dot.Opacity, 3);
-            Assert.Equal(Math.Max(0, bar.Width - 5), ((TranslateTransform)dot.RenderTransform!).X, 3);
+            Assert.Null(shell.FindControl<Control>("XPTubeBead"));
+            Assert.Null(shell.FindControl<Control>("XPMeniscus"));
+            var track = shell.FindControl<Border>("XPBarTrack")!;
+            var inside = track.GetSelfAndVisualDescendants().ToList();
+            Assert.DoesNotContain(inside, v => v is Ellipse);
+            Assert.DoesNotContain(inside, v => v is Border { Background: IRadialGradientBrush });
+            foreach (var kept in new[] { "XPBar", "XpDepthGloss", "XPBarSheen", "XPBarFlashOverlay" })
+                Assert.NotNull(shell.FindControl<Border>(kept));
+            Assert.True(shell.FindControl<Border>("XPBar")!.Width >= 5);
+            // nothing in the track pulses on the shared beat but the sheen sweep, which WPF keeps
+            var sheen = shell.FindControl<Border>("XPBarSheen")!;
+            Assert.DoesNotContain(BeatLoop.Running, loop => loop.Owner is Visual v && inside.Contains(v) && !ReferenceEquals(v, sheen));
+            SaveFrame(shell, "HeroXpTip");
 
-            SaveFrame(shell, "HeroXpMeniscus");
-
-            s.PlayerXP = 0;
-            shell.UpdateLevelDisplay();
-            Assert.Equal(0, dot.Opacity);
-            Assert.Equal(0, ((TranslateTransform)dot.RenderTransform!).X);
-
-            s.PlayerXP = 100;
-            s.MotionLevel = MotionLevel.Reduced;
-            shell.UpdateLevelDisplay();
-            Assert.Equal(0.55, dot.Opacity, 3);
-            Assert.NotNull(((TranslateTransform)dot.RenderTransform!).Transitions);
+            // the source carries no round light either (WPF TheTrackCarriesNoRoundLight)
+            var dir = new DirectoryInfo(AppContext.BaseDirectory);
+            while (dir != null && !File.Exists(System.IO.Path.Combine(dir.FullName, "CCP.Avalonia", "Views", "Windows", "MainShellWindow.axaml"))) dir = dir.Parent;
+            var axaml = File.ReadAllText(System.IO.Path.Combine(dir!.FullName, "CCP.Avalonia", "Views", "Windows", "MainShellWindow.axaml"));
+            int start = axaml.IndexOf("<Border x:Name=\"XPBarTrack\"", StringComparison.Ordinal);
+            int stop = axaml.IndexOf("<TextBlock x:Name=\"TxtXP\"", start, StringComparison.Ordinal);
+            var block = axaml[start..stop];
+            Assert.DoesNotContain("<Ellipse", block);
+            Assert.DoesNotContain("RadialGradientBrush", block);
+            Assert.DoesNotContain("DepthTubeBead", block);
+            Assert.DoesNotContain("Meniscus", block);
         }
         finally
         {
@@ -207,12 +220,6 @@ public sealed class HeroXpFxTests
                 .Invoke(shell, new object[] { EventArgs.Empty });
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(hooks, Hooks());
-            var dot = shell.FindControl<Border>("XPMeniscus")!;
-            Assert.True(shell.XpMeniscusPulsing);
-            Assert.Contains(BeatLoop.Running, loop => ReferenceEquals(loop.Owner, dot) && loop.OnFrameBeat);
-            time.Advance(TimeSpan.FromSeconds(2));
-            BeatLoop.StepAll();
-            Assert.Equal(0.95, dot.Opacity, 3);
 
             s.PlayerXP = 200;
             shell.UpdateLevelDisplay();
@@ -250,24 +257,6 @@ public sealed class HeroXpFxTests
 
             s.PlayerXP = 100;
             shell.UpdateLevelDisplay();
-            s.MotionLevel = MotionLevel.Reduced;
-            AmbientFxCanvas.Env.RaiseMotionGateChanged();
-            Assert.False(shell.XpMeniscusPulsing);
-            Assert.Equal(0.55, dot.Opacity, 3);
-            s.MotionLevel = MotionLevel.Full;
-            AmbientFxCanvas.Env.RaiseMotionGateChanged();
-            Assert.True(shell.XpMeniscusPulsing);
-            s.PerformanceMode = true;
-            AmbientFxCanvas.Env.RaiseMotionGateChanged();
-            Assert.False(shell.XpMeniscusPulsing);
-            s.PerformanceMode = false;
-            AmbientFxCanvas.Env.RaiseMotionGateChanged();
-            shell.WindowState = WindowState.Minimized;
-            Assert.False(shell.XpMeniscusPulsing);
-            shell.WindowState = WindowState.Normal;
-            shell.Activate();
-            Dispatcher.UIThread.RunJobs();
-            Assert.True(shell.XpMeniscusPulsing);
 
             shell.PopLevelChip();
             s.PlayerXP = 40;
@@ -287,11 +276,9 @@ public sealed class HeroXpFxTests
             shell.UpdateLevelDisplay();
             shell.Close();
             Dispatcher.UIThread.RunJobs();
-            Assert.False(shell.XpMeniscusPulsing);
             Assert.False(shell.XpReadoutCounting);
             Assert.False(shell.LevelChipPopping);
-            Assert.DoesNotContain(BeatLoop.Running, loop => ReferenceEquals(loop.Owner, dot)
-                || ReferenceEquals(loop.Owner, chip) || ReferenceEquals(loop.Owner, readout));
+            Assert.DoesNotContain(BeatLoop.Running, loop => ReferenceEquals(loop.Owner, chip) || ReferenceEquals(loop.Owner, readout));
         }
         finally
         {

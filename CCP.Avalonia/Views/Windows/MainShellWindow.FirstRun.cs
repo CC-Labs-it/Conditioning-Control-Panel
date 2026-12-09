@@ -119,11 +119,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>
         /// WPF App.xaml.cs:3622-3664: an install already Welcomed but never accepted (a kill
         /// mid-wizard, or a WPF settings file in that state) is asked before anything else.
-        /// "Yes" reads "OK" to match this head's buttons (docs/avalonia-decisions.html).
+        /// WPF's text verbatim (App.xaml.cs:4353-4360) over WPF's Yes / No, No the default.
         /// </summary>
         internal const string AgeGateBody =
             "This application contains adult content intended for users aged 18 and older.\n\n" +
-            "By clicking \"OK\", you confirm that you are at least 18 years old and that viewing adult content is legal in your jurisdiction.\n\n" +
+            "By clicking \"Yes\", you confirm that you are at least 18 years old and that viewing adult content is legal in your jurisdiction.\n\n" +
             "Do you wish to continue?";
 
         private static void ReleaseFirstRunHold()
@@ -139,9 +139,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             FirstRunWizard.AbortUngatedLaunch(this, why);
         }
 
+        /// <summary>WPF App.xaml.cs:4353-4360: the title, the body verbatim, Yes before No, Enter answers No.</summary>
+        internal static Dialogs.MessageDialog BuildAgeGateDialog()
+        {
+            var dialog = new Dialogs.MessageDialog("Age Verification", AgeGateBody, showCancel: true, defaultToCancel: true,
+                okText: ConditioningControlPanel.Localization.Loc.Get("btn_yes"),
+                cancelText: ConditioningControlPanel.Localization.Loc.Get("btn_no"));
+            dialog.UseStyledYesNoOrder();
+            global::Avalonia.Controls.ControlExtensions.FindControl<global::Avalonia.Controls.Button>(dialog, "BtnCancel")!.IsDefault = true;
+            return dialog;
+        }
+
         private async Task RunAgeGateAsync()
         {
-            var ok = IsVisible && await Dialogs.MessageDialog.ConfirmAsync(this, "Age Verification", AgeGateBody, defaultToCancel: true);
+            // WPF MessageBoxButton.YesNo (Yes, then No) with MessageBoxResult.No as the default.
+            var ok = IsVisible && await BuildAgeGateDialog().ShowDialogSafe<bool?>(this) == true;
             if (!ok) { ExitWithoutBill(); return; }   // WPF App.xaml.cs:3835 Shutdown, no bill
             CoreSettings.Current.HasAcceptedAgeVerification = true;
             CoreSettings.Save();

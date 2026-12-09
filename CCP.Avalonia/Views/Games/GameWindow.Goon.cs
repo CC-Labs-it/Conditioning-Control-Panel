@@ -268,6 +268,20 @@ internal sealed partial class GameWindow
     internal static Action<GameWindow>? GoonFocusPageForTests;
     internal Action? GoonActivatePanelForTests;
 
+    /// <summary>WPF GoonHostService.cs:256-263: the cache folders, the index and the two compression workers, then the
+    /// plan refresh at once rather than on the page's cache hello, so the first match after a cold start already has its
+    /// sendable list. Idempotent; a seam for tests.</summary>
+    internal static Action GoonTransferCacheStart = () =>
+    {
+        try
+        {
+            ConditioningControlPanel.Services.Transfer.TransferCacheStore.Instance.EnsureRoot();
+            TransferCompressionService.Instance.Initialize();
+            _ = System.Threading.Tasks.Task.Run(() => TransferCompressionService.Instance.RefreshAsync());
+        }
+        catch (Exception ex) { Serilog.Log.Warning("Goon: transfer cache init: {E}", ex.Message); }
+    };
+
     private void StartGoonWatch()
     {
         _goonBeat = _goonPaintMove = _goonTick = GoonUtcNow();
@@ -781,9 +795,8 @@ internal sealed partial class GameWindow
                 mediaTransfer = !settings.OfflineMode && GoonHostRules.TransferAllowed(),
                 canHost = !settings.OfflineMode && GoonHostRules.HostingAllowed(),
                 canJoin = !settings.OfflineMode && GoonHostRules.JoiningAllowed(),
-                // Fail closed: no compression workers run on this head (WPF :269 TransferCompressionService.Initialize),
-                // so the Assets screen shows its own unavailable state (goon/ui/assetsStore.js) (#5489).
-                assetCache = false,
+                // No assetCache cap, as WPF :466-479: the compression service runs (GoonTransferCacheStart), so the page's
+                // Assets screen treats its cache as on (goon/ui/assetsStore.js:1603).
             },
             joinCode = settings.OfflineMode ? "" : (pendingJoinCode ?? ""),   // WPF :494, spent on the first init
             autoHost = !settings.OfflineMode && pendingAutoHost,              // WPF :496, spent on the first init

@@ -74,7 +74,8 @@ public sealed partial class GameWindowTests
             Assert.True((bool?)JObject.Parse(settings.ArcademySettingsJson)["unknown"]);
             Assert.True((bool?)frames.Last()["value"]);
             w.HandleMessage("{\"type\":\"set-setting\",\"key\":\"dt_hard_mode\",\"value\":{}}");
-            Assert.True((bool?)frames.Last()["value"]);
+            Assert.Equal(JTokenType.Null, frames.Last()["value"]!.Type);   // WPF SetGameSetting :3580: refused, null
+            Assert.True((bool?)JObject.Parse(settings.ArcademySettingsJson)["dt_hard_mode"]);
         }
         finally { w.Close(); (settings.ArcademySettingsJson, settings.ArcademyMasterIntensity, settings.ArcademyHideTutorial) = old; }
     });

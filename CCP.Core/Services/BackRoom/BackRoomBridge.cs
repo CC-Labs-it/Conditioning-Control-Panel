@@ -525,25 +525,34 @@ public sealed class BackRoomBridge
     /// <summary>10.21 <c>word.speak</c>: the host says the subliminal word, and the ack tells the page
     /// how long the clip runs. Runs off the UI thread - it opens and decodes clips - and
     /// answers exactly once, <c>none</c> included, so the page never waits on a missing reply.</summary>
-    private void OnWordSpeak(JObject m)
+    private void OnWordSpeak(JObject m) =>
+        SpeakWord(m, _d.Voice, Quiet, _d.Post, _d.OffUi, () => { lock (_gate) return _closed; }, _d.Log);
+
+    /// <summary>The whole of 10.21 <c>word.speak</c> for one frame, shared by the bridge and by a host that
+    /// runs the page without a bridge (the standalone Breakout window on the Avalonia head, whose WPF twin
+    /// rides this same bridge): a quiet host, a blank or overlong phrase are acked <c>none</c> at once;
+    /// otherwise the voice runs off the UI thread and exactly one <c>word-ack</c> follows unless the host
+    /// closed meanwhile.</summary>
+    public static void SpeakWord(JObject m, IBackRoomVoice voice, bool quiet, Action<object> post,
+        Action<Action>? offUi, Func<bool> closed, Action<string>? log = null)
     {
         var token = (string?)m["token"];
         var text = (string?)m["text"];
         bool reversed = m["reversed"] is JValue { Type: JTokenType.Boolean } r && r.Value<bool>();
         int seed = m["seed"] is JValue { Type: JTokenType.Integer } sv ? unchecked((int)sv.Value<long>()) : 0;
 
-        void Silent() => _d.Post(new { type = "word-ack", token, source = "none", durationMs = 0 });
-        if (Quiet || string.IsNullOrWhiteSpace(text) || text!.Length > MaxWordLength) { Silent(); return; }
+        void Silent() => post(new { type = "word-ack", token, source = "none", durationMs = 0 });
+        if (quiet || string.IsNullOrWhiteSpace(text) || text!.Length > MaxWordLength) { Silent(); return; }
 
         void SpeakAndPost()
         {
             BackRoomVoiceAck ack;
-            try { ack = _d.Voice.Speak(text!, reversed, seed); }
-            catch (Exception ex) { _d.Log?.Invoke("voice threw: " + ex.Message); ack = new BackRoomVoiceAck("none", 0); }
-            lock (_gate) { if (_closed) return; }
-            _d.Post(new { type = "word-ack", token, source = ack.Source, durationMs = ack.DurationMs });
+            try { ack = voice.Speak(text!, reversed, seed); }
+            catch (Exception ex) { log?.Invoke("voice threw: " + ex.Message); ack = new BackRoomVoiceAck("none", 0); }
+            if (closed()) return;
+            post(new { type = "word-ack", token, source = ack.Source, durationMs = ack.DurationMs });
         }
-        if (_d.OffUi != null) _d.OffUi(SpeakAndPost); else SpeakAndPost();
+        if (offUi != null) offUi(SpeakAndPost); else SpeakAndPost();
     }
 
     // ============================ cursor + teardown ============================

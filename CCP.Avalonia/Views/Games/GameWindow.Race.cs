@@ -48,6 +48,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         private bool _racePinged, _raceExiting, _raceStarted, _raceDisposed;
 
         private WindowState _raceWindowedState = WindowState.Normal;
+        private MandatoryVideoScheduler? _raceVideo;   // the publisher hooked at open (WPF HookVideoEvents :217)
 
         internal bool RaceRunActive => _raceRun.IsActive;
         /// <summary>The watchdog clock (P08); tests step it.</summary>
@@ -71,6 +72,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             _raceHeartbeatWatch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
             _raceHeartbeatWatch.Tick += (_, _) => CheckRaceHeartbeat(RaceUtcNow());
             _raceHeartbeatWatch.Start();
+            // WPF CaucusHostService.cs:217,556-593: a mandatory video covering the page pauses the kart.
+            _raceVideo = CoreEngine.Video;
+            if (_raceVideo != null) { _raceVideo.VideoStarted += OnRaceVideoStarted; _raceVideo.VideoEnded += OnRaceVideoEnded; }
             try { Platform.FriendsHead.Service?.EnterActivity(PresenceActivity.Race); }   // WPF :223
             catch (Exception ex) { Log.Debug("RaceHost: presence enter: {E}", ex.Message); }
             Log.Information("CaucusHostService: launched");
@@ -322,6 +326,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             catch (Exception ex) { Log.Debug("RaceHost: focus: {E}", ex.Message); }
         }, DispatcherPriority.Loaded);
 
+        // WPF OnVideoStarted / OnVideoEnded / PostPause (CaucusHostService.cs:579-593): the page pauses under a
+        // covering video and resumes when it ends; the video window had focus, so the keyboard comes back.
+        private void OnRaceVideoStarted() => RaceQueue(() => Post(new { type = "pause", on = true }));
+
+        private void OnRaceVideoEnded() => RaceQueue(() =>
+        {
+            Post(new { type = "pause", on = false });
+            ActivateAndFocusWeb(this, Web);
+        });
+
         private void RaceQueue(Action action) => Dispatcher.UIThread.Post(() =>
         {
             if (_raceDisposed || _closing || _raceExiting) return;
@@ -372,6 +386,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             _raceExitWatchdog = null;
             DisposeRaceCloud();
             DtrhLoomStore.Changed -= OnRaceLoomChanged;
+            if (_raceVideo != null) { _raceVideo.VideoStarted -= OnRaceVideoStarted; _raceVideo.VideoEnded -= OnRaceVideoEnded; _raceVideo = null; }   // WPF :705
             RaceMilestonePopup?.Close();
             if (!_raceStarted || _raceDisposed) return;
             _raceDisposed = true;

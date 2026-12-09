@@ -598,7 +598,7 @@
             <!-- ============================ LEFT: the rack ============================
                  The rack takes every pixel the other two zones do not; Takeaway is Auto, so the
                  strip costs it one 32px line and the tray only costs more while it is open. -->
-            <Grid Grid.Column="0" RowDefinitions="Auto,*,Auto">
+            <Grid Grid.Column="0" x:Name="RackColumn" RowDefinitions="Auto,*,Auto">
 
                 <!-- ============================ ZONE: PRESETS ============================ -->
                 <!-- 7.4.1: the zone wears the Studio pink on its frame, title, rule and chip names
@@ -632,7 +632,13 @@
 
                              THE "+ NEW" CHIP IS A CHILD OF THIS PANEL, deliberately - it has to
                              wrap with the chips. RefreshPresetsList inserts ahead of it rather
-                             than clearing the panel. Do NOT "simplify" that to Children.Clear(). -->
+                             than clearing the panel. Do NOT "simplify" that to Children.Clear().
+
+                             7.4.2 (ccp-bugs #1466, WPF d0cb3d2029): the rail sits in a scroller whose
+                             MaxHeight FitChipRail sets from the room left over, so a long preset list
+                             scrolls here instead of squeezing the session list to one row. -->
+                        <ScrollViewer x:Name="PresetChipsScroller"
+                                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <WrapPanel x:Name="PresetCardsPanel" Orientation="Horizontal">
                             <Border x:Name="BtnNewPreset" Theme="{StaticResource SdPresetChipNew}"
                                     ToolTip.Tip="{loc:Str tooltip_create_a_new_preset_from_current_settings}">
@@ -646,6 +652,7 @@
                                 </StackPanel>
                             </Border>
                         </WrapPanel>
+                        </ScrollViewer>
                     </StackPanel>
                 </Border>
 
@@ -748,7 +755,7 @@
                           </StackPanel>
                         </fx:SplitRowPanel>
 
-                        <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto">
+                        <ScrollViewer Grid.Row="3" x:Name="SessionRackScroller" VerticalScrollBarVisibility="Auto">
                             <!-- ONE panel. RepaintSessionRack clears and refills it; nothing else
                                  may add a child, or the FX sweep picks up a stranger. -->
                             <StackPanel x:Name="SessionRackPanel"/>

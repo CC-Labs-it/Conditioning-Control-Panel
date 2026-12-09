@@ -329,7 +329,7 @@ public sealed partial class GameWindowTests
             w.DesktopFxFactory = () => new RoomDesktopFx(w, _ => "C:/pics/a.gif", () => null, clock)
             {
                 Burst = (_, _, _, look, _) => calls.Add("burst:" + look.PreviewV2),
-                DrainHold = _ => calls.Add("drain"), DrainRamp = _ => { }, DrainRelease = () => calls.Add("drain-off"),
+                DrainHold = (_, _) => calls.Add("drain"), DrainRamp = _ => { }, DrainRelease = () => calls.Add("drain-off"),
                 WashShow = (_, _, _, _, _) => calls.Add("wash"), StopWash = () => { },
                 GifFromShow = (_, _, _, _, _, _, _) => calls.Add("gif-from"), StopGifFrom = () => { },
                 Spiral = (path, _, _, _) => calls.Add("spiral:" + Path.GetFileName(path)), StopSpiral = () => { }, ReleaseSpiral = () => { },

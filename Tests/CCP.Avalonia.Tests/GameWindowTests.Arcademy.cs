@@ -42,8 +42,9 @@ public sealed partial class GameWindowTests
         {
             CoreSettings.Current.ArcademyAudioMute = false;
             CoreSettings.Current.ArcademySettingsJson = "{}";
+            // WPF OnSetSetting (:3419) has no ready gate: an unknown key is a per-game knob in the flat bag.
             w.HandleMessage("{\"type\":\"set-setting\",\"key\":\"unknown\",\"value\":true}");
-            Assert.Equal("{}", CoreSettings.Current.ArcademySettingsJson);
+            Assert.Equal("{\"unknown\":true}", CoreSettings.Current.ArcademySettingsJson);
             w.HandleMessage("{\"type\":\"set-setting\",\"key\":\"audioMute\",\"value\":true}");
             Assert.True(CoreSettings.Current.ArcademyAudioMute);
         }

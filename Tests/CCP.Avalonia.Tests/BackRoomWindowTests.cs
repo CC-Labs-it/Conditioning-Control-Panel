@@ -111,6 +111,49 @@ public sealed class BackRoomWindowTests
         }
     });
     // WPF BackRoomHostService.cs:399-447,590-648,560-574 and BackRoomBridge.Handle.
+    // WPF BackRoomHostService.cs:308-328: the room and Breakout are one host, so opening either over the other focuses the
+    // open one, asks "switch?" (No keeps it), and only a Yes closes it and opens the other. Both directions, same words.
+    [Theory]
+    [InlineData(GameWindow.BackRoomId, GameWindow.BreakoutDemoId)]
+    [InlineData(GameWindow.BackRoomId, "breakout")]
+    [InlineData(GameWindow.BreakoutDemoId, GameWindow.BackRoomId)]
+    [InlineData("breakout", GameWindow.BackRoomId)]
+    public void RoomAndBreakoutShareOneHostAndAskBeforeSwitching(string from, string to) => Run(() =>
+    {
+        var lab = CoreEntitlement.HasLabProvider;
+        var previous = GameWindow.ConfirmBreakoutSwitch;
+        CoreEntitlement.HasLabProvider = () => true;
+        bool leave = false;
+        int prompts = 0;
+        var current = GameWindow.Launch(from)!;
+        GameWindow.ConfirmBreakoutSwitch = owner =>
+        {
+            Assert.Same(current, owner);
+            prompts++;
+            return Task.FromResult(leave);
+        };
+        string[] RoomHost() => GameWindow.OpenWindowsForTests().Select(w => w.Spec.Id).Where(GameWindow.IsRoomHostGame).ToArray();
+        try
+        {
+            Assert.Null(GameWindow.Launch(to));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(1, prompts);
+            Assert.True(current.IsVisible);
+            Assert.Equal(new[] { from }, RoomHost());
+            leave = true;
+            GameWindow.Launch(to);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(2, prompts);
+            Assert.False(current.IsVisible);
+            Assert.Equal(new[] { to }, RoomHost());
+        }
+        finally
+        {
+            GameWindow.ConfirmBreakoutSwitch = previous;
+            CoreEntitlement.HasLabProvider = lab;
+        }
+    });
+
     [Fact]
     public void RoomCarrierInitializesRelaysAdoptsAndClosesWithoutCrossAccountWrites() => Run(() =>
     {
@@ -197,6 +240,50 @@ public sealed class BackRoomWindowTests
         Assert.Equal(1, stops);
         Send("{\"type\":\"exit-done\"}");
     });
+    /// <summary>WPF BackRoomHostService.cs:231,431 Voice = Voice and BackRoomBridge.cs:218-224,528-547: the hub's spoken
+    /// word reaches the recorded-clip voice at the room's own level and gets one word-ack; word.stop and a suspend
+    /// (minimise) cut the line.</summary>
+    [Fact]
+    public void HubWordsReachTheRecordedVoiceAndASuspendCutsTheLine() => Run(() =>
+    {
+        var oldFactory = GameWindow.RoomVoiceFactory;
+        var made = new List<bool>();
+        var voice = new HubVoice();
+        try
+        {
+            GameWindow.RoomVoiceFactory = breakout => { made.Add(breakout); return voice; };
+            var room = GameWindow.Launch(GameWindow.BackRoomId)!;
+            Assert.Equal(new[] { false }, made);   // the room's own subliminal level
+            var sent = new List<JObject>();
+            room.Posted += json => sent.Add(JObject.Parse(json));
+            void Send(string json) { room.Web.OnWebMessage(json); Dispatcher.UIThread.RunJobs(); }
+            room.Web.OnNavigationCompleted(room.PageUrl!);
+            Send("{\"type\":\"ready\"}");
+            Send("{\"type\":\"word.speak\",\"token\":\"hw1\",\"text\":\"Drop\",\"seed\":3}");
+            var until = DateTime.UtcNow.AddSeconds(5);
+            while (!sent.Any(x => (string?)x["type"] == "word-ack") && DateTime.UtcNow < until) Dispatcher.UIThread.RunJobs();
+            var ack = sent.Single(x => (string?)x["type"] == "word-ack");
+            Assert.Equal(("hw1", "preset", 410), ((string?)ack["token"], (string?)ack["source"], (int)ack["durationMs"]!));
+            Assert.Equal(new[] { "Drop" }, voice.Said);
+            Send("{\"type\":\"word.stop\"}");
+            Assert.Equal(1, voice.Stops);
+            room.WindowState = WindowState.Minimized; Dispatcher.UIThread.RunJobs();
+            Assert.True(voice.Stops >= 2);
+            Send("{\"type\":\"exit-done\"}");
+        }
+        finally { GameWindow.RoomVoiceFactory = oldFactory; }
+    });
+    private sealed class HubVoice : IBackRoomVoice
+    {
+        public readonly List<string> Said = new();
+        public int Stops;
+        public BackRoomVoiceAck Speak(string text, bool reversed, int seed) { lock (Said) Said.Add(text); return new("preset", 410); }
+        public void Stop() => Stops++;
+    }
+    /// <summary>The live factory gives each page this head's recorded-clip voice.</summary>
+    [Fact]
+    public void TheRoomVoiceIsTheRecordedClipVoice() =>
+        Assert.IsType<BackRoomVoice>(GameWindow.RoomVoiceFactory(false));
     private sealed class HubFxClock : IFxScheduler
     {
         private readonly List<Action> _pending = new();
@@ -448,24 +535,33 @@ public sealed class BackRoomWindowTests
         Assert.Null(GameWindow.OpenForTests(GameWindow.DtrhId));
         Assert.Same(room, GameWindow.OpenForTests(GameWindow.BackRoomId));
     });
-    // Stricter than WPF: the room and Breakout are two windows here, so press 1 reaches both.
+    // WPF BackRoomHostService.cs:308-328,610-627: Breakout is the room's own host, so it opens in the room's place (the
+    // switch question, then the room closes) and press 1 of the room's ladder reaches it there.
     [Fact]
-    public void LegacyPanicReachesBreakoutOpenNextToTheRoom() => Run(() =>
+    public void LegacyPanicReachesBreakoutOpenInTheRoomsPlace() => Run(() =>
     {
         using var shell = new ShellLifetime();
         var s = CoreSettings.Current;
         s.PanicKeyEnabled = true; s.PanicKey = "F8"; s.PanicOverridesAll = false;
-        var room = GameWindow.Launch(GameWindow.BackRoomId)!;
-        var breakout = GameWindow.Launch(GameWindow.BreakoutDemoId)!;
-        Assert.NotSame(room, breakout);
-        var pulses = new List<BackRoomHaptic>();
-        breakout.BreakoutHaptic = pulses.Add;
-        var roomFrames = new List<JObject>();
-        room.Posted += json => roomFrames.Add(JObject.Parse(json));
-        shell.Window.HandlePanicKeyPress(DateTime.Now); Dispatcher.UIThread.RunJobs();
-        Assert.True(Assert.Single(pulses).IsStop);
-        Assert.Equal("suspend", (string?)Assert.Single(roomFrames)["type"]);
-        Assert.Same(room, GameWindow.OpenForTests(GameWindow.BackRoomId));
+        Assert.NotNull(GameWindow.Launch(GameWindow.BackRoomId));
+        var previous = GameWindow.ConfirmBreakoutSwitch;
+        GameWindow.ConfirmBreakoutSwitch = _ => Task.FromResult(true);
+        try
+        {
+            Assert.Null(GameWindow.Launch(GameWindow.BreakoutDemoId));   // asked, then the room makes way
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(GameWindow.OpenForTests(GameWindow.BackRoomId));
+            var breakout = GameWindow.OpenForTests(GameWindow.BreakoutDemoId)!;
+            var pulses = new List<BackRoomHaptic>();
+            breakout.BreakoutHaptic = pulses.Add;
+            var frames = new List<JObject>();
+            breakout.Posted += json => frames.Add(JObject.Parse(json));
+            shell.Window.HandlePanicKeyPress(DateTime.Now); Dispatcher.UIThread.RunJobs();
+            Assert.True(Assert.Single(pulses).IsStop);
+            Assert.Equal("suspend", (string?)Assert.Single(frames)["type"]);
+            Assert.Same(breakout, GameWindow.OpenForTests(GameWindow.BreakoutDemoId));
+        }
+        finally { GameWindow.ConfirmBreakoutSwitch = previous; }
     });
     // WPF MainWindow.xaml.cs:1763-1772: the counter closes before the room's rung takes the press.
     [Fact]

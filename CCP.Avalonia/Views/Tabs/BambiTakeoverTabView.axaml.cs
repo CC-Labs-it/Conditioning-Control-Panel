@@ -98,7 +98,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             SldMantraChantGap.ValueChanged += SldMantraChantGap_Changed;
             ChkMantraChant.IsCheckedChanged += ChkMantraChant_Changed;
 
-            SyncFromSettings();
+            // Startup is WPF LoadSettings: the hint is refreshed (TakeoverVoiceHint).
+            SyncFromSettings(reload: true);
             ApplyFeatureArt();
             RefreshModLabels();
         }
@@ -109,6 +110,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             if (CoreSettings.Service is { } svc) svc.CurrentReplaced += OnCurrentReplaced;
             CoreMods.ModChanged += OnModChanged;
             LocalizationManager.Instance.LanguageChanged += OnLanguageChanged;
+            TakeoverVoiceHint.Written += OnVoiceHintWritten;
             SyncFromSettings();
             ApplyFeatureArt();
             RefreshModLabels();
@@ -119,6 +121,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             if (CoreSettings.Service is { } svc) svc.CurrentReplaced -= OnCurrentReplaced;
             CoreMods.ModChanged -= OnModChanged;
             LocalizationManager.Instance.LanguageChanged -= OnLanguageChanged;
+            TakeoverVoiceHint.Written -= OnVoiceHintWritten;
             base.OnDetachedFromVisualTree(e);
         }
 
@@ -198,13 +201,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         }
 
         // A cloud restore or a factory reset swaps the instance; repaint from it, on the UI thread.
-        private void OnCurrentReplaced() => Dispatcher.UIThread.Post(SyncFromSettings);
+        private void OnCurrentReplaced() => Dispatcher.UIThread.Post(() => SyncFromSettings(reload: true));   // WPF restore -> LoadSettings
 
         // =====================================================================================
         //  seed - MainWindow.Settings.cs LoadSettingsIntoUI, the Autonomy Mode block
         // =====================================================================================
 
-        internal void SyncFromSettings()
+        /// <summary>Seeds every control from settings. <paramref name="reload"/> is true only where WPF runs
+        /// LoadSettings (startup, a settings-instance swap); a show, a language switch or a lapse repaints
+        /// the voice hint from its last writer instead (<see cref="TakeoverVoiceHint"/>).</summary>
+        internal void SyncFromSettings(bool reload = false)
         {
             _isLoading = true;
             try
@@ -275,7 +281,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 // CanChant() is MantraVoice.HasVoicedMantras() on WPF too.
                 TxtMantraChantHint.Text = Loc.Get(App.MantraVoice.HasVoicedMantras() ? "desc_mantra_chant" : "desc_mantra_chant_none");
 
-                RefreshAutonomyVoiceHint();
+                if (reload) RefreshAutonomyVoiceHint(); else RepaintVoiceHint();
             }
             catch (Exception ex)
             {
@@ -300,16 +306,36 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             var s = CoreSettings.Current;
             var on = s.AutonomyCanTriggerVoiceCommand && s.MicConsentGiven;
             BtnAutonomyOpenModels.IsVisible = on && Windows.MainShellWindow.SpeechModelIsTheProblem();
-            var amber = on && (!CoreSpeech.IsAvailable || s.SpeechWakeWordEnabled || s.SpeechPushToTalkEnabled);
+            var (key, amber) = TakeoverVoiceHint.Refresh(s, CoreSpeech.IsAvailable, CoreSpeech.HasCaptureDevice, CoreSpeech.ModelStatus);
             TxtAutonomyVoiceHint.Foreground = new global::Avalonia.Media.SolidColorBrush(amber
                 ? global::Avalonia.Media.Color.FromRgb(0xFF, 0xC1, 0x07)
                 : global::Avalonia.Media.Color.FromRgb(0x88, 0x88, 0x88));
-            TxtAutonomyVoiceHint.Text = Loc.Get(!on ? "takeover_voice_hint_off"
-                : !CoreSpeech.IsAvailable
-                    ? (!CoreSpeech.HasCaptureDevice ? "takeover_voice_hint_no_mic"
-                        : CoreSpeech.ModelStatus == CoreSpeechModelStatus.LoadFailed ? "takeover_voice_hint_model_failed"
-                        : "takeover_voice_hint_model_missing")
-                : amber ? "takeover_voice_hint_paused_mic" : "takeover_voice_hint_on");
+            TxtAutonomyVoiceHint.Text = Loc.Get(key);
+            TakeoverVoiceHint.NoteRefreshed();
+        }
+
+        /// <summary>WPF MainWindow.Autonomy.cs:751-768 UpdateVoiceModeHints, run after a wake word or
+        /// push-to-talk switch sticks: "offline mic" while speech can run, else why it cannot. Text only;
+        /// the colour stays what <see cref="RefreshAutonomyVoiceHint"/> last painted, as on WPF.</summary>
+        internal void UpdateVoiceModeHints() =>
+            TxtAutonomyVoiceHint.Text = Loc.Get(TakeoverVoiceHint.VoiceModes(CoreSpeech.IsAvailable, CoreSpeech.HasCaptureDevice, CoreSpeech.ModelStatus));
+
+        /// <summary>A show or a language switch: the hint keeps its last writer (WPF writes nothing on
+        /// a show) and is only re-read and re-translated.</summary>
+        private void RepaintVoiceHint()
+        {
+            if (TakeoverVoiceHint.LastWriter == TakeoverVoiceHint.Writer.VoiceModes) UpdateVoiceModeHints();
+            else RefreshAutonomyVoiceHint();
+        }
+
+        private void OnVoiceHintWritten(TakeoverVoiceHint.Writer writer)
+        {
+            void Paint()
+            {
+                if (writer == TakeoverVoiceHint.Writer.VoiceModes) UpdateVoiceModeHints();
+                else RefreshAutonomyVoiceHint();
+            }
+            if (Dispatcher.UIThread.CheckAccess()) Paint(); else Dispatcher.UIThread.Post(Paint);
         }
 
         /// <summary>WPF's RefreshWallpaperFolderLabel + RefreshWallpaperDurationVisibility.</summary>

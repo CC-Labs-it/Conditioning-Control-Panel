@@ -7,7 +7,7 @@
                                                   WS_EX_TOOLWINDOW the code-behind used to OR in
        ShowActivated="False"                   -> unchanged; replaces WS_EX_NOACTIVATE
        ResizeMode="NoResize"                   -> CanResize="False"
-       FontFamily="Segoe UI"                   -> dropped (Windows-only face)
+       FontFamily="Segoe UI"                   -> kept (type faces 2026-12-09: Segoe UI on Windows, CCP Sans elsewhere)
        Visibility="Collapsed"                  -> IsVisible="False"
        RenderTransformOrigin="0.5,0.5"         -> "50%,50%" (a bare pair is ABSOLUTE px in
                                                   Avalonia, which puts the origin in the corner)
@@ -38,7 +38,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
         xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
-        x:Class="ConditioningControlPanel.Avalonia.Views.Chaos.ChaosOverlayWindow"
+        x:Class="ConditioningControlPanel.Avalonia.Views.Chaos.ChaosOverlayWindow" FontFamily="Segoe UI"
         Title="{loc:Str launcher_game_dtrh_title}"
         SystemDecorations="None"
         TransparencyLevelHint="Transparent"

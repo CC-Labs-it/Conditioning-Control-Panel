@@ -194,6 +194,11 @@ public sealed class WebAssetServer : IDisposable
     public Func<string?> SubAudioRoot { get; init; } = () => ContentLocator.ResolveDirectory("Resources/sub_audio");
     public Func<string?> WordsRoot { get; init; } = () => SubliminalWhisper.WordsRoot();
 
+    /// <summary>WPF ArcademyHostService.cs:296-301 maps the active mod's whisper clips as <c>https://ccp.modaudio/</c>
+    /// (resources/sounds/flashes_audio), so a mod's clip for a phrase beats the bundled one. Same rule as the two above.</summary>
+    public const string ModAudioHost = "ccp.modaudio";
+    public Func<string?> ModAudioRoot { get; init; } = () => Views.Games.GameWindow.ArcademyModAudioRoot();
+
     /// <summary>Translate the shared whisper selector's virtual URL into this server's origin.</summary>
     internal string WhisperUrl(string url)
     {
@@ -574,11 +579,17 @@ public sealed class WebAssetServer : IDisposable
         }
         bool asset = rel.StartsWith(AssetsPrefix, StringComparison.Ordinal) && !art;
         bool whisper = rel.StartsWith(PbpWhisperClips.SubAudioHost + "/", StringComparison.Ordinal)
-            || rel.StartsWith(PbpWhisperClips.WordsHost + "/", StringComparison.Ordinal);
+            || rel.StartsWith(PbpWhisperClips.WordsHost + "/", StringComparison.Ordinal)
+            || rel.StartsWith(ModAudioHost + "/", StringComparison.Ordinal);
         if (whisper && !art)
         {
             int slash = rel.IndexOf('/');
-            string? folder = rel[..slash] == PbpWhisperClips.SubAudioHost ? SubAudioRoot() : WordsRoot();
+            string? folder = rel[..slash] switch
+            {
+                PbpWhisperClips.SubAudioHost => SubAudioRoot(),
+                ModAudioHost => ModAudioRoot(),
+                _ => WordsRoot(),
+            };
             if (string.IsNullOrEmpty(folder)) return null;
             root = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
             rel = rel[(slash + 1)..];

@@ -307,7 +307,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     FrothFaces.Remove(part, out var carried);
                     // WPF :432: "via Scrolller" comes in with a Scrolller pick, whether or not its face ever drew,
                     // because the pop delivers that picture (PayFrothParts).
-                    var pick = part.FlashFacePath ?? (hadFace ? (part.Spec?.Payload as FlashPayload)?.ImagePath : null);
+                    var pick = part.FlashFacePath;   // WPF other._flashFacePath, nothing else (decision 2026-12-09)
                     bool credit = FrothCredit.Remove(part) | (pick != null
                         && (pick.StartsWith('\0') || Services.Fyp.Online.ScrolllerCreditRules.IsScrolllerMedia(pick)));
                     if (!hadFace && carried == null && !credit) continue;
@@ -1351,7 +1351,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (Stopped()) return;
             var master = s.MasterVolume / 100f;
             var vol = (float)Math.Pow(master * (s.BubblesVolume / 100f), 1.5);
-            var (path, chime) = ResolvePopSound(b.Lucky, s.SuppressPerkNotifications, Field.Random, b.Skin, s.BubbleClassicPop);
+            var (path, chime) = ResolvePopSound(b.Lucky, s.SuppressPerkNotifications, Field.Random, b.Skin, s.BubbleClassicPop,
+                Platform.WinterSounds.PlaysBaublePops);
             if (chime) vol *= 0.35f;
             vol *= volumeMultiplier;
             if (File.Exists(path)) CoreAudio.PlayOneShot(path, Math.Min(vol, 1f), "bubble-pop");
@@ -1380,7 +1381,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 {
                     // WPF BubbleService.Froth.cs:231-237: a part's picture (its pick, even if the face never
                     // loaded) leaves from the carrier's centre.
-                    if (partPayload is FlashPayload partFlash && (part.FlashFacePath ?? partFlash.ImagePath) is { } partPicture)
+                    // Only the pick (WPF part.FacePath != null); a payload with no pick fires as it is, no origin.
+                    if (partPayload is FlashPayload partFlash && part.FlashFacePath is { } partPicture)
                     {
                         partFlash.ImagePath = partPicture;
                         var c = CenterPx(b);
@@ -1417,8 +1419,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         // WPF BubbleService.cs:2275-2285: a skinned bubble plays one of its own three clips (BubbleSkinSounds),
         // soap and unknown skins the three pops, a skin clip missing on disk falls back to them, and the
         // Classic pop sound switch (BubbleClassicPop) gives every skin the original pop.
+        // WPF BubbleService.cs:2278 (7.4.5): with the winter sounds started (WinterSounds.PlaysBaublePops, true from app
+        // start) a Baubles pop plays NO pop of its own, because the winter sounds were to play it from SeasonCues.
+        // BaublePopped; nothing on WPF raises that cue (BubbleLayer.Skins.Baubles.cs:130 has no caller), so a Baubles
+        // pop is silent there unless it is a lucky chime or Classic pop is on. An empty path here plays nothing.
         internal static (string Path, bool Chime) ResolvePopSound(bool lucky, bool suppressed, Random random,
-            string? skin = null, bool classicPop = false)
+            string? skin = null, bool classicPop = false, bool winterPlaysBaubles = false)
         {
             string Resolve(string cue) => CoreModArt.AudioOverridePath(cue)
                 ?? Path.Combine(AppContext.BaseDirectory, "Resources", "sounds", cue);
@@ -1428,6 +1434,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (File.Exists(chime)) return (chime, true);
             }
             if (classicPop) skin = null;
+            else if (skin == ConditioningControlPanel.BubbleCore.BubbleSkinIds.Baubles && winterPlaysBaubles) return (string.Empty, false);
             var clips = ConditioningControlPanel.BubbleCore.BubbleSkinSounds.PopClips(skin);
             var pop = Resolve(clips[random.Next(clips.Count)]);
             if (!File.Exists(pop) && ConditioningControlPanel.BubbleCore.BubbleSkinSounds.HasOwnPop(skin))

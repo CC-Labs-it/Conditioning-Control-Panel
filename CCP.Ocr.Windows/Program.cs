@@ -4,13 +4,15 @@ using System.Text.Json;
 using Windows.Graphics.Imaging;
 using Windows.Media.Ocr;
 
-// Windows-only companion to the plain net10.0 Avalonia head. One invocation scans one desktop;
-// stdout carries only the recognition result to the parent, never to a log or a temporary file.
+// Windows-only companion to the plain net10.0 Avalonia head, for the WinRT engines that TFM cannot reference.
+// With no arguments one invocation scans one desktop; stdout carries only the recognition result to the parent,
+// never to a log or a temporary file. "probe", "transcode" and "preview" run WPF's video engine (MediaTranscode.cs).
 internal static class Program
 {
     private sealed record Word(string Text, int X, int Y, int Width, int Height, string Screen);
-    private static async Task<int> Main()
+    private static async Task<int> Main(string[] args)
     {
+        if (args.Length > 0) return await MediaTranscode.Run(args);
         try
         {
             var engine = OcrEngine.TryCreateFromUserProfileLanguages();

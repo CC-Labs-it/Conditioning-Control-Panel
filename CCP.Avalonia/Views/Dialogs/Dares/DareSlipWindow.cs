@@ -283,7 +283,8 @@ public sealed class DareSlipWindow : Window
         {
             var cmd = DareCardRules.WriteLine(r.WriteCode!);
             var text = new TextBox { Text = cmd, IsReadOnly = true, BorderThickness = default, Background = Brushes.Transparent, Foreground = DareLook.ChalkBrush,
-                FontFamily = new FontFamily("monospace"), FontSize = 14, VerticalAlignment = VerticalAlignment.Center, Tag = "dares-write-line" };
+                FontFamily = new FontFamily("Consolas, Courier New"), FontSize = 14,   // WPF FriendsLook.Mono
+                VerticalAlignment = VerticalAlignment.Center, Tag = "dares-write-line" };
             AutomationProperties.SetName(text, cmd);
             var box = new Border { Background = new SolidColorBrush(Color.FromArgb(0x4D, 0, 0, 0)), BorderBrush = DareLook.MutedBrush, BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 7), VerticalAlignment = VerticalAlignment.Top, Child = text };

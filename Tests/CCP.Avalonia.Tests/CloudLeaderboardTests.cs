@@ -90,7 +90,7 @@ public sealed partial class AccountSeedTests
         // All-time: total XP earned, peak level in the Level column.
         var allTime = LeaderboardClient.Rank(page.Entries!, allTime: true);
         Assert.Equal(new[] { "u7", "u2", "u1", "u3" }, allTime.Select(e => e.UnifiedId));
-        Assert.Equal(("500.0k", 20), (allTime[0].XpColumnDisplay, allTime[0].LevelColumnValue));
+        Assert.Equal(($"{500.0:F1}k", 20), (allTime[0].XpColumnDisplay, allTime[0].LevelColumnValue));
 
         await client.FetchAsync<LeaderboardEntryData>("all-time", null, DateTime.UtcNow);
         Assert.Equal("GET /v3/leaderboard?season=all-time&limit=200", wire.Seen[1]);

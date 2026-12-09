@@ -89,6 +89,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 s.SpeechWakeWordEnabled = on;
                 CoreSettings.Save();
                 ApplyVoiceLive(reopen: false);
+                Tabs.TakeoverVoiceHint.NoteVoiceModesChanged();   // WPF MainWindow.Autonomy.cs:652 UpdateVoiceModeHints
             }
             catch (Exception ex) { Log.Warning(ex, "Settings/Devices: wake word toggle failed"); RevertVoiceToggle(ChkSpeechWakeWord); }
         }
@@ -108,6 +109,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 s.SpeechPushToTalkEnabled = on;
                 CoreSettings.Save();
                 ApplyVoiceLive(reopen: false);
+                Tabs.TakeoverVoiceHint.NoteVoiceModesChanged();   // WPF MainWindow.Autonomy.cs:694 UpdateVoiceModeHints
             }
             catch (Exception ex) { Log.Warning(ex, "Settings/Devices: push to talk toggle failed"); RevertVoiceToggle(ChkSpeechPushToTalk); }
         }

@@ -9,7 +9,7 @@
 // Awarded and LevelUp. The bar tweens to its new width (0.6s QuadraticEaseOut, MotionFx.BarFill)
 // and a level-up flashes XPBarFlashOverlay (250ms up, auto-reversed), both off at MotionLevel Off.
 // The profile menu's Level/XP rail is painted from the same numbers.
-// XP readout, meniscus and chip pop now follow WPF on the existing shared beat (see below).
+// XP readout and chip pop follow WPF on the existing shared beat (see below); WPF 7.4.5 has no meniscus.
 //
 // THE BANK counter hold, pot and flights live in MainShellWindow.BankFx.cs (includes #3538).
 // Level-up particles live in MainShellWindow.EventFx.cs (CelebrateLevelUp); HeroMoments calls it, one burst.
@@ -35,13 +35,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 {
     public partial class MainShellWindow
     {
-        // WPF 325af5076: the 8 px bead is centered on the fill tip, hidden below 5 px.
-        private void XPBar_SizeChanged(object? sender, SizeChangedEventArgs e)
-        {
-            if (Named<Control>("XPTubeBead") is { } bead)
-                bead.IsVisible = !double.IsNaN(e.NewSize.Width) && e.NewSize.Width >= 5;
-        }
-
+        // WPF 7.4.5 (MainWindow.xaml:1906-1909, XpBarTipTests): no bead and no meniscus ride the tip of the fill.
         private double _xpFraction;
         private Transitions? _xpFillTransition;
 
@@ -119,17 +113,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     new DoubleTransition { Property = WidthProperty, Duration = TimeSpan.FromSeconds(0.6), Easing = new QuadraticEaseOut() },
                 }
                 : null;
-            double targetWidth = _xpFraction * available;
-            bar.Width = targetWidth;
-            AnimateXpMeniscus(targetWidth, animate);
+            bar.Width = _xpFraction * available;
         }
 
-        private BeatLoop? _xpMeniscusPulse, _xpOdometer, _levelChipPop;
-        private double _xpMeniscusFillWidth, _lastXpShown = double.NaN;
+        private BeatLoop? _xpOdometer, _levelChipPop;
+        private double _lastXpShown = double.NaN;
         private int _lastXpLevelShown;
         private string? _xpReadoutTarget;
         private bool _heroClosed;
-        internal bool XpMeniscusPulsing => _xpMeniscusPulse?.IsRunning == true;
         internal bool XpReadoutCounting => _xpOdometer?.IsRunning == true;
         internal bool LevelChipPopping => _levelChipPop?.IsRunning == true;
 
@@ -142,8 +133,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 AmbientFxCanvas.Env.MotionGateChanged += RefreshHeroXpFx;
                 RefreshHeroXpFx();
             };
-            Activated += (_, _) => ApplyXpMeniscusPulse();
-            Deactivated += (_, _) => ApplyXpMeniscusPulse();
             PropertyChanged += (_, e) =>
             {
                 if (e.Property == WindowStateProperty || e.Property == IsVisibleProperty) RefreshHeroXpFx();
@@ -152,7 +141,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 _heroClosed = true;
                 AmbientFxCanvas.Env.MotionGateChanged -= RefreshHeroXpFx;
-                _xpMeniscusPulse?.Stop();
                 _xpOdometer?.Stop();
                 _levelChipPop?.Stop();
             };
@@ -160,7 +148,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private void RefreshHeroXpFx()
         {
-            ApplyXpMeniscusPulse();
             ApplyStartHeroState();
             if (!AmbientFxCanvas.Env.AllowTransitions || !IsVisible || WindowState == WindowState.Minimized) StopHeroOneShots();
             if (AmbientFxCanvas.Env.AllowTransitions && IsVisible && WindowState != WindowState.Minimized) return;
@@ -205,37 +192,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (p >= 1) _xpOdometer?.Stop();
             }, pauseWhenInactive: false);
             _xpOdometer.Start();
-        }
-
-        // WPF AnimateXpMeniscus: exactly the fill's 600ms quadratic-out target and easing.
-        private void AnimateXpMeniscus(double toWidth, bool animate)
-        {
-            _xpMeniscusFillWidth = toWidth;
-            if (Named<Border>("XPMeniscus") is not { RenderTransform: TranslateTransform slide } dot) return;
-            slide.Transitions = animate && AmbientFxCanvas.Env.AllowTransitions
-                ? new Transitions
-                {
-                    new DoubleTransition { Property = TranslateTransform.XProperty,
-                        Duration = TimeSpan.FromSeconds(0.6), Easing = new QuadraticEaseOut() },
-                } : null;
-            slide.X = Math.Max(0, toWidth - (double.IsNaN(dot.Width) ? 12 : dot.Width) / 2);
-            ApplyXpMeniscusPulse();
-        }
-
-        private void ApplyXpMeniscusPulse()
-        {
-            if (Named<Border>("XPMeniscus") is not { } dot) return;
-            bool ambient = !_heroClosed && AmbientFxCanvas.Env.AllowAmbientLoops && IsActive
-                && IsVisible && WindowState != WindowState.Minimized;
-            if (_xpMeniscusFillWidth < 5 || !ambient)
-            {
-                _xpMeniscusPulse?.Stop();
-                dot.Opacity = _xpMeniscusFillWidth < 5 ? 0 : 0.55;
-                return;
-            }
-            _xpMeniscusPulse?.Stop();
-            _xpMeniscusPulse ??= new BeatLoop(dot, seconds => dot.Opacity = 0.35 + 0.60 * BeatLoop.Breath(seconds, 2));
-            _xpMeniscusPulse.Start();
         }
 
         // WPF PopLevelChip: scale/tilt peak at 180ms, settle at 600ms. Plain transform writes on
