@@ -200,8 +200,10 @@
                 <Border x:Name="MemoryPane" Grid.Column="2" Theme="{StaticResource CmpInsetPanelStyle}"
                         BorderBrush="{StaticResource CmpVioletBrush}" VerticalAlignment="Top">
                     <StackPanel>
-                        <Grid>
-                            <StackPanel VerticalAlignment="Center" Margin="0,0,12,0" HorizontalAlignment="Left">
+                        <!-- WPF AiPermissionsGrid.xaml:234-251: a * column for the label and hint, an Auto
+                             column for the switch, so the wrapped hint never runs under the switch. -->
+                        <Grid ColumnDefinitions="*,Auto">
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
                                     <rows:RowLabel Text="{loc:Str label_chat_memory_title}" Emblem="Stay"
                                                    IsOn="{Binding #ChkChatMemoryEnabled.IsChecked}"/>
@@ -211,7 +213,7 @@
                                 <TextBlock Text="{loc:Str label_chat_memory_hint}"
                                            Theme="{StaticResource CmpDimTextStyle}" TextWrapping="Wrap"/>
                             </StackPanel>
-                            <CheckBox x:Name="ChkChatMemoryEnabled" Theme="{DynamicResource ToggleStyle}"
+                            <CheckBox Grid.Column="1" x:Name="ChkChatMemoryEnabled" Theme="{DynamicResource ToggleStyle}"
                                       HorizontalAlignment="Right" VerticalAlignment="Center"
                                       IsChecked="True"
                                       IsCheckedChanged="ChkChatMemoryEnabled_Changed"/>
