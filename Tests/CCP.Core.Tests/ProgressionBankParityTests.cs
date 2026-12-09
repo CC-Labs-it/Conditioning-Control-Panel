@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Services;
 using Xunit;
@@ -81,6 +82,34 @@ public sealed class ProgressionBankParityTests
         }
         finally { ProgressionBank.LevelUpHaptic = old; }
     });
+
+    // WPF ProgressionService.IsLevelMilestone: 10, 25, 50, 100, 125, 150, then every 25.
+    [Fact]
+    public void TheMilestoneLevelsAreWpfs()
+    {
+        var milestones = Enumerable.Range(1, 400).Where(ProgressionBank.IsLevelMilestone).ToArray();
+        Assert.Equal(new[] { 10, 25, 50, 100, 125, 150, 175, 200, 225, 250, 275, 300, 325, 350, 375, 400 }, milestones);
+    }
+
+    // WPF DiscordService.SendLevelUpWebhookAsync:127-136: the post's picture.
+    [Theory]
+    [InlineData(9, null)]
+    [InlineData(10, "lv_10.png")]
+    [InlineData(25, "Dumb_Bimbo.png")]
+    [InlineData(50, "lv_50.png")]
+    [InlineData(100, "perfect_plastic_puppet.png")]
+    [InlineData(125, "BrainwashedSlavedoll.png")]
+    [InlineData(150, "PlatinumPuppet.png")]
+    [InlineData(300, "PlatinumPuppet.png")]
+    public void TheLevelUpPictureIsWpfs(int level, string? image) =>
+        Assert.Equal(image, DiscordAccount.LevelUpImageName(level));
+
+    [Theory]
+    [InlineData(false, "", false)]
+    [InlineData(true, "", false)]      // offline without a local name: WPF still runs the cloud steps
+    [InlineData(true, "doll", true)]
+    public void OfflineModeMeansOfflineWithALocalName(bool offline, string user, bool expected) =>
+        Assert.Equal(expected, ProgressionBank.InOfflineMode(new ConditioningControlPanel.Models.AppSettings { OfflineMode = offline, OfflineUsername = user }));
 
     internal static void WithBank(Action<ConditioningControlPanel.Models.AppSettings> body)
     {

@@ -381,6 +381,68 @@ namespace ConditioningControlPanel.Services
             }
         }
 
+        /// <summary>WPF DiscordService.SendLevelUpWebhookAsync (Services/Account/DiscordService.cs:126-136): the
+        /// picture the community post carries for a level milestone.</summary>
+        public static string? LevelUpImageName(int level) => level switch
+        {
+            >= 150 => "PlatinumPuppet.png",
+            >= 125 => "BrainwashedSlavedoll.png",
+            >= 100 => "perfect_plastic_puppet.png",
+            >= 50 => "lv_50.png",
+            >= 20 => "Dumb_Bimbo.png",
+            >= 10 => "lv_10.png",
+            _ => null
+        };
+
+        /// <summary>
+        /// Send a level-up announcement to community Discord via server (WPF DiscordService.SendLevelUpWebhookAsync
+        /// :120-181: the same payload, path and header; the token is read only past the unified-id check).
+        /// </summary>
+        public async Task<bool> SendLevelUpWebhookAsync(int level, string name, string? unifiedId, Func<string?> authToken, string modThemeId)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(unifiedId)) return false;
+
+                var payload = new
+                {
+                    type = "level_up",
+                    display_name = name,
+                    unified_id = unifiedId,
+                    level = level,
+                    image_name = LevelUpImageName(level),
+                    // Lets the bot theme the post; legacy servers ignore it and keep using image_name.
+                    mod_id = modThemeId
+                };
+
+                var request = new HttpRequestMessage(HttpMethod.Post, "/discord/community-webhook")
+                {
+                    Content = JsonContent.Create(payload)
+                };
+                var token = authToken();
+                if (!string.IsNullOrEmpty(token))
+                    request.Headers.Add("X-Auth-Token", token);
+
+                var response = await Http.SendAsync(request);
+                var responseText = await response.Content.ReadAsStringAsync();
+
+                if (response.IsSuccessStatusCode)
+                {
+                    Log.Information("Level up shared to community: Level {Level} ({Status}, {Bytes} bytes)",
+                        level, (int)response.StatusCode, responseText?.Length ?? 0);
+                    return true;
+                }
+                Log.Warning("Level up share failed: {Status} (body {Bytes} bytes)",
+                    (int)response.StatusCode, responseText?.Length ?? 0);
+                return false;
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "Failed to share level up to community");
+                return false;
+            }
+        }
+
         public void Dispose() => Http.Dispose();
 
         // ---- token + cache store (CoreSecrets) ----

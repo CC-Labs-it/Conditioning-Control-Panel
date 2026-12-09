@@ -33,6 +33,16 @@ namespace ConditioningControlPanel
         public sealed record XpAward(double Amount, XPSource Source, bool LeveledUp);
         public static event Action<XpAward>? XPAwarded;
 
+        /// <summary>WPF ProgressionService.IsLevelMilestone (:371-379): the levels the community post announces.</summary>
+        public static bool IsLevelMilestone(int level) =>
+            level == 10 || level == 25 || level == 50 ||
+            level == 100 || level == 125 || level == 150 ||
+            (level > 150 && level % 25 == 0); // Every 25 levels after 150
+
+        /// <summary>WPF AddXP:81 <c>inOfflineMode</c>: offline mode WITH a local username. SpendXPOnLevels skips its
+        /// cloud steps (presence level, the milestone post, the profile push) only then.</summary>
+        public static bool InOfflineMode(Models.AppSettings s) => s.OfflineMode && !string.IsNullOrWhiteSpace(s.OfflineUsername);
+
         /// <summary>WPF <c>_ = App.Haptics?.LevelUpPatternAsync()</c> (ProgressionService.cs:281); tests swap it.</summary>
         internal static Action LevelUpHaptic = () => _ = CoreHaptics.Service?.LevelUpPatternAsync();
 

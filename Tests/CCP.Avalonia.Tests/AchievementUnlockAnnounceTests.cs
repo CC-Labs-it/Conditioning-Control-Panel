@@ -82,6 +82,49 @@ public sealed class AchievementUnlockAnnounceTests
         });
     }
 
+    // WPF ProgressionService.cs:296-302 + DiscordService.SendLevelUpWebhookAsync:120-181: share on, online, a milestone.
+    [Fact]
+    public async Task AMilestoneLevelPostsTheWpfPayloadOnlyWhenSharingIsOnAndOnline()
+    {
+        var s = CoreSettings.Current;
+        var (oldShare, oldSecret, oldId, oldOffline, oldUser) =
+            (s.DiscordShareLevelUps, CoreSecrets.RetrieveProvider, CoreAccount.UnifiedUserId, s.OfflineMode, s.OfflineUsername);
+        var proxy = new Proxy();
+        try
+        {
+            CoreSecrets.RetrieveProvider = n => n == CoreSecrets.AuthToken ? "tok" : null;
+            CoreAccount.UnifiedUserId = "u-1";
+            (s.OfflineMode, s.OfflineUsername) = (false, "");
+            using var discord = new DiscordAccount(null, () => new AppSettings(), proxy) { CustomDisplayName = "Dolly" };
+
+            s.DiscordShareLevelUps = false;
+            Assert.Null(AvApp.AnnounceLevelUp(25, discord));
+            s.DiscordShareLevelUps = true;
+            Assert.Null(AvApp.AnnounceLevelUp(24, discord));            // not a milestone
+            (s.OfflineMode, s.OfflineUsername) = (true, "local");
+            Assert.Null(AvApp.AnnounceLevelUp(25, discord));            // WPF inOfflineMode skips cloud steps
+            (s.OfflineMode, s.OfflineUsername) = (false, "");
+            Assert.Empty(proxy.Posts);
+
+            Assert.True(await AvApp.AnnounceLevelUp(25, discord)!);
+            var post = Assert.Single(proxy.Posts);
+            Assert.Equal("/discord/community-webhook", post.Path);
+            Assert.Equal("tok", post.Token);
+            var body = Newtonsoft.Json.Linq.JObject.Parse(post.Body);
+            Assert.Equal("level_up", (string?)body["type"]);
+            Assert.Equal("Dolly", (string?)body["display_name"]);
+            Assert.Equal("u-1", (string?)body["unified_id"]);
+            Assert.Equal(25, (int)body["level"]!);
+            Assert.Equal("Dumb_Bimbo.png", (string?)body["image_name"]);
+            Assert.Equal(DiscordAccount.ModThemeId(CoreMods.ActiveModId), (string?)body["mod_id"]);
+        }
+        finally
+        {
+            (s.DiscordShareLevelUps, CoreSecrets.RetrieveProvider, CoreAccount.UnifiedUserId, s.OfflineMode, s.OfflineUsername) =
+                (oldShare, oldSecret, oldId, oldOffline, oldUser);
+        }
+    }
+
     // WPF AchievementService.cs:69-78: ONE AchievementPatternAsync per unlock, none for a suppressed restore.
     [Fact]
     public void EachUnlockPlaysTheAchievementPatternOnce()

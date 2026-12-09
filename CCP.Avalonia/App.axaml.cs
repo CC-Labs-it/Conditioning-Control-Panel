@@ -1498,7 +1498,9 @@ namespace ConditioningControlPanel.Avalonia
                 _ = CoreHaptics.Service.AutoConnectOnStartupAsync();
                 // Presence connects only after the shell has rendered; its settings are read then.
                 // WPF ProgressionService.cs:294: the level shown in presence follows a level-up (online only).
-                ProgressionBank.LevelUp += level => { if (!Settings.Current.OfflineMode) DiscordRpc?.UpdateLevel(level); };
+                ProgressionBank.LevelUp += level => { if (!ProgressionBank.InOfflineMode(Settings.Current)) DiscordRpc?.UpdateLevel(level); };
+                // WPF ProgressionService.cs:296-302: the opt-in community post for a milestone level (online only).
+                ProgressionBank.LevelUp += level => AnnounceLevelUp(level, Platform.AccountSeed.Discord);
                 // WPF SkillTreeService.OnLevelUp:636: a level-up Sparkle counts toward the lifetime earned stat.
                 ProgressionBank.SkillPointsAwarded += points => Achievements?.TrackSkillPointsEarned(points);
                 // After the version seed (the proxy client's headers carry it). Fail closed; the
@@ -2181,6 +2183,24 @@ namespace ConditioningControlPanel.Avalonia
             {
                 if (t.IsFaulted || t.IsCanceled || !t.Result)
                     Serilog.Log.Warning(t.Exception?.GetBaseException(), "Achievement '{Name}' did NOT post to Discord", a.Name);
+            }, TaskContinuationOptions.ExecuteSynchronously);
+            return task;
+        }
+
+        /// <summary>WPF ProgressionService.SpendXPOnLevels:290-302 with DiscordService.SendLevelUpWebhookAsync: outside
+        /// offline mode, with DiscordShareLevelUps on and a milestone level, post the level to the community channel.
+        /// The name is always CustomDisplayName-first for privacy, as WPF. Null when nothing is sent.</summary>
+        internal static Task<bool>? AnnounceLevelUp(int level, DiscordAccount? discord)
+        {
+            var s = CoreSettings.Current;
+            if (ProgressionBank.InOfflineMode(s) || !s.DiscordShareLevelUps || !ProgressionBank.IsLevelMilestone(level)) return null;
+            var task = discord?.SendLevelUpWebhookAsync(level,
+                discord.CustomDisplayName ?? Platform.AccountSeed.Patreon?.DisplayName ?? "Someone",
+                CoreAccount.UnifiedUserId, () => CoreSettings.Current.AuthToken, DiscordAccount.ModThemeId(CoreMods.ActiveModId));
+            task?.ContinueWith(t =>
+            {
+                if (t.IsFaulted || t.IsCanceled || !t.Result)
+                    Serilog.Log.Warning(t.Exception?.GetBaseException(), "Level {Level} did NOT post to Discord", level);
             }, TaskContinuationOptions.ExecuteSynchronously);
             return task;
         }
