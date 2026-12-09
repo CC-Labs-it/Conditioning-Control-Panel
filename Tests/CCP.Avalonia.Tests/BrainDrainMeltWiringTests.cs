@@ -1,0 +1,277 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Threading;
+using CCP.Avalonia.Testing;
+using ConditioningControlPanel;
+using ConditioningControlPanel.Avalonia.Views.Overlays;
+using ConditioningControlPanel.Avalonia.Views.Windows;
+using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Chaos;
+using ConditioningControlPanel.Services.UI;
+using Xunit;
+using Deeper = ConditioningControlPanel.Models.Deeper;
+
+namespace CCP.Avalonia.Tests;
+
+/// <summary>
+/// Brain Drain's "Melting" switch and the lent drains on this head, against WPF 7.4.5:
+/// the switch picks the pump's melt flag and a live flip bounces the drain (OverlayService.cs:3842-3855);
+/// the tier picks the downscale (PerformanceProfile.cs:122-126); timed holds (bubble pop, keyword trigger,
+/// Deeper timed effect) and a Deeper band run the real drain with or without the player's feature
+/// (ShowOverlayTimed :1009-1010,1101-1106,1178-1188, ShowOverlaySustained :1213-1251, HideOverlaySustained :1291-1296,
+/// SetSustainedOverlayOpacity :1340-1346); Gentle Visuals fades it (BrainDrainLayer.GentleFades) and panic ends it at once.
+/// </summary>
+public sealed class BrainDrainMeltWiringTests
+{
+    private sealed record State(bool Enabled, int Strength, bool Melt, bool Dual, int Global, bool Perf, bool AutoPerf, bool Gentle, bool High,
+        Func<bool> Engine, Func<bool> Blur, Func<bool> UserUp, Func<MotionLevel> Motion, Func<Window?> HostProvider);
+
+    private static Task Run(Func<Window, List<BrainDrainCapturePump>, Task> test) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        if (Application.Current is null)
+            global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp().UseSkia()
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        var notifications = global::ConditioningControlPanel.Avalonia.App.Notifications;
+        global::ConditioningControlPanel.Avalonia.App.Notifications = new();
+        var provider = CoreSettings.ServiceProvider;
+        var service = new SettingsService();
+        CoreSettings.ServiceProvider = () => service;   // GentleVisuals.On reads the service
+        var s = service.Current;
+        var saved = new State(s.BrainDrainEnabled, s.BrainDrainBlurStrength, s.BrainDrainMeltEnabled, s.DualMonitorEnabled, s.GlobalTargetMonitor,
+            s.PerformanceMode, s.AutoPerformanceMode, s.GentleVisuals, s.BrainDrainHighRefresh, CoreSession.IsEngineRunningProvider,
+            BubblePayloadHost.DrainBlur, BubblePayloadHost.UserDrainUp, BubblePayloadHost.MotionLevelNow, BubblePayloadHost.HostProvider);
+        var hooks = (BrainDrainOverlay.Prepare, BrainDrainOverlay.Capture, BrainDrainOverlay.Alpha, BrainDrainOverlay.Screens,
+            BrainDrainOverlay.CreatePump, BrainDrainOverlay.OwnWindows, BrainDrainOverlay.Raise, BrainDrainOverlay.Below, BrainDrainOverlay.Handle,
+            BrainDrainOverlay.ReadBand, BrainDrainOverlay.InvalidateFrame);
+        var owner = new Window();
+        var pumps = new List<BrainDrainCapturePump>();
+        try
+        {
+            BrainDrainOverlay.CloseAll();
+            BrainDrainOverlay.LastNoticeUtc = DateTime.MinValue;
+            owner.Show();
+            CoreSession.IsEngineRunningProvider = () => true;
+            (s.BrainDrainEnabled, s.BrainDrainBlurStrength, s.BrainDrainMeltEnabled, s.DualMonitorEnabled, s.GlobalTargetMonitor) = (true, 100, true, true, MonitorTarget.FollowGlobal);
+            (s.PerformanceMode, s.AutoPerformanceMode, s.GentleVisuals, s.GentleFadeSeconds, s.BrainDrainHighRefresh, s.BrainDrainKeepPicturesClear) = (false, false, false, 0.3, false, false);
+            BrainDrainOverlay.Prepare = _ => true; BrainDrainOverlay.Capture = (_, _) => true;
+            BrainDrainOverlay.Alpha = (w, a) => w.Opacity = a;
+            BrainDrainOverlay.Screens = _ => new[] { (new PixelRect(0, 0, 800, 600), 1.0, true), (new PixelRect(800, 0, 800, 600), 1.0, false) };
+            BrainDrainOverlay.CreatePump = (b, interval, look) => { var p = new BrainDrainCapturePump(() => null, interval, look.Downscale, look.Melt); pumps.Add(p); return p; };
+            BrainDrainOverlay.OwnWindows = () => new[] { owner };
+            BrainDrainOverlay.Raise = _ => { }; BrainDrainOverlay.Below = (_, _) => { };
+            BrainDrainOverlay.InvalidateFrame = _ => { };
+            BubblePayloadHost.HostProvider = () => owner;
+            await test(owner, pumps);
+        }
+        finally
+        {
+            BrainDrainOverlay.CloseAll();
+            BubblePayloadHost.Stop();
+            CoreSettings.ServiceProvider = provider;
+            service.SealForReset();
+            CoreSession.IsEngineRunningProvider = saved.Engine;
+            (BubblePayloadHost.DrainBlur, BubblePayloadHost.UserDrainUp, BubblePayloadHost.MotionLevelNow, BubblePayloadHost.HostProvider) = (saved.Blur, saved.UserUp, saved.Motion, saved.HostProvider);
+            (BrainDrainOverlay.Prepare, BrainDrainOverlay.Capture, BrainDrainOverlay.Alpha, BrainDrainOverlay.Screens,
+                BrainDrainOverlay.CreatePump, BrainDrainOverlay.OwnWindows, BrainDrainOverlay.Raise, BrainDrainOverlay.Below, BrainDrainOverlay.Handle,
+                BrainDrainOverlay.ReadBand, BrainDrainOverlay.InvalidateFrame) = hooks;
+            foreach (var p in pumps) p.Shutdown();
+            owner.Close();
+            global::ConditioningControlPanel.Avalonia.App.Notifications = notifications;
+            Dispatcher.UIThread.RunJobs();
+        }
+    });
+
+    private static async Task Until(Func<bool> done, int ms = 3000)
+    {
+        var deadline = DateTime.UtcNow.AddMilliseconds(ms);
+        while (!done() && DateTime.UtcNow < deadline) { Dispatcher.UIThread.RunJobs(); await Task.Delay(15); }
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    [Fact]
+    public Task MeltingSwitchSetsThePumpsAndALiveFlipBouncesTheDrain() => Run((owner, pumps) =>
+    {
+        BrainDrainOverlay.Start(owner);
+        Assert.Equal(2, BrainDrainOverlay.Active.Count);
+        Assert.True(BrainDrainOverlay.RunMelt);
+        Assert.All(pumps, p => Assert.True(p.Melt));
+        Assert.All(pumps, p => Assert.Equal(4, p.Downscale));
+        Assert.Equal(BrainDrainLook.MeltAmplitude(100, 4), pumps[0].MeltAmplitude, 5);   // 5.5 source px: "clearly melting"
+        CoreSettings.Current.BrainDrainBlurStrength = 30;
+        Assert.Equal(2.35f, pumps[0].MeltAmplitude, 4);   // "a whisper of shimmer"
+        var first = BrainDrainOverlay.Active.ToArray();
+
+        CoreSettings.Current.BrainDrainMeltEnabled = false;   // fixed per run: the drain is bounced
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(2, BrainDrainOverlay.Active.Count);
+        Assert.False(BrainDrainOverlay.RunMelt);
+        Assert.DoesNotContain(BrainDrainOverlay.Active, first.Contains);
+        Assert.All(pumps.Skip(2), p => Assert.False(p.Melt));
+        Assert.Equal(4, pumps.Count);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task PerformanceTierShrinksTheCaptureEightTimes() => Run((owner, pumps) =>
+    {
+        CoreSettings.Current.PerformanceMode = true;
+        BrainDrainOverlay.Start(owner);
+        Assert.All(pumps, p => Assert.Equal(8, p.Downscale));
+        Assert.Equal(BrainDrainLook.Sigma(100, 8), pumps[0].Sigma, 5);
+        Assert.Equal(2.75f, pumps[0].MeltAmplitude, 4);   // the same warp on screen as 5.5 at /4
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task TimedDrainRunsWithTheFeatureOffRidesAndEnds() => Run(async (owner, pumps) =>
+    {
+        CoreSession.IsEngineRunningProvider = () => false;
+        CoreSettings.Current.BrainDrainEnabled = false;
+        Assert.True(BrainDrainOverlay.ShowTimed(owner, 70, melt: true, durationMs: 250));
+        Assert.Equal(2, BrainDrainOverlay.Active.Count);
+        Assert.True(BrainDrainOverlay.RunMelt);
+        Assert.True(BrainDrainOverlay.LentActive && BrainDrainOverlay.TimedActive);
+        Assert.True(UndertowOverlay.TimedDrain());   // Super Undertow rides a lent drain (WPF LentBrainDrainActive)
+        Assert.Equal(70, BrainDrainOverlay.LiveIntensity);
+        Assert.Equal(BrainDrainLook.AlphaFor(70), BrainDrainOverlay.Active[0].Opacity, 6);
+        Assert.All(pumps, p => Assert.True(p.Melt));
+        Assert.Equal(BrainDrainLook.MeltAmplitude(70, 4), pumps[0].MeltAmplitude, 5);
+
+        Assert.True(BrainDrainOverlay.ShowTimed(owner, 20, melt: false, durationMs: 600));   // rides: same run, same melt
+        Assert.True(BrainDrainOverlay.RunMelt);
+        Assert.Equal(70, BrainDrainOverlay.LiveIntensity);
+        Assert.Equal(2, pumps.Count);
+
+        await Until(() => BrainDrainOverlay.Active.Count == 0);
+        Assert.Empty(BrainDrainOverlay.Active);
+        Assert.False(BrainDrainOverlay.LentActive);
+        Assert.False(UndertowOverlay.TimedDrain());
+    });
+
+    [Fact]
+    public Task TimedDrainOverThePlayersDrainKeepsItWhenItEnds() => Run(async (owner, pumps) =>
+    {
+        CoreSettings.Current.BrainDrainMeltEnabled = false;
+        BrainDrainOverlay.Start(owner);
+        Assert.False(BrainDrainOverlay.RunMelt);
+        Assert.True(BrainDrainOverlay.ShowTimed(owner, 40, melt: true, durationMs: 100));
+        Assert.False(BrainDrainOverlay.RunMelt);   // WPF StartBrainDrainBlur early-returns: the live drain is kept
+        Assert.Equal(100, BrainDrainOverlay.LiveIntensity);
+        await Until(() => !BrainDrainOverlay.TimedActive);
+        Assert.Equal(2, BrainDrainOverlay.Active.Count);   // the player's feature still owns it
+        CoreSettings.Current.BrainDrainMeltEnabled = true;   // and now a flip bounces it
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(BrainDrainOverlay.RunMelt);
+    });
+
+    [Fact]
+    public Task PanicEndsALentDrainAtOnceEvenUnderGentleVisuals() => Run(async (owner, pumps) =>
+    {
+        CoreSession.IsEngineRunningProvider = () => false;
+        CoreSettings.Current.GentleVisuals = true;
+        Assert.True(BrainDrainOverlay.ShowTimed(owner, 80, melt: true, durationMs: 60_000));
+        Assert.Equal(0, BrainDrainOverlay.FadeAlpha, 3);   // rises from nothing
+        Assert.Equal(0, BrainDrainOverlay.Active[0].Opacity, 3);
+        await Until(() => BrainDrainOverlay.FadeAlpha > 0.2);
+        Assert.InRange(BrainDrainOverlay.Active[0].Opacity, 0.01, BrainDrainLook.AlphaFor(80));
+        PanicSurfaces.All.Single(x => x.Id == "brain-drain").Stop(null);
+        Assert.Empty(BrainDrainOverlay.Active);
+        Assert.False(BrainDrainOverlay.LentActive);
+        Assert.False(BrainDrainOverlay.FadingOut);
+    });
+
+    [Fact]
+    public Task GentleVisualsFadesAnOrdinaryEndBeforeTheHostsClose() => Run(async (owner, pumps) =>
+    {
+        CoreSession.IsEngineRunningProvider = () => false;
+        CoreSettings.Current.GentleVisuals = true;
+        Assert.True(BrainDrainOverlay.ShowTimed(owner, 80, melt: false, durationMs: 120));
+        await Until(() => BrainDrainOverlay.FadingOut);
+        Assert.True(BrainDrainOverlay.FadingOut);
+        Assert.NotEmpty(BrainDrainOverlay.Active);   // still on screen, fading
+        await Until(() => BrainDrainOverlay.Active.Count == 0, 5000);
+        Assert.Empty(BrainDrainOverlay.Active);
+    });
+
+    [Fact]
+    public Task DeeperBandHoldsRampsAndReleases() => Run((owner, pumps) =>
+    {
+        CoreSession.IsEngineRunningProvider = () => false;
+        var dispatcher = new ConditioningControlPanel.Avalonia.Platform.Deeper.BrowserEnhancementDispatcher { OverlayHost = owner };
+        using var source = new ConditioningControlPanel.Avalonia.Platform.Deeper.WebHostVideoTimeSource(new ConditioningControlPanel.Avalonia.Views.Controls.WebHost());
+        var ctx = new ConditioningControlPanel.Services.Deeper.EnhancementDispatchContext(new Deeper.Enhancement(), source, 0, null);
+        BubblePayloadHost.DrainBlur = () => true;
+        void Send(string kind, Deeper.EffectPhase phase, double opacity, string id = "band", int ms = 60_000)
+        {
+            dispatcher.DispatchAsync(new Deeper.TriggerEffectAction
+            { EffectType = Deeper.EffectTypes.Overlay, OverlayKind = kind, Phase = phase, Opacity = opacity, EffectId = id, DurationMs = ms }, ctx).GetAwaiter().GetResult();
+            Dispatcher.UIThread.RunJobs();
+        }
+        Send(Deeper.OverlayKinds.BrainDrainMelt, Deeper.EffectPhase.Start, 0.5);
+        Assert.Equal(2, BrainDrainOverlay.Active.Count);
+        Assert.True(BrainDrainOverlay.RunMelt);
+        Assert.True(BrainDrainOverlay.SustainedHeld);
+        Assert.False(BubblePayloadHost.MeltActive);   // the real drain, not the veil
+        Assert.Equal(50, BrainDrainOverlay.LiveIntensity);
+        Send(Deeper.OverlayKinds.BrainDrainMelt, Deeper.EffectPhase.Update, 0.9);
+        Assert.Equal(90, BrainDrainOverlay.LiveIntensity);
+        Send(Deeper.OverlayKinds.BrainDrainMelt, Deeper.EffectPhase.Stop, 0);
+        Assert.Empty(BrainDrainOverlay.Active);
+        Assert.False(BrainDrainOverlay.SustainedHeld);
+        Assert.False(BubblePayloadHost.DeeperDrainRamp(0.3));   // a ramp never reopens a released band
+
+        Send(Deeper.OverlayKinds.BrainDrain, Deeper.EffectPhase.OneShot, 0.6, "shot", 5000);   // a timed effect, plain
+        Assert.Equal(2, BrainDrainOverlay.Active.Count);
+        Assert.False(BrainDrainOverlay.RunMelt);
+        Assert.Equal(60, BrainDrainOverlay.LiveIntensity);
+        return Task.CompletedTask;
+    });
+
+    [Theory]
+    [InlineData(MotionLevel.Full, true)]
+    [InlineData(MotionLevel.Reduced, false)]
+    [InlineData(MotionLevel.Off, false)]
+    public Task BubblePopAndKeywordTriggerRunTheRealDrain(MotionLevel level, bool melt) => Run((owner, pumps) =>
+    {
+        CoreSession.IsEngineRunningProvider = () => false;
+        CoreSettings.Current.BrainDrainEnabled = false;
+        CoreSettings.Current.BrainDrainBlurStrength = 70;
+        BubblePayloadHost.DrainBlur = () => true;
+        BubblePayloadHost.MotionLevelNow = () => level;
+        BubblePayloadHost.UserDrainUp = () => BrainDrainOverlay.IsShowing;
+        BubblePayloadHost.Fire(new BrainDrainMeltPayload());   // the bubble pop and the keyword trigger's payload
+        Assert.Equal(2, BrainDrainOverlay.Active.Count);
+        Assert.Equal(melt, BrainDrainOverlay.RunMelt);
+        Assert.True(BrainDrainOverlay.TimedActive);
+        Assert.Equal(70, BrainDrainOverlay.LiveIntensity);
+        Assert.False(BubblePayloadHost.MeltActive);
+        Assert.All(pumps, p => Assert.Equal(melt, p.Melt));
+        BubblePayloadHost.Fire(new BrainDrainMeltPayload());   // one at a time
+        Assert.Equal(2, pumps.Count);
+
+        BrainDrainOverlay.CloseAll();
+        CoreSettings.Current.BrainDrainBlurStrength = 0;   // dial at 0: XP only
+        BubblePayloadHost.Fire(new BrainDrainMeltPayload());
+        Assert.Empty(BrainDrainOverlay.Active);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task DrainFollowsTheShowContentOnPick() => Run((owner, pumps) =>
+    {
+        CoreSettings.Current.DualMonitorEnabled = false;
+        BrainDrainOverlay.Start(owner);
+        Assert.Equal(0, Assert.Single(BrainDrainOverlay.Active).Position.X);   // primary only
+        BrainDrainOverlay.CloseAll();
+        CoreSettings.Current.GlobalTargetMonitor = 1;   // pinned to the second monitor
+        BrainDrainOverlay.Start(owner);
+        Assert.Equal(800, Assert.Single(BrainDrainOverlay.Active).Position.X);
+        return Task.CompletedTask;
+    });
+}
