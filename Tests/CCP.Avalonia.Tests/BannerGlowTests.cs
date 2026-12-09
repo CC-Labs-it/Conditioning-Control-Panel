@@ -43,6 +43,8 @@ public sealed class BannerGlowTests
         s.Welcomed = true;
         s.HasAcceptedAgeVerification = true;
         s.WhatMovedCardShown = 1;
+        // WPF MainWindow.xaml.cs:620-621: an accepted profile with an empty library gets the launch assets nudge, which walks the panel off Home and parks the banner; the folder prompt (#4809) is a modal 500 ms after Show. Both spent.
+        s.AssetsNudgeShown = s.FirstRunAssetsPromptShown = true;
         s.SeenFeatureIntros.AddRange(FeatureIntros.All.Keys);
         s.MotionLevel = MotionLevel.Full;
         s.GentleVisuals = false;
