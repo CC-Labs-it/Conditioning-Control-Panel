@@ -1193,8 +1193,39 @@ namespace ConditioningControlPanel.Avalonia
             var window = shell();
             window?.Show();
             splash.SetProgress(1.0, "Ready!");
-            splash.FadeOutAndClose(() => { if (window is { IsVisible: true }) window.Activate(); });
+            // WPF App.xaml.cs:4287-4310: the panel is brought forward before AND after the fade; a launcher boot
+            // (the panel tucked away by its Opened routing) brings the launcher forward once the splash is gone.
+            if (window is { IsVisible: true }) BringToFront(window);
+            splash.FadeOutAndClose(() =>
+            {
+                if (window is { IsVisible: true }) BringToFront(window);
+                else if (BootLauncher() is { IsVisible: true } launcher) BringToFront(launcher);
+            });
             EndStartup(completed); // WPF App.xaml.cs:4069-4074: initialization has finished successfully.
+        }
+
+        /// <summary>The launcher a hidden-panel boot routed to (test seam).</summary>
+        internal static Func<global::Avalonia.Controls.Window?> BootLauncher = () => Views.Windows.LauncherWindow.Instance;
+
+        /// <summary>WPF ForceWindowToFront (App.xaml.cs:4590-4606), settable for tests.</summary>
+        internal static Action<global::Avalonia.Controls.Window> BringToFront = ForceWindowToFront;
+
+        /// <summary>WPF ForceWindowToFront: Activate alone is ignored while the OS's foreground lock is on, so restore
+        /// a minimised window, activate it and pulse Topmost (the documented workaround), then focus it. On Linux the
+        /// window manager decides whether a window may take the focus; the Topmost pulse still raises it.</summary>
+        internal static void ForceWindowToFront(global::Avalonia.Controls.Window window)
+        {
+            try
+            {
+                if (window.WindowState == global::Avalonia.Controls.WindowState.Minimized)
+                    window.WindowState = global::Avalonia.Controls.WindowState.Normal;
+                window.Activate();
+                var wasTopmost = window.Topmost;
+                window.Topmost = true;
+                window.Topmost = wasTopmost;
+                window.Focus();
+            }
+            catch (Exception ex) { Serilog.Log.Debug("ForceWindowToFront failed: {Error}", ex.Message); }
         }
 
         private static void EndStartup(Action? completed)

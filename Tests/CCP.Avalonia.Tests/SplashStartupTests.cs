@@ -157,6 +157,54 @@ public sealed class SplashStartupTests
         }
     });
 
+    // WPF App.xaml.cs:4287-4310: the panel is brought forward (Topmost pulse) before and after the fade; a boot that
+    // routed to the launcher leaves the hidden panel alone and brings the launcher forward once the splash is gone.
+    [Theory, InlineData(false), InlineData(true)]
+    public Task TheBootSurfaceIsBroughtForwardAroundTheFade(bool launcherBoot) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        Setup();
+        var (front, boot) = (App.BringToFront, App.BootLauncher);
+        var splash = SplashScreen.ShowOnOwnThread()!;
+        var shell = new Window();
+        var launcher = new Window();
+        var raised = new List<Window>();
+        try
+        {
+            App.BringToFront = raised.Add;
+            App.BootLauncher = () => launcher;
+            if (launcherBoot) shell.Opened += (_, _) => { shell.Hide(); launcher.Show(); };   // PrepareLauncherBoot's routing
+            var start = App.StartBehindSplash(splash, async step => await step(0.5, "x"), () => shell);
+            await LifecycleTestPump.UntilAsync(() => start.IsCompleted, "Startup did not complete.");
+            await start;
+            Assert.Equal(launcherBoot ? Array.Empty<Window>() : new[] { shell }, raised);
+            await LifecycleTestPump.UntilAsync(() => !splash.IsVisible, "The splash fade did not close its window.");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(launcherBoot ? new[] { launcher } : new[] { shell, shell }, raised);
+        }
+        finally
+        {
+            (App.BringToFront, App.BootLauncher) = (front, boot);
+            splash.CloseImmediate(); shell.Close(); launcher.Close(); Dispatcher.UIThread.RunJobs();
+        }
+    });
+
+    [Fact]
+    public Task ForceWindowToFrontRestoresAndLeavesTopmostAsItWas() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup();
+        var window = new Window();
+        try
+        {
+            window.Show();
+            window.WindowState = WindowState.Minimized;
+            App.ForceWindowToFront(window);
+            Assert.Equal(WindowState.Normal, window.WindowState);
+            Assert.False(window.Topmost);
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task WithoutASplashStartupRunsInline() => AvaloniaTestDispatcher.RunAsync(() =>
     {
