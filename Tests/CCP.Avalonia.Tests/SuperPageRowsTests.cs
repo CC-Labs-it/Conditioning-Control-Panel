@@ -182,6 +182,8 @@ public sealed class SuperPageRowsTests
     [Fact]
     public void FreeAccountSeesHostedRowsLockedAndUnhostedRowsFolded() => WithRows(false, _ =>
     {
+        // Undertow is unhosted on Linux (Brain Drain there has no frames to cut a lens in): stand that in here.
+        bool wasHosted = SuperBox.HostedOnThisHead.Remove(SuperEffect.Undertow);
         var hosted = SuperPageRows.Afterglow();
         var undertow = SuperPageRows.Undertow();
         var panel = new StackPanel { Children = { hosted, undertow } };
@@ -192,12 +194,33 @@ public sealed class SuperPageRowsTests
             Assert.True(hosted.IsVisible);
             Assert.Equal(SuperRows.LockedOpacity, hosted.Opacity);
             Assert.False(hosted.IsHitTestVisible);
-            // Owner call 2026-11-25: Undertow waits for a Brain Drain lane, its rows stay folded.
-            Assert.DoesNotContain(SuperEffect.Undertow, SuperBox.HostedOnThisHead);
+            // An unhosted effect keeps its rows folded behind "coming soon".
             Assert.False(undertow.IsVisible);
             CoreEntitlement.HasPremiumProvider = () => true;
             undertow.Refresh();
             Assert.False(undertow.IsVisible);
+        }
+        finally
+        {
+            w.Close();
+            if (wasHosted) SuperBox.HostedOnThisHead.Add(SuperEffect.Undertow);
+        }
+    });
+
+    /// <summary>Lane G7: on Windows the Brain Drain blur hosts Undertow, so a free account sees its rows locked
+    /// (what Basic buys stays visible), as WPF's gold box shows them.</summary>
+    [Fact]
+    public void FreeAccountSeesUndertowRowsLockedWhereTheBlurHostsIt() => WithRows(false, _ =>
+    {
+        if (!OperatingSystem.IsWindows()) return;   // Linux: covered by the folded case above
+        var undertow = SuperPageRows.Undertow();
+        var w = Show(new StackPanel { Children = { undertow } });
+        try
+        {
+            Assert.Contains(SuperEffect.Undertow, SuperBox.HostedOnThisHead);
+            Assert.True(undertow.IsVisible);
+            Assert.Equal(SuperRows.LockedOpacity, undertow.Opacity);
+            Assert.False(undertow.IsHitTestVisible);
         }
         finally { w.Close(); }
     });

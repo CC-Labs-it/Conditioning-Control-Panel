@@ -17,13 +17,18 @@ using ConditioningControlPanel.Avalonia.Views.Features;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Super;
+using SkiaSharp;
 namespace ConditioningControlPanel.Avalonia.Views.Overlays;
 // WPF OverlayService.cs:456-465,2232-2250,2598-2610,3199-3248,3760-3764: passive blur hosts.
 // Windows uses an off-thread desktop capture; other supported desktops use native blur.
 internal static class BrainDrainOverlay
 {
     private static readonly List<Window> Hosts = new();
-    private static readonly Dictionary<Window, (BrainDrainCapturePump Pump, Image Image, WriteableBitmap? Bitmap, double Scale)> Frames = new();
+    // Each Windows host draws through an UndertowCanvas (WPF BrainDrainLayer.Render): the plain blur, or the
+    // Super Undertow lens cut in it while Undertow is lit. The window opacity carries the blur alpha.
+    private static readonly Dictionary<Window, (BrainDrainCapturePump Pump, UndertowCanvas Canvas, PixelRect Bounds)> Frames = new();
+    private static long _lastUndertowStep;
     private static BeatLoop? FrameBeat;
     private static readonly DispatcherTimer FirstFrameWatchdog = new() { Interval = TimeSpan.FromSeconds(3) };
     private static bool _receivedFrame;
@@ -49,7 +54,12 @@ internal static class BrainDrainOverlay
     internal static Func<Window, bool> Prepare = DefaultPrepare;
     internal static Func<bool> CanUseDesktopBlur = () => OperatingSystem.IsWindows() || X11Overlay.HasKwinBlur();
     internal static Func<IReadOnlyList<Window>, IReadOnlyList<BrainDrainKeepClear.BandEntry>> ReadBand = X11Overlay.VisibleOwnBand;
-    internal static Action<Image> InvalidateFrame = image => image.InvalidateVisual();
+    internal static Action<Control> InvalidateFrame = canvas => canvas.InvalidateVisual();
+    /// <summary>True while a host carries captured frames (the Windows path), so Super Undertow can cut its lens
+    /// in them. KWin's native blur on Linux has no frames to cut, so Undertow never lights there.</summary>
+    internal static bool CarriesFrames => Frames.Count > 0;
+    /// <summary>The frame canvases, one per monitor (tests and the render proof).</summary>
+    internal static IEnumerable<UndertowCanvas> Canvases => Frames.Values.Select(f => f.Canvas);
     internal static Func<Window, uint, bool> Capture = Win32Overlay.SetCaptureAffinity;
     internal static Action<Window, double> Alpha = (w, a) => X11Overlay.SetOpacity(w, a);
     internal static Action<Window> Raise = w => X11Overlay.Raise(w);
@@ -154,9 +164,9 @@ internal static class BrainDrainOverlay
                             var pump = CreatePump(b, interval);
                             if (pump != null)
                             {
-                                var image = new Image { Stretch = Stretch.Fill, IsHitTestVisible = false };
-                                w.Content = image; Frames.Add(w, (pump, image, null, scale));
-                                FrameBeat ??= new BeatLoop(image, _ => PresentFrames()); FrameBeat.Start();
+                                var canvas = new UndertowCanvas(b, scale);
+                                w.Content = canvas; Frames.Add(w, (pump, canvas, b));
+                                FrameBeat ??= new BeatLoop(canvas, _ => PresentFrames()); FrameBeat.Start();
                                 if (!FirstFrameWatchdog.IsEnabled) FirstFrameWatchdog.Start();
                             }
                             continue;
@@ -194,6 +204,7 @@ internal static class BrainDrainOverlay
     // The UI only takes completed byte arrays; desktop GDI calls stay on the worker.
     internal static void PresentFrames()
     {
+        var fresh = new List<UndertowCanvas>(Frames.Count);
         foreach (var w in Frames.Keys.ToArray())
         {
             var state = Frames[w]; var frame = state.Pump.Take();
@@ -201,21 +212,34 @@ internal static class BrainDrainOverlay
             _receivedFrame = true;
             try
             {
-                var bitmap = state.Bitmap;
-                if (bitmap == null || bitmap.PixelSize.Width != frame.Width || bitmap.PixelSize.Height != frame.Height)
-                {
-                    var old = bitmap;
-                    bitmap = new WriteableBitmap(new PixelSize(frame.Width, frame.Height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Opaque);
-                    state.Image.Source = bitmap; old?.Dispose();
-                }
-                using (var buffer = bitmap.Lock())
-                    for (int y = 0; y < frame.Height; y++)
-                        Marshal.Copy(frame.Pixels, y * frame.Width * 4, buffer.Address + y * buffer.RowBytes, frame.Width * 4);
-                Frames[w] = (state.Pump, state.Image, bitmap, state.Scale);
-                InvalidateFrame(state.Image); // WPF BrainDrainCapturePump.cs:529 publishes every frame.
+                // The pump's buffer goes back to its pool, so the canvas gets its own copy (opaque BGRA, as the pump writes it).
+                var image = SKImage.FromPixelCopy(new SKImageInfo(frame.Width, frame.Height, SKColorType.Bgra8888, SKAlphaType.Opaque),
+                    frame.Pixels, frame.Width * 4);
+                if (image == null) continue;
+                state.Canvas.SetFrame(image);
+                fresh.Add(state.Canvas);
             }
             finally { frame.Dispose(); }
         }
+        // WPF BrainDrainLayer.Update: Undertow steps once a tick while the pump runs, and a repaint is due only for
+        // a new frame (WPF BrainDrainCapturePump.cs:529 publishes every frame) or a lens that moved (#853).
+        bool lens = StepUndertow();
+        foreach (var state in Frames.Values)
+            if (lens || fresh.Contains(state.Canvas)) InvalidateFrame(state.Canvas);
+    }
+
+    /// <summary>One Undertow step on the monitor under the cursor (WPF ScreenWidthAt); true when the lens moved.</summary>
+    private static bool StepUndertow()
+    {
+        if (Frames.Count == 0) return false;
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        double dt = _lastUndertowStep == 0 ? 1 / 30.0 : Math.Min(0.25, System.Diagnostics.Stopwatch.GetElapsedTime(_lastUndertowStep, now).TotalSeconds);
+        _lastUndertowStep = now;
+        double width = Frames.Values.First().Bounds.Width;
+        if (SuperStageHost.CursorProvider() is { } c)
+            foreach (var f in Frames.Values)
+                if (f.Bounds.Contains(new PixelPoint(c.X, c.Y))) { width = f.Bounds.Width; break; }
+        return UndertowOverlay.Step(dt, width);
     }
     private static void CloseHosts()
     {
@@ -223,9 +247,11 @@ internal static class BrainDrainOverlay
         FrameBeat?.Stop(); FrameBeat = null;
         foreach (var state in Frames.Values)
         {
-            state.Pump.Shutdown(); state.Image.Source = null; state.Bitmap?.Dispose();
+            state.Pump.Shutdown(); state.Canvas.SetFrame(null);
         }
         Frames.Clear();
+        _lastUndertowStep = 0;
+        UndertowOverlay.Stop(); // WPF BrainDrainLayer.ReleaseCaptures -> StopUndertow
         foreach (var w in Hosts) w.Close();
         Hosts.Clear(); _clear = null;
     }

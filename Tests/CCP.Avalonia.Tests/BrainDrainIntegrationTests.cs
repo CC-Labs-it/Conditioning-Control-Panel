@@ -300,11 +300,11 @@ public sealed class BrainDrainIntegrationTests
         BrainDrainOverlay.CreatePump = (_, _) => pump = new BrainDrainCapturePump(
             () => new BrainDrainCapturePump.Frame(2, 2, new byte[] { 7, 12, 200, 255, 7, 12, 200, 255, 7, 12, 200, 255, 7, 12, 200, 255 }), TimeSpan.FromSeconds(1));
         BrainDrainOverlay.Start(owner);
-        var image = Assert.IsType<Image>(Assert.Single(BrainDrainOverlay.Active).Content);
-        for (int i = 0; i < 100 && image.Source == null; i++) await Task.Delay(20);
-        var bitmap = Assert.IsType<WriteableBitmap>(image.Source);
-        using (var buffer = bitmap.Lock()) Assert.Equal(7, Marshal.ReadByte(buffer.Address));
-        Assert.Null(image.Effect);
+        // The host draws through an UndertowCanvas (WPF BrainDrainLayer.Render: plain blur, or the Super Undertow lens).
+        var canvas = Assert.IsType<UndertowCanvas>(Assert.Single(BrainDrainOverlay.Active).Content);
+        for (int i = 0; i < 100 && canvas.FirstFrameByte() == null; i++) await Task.Delay(20);
+        Assert.Equal((byte)7, canvas.FirstFrameByte());
+        Assert.Null(canvas.Effect);
         Assert.Equal(14.0 / 12, pump!.Sigma, 5);
         CoreSettings.Current.BrainDrainBlurStrength = 50;
         Assert.Equal(7.0 / 12, pump.Sigma, 5);
@@ -318,20 +318,24 @@ public sealed class BrainDrainIntegrationTests
         var painted = new List<byte>();
         BrainDrainOverlay.Screens = _ => new[] { (new PixelRect(0, 0, 8, 8), 1.0, true) };
         BrainDrainOverlay.CreatePump = (_, _) => new BrainDrainCapturePump(() => pending.TryDequeue(out var f) ? f : null, TimeSpan.FromMilliseconds(10));
-        BrainDrainOverlay.InvalidateFrame = image => {
-            using var buffer = Assert.IsType<WriteableBitmap>(image.Source).Lock();
-            painted.Add(Marshal.ReadByte(buffer.Address)); image.InvalidateVisual();
+        var oldInvalidate = BrainDrainOverlay.InvalidateFrame;
+        BrainDrainOverlay.InvalidateFrame = canvas => {
+            painted.Add(Assert.IsType<UndertowCanvas>(canvas).FirstFrameByte()!.Value); canvas.InvalidateVisual();
         };
-        BrainDrainOverlay.Start(owner);
-        var image = Assert.IsType<Image>(Assert.Single(BrainDrainOverlay.Active).Content);
-        void Queue(byte color) { var pixels = pool.Rent(16); Array.Fill(pixels, color); pending.Enqueue(new(2, 2, pixels, pool)); }
-        Queue(7);
-        for (int i = 0; i < 100 && pool.Returns < 1; i++) await Task.Delay(20);
-        Assert.Equal(new byte[] { 7 }, painted); Assert.Equal(1, pool.Returns);
-        var bitmap = image.Source;
-        Queue(42);
-        for (int i = 0; i < 100 && pool.Returns < 2; i++) await Task.Delay(20);
-        Assert.Same(bitmap, image.Source); Assert.Equal(new byte[] { 7, 42 }, painted); Assert.Equal(2, pool.Returns);
+        try
+        {
+            BrainDrainOverlay.Start(owner);
+            // The host draws through an UndertowCanvas now; each frame is a fresh copy, so the pump's buffer returns.
+            var canvas = Assert.IsType<UndertowCanvas>(Assert.Single(BrainDrainOverlay.Active).Content);
+            void Queue(byte color) { var pixels = pool.Rent(16); Array.Fill(pixels, color); pending.Enqueue(new(2, 2, pixels, pool)); }
+            Queue(7);
+            for (int i = 0; i < 100 && pool.Returns < 1; i++) await Task.Delay(20);
+            Assert.Equal(new byte[] { 7 }, painted); Assert.Equal(1, pool.Returns);
+            Queue(42);
+            for (int i = 0; i < 100 && pool.Returns < 2; i++) await Task.Delay(20);
+            Assert.Equal((byte)42, canvas.FirstFrameByte()); Assert.Equal(new byte[] { 7, 42 }, painted); Assert.Equal(2, pool.Returns);
+        }
+        finally { BrainDrainOverlay.InvalidateFrame = oldInvalidate; }
     });
 
     [Fact]
@@ -393,7 +397,7 @@ public sealed class BrainDrainIntegrationTests
             BrainDrainOverlay.Start(owner);
             Assert.True(entered.Wait(TimeSpan.FromSeconds(5)));
             var oldHost = Assert.Single(BrainDrainOverlay.Active);
-            var oldImage = Assert.IsType<Image>(oldHost.Content);
+            var oldImage = Assert.IsType<UndertowCanvas>(oldHost.Content);
             bool dispatched = false;
             global::Avalonia.Threading.Dispatcher.UIThread.Post(() => dispatched = true);
             for (int i = 0; i < 100 && !dispatched; i++) await Task.Delay(10);
@@ -408,12 +412,12 @@ public sealed class BrainDrainIntegrationTests
             }
             Assert.True(elapsed.Elapsed < TimeSpan.FromSeconds(1));
             Assert.False(oldHost.IsVisible);
-            Assert.Null(oldImage.Source);
+            Assert.Null(oldImage.FirstFrameByte());
             release.Set();
             Assert.True(finished.Wait(TimeSpan.FromSeconds(5)));
             await Task.Delay(250);
             Assert.Null(pumps[0].Take());
-            Assert.Null(oldImage.Source);
+            Assert.Null(oldImage.FirstFrameByte());
             if (action == "monitor") Assert.NotSame(oldHost, Assert.Single(BrainDrainOverlay.Active));
             else Assert.Empty(BrainDrainOverlay.Active);
         }

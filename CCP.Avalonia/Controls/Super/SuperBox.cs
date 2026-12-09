@@ -27,7 +27,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Super;
 /// sign (free accounts), the star (the only control since WPF folded the three-way pick away at
 /// :226), the effect's name with its v2 tag and help, one plain line, the weekly try corner, then
 /// <see cref="Body"/>. LIT when <see cref="SuperAccess.IsUnlocked"/>, DIM otherwise (WPF Paint :319).
-/// Not ported: the sign's ambient sheen (WPF :340-388) and the folded picker.
+/// The sign's rare sheen (WPF :119-122, :388-435) is here too, as an ambient loop. Not ported: the folded picker.
 /// </summary>
 public sealed class SuperBox : Border
 {
@@ -76,6 +76,12 @@ public sealed class SuperBox : Border
     private readonly Grid _ring = new() { Width = 24, Height = 24, VerticalAlignment = VerticalAlignment.Center };
     private DispatcherTimer? _ringTimer;
     private bool _painted;
+    // The supporter sign's rare sheen (WPF :119-122): a warm band masked by the sign itself.
+    private readonly TierBadge _sign = new() { Tier = 1, MaxWidthOverride = 64, HorizontalAlignment = HorizontalAlignment.Right };
+    private readonly LinearGradientBrush _sheenBand;
+    private readonly Rectangle _sheen = new() { IsHitTestVisible = false, Opacity = 0, IsVisible = false };
+    private DispatcherTimer? _sheenTimer;
+    private global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop? _sheenBeat;
 
     public SuperBox()
     {
@@ -93,7 +99,21 @@ public sealed class SuperBox : Border
             Margin = new Thickness(8, 0, 0, 0), IsHitTestVisible = false,
             Child = new TextBlock { Text = Loc.Get("badge_v2"), FontSize = 9, FontWeight = FontWeight.Bold, Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0xE0, 0x8A)) },
         };
-        _signHost.Child = new TierBadge { Tier = 1, MaxWidthOverride = 64, HorizontalAlignment = HorizontalAlignment.Right };
+        var cream = Color.FromRgb(0xFF, 0xF6, 0xE0);
+        _sheenBand = new LinearGradientBrush
+        {
+            // WPF moves the band with a RelativeTransform; here the relative end points carry the same shift.
+            StartPoint = new RelativePoint(-1, 0.2, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 0.8, RelativeUnit.Relative),
+            GradientStops =
+            {
+                new GradientStop(Color.FromArgb(0, cream.R, cream.G, cream.B), 0.38),
+                new GradientStop(cream, 0.5),
+                new GradientStop(Color.FromArgb(0, cream.R, cream.G, cream.B), 0.62),
+            },
+        };
+        _sheen.Fill = _sheenBand;
+        _sheen.OpacityMask = new VisualBrush(_sign) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top };
+        _signHost.Child = new Grid { HorizontalAlignment = HorizontalAlignment.Right, Children = { _sign, _sheen } };
         _head.Children.Add(_signHost);
 
         _star = new Button
@@ -129,13 +149,17 @@ public sealed class SuperBox : Border
             SuperAccess.HookBaseEvents();
             SuperAccess.Changed += OnAccessChanged;
             SuperPreview.StateChanged += OnPreviewChanged;
+            AmbientFxCanvas.Env.MotionGateChanged += OnMotionGate;
             Refresh();
+            ArmSheen();
         };
         Unloaded += (_, _) =>
         {
             SuperAccess.Changed -= OnAccessChanged;
             SuperPreview.StateChanged -= OnPreviewChanged;
+            AmbientFxCanvas.Env.MotionGateChanged -= OnMotionGate;
             StopRing();
+            StopSheen();
         };
 
         OnBodyChanged(null);
@@ -148,9 +172,17 @@ public sealed class SuperBox : Border
     /// the cards on the flash windows (Views/Overlays/FlashOverlay.Deck); InnerBloom (Froth): the ambient bubbles (Views/Overlays/BubbleOverlay);
     /// Vortex: the Whirlpool on the spiral windows (Views/Overlays/WhirlpoolOverlay); Scrawl: the stamps under the bouncing words
     /// (Views/Overlays/BouncingTextOverlay.Scrawl); LightsDown: the dim in and around the mandatory video windows
-    /// (Views/Overlays/LightsDownOverlay). Undertow stays out until a Brain Drain blur host lands
-    /// (Views/Overlays/UndertowOverlay: the lens is a hole in that blur, and this head has none yet).</summary>
-    internal static readonly HashSet<SuperEffect> HostedOnThisHead = new() { SuperEffect.Creep, SuperEffect.Afterglow, SuperEffect.FlickerDeck, SuperEffect.InnerBloom, SuperEffect.Vortex, SuperEffect.Scrawl, SuperEffect.LightsDown };
+    /// (Views/Overlays/LightsDownOverlay); Undertow: the lens in the Brain Drain blur (Views/Overlays/BrainDrainOverlay +
+    /// UndertowOverlay), only where that blur carries captured frames (Windows). On Linux Brain Drain is KWin's own
+    /// blur with nothing to cut a lens in, so Undertow keeps the "coming soon" star there.</summary>
+    internal static readonly HashSet<SuperEffect> HostedOnThisHead = Hosted();
+
+    private static HashSet<SuperEffect> Hosted()
+    {
+        var set = new HashSet<SuperEffect> { SuperEffect.Creep, SuperEffect.Afterglow, SuperEffect.FlickerDeck, SuperEffect.InnerBloom, SuperEffect.Vortex, SuperEffect.Scrawl, SuperEffect.LightsDown };
+        if (global::ConditioningControlPanel.Avalonia.Views.Overlays.UndertowOverlay.HostedHere) set.Add(SuperEffect.Undertow);
+        return set;
+    }
 
     /// <summary>True when the star draws on: hosted, unlocked and switched on.</summary>
     public bool StarLit { get; private set; }
@@ -190,6 +222,73 @@ public sealed class SuperBox : Border
     {
         if (Dispatcher.UIThread.CheckAccess()) a();
         else Dispatcher.UIThread.Post(a);
+    }
+
+    /// <summary>True while a sheen sweep shows (tests).</summary>
+    internal bool SheenShowing => _sheen.IsVisible;
+
+    /// <summary>The sheen's opacity right now (tests).</summary>
+    internal double SheenOpacity => _sheen.Opacity;
+
+    /// <summary>WPF ArmSheen: the next sheen across the supporter sign, 8-13 s out, phased per box.</summary>
+    private void ArmSheen()
+    {
+        if (_sheenTimer == null)
+        {
+            _sheenTimer = new DispatcherTimer(DispatcherPriority.Background);
+            _sheenTimer.Tick += (_, _) => { ArmSheen(); TryPlaySheen(); };
+        }
+        _sheenTimer.Stop();
+        _sheenTimer.Interval = TimeSpan.FromSeconds(SuperChromeJuice.SheenDelay(Random.Shared.NextDouble()));
+        _sheenTimer.Start();
+    }
+
+    /// <summary>The sheen is ambient (WPF OnSheenTick): only while ambient loops run, so it stands down while
+    /// the show or a Lockdown runs and is still under Reduced or Off motion. True when a sweep started.</summary>
+    internal bool TryPlaySheen()
+    {
+        if (!IsEffectivelyVisible || !_sign.IsEffectivelyVisible || _sign.Bounds.Width <= 0 || _sign.Bounds.Height <= 0) return false;
+        if (!SuperChromeJuice.SheenAllowed(AmbientFxCanvas.Env.AllowAmbientLoops, AmbientFxCanvas.Env.Level)) return false;
+        _sheen.IsVisible = true;   // shown only for the sweep, so the sign-masked brush never renders the rest of the time
+        StepSheen(0);
+        // A finite 900 ms act: it finishes while the window is unfocused, and a hide or minimise ends it.
+        _sheenBeat ??= new global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop(_sheen, StepSheen, pauseWhenInactive: false) { OnParked = StopSweep };
+        _sheenBeat.Stop();
+        _sheenBeat.Start();
+        return true;
+    }
+
+    /// <summary>One frame of the 900 ms sweep (WPF PlaySheen): the band eases across with a sine in-out, and its
+    /// opacity rises to the peak by 30 %, holds to 70 % and falls back to nothing.</summary>
+    internal void StepSheen(double seconds)
+    {
+        double t = Math.Clamp(seconds * 1000 / SuperChromeJuice.SheenMs, 0, 1);
+        if (t >= 1) { StopSweep(); return; }
+        double from = SuperChromeJuice.SheenOffset(0) - 0.5, to = SuperChromeJuice.SheenOffset(1) - 0.5;
+        double shift = from + (to - from) * (1 - Math.Cos(Math.PI * t)) / 2;
+        _sheenBand.StartPoint = new RelativePoint(shift, 0.2, RelativeUnit.Relative);
+        _sheenBand.EndPoint = new RelativePoint(1 + shift, 0.8, RelativeUnit.Relative);
+        double peak = SuperChromeJuice.SheenPeak;
+        _sheen.Opacity = t < 0.3 ? peak * t / 0.3 : t <= 0.7 ? peak : peak * (1 - t) / 0.3;
+    }
+
+    private void StopSweep()
+    {
+        _sheenBeat?.Stop();
+        _sheen.Opacity = 0;
+        _sheen.IsVisible = false;
+    }
+
+    private void StopSheen()
+    {
+        _sheenTimer?.Stop();
+        StopSweep();
+    }
+
+    /// <summary>The show started, a Lockdown began or motion went down: a sweep in flight ends now.</summary>
+    private void OnMotionGate()
+    {
+        if (!SuperChromeJuice.SheenAllowed(AmbientFxCanvas.Env.AllowAmbientLoops, AmbientFxCanvas.Env.Level)) StopSweep();
     }
 
     /// <summary>LIT or DIM (WPF :319). A real change on a shown box eases (SuperChromeJuice.ChangeMs); the

@@ -22,11 +22,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
     /// the picture is Core's <see cref="UndertowDraw"/>; this class steps the lens and
     /// <see cref="UndertowCanvas"/> draws one monitor's blurred frame with it.
     ///
-    /// <para><b>No blur on this head yet.</b> <c>Platform/BrainDrainPlayer</c> is audio only: the desktop
-    /// capture, blur and melt host is not ported (docs/avalonia-parity.html row
-    /// views-studio-brain-drain-feature). Undertow is a hole in that blur, so until a blur host sets
-    /// <see cref="BlurShowing"/> and hands its frames to an <see cref="UndertowCanvas"/>, Undertow never
-    /// lights and stays out of <c>SuperBox.HostedOnThisHead</c> (no star, no weekly try on nothing).</para>
+    /// <para><b>The blur host is <see cref="BrainDrainOverlay"/>.</b> On Windows it captures each monitor,
+    /// hands the blurred frames to an <see cref="UndertowCanvas"/> per host window and steps this lens once
+    /// a beat (WPF BrainDrainLayer.Update). On Linux the blur is KWin's own, with no frames to cut, so
+    /// <see cref="BlurShowing"/> stays false there and Undertow is not in <c>SuperBox.HostedOnThisHead</c>
+    /// (no star, no weekly try on nothing).</para>
     ///
     /// <para>Undertow never touches <c>SuperStageHost.Stage</c> (as on WPF), so it takes its own
     /// <see cref="Gate"/> between the UI step and the render-thread draw, not <c>SteamOverlay.Gate</c>.
@@ -34,8 +34,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
     /// </summary>
     internal static class UndertowOverlay
     {
-        /// <summary>True while a Brain Drain blur draws a capture on this head. Nothing sets it yet.</summary>
-        internal static Func<bool> BlurShowing { get; set; } = () => false;
+        /// <summary>True while a Brain Drain blur draws a capture on this head (the Windows capture hosts).</summary>
+        internal static Func<bool> BlurShowing { get; set; } = () => BrainDrainOverlay.CarriesFrames;
+
+        /// <summary>The platforms whose Brain Drain hands frames to <see cref="UndertowCanvas"/>: Windows only
+        /// (<see cref="BrainDrainOverlay.CreatePump"/>); KWin's native blur on Linux has none to cut.</summary>
+        internal static bool HostedHere => OperatingSystem.IsWindows();
 
         /// <summary>A timed drain (Brain Drain bubble pop, Deeper point) with the base off; none on this head yet.</summary>
         internal static Func<bool> TimedDrain { get; set; } = () => false;
@@ -145,7 +149,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
     /// <summary>One monitor's Brain Drain blur, drawn from a small blurred frame stretched over the
     /// monitor at the blur's draw alpha, with the Undertow lens cut in it while Undertow is lit (WPF
-    /// <c>BrainDrainLayer.Render</c>). The future blur host sets <see cref="SetFrame"/> and <see cref="Alpha"/>.</summary>
+    /// <c>BrainDrainLayer.Render</c>). <see cref="BrainDrainOverlay"/> sets <see cref="SetFrame"/> on each new
+    /// frame; its window opacity carries the blur alpha, so <see cref="Alpha"/> stays 255 there.</summary>
     internal sealed class UndertowCanvas : Control
     {
         private readonly PixelRect _px;
@@ -181,6 +186,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             UndertowLens.Step(_sample, 0.1, 640, 360, 1280, UndertowMotion.Full);
             Alpha = 0xD9;   // AlphaFor(100)
             SetFrame(SampleFrame(320, 180));
+        }
+
+        /// <summary>The first byte of the frame held now, or null (tests: what the host copied in).</summary>
+        internal byte? FirstFrameByte()
+        {
+            lock (UndertowOverlay.Gate)
+            {
+                using var pixels = _frame?.PeekPixels();
+                return pixels == null ? null : System.Runtime.InteropServices.Marshal.ReadByte(pixels.GetPixels());
+            }
         }
 
         /// <summary>UI thread: the newest blurred frame for this monitor (the canvas owns it).</summary>

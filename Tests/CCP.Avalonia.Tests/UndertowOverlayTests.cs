@@ -21,7 +21,7 @@ namespace CCP.Avalonia.Tests;
 
 /// <summary>Lane L7 of the Linux Super port: the Undertow lens (WPF BrainDrainLayer's Undertow half),
 /// stepped by Core <see cref="UndertowLens"/> and drawn by Core <see cref="ConditioningControlPanel.Services.Super.Draw.UndertowDraw"/>.
-/// The Brain Drain blur itself is not on this head, so each test stands in a blur with <see cref="UndertowOverlay.BlurShowing"/>.</summary>
+/// Each test stands in a blur with <see cref="UndertowOverlay.BlurShowing"/>; the real host (BrainDrainOverlay) is in UndertowHostTests.</summary>
 public sealed class UndertowOverlayTests
 {
     private static bool _down;
@@ -96,11 +96,13 @@ public sealed class UndertowOverlayTests
     });
 
     [Fact]
-    public Task Without_a_blur_there_is_no_lens_and_no_star() => With(premium: true, blur: false, _ =>
+    public Task Without_a_blur_there_is_no_lens_and_the_star_follows_the_platform() => With(premium: true, blur: false, _ =>
     {
         Run(30);
         Assert.False(UndertowOverlay.On);
-        Assert.DoesNotContain(SuperEffect.Undertow, SuperBox.HostedOnThisHead);
+        // Lane G7: the star is there where Brain Drain hands frames over (Windows), "coming soon" on Linux.
+        Assert.Equal(OperatingSystem.IsWindows(), SuperBox.HostedOnThisHead.Contains(SuperEffect.Undertow));
+        Assert.Equal(OperatingSystem.IsWindows(), UndertowOverlay.HostedHere);
     });
 
     [Fact]

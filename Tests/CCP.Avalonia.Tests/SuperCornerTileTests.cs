@@ -59,7 +59,8 @@ public sealed class SuperCornerTileTests
     public void OnlyAHostedEffectGetsACorner() => AvaloniaTestDispatcher.Run(() =>
     {
         Assert.NotNull(SuperCorner.For("Scrawl", false, () => false));
-        Assert.Null(SuperCorner.For("Undertow", true, () => false));     // owner call 2026-11-25: not hosted here
+        // Lane G7: Undertow is hosted where the Brain Drain blur carries frames (Windows), not on Linux.
+        Assert.Equal(OperatingSystem.IsWindows(), SuperCorner.For("Undertow", true, () => false) != null);
         Assert.Null(SuperCorner.For(null, false, () => false));
         Assert.Null(SuperCorner.For("NotAnEffect", false, () => false));
     });
@@ -114,8 +115,13 @@ public sealed class SuperCornerTileTests
         Assert.True(split.CornerB!.BottomRight);
         Assert.Equal(SuperCorner.Leg + 2, split.FindControl<Border>("TitlePillA")!.Margin.Left);
         var drain = new SplitFeatureCard { SuperB = "Undertow" };
-        Assert.Null(drain.CornerB);
-        Assert.Equal(8, drain.FindControl<Border>("TitlePillB")!.Margin.Right);
+        if (OperatingSystem.IsWindows())
+            Assert.Equal(SuperEffect.Undertow, drain.CornerB!.Kind);   // lane G7: the Brain Drain blur hosts it here
+        else
+        {
+            Assert.Null(drain.CornerB);   // Linux: KWin's blur has no frames to cut, so no corner
+            Assert.Equal(8, drain.FindControl<Border>("TitlePillB")!.Margin.Right);
+        }
     });
 
     [Fact]
