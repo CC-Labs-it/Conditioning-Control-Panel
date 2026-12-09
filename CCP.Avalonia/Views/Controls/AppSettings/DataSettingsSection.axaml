@@ -30,7 +30,7 @@
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                         <fx:IconGlyph Kind="CloudOff" Size="16" Margin="0,0,6,0" VerticalAlignment="Center"
                                       Foreground="{StaticResource SectionHueDataBrush}"/>
-                        <TextBlock Theme="{StaticResource SectionHeader}" Text="{loc:Str set2_data_offline_title}"
+                        <TextBlock Theme="{StaticResource SettingsCardTitle}" Text="{loc:Str set2_data_offline_title}"
                                    Foreground="{StaticResource SectionHueDataBrush}" VerticalAlignment="Center" Margin="0"/>
                     </StackPanel>
 
@@ -59,7 +59,7 @@
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
                         <fx:IconGlyph Kind="ArrowUpload" Size="16" Margin="0,0,6,0" VerticalAlignment="Center"
                                       Foreground="{StaticResource SectionHueDataBrush}"/>
-                        <TextBlock Theme="{StaticResource SectionHeader}" Text="{loc:Str set2_data_phrase_backup_title}"
+                        <TextBlock Theme="{StaticResource SettingsCardTitle}" Text="{loc:Str set2_data_phrase_backup_title}"
                                    Foreground="{StaticResource SectionHueDataBrush}" VerticalAlignment="Center" Margin="0"/>
                     </StackPanel>
                     <TextBlock Text="{loc:Str set2_data_phrase_backup_hint}" TextWrapping="Wrap"
@@ -136,7 +136,7 @@
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
                         <fx:IconGlyph Kind="ArrowReset" Size="16" Margin="0,0,6,0" VerticalAlignment="Center"
                                       Foreground="{DynamicResource DangerBrush}"/>
-                        <TextBlock Theme="{StaticResource SectionHeader}" Text="{loc:Str set2_data_danger_title}"
+                        <TextBlock Theme="{StaticResource SettingsCardTitle}" Text="{loc:Str set2_data_danger_title}"
                                    Foreground="{DynamicResource DangerBrush}" VerticalAlignment="Center" Margin="0"/>
                     </StackPanel>
 

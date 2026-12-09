@@ -63,7 +63,7 @@
                 <StackPanel Orientation="Horizontal">
                     <fx:IconGlyph Kind="Flash" Size="14" Margin="0,0,6,0" VerticalAlignment="Center"/>
 
-                    <TextBlock Theme="{StaticResource SectionHeader}" Text="{loc:Str set2_section_performance}"
+                    <TextBlock Theme="{StaticResource SettingsCardTitle}" Text="{loc:Str set2_section_performance}"
                                Foreground="{StaticResource SectionHuePerformanceBrush}" VerticalAlignment="Center"/>
                 </StackPanel>
                 <TextBlock Text="{loc:Str set2_section_performance_hint}" TextWrapping="Wrap"

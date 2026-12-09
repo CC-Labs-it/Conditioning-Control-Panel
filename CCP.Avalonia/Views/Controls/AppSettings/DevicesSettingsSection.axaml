@@ -88,7 +88,7 @@
                             <fx:IconGlyph Kind="Eye" Size="20" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <StackPanel VerticalAlignment="Center">
-                            <TextBlock Theme="{StaticResource SectionHeader}"
+                            <TextBlock Theme="{StaticResource SettingsCardTitle}"
                                        Foreground="{StaticResource SectionHueDevicesBrush}"
                                        Text="{loc:Str set2_devices_webcam_title}" Margin="0"/>
                             <TextBlock Text="{loc:Str set2_devices_webcam_sub}"
@@ -274,7 +274,7 @@
                             <fx:IconGlyph Kind="Mic" Size="20" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <StackPanel VerticalAlignment="Center">
-                            <TextBlock Theme="{StaticResource SectionHeader}"
+                            <TextBlock Theme="{StaticResource SettingsCardTitle}"
                                        Foreground="{StaticResource SectionHueDevicesBrush}"
                                        Text="{loc:Str set2_devices_mic_title}" Margin="0"/>
                             <TextBlock Text="{loc:Str set2_devices_mic_sub}"
@@ -437,7 +437,7 @@
                                 BorderBrush="{StaticResource SectionHueDevicesBorderBrush}" BorderThickness="1">
                             <fx:IconGlyph Kind="Keyboard" Size="20" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
-                        <TextBlock Theme="{StaticResource SectionHeader}" VerticalAlignment="Center"
+                        <TextBlock Theme="{StaticResource SettingsCardTitle}" VerticalAlignment="Center"
                                    Foreground="{StaticResource SectionHueDevicesBrush}"
                                    Text="{loc:Str set2_devices_safety_title}" Margin="0"/>
                     </StackPanel>

@@ -53,7 +53,7 @@
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <fx:IconGlyph Kind="DataBarVertical" Size="13" VerticalAlignment="Center"
                                       Foreground="{StaticResource SectionHueAudioBrush}"/>
-                        <TextBlock Theme="{StaticResource SectionHeader}"
+                        <TextBlock Theme="{StaticResource SettingsCardTitle}"
                                    Foreground="{StaticResource SectionHueAudioBrush}"
                                    Text="{loc:StrBare section_audio}" Margin="0" VerticalAlignment="Center"/>
                     </StackPanel>

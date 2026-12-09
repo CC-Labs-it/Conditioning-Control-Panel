@@ -85,6 +85,16 @@
     <Setter Property="Margin" Value="0,0,0,8"/>
   </ControlTheme>
 
+  <!-- WPF MainWindow.xaml:621 (Readable Rows): the title of a Settings card wears the look of an
+       OptionSection fold header (22 SemiBold Fredoka) so it leads its 16 px Bold rows. The card
+       still sets its own hue as Foreground. -->
+  <ControlTheme x:Key="SettingsCardTitle" TargetType="TextBlock" BasedOn="{StaticResource SectionHeader}">
+    <Setter Property="FontFamily" Value="Fredoka, Segoe UI"/>
+    <Setter Property="FontSize" Value="22"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="TextWrapping" Value="Wrap"/>
+  </ControlTheme>
+
   <!-- WPF MainWindow.xaml:22: one implicit tooltip theme. No Effect/offscreen layer;
        the framework's owner placement defaults to Pointer (WPF Mouse). -->
   <ControlTheme x:Key="{x:Type ToolTip}" TargetType="ToolTip">

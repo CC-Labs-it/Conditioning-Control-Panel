@@ -22,7 +22,7 @@
             <StackPanel Margin="15,12,15,12">
                 <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
                     <fx:IconGlyph Kind="WeatherSnowflake" Size="16" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                    <TextBlock Theme="{StaticResource SectionHeader}" Text="{loc:Str section_winter}"
+                    <TextBlock Theme="{StaticResource SettingsCardTitle}" Text="{loc:Str section_winter}"
                                Foreground="{StaticResource SectionHueGeneralBrush}" VerticalAlignment="Center" Margin="0"/>
                 </StackPanel>
                 <Grid Theme="{StaticResource OptionRow}" ColumnDefinitions="*,Auto" ToolTip.Tip="{loc:Str tooltip_winter_look}">
