@@ -95,7 +95,16 @@ public class PreviewScenesATests
     private static void KeepsToItself(string name)
     {
         var src = SceneSource(name);
-        foreach (var banned in new[] { "AudioService", "PlayOneShot", "NAudio", "LibVLC", "new Window", ".Show()", "Haptics", "Settings?.Save", "Settings.Save", "FlashOverlay.", "BubbleOverlay.", "SubliminalOverlay.", "BouncingTextOverlay.", "Directory.", "File." })
+        foreach (var banned in new[]
+        {
+            // WPF EffectPreviewTests' list: no media lists, packs, Scrolller, audio, haptics or settings writes.
+            "GetChaosImagePaths", "GetNextImages", "LoadImageAsync", "ImagePaths", "assets/images", @"assets\images",
+            "PackEncryption", "DecryptFile", "ContentPack", "ModResourceResolver", "Scrolller",
+            "NAudio", "WaveOut", "LibVLC", "MediaPlayer", "SoundPlayer", "AudioService", "App.Audio", "PlaySound", "PlayOneShot",
+            "Haptics", "Settings?.Save", "Settings.Save", "SaveSettings", "App.Flash",
+            // This head: no real overlay, no window, no file access.
+            "new Window", ".Show()", "FlashOverlay.", "BubbleOverlay.", "SubliminalOverlay.", "BouncingTextOverlay.", "Directory.", "File.",
+        })
             Assert.DoesNotContain(banned, src, StringComparison.Ordinal);
         Assert.DoesNotMatch(@"\bs\.[A-Z]\w+\s*=[^=>]", src);   // never writes a setting
     }
@@ -398,6 +407,164 @@ public class PreviewScenesATests
         KeepsToItself(nameof(BubbleCountPreviewScene));
     }
 
+    // ---------------------------------------------------------------- Flash
+
+    private static AppSettings FlashSettings() => new()
+    {
+        FlashFrequency = 180, SimultaneousImages = 4, SimultaneousImagesRandom = false, HydraLimit = 8,
+        FlashClickable = true, FlashStayUntilPopped = false, CorruptionMode = true, HydraLinkedTiming = true,
+        ImageScale = 100, FlashOpacity = 100, FadeDuration = 30, FlashGlowEnabled = false, FlashAvoidCenter = false,
+    };
+
+    private static FlashPreviewScene Flash(AppSettings s, MotionLevel level = MotionLevel.Full, bool owns = false, int seed = 7, float height = 1100, SKRect? visible = null)
+    {
+        var scene = new FlashPreviewScene(() => s, () => level, () => false, _ => owns, new Random(seed));
+        var screen = new SKRect(0, 0, 378, height - 22);
+        scene.Layout(screen, visible ?? screen);
+        return scene;
+    }
+
+    private static SKPoint Centre(PreviewFlashCards.FlashItem i) => new(i.X + i.W / 2, i.Y + i.H / 2);
+
+    [Fact]
+    public void Flash_wakes_and_sleeps_and_off_jumps_to_the_settled_still()
+    {
+        using var scene = Flash(FlashSettings());
+        WakesAndSleeps(scene, nameof(AppSettings.FlashFrequency), nameof(AppSettings.SubliminalFrequency));
+
+        double now = 0;
+        var s = FlashSettings();
+        using var off = Flash(s, MotionLevel.Off);
+        var d = new PreviewDriver(off, () => now) { Pace = PreviewGate.Pace(MotionLevel.Off, false, true, true) };
+        d.Open();
+        Assert.False(d.WantsClock);
+        Assert.Equal(0, d.Ticks);
+        // The settle ran the still forward: the burst is in, every picture at its full opacity.
+        Assert.True(off.OnScreen > 0);
+        Assert.All(off.Items, i => Assert.Equal(s.FlashOpacity / 100.0, i.Opacity, 3));
+        s.ImageScale = 150;
+        d.SettingChanged(nameof(AppSettings.ImageScale));
+        now += 3;
+        Assert.False(d.WantsClock);
+        Assert.Equal(0, d.Ticks);
+    }
+
+    [Fact]
+    public void Max_on_screen_is_never_exceeded()
+    {
+        var s = FlashSettings();
+        s.SimultaneousImages = 12; s.HydraLimit = 3; s.FlashStayUntilPopped = true;
+        using var scene = Flash(s);
+        scene.Start();
+        for (int i = 0; i < 300; i++)
+        {
+            scene.Tick(1 / 30.0);
+            Assert.True(scene.OnScreen <= 3, $"{scene.OnScreen} on screen at {scene.Clock:0.0}s");
+            if (i % 20 == 0 && scene.Items.FirstOrDefault() is { } first) scene.Click(Centre(first));
+        }
+        s.HydraLimit = 2;
+        scene.SettingChanged(nameof(AppSettings.HydraLimit));
+        Run(scene, 1);
+        Assert.True(scene.OnScreen <= 2);
+    }
+
+    [Fact]
+    public void Hydra_adds_two_and_a_plain_click_only_pops()
+    {
+        var s = FlashSettings();
+        s.SimultaneousImages = 1; s.FlashStayUntilPopped = true; s.FlashFrequency = 1;
+        using var scene = Flash(s);
+        scene.Start();
+        Run(scene, 0.8);
+        Assert.Equal(1, scene.OnScreen);
+        scene.Click(Centre(scene.Items.Single()));
+        Assert.Equal(2, scene.OnScreen);
+
+        s.CorruptionMode = false;
+        Run(scene, 0.5);   // the two new ones fade in before they take a click
+        scene.Click(Centre(scene.Items.First()));
+        Assert.Equal(1, scene.OnScreen);
+    }
+
+    [Fact]
+    public void A_flash_click_with_click_off_does_nothing()
+    {
+        var s = FlashSettings();
+        s.SimultaneousImages = 2; s.FlashClickable = false; s.FlashFrequency = 1;
+        using var scene = Flash(s);
+        scene.Start();
+        Run(scene, 0.8);
+        int before = scene.OnScreen;
+        Assert.True(before > 0);
+        foreach (var item in scene.Items.ToList()) scene.Click(Centre(item));
+        Assert.Equal(before, scene.OnScreen);
+    }
+
+    [Fact]
+    public void New_pictures_land_in_the_band_that_is_on_screen()
+    {
+        var s = FlashSettings();
+        s.SimultaneousImages = 6; s.HydraLimit = 20; s.FlashStayUntilPopped = true;
+        var band = new SKRect(0, 900, 378, 1300);
+        using var scene = Flash(s, height: 1800, visible: band);
+        scene.Start();
+        Run(scene, 3);
+        Assert.True(scene.OnScreen >= 6);
+        Assert.All(scene.Items, i => Assert.InRange(i.Y + i.H / 2, band.Top, band.Bottom));
+
+        // With the whole slice on screen they spread over all of it, top half and bottom half.
+        using var all = Flash(s, height: 1800, seed: 3);
+        all.Start();
+        Run(all, 5);
+        Assert.Contains(all.Items, i => i.Y + i.H / 2 < 889);
+        Assert.Contains(all.Items, i => i.Y + i.H / 2 > 889);
+
+        // A sliver under 160 DIP falls back to the top of the slice, as the mockup does.
+        scene.Layout(new SKRect(0, 0, 378, 1778), new SKRect(0, 1700, 378, 1778));
+        Assert.Equal(0, scene.SpawnBand.Top);
+    }
+
+    [Fact]
+    public void Avoid_screen_center_keeps_the_middle_of_the_visible_band_free()
+    {
+        var s = FlashSettings();
+        s.SimultaneousImages = 1; s.HydraLimit = 20; s.FlashStayUntilPopped = true;
+        s.FlashAvoidCenter = true; s.FlashCenterExclusionPercent = 40; s.ImageScale = 50;
+        var band = new SKRect(0, 400, 378, 1000);
+        using var scene = Flash(s, height: 1800, visible: band);
+        scene.Start();
+        Run(scene, 14);
+        Assert.True(scene.OnScreen >= 5);
+        Assert.All(scene.Items, i => Assert.False(i.X + i.W / 2 > 160 && i.X + i.W / 2 < 218 && i.Y + i.H / 2 > 671 && i.Y + i.H / 2 < 729,
+            $"a picture sits in the keep-out at {i.X + i.W / 2:0},{i.Y + i.H / 2:0}"));
+    }
+
+    [Fact]
+    public void Owned_shatter_breaks_a_popped_picture_into_core_shards()
+    {
+        var s = FlashSettings();
+        s.SimultaneousImages = 1; s.FlashStayUntilPopped = true; s.FlashFrequency = 1; s.CorruptionMode = false; s.FlashShatterEnabled = true;
+        using var scene = Flash(s, owns: true);
+        scene.Start();
+        Run(scene, 0.8);
+        var item = scene.Items.Single();
+        scene.Click(Centre(item));
+        Assert.Equal(0, scene.OnScreen);
+        Assert.NotNull(item.Shatter);
+        Assert.True(item.Shatter!.Shards.Length > 0);
+        Run(scene, 3);   // the break runs out and the picture is gone
+        Assert.True(item.Shatter.Done);
+    }
+
+    [Fact]
+    public void Flash_is_found_by_its_id_and_keeps_to_itself()
+    {
+        using var scene = ById("flash");
+        Assert.IsType<FlashPreviewScene>(scene);
+        KeepsToItself(nameof(FlashPreviewScene));
+        KeepsToItself(nameof(PreviewFlashCards));
+    }
+
     // ---------------------------------------------------------------- renders
 
     [Fact]
@@ -444,6 +611,19 @@ public class PreviewScenesATests
             while (shortCount.Now != BubbleCountPreviewScene.Phase.Card && g++ < 900) shortCount.Tick(1 / 30.0);
             for (int i = 0; i < 18; i++) shortCount.Tick(1 / 30.0);
         }, height: 208, minDiff: 800);
+
+        var fs = FlashSettings();
+        fs.FlashGlowEnabled = true; fs.FlashRoundedCorners = true; fs.FlashStayUntilPopped = true;
+        fs.SimultaneousImages = 3; fs.HydraLimit = 9; fs.FlashExitStyle = FlashExitStyle.Pop;
+        var flash = new FlashPreviewScene(() => fs, () => MotionLevel.Full, () => false, _ => true, new Random(11));
+        Shoot("flash", flash, 0, dir, () =>
+        {
+            Run(flash, 3.4);
+            Assert.True(flash.OnScreen >= 6);
+            // A pop mid-burst: owned Shatter (on by default) breaks it into Core's shards while the rest glow on.
+            flash.Click(Centre(flash.Items.First()));
+            Run(flash, 0.12);
+        });
     });
 
     private static void Shoot(string name, IPreviewScene scene, double seconds, string? dir, Action? advance = null, float height = 1078, int minDiff = 2000)
