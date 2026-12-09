@@ -286,11 +286,14 @@ internal static class BubblePayloadHost
         SubliminalWhisperShow.StopBubbleWhisper();
     }
 
+    // WPF FireAmbientPayload: fires whether or not the bubble service runs; only a payload held through gif rain
+    // rechecks _isRunning || _chaosActive. Nothing fires in the post-panic quiet (stricter here, kept).
     internal static void Run(EffectPayload payload) => BubbleOverlay.Payloads.Run(payload,
-        () => BubbleOverlay.IsRunning, () => CoreEngine.Video?.IsPlaying == true,
+        () => BubbleOverlay.IsRunning || Chaos.ChaosRunHost.IsActive, () => CoreEngine.Video?.IsPlaying == true,
         () => Chaos.ChaosGifCascadeOverlay.IsRaining,
         a => Dispatcher.UIThread.Post(a, DispatcherPriority.Background),
-        a => WaitForRain(a, $"bubble {payload.Kind} payload"), p => Fire(p));
+        a => WaitForRain(a, $"bubble {payload.Kind} payload"), p => Fire(p),
+        ConditioningControlPanel.Services.Safety.PanicAftermath.TriggersSilenced);
 
     private static void WaitForRain(Action action, string tag)
     {
