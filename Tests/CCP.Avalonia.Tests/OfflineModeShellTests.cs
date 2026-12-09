@@ -99,6 +99,7 @@ public sealed class OfflineModeShellTests
             Dispatcher.UIThread.RunJobs();
             var warning = Assert.Single(host.OwnedWindows.OfType<global::ConditioningControlPanel.Avalonia.Views.Dialogs.WarningDialog>());
             Assert.True(warning.Topmost);
+            ProofStill.Save(warning, "y22/05-factory-reset-warning.png");
             warning.Close(false);   // cancelled at the warning: nothing is reset
             Dispatcher.UIThread.RunJobs();
         }

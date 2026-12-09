@@ -123,11 +123,14 @@ public sealed class SoftwareRenderTierTests
             w.Show();
             Dispatcher.UIThread.RunJobs();
             Assert.False(section.FindControl<Grid>("RowLighterEffects")!.IsVisible);
+            ProofStill.Save(w, "y22/01-performance-windows-no-lighter-row.png");
 
             SoftwareRender.LinuxTier = true;                          // Linux
             section.SyncFromSettings();
             Assert.True(SoftwareRender.FloorActive);
             Assert.True(section.FindControl<Grid>("RowLighterEffects")!.IsVisible);
+            Dispatcher.UIThread.RunJobs();
+            ProofStill.Save(w, "y22/02-performance-linux-lighter-row.png");
         }
         finally
         {

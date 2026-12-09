@@ -151,6 +151,7 @@ public sealed class AudioSettingsTests
             AudioSettingsBinder.DiagnosticsIsWindows = true;
             var text = AudioSettingsBinder.BuildDiagnostics();
             Assert.Contains("Audio device: OK (device #1)\n", text.Replace("\r\n", "\n"));
+            if (System.IO.Directory.Exists("C:/Projects")) { System.IO.Directory.CreateDirectory("C:/Projects/ccp-p9-proof/y22"); System.IO.File.WriteAllText("C:/Projects/ccp-p9-proof/y22/07-audio-diagnostics-windows.txt", text); }
             if (text.Contains("Playing: "))
             {
                 Assert.Contains("at 50% volume (device #1)", text);

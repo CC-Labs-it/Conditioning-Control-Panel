@@ -225,6 +225,7 @@ public sealed class EmiDeskChordTests
         {
             var hint = section.FindControl<TextBlock>("TxtHotkeyHint")!;
             Assert.Equal(Loc.Get("set2_emi_desk_hotkey_hint"), hint.Text);
+            ProofStill.SaveControl(section, "y22/06-emi-desk-hotkey-hint-unarmed.png");
             svc.ApplyHotkey();                 // a state change (re-arm still refused)
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(Loc.Get("set2_emi_desk_hotkey_hint"), hint.Text);

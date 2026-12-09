@@ -523,6 +523,7 @@ public sealed class AccountSettingsSectionTests
             Assert.Equal(Loc.Get("label_patreon_tier_level2"), Text(section, "TxtPatreonTier"));
             Assert.Equal(Loc.Get("btn_logout"), Text(section, "TxtBtnPatreonLogin"));
             Assert.Equal("Link Discord", Text(section, "TxtBtnDiscordLogin"));   // WPF MainWindow.Patreon.cs:649
+            ProofStill.SaveControl(section, "y22/03-account-link-discord.png");
             Assert.Equal(Loc.Get("btn_login"), Text(section, "TxtBtnSubscribeStarLogin"));
             Assert.True(Shown(section, "AccountLinkingSection"));   // Discord not linked yet
             Assert.True(Shown(section, "BtnLinkDiscord"));
@@ -560,6 +561,7 @@ public sealed class AccountSettingsSectionTests
             Assert.False(Shown(section, "BtnLinkDiscord"));
             // Audit c22 #3: the provider card's button reads WPF's literal (MainWindow.Patreon.cs:344), no star.
             Assert.Equal("Link Patreon", Text(section, "TxtBtnPatreonLogin"));
+            ProofStill.SaveControl(section, "y22/04-account-link-patreon.png");
         });
     }
 
