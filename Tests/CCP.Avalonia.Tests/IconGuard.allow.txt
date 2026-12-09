@@ -7,6 +7,7 @@
 # A "verbatim:" reason with `*` exempts ONE exact file (Stack rule 4 import) from the emoji and prefixed-loc ratchets.
 
 # --- temporary (removed by L10 icons-shell-chrome) ---
+Views/Controls/Companion/CompanionPickerCard.axaml :: Segoe UI Symbol, Noto Sans Symbols 2, Noto Sans Symbols :: font: content - the mod perk's own text symbol (ModPerk.Glyph, set in code), drawn in WPF's family; WPF CompanionPickerCard.xaml:121 FontFamily="Segoe UI Symbol" (lane q11, 6ea5c97ce9)
 Views/Windows/EmiDesk/EmiFace.cs :: "Noto Sans Symbols 2, Segoe UI Symbol, Segoe UI Emoji, Nirmala UI, MS Gothic, Courier New, monospace" :: font: content - Emi's kaomoji mood text (chat content, not an icon); WPF EmiFace.cs fallback chain for its glyphs
 
 Controls/Rows/OptionEmblem.cs :: Geometry.Parse("F1 " + layers[i].PathData) :: path: Readable Rows emblem art from CCP.Core EmblemArt (a drawn sticker beside an option label, never an icon glyph)
