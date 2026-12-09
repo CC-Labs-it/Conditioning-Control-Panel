@@ -37,9 +37,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
     ///
     /// <para>The ambient rhythm is Core <c>CoreFlash</c>, which calls this.</para>
     ///
-    /// <para>ponytail: not here yet, each a later branch - the subliminal whisper source,
-    /// the lucky glow pulse, Natasha's favourite and gaze pop/linger. Clickable, gazed, moving and glowing
-    /// flashes ride the shared stage in a slot (FlashOverlayWindow.Staged.cs), as WPF's FlashLayer items.</para>
+    /// <para>The flash voice marks the bark whisper (PlayFlashVoice), the lucky glow pulses (StartLuckyPulse),
+    /// Natasha's favourite rolls in ShowOwned and gaze pop/linger is Platform/GazeFocus. Clickable, gazed, moving and
+    /// glowing flashes ride the shared stage in a slot (FlashOverlayWindow.Staged.cs), as WPF's FlashLayer items, and
+    /// a Jackpot Remix rides the same show path (FlashOverlay.Remix.cs).</para>
     /// </summary>
     internal static partial class FlashOverlay
     {
