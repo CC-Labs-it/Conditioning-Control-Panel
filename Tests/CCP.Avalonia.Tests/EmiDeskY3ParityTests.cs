@@ -133,6 +133,37 @@ public sealed class EmiDeskY3ParityTests
         return Task.CompletedTask;
     });
 
+    // WPF EmiDeskService.cs:752-761 -> EmiDeskWindow.Bubble.cs:554-580: a hold moment during a question holds the
+    // face and the question stays up; it is not an ignore. Panic still ends the question (AskKillMoments).
+    [Fact]
+    public Task AHoldDuringAQuestionHoldsTheFaceAndKeepsTheQuestion() => InDesk(async desk =>
+    {
+        var window = desk.Window!;
+        for (int i = 0; window.Transiting && i < 150; i++) { await Task.Delay(20); Dispatcher.UIThread.RunJobs(); }
+        var ignored = typeof(EmiLineEngine).GetField("_ignoredAsksThisLaunch", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        int before = (int)ignored.GetValue(desk.LineEngine)!;
+        window.ShowAsk(Ask(), desk.LineEngine);
+        for (int i = 0; i < 3; i++) window.AdvanceAskTimer();
+        Assert.Equal("question?", window.BubbleText);
+
+        desk.Fire("quietHold");
+        Assert.True(window.AskLive);
+        Assert.Equal("question?", window.BubbleText);
+        Assert.True(window.AskChipRow!.IsVisible);
+        Assert.Equal(2, window.AskChipRow.Children.Count);
+        Assert.Equal("-_-", window.Face);
+        Assert.True(window.HoldPending);
+        Assert.Equal(before, (int)ignored.GetValue(desk.LineEngine)!);
+
+        window.ExpireHold();
+        Assert.Equal(EmiChains.RestFace, window.Face);
+        Assert.True(window.AskLive);
+        Assert.Equal("question?", window.BubbleText);
+
+        desk.Fire("panicPressed");
+        Assert.False(window.AskLive);
+    });
+
     // WPF EmiDeskWindow.Glass.cs:411-412, 466-490: the untouched 10 s expiry is a channel exit like any other, so
     // the once-a-session wrong channel can ride it, behind the effectDeclined hold.
     [Fact]

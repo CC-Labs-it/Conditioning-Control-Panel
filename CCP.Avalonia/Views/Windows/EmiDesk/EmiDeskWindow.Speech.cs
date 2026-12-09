@@ -26,15 +26,18 @@ public partial class EmiDeskWindow
         }
         Say(line.Text, line.Face);
     }
-    // WPF EmiDeskWindow.Bubble.cs:545-565 HoldFace: a face, held, no bubble, then back to rest. A live glass
-    // channel closes first (WPF :553 CloseChannel), so a panic or intake hold never sits behind a saver.
+    // WPF EmiDeskWindow.Bubble.cs:554-580 HoldFace: a face, held, no bubble, then back to rest. A live glass
+    // channel closes first as a decline (WPF :561 CloseChannel(declined: true)), so an intake or avatar hold never
+    // sits behind a saver. Panic took the glass down silently before its hold (PanicSilence), so it never declines.
     private const int IgnoreFaceMs = 1400;
     private DispatcherTimer? _holdTimer;
     internal bool HoldPending => _holdTimer != null;
     private void HoldFace(LineDraw line)
     {
+        CloseChannel(declined: true);
+        // After the close, not before it (WPF's order): the nested effectDeclined hold must not leave a second
+        // timer behind that would end this hold early.
         CancelHold();
-        CloseGlass();
         StopIdleBeats();
         DrawFace(string.IsNullOrEmpty(line.Face) ? "-_-" : line.Face);
         _holdTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(line.HoldMs > 0 ? line.HoldMs : IgnoreFaceMs) };
