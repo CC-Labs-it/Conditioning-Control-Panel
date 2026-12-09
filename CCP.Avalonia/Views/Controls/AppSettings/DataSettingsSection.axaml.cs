@@ -263,7 +263,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             var warning = new Dialogs.WarningDialog(
                 Loc.Get("set2_reset_dialog1_title"),
                 Loc.Get("set2_reset_dialog1_body"),
-                Loc.Get("set2_reset_dialog1_confirm"));
+                Loc.Get("set2_reset_dialog1_confirm"))
+            {
+                Topmost = true,   // WPF DataSettingsSection.xaml.cs:107-113 (the keyword box is Topmost in its markup)
+            };
             await warning.ShowDialogSafe(owner);
             if (!warning.Confirmed)
             {

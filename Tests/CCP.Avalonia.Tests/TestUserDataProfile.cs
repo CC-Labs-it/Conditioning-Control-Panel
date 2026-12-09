@@ -29,6 +29,9 @@ internal static class TestUserDataProfile
         ConditioningControlPanel.Avalonia.Platform.YearOneCardHead.Disabled = true;
         // The runner's Windows "Animation effects" flag (off on CI) must not cap every motion test to Reduced.
         ConditioningControlPanel.Avalonia.Platform.UiMotionPreference.OsProbe = () => true;
+        // The CPU-path lighter tier is Linux-only (no row and no tier on Windows, as WPF); its tests drive
+        // the Linux tier on every runner. SoftwareRenderTierTests pins the Windows half itself.
+        ConditioningControlPanel.Avalonia.Platform.SoftwareRender.LinuxTier = true;
         // The first-run wizard opens in the OS display language; on a non-English runner that would
         // switch the whole test process's strings.
         ConditioningControlPanel.Avalonia.Views.Windows.FirstRunWizard.SystemUiCulture =

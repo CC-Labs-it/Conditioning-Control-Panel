@@ -99,6 +99,48 @@ public sealed class SoftwareRenderTierTests
         return Task.CompletedTask;
     });
 
+    /// <summary>Audit c22 #1: WPF 7.4.5 has no Lighter effects row and no CPU-path tier
+    /// (Views/Controls/AppSettings/PerformanceSettingsSection.xaml). On Windows the row is hidden and the tier
+    /// never applies, whatever the stored setting or the probe say; on Linux both stay.</summary>
+    [Fact]
+    public Task LighterEffectsRowAndTierAreLinuxOnly() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        EnsureApp();
+        var s = CoreSettings.Current;
+        var saved = (s.LighterEffects, s.PerformanceMode, s.AutoPerformanceMode, s.MotionLevel, SoftwareRender.LinuxTier);
+        (s.PerformanceMode, s.AutoPerformanceMode, s.MotionLevel) = (false, false, MotionLevel.Full);
+        s.LighterEffects = LighterEffectsMode.On;
+        SoftwareRender.ResetForTests();
+        SoftwareRender.Report(true);
+        Window? w = null;
+        try
+        {
+            SoftwareRender.LinuxTier = false;                         // Windows
+            Assert.False(SoftwareRender.FloorActive);
+            Assert.Equal(PerformanceTier.Quality, AmbientFxCanvas.Env.CurrentTier);
+            var section = new global::ConditioningControlPanel.Avalonia.Views.Controls.AppSettings.PerformanceSettingsSection();
+            w = new Window { Content = section, Width = 700, Height = 1400 };
+            w.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(section.FindControl<Grid>("RowLighterEffects")!.IsVisible);
+            ProofStill.Save(w, "y22/01-performance-windows-no-lighter-row.png");
+
+            SoftwareRender.LinuxTier = true;                          // Linux
+            section.SyncFromSettings();
+            Assert.True(SoftwareRender.FloorActive);
+            Assert.True(section.FindControl<Grid>("RowLighterEffects")!.IsVisible);
+            Dispatcher.UIThread.RunJobs();
+            ProofStill.Save(w, "y22/02-performance-linux-lighter-row.png");
+        }
+        finally
+        {
+            w?.Close();
+            SoftwareRender.ResetForTests();
+            (s.LighterEffects, s.PerformanceMode, s.AutoPerformanceMode, s.MotionLevel, SoftwareRender.LinuxTier) = saved;
+        }
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public void FogOnlyHasHysteresis()
     {

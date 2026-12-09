@@ -211,7 +211,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
 
         /// <summary>WPF MainWindow.Patreon.cs:284 UpdatePatreonUI, :578 UpdateDiscordUI and
         /// MainWindow.SubscribeStar.cs:57 UpdateSubscribeStarUI - the AppSettingsTab halves. WPF's
-        /// hardcoded English ("Welcome, X!", "Connected as X", "Link Patreon") goes through Loc here.</summary>
+        /// hardcoded English ("Welcome, X!", "Connected as X") goes through keys whose English is WPF's text;
+        /// "Link Patreon" stays WPF's literal (no key holds that exact text).</summary>
         private void RefreshProviders()
         {
             var s = CoreSettings.Current;
@@ -233,7 +234,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 {
                     status.Text = Loc.Get("label_not_connected");
                     tier.Text = Loc.Get("label_login_to_unlock_exclusive_features");
-                    label.Text = Loc.Get(offerLink && hasUnifiedId ? "btn_link_patreon" : "btn_login");
+                    // WPF MainWindow.Patreon.cs:344 writes the English literal "Link Patreon" here (no star): the
+                    // btn_link_patreon key carries "⭐ Link Patreon" for WPF's separate link button, so it cannot be it.
+                    label.Text = offerLink && hasUnifiedId ? "Link Patreon" : Loc.Get("btn_login");
                 }
             }
             Sub(AccountSeed.Patreon, "Patreon", "account_connected_to_patreon", offerLink: true);
@@ -250,7 +253,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             {
                 Find<TextBlock>("TxtDiscordStatus").Text = Loc.Get("label_not_connected");
                 Find<TextBlock>("TxtDiscordInfo").Text = Loc.Get("label_link_discord_for_community_features");
-                Find<TextBlock>("TxtBtnDiscordLogin").Text = Loc.Get(hasUnifiedId ? "btn_link_discord" : "btn_login");
+                // WPF MainWindow.Patreon.cs:649: "Link Discord" with no emoji. btn_link_discord ("🎮 Link Discord") is
+                // WPF's separate link button; btn_link_discord_2 is the existing key whose English is exactly WPF's text.
+                Find<TextBlock>("TxtBtnDiscordLogin").Text = Loc.Get(hasUnifiedId ? "btn_link_discord_2" : "btn_login");
             }
         }
 

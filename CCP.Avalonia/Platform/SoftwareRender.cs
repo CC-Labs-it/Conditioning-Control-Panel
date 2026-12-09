@@ -40,7 +40,15 @@ namespace ConditioningControlPanel.Avalonia.Platform
         /// Does the lighter FX tier apply? The dev override, else Settings ▸ Performance ▸ Lighter effects:
         /// On and Off decide; Auto (the default) follows the probe.
         /// </summary>
-        internal static bool FloorActive => DevOverride ?? Decide(Setting, Active);
+        internal static bool FloorActive => DevOverride ?? (LinuxTier && Decide(Setting, Active));
+
+        /// <summary>
+        /// The lighter tier and its Settings row exist on Linux only (WSLg, VMs and desktops whose Skia draws on
+        /// the CPU). WPF 7.4.5 has no such tier or row (Views/Controls/AppSettings/PerformanceSettingsSection.xaml),
+        /// so on Windows the row is hidden and the tier never applies, whatever the setting or the probe say.
+        /// A seam: the test process drives the Linux tier on every runner (TestUserDataProfile).
+        /// </summary>
+        internal static bool LinuxTier { get; set; } = OperatingSystem.IsLinux();
 
         internal static bool Decide(global::ConditioningControlPanel.Models.LighterEffectsMode mode, bool? detected) => mode switch
         {

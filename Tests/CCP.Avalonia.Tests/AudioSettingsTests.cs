@@ -42,6 +42,8 @@ public sealed class AudioSettingsTests
             s.AudioOutputDeviceId = "stale-id"; s.AudioOutputDeviceName = "usb headset";   // WPF falls back to the name
             s.Haptics.AudioSync.Enabled = true; s.Haptics.AudioSync.ManualLatencyOffsetMs = -40;
             var (oldEnumerate, oldShow, oldPlay) = (AudioSettingsBinder.Enumerate, AudioSettingsBinder.ShowDiagnostics, CoreAudio.PlayOneShotProvider);
+            var oldWindowsText = AudioSettingsBinder.DiagnosticsIsWindows;
+            AudioSettingsBinder.DiagnosticsIsWindows = false;   // the Linux text (the Windows half: DiagnosticsReadAsWpfsOnWindows)
             AudioSettingsBinder.Enumerate = () => new[] { Default, Headset };
             string? shown = null;
             var dialog = new TaskCompletionSource();
@@ -123,8 +125,47 @@ public sealed class AudioSettingsTests
                 shell.Close();
                 CoreSettings.ServiceProvider = null;
                 (AudioSettingsBinder.Enumerate, AudioSettingsBinder.ShowDiagnostics, CoreAudio.PlayOneShotProvider) = (oldEnumerate, oldShow, oldPlay);
+                AudioSettingsBinder.DiagnosticsIsWindows = oldWindowsText;
             }
         });
+    }
+
+    /// <summary>Audit c22 #13: on Windows the Test Audio text reads as WPF AudioService.TestAudioPlayback
+    /// (:592, :626-627): the waveOut device number the chosen output maps to (-1 = default, WPF :312-315)
+    /// and "check Windows volume mixer."; the matching is WPF's ResolvePreferredWaveOutDeviceNumber (:350-376).</summary>
+    [Fact]
+    public void DiagnosticsReadAsWpfsOnWindows()
+    {
+        var products = new[] { "Speakers (Realtek(R) Audio)", "Headset Earphone (HyperX Virtu", "" };
+        Assert.Equal(-1, AudioSettingsBinder.WaveOutDeviceNumber("", "Speakers (Realtek(R) Audio)", products));   // no choice: default
+        Assert.Equal(1, AudioSettingsBinder.WaveOutDeviceNumber("{0.0.0.00000000}.{guid}", "Headset Earphone (HyperX Virtual Surround Sound)", products));
+        Assert.Equal(-1, AudioSettingsBinder.WaveOutDeviceNumber("{id}", "Nothing Like It", products));
+
+        var s = CoreSettings.Current;
+        var saved = (s.AudioOutputDeviceId, s.AudioOutputDeviceName, AudioSettingsBinder.DiagnosticsIsWindows, AudioSettingsBinder.WaveOutProducts, CoreAudio.PlayOneShotProvider);
+        try
+        {
+            (s.AudioOutputDeviceId, s.AudioOutputDeviceName) = ("{id}", "Headset Earphone (HyperX Virtual Surround Sound)");
+            AudioSettingsBinder.WaveOutProducts = () => products;
+            CoreAudio.PlayOneShotProvider = (_, _, _, _, done) => done?.Invoke();
+            AudioSettingsBinder.DiagnosticsIsWindows = true;
+            var text = AudioSettingsBinder.BuildDiagnostics();
+            Assert.Contains("Audio device: OK (device #1)\n", text.Replace("\r\n", "\n"));
+            if (System.IO.Directory.Exists("C:/Projects")) { System.IO.Directory.CreateDirectory("C:/Projects/ccp-p9-proof/y22"); System.IO.File.WriteAllText("C:/Projects/ccp-p9-proof/y22/07-audio-diagnostics-windows.txt", text); }
+            if (text.Contains("Playing: "))
+            {
+                Assert.Contains("at 50% volume (device #1)", text);
+                Assert.Contains("If you can't hear this, check Windows volume mixer.", text);
+            }
+            AudioSettingsBinder.DiagnosticsIsWindows = false;
+            text = AudioSettingsBinder.BuildDiagnostics();
+            Assert.Contains("Audio device: OK (Headset Earphone (HyperX Virtual Surround Sound))", text);
+            Assert.DoesNotContain("device #", text);
+        }
+        finally
+        {
+            (s.AudioOutputDeviceId, s.AudioOutputDeviceName, AudioSettingsBinder.DiagnosticsIsWindows, AudioSettingsBinder.WaveOutProducts, CoreAudio.PlayOneShotProvider) = saved;
+        }
     }
 
     [Fact]

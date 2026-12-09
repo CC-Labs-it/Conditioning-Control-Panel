@@ -107,7 +107,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 // than trusted so a settings file from a future build cannot throw here.
                 var index = (int)s.MotionLevel;
                 CmbMotionLevel.SelectedIndex = index >= 0 && index < CmbMotionLevel.ItemCount ? index : 0;
-                // Lighter effects: ordinal IS the item index (Auto=0, On=1, Off=2), clamped like the others.
+                // Lighter effects (Linux only; WPF has no such row): ordinal IS the item index (Auto=0, On=1, Off=2).
+                RowLighterEffects.IsVisible = global::ConditioningControlPanel.Avalonia.Platform.SoftwareRender.LinuxTier;
                 var lighter = (int)s.LighterEffects;
                 CmbLighterEffects.SelectedIndex = lighter >= 0 && lighter < CmbLighterEffects.ItemCount ? lighter : 0;
                 // Back Room effects intensity: ordinal IS the item index (Calm=0, Normal=1, Full=2).
@@ -214,9 +215,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             CoreSettings.Current.AutoPerformanceMode = ChkAutoPerformance.IsChecked ?? true;
             Log.Information("Auto performance mode set to {Enabled}", CoreSettings.Current.AutoPerformanceMode);
             CoreSettings.Save();
-            // The tier feeds Env.AllowAmbientLoops, so running loops re-read it now (WPF MainWindow.UiUpdates.cs:2536).
+            // The tier feeds Env.AllowAmbientLoops, so running loops re-read it now (WPF MainWindow.UiUpdates.cs:2350
+            // MotionFx.RaiseAmbientChanged). The snow follows through that one raise, as WPF's WinterSeason follows
+            // MotionFx.AmbientChanged (App.SeedWinter hooks MotionGateChanged), never a second direct raise.
             global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.RaiseMotionGateChanged();
-            global::ConditioningControlPanel.Services.Season.WinterSeason.RaiseChanged();
         }
 
         private void ChkUnifiedOverlay_Changed(object? sender, RoutedEventArgs e)
