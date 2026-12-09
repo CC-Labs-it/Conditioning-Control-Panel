@@ -29,12 +29,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
     /// <para>Whisper audio, ducking, XP and the Bambi Freeze/Reset pair: <see cref="SubliminalWhisperShow"/>.
     /// SubliminalStealsFocus opts into activation after a passive show, still click-through.
     /// Solid mode, or any card with UnifiedOverlayHost on, uses the shared passive host; focus requests
-    /// and a live video stay on classic cards.</para>
+    /// and a live video stay on classic cards. Under the unified host a worn word style other than
+    /// Classic draws through Core's own <c>SubliminalLayer</c> on that host (SubliminalOverlay.Styled.cs).</para>
     /// </summary>
-    internal static class SubliminalOverlay
+    internal static partial class SubliminalOverlay
     {
         private static readonly List<SubliminalOverlayWindow> Active = new();
-        internal static int ActiveCardCount => Active.Count + HostedCards.Count;
+        internal static int ActiveCardCount => Active.Count + HostedCards.Count + StyledCards.Count;
         private static object? _drawingOwner, _visibleOwner;
         internal static void WithOwner(object owner, Action draw)
         {
@@ -145,7 +146,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             // WPF OverlayService.ReassertZOrder (#497, SubliminalOverVideo.cs:9-12) pins the compositor, spiral and tint
             // below a playing video: with one up, raising anything here would bury the clip.
-            if (HostedCards.Count == 0 || VideoWindowCount() > 0) return;
+            if (HostedCards.Count + StyledCards.Count == 0 || VideoWindowCount() > 0) return;
             // PinkFilterUnderEffects puts the tint at PinkTintUnder (35): over a flash (30), under the stage (40).
             if (CoreSettings.Current.PinkFilterUnderEffects) RaiseAll(PinkFilterOverlay.Shown);
             foreach (var entry in Hosts.Values) entry.Lease.Raise(syncTint: false);
@@ -203,6 +204,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (w.IsVisible && w.IsFlashing && w.Content is Grid grid) AddText(rects, grid);
             foreach (var card in HostedCards)
                 if (card.Opacity > 0.01) AddText(rects, card);
+            // A styled card is Core's layer: its own padded text rects, as WPF's (SubliminalLayer.GetActiveTextRectsPx).
+            foreach (var card in StyledCards) rects.AddRange(card.Layer.GetActiveTextRectsPx());
             rects.AddRange(AfterglowLineOverlay.ActiveTextRects());   // the Afterglow line is drawn text too
             return rects;
         }
@@ -245,12 +248,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var hold = Hold(s.SubliminalDuration, durationMs);
             var alpha = SubliminalCard.Alpha(opacity ?? s.SubliminalOpacity);
             var (fadeIn, fadeOut) = (SubliminalOverlayWindow.Fade(fadeInMs), SubliminalOverlayWindow.Fade(fadeOutMs));
+            // WPF SubliminalService.cs:768-769: the worn word style and its motion, read for every card.
+            var (style, motion) = Look();
             bool barkRaised = false;
             foreach (var i in PinkFilterOverlay.ResolveScreenIndices(Services.UI.MonitorTarget.FollowGlobal, s.GlobalTargetMonitor, s.DualMonitorEnabled, screens.Count, primary))
             {
                 // WPF SubliminalService.cs:651-659 (SubliminalOverVideo.cs:29): the unified host takes ordinary cards too.
                 if (UseSolidHost(s.SubliminalSolidMode || s.UnifiedOverlayHost, s.SubliminalStealsFocus, VideoWindowCount()) &&
-                    ShowHosted(screens[i].Bounds, text, alpha, hold, null, fadeIn, fadeOut))
+                    (WearsStyle(s.UnifiedOverlayHost, style)
+                        ? ShowStyled(screens[i].Bounds, screens[i].Scaling, text, alpha, hold, fadeIn, fadeOut, style, motion)
+                        : ShowHosted(screens[i].Bounds, text, alpha, hold, null, fadeIn, fadeOut)))
                 {
                     // WPF raises the bark and Displayed on every path; Present (which does it) is skipped here.
                     if (!barkRaised)
