@@ -25,7 +25,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
             this.FindControl<global::ConditioningControlPanel.Avalonia.Controls.Super.SuperBox>("SuperBoxMain")!.Body = global::ConditioningControlPanel.Avalonia.Controls.Super.SuperPageRows.Undertow();
 
             ModArt.BindFeaturePlates(this, "features/brain_drain.png",
-                this.FindControl<Border>("HeroArt"), this.FindControl<Border>("SideArt"));
+                this.FindControl<Border>("HeroArt"), this.FindControl<Border>("SideArtPlate")); // 7.4.5: the side card shows the live preview; the art is parked
             // WPF .xaml.cs:161-175: both buttons create and open the primary folder.
             foreach (var name in new[] { "BtnOpenAudioFolder", "BtnOpenAudioFolderEmpty" })
                 this.FindControl<Button>(name)!.Click += async (_, _) =>
