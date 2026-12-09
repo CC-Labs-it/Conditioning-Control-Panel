@@ -216,6 +216,72 @@ public sealed class EmiDeskY3ParityTests
         Assert.Equal("^_~", desk.Face);
     });
 
+    // WPF EmiDeskWindow.xaml.cs:1036-1076 (BuildHooks Done, PlayChain): a pat is a chain there, so it stops the idle
+    // blink and sway for its run, and running out restarts them; a pat cut by another pat does not.
+    [Fact]
+    public Task APatPausesTheIdleBeatsAndItsEndRestartsThem() => Glass(desk =>
+    {
+        var clock = new StepClock();
+        desk.PatClock = clock;
+        desk.RestartIdleBeats();
+        Assert.True(desk.IdleBeatsRunning);
+        typeof(EmiDeskWindow).GetMethod("PetFromClick", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(desk, null);
+        Assert.Equal("^_^", desk.Face);
+        Assert.False(desk.IdleBeatsRunning);
+        clock.Now += TimeSpan.FromMilliseconds(400);
+        desk.AdvancePatFeedback();
+        Assert.False(desk.IdleBeatsRunning);
+        clock.Now += TimeSpan.FromSeconds(5);
+        desk.AdvancePatFeedback();
+        Assert.Equal(EmiChains.RestFace, desk.Face);
+        Assert.True(desk.IdleBeatsRunning);
+    });
+
+    // Proof stills for lane y3 (C:/Projects/ccp-p9-proof/y3/ when C:/Projects exists): the chips under a question,
+    // the pat, and the rage poke whose chain asks for the storm. WPF's OnChainFxCore has no body, so neither head
+    // draws hearts or a storm; these stills show the faces, poses and chips both heads do draw.
+    [Fact]
+    public Task DeskStillsForTheProofFolder() => Glass(desk =>
+    {
+        if (!System.IO.Directory.Exists("C:/Projects")) return;
+        const string dir = "C:/Projects/ccp-p9-proof/y3";
+        System.IO.Directory.CreateDirectory(dir);
+        void Shot(string name)
+        {
+            Dispatcher.UIThread.RunJobs();
+            using var frame = desk.CaptureRenderedFrame();
+            frame?.Save(System.IO.Path.Combine(dir, name + ".png"));
+        }
+        desk.ShowAsk(Ask("want a spiral on the glass?"), EmiLineEngine.FromJson(Lines));
+        for (int i = 0; i < 3; i++) desk.AdvanceAskTimer();
+        Shot("01-chips-under-a-question");
+        var chip = (Button)desk.AskChipRow!.Children[0];
+        var at = chip.TranslatePoint(new Point(chip.Bounds.Width / 2, chip.Bounds.Height / 2), desk)!.Value;
+        desk.MouseMove(at);
+        Shot("02-chip-hover");
+        desk.MouseMove(new Point(1, 1));
+        desk.CancelAsk(visual: false);
+
+        var clock = new StepClock();
+        desk.PatClock = clock;
+        var pat = typeof(EmiDeskWindow).GetMethod("PetFromClick", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        pat.Invoke(desk, null);
+        Shot("03-pat");
+        // Climb the poke ladder (EmiDeskPatFeedbackTests' timings): flick, glee (petStreak, which asks for hearts),
+        // annoyed, then the rage rung (the chain that asks for Fx "storm").
+        void Step(int ms, bool touch) { clock.Now += TimeSpan.FromMilliseconds(ms); desk.AdvancePatFeedback(); if (touch) pat.Invoke(desk, null); }
+        Step(1000, true);
+        Step(1000, true);
+        Step(300, false);
+        Assert.Equal("(≧◡≦)", desk.Face);
+        Shot("04-glee-pet-streak");
+        Step(1400, true);
+        Step(900, true);
+        Step(600, false);
+        Assert.Equal(">:(", desk.Face);
+        Shot("05-rage-poke");
+    });
+
     private sealed class StepClock : TimeProvider
     {
         public DateTimeOffset Now = new(2026, 12, 9, 12, 0, 0, TimeSpan.Zero);
