@@ -30,7 +30,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
     /// CreateAnimatedSkillTreeBrush. Ownership, purchasability, multiplier and time come from Core
     /// <c>SkillTreeRules</c>, the same rules WPF SkillTreeService delegates to.
     ///
-    /// <para>Purchasing: EnhancementsTabView.Purchase.cs. Purchase FX remain unported.
+    /// <para>Purchasing: EnhancementsTabView.Purchase.cs. Purchase FX are MainShellWindow.EventFx.cs CelebrateEnhancementPurchase.
     /// PRO analytics live in EnhancementsTabView.Analytics.cs.</para>
     /// </summary>
     public partial class EnhancementsTabView : UserControl

@@ -22,8 +22,8 @@
        ToolTipService.ShowOnDisabled     ->  ToolTip.ShowOnDisabled
        {loc:Str key}                     ->  {loc:Str key}  (the Avalonia twin in
                                              CCP.Avalonia/Localization/StrExtension.cs)
-       CmpCursorBlinkStoryboard          ->  a DispatcherTimer in code-behind (not ported, see the
-                                             theme header)
+       CmpCursorBlinkStoryboard          ->  a 600 ms DispatcherTimer toggle in code-behind (no keyed
+                                             Animation resource on Avalonia, see the theme header)
        CmpShimmerSweepStoryboard         ->  a DoubleTransition on the TranslateTransform, same as
                                              MakeHerYoursView
        x:Name on TranslateTransform      ->  dropped; reached through the TransformGroup

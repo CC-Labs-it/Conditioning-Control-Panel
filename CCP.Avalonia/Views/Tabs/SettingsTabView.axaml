@@ -44,12 +44,13 @@
        Border.Resources                ->  UserControl.Resources (one dictionary, and a template
                                            resolves its siblings there without ordering surprises)
 
-     FeatureCard/SplitFeatureCard Icons carry WPF's literal art (Resources/features/*.png); WPF's
-     mod-aware re-point of those icons lives in MainWindow.xaml.cs and is not ported.
-     ponytail: BrowserLoadingText starts hidden here. On WPF it is the prompt that stands in the
-     browser slot until BrowserLoadingText_Click creates the WebView2; this head puts the
-     cross-platform controls:WebHost in that slot from the start, so the prompt would sit straight
-     on top of the host's own panel. Show it again when the load-on-click flow is wired. -->
+     FeatureCard/SplitFeatureCard Icons carry WPF's literal art (Resources/features/*.png); the
+     mod-aware re-point of those icons (WPF MainWindow.xaml.cs LoadFeatureImages) is
+     MainShellWindow.ModTileArt.cs.
+     BrowserLoadingText starts hidden here: this head puts the cross-platform controls:WebHost in
+     that slot from the start, and SettingsTabView.BrowserCard.cs SyncBrowserPrompt shows the
+     prompt exactly when WPF does (an engine with nothing loaded yet, a crash, pop-out, fullscreen
+     or offline), with WPF's text for each. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"

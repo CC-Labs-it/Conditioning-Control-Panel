@@ -4,7 +4,7 @@
 // Programs tab's own layer (ProgramsTabView.CompletionFx QueueProgramBurst), so it is not fired here.
 // EventBurstLayer carries the shared particle/focus gates and native-pixel anchoring.
 // WPF MainWindow.EventFx.cs:249,276. Quest nav fallback already lives in MainShellWindow.Quests.cs.
-// THE BANK remains separate follow-up work.
+// THE BANK's counter hold, pot and flights are MainShellWindow.BankFx.cs.
 
 using System;
 using System.Linq;

@@ -36,7 +36,8 @@
                                            template drags in EmoteHelper's attached properties.
        GridSplitter                     -> same control, ResizeDirection stated explicitly
        Click / MouseLeftButtonUp / …    -> the built-in session rows use local pointer/keyboard
-                                           selection; CRUD and feature handlers remain unported.
+                                           selection; CRUD lives in this view (session-io: edit, create, export,
+                                           delete, share, drop) and the feature handlers in its code-behind.
 
      The preset chips, toolbar chips and takeaway chips are still code-built furniture. Session
      rows come from Core's available built-ins, all against these same keys, so the ControlThemes

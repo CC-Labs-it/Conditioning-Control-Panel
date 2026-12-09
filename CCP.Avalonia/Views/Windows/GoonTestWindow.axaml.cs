@@ -9,16 +9,21 @@ using Avalonia.Media;
 //
 // PORTED from ConditioningControlPanel/GoonTestWindow.xaml.cs.
 //
+// NOT A PLAYER SURFACE ON EITHER HEAD. WPF opens this window only for the developer
+// switch `--goon-test` (App.xaml.cs:3927-3935); no menu, tab or button reaches it.
+// This head registers no such switch, so the window is reachable only from the
+// headless render. By the parity brief's rule (what a WPF player never sees does
+// not belong here either) its verbs stay inert on purpose, and that is not a gap a
+// player can see or feel.
+//
 // The WPF original drove two INDEPENDENT player panels, each with its own
 // GoonGameService, over either the real /v2/goon signaling + WebRTC transport or
-// GoonLoopbackTransport.CreatePair(). None of that is available here:
-// GoonTestPanel, GoonGameService and GoonMatchService still live in the WPF head
-// (the transports, GoonLoopbackTransport/GoonLoopbackOptions included, are in
-// CCP.Core since goongame-core-d but nothing here wires them yet). So this layer ports the COCKPIT CHROME — mode bar, enablement
-// rules, status strip, panel hosts — and stubs every verb that would touch a
-// service. The ordering comment that mattered most on the original (AdoptLobby
-// BEFORE ConnectAsync, or both sides strand in Idle) is preserved verbatim on
-// the stub so it is not lost when the wiring comes back.
+// GoonLoopbackTransport.CreatePair(). GoonTestPanel and GoonGameService live only
+// in the WPF head; GoonMatchService and the transports are in CCP.Core. This layer
+// carries the COCKPIT CHROME — mode bar, enablement rules, status strip, panel
+// hosts — with every service verb inert. The ordering comment that mattered most on
+// the original (AdoptLobby BEFORE ConnectAsync, or both sides strand in Idle) is
+// kept verbatim on the inert verb.
 // ============================================================================
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows
@@ -41,13 +46,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _btnTearDown = this.FindControl<Button>("BtnTearDown")!;
             _txtStatus = this.FindControl<TextBlock>("TxtStatus")!;
 
-            // ponytail: needs GoonTestPanel from ConditioningControlPanel/GoonTestPanel.cs, which
-            // is a WPF UserControl built entirely in code (System.Windows.Controls, 1,120 lines) -
-            // it is a REDRAW for this head, not a move. The services behind it are head-side too:
-            // ConditioningControlPanel/Services/GoonGame/GoonGameService.cs and .../
-            // GoonMatchService.cs. Core already holds the pure half (GoonContracts, GoonDraft,
-            // GoonMatchTypes, GoonRng, GoonScoring, GoonWire), so the ENGINE is not the blocker -
-            // the transport-owning service and the WPF panel are.
+            // Inert by design (see the file header): the live panel is GoonTestPanel, a WPF
+            // UserControl built entirely in code (1,120 lines) over the WPF head's GoonGameService.
+            // Core holds the match engine and transports (GoonMatchService, GoonLoopbackTransport,
+            // GoonRelayTransport), so only the developer panel and its service are head-side.
             // The WPF original built two panels with different sim seeds — 1337 and
             // 8675309 — because two sides posting the SAME round time make every sudden-death
             // round a draw and the ladder never resolves. Keep the two seeds different when this
@@ -86,10 +88,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private void BtnCreateLoopback_Click()
         {
-            // ponytail: needs GoonLoopbackTransport.CreatePair from
-            // ConditioningControlPanel/Services/GoonGame/GoonLoopbackTransport.cs plus
-            // GoonMatchService, same directory. Neither is in Core and no Core seam names them.
-            // The profile index maps 1 -> Relay(), 2 -> Instant(), default -> P2P().
+            // Inert by design (file header). WPF: GoonLoopbackTransport.CreatePair (now in Core) with one
+            // GoonGameService per panel (WPF head only). The profile index maps 1 -> Relay(),
+            // 2 -> Instant(), default -> P2P().
             //
             // ORDER MATTERS when this comes back. AdoptLobby BEFORE ConnectAsync: the hello is sent
             // from the transport's connected state change, and a hello that lands while the peer is

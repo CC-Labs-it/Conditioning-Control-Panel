@@ -85,7 +85,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
     /// <c>ChaosBoonColors</c> (an id table, now ChaosBoonColors.cs beside this file),
     /// <c>ChaosRanks</c>/<c>ChaosRank</c>/<c>ChaosGlyphs</c> (Core, Services/Chaos/ChaosRanks.cs)
     /// and <c>ChaosWindowZ.BornTopmost</c> (<c>AppSettings.ChaosPinOnTop</c>). <c>ChaosArt</c> resolves optional images below;
-    /// <c>ChaosNarrator</c> is still stubbed;
+    /// <c>ChaosNarrator</c> is the head's real port (ChaosNarrator.cs: recorded Madam clips, ducking, bark hold);
     /// <c>ChaosAnnouncerOverlay</c> is the head's real overlay (ChaosAnnouncerOverlay.cs). <c>ChaosBoon</c>, <c>ChaosRunState</c>, <c>ChaosMeta</c>,
     /// <c>ChaosLessons</c>, <c>RevealService</c> and <c>ChaosConversation</c> are the real Core
     /// types; <see cref="ChaosRunHost"/> (the run-lifecycle slice of WPF ChaosModeService) drives
@@ -1502,11 +1502,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             (byte)(a.A + (b.A - a.A) * t), (byte)(a.R + (b.R - a.R) * t),
             (byte)(a.G + (b.G - a.G) * t), (byte)(a.B + (b.B - a.B) * t));
 
-        // ============================ stubs ============================
+        // ===================== head-service twins =====================
         //
-        // Everything below stands in for a WPF-head service so the call sites above port
-        // unchanged. ponytail: each one is wired for real when its owner moves to Core; the
-        // shapes here are exactly the members this view calls, nothing more.
+        // The WPF-head services this view calls, under their WPF names so the call sites above port
+        // unchanged. None is a stub: each is the real behaviour, reduced to exactly the members this
+        // view calls (sound cues, optional art, tips, the pin-on-top read, one countdown constant).
 
         /// <summary>
         /// Not a stub any more: all thirteen cues in this window fire for real. The head's
@@ -1517,9 +1517,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         /// <c>CoreSettings.Current.MasterVolume</c>, which is the same property WPF reads. The
         /// candidate lists and scales below are copied cue for cue.
         ///
-        /// <para>Unseeded <c>CoreAudio</c> is silence, which is what this head is until a backend
-        /// lands - and exactly what the stub gave. Nothing here can be louder than the user's
-        /// master volume, and a missing file is still a silent no-op.</para>
+        /// <para><c>CoreAudio</c> is seeded by this head's audio backend (Platform/LibVlcAudio), so the
+        /// cues play. Nothing here can be louder than the user's master volume, and a missing file is
+        /// still a silent no-op.</para>
         /// </summary>
         internal static class ChaosSfx
         {

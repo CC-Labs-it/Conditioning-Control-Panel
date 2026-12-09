@@ -30,10 +30,11 @@
                                               TranslateTransform / GradientStop / DropShadowEffect
                                               / ColumnDefinition handles are gone. Every one of
                                               them was a handle for a MainWindow.*Fx partial
-                                              (HeroFx, ChromeFx, ProfileBubble, EventFx), and all
-                                              of those partials are stubs on this head - so no
-                                              live code lost a handle. ponytail: give them back as
-                                              code-built transforms when the FX partials land.
+                                              (HeroFx, ChromeFx, ProfileBubble, EventFx). Those
+                                              partials are ported (MainShellWindow.HeroFx.cs,
+                                              .ChromeFx.cs, .ProfileBubble.cs, .EventFx.cs) and
+                                              reach each transform through its element's
+                                              RenderTransform instead of a name.
        StrokeStartLineCap/StrokeLineJoin    -> StrokeLineCap / StrokeJoin
        StrokeDashArray="9 9"                -> "9,9"
        <ContentPresenter/> (bare)           -> Content/ContentTemplate TemplateBindings. Trap 6:

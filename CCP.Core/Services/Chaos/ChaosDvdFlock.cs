@@ -36,8 +36,8 @@ public readonly record struct ChaosDvdFrame(
 /// FadeOutAndRetire (:405), minus drawing: a DVD-screensaver label drifts across the area, bounces
 /// off the edges with one hue step per bounce, and Casting Couch splits it on wall hits.
 /// The Spanker smack is <see cref="Redirect"/>; the head decides when a click counts.
-/// The rabbit split (SplitInTwo) is not here: its inputs (the
-/// Spanker boon, chaos bubble darters) are not ported.
+/// The rabbit split (WPF SplitInTwo, :393-397) asks the head through <see cref="RabbitContact"/>
+/// whether a chaos bubble darter sits under the logo (<see cref="SplitOnRabbit"/>, once per logo).
 /// </summary>
 public sealed class ChaosDvdFlock
 {

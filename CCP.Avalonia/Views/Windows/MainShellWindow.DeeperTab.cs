@@ -112,8 +112,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         /// <summary>
         /// Folds the welcome card and remembers it. Internal because its three callers are the
-        /// tour / demo / dismiss buttons on DeeperTabView, which relay into the shell on WPF and
-        /// are stubs on this head - nothing calls this yet.
+        /// tour / demo / dismiss buttons on DeeperTabView, which relay into the shell as on WPF
+        /// (DeeperTabView BtnDeeperWelcomeDismiss_Click; the tour and demo in MainShellWindow.DeeperHub.cs).
         /// </summary>
         internal void DismissDeeperWelcomeCard()
         {

@@ -27,7 +27,8 @@ namespace ConditioningControlPanel.Avalonia.Controls.Super;
 /// sign (free accounts), the star (the only control since WPF folded the three-way pick away at
 /// :226), the effect's name with its v2 tag and help, one plain line, the weekly try corner, the labelled
 /// "Use new version (V2)" switch row (WPF :228-239), then <see cref="Body"/>. LIT when <see cref="SuperAccess.IsUnlocked"/>, DIM otherwise (WPF Paint :319).
-/// The sign's rare sheen (WPF :119-122, :388-435) is here too, as an ambient loop. Not ported: the folded picker.
+/// The sign's rare sheen (WPF :119-122, :388-435) is here too, as an ambient loop. The three-way SuperModePicker is not carried: WPF keeps it in the tree
+/// collapsed (owner take two, 2026-11-15, WPF SuperBox.cs:86,249-251), so no WPF player sees it.
 /// </summary>
 public sealed class SuperBox : Border
 {
