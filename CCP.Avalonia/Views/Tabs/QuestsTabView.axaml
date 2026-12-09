@@ -22,7 +22,9 @@
        FontFamily="Segoe UI Emoji, ..."  -> dropped (Windows-only face list)
        x:FieldModifier="internal"        -> dropped (Avalonia has no such directive; nothing in
                                             this head reaches into the tab by field yet)
-       x:Name on brushes/gradient stops  -> dropped; the season shimmer they fed is stubbed
+       x:Name on brushes/gradient stops  -> dropped; the season shimmer (WPF MainWindow.Animations.cs:35)
+                                            animates TxtSeasonTitle's own Foreground brush and glow from
+                                            QuestsTabView.Fx.cs, on the tab's one ambient beat
        Click="..."                       -> wired in the constructor
 
      Buttons hold a TextBlock rather than a Content string: Avalonia parses "_" in Content as an

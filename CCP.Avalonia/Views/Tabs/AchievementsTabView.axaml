@@ -6,7 +6,9 @@
        {loc:Str key}               ->  {loc:Str key}                (Localization/StrExtension.cs,
                                        the Avalonia twin; formatted strings still come from
                                        Loc.GetF in the VM, keys read from the WPF code-behind)
-       helpers:EmojiTextBlock      ->  TextBlock                    (custom control not ported yet)
+       helpers:EmojiTextBlock      ->  TextBlock                    (Avalonia draws colour emoji itself; the
+                                       page header's Twemoji trophy is the fluent Trophy IconGlyph
+                                       beside the bare text, the head's IconMap convention)
        Visibility="Collapsed"      ->  IsVisible="False"
        Panel.ZIndex                ->  ZIndex
        DropShadowEffect            ->  DropShadowEffect (Avalonia.Media, same concept)

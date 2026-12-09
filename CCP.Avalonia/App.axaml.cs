@@ -1288,6 +1288,8 @@ namespace ConditioningControlPanel.Avalonia
                 // WPF App.xaml.cs:1859,1869: replay a freeze the last session died in, then watch this one.
                 Platform.UiHangWatchdog.ConsumeAndReportPreviousHang(Serilog.Log.Logger);
                 Platform.UiHangWatchdog.Start();
+                // WPF App.xaml.cs:2534-2539: the flush-on-write video/panic trace starts beside the watchdog.
+                Platform.VideoDiag.Start();
                 Platform.EntitlementRefresh.Install();
 
                 // Real settings on this head: SettingsService now lives in Core and reads and

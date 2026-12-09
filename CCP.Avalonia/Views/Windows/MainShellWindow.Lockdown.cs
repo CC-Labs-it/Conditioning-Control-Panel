@@ -152,6 +152,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     // WPF PaintLevelChip: its fill follows PinkBrush, but the glow follows PinkColor (via InputFx BoxShadow).
                     Hold(Named<global::Avalonia.Controls.Border>("LevelChip"),
                         global::ConditioningControlPanel.Avalonia.Controls.InputFx.GlowColorProperty, LockdownCrimson);
+                    // WPF MainWindow.Lab.cs:1175 PaintLevelChip(LockdownCrimson) -> PaintHudChipDepth: the drop band in crimson.
+                    Hold(Named<global::Avalonia.Controls.Border>("LevelChipDrop"), global::Avalonia.Controls.Border.BackgroundProperty,
+                        (global::Avalonia.Media.IBrush?)ChipDropBand(LockdownCrimson));
                     // The XP fill uses AccentGradientBrush; hold crimson until its dynamic binding is restored.
                     Hold(Named<global::Avalonia.Controls.Border>("XPBar"), global::Avalonia.Controls.Border.BackgroundProperty,
                         (global::Avalonia.Media.IBrush?)new global::Avalonia.Media.SolidColorBrush(LockdownCrimson));

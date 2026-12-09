@@ -136,6 +136,44 @@ public sealed class BugReportWorkflowTests
         });
     }
 
+    /// <summary>WPF BugReportWindow.xaml.cs:42-49, 142-145, 158-164: a preview that fails shows no status
+    /// text, Send still opens after 2 s, and Send builds the draft itself.</summary>
+    [Fact]
+    public async Task PreviewFailureShowsNoStatus_AndSendStillBuildsAndSends()
+    {
+        await AvaloniaTestDispatcher.RunAsync(async () =>
+        {
+            EnsureAvalonia();
+            var oldDump = BugReportService.FlightRecorderDump;
+            var failPreview = true;
+            BugReportService.FlightRecorderDump = _ => { if (failPreview) throw new InvalidOperationException("ring busy"); };
+            var handler = new RecordingHandler(_ => Task.FromResult(Response(HttpStatusCode.OK,
+                "{\"token\":\"BUG-PREVIEWFAIL1\"}")));
+            var (owner, dialog, closed) = OpenDialog(new BugReportService(handler), ReportKind.Bug);
+            try
+            {
+                dialog.FindControl<TextBox>("TxtDescription")!.Text = "preview cannot render";
+                dialog.FindControl<CheckBox>("ChkIncludeAppLog")!.IsChecked = true;   // runs the throwing dump
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(string.IsNullOrEmpty(dialog.FindControl<TextBlock>("TxtStatus")!.Text));
+
+                var send = dialog.FindControl<Button>("BtnSend")!;
+                await WaitUntilAsync(() => send.IsEnabled);
+                failPreview = false;
+                Click(dialog, send);
+                await WaitUntilAsync(() => handler.Count == 1);
+                await WaitUntilAsync(() => dialog.FindControl<Border>("SuccessPanel")!.IsVisible);
+                Assert.Contains("preview cannot render", handler.LastBody);
+            }
+            finally
+            {
+                BugReportService.FlightRecorderDump = oldDump;
+                Close(owner, dialog);
+                await closed;
+            }
+        });
+    }
+
     [Fact]
     public async Task SuggestionOmitsLogsAndSteps_AndUsesSuggestionMarker()
     {
@@ -226,6 +264,10 @@ public sealed class BugReportWorkflowTests
                 var error = await WaitForOwnedAsync<MessageDialog>(dialog);
                 Assert.Contains("Could not send", error.FindControl<TextBlock>("TxtMessage")!.Text);
                 Assert.Contains("HTTP 400", error.FindControl<TextBlock>("TxtMessage")!.Text);
+                Assert.StartsWith(Loc.Get("bug_report_error_toast") + "\n\n", error.FindControl<TextBlock>("TxtMessage")!.Text);
+                // WPF BugReportWindow.xaml.cs:198, 216: the blank-line tail is there even with no detail.
+                Assert.Equal(Loc.Get("bug_report_error_toast") + "\n\n", BugReportWindow.ErrorText(null));
+                Assert.Equal(Loc.Get("bug_report_error_toast") + "\n\n", BugReportWindow.ErrorText(""));
                 Click(error, error.FindControl<Button>("BtnOk")!);
                 await WaitUntilAsync(() => dialog.FindControl<Button>("BtnSend")!.IsEnabled);
 
@@ -266,6 +308,10 @@ public sealed class BugReportWorkflowTests
                 await WaitUntilAsync(() => handler.Count == 1);
                 Assert.False(send.IsEnabled);
                 Assert.False(dialog.FindControl<Button>("BtnCancel")!.IsEnabled);
+                // WPF BugReportWindow.xaml.cs:148-155 disables only the two buttons while it sends.
+                Assert.True(dialog.FindControl<TextBox>("TxtDescription")!.IsEnabled);
+                Assert.True(dialog.FindControl<TextBox>("TxtSteps")!.IsEnabled);
+                Assert.True(dialog.FindControl<CheckBox>("ChkIncludeAppLog")!.IsEnabled);
                 Click(dialog, send); // disabled pointer path must not create a second request
                 Assert.Equal(1, handler.Count);
 

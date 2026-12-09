@@ -121,10 +121,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (!CloseAllowed)
             {
                 Log.Information("VideoService: close button refused - the video is locked");
+                Platform.VideoDiag.Log("PANIC", "close button refused - the video is locked");
                 HideCloseButtons();
                 return;
             }
             Log.Information("VideoService: close button - dismissing the video (the Esc door)");
+            Platform.VideoDiag.Log("PANIC", "close button - dismissing the video via Cleanup (the Esc door)");
             EndPrimary("close button");
         }
 
