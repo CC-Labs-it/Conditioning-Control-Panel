@@ -102,10 +102,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// <summary>WPF: "Speed: 80 pixels per second".</summary>
         internal const double PixelsPerSecond = 80;
 
-        /// <summary>Owner decision (lane perf, 2026-11-06): on the CPU path (the lighter-effects tier) the
-        /// strip steps at 20 fps; every frame there costs a whole-window present. Wave 3 had lowered it to
-        /// 15 fps for beat alignment, which the owner never chose (lane h8 put his 20 back).</summary>
-        internal static readonly TimeSpan CpuPathInterval = TimeSpan.FromSeconds(1.0 / 20);
+        /// <summary>WPF Timeline.SetDesiredFrameRate(animation, AmbientFrameRate = 30) (MainWindow.Marquee.cs:1245): the
+        /// strip steps 30 times a second on every render path, the CPU-only one included (no decisions row holds a
+        /// lower rate there).</summary>
         internal static readonly TimeSpan BeatInterval = TimeSpan.FromSeconds(1.0 / 30);
 
         /// <summary>WPF: 10 spaces between repetitions.</summary>
@@ -202,14 +201,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 SegmentWidth = probe.DesiredSize.Width;
 
                 Transform.X = 0;
-                if (!AmbientFxCanvas.Env.AllowMarqueeScroll)   // lane perf: not parked by the CPU-render floor
+                // WPF parks only when !MotionFx.AllowAmbientLoops (:1221). AllowMarqueeScroll is that gate at the
+                // user's own tier: WPF has no CPU-render floor, so the floor never parks the strip either.
+                if (!AmbientFxCanvas.Env.AllowMarqueeScroll)
                 {
                     _text.Text = segment;   // parked: one segment at the origin
                     Reads?.Arm(0);
                     return;
                 }
                 _text.Text = string.Concat(Enumerable.Repeat(segment, (int)Math.Ceiling(canvasWidth / SegmentWidth) + 2));
-                _loop.Interval = AmbientFxCanvas.Env.SoftwareFloorHoldsIdleLoops ? CpuPathInterval : BeatInterval;
+                _loop.Interval = BeatInterval;
                 _loop.Start();
                 Reads?.Arm(SegmentWidth / PixelsPerSecond);
             }

@@ -184,28 +184,28 @@ public sealed class HomeMarqueeTests
         return Task.CompletedTask;
     });
 
-    /// <summary>Lane perf (WSLg on the CPU): the software-render floor takes WPF's Performance tier, which parks every
-    /// other ambient loop, but the marquee keeps scrolling; the user's own Performance mode still parks it.</summary>
+    /// <summary>WPF MainWindow.Marquee.cs:1221/1245: the strip parks only on !MotionFx.AllowAmbientLoops and steps at
+    /// AmbientFrameRate 30. WPF has no CPU-render floor, so under this head's floor (which parks other ambient loops)
+    /// the strip still scrolls, and at 30 steps a second like everywhere else; the user's Performance mode parks it.</summary>
     [Fact]
-    public Task MarqueeKeepsScrollingUnderTheSoftwareRenderFloor() => WithShell((w, dash) =>
+    public Task MarqueeScrollsAtWpfsThirtyStepsUnderTheSoftwareRenderFloor() => WithShell((w, dash) =>
     {
         var s = CoreSettings.Current;
         (s.MotionLevel, s.PerformanceMode, s.MarqueeMessage) = (MotionLevel.Full, false, "Good night");
         global::ConditioningControlPanel.Avalonia.Platform.SoftwareRender.ResetForTests();
         try
         {
+            Assert.Equal(TimeSpan.FromSeconds(1.0 / 30), MarqueeScroller.BeatInterval);
+            dash.StartMarqueeAnimation();
+            Assert.Equal(MarqueeScroller.BeatInterval, dash.Marquee.Interval);
             global::ConditioningControlPanel.Avalonia.Platform.SoftwareRender.Report(true);
             Assert.False(global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.AllowAmbientLoops);
             dash.StartMarqueeAnimation();
             Assert.True(dash.Marquee.IsScrolling);
-            Assert.Equal(MarqueeScroller.CpuPathInterval, dash.Marquee.Interval);   // owner: 20 fps on the CPU path
-            Assert.Equal(TimeSpan.FromSeconds(1.0 / 20), MarqueeScroller.CpuPathInterval);
-            s.LighterEffects = LighterEffectsMode.Off;                            // the user's Off beats the probe
-            dash.StartMarqueeAnimation();
             Assert.Equal(MarqueeScroller.BeatInterval, dash.Marquee.Interval);
             s.LighterEffects = LighterEffectsMode.On;
             dash.StartMarqueeAnimation();
-            Assert.Equal(MarqueeScroller.CpuPathInterval, dash.Marquee.Interval);
+            Assert.Equal(MarqueeScroller.BeatInterval, dash.Marquee.Interval);
             s.PerformanceMode = true;
             dash.StartMarqueeAnimation();
             Assert.False(dash.Marquee.IsScrolling);
