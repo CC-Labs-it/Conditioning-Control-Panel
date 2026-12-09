@@ -158,57 +158,6 @@ public sealed class LayeredAudioLoopTests
         }
     }
 
-    /// <summary>Audit c18 #1, measurement only (run by name): where the overlapping passes still play (a layer
-    /// format with no in-process decoder, on Linux), how far the next pass's first sample sits from the current
-    /// pass's last one, from each player's amem timestamps (silent). Negative = both sound (overlap), positive = a
-    /// gap. Writes one line per seam to %TEMP%/ccp-layer-seam.txt.</summary>
-    [Fact(Explicit = true)]
-    public void MeasureTheOverlapSeamOfTheFallbackPasses()
-    {
-        _ = new LibVlcAudio("--aout=dummy");
-        var dir = Directory.CreateTempSubdirectory("ccp-layerseam-").FullName;
-        var wav = Path.Combine(dir, "drone.wav");
-        WriteSilentWav(wav, ms: 1500);
-        var spans = new List<(int Copy, long FirstPts, long EndPts, long WallFirstMs)>();
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        var oldConfigure = LayeredAudio.VlcLayerPlayer.ConfigureCopy;
-        var copies = 0;
-        LayeredAudio.VlcLayerPlayer.ConfigureCopy = p =>
-        {
-            var id = Interlocked.Increment(ref copies);
-            p.SetAudioFormat("S16N", 8000, 1);
-            p.SetAudioCallbacks((_, _, count, pts) =>
-            {
-                lock (spans)
-                {
-                    var i = spans.FindIndex(s => s.Copy == id);
-                    var end = pts + count * 1_000_000L / 8000;
-                    if (i < 0) spans.Add((id, pts, end, clock.ElapsedMilliseconds));
-                    else spans[i] = spans[i] with { EndPts = end };
-                }
-            }, null, null, null, null);
-            p.SetVolumeCallback((_, _, _) => { });
-        };
-        var player = new LayeredAudio.VlcLayerPlayer(() => LibVlcAudio.Shared!, wav, initialVolume: 100, gapless: false);
-        try
-        {
-            Assert.True(SpinWait.SpinUntil(() => { lock (spans) return spans.Count >= 4; }, 15_000));
-            Thread.Sleep(1700);
-            var lines = new List<string>();
-            lock (spans)
-                for (var i = 1; i < spans.Count; i++)
-                    lines.Add($"seam {i}: next first pts - previous end pts = {(spans[i].FirstPts - spans[i - 1].EndPts) / 1000.0:F1} ms (wall arrival {spans[i].WallFirstMs} ms)");
-            File.WriteAllLines(Path.Combine(Path.GetTempPath(), "ccp-layer-seam.txt"), lines);
-        }
-        finally
-        {
-            player.Dispose();
-            player.Closing.Wait(5000);
-            LayeredAudio.VlcLayerPlayer.ConfigureCopy = oldConfigure;
-            try { Directory.Delete(dir, true); } catch { }
-        }
-    }
-
     /// <summary>Audit c18 #1: the decoders WPF's AudioFileReader would use. Without one (Linux has no Media
     /// Foundation) the layer keeps LibVLC's decoder and its overlapping passes.</summary>
     [Fact]
