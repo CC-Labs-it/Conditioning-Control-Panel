@@ -393,6 +393,8 @@ public sealed class FlashSharedStageTests
                 if (w.NatashaWash is { } wash) wash.Opacity = 0.12;   // the blink's peak
                 Advance(timers, TimeSpan.FromSeconds(1));
                 var slot = Assert.IsAssignableFrom<Control>(w.StageSlot);
+                // The still shows the look, not the fade: the stage is a fake that never maps, so the slot is lit by hand.
+                (slot.Opacity, slot.IsVisible) = (1, true);
                 slot.Measure(new Size(480, 360));
                 slot.Arrange(new Rect(0, 0, 480, 360));
                 using var rtb = new RenderTargetBitmap(new PixelSize(480, 360), new Vector(96, 96));
