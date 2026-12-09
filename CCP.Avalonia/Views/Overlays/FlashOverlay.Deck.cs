@@ -74,7 +74,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             // Fewest / Most flips (ccp-bugs #1636): unset ends follow the older single slider (WPF :2744).
             var (min, max) = ConditioningControlPanel.SuperCore.DeckOptions.BreakRange(s.DeckFlips, s.DeckFlipsFewest, s.DeckFlipsMost);
             // Room for the lift (x1.1 and 10% up), the wobble, the peek, the shadow and the puff.
-            var pad = (int)Math.Ceiling(Math.Max(rect.Width, rect.Height) * 0.25) + 32;
+            var pad = FlashOverlayWindow.DeckRoomPx(rect.Width, rect.Height);
             w.AttachDeck(FlickerDeck.Create(_deckIndex++ % 8, Rng, min, max), pad, scaling);
             var glow = w.GlowPadPx - pad;   // the picture and its glow keep the mouse, the grown margin does not
             w.DeckInputPx = new[] { new PixelRect(pad, pad, rect.Width + 2 * glow, rect.Height + 2 * glow) };
@@ -139,8 +139,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var gilt = StepGilt(dt, level);
             var any = false;
             List<FlashOverlayWindow>? raise = null;
-            foreach (var (w, _) in Active)
+            for (var i = 0; i < Active.Count; i++)   // by index: a card that takes a new shape rewrites its own rect
             {
+                var w = Active[i].Window;
                 if (w.DeckInputPx is { } input) { any = true; DeckInput(w, input); }   // still a card's size after the switch goes off
                 if (w.Deck != null && w.StepDeck(dt, level, gilt)) (raise ??= new()).Add(w);
             }

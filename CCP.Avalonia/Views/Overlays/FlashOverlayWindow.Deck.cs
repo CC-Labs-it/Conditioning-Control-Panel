@@ -99,6 +99,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             group.Children.Insert(0, _deckScale);
             group.Children.Insert(0, DeckTurnMatrix);
             _deckOriginal = _image.Source as Bitmap;
+            // WPF FlashLayer.cs:644-646: a card IS its picture's shape (DeckCardFit), so its face fills it edge to edge.
+            _image.Stretch = Stretch.UniformToFill;
+            DeckBounds = SpawnScreen?.Bounds ?? default;   // WPF FlashService.cs:2611 item.DeckBounds
             DeckShadow = new Border { IsHitTestVisible = false, CornerRadius = _glow.CornerRadius };
             _card.Children.Insert(0, DeckShadow);
             DeckSheen = new Rectangle
@@ -153,6 +156,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             DeckBreak = false;
             DropDeckPending();
             DropDeckFade();
+            EndDeckShape();
+            if (EntranceProgress >= 1) _image.Stretch = Stretch.Uniform;
             TakeDeckReady().Still?.Dispose();
             ApplyDeckPose(new FlickerPose(1, 1, 0, 0, 0, 0, 0));
             if (DeckShadow != null) DeckShadow.IsVisible = false;
@@ -212,6 +217,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 // WPF FlashLayer.cs:1082-1083: Off, the picture (still the image) fades out over the back.
                 DropDeckFade();
                 if (off) DeckFadeFromFront = true;
+                EndDeckShape();   // WPF FlashLayer.cs:1086
                 SwapToBack(deck, level);   // the picture stays for the next flip's fall-back
             }
             else if (swap && DeckPending is { } next)
@@ -225,6 +231,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 SwapFace(next, _pendingFrames, _pendingDelay, keepOld);
                 _pendingFrames = null;
                 LeaveBack();
+                ReshapeDeck(next, off);   // WPF FlashLayer.cs:1103
                 DeckSparks = SwapPuff(deck, level);
                 BuildSparkLayer();
                 DeckSwapped?.Invoke();
@@ -236,6 +243,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (deck.SinceSwap >= global::ConditioningControlPanel.SuperCore.DeckTurn.FadeLength(ConditioningControlPanel.Services.Safety.GentleVisuals.On)) DropDeckFade();
                 DeckLookFace?.InvalidateVisual();
             }
+            StepDeckShape(deck);
             StepDeckLook(dt, level, giltFrame);
             if (DeckSparks is { } puff && !FlickerShatter.StepSparks(puff, dt)) DropDeckSparks();
             DrawDeckSparks();
@@ -320,12 +328,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             DrawCracks(p.Crack, p.CrackReach);
         }
 
-        /// <summary>The cracks and sheen sit on the letterboxed picture, like WPF's fit rect.</summary>
+        /// <summary>The cracks and sheen sit on the picture's fit rect, like WPF's (the whole card while it is a card).</summary>
         private void LayoutDeckFx()
         {
             if (_deckFx is null || _image.Source is not { } src || _image.Bounds.Width <= 0) return;
             var box = _image.Bounds.Size;
-            var fit = Stretch.Uniform.CalculateSize(box, src.Size);
+            var fit = Deck != null ? box : Stretch.Uniform.CalculateSize(box, src.Size);   // a card's face fills it
             _deckFx.Width = fit.Width;
             _deckFx.Height = fit.Height;
             _deckFx.Margin = new Thickness((box.Width - fit.Width) / 2, (box.Height - fit.Height) / 2, 0, 0);
@@ -456,7 +464,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 {
                     Name = "DeckShard", Width = w, Height = h,
                     Background = _look.HasGlow ? null : Brushes.Black,   // FlashLayer.cs:1106-1110
-                    Child = new Image { Source = source, Stretch = Stretch.Fill },
+                    Child = new Image { Source = source, Stretch = Stretch.UniformToFill },
                     Clip = tri,
                     RenderTransformOrigin = new RelativePoint(w / 2 + sh.Cx / scale, h / 2 + sh.Cy / scale, RelativeUnit.Absolute),
                     RenderTransform = new TransformGroup { Children = { new RotateTransform(), new TranslateTransform() } },

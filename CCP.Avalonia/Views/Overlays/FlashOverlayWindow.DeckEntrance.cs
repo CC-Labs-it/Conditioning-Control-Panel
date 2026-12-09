@@ -35,7 +35,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <summary>The resting chrome goes away while the card flies in, and comes back when it lands.</summary>
         private void EnterChrome(bool entering)
         {
-            _image.Stretch = entering ? Stretch.UniformToFill : Stretch.Uniform;
+            _image.Stretch = entering || Deck != null ? Stretch.UniformToFill : Stretch.Uniform;   // a card's face always fills it
             _glow.IsVisible = !entering;
             if (DeckShadow != null) DeckShadow.IsVisible = !entering && Deck != null;
             if (_deckFx != null) _deckFx.IsVisible = !entering && Deck != null;
