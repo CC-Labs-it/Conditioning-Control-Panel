@@ -42,6 +42,7 @@ public sealed class TabRowsR3Tests
         "LockdownTabView" => new global::ConditioningControlPanel.Avalonia.Views.Tabs.LockdownTabView(),
         "ChasterTabView" => new global::ConditioningControlPanel.Avalonia.Views.Tabs.ChasterTabView(),
         "RemoteControlTabView" => new global::ConditioningControlPanel.Avalonia.Views.Tabs.RemoteControlTabView(),
+        "SheListeningTabView" => new global::ConditioningControlPanel.Avalonia.Views.Tabs.SheListeningTabView(),
         _ => throw new ArgumentOutOfRangeException(nameof(page)),
     };
 
@@ -78,6 +79,7 @@ public sealed class TabRowsR3Tests
     [InlineData("LockdownTabView", 10)]
     [InlineData("ChasterTabView", 4)]   // WPF has 5: the Natasha trigger-weight row is a gap on this head
     [InlineData("RemoteControlTabView", 5)]
+    [InlineData("SheListeningTabView", 2)]
     public Task Page_reads_as_its_WPF_rows(string page, int rowLabels) => AvaloniaTestDispatcher.RunAsync(() =>
     {
         Boot();

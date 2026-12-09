@@ -34,6 +34,8 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+             xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
+             rows:RowHue.Hue="#FF7E6B" rows:RowHue.TintSliders="True"
              x:Class="ConditioningControlPanel.Avalonia.Views.Tabs.SheListeningTabView"
              mc:Ignorable="d"
              d:DesignHeight="450" d:DesignWidth="800">
@@ -64,7 +66,7 @@
         <!-- Root Grid, not a StackPanel: the premium gate is the LAST sibling here so the bar
              covers the whole page (hero + both columns + the cheat-sheet) instead of only the
              controls column it used to sit over. -->
-        <Grid Margin="36,24,36,28" MaxWidth="1180" HorizontalAlignment="Stretch">
+        <Grid Margin="36,24,36,28" MaxWidth="1180" HorizontalAlignment="Stretch" Grid.IsSharedSizeScope="True">
             <StackPanel>
 
                 <!-- HERO. Title + one-line subtitle left, the master arm/disarm switch riding the
@@ -260,35 +262,31 @@
                                     <!-- Mic sensitivity (the loudness gate for commands and mantras; NOT the
                                          wake word). 36px row - the second line of prose it used to carry is
                                          the tooltip, verbatim. -->
-                                    <Grid Height="36" Background="Transparent" ToolTip.Tip="How softly you can speak and still be heard for voice COMMANDS and MANTRAS. Higher = picks up quieter speech (but may react more to background noise); lower = you must speak up. This does NOT affect the 'Hey Bambi' wake word — use Calibrate for that.">
+                                    <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="How softly you can speak and still be heard for voice COMMANDS and MANTRAS. Higher = picks up quieter speech (but may react more to background noise); lower = you must speak up. This does NOT affect the 'Hey Bambi' wake word — use Calibrate for that.">
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" MinWidth="120"/>
+                                            <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto" MinWidth="56"/>
                                         </Grid.ColumnDefinitions>
-                                        <fx:IconLabel Grid.Column="0" Kind="Speaker1" Text="Mic sensitivity" TextElement.FontSize="13" TextElement.FontWeight="SemiBold"
-                                                     TextElement.Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                        <rows:RowLabel Grid.Column="0" Text="🔉 Mic sensitivity" Emblem="Much"/>
                                         <Slider x:Name="SldSL_MicSensitivity" Grid.Column="1" VerticalAlignment="Center"
                                                 Theme="{StaticResource PinkSlider}" Margin="14,0"
                                                 Minimum="0" Maximum="100" SmallChange="5" LargeChange="20" TickFrequency="10"/>
-                                        <TextBlock x:Name="TxtSL_MicSensitivity" Grid.Column="2"
-                                                   HorizontalAlignment="Right" VerticalAlignment="Center"
-                                                   FontSize="13" FontWeight="Bold" Foreground="{DynamicResource PinkBrush}"
-                                                   TextAlignment="Right" Text="—"/>
+                                        <rows:RowValue x:Name="TxtSL_MicSensitivity" Grid.Column="2" Text="—"/>
                                     </Grid>
 
                                     <Border Height="1" Background="{DynamicResource GlassBorderBrush}" Margin="0,6"/>
 
                                     <!-- Spoken mantras. SL_MantrasHint stays a live element (it is x:Named), so
                                          this row is a two-line label rather than a bare 34px toggle row. -->
-                                    <Grid MinHeight="34" Background="Transparent" ToolTip.Tip="She speaks an in-theme line asking you to repeat a phrase, listens for it offline, then gives a custom response. First time on asks for mic consent.">
+                                    <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="She speaks an in-theme line asking you to repeat a phrase, listens for it offline, then gives a custom response. First time on asks for mic consent.">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0">
-                                            <fx:IconLabel Kind="Mic" Text="Spoken mantras" TextElement.FontSize="13" TextElement.FontWeight="SemiBold"
-                                                         TextElement.Foreground="{StaticResource TextLightBrush}"/>
+                                            <rows:RowLabel Text="🎤 Spoken mantras" Emblem="Mic"
+                                                           IsOn="{Binding #ChkSL_Mantras.IsChecked}"/>
                                             <TextBlock x:Name="SL_MantrasHint"
                                                        Text="She asks you to repeat a phrase; the mic opens only when she prompts you."
                                                        FontSize="11" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap"/>
@@ -440,25 +438,15 @@
                         </Border>
                     </StackPanel>
 
-                    <!-- SIDE ART. The plate is the Border's BACKGROUND, not a child Image: a Border
-                         clips its Background to CornerRadius but not its child content, so a child
-                         Image would square off the rounded corners (the WPF file's round-2 lesson).
-                         Painted in code; the wash below stays as the no-art fallback. Pinned top
-                         with the authored fixed height - column 0 is far taller than any plate. -->
+                    <!-- SIDE ART -> LIVE PREVIEW (WPF 7.4.5): the card is a framed slice of a desktop
+                         where a drawn listening pill "hears" neutral words (Controls/Preview/Scenes/
+                         VoicePreviewScene.cs). It never opens a device: drawn only, silent. The mod art brush
+                         stays (ApplyFeatureArt writes it) but is parked in Tag, so nothing shows behind the
+                         preview. Pinned top with a fixed height - column 0 is far taller than any plate should be. -->
                     <Border x:Name="SheListeningSideArt"
                             Grid.Column="1" Margin="12,0,0,0" CornerRadius="14"
                             BorderThickness="2" BorderBrush="{StaticResource VelvetCardBorderBrush}"
-                            Background="{StaticResource SectionHueStudioWashBrush}"
-                            VerticalAlignment="Top" Height="520">
-                        <Border CornerRadius="12">
-                            <Border.Background>
-                                <LinearGradientBrush StartPoint="0%,100%" EndPoint="0%,0%">
-                                    <GradientStop Color="#66000000" Offset="0"/>
-                                    <GradientStop Color="#00000000" Offset="0.45"/>
-                                </LinearGradientBrush>
-                            </Border.Background>
-                        </Border>
-                    </Border>
+                            Background="#06050D" VerticalAlignment="Top" Height="520"/>
                 </Grid>
 
                 <!-- COMMAND CHEAT-SHEET (full width - genuinely rich content, not a dial rack) -->
