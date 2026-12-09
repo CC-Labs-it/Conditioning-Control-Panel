@@ -31,8 +31,11 @@ public partial class LauncherWindow
 {
     internal const double DoorRadius = 20;
     private const int DoorArtMax = 6;
-    private const double DoorSwapSeconds = 0.13, DoorOpenSeconds = 0.23, DoorHoverSeconds = 0.18;
+    private const double DoorSwapSeconds = 0.13, DoorOpenSeconds = 0.23;
     private const double DoorEnterSeconds = 0.52, DoorEnterStagger = 0.09, DoorEnterFromX = 46, DoorEnterFromScale = 0.94;
+    // WPF LauncherDoorCard.cs:52-58, 357-411: glow rest/hover/open, the step-back pose, the entrance fade and rise.
+    private const double DoorGlowRest = 0.0, DoorGlowHover = 0.55, DoorGlowOpen = 0.9, DoorGlowBlur = 26;
+    private const double DoorBackOpacity = 0.78, DoorBackScale = 0.985, DoorEnterFromOpen = 1.07, DoorEnterRiseY = 10;
     private const double DoorReelHoldSeconds = 4.6, DoorReelFadeSeconds = 1.1, DoorReelZoom = 1.05;
     // WPF LauncherDoorCard.cs:50 (ReelDriftSeconds), :361-363 (hover zoom, 420 ms), :413 (odometer, 0.6 s).
     private const double DoorDriftSeconds = 7.5 + DoorReelHoldSeconds, DoorDriftPan = 5, DoorLensSeconds = 0.42, DoorTallySeconds = 0.6;
@@ -284,8 +287,8 @@ public partial class LauncherWindow
         public Button Button = null!;
         public Button? Continue;
         public Border Tint = null!, Mask = null!;
-        public Border? Stamp;
-        public readonly ScaleTransform RootScale = new(1, 1), BarScale = new(1, 1), StampScale = new(1, 1);
+        public Border? Stamp, Glow;
+        public readonly ScaleTransform RootScale = new(1, 1), BarScale = new(1, 1), StampScale = new(1, 1), Lift = new(1, 1);
         public readonly TranslateTransform RootSlide = new(), ChevronSlide = new();
         public readonly Image[] Layers = new Image[2];
         public readonly ScaleTransform[] Zoom = { new(1, 1), new(1, 1) };
@@ -301,9 +304,15 @@ public partial class LauncherWindow
         public int CountTo;
         public readonly List<IImage> Arts = new();
         public int ArtAt, Front;
-        public Tween Scale, X, Y, Fade, Hover, Back, Pop, ReelIn, Zoomed, Ink, Tally;
-        public double Wait, StampWait = -1;
-        public bool Busy => Wait > 0 || StampWait >= 0 || Scale.On || X.On || Y.On || Fade.On || Hover.On || Back.On || Pop.On || ReelIn.On
+        // WPF LauncherDoorCard: every property animates on its own clock, so each is its own tween here.
+        // Scale/Fade are the entrance and open poses; BackScale/BackFade the step-back (WPF StepBack writes
+        // the same root scale and opacity, composed here by multiplying).
+        public Tween Scale, X, Y, Fade, BackScale, BackFade, LiftT, GlowT, TintT, MaskT, Chevron, Bar, Pop, ReelIn, Zoomed, Ink, Tally;
+        public double StampWait = -1;
+        /// <summary>The stamp's pop: WPF's keyframes when lively, else a plain grow-in.</summary>
+        public bool PopLively;
+        public bool Busy => StampWait >= 0 || Scale.On || X.On || Y.On || Fade.On || BackScale.On || BackFade.On || LiftT.On || GlowT.On
+            || TintT.On || MaskT.On || Chevron.On || Bar.On || Pop.On || ReelIn.On
             || Zoomed.On || Ink.On || Tally.On || Drift[0].On || Drift[1].On;
     }
 
@@ -373,6 +382,23 @@ public partial class LauncherWindow
             RenderTransformOrigin = RelativePoint.Center,
             RenderTransform = new TransformGroup { Children = { view.RootScale, view.RootSlide } },
         };
+        // WPF LauncherDoorCard.cs:106-121: a soft hue slab behind the card (blur 26, 2 px out), 0 at rest, 0.55 on
+        // hover, 0.9 on open; only where the tier allows glow. Here a BoxShadow drawn once, never a live Effect:
+        // the hover and open beats move its Opacity only. The opaque card face hides its inside, as in WPF.
+        if (Env.AllowGlow(Env.CurrentTier))
+        {
+            view.Glow = new Border
+            {
+                // The slab's 2 px margin is the shadow's spread: an outer BoxShadow is cut out under its own
+                // border, so the border sits on the card's edge and the spread carries the shadow 2 px past it.
+                CornerRadius = new CornerRadius(DoorRadius),
+                Opacity = DoorGlowRest,
+                IsHitTestVisible = false,
+                BoxShadow = new BoxShadows(new BoxShadow { Color = hue, Blur = DoorGlowBlur, Spread = 2 }),
+                Tag = "door-glow",
+            };
+            view.Root.Children.Add(view.Glow);
+        }
         var body = new Grid();
         body.SizeChanged += (_, _) => body.Clip = new RectangleGeometry(new Rect(body.Bounds.Size), DoorRadius, DoorRadius);
         var face = new Border
@@ -388,6 +414,9 @@ public partial class LauncherWindow
             Theme = (ControlTheme)this.FindResource("LauncherDoorButton")!,
             Content = face,
             Tag = door,
+            // WPF MotionFx.HoverLift on the card (LauncherDoorCard.cs:357): 1.02 about its centre.
+            RenderTransformOrigin = RelativePoint.Center,
+            RenderTransform = view.Lift,
         };
         // UI Automation reads the door as a button: its title and what it holds; Invoke = a click.
         AutomationProperties.SetName(view.Button, title + ", " + count);
@@ -629,25 +658,38 @@ public partial class LauncherWindow
         {
             if (_doorSwapping) return;
             if (on && _doorHover != null && !ReferenceEquals(_doorHover, view)) DoorHover(_doorHover, false);
-            double secs = Env.AllowTransitions ? GentleVisuals.FadeMs((int)(DoorHoverSeconds * 1000)) / 1000.0 : 0;
-            view.Hover.Go(view.Hover.Step(0), on ? 1 : 0, secs);
-            // WPF LauncherDoorCard.SetHover (:361-371): the reel zooms (1.06, 1.03 without ambient loops) and the
-            // title takes the hue; transitions off snaps both.
-            bool anim = Env.AllowTransitions;
-            view.Zoomed.Go(view.Zoomed.Step(0), on ? (DoorLively ? 1.06 : 1.03) : 1, anim ? DoorLensSeconds : 0);
-            view.Ink.Go(view.Ink.Step(0), on ? 1 : 0, anim ? GentleVisuals.FadeMs(220) / 1000.0 : 0, Ease.Linear);
+            // WPF LauncherDoorCard.SetHover (:351-372), each part on its own clock; transitions off snaps all.
+            bool anim = Env.AllowTransitions, lively = DoorLively;
+            double Secs(int ms) => anim ? ms / 1000.0 : 0;
+            double Fade(int ms) => anim ? GentleVisuals.FadeMs(ms) / 1000.0 : 0;
+            view.LiftT.Go(view.Lift.ScaleX, on ? HoverLiftScale : 1, anim ? HoverLiftSeconds : 0);
+            view.GlowT.Go(view.GlowT.Step(0), on ? DoorGlowHover : DoorGlowRest, Fade(on ? 220 : 320));
+            view.TintT.Go(view.TintT.Step(0), on ? 1 : 0.45, Fade(240));
+            view.MaskT.Go(view.MaskT.Step(0), on ? 0.72 : 1, Fade(240));
+            // The reel zooms (1.06, 1.03 without ambient loops) on a cubic out.
+            view.Zoomed.Go(view.Zoomed.Step(0), on ? (lively ? 1.06 : 1.03) : 1, anim ? DoorLensSeconds : 0, Ease.CubicOut);
+            // Chevron 7 px and bar 2.2x, with a little give when lively and coming in.
+            view.Chevron.Go(view.Chevron.Step(0), on ? 7 : 0, Secs(220), on && lively ? Ease.BackOut : Ease.QuadOut, 0.6);
+            view.Bar.Go(view.Bar.Step(0), on ? 2.2 : 1, Secs(280), on && lively ? Ease.BackOut : Ease.QuadOut, 0.35);
+            // The title takes the hue on a linear ColorAnimation (HoverMs + 40).
+            view.Ink.Go(view.Ink.Step(0), on ? 1 : 0, Fade(220), Ease.Linear);
             // WPF LauncherWindow.Doors.cs:377-383: a sheen pass over the hovered door.
             ConditioningControlPanel.Avalonia.Controls.CardSheenAdorner.Detach(_doorSheen); _doorSheen = null;
             if (on && !PerfLow && FxLive && Env.AmbientAllowedByLevel) _doorSheen = ConditioningControlPanel.Avalonia.Controls.CardSheenAdorner.Attach(view.Button, DoorRadius);
+            // WPF StepBack (:377-386): the other door to 0.78 and 0.985 over 240 ms, and back.
             foreach (var other in _doorViews)
-                if (!ReferenceEquals(other, view)) other.Back.Go(other.Back.Step(0), on ? 1 : 0, secs);
+                if (!ReferenceEquals(other, view))
+                {
+                    other.BackFade.Go(other.BackFade.Step(0), on ? DoorBackOpacity : 1, Fade(240));
+                    other.BackScale.Go(other.BackScale.Step(0), on ? DoorBackScale : 1, Secs(240));
+                }
             if (on) { _doorHover = view; BleedGlow(view.Hue); }
             else
             {
                 if (ReferenceEquals(_doorHover, view)) _doorHover = null;
                 RestoreGlow();
             }
-            if (secs <= 0) foreach (var v in _doorViews) PaintDoor(v);
+            if (!anim) foreach (var v in _doorViews) PaintDoor(v);
             EnsureFxClock();
         }
         catch (Exception ex) { Log.Debug(ex, "[Launcher] door hover failed"); }
@@ -666,34 +708,72 @@ public partial class LauncherWindow
         return (v.Title.Color, v.Lens.ScaleX, v.Zoom[v.Front].ScaleX);
     }
 
-    /// <summary>The doors arrive: staggered, settling; the stamp pops once its door has landed.
-    /// The door that was open comes back down from forward.</summary>
+    /// <summary>Test seam: every hover, step-back and entrance part of door <paramref name="index"/>, as painted.</summary>
+    internal (double Lift, double Glow, double Tint, double Mask, double Chevron, double Bar, double Scale, double Opacity,
+        double X, double Y, double Stamp, string Count) DoorParts(int index)
+    {
+        var v = _doorViews[index];
+        return (v.Lift.ScaleX, v.Glow?.Opacity ?? -1, v.Tint.Opacity, v.Mask.Opacity, v.ChevronSlide.X, v.BarScale.ScaleX,
+            v.RootScale.ScaleX, v.Root.Opacity, v.RootSlide.X, v.RootSlide.Y, v.StampScale.ScaleX, v.Count.Text ?? "");
+    }
+
+    /// <summary>The hover and step-back parts at rest (WPF's initial values: tint 0.45, mask 1, bar 1, glow 0).</summary>
+    private static void DoorHoverRest(DoorView v)
+    {
+        v.LiftT.Go(1, 1, 0); v.GlowT.Go(DoorGlowRest, DoorGlowRest, 0); v.TintT.Go(0.45, 0.45, 0); v.MaskT.Go(1, 1, 0);
+        v.Chevron.Go(0, 0, 0); v.Bar.Go(1, 1, 0); v.Zoomed.Go(1, 1, 0); v.Ink.Go(0, 0, 0);
+        v.BackScale.Go(1, 1, 0); v.BackFade.Go(1, 1, 0);
+    }
+
+    /// <summary>WPF LauncherDoorCard.Enter (:390-417): in from the right (lively) or up from 10 px, a touch small,
+    /// settling with a little give (BackEase 0.32) when lively; the fade is 260 ms. The door that was open comes
+    /// back down from forward (1.07). The count ticks up at once; the stamp lands at the delay plus 300 ms.</summary>
     private void DoorEnter(DoorView v, int index, bool fromOpen)
     {
-        double secs = GentleVisuals.RiseMs((int)(DoorEnterSeconds * 1000)) / 1000.0;
-        v.Wait = DoorEnterStagger * index;
-        v.Scale.Go(fromOpen ? 1.08 : DoorEnterFromScale, 1, secs);
-        v.X.Go(fromOpen || !DoorLively ? 0 : DoorEnterFromX, 0, secs);
-        v.Y.Go(0, 0, 0);
-        v.Fade.Go(0, 1, secs);
-        v.Hover.Go(0, 0, 0);
-        v.Back.Go(0, 0, 0);
-        if (v.Stamp != null) { v.StampWait = v.Wait + secs * 0.7; v.StampScale.ScaleX = v.StampScale.ScaleY = 0; }
-        v.Zoomed.Go(1, 1, 0); v.Ink.Go(0, 0, 0);
-        // WPF LauncherDoorCard.cs:413: the count ticks up from 0 (MotionFx.Odometer, 0.6 s, quad out).
+        bool lively = DoorLively;
+        double delay = DoorEnterStagger * index;
+        var settle = lively ? Ease.BackOut : Ease.QuadOut;
+        v.Scale.Go(fromOpen ? DoorEnterFromOpen : DoorEnterFromScale, 1, DoorEnterSeconds, settle, 0.32, delay);
+        v.X.Go(lively && !fromOpen ? DoorEnterFromX : 0, 0, DoorEnterSeconds, settle, 0.32, delay);
+        v.Y.Go(lively ? 0 : DoorEnterRiseY, 0, DoorEnterSeconds, settle, 0.32, delay);
+        v.Fade.Go(0, 1, GentleVisuals.FadeMs(260) / 1000.0, Ease.QuadOut, 0, delay);
+        DoorHoverRest(v);
+        if (v.Stamp != null)
+        {
+            v.StampWait = delay + 0.3;
+            v.PopLively = lively;
+            v.Pop.Go(0, 0, 0);
+            v.StampScale.ScaleX = v.StampScale.ScaleY = 0;
+        }
+        // WPF LauncherDoorCard.cs:413: the count ticks up from 0 (MotionFx.Odometer, 0.6 s, quad out), with no delay.
         v.Tally.Go(0, v.CountTo, v.CountTo >= 1 ? DoorTallySeconds : 0);
         PaintDoor(v);
     }
 
     private static void DoorRest(DoorView v)
     {
-        v.Wait = 0;
         v.StampWait = -1;
         v.Scale.Go(1, 1, 0); v.X.Go(0, 0, 0); v.Y.Go(0, 0, 0); v.Fade.Go(1, 1, 0);
-        v.Hover.Go(0, 0, 0); v.Back.Go(0, 0, 0); v.Pop.Go(1, 1, 0);
-        v.Zoomed.Go(1, 1, 0); v.Ink.Go(0, 0, 0); v.Tally.Go(v.CountTo, v.CountTo, 0);
+        DoorHoverRest(v);
+        v.Pop.Go(1, 1, 0);
+        v.Tally.Go(v.CountTo, v.CountTo, 0);
         v.StampScale.ScaleX = v.StampScale.ScaleY = 1;
         PaintDoor(v);
+    }
+
+    /// <summary>WPF StampIn (:419-437): lively, 360 ms through 1.35 at 45 % (quad out), 0.92 at 72 % (quad in-out)
+    /// and 1 (quad out); otherwise 220 ms from 0 to 1, quad out. Gentle Visuals keeps its 300 ms rise floor.</summary>
+    private static double StampPose(double u, bool lively)
+    {
+        if (!lively) return Eased(u, Ease.QuadOut);
+        if (u < 0.45) return 1.35 * Eased(u / 0.45, Ease.QuadOut);
+        if (u < 0.72)
+        {
+            double k = (u - 0.45) / 0.27;
+            double e = k < 0.5 ? 2 * k * k : 1 - 2 * (1 - k) * (1 - k);
+            return 1.35 + (0.92 - 1.35) * e;
+        }
+        return 0.92 + 0.08 * Eased((u - 0.72) / 0.28, Ease.QuadOut);
     }
 
     /// <summary>The open beat: the chosen door pushes forward, the other falls away, a ring and a
@@ -704,24 +784,28 @@ public partial class LauncherWindow
         var chosen = _doorViews.FirstOrDefault(v => v.Door == door);
         int at = chosen == null ? 0 : _doorViews.IndexOf(chosen);
         double secs = DoorOpenSeconds;
-        double fade = GentleVisuals.FadeMs((int)(secs * 1000)) / 1000.0;
+        int openMs = (int)Math.Round(secs * 1000);
+        double fade = GentleVisuals.FadeMs(openMs) / 1000.0;
         for (int i = 0; i < _doorViews.Count; i++)
         {
             var v = _doorViews[i];
-            v.Wait = 0;
+            // WPF animates the root's own scale and opacity from where the step-back left them: fold that in.
+            double scale = v.Scale.Step(0) * v.BackScale.Step(0), opacity = v.Fade.Step(0) * v.BackFade.Step(0);
+            v.BackScale.Go(1, 1, 0); v.BackFade.Go(1, 1, 0);
             if (ReferenceEquals(v, chosen))
             {
-                v.Scale.Go(v.Scale.Step(0), DoorLively ? 1.08 : 1.02, secs);
-                v.Fade.Go(1, 0, fade, Ease.QuadIn);
+                // WPF PushForward (:440-451): forward on a cubic in, letting go 40 ms later, the glow flaring to 0.9.
+                v.Scale.Go(scale, DoorLively ? 1.08 : 1.02, secs, Ease.CubicIn);
+                v.Fade.Go(opacity, 0, fade, Ease.QuadIn, 0, 0.04);
+                v.GlowT.Go(v.GlowT.Step(0), DoorGlowOpen, 0.12);
             }
             else
             {
-                v.Scale.Go(v.Scale.Step(0), 0.92, secs - 0.04);
-                if (DoorLively) v.Y.Go(0, i > at ? 46 : -46, secs - 0.04);
-                v.Fade.Go(1, 0, Math.Max(0.05, fade - 0.06));
+                // WPF FallAway (:454-465): 0.92 and 46 px away from the chosen door, all on a cubic in.
+                v.Scale.Go(scale, 0.92, secs - 0.04, Ease.CubicIn);
+                if (DoorLively) v.Y.Go(v.Y.Step(0), i > at ? 46 : -46, secs - 0.04, Ease.CubicIn);
+                v.Fade.Go(opacity, 0, GentleVisuals.FadeMs(openMs - 60) / 1000.0, Ease.CubicIn);
             }
-            v.Hover.Go(v.Hover.Step(0), 0, 0.1);
-            v.Back.Go(v.Back.Step(0), 0, 0.1);
         }
         if (chosen != null)
         {
@@ -733,16 +817,16 @@ public partial class LauncherWindow
 
     private static void PaintDoor(DoorView v)
     {
-        double h = v.Hover.Step(0), b = v.Back.Step(0);
-        double s = v.Scale.Step(0) * (1 + 0.015 * h) * (1 - 0.01 * b);
-        v.RootScale.ScaleX = v.RootScale.ScaleY = s;
+        v.RootScale.ScaleX = v.RootScale.ScaleY = v.Scale.Step(0) * v.BackScale.Step(0);
         v.RootSlide.X = v.X.Step(0);
         v.RootSlide.Y = v.Y.Step(0);
-        v.Root.Opacity = v.Fade.Step(0) * (1 - 0.2 * b);
-        v.BarScale.ScaleX = 1 + 0.6 * h;
-        v.ChevronSlide.X = 6 * h;
-        v.Tint.Opacity = 0.45 + 0.55 * h;
-        v.Mask.Opacity = 1 - 0.28 * h;
+        v.Root.Opacity = v.Fade.Step(0) * v.BackFade.Step(0);
+        v.Lift.ScaleX = v.Lift.ScaleY = v.LiftT.Step(0);
+        if (v.Glow != null) v.Glow.Opacity = v.GlowT.Step(0);
+        v.BarScale.ScaleX = v.Bar.Step(0);
+        v.ChevronSlide.X = v.Chevron.Step(0);
+        v.Tint.Opacity = v.TintT.Step(0);
+        v.Mask.Opacity = v.MaskT.Step(0);
         v.Lens.ScaleX = v.Lens.ScaleY = v.Zoomed.Step(0);
         double u = v.Ink.Step(0);
         var to = Lighten(v.Hue, 0.55);
@@ -784,23 +868,20 @@ public partial class LauncherWindow
         {
             if (!v.Busy) continue;
             busy = true;
-            if (v.Wait > 0) { v.Wait -= dt; PaintDoor(v); }
-            else
-            {
-                v.Scale.Step(dt); v.X.Step(dt); v.Y.Step(dt); v.Fade.Step(dt); v.Hover.Step(dt); v.Back.Step(dt);
-                v.Zoomed.Step(dt); v.Ink.Step(dt); v.Tally.Step(dt);
-                PaintDoor(v);
-            }
+            v.Scale.Step(dt); v.X.Step(dt); v.Y.Step(dt); v.Fade.Step(dt); v.BackScale.Step(dt); v.BackFade.Step(dt);
+            v.LiftT.Step(dt); v.GlowT.Step(dt); v.TintT.Step(dt); v.MaskT.Step(dt); v.Chevron.Step(dt); v.Bar.Step(dt);
+            v.Zoomed.Step(dt); v.Ink.Step(dt); v.Tally.Step(dt);
+            PaintDoor(v);
             if (v.StampWait >= 0 && (v.StampWait -= dt) < 0)
             {
                 v.StampWait = -1;
-                v.Pop.Go(0, 1, GentleVisuals.RiseMs(320) / 1000.0, Ease.Linear);
+                // Gentle Visuals: lively is already off, and the plain grow-in keeps the 300 ms rise floor.
+                int ms = v.PopLively ? 360 : GentleVisuals.RiseMs(220);
+                v.Pop.Go(0, 1, ms / 1000.0, Ease.Linear);
             }
             if (v.Pop.On)
             {
-                double u = v.Pop.Step(dt);
-                // The stamp lands with one small overshoot; Gentle visuals only grow it in.
-                double k = GentleVisuals.On ? u : u < 0.6 ? 1.18 * u / 0.6 : 1.18 - 0.18 * (u - 0.6) / 0.4;
+                double k = StampPose(v.Pop.Step(dt), v.PopLively);
                 v.StampScale.ScaleX = v.StampScale.ScaleY = k;
             }
             for (int i = 0; i < 2; i++)

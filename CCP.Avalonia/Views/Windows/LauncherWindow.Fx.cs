@@ -49,24 +49,41 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private static readonly double[] ShakeX = { 0, 1, -0.8, 0.6, -0.4, 0.2, -0.1, 0 };
         private static readonly double[] ShakeY = { 0, -0.6, 0.5, -0.35, 0.2, -0.1, 0, 0 };
 
-        private enum Ease { QuadOut, QuadIn, Linear }
+        /// <summary>WPF's easings: Quadratic/Cubic In and Out, and BackEase Out with its <see cref="Tween.Amp"/>.</summary>
+        private enum Ease { QuadOut, QuadIn, Linear, CubicOut, CubicIn, BackOut }
 
         /// <summary>One eased value: WPF's DoubleAnimation(To, Duration) with its easing (quadratic out by default).</summary>
         private struct Tween
         {
-            public double From, To, T, Dur;
+            public double From, To, T, Dur, Amp;
             public bool On;
             public Ease Mode;
-            public void Go(double from, double to, double seconds, Ease mode = Ease.QuadOut)
-            { From = from; To = to; T = 0; Dur = seconds; On = seconds > 0; Mode = mode; }
+            /// <param name="delay">WPF BeginTime: the value holds <paramref name="from"/> this long first.</param>
+            public void Go(double from, double to, double seconds, Ease mode = Ease.QuadOut, double amp = 0, double delay = 0)
+            { From = from; To = to; T = -Math.Max(0, delay); Dur = seconds; On = seconds > 0; Mode = mode; Amp = amp; }
             public double Step(double dt)
             {
                 if (!On) return To;
                 T += dt;
+                if (T <= 0) return From;
                 if (T >= Dur) { On = false; return To; }
-                double u = T / Dur;
-                return From + (To - From) * (Mode == Ease.Linear ? u : Mode == Ease.QuadIn ? u * u : 1 - (1 - u) * (1 - u));
+                return From + (To - From) * Eased(T / Dur, Mode, Amp);
             }
+        }
+
+        /// <summary>WPF EasingFunctionBase: an Out mode is 1 - In(1 - u); BackEase In is u^3 - u * amp * sin(pi u).</summary>
+        private static double Eased(double u, Ease mode, double amp = 0)
+        {
+            double v = 1 - u;
+            return mode switch
+            {
+                Ease.Linear => u,
+                Ease.QuadIn => u * u,
+                Ease.CubicIn => u * u * u,
+                Ease.CubicOut => 1 - v * v * v,
+                Ease.BackOut => 1 - (v * v * v - v * Math.Max(0, amp) * Math.Sin(Math.PI * v)),
+                _ => 1 - v * v,
+            };
         }
 
         /// <summary>A tile (or the panel card): hover lift, tilt, glow, the Play pop and the dim.</summary>
