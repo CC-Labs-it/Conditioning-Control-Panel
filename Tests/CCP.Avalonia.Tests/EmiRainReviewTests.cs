@@ -244,6 +244,58 @@ public sealed class EmiRainReviewTests
     // WPF has one CloseChannel for every channel (Glass.cs:440-491): a line she says over the live rain glass
     // closes it as a decline (Bubble.cs:526), exactly as it closes any other channel.
     [Fact]
+    public async Task RainOfferStillsForTheProofFolder()
+    {
+        if (!Directory.Exists("C:/Projects")) return;
+        const string dir = "C:/Projects/ccp-p9-proof/y25";
+        Directory.CreateDirectory(dir);
+        var root = Directory.CreateTempSubdirectory("emi-rain-still-").FullName;
+        try
+        {
+            await AvaloniaTestDispatcher.RunAsync(() =>
+            {
+                Setup(); var oldPath = CorePaths.EffectiveAssetsProvider; bool oldGlass = CoreSettings.Current.EmiDeskGlass;
+                var oldBedtime = EmiState.Current.BedtimeUntil;
+                var oldSituation = EmiLineEngine.AskSituationProbe; var oldFeasible = EmiLineEngine.EffectFeasibleProbe;
+                EmiDeskWindow? w = null;
+                try
+                {
+                    CorePaths.EffectiveAssetsProvider = () => root; CoreSettings.Current.EmiDeskGlass = true;
+                    EmiState.Current.BedtimeUntil = DateTime.MinValue;
+                    Probes();
+                    var images = Directory.CreateDirectory(Path.Combine(root, "images"));
+                    File.WriteAllBytes(Path.Combine(images.FullName, "a.gif"), Convert.FromBase64String(Gif));
+                    w = new EmiDeskWindow(); w.Show(); Dispatcher.UIThread.RunJobs();
+                    WireOffer(w);
+                    // The bubble layer only: the glass would show test pictures, and stills never show stand-ins.
+                    void Shot(string name)
+                    {
+                        Dispatcher.UIThread.RunJobs(); w.UpdateLayout();
+                        var host = w.BubbleHost;
+                        var size = new PixelSize(Math.Max(1, (int)Math.Ceiling(host.Bounds.Width * 2)), Math.Max(1, (int)Math.Ceiling(host.Bounds.Height * 2)));
+                        using var bmp = new global::Avalonia.Media.Imaging.RenderTargetBitmap(size, new Vector(192, 192));
+                        bmp.Render(host);
+                        bmp.Save(Path.Combine(dir, name + ".png"));
+                    }
+                    LandRain(w);
+                    Shot("emi-01-rain-offer-dot");
+                    w.AdvanceAskTimer(); w.AdvanceAskTimer();
+                    Shot("emi-02-rain-offer-three-dots");
+                    w.AdvanceAskTimer();
+                    Shot("emi-03-rain-offer-question-chips-under");
+                }
+                finally
+                {
+                    EmiLineEngine.AskSituationProbe = oldSituation; EmiLineEngine.EffectFeasibleProbe = oldFeasible;
+                    w?.ShutDown(); CorePaths.EffectiveAssetsProvider = oldPath; CoreSettings.Current.EmiDeskGlass = oldGlass; EmiState.Current.BedtimeUntil = oldBedtime;
+                }
+                return Task.CompletedTask;
+            });
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    [Fact]
     public async Task ALineOverTheRainGlassClosesItAsADecline()
     {
         var root = Directory.CreateTempSubdirectory("emi-rain-line-").FullName;
@@ -262,6 +314,7 @@ public sealed class EmiRainReviewTests
                     var dir = Directory.CreateDirectory(Path.Combine(root, "images"));
                     File.WriteAllBytes(Path.Combine(dir.FullName, "a.gif"), Convert.FromBase64String(Gif));
                     w = new EmiDeskWindow(); w.Show(); Dispatcher.UIThread.RunJobs();
+                    EmiLineEngine.Instance.ResetForTests();
                     w.GlassOfferForTest = _ => { };
                     LandRain(w);
                     Assert.NotEmpty(w.GlassHost.Children);
@@ -272,7 +325,7 @@ public sealed class EmiRainReviewTests
                 }
                 finally
                 {
-                    EmiDeskService.Instance.MomentFired = oldFired;
+                    EmiDeskService.Instance.MomentFired = oldFired; EmiLineEngine.Instance.ResetForTests();
                     w?.ShutDown(); CorePaths.EffectiveAssetsProvider = oldPath; CoreSettings.Current.EmiDeskGlass = oldGlass; EmiState.Current.BedtimeUntil = oldBedtime;
                 }
                 return Task.CompletedTask;
@@ -284,6 +337,7 @@ public sealed class EmiRainReviewTests
     // The service's probes look at the shared desk, which these tests do not register: stand in for them.
     private static void Probes()
     {
+        EmiLineEngine.Instance.ResetForTests();
         EmiLineEngine.AskSituationProbe = () => true;
         EmiLineEngine.EffectFeasibleProbe = effect => string.Equals(effect?.Trim(), "rain", StringComparison.OrdinalIgnoreCase) && EmiGifRain.Images().Count > 0;
     }
@@ -304,8 +358,14 @@ public sealed class EmiRainReviewTests
         typeof(EmiDeskWindow).GetMethod("RainTick", Private)!.Invoke(w, new object?[] { null, EventArgs.Empty });
     }
 
-    private static void CloseRain(EmiDeskWindow w) =>
+    // Between offers: the glass off and any reply chain finished, as the desk would be before its next idle flip.
+    private static void CloseRain(EmiDeskWindow w)
+    {
         typeof(EmiDeskWindow).GetMethod("CloseRainGlass", Private)!.Invoke(w, new object[] { false, true });
+        w.CancelChain();
+        // The decline's wordless effectDeclined hold (1.4 s on the shared engine) has long ended by then.
+        EmiLineEngine.Instance.ResetForTests();
+    }
 
     private static void AskCadence(EmiDeskWindow w)
     {

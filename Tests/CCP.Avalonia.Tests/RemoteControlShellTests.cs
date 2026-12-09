@@ -792,6 +792,16 @@ public sealed class RemoteControlShellTests
             Assert.Equal(40, slot.Width);
             Assert.Equal(40, slot.Height);
             Assert.Equal(38, slot.Children.OfType<TextBlock>().Single().FontSize);
+            if (System.IO.Directory.Exists("C:/Projects"))
+            {
+                // Lane y25 proof still: the top row of the big picker.
+                System.IO.Directory.CreateDirectory("C:/Projects/ccp-p9-proof/y25");
+                shell.UpdateLayout();
+                var px = new PixelSize(System.Math.Max(1, (int)System.Math.Ceiling(top.Bounds.Width * 2)), System.Math.Max(1, (int)System.Math.Ceiling(top.Bounds.Height * 2)));
+                using var bmp = new global::Avalonia.Media.Imaging.RenderTargetBitmap(px, new Vector(192, 192));
+                bmp.Render(top);
+                bmp.Save("C:/Projects/ccp-p9-proof/y25/remote-01-big-emote-row.png");
+            }
             big.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await WaitFor(() => f.Paths.Contains("/v2/remote/emote"));
             Dispatcher.UIThread.RunJobs();
