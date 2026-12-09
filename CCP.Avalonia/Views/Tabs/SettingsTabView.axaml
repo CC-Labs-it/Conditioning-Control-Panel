@@ -1237,7 +1237,7 @@
                    so a second instance would render stale values and fight the canonical one.
                    These mirror the canonical controls through MainWindow.HomeAudio.cs instead. -->
               <Border Grid.Row="1" x:Name="HomeAudioCard"
-                      CornerRadius="10" Padding="10,7" Margin="0,0,0,5"
+                      CornerRadius="10" Padding="10,9" Margin="0,0,0,12"
                       Background="{DynamicResource ElevatedSurfaceBrush}"
                       BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1">
                 <StackPanel>
@@ -1553,7 +1553,7 @@
     <!-- Scrolling Marquee Banner - row 3, spans all columns -->
     <Border x:Name="MarqueeBanner" Grid.Row="3" Grid.Column="0" Grid.ColumnSpan="4"
             Background="#1A0A1A" BorderBrush="{DynamicResource DarkPinkBrush}" BorderThickness="2"
-            CornerRadius="8" Height="48" Margin="5,5,5,0" ClipToBounds="True"
+            CornerRadius="8" Height="48" Margin="5,10,5,0" ClipToBounds="True"
             BoxShadow="0 0 15 0 #80FF1493">
       <!-- BoxShadow, not a DropShadowEffect: the strip below scrolls on the 30 fps beat, and an Effect
            over a moving child re-rasterises its blur every frame (SettingsTabView.Marquee.cs). -->

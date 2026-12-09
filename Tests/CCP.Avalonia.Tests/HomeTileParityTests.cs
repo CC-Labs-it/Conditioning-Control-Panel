@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel.Avalonia.Views.Features;
+using ConditioningControlPanel.Avalonia.Views.Tabs;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -22,6 +23,19 @@ public sealed class HomeTileParityTests
         Assert.Equal(new Thickness(6.5), ring.BorderThickness);
         Assert.Equal(new CornerRadius(13), ring.CornerRadius);
         Assert.Equal(new Thickness(-1.5), ring.Margin);
+    });
+
+    /// <summary>WPF Views/Tabs/SettingsTabView.xaml:1690-1691 (audio card Padding 10,9, bottom Margin 12) and
+    /// :2093-2095 (marquee top margin 10).</summary>
+    [Fact]
+    public void HomeAudioCardAndMarqueeSpacingAreWpfs() => AvaloniaTestDispatcher.Run(() =>
+    {
+        ShellTestPlatform.Ensure();
+        var page = new SettingsTabView();
+        var audio = page.FindControl<Border>("HomeAudioCard")!;
+        Assert.Equal(new Thickness(10, 9), audio.Padding);
+        Assert.Equal(new Thickness(0, 0, 0, 12), audio.Margin);
+        Assert.Equal(new Thickness(5, 10, 5, 0), page.FindControl<Border>("MarqueeBanner")!.Margin);
     });
 
     /// <summary>WPF Features/FeatureCard.xaml:109-117,152-158: the single tile's title is 13.5 and the locked "Lvl N" 12.</summary>
