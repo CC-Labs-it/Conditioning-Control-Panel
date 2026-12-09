@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.VisualTree;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Helpers;
@@ -25,8 +26,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs;
 /// by one <see cref="BeatLoop"/> on the shared beat, never an Avalonia Animation on a transform (AGENTS.md trap).
 ///
 /// What WPF does with a DropShadowEffect is drawn here with the house glow: a BoxShadow on the row's card and on the
-/// you-bar (never an Effect on a tile), and a DropShadowEffect only on the two small you-bar glyphs, one-shot and
-/// stripped on landing. Motion Off: the scroll lands at once and nothing flares, as WPF's
+/// you-bar (never an Effect on a tile), and for the two small you-bar glyphs a glow baked once onto a sibling layer
+/// whose opacity the flare moves, stripped on landing. Motion Off: the scroll lands at once and nothing flares, as WPF's
 /// <c>MotionFx.AllowTransitions</c> gates PulseElement and AnimateScrollOffset.
 /// </summary>
 public partial class LeaderboardTabView
@@ -294,7 +295,7 @@ public partial class LeaderboardTabView
     }
 
     /// <summary>WPF PulseElement (:543-611). The glow goes on <paramref name="glowOn"/> as a BoxShadow when it is a
-    /// Border, otherwise (the small you-bar glyphs) as a one-shot DropShadowEffect; the pop scales
+    /// Border, otherwise (the small you-bar glyphs) as a baked glow on the glyph's sibling layer; the pop scales
     /// <paramref name="target"/> about its centre. Everything is stripped on landing. A row recycled onto another
     /// subject mid-flare (<paramref name="item"/>) is stripped at once.</summary>
     private void Pulse(Control target, Border? glowOn, Color accent, double glow, double pop, int gen, object? item)
@@ -302,18 +303,29 @@ public partial class LeaderboardTabView
         // Interaction-length motion: survives Reduced, dropped entirely at Off.
         if (!AmbientFxCanvas.Env.AllowTransitions) return;
 
-        DropShadowEffect? effect = null;
+        // A glyph's glow (WPF PulseElement's DropShadowEffect on the TextBlock, MainWindow.Leaderboard.cs:543-611) is
+        // baked once at the pulse's peak radius onto the glyph's sibling glow layer (<name>Glow in the markup) and only
+        // its opacity rides the beat: a live Effect would re-blur every beat (P82, AmbientBeatLoopsTests ratchet).
+        Image? glowLayer = null;
         var oldShadow = glowOn?.BoxShadow ?? default;
         if (glowOn == null)
         {
-            var oldEffect = target.Effect;
-            effect = new DropShadowEffect { Color = accent, OffsetX = 0, OffsetY = 0, BlurRadius = 0, Opacity = 0 };
-            target.Effect = effect;
-            _jumpDecorated.Add((target, () => target.Effect = oldEffect));
+            if (target is TextBlock text && target.Name is { } name && this.FindControl<Image>(name + "Glow") is { } layer)
+            {
+                var bake = GlowBake.Text(text, new ImmutableSolidColorBrush(accent),
+                    new DropShadowEffect { Color = accent, OffsetX = 0, OffsetY = 0, BlurRadius = glow, Opacity = 1 }, glow);
+                if (bake != null)
+                {
+                    glowLayer = layer;
+                    GlowBake.Swap(layer, bake, glow);
+                    layer.Opacity = 0;
+                    _jumpDecorated.Add((target, () => { layer.Opacity = 0; GlowBake.Swap(layer, null, 0); layer.RenderTransform = null; }));
+                }
+            }
         }
         else _jumpDecorated.Add((glowOn, () => glowOn.BoxShadow = oldShadow));
 
-        ScaleTransform? scale = null;
+        ScaleTransform? scale = null, glowScale = null;
         if (pop > 0)
         {
             var (oldTransform, oldOrigin) = (target.RenderTransform, target.RenderTransformOrigin);
@@ -321,6 +333,13 @@ public partial class LeaderboardTabView
             target.RenderTransformOrigin = RelativePoint.Center;
             target.RenderTransform = scale;
             _jumpDecorated.Add((target, () => { target.RenderTransform = oldTransform; target.RenderTransformOrigin = oldOrigin; }));
+            if (glowLayer != null)
+            {
+                // The glow pops with its glyph (WPF scales the element that carries the effect).
+                glowScale = new ScaleTransform(1, 1);
+                glowLayer.RenderTransformOrigin = RelativePoint.Center;
+                glowLayer.RenderTransform = glowScale;
+            }
         }
 
         BeatLoop? loop = null;
@@ -335,7 +354,7 @@ public partial class LeaderboardTabView
                 return;
             }
             var (blur, opacity) = PulseAt(t, glow);
-            if (effect != null) { effect.BlurRadius = blur; effect.Opacity = opacity; }
+            if (glowLayer != null) glowLayer.Opacity = opacity;
             else if (glowOn != null)
                 glowOn.BoxShadow = new BoxShadows(new BoxShadow
                 {
@@ -343,6 +362,7 @@ public partial class LeaderboardTabView
                     Color = Color.FromArgb((byte)Math.Round(255 * Math.Clamp(opacity, 0, 1)), accent.R, accent.G, accent.B),
                 });
             if (scale != null) scale.ScaleX = scale.ScaleY = PopAt(t, pop);
+            if (glowScale != null) glowScale.ScaleX = glowScale.ScaleY = PopAt(t, pop);
         }, pauseWhenInactive: false);
         _jumpPulses.Add(loop);
         loop.Start();

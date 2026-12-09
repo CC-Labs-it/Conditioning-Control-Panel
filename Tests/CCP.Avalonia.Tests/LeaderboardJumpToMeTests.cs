@@ -135,11 +135,20 @@ public sealed class LeaderboardJumpToMeTests
         time.Advance(.13);
         Assert.Equal(1, bar.BoxShadow.Count); Assert.Equal(30, bar.BoxShadow[0].Blur, 1);
         Assert.Equal(1.22, ((ScaleTransform)rank.RenderTransform!).ScaleX, 2);
-        Assert.Equal(20, ((DropShadowEffect)rank.Effect!).BlurRadius, 1);
+        // WPF MainWindow.Leaderboard.cs:500-518 glows the rank 20 with a DropShadowEffect; here that glow is baked once
+        // at radius 20 onto the glyph's sibling layer and the beat moves its opacity (P82: no live Effect under a loop).
+        var rankGlow = tab.FindControl<Image>("TxtYouRankNumberGlow")!;
+        Assert.Null(rank.Effect);
+        Assert.NotNull(rankGlow.Source);
+        Assert.Equal(-20, rankGlow.Margin.Left, 1);
+        Assert.Equal(.95, rankGlow.Opacity, 2);
+        Assert.Equal(1.22, ((ScaleTransform)rankGlow.RenderTransform!).ScaleX, 2);
         Save(window, "leaderboard-jump-to-me-outside.png");
         time.Advance(1);
         Assert.Equal(0, bar.BoxShadow.Count);
         Assert.Null(rank.Effect);
+        Assert.Null(rankGlow.Source);
+        Assert.Equal(0, rankGlow.Opacity);
     });
 
     [Fact]
