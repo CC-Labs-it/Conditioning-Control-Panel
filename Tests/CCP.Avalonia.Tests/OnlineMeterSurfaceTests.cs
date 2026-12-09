@@ -596,6 +596,7 @@ public sealed class OnlineMeterSurfaceTests
             Assert.Equal(new Thickness(0, 6, 0, 0), body.Children[2].Margin);
             Assert.Equal(new Thickness(0, 10, 0, 0), Assert.Single(body.Children.OfType<Button>()).Margin);
             // audit-c23 item 8: WPF never closes the hover on deactivation, only on pointer leave or its timer.
+            Y20ProofStillsTests.Save(outer, "OnlineHoverCard-spent.png");
             var popup = Assert.IsType<global::Avalonia.Controls.Primitives.Popup>(outer.Parent);
             Assert.True(popup.IsOpen);
             var deactivated = typeof(WindowBase).GetField("Deactivated", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
