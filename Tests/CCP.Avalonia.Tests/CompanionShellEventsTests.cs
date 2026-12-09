@@ -169,7 +169,8 @@ public sealed class CompanionShellEventsTests
         Assert.True(CoreSettings.Current.AvatarEnabled);
         Assert.True(shell.Tube!.IsDetached);
         while (shell.Tube.TypewriterFrame is { } twf) twf();   // presets type slowly (WPF Speech.cs:559)
-        Assert.Equal("Good morning.", shell.Tube.FindControl<TextBlock>("TxtSpeech")!.Text);
+        // WPF MainWindow.Companion.cs:302: Giggle("Good morning~!") (audit c19).
+        Assert.Equal("Good morning~!", shell.Tube.FindControl<TextBlock>("TxtSpeech")!.Text);
     });
 
     [Fact]
