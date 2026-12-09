@@ -365,6 +365,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             AddHandler(KeyUpEvent, OnPlayerKeyUp, global::Avalonia.Interactivity.RoutingStrategies.Tunnel);
             _videoBrowser.NavigationCompleted += OnVideoNavigationCompleted;
             _videoBrowser.NavigationFinished += OnVideoNavigationFinished;
+            _videoBrowser.NavigationErrorNamed += OnVideoNavigationErrorNamed;
             _videoBrowser.WebMessage += OnVideoWebMessage;
             _videoBrowser.NativeFullscreenEntered += EnterVideoFullscreen;
             _btnPictureInPicture.Click += (_, _) => BtnPictureInPicture_Click();
@@ -994,19 +995,41 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             {
                 // WPF OnVideoNavCompleted (player.xaml.cs:1849-1851): the page is up, so "Loading video" goes, the
                 // transport reads as playing, and the tick puts the glyph back on the page's real state.
+                _navFailLoad = -1;
                 _txtVideoStatus.IsVisible = false;
                 _txtPlayPauseGlyph.Kind = IconKind.Pause;
                 _txtStatus.Text = Loc.Get("deeper_player_status_playing");
                 return;
             }
-            ++_videoLoad; // Ignore in-flight play and poll results from the failed page; the source stays bound as in WPF.
+            var load = ++_videoLoad; // Ignore in-flight play and poll results from the failed page; the source stays bound as in WPF.
             _isPlaying = false;
-            var message = Loc.GetF("deeper_player_video_nav_failed_fmt", uri.IsFile ? uri.Scheme : uri.Host);
-            _txtVideoStatus.Text = _txtStatus.Text = message;
+            // WPF :1838 fills the format with the engine's WebErrorStatus. The engine names it just after this event
+            // (Platform/WebNavigationErrorSignal); the URL's host or scheme stands in only where no name ever comes.
+            _navFailLoad = load;
+            _navFailFallback = uri.IsFile ? uri.Scheme : uri.Host;
+            ShowNavFailure(_videoBrowser.LastNavigationError ?? _navFailFallback);
             _txtVideoStatus.IsVisible = true;
             _txtPlayPauseGlyph.Kind = IconKind.Play;
-            IngestErrorLine(message);
             UpdateStatusPill();
+            // Logged once the engine has had its turn to name the failure (Windows names it in the same callback).
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_closing || load != _videoLoad || _navFailLoad != load) return;
+                IngestErrorLine(_txtVideoStatus.Text ?? "");
+            });
+        }
+
+        private int _navFailLoad = -1;
+        private string _navFailFallback = "";
+
+        private void ShowNavFailure(string detail) =>
+            _txtVideoStatus.Text = _txtStatus.Text = Loc.GetF("deeper_player_video_nav_failed_fmt", detail);
+
+        private void OnVideoNavigationErrorNamed(string name)
+        {
+            if (_closing || _navFailLoad != _videoLoad || !_isVideoMode) return;
+            if (_txtVideoStatus.Text != Loc.GetF("deeper_player_video_nav_failed_fmt", _navFailFallback)) return;
+            ShowNavFailure(name);
         }
 
         private void LoadVideoUrl(string url)

@@ -21,9 +21,10 @@ namespace CCP.Avalonia.Tests;
 public sealed class DeeperPlayerNavigationFailureTests
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public Task FailedNavigationReportsErrorAndDiscardsPendingPlayAfterPanic(bool panic) => AvaloniaTestDispatcher.RunAsync(async () =>
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public Task FailedNavigationReportsErrorAndDiscardsPendingPlayAfterPanic(bool panic, bool named) => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         var player = new EnhancementPlayerWindow(new Enhancement { MediaType = MediaTypes.Video }, "test");
         var web = player.FindControl<WebHost>("VideoBrowser")!;
@@ -36,7 +37,11 @@ public sealed class DeeperPlayerNavigationFailureTests
             typeof(EnhancementPlayerWindow).GetMethod("LoadVideoUrl", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(player, new object[] { uri.ToString() });
             player.FindControl<Button>("BtnPlayPause")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             web.OnNavigationCompleted(uri, success: false);
-            var expected = Loc.GetF("deeper_player_video_nav_failed_fmt", uri.Host);
+            // WPF player.xaml.cs:1838 names the engine's WebErrorStatus; WebView2 raises its own NavigationCompleted
+            // (which carries it) just after Avalonia's. Without a name the host stands in.
+            if (named) web.OnNativeNavigationError("ConnectionAborted");
+            var expected = Loc.GetF("deeper_player_video_nav_failed_fmt", named ? "ConnectionAborted" : uri.Host);
+            Dispatcher.UIThread.RunJobs();
             Assert.Equal(expected, player.FindControl<TextBlock>("TxtStatus")!.Text);
             var status = player.FindControl<TextBlock>("TxtVideoStatus")!;
             Assert.True(status.IsVisible);
