@@ -119,6 +119,19 @@ public sealed class TabRowsR3Tests
                 Dispatcher.UIThread.RunJobs();
                 using (var open = window.CaptureRenderedFrame())
                     open?.Save(Path.Combine(evidence, $"{page}-open.png"));
+
+                // Settings: its one row (the Home click choice) lives in a popup, drawn on its own.
+                if (view.FindControl<Border>("ClickChoiceBody") is { } body)
+                {
+                    var popup = view.FindControl<global::Avalonia.Controls.Primitives.Popup>("ClickChoicePopup")!;
+                    popup.Child = null;
+                    var still = new Window { Width = 320, Height = 400, Content = body, SizeToContent = SizeToContent.Height };
+                    still.Show();
+                    Dispatcher.UIThread.RunJobs();
+                    using (var frame = still.CaptureRenderedFrame())
+                        frame?.Save(Path.Combine(evidence, $"{page}-clickchoice.png"));
+                    still.Close();
+                }
             }
         }
         finally { window.Close(); }
