@@ -114,7 +114,7 @@ public sealed class CompanionVoiceIdleTests
             slider.Value = 91;
             toggle.IsChecked = false;
             Assert.Equal(91, s.CompanionVoiceLevel);
-            Assert.Equal("91", cell.FindControl<TextBlock>("TxtVoiceLevelCompanion")!.Text);
+            Assert.Equal("91", cell.FindControl<ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtVoiceLevelCompanion")!.Text);
             Assert.False(s.CompanionSpeaksIdleWhenEngineOff);
         }
         finally { (s.CompanionVoiceLevel, s.CompanionSpeaksIdleWhenEngineOff) = old; CoreSettings.Save(); CoreSettings.ServiceProvider = oldSettingsProvider; }
