@@ -140,36 +140,14 @@ public sealed partial class GameWindowTests
     }
 
     [Fact]
-    public void Arcademy_Panic_BootingPageSuspendsAndASecondPressWindsItDown() => Run((_, launcher) =>
-    {
-        var w = new GameWindow(GameWindow.ArcademySpec);
-        var frames = new List<JObject>(); w.Posted += json => frames.Add(JObject.Parse(json));
-        try
-        {
-            launcher.Hide(); w.Show(); Dispatcher.UIThread.RunJobs();
-            var now = DateTime.Now;
-            // Rung 1 on a booting page: the suspend waits for ready, the window stays (WPF HandlePanicPress :440-462).
-            Assert.True(GameWindow.HandleArcademyPanic(now));
-            Assert.Same(w, GameWindow.OpenForTests("arcademy"));
-            Assert.Contains(frames, f => (string?)f["type"] == "suspend" && (bool?)f["on"] == true);
-            // Rung 2 inside two seconds, still booting: CloseActive disposes at once.
-            Assert.True(GameWindow.HandleArcademyPanic(now.AddSeconds(1)));
-            Assert.Null(GameWindow.OpenForTests("arcademy"));
-        }
-        finally { w.Close(); }
-    });
-
-    [Fact]
-    public void Arcademy_GracefulClose_AsksThePageToWindDownFirst()
+    public void Arcademy_LabLapseAndModSwitch_CloseAtOnce()
     {
         ArcademyReadyFrames(null, (w, frames) =>
         {
-            GameWindow.CloseArcademy();   // the Lab lapse and the mod switch (WPF CloseActive :365)
-            Assert.Contains(frames, f => (string?)f["type"] == "end-run" && (string?)f["reason"] == "host");
-            Assert.Same(w, GameWindow.OpenForTests("arcademy"));
-            w.HandleMessage("{\"type\":\"exit-done\"}");
-            Dispatcher.UIThread.RunJobs();
+            // Stricter than WPF CloseActive (:365, end-run then 1200 ms): the safety path closes now (hard rule 6).
+            GameWindow.CloseArcademy();
             Assert.Null(GameWindow.OpenForTests("arcademy"));
+            Assert.DoesNotContain(frames, f => (string?)f["type"] == "end-run");
         });
     }
 

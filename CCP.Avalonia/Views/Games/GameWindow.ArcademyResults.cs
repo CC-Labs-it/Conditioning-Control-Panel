@@ -12,7 +12,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Games;
 internal sealed partial class GameWindow
 {
     private string _arcademyGame = "", _arcademyDay = "";
-    private string? _arcademyOpenClassKey;   // WPF _openClassKey: the raw key, settled on a leave
     private bool _arcademyEndless;
 
     /// <summary>WPF _pendingLever (:3676): per game key, clamped at class-started, spent once at class-ended.
@@ -66,17 +65,16 @@ internal sealed partial class GameWindow
         _arcademyGame = ArcademyKey(frame["gameKey"]);
         _arcademyDay = ArcademyDay(frame["dayUtc"]);
         _arcademyEndless = frame["endless"]?.Type == JTokenType.Boolean && (bool)frame["endless"]!;
-        _arcademyOpenClassKey = (string?)frame["gameKey"];
         ArcademyNoteLever((string?)frame["gameKey"], (string?)frame["lever"]);   // WPF :609
     }
 
     private void ArcademyClassLeft()
     {
         // WPF SettleLeftClass (:3723) + ArcademyOneTryRule.ClaimsDayOnLeave: leaving a timed Daily Trigger spends its XP day.
-        var key = _arcademyOpenClassKey;
-        _arcademyOpenClassKey = null;
+        // Kept at the base's strength: the trimmed key claims the day (WPF's raw key would let a padded one off).
+        var key = _arcademyGame;
         _arcademyGame = "";
-        if (!_arcademyEndless && string.Equals(key, "daily_trigger", StringComparison.Ordinal))
+        if (!_arcademyEndless && key == "daily_trigger")
             _arcademyMeta?.TryClaimXpDay(key, _arcademyDay);
     }
 
@@ -140,8 +138,9 @@ internal sealed partial class GameWindow
         var store = _arcademyMeta;
         if (store == null) return;
         var key = ArcademyKey(frame["gameKey"]);
+        if (key.Length == 0) return;   // as base: a keyless frame leaves the open class to be settled on the leave
         var lever = ArcademyTakeLever(key);   // WPF :3753
-        _arcademyGame = ""; _arcademyOpenClassKey = null;
+        _arcademyGame = "";
         int tier;
         try
         {

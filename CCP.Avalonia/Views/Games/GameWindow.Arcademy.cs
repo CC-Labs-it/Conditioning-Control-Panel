@@ -64,18 +64,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             var counter = OpenCounterWindow();
             if (ConditioningControlPanel.Services.Safety.PanicPolicy.CounterClosesBeforeHandOff(counter != null, true))
                 counter!.CloseFor(ConditioningControlPanel.Services.PrizeCounter.PrizeCounterRules.ClosePanic);
-            // WPF :442-451: rung 2 inside two seconds closes gracefully (CloseActive). A booting page takes rung 1 like a
-            // live one: the suspend waits in the ready queue and the page's boot buffers it (WPF SeedNativeState :538).
-            bool doubleTap = w._arcademyPanicSuspended && now - w._arcademyPanicTime <= TimeSpan.FromSeconds(2);
-            w._arcademyPanicTime = now;
-            if (doubleTap)
+            // Safety review, kept stricter than WPF (owner call "SAFETY RULES VS SHIPPED CODE"; AGENTS.md hard rule 6):
+            // a booting page cannot receive the suspend, so panic closes it; rung 2 closes at once, not through end-run.
+            if (!w.IsReady) { w.Close(); return true; }
+            if (w._arcademyPanicSuspended && now - w._arcademyPanicTime <= TimeSpan.FromSeconds(2))
             {
-                w._arcademyPanicSuspended = false;
-                w.ArcademyCloseActive();
+                w.Close();
                 return true;
             }
             w._arcademyPanicSuspended = true;
+            w._arcademyPanicTime = now;
             w.ArcademyCancelLink(tellPage: true);   // WPF ArcademyHostService.cs:4516-4525
+            w.ArcademyCancelNet();                  // stricter than WPF: panic also cancels the open network asks
             w.Post(new { type = "suspend", on = true, reason = "panic" });
             return true;
         }
@@ -460,7 +460,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         {
             GameWindow[] windows;
             lock (Open) windows = Open.Where(w => w.Spec.Id == "arcademy").ToArray();
-            foreach (var window in windows) window.ArcademyCloseActive();   // WPF CloseActive (:365)
+            // Kept stricter than WPF CloseActive (:365, end-run + 1200 ms): the Lab lapse and the mod switch close at once.
+            foreach (var window in windows) window.Close();
         }
 
         /// <summary>WPF ShutdownFlush (:393, App.OnExit:6664): app exit closes at once (the meta flush runs in
@@ -472,19 +473,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             foreach (var window in windows) { window._shellExiting = true; window.Close(); }
         }
 
-        /// <summary>WPF CloseActive (:365-381): a ready page is asked to wind down (end-run) and closed 1200 ms later
-        /// whatever it answers; a booting page, or a second ask while it winds down, closes at once.</summary>
-        internal void ArcademyCloseActive()
-        {
-            if (_closing) return;
-            if (IsReady && !_shellExiting)
-            {
-                _shellExiting = true;
-                Post(new { type = "end-run", reason = "host" });
-                DispatcherTimer.RunOnce(() => { if (!_closing) Close(); }, TimeSpan.FromMilliseconds(1200));
-            }
-            else Close();
-        }
 
         internal static Func<DateTime> ArcademyUtcNow = () => DateTime.UtcNow;
         internal static bool ArcademyRelaunchedOnce;

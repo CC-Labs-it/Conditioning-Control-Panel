@@ -45,9 +45,6 @@ public sealed partial class GameWindowTests
             Assert.Contains(frames, f => (string?)f["reason"] == "panic" && (bool?)f["on"] == false);
             Assert.True(GameWindow.HandleArcademyPanic(now.AddSeconds(4)));
             Assert.True(GameWindow.HandleArcademyPanic(now.AddSeconds(5)));
-            // WPF rung 2 is CloseActive (:451): end-run, then the page's exit-done (or the 1200 ms watchdog) closes it.
-            Assert.Contains(frames, f => (string?)f["type"] == "end-run");
-            w.HandleMessage("{\"type\":\"exit-done\"}");
             Assert.Null(GameWindow.OpenForTests("arcademy"));
         }
         finally { w.Close(); (s.PanicKey, s.PanicKeyEnabled, s.PanicOverridesAll, s.AudioOnlySession) = old; }

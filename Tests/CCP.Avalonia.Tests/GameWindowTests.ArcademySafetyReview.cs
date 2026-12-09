@@ -19,18 +19,7 @@ public sealed partial class GameWindowTests
     public void Arcademy_BootPanicCannotBeLost() => Run((_, _) =>
     {
         var w = new GameWindow(GameWindow.ArcademySpec);
-        // WPF HandlePanicPress (:440-462): a booting page takes rung 1 too; the suspend waits for ready and lands
-        // before init, where the page's boot buffers it (SeedNativeState :538). Rung 2 closes it.
-        var frames = new List<JObject>(); w.Posted += json => frames.Add(JObject.Parse(json));
-        try
-        {
-            w.Show(); Assert.False(w.IsReady);
-            var now = DateTime.Now;
-            Assert.True(GameWindow.HandleArcademyPanic(now));
-            Assert.Contains(frames, f => (string?)f["type"] == "suspend" && (string?)f["reason"] == "panic");
-            Assert.True(GameWindow.HandleArcademyPanic(now.AddSeconds(1)));
-            Assert.Null(GameWindow.OpenForTests("arcademy"));
-        }
+        try { w.Show(); Assert.False(w.IsReady); Assert.True(GameWindow.HandleArcademyPanic(DateTime.Now)); Assert.Null(GameWindow.OpenForTests("arcademy")); }
         finally { w.Close(); }
     });
     [Fact]
