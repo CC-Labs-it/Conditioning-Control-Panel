@@ -383,7 +383,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 RefreshProfileBubbleTierBadge();
                 RefreshPremiumSpark();   // WPF UpdatePatreonUI: the spark wears the same tier
                 RefreshProfileShareButton();
-                if (ProfileBubblePopupHost?.IsOpen == true) RefreshProfileMenu();
+                if (FadePopup.IsUp(ProfileBubblePopupHost)) RefreshProfileMenu();   // closing counts as closed, as WPF IsOpen reads during its fade
             }
             catch (Exception ex) { Log.Debug("RefreshProfileBubble: {E}", ex.Message); }
         }
@@ -474,7 +474,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private void OnBubbleXPChanged()
         {
-            if (ProfileBubblePopupHost?.IsOpen == true) RefreshProfileMenu();
+            if (FadePopup.IsUp(ProfileBubblePopupHost)) RefreshProfileMenu();   // closing counts as closed, as WPF IsOpen reads during its fade
             if ((DateTime.UtcNow - _profileBubbleLastXpPulse).TotalMilliseconds < 900) return;
             _profileBubbleLastXpPulse = DateTime.UtcNow;
             PulseProfileBubble(1.10, 260);
@@ -486,14 +486,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             FlashProfileBubbleGlow();
             // WPF OnBubbleLevelUp's second, smaller FireBurstAt(BtnProfileBubble, count: 45).
             if (Named<Button>("BtnProfileBubble") is { } bubble) _profileBubbleBurst.Fire(bubble, 45);
-            if (ProfileBubblePopupHost?.IsOpen == true) RefreshProfileMenu();
+            if (FadePopup.IsUp(ProfileBubblePopupHost)) RefreshProfileMenu();   // closing counts as closed, as WPF IsOpen reads during its fade
         }
 
         private void OnBubbleAchievementUnlocked()
         {
             FlashProfileBubbleGlow();
             PulseProfileBubble(1.18, 380);
-            if (ProfileBubblePopupHost?.IsOpen == true) RefreshProfileMenu();
+            if (FadePopup.IsUp(ProfileBubblePopupHost)) RefreshProfileMenu();   // closing counts as closed, as WPF IsOpen reads during its fade
         }
 
         /// <summary>WPF MainWindow.ProfileBubble.cs:623-649: flash wobble (2.5 s) / subliminal shimmer (4 s).</summary>
