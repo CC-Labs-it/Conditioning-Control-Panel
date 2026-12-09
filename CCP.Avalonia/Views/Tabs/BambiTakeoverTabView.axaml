@@ -602,7 +602,7 @@
                                                             <ColumnDefinition Width="*"/>
                                                         </Grid.ColumnDefinitions>
                                                         <Button Grid.Column="0" x:Name="BtnWallpaperFolder" Theme="{StaticResource SmallPinkButton}"
-                                                                Cursor="Hand" Background="{DynamicResource SecondaryBrush}" Foreground="White" FontSize="11"
+                                                                Cursor="Hand" Background="{DynamicResource SecondaryBrush}" Foreground="White" FontSize="11" FontWeight="Normal"
                                                                 BorderThickness="0" Padding="10,5" VerticalAlignment="Center">
                                                             <TextBlock Text="{loc:Str btn_choose_wallpaper_folder}"/>
                                                         </Button>
