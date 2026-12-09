@@ -45,13 +45,14 @@ public partial class AvatarTubeWindow
     internal readonly record struct Tube3dMotionState(bool Loops, double Rate, bool OneShots);
 
     /// <summary>The motion rule. Loops run only with motion on, the tier allowing ambient motion (not the CPU path's
-    /// lighter tier) and the show not on screen (the panel's stand-down: engine, session, Lockdown); Reduced, which
+    /// lighter tier). They keep running while the show is on screen (owner 2026-12-09: the tube is part of what the
+    /// show draws, like her clips, so it is not the panel's stand-down); Reduced, which
     /// Gentle Visuals and the OS animation switch cap the level at, plays them at half speed. A one-shot is the user's
     /// own action, so only Motion Off cuts it.
     /// <para>Not <c>Env.AllowAmbientLoops</c> itself: that gate is closed for any level below Full, so the half speed
     /// for Reduced and Gentle could never play. With the level at Full the two agree.</para></summary>
-    internal static Tube3dMotionState Tube3dMotionRule(MotionLevel level, bool tierAllowsMotion, bool showOnScreen)
-        => new(level != MotionLevel.Off && tierAllowsMotion && !showOnScreen,
+    internal static Tube3dMotionState Tube3dMotionRule(MotionLevel level, bool tierAllowsMotion)
+        => new(level != MotionLevel.Off && tierAllowsMotion,
                level == MotionLevel.Reduced ? 0.5 : 1.0,
                level != MotionLevel.Off);
 
@@ -74,7 +75,7 @@ public partial class AvatarTubeWindow
 
     /// <summary>The motion gate (a seam). Re-read on <c>AmbientFxCanvas.Env.MotionGateChanged</c>.</summary>
     internal Func<Tube3dMotionState> Tube3dMotion { get; set; } = static () => Tube3dMotionRule(
-        AmbientFxCanvas.Env.Level, AmbientFxCanvas.Env.AllowAmbientMotion(AmbientFxCanvas.Env.CurrentTier), AmbientFxCanvas.Env.PanelQuiet);
+        AmbientFxCanvas.Env.Level, AmbientFxCanvas.Env.AllowAmbientMotion(AmbientFxCanvas.Env.CurrentTier));
 
     /// <summary>Mod tube art (a seam): a mod's own chamber wins over hers.</summary>
     internal Func<bool> Tube3dModTube { get; set; } = static () => CoreModArt.HasOverride("tube.png") || CoreModArt.HasOverride("tube2.png");

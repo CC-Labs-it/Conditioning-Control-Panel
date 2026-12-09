@@ -347,11 +347,11 @@ public sealed partial class AvatarTubeWindowingTests
         Assert.False(AvatarTubeWindow.Tube3dWantedRule(true, "avatar3d_emotes", "v2", true, true, false));    // a mod's tube
         Assert.False(AvatarTubeWindow.Tube3dWantedRule(true, "avatar3d_emotes", "v2", true, false, true));    // Midnight Glass
 
-        Assert.Equal(new AvatarTubeWindow.Tube3dMotionState(true, 1, true), AvatarTubeWindow.Tube3dMotionRule(MotionLevel.Full, true, false));
-        Assert.Equal(new AvatarTubeWindow.Tube3dMotionState(true, 0.5, true), AvatarTubeWindow.Tube3dMotionRule(MotionLevel.Reduced, true, false));
-        Assert.Equal(new AvatarTubeWindow.Tube3dMotionState(false, 1, false), AvatarTubeWindow.Tube3dMotionRule(MotionLevel.Off, true, false));
-        Assert.False(AvatarTubeWindow.Tube3dMotionRule(MotionLevel.Full, true, true).Loops);    // the show is on screen
-        Assert.False(AvatarTubeWindow.Tube3dMotionRule(MotionLevel.Full, false, false).Loops);  // the lighter tier
-        Assert.True(AvatarTubeWindow.Tube3dMotionRule(MotionLevel.Full, true, true).OneShots);  // a user's toggle still plays
+        Assert.Equal(new AvatarTubeWindow.Tube3dMotionState(true, 1, true), AvatarTubeWindow.Tube3dMotionRule(MotionLevel.Full, true));
+        Assert.Equal(new AvatarTubeWindow.Tube3dMotionState(true, 0.5, true), AvatarTubeWindow.Tube3dMotionRule(MotionLevel.Reduced, true));
+        Assert.Equal(new AvatarTubeWindow.Tube3dMotionState(false, 1, false), AvatarTubeWindow.Tube3dMotionRule(MotionLevel.Off, true));
+        Assert.True(AvatarTubeWindow.Tube3dMotionRule(MotionLevel.Full, true).Loops);           // keeps moving while the show runs
+        Assert.False(AvatarTubeWindow.Tube3dMotionRule(MotionLevel.Full, false).Loops);  // the lighter tier
+        Assert.True(AvatarTubeWindow.Tube3dMotionRule(MotionLevel.Full, true).OneShots);  // a user's toggle still plays
     }
 }
