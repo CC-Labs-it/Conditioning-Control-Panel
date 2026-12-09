@@ -603,6 +603,7 @@ namespace ConditioningControlPanel.Avalonia
             // WPF App.xaml.cs:317/327: discard stale voice context on a switch or content replacement.
             CoreModsHooks.ModSwitched = name => Brain?.OnModSwitched(name);
             CoreModsHooks.CloseDtrhHost = Views.Games.GameWindow.CloseDtrhForModSwitch;
+            CoreModsHooks.CloseArcademyHost = Views.Games.GameWindow.CloseArcademy;   // WPF App.xaml.cs:372 CloseActive
             // WPF App.xaml.cs:358: drop cached art (the startup prewarm and the program art chains)
             // before mod or pack change notifications.
             CoreModsHooks.ClearModResourceCache = () => { Helpers.StartupArt.InvalidateOverrides(); Helpers.ModArt.ClearModCache(); };
@@ -1987,6 +1988,8 @@ namespace ConditioningControlPanel.Avalonia
                 {
                     try { Views.Games.GameWindow.LaunchDtrhFromArgs(desktop.Args); }
                     catch (Exception ex) { Serilog.Log.Warning(ex, "--dtrh launch failed"); }
+                    try { Views.Games.GameWindow.LaunchArcademyFromArgs(desktop.Args); }   // WPF App.xaml.cs:4219
+                    catch (Exception ex) { Serilog.Log.Warning(ex, "--arcademy launch failed"); }
                 }, DispatcherPriority.ApplicationIdle);
                 var boot = Views.Windows.LauncherWindow.Boot;
                 bool panelHidden = Services.Launcher.LauncherBoot.PanelStartsHidden(boot, Views.Windows.MainShellWindow.LockdownActive);
@@ -2482,6 +2485,7 @@ namespace ConditioningControlPanel.Avalonia
             try { Views.Overlays.BlinkTrainerSession.Stop(); } catch { /* WPF Application.Exit += Stop */ }
             try { Views.Chaos.ChaosRunHost.ForceShutdown(); } catch { /* WPF App.OnExit:6241 Chaos.ForceShutdown */ }
             try { Views.Games.GameWindow.CloseDtrhForExit(); } catch { /* WPF App.OnExit:5948 DtrhHostService.CloseActive */ }
+            try { Views.Games.GameWindow.CloseArcademyForExit(); } catch { /* WPF App.OnExit:6664 ArcademyHostService.ShutdownFlush */ }
             try { Views.Games.GameWindow.CloseCounterForExit(); } catch { /* WPF App.OnExit:6433 CloseFor(CloseAppExit) */ }
             try { Views.Games.GameWindow.DrainGoonInboxForExit(TimeSpan.FromSeconds(3)); } catch { /* partner media never outlives the app */ }
             try { global::ConditioningControlPanel.Avalonia.Possession.PossessionAvaloniaHead.Warden?.Dispose(); } catch { }

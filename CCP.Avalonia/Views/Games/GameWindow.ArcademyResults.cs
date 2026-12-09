@@ -11,8 +11,43 @@ namespace ConditioningControlPanel.Avalonia.Views.Games;
 
 internal sealed partial class GameWindow
 {
-    private string _arcademyGame = "", _arcademyDay = "", _arcademyLever = "standard";
+    private string _arcademyGame = "", _arcademyDay = "";
+    private string? _arcademyOpenClassKey;   // WPF _openClassKey: the raw key, settled on a leave
     private bool _arcademyEndless;
+
+    /// <summary>WPF _pendingLever (:3676): per game key, clamped at class-started, spent once at class-ended.
+    /// Process lifetime on purpose, like WPF's static: a relaunched window still pays the notch it was started on.</summary>
+    private static readonly System.Collections.Generic.Dictionary<string, string> ArcademyPendingLever = new(StringComparer.Ordinal);
+
+    /// <summary>WPF XpGradeMult (:3646): case-insensitive, an unknown grade reads as C.</summary>
+    private static readonly System.Collections.Generic.Dictionary<string, double> ArcademyGradeMult = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["S+"] = 1.6, ["S"] = 1.5, ["A"] = 1.25, ["B"] = 1.0, ["C"] = 0.6, ["pass"] = 1.0,
+    };
+
+    /// <summary>WPF NotePendingLever (:3679-3700).</summary>
+    internal void ArcademyNoteLever(string? gameKey, string? lever)
+    {
+        var key = (gameKey ?? "").Trim();
+        if (key.Length == 0 || key.Length > 64) return;
+        var (extra, honors) = _arcademyMeta?.LeverUnlocks() ?? (false, false);
+        var clamped = ArcademyEconomy.ClampLever(lever?.Trim(), extra, honors);
+        lock (ArcademyPendingLever)
+        {
+            if (clamped == "standard") ArcademyPendingLever.Remove(key);
+            else if (ArcademyPendingLever.Count < 64 || ArcademyPendingLever.ContainsKey(key)) ArcademyPendingLever[key] = clamped;
+        }
+    }
+
+    /// <summary>WPF TakePendingLever (:3704).</summary>
+    private static string ArcademyTakeLever(string gameKey)
+    {
+        lock (ArcademyPendingLever)
+        {
+            if (!ArcademyPendingLever.Remove(gameKey, out var lever)) return "standard";
+            return lever;
+        }
+    }
     private DateTime _arcademyStartedUtc; // the Sparkles claim's class length (WPF ArcademyHostService.cs:85)
 
     private static string ArcademyText(JToken? value) => value?.Type == JTokenType.String ? ((string?)value ?? "").Trim() : "";
@@ -31,17 +66,18 @@ internal sealed partial class GameWindow
         _arcademyGame = ArcademyKey(frame["gameKey"]);
         _arcademyDay = ArcademyDay(frame["dayUtc"]);
         _arcademyEndless = frame["endless"]?.Type == JTokenType.Boolean && (bool)frame["endless"]!;
-        var unlocks = _arcademyMeta?.LeverUnlocks() ?? (false, false);
-        _arcademyLever = ArcademyEconomy.ClampLever(ArcademyText(frame["lever"]), unlocks.Item1, unlocks.Item2);
+        _arcademyOpenClassKey = (string?)frame["gameKey"];
+        ArcademyNoteLever((string?)frame["gameKey"], (string?)frame["lever"]);   // WPF :609
     }
 
     private void ArcademyClassLeft()
     {
-        // WPF ArcademyOneTryRule.cs:21-35: leaving a timed Daily Trigger spends its XP day.
-        if (!_arcademyEndless && _arcademyGame == "daily_trigger")
-            _arcademyMeta?.TryClaimXpDay(_arcademyGame, _arcademyDay);
+        // WPF SettleLeftClass (:3723) + ArcademyOneTryRule.ClaimsDayOnLeave: leaving a timed Daily Trigger spends its XP day.
+        var key = _arcademyOpenClassKey;
+        _arcademyOpenClassKey = null;
         _arcademyGame = "";
-        _arcademyLever = "standard";
+        if (!_arcademyEndless && string.Equals(key, "daily_trigger", StringComparison.Ordinal))
+            _arcademyMeta?.TryClaimXpDay(key, _arcademyDay);
     }
 
     private void ArcademyPunch(string key, string reason, ArcademyPunchCards.PunchMint? mint)
@@ -104,9 +140,8 @@ internal sealed partial class GameWindow
         var store = _arcademyMeta;
         if (store == null) return;
         var key = ArcademyKey(frame["gameKey"]);
-        if (key.Length == 0) return;
-        var lever = key == _arcademyGame ? _arcademyLever : "standard";
-        _arcademyGame = ""; _arcademyLever = "standard";
+        var lever = ArcademyTakeLever(key);   // WPF :3753
+        _arcademyGame = ""; _arcademyOpenClassKey = null;
         int tier;
         try
         {
@@ -118,11 +153,11 @@ internal sealed partial class GameWindow
         }
         catch { tier = 1; }
         bool zen = frame["zen"]?.Type == JTokenType.Boolean && (bool)frame["zen"]!;
-        string grade = ArcademyText(frame["grade"]).ToUpperInvariant();
-        if (zen || grade == "PASS") grade = "pass";
-        if (grade == "S+" && lever != "honors") grade = "S";
-        double multiplier = grade switch { "S+" => 1.6, "S" => 1.5, "A" => 1.25, "B" or "pass" => 1, _ => .6 };
-        if (multiplier == .6) grade = "C";
+        // WPF :3746-3758: the page's grade as written, when the table knows it (any case); zen is pass, the rest C.
+        string grade = ((string?)frame["grade"] ?? "").Trim();
+        if (zen || !ArcademyGradeMult.ContainsKey(grade)) grade = zen ? "pass" : "C";
+        if (string.Equals(grade, "S+", StringComparison.OrdinalIgnoreCase) && lever != "honors") grade = "S";
+        double multiplier = ArcademyGradeMult[grade];
         // WPF ArcademyHostService.cs:3770-3778: every graded class claims; no class-started means no length.
         var length = _arcademyStartedUtc == default ? TimeSpan.Zero : DateTime.UtcNow - _arcademyStartedUtc;
         _arcademyStartedUtc = default;

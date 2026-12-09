@@ -42,11 +42,19 @@ public partial class EmiDeskWindow
         PaintDeskItems();
         if (_equip != null) _ = _equip.PullOnceAsync();
     }
-    private static readonly EmiOutfitLocker OutfitLocker = new();
     internal void StartDeskEquipment()
     {
-        SetOutfit(OutfitLocker.Read(System.IO.Path.Combine(CorePaths.UserData, "arcademy_meta.json")));
+        // WPF EmiDeskService.cs:319 RefreshOutfit on every way in: the live Arcademy store first, the save otherwise.
+        SetOutfit(Games.GameWindow.ArcademyEquippedEmiOutfit());
         _equip?.Resume(); RefreshDeskItems();
+    }
+
+    /// <summary>WPF EmiDeskWindow.RefreshOutfit (xaml.cs:923): re-dress from what the Locker armed, on the UI thread.</summary>
+    public void RefreshOutfit()
+    {
+        if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(RefreshOutfit); return; }
+        try { SetOutfit(Games.GameWindow.ArcademyEquippedEmiOutfit()); RefreshDeskItems(); }
+        catch (Exception ex) { Serilog.Log.Debug(ex, "[EmiDesk] RefreshOutfit failed"); }
     }
     internal void StopDeskEquipment() => _equip?.Stop();
     internal void PickDeskItem(string slot, string? id)

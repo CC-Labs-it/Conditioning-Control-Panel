@@ -49,7 +49,7 @@ internal sealed partial class GameWindow
         });
     }
 
-    // Panic cancels the open requests (they still answer null); teardown cancels them and drops the answer.
+    // Teardown cancels the open requests and drops the answer (WPF generation guard); panic leaves them alone.
     private void ArcademyCancelNet()
     {
         var old = _arcademyNet;

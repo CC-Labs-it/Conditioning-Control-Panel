@@ -64,17 +64,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             var counter = OpenCounterWindow();
             if (ConditioningControlPanel.Services.Safety.PanicPolicy.CounterClosesBeforeHandOff(counter != null, true))
                 counter!.CloseFor(ConditioningControlPanel.Services.PrizeCounter.PrizeCounterRules.ClosePanic);
-            // A booting page cannot receive the suspend. Never let it start after panic.
-            if (!w.IsReady) { w.Close(); return true; }
-            if (w._arcademyPanicSuspended && now - w._arcademyPanicTime <= TimeSpan.FromSeconds(2))
+            // WPF :442-451: rung 2 inside two seconds closes gracefully (CloseActive). A booting page takes rung 1 like a
+            // live one: the suspend waits in the ready queue and the page's boot buffers it (WPF SeedNativeState :538).
+            bool doubleTap = w._arcademyPanicSuspended && now - w._arcademyPanicTime <= TimeSpan.FromSeconds(2);
+            w._arcademyPanicTime = now;
+            if (doubleTap)
             {
-                w.Close();
+                w._arcademyPanicSuspended = false;
+                w.ArcademyCloseActive();
                 return true;
             }
             w._arcademyPanicSuspended = true;
-            w._arcademyPanicTime = now;
             w.ArcademyCancelLink(tellPage: true);   // WPF ArcademyHostService.cs:4516-4525
-            w.ArcademyCancelNet();
             w.Post(new { type = "suspend", on = true, reason = "panic" });
             return true;
         }
@@ -88,8 +89,32 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             Post(new { type = "suspend", on = false, reason = "panic" });
         }
 
+        /// <summary>WPF _devDoor (:159): set by the --arcademy dev door for the next window, carried by its recovery relaunch.</summary>
+        internal static bool ArcademyNextLaunchDev;
+        private bool _arcademyDevDoor;
+
+        /// <summary>WPF App.xaml.cs:4219-4234: `--arcademy` opens the Arcademy through the ordinary gates; the dev door
+        /// (init.devDoor) only in a Debug build or with a debugger attached.</summary>
+        internal static bool LaunchArcademyFromArgs(string[]? args)
+        {
+            if (args == null || !args.Contains("--arcademy")) return false;
+#if DEBUG
+            bool dev = true;
+#else
+            bool dev = System.Diagnostics.Debugger.IsAttached;
+            if (!dev) Log.Information("--arcademy: dev door ignored in a Release build without a debugger; opening the Arcademy normally");
+#endif
+            ArcademyNextLaunchDev = dev;
+            try { Launch("arcademy"); }
+            finally { ArcademyNextLaunchDev = false; }
+            return true;
+        }
+
         private void WireArcademy()
         {
+            _arcademyDevDoor = ArcademyNextLaunchDev;
+            ArcademyNextLaunchDev = false;
+            _arcademyEmiOpenedUtc = DateTime.UtcNow;   // WPF Launch :199, beside the arcademyOpened fire (GameWindow.cs)
             // The page announces ready during module evaluation. The Linux carrier must exist first.
             Web.InjectCarrier = true;
             // WPF ArcademyHostService.cs:308,318: own profile, the shell's audio bed starts without a click.
@@ -114,7 +139,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             if (_arcademyVideo != null)
             {
                 _arcademyVideo.VideoStarted += ArcademyVideoChanged;
-                _arcademyVideo.VideoEnded += ArcademyVideoChanged;
+                _arcademyVideo.VideoEnded += ArcademyVideoEnded;
             }
         }
 
@@ -138,9 +163,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 nameof(AppSettings.MediaSource), nameof(AppSettings.OfflineMode), nameof(AppSettings.MotionLevel),
                 nameof(AppSettings.ProtectBrowserVideoPlayback), nameof(AppSettings.ArcademyPresenceShare) })
                 ArcademySettingChanged(_arcademySettings, new PropertyChangedEventArgs(name));
+            ArcademyPushLibrary();   // WPF RepushProjectedSettings :5793: a restored instance can carry another library
         });
 
+        /// <summary>WPF PushLibrary (:5414): the whole library, replaced, never patched.</summary>
+        private void ArcademyPushLibrary()
+        {
+            if (_closing) return;
+            try { Post(new { type = "library", subLibrary = FypRules.BuildLibraryPayload(CoreSettings.Current) }); }
+            catch (Exception ex) { Log.Debug("[Arcademy] library push: {E}", ex.Message); }
+        }
+
         private void ArcademyVideoChanged() => Dispatcher.UIThread.Post(ArcademyPushSuspension);
+
+        // WPF OnVideoEnded (:5699-5712): the un-freeze goes with the keyboard back in the page; a panic suspend still stands.
+        private void ArcademyVideoEnded() => Dispatcher.UIThread.Post(() =>
+        {
+            ArcademyPushSuspension();
+            if (!_closing && IsReady && !_arcademyPanicSuspended) Web.FocusPage();
+        });
         internal void ArcademyPushSuspension()
         {
             if (_closing || !IsReady) return;
@@ -168,11 +209,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     if (string.Equals(CoreSettings.Current.ArcademyPresenceShare?.Trim(), "discord", StringComparison.OrdinalIgnoreCase))
                         ArcademyKickAvatar();   // WPF :5858-5860
                 });
+            // WPF :5841-5846: the library is a list, pushed on its own message from every surface.
+            if (e.PropertyName is nameof(AppSettings.RemoteSubLibrary) or nameof(AppSettings.FypOnlineCustomSubs))
+            {
+                Dispatcher.UIThread.Post(() => { if (IsReady) ArcademyPushLibrary(); });
+                return;
+            }
             if (_arcademyWriting) return;
             Dispatcher.UIThread.Post(() =>
             {
                 if (_closing || !IsReady) return;
-                if (e.PropertyName is nameof(AppSettings.AudioOnlySession) or nameof(AppSettings.ProtectBrowserVideoPlayback)) ArcademyPushSuspension();
+                if (e.PropertyName == nameof(AppSettings.AudioOnlySession)) { ArcademyPushSuspension(); return; }
                 var projection = ArcademyProjectedSetting(CoreSettings.Current, e.PropertyName);
                 if (projection.key != null) Post(new { type = "setting", projection.key, projection.value });
             });
@@ -191,16 +238,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             nameof(AppSettings.ArcademyCapBgIntensity) => ("caps.bgIntensity", s.ArcademyCapBgIntensity),
             nameof(AppSettings.ArcademyAudioMute) => ("audioMute", s.ArcademyAudioMute),
             nameof(AppSettings.ArcademyHideTutorial) => ("hideTutorial", s.ArcademyHideTutorial),
-            nameof(AppSettings.ArcademyAudioLevels) => ("audioLevels", s.ArcademyAudioLevels),
+            nameof(AppSettings.ArcademyAudioLevels) => ("audioLevels", ArcademyAudioLevels(s)),
             nameof(AppSettings.ChaosEffectIntensity) => ("effectIntensity", s.ChaosEffectIntensity),
             nameof(AppSettings.MasterVolume) => ("masterVolume", Math.Clamp(s.MasterVolume / 100.0, 0, 1)),
             nameof(AppSettings.RemoteMediaRatio) => ("remoteMediaRatio", Math.Clamp(s.RemoteMediaRatio / 100.0, 0, 1)),
-            nameof(AppSettings.MediaSource) or nameof(AppSettings.RemoteMediaConsented) or nameof(AppSettings.FypOnlineConsented) =>
-                ("remoteMediaEnabled", s.MediaSource != "local" && s.HasRemoteMediaConsent),
+            nameof(AppSettings.MediaSource) => ("remoteMediaEnabled", s.MediaSource != "local" && s.HasRemoteMediaConsent),
             nameof(AppSettings.OfflineMode) => ("offlineMode", s.OfflineMode),
-            nameof(AppSettings.MotionLevel) or nameof(AppSettings.GentleVisuals) => ("motionLevel", ArcademyMotion()),
+            nameof(AppSettings.MotionLevel) => ("motionLevel", ArcademyMotion()),
             nameof(AppSettings.ProtectBrowserVideoPlayback) => ("protectBrowserVideo", s.ProtectBrowserVideoPlayback),
-            nameof(AppSettings.ArcademyPresenceShare) => ("presenceShare", s.ArcademyPresenceShare),
+            nameof(AppSettings.ArcademyPresenceShare) => ("presenceShare", ArcademyPresenceRung(s)),
             _ => (null, null),
         };
 
@@ -211,42 +257,89 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         {
             var s = CoreSettings.Current;
             JObject Parse(string? json) { try { return JObject.Parse(json ?? "{}"); } catch { return new JObject(); } }
-            var payday = ArcademyWalletSyncService.ServerPayday ?? ArcademyEconomy.PickPayday(
-                DateTime.UtcNow.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), _arcademyMeta?.EnrolledGameKeys());
-            var (extra, honors) = _arcademyMeta?.LeverUnlocks() ?? (false, false);
             // WPF :712-715: ONE shuffled draw feeds both projections, so triggers[i] and words[i] are the same phrase.
             var phrases = ArcademyWords(s.SubliminalPool);
             return new {
                 type = "init", protocol = 1,
-                economy = new { catalog = ArcademyEconomy.CatalogJson(), payday = new { gameKey = payday.GameKey, mult = payday.Mult },
-                    leverUnlocks = new { extra, honors }, settingUnlocks = new[] { new { key = "de_board_size", value = "5x5",
-                        sku = ArcademyEconomy.SkuDeepEndWideBoard, owned = _arcademyMeta?.WalletOwns(ArcademyEconomy.SkuDeepEndWideBoard) == true } } },
+                economy = ArcademyInitEconomy(),
                 modId = CoreMods.ActiveModId, lexicon = ArcademyLexicon(), palette = ArcademyModPalette(),
                 words = phrases,
                 triggers = ArcademyInitTriggers(phrases, s.SubAudioAudible),   // WPF :764
                 houseTriggers = ArcademyHouseTriggers(s.SubAudioAudible),     // WPF :771
-                platform = new { isTouch = false, hasHaptics = false, host = "desktop" },
+                platform = new { isTouch = false, hasHaptics = ArcademyHasHaptics(), host = "desktop" },   // WPF :723 SafeHasHaptics
                 masterIntensity = s.ArcademyMasterIntensity, effectIntensity = s.ChaosEffectIntensity,
                 caps = new { flashRate = s.ArcademyCapFlashRate, flashOpacity = s.ArcademyCapFlashOpacity,
                     subDensity = s.ArcademyCapSubDensity, duckDepth = s.ArcademyCapDuckDepth,
                     bubbleRate = s.ArcademyCapBubbleRate, binauralDepth = s.ArcademyCapBinauralDepth, bgIntensity = s.ArcademyCapBgIntensity },
-                audioLevels = s.ArcademyAudioLevels, audioMute = s.ArcademyAudioMute, sfxSamples = ArcademySfxSamples(),
+                audioLevels = ArcademyAudioLevels(s), audioMute = s.ArcademyAudioMute, sfxSamples = ArcademySfxSamples(),
                 autoplayOk = OperatingSystem.IsWindows() && Web.WindowsBrowserArguments != null,
-                masterVolume = Math.Clamp(s.MasterVolume / 100.0, 0, 1), audioOnlySession = s.AudioOnlySession,
+                masterVolume = Math.Clamp(s.MasterVolume / 100.0, 0, 1), audioOnlySession = false,   // WPF :752: the gate refuses an audio-only day; one starting later is a suspend
                 audioAudible = s.SubAudioAudible, offlineMode = s.OfflineMode, remoteMediaEnabled = s.MediaSource != "local" && s.HasRemoteMediaConsent,
                 remoteMediaRatio = Math.Clamp(s.RemoteMediaRatio / 100.0, 0, 1),
-                protectBrowserVideo = s.ProtectBrowserVideoPlayback, presenceShare = s.ArcademyPresenceShare,
+                protectBrowserVideo = s.ProtectBrowserVideoPlayback, presenceShare = ArcademyPresenceRung(s),
                 motionLevel = ArcademyMotion(), reducedMotion = ArcademyMotion() != 2,
                 // WPF :758: the room lit down under any tier below Quality (this head's live tier, WPF PerformanceProfile.CurrentTier).
                 performanceMode = ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.CurrentTier != PerformanceTier.Quality,
                 overrideCalendar = ArcademyOverrideCalendar(),   // WPF :776
                 utcDateSeed = DateTime.UtcNow.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
                 localDate = DateTime.Now.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
-                settings = ArcademySettingsBag(Parse(s.ArcademySettingsJson)), keybinds = Parse(s.ArcademyKeybindsJson),
+                settings = ArcademySettingsBag(Parse(s.ArcademySettingsJson)), keybinds = ArcademyJsonObject(s.ArcademyKeybindsJson),   // WPF :779 ParseJsonObject: null when empty or invalid
                 hideTutorial = s.ArcademyHideTutorial, meta = _arcademyMeta?.Snapshot() ?? new JObject(),
                 panicKey = s.PanicKey, panicKeyEnabled = s.PanicKeyEnabled, profile = ArcademyProfile(s),
                 subject = ArcademySubject(s),   // WPF :797, the annex terminal's subject file
+                devDoor = _arcademyDevDoor,     // WPF :794, true only behind the --arcademy dev door
             };
+        }
+
+        /// <summary>WPF BuildEconomy (:818-863): wrapped, so a throw costs the shelf its stock, never init.</summary>
+        private object ArcademyInitEconomy()
+        {
+            try
+            {
+                var payday = ArcademyWalletSyncService.ServerPayday ?? ArcademyEconomy.PickPayday(
+                    DateTime.UtcNow.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), _arcademyMeta?.EnrolledGameKeys());
+                var (extra, honors) = _arcademyMeta?.LeverUnlocks() ?? (false, false);
+                return new { catalog = ArcademyEconomy.CatalogJson(), payday = new { gameKey = payday.GameKey, mult = payday.Mult },
+                    leverUnlocks = new { extra, honors }, settingUnlocks = new[] { new { key = "de_board_size", value = "5x5",
+                        sku = ArcademyEconomy.SkuDeepEndWideBoard, owned = _arcademyMeta?.WalletOwns(ArcademyEconomy.SkuDeepEndWideBoard) == true } } };
+            }
+            catch (Exception ex)
+            {
+                Log.Debug("[Arcademy] economy: {E}", ex.Message);
+                return new { catalog = new JArray(), payday = new { gameKey = (string?)null, mult = 1 },
+                    leverUnlocks = new { extra = false, honors = false }, settingUnlocks = new JArray() };
+            }
+        }
+
+        /// <summary>WPF SafeHasHaptics (:6092): a connected toy, and false on any throw.</summary>
+        private static bool ArcademyHasHaptics()
+        {
+            try { return CoreHaptics.Service?.IsConnected == true; }
+            catch { return false; }
+        }
+
+        /// <summary>WPF BuildAudioLevels (:1175): the five groups, each finite and under its ceiling, else its default.</summary>
+        internal static object ArcademyAudioLevels(AppSettings s)
+        {
+            var levels = s.ArcademyAudioLevels ?? AppSettings.DefaultArcademyAudioLevels();
+            double Level(string group, double fallback) => levels.TryGetValue(group, out var v) && double.IsFinite(v)
+                ? Math.Clamp(v, 0.0, AppSettings.ArcademyAudioCeiling(group)) : fallback;
+            return new { fx = Level("fx", 0.48), voice = Level("voice", 0.85), tutorial = Level("tutorial", 0.85),
+                drops = Level("drops", 0.4), music = Level("music", 1.0) };
+        }
+
+        /// <summary>WPF PresenceShare (:5902): the rung, clamped to the four known; anything else is off.</summary>
+        internal static string ArcademyPresenceRung(AppSettings s)
+        {
+            var v = (s.ArcademyPresenceShare ?? "").Trim().ToLowerInvariant();
+            return Array.IndexOf(AppSettings.ArcademyPresenceShares, v) >= 0 ? v : "off";
+        }
+
+        /// <summary>WPF ParseJsonObject (:3630): null for blank or unparseable text.</summary>
+        private static JObject? ArcademyJsonObject(string? json)
+        {
+            if (string.IsNullOrWhiteSpace(json)) return null;
+            try { return JObject.Parse(json); } catch { return null; }
         }
 
         /// <summary>WPF LoadOverrideCalendar (:1713): the cached server calendar beside the user data, or null for
@@ -311,6 +404,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 return double.IsFinite(n) ? n : fallback;
             }
             bool Flag() => (bool?)value ?? false;
+            if (key == "keybinds")
+            {
+                // WPF :3492-3509: refuse, never wipe; the echo is what is stored.
+                if (value is JObject binds && binds.ToString(Formatting.None).Length <= 7000)
+                    s.ArcademyKeybindsJson = binds.ToString(Formatting.None);
+                else Log.Warning("[Arcademy] keybinds refused ({Type}); existing binds kept", value?.Type.ToString() ?? "null");
+                return ArcademyJsonObject(s.ArcademyKeybindsJson);
+            }
             string name = key.StartsWith("caps.", StringComparison.Ordinal) ? key[5..] : key;
             switch (name)
             {
@@ -340,11 +441,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             JObject bag;
             try { bag = JObject.Parse(s.ArcademySettingsJson); } catch { bag = new JObject(); }
             var previous = bag[key]?.DeepClone();
-            if (key == "de_board_size" && (value as JValue)?.Value as string == "5x5" && (string?)previous != "5x5"
-                && _arcademyMeta?.WalletOwns(ArcademyEconomy.SkuDeepEndWideBoard) != true) return previous;
+            if (key == "de_board_size" && (value as JValue)?.Value as string == "5x5" && (previous as JValue)?.Value as string != "5x5"
+                && _arcademyMeta?.WalletOwns(ArcademyEconomy.SkuDeepEndWideBoard) != true) return previous;   // WPF PrizeGateAllows: the stored value
+            // WPF SetGameSetting (:3576-3600): a non-scalar, a long string or a full bag is refused with null.
             if (value == null || value.Type is JTokenType.Object or JTokenType.Array
                 || (value.Type == JTokenType.String && ((string?)value)?.Length > 256)
-                || (previous == null && bag.Count >= 200)) return previous;
+                || (previous == null && bag.Count >= 200)) return null;
             bag[key] = value.DeepClone();
             bag.Remove("localAssets");
             string json = bag.ToString(Formatting.None);
@@ -358,7 +460,30 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         {
             GameWindow[] windows;
             lock (Open) windows = Open.Where(w => w.Spec.Id == "arcademy").ToArray();
-            foreach (var window in windows) window.Close();
+            foreach (var window in windows) window.ArcademyCloseActive();   // WPF CloseActive (:365)
+        }
+
+        /// <summary>WPF ShutdownFlush (:393, App.OnExit:6664): app exit closes at once (the meta flush runs in
+        /// StopArcademyWatch), with no round trip to the page and no 1200 ms wait.</summary>
+        internal static void CloseArcademyForExit()
+        {
+            GameWindow[] windows;
+            lock (Open) windows = Open.Where(w => w.Spec.Id == "arcademy").ToArray();
+            foreach (var window in windows) { window._shellExiting = true; window.Close(); }
+        }
+
+        /// <summary>WPF CloseActive (:365-381): a ready page is asked to wind down (end-run) and closed 1200 ms later
+        /// whatever it answers; a booting page, or a second ask while it winds down, closes at once.</summary>
+        internal void ArcademyCloseActive()
+        {
+            if (_closing) return;
+            if (IsReady && !_shellExiting)
+            {
+                _shellExiting = true;
+                Post(new { type = "end-run", reason = "host" });
+                DispatcherTimer.RunOnce(() => { if (!_closing) Close(); }, TimeSpan.FromMilliseconds(1200));
+            }
+            else Close();
         }
 
         internal static Func<DateTime> ArcademyUtcNow = () => DateTime.UtcNow;
@@ -436,12 +561,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             _arcademyAssetsClosed.Cancel();
             if (_arcademySettings != null) _arcademySettings.PropertyChanged -= ArcademySettingChanged;
             if (_arcademySettingsService != null) _arcademySettingsService.CurrentReplaced -= ArcademySettingsReplaced;
-            if (_arcademyVideo != null) { _arcademyVideo.VideoStarted -= ArcademyVideoChanged; _arcademyVideo.VideoEnded -= ArcademyVideoChanged; }
+            if (_arcademyVideo != null) { _arcademyVideo.VideoStarted -= ArcademyVideoChanged; _arcademyVideo.VideoEnded -= ArcademyVideoEnded; }
             ArcademyClassLeft();
             ArcademySyncService.Detach();
             ArcademyWalletSyncService.Detach();
             ArcademyPresenceService.Detach();   // WPF ArcademyHostService.cs:6106
             _arcademyMeta?.FlushSave();
+            ArcademyEmiClosed();   // WPF DisposeAll :6029-6043, read from the save just flushed
             // WPF DisposeAll :6070-6075: the panel comes back from the tray if this window tucked it.
             var tucked = _arcademyTuckedPanel;
             _arcademyTuckedPanel = null;
@@ -458,40 +584,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             {
                 case "set-setting":
                     handled = true;
+                    // WPF OnSetSetting (:3419-3444): one key, written, saved and echoed post-clamp; a throw answers nothing.
                     var key = ((string?)message["key"] ?? "").Trim();
+                    if (key.Length == 0 || key.Length > 64) return;
                     var value = message["value"];
                     var settings = CoreSettings.Current;
                     object? echo;
                     _arcademyWriting = true;
-                    try
-                    {
-                    switch (key)
-                    {
-                        case "keybinds":
-                            if (value is JObject binds && binds.ToString(Formatting.None).Length <= 7000)
-                            {
-                                settings.ArcademyKeybindsJson = binds.ToString(Formatting.None);
-                                echo = binds;
-                            }
-                            else
-                            {
-                                // WPF ArcademyHostService.cs:3492-3509 echoes the stored object on refusal.
-                                try { echo = JObject.Parse(settings.ArcademyKeybindsJson); }
-                                catch { echo = null; }
-                            }
-                            break;
-                        case "audioMute" when value?.Type == JTokenType.Boolean:
-                            settings.ArcademyAudioMute = (bool)value;
-                            echo = settings.ArcademyAudioMute;
-                            break;
-                        default:
-                            // The page queues settings until init (arcademy/bridge.js:114-128).
-                            if (!IsReady || key.Length == 0 || key.Length > 64) return;
-                            try { echo = ApplyArcademySetting(settings, key, value); }
-                            catch (Exception ex) { Log.Debug(ex, "[Arcademy] invalid setting {Key}", key); return; }
-                            break;
-                    }
-                    }
+                    try { echo = ApplyArcademySetting(settings, key, value); }
+                    catch (Exception ex) { Log.Debug(ex, "[Arcademy] invalid setting {Key}", key); return; }
                     finally { _arcademyWriting = false; }
                     CoreSettings.Save();
                     Post(new { type = "setting", key, value = echo });
@@ -520,6 +621,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     break;
                 case "meta-command":
                     _arcademyMeta?.Handle(message);
+                    // WPF :592-602: a Locker equip dresses the desk at once, read back through the store and the wallet.
+                    if (string.Equals((string?)message["key"], ArcademyEmiOutfitKey, StringComparison.Ordinal)) ArcademyPushEmiOutfit();
                     handled = true;
                     break;
                 case "fullscreen-request":
@@ -557,7 +660,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     break;
                 case "library-remove":
                     FypRules.RemoveLibrarySub(CoreSettings.Current, (string?)message["name"] ?? (string?)message["sub"]);
-                    Post(new { type = "library", subLibrary = FypRules.BuildLibraryPayload(CoreSettings.Current) });
+                    ArcademyPushLibrary();   // WPF OnLibraryRemove :5393, whatever the outcome
                     handled = true;
                     break;
                 case "enrollment-done":
@@ -602,8 +705,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 Close();
                 if (retry)
                 {
+                    ArcademyNextLaunchDev = _arcademyDevDoor;   // WPF :5981 Launch(devDoor: _devDoor)
                     try { LaunchWindow(Spec); }
                     catch (Exception ex) { Log.Warning(ex, "Arcademy recovery launch failed"); }
+                    finally { ArcademyNextLaunchDev = false; }
                 }
             });
             return "recovering";

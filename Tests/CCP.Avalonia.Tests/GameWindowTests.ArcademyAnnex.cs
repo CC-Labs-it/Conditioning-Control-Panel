@@ -83,9 +83,10 @@ public sealed partial class GameWindowTests
         });
     }
 
-    // Panic cancels the open ask (one null reply); a window torn down mid-flight is a stale generation and hears nothing.
+    // WPF OnAnnexStats (:5463-5500) ties an ask to the window's generation only: panic does not cancel it (the
+    // panic ladder, :440-462, never touches the network), and a window torn down mid-flight hears nothing.
     [Fact]
-    public void Arcademy_AnnexStatsPanicAndStaleGeneration()
+    public void Arcademy_AnnexStatsSurvivesPanicAndDiesWithTheWindow()
     {
         var tokens = new List<CancellationToken>();
         RunAnnex(async (_, ct) =>
@@ -96,21 +97,15 @@ public sealed partial class GameWindowTests
         }, (w, frames) =>
         {
             w.HandleMessage("{\"type\":\"annex-stats\"}");
-            var first = w.ArcademyLastAnnex;
+            var ask = w.ArcademyLastAnnex;
             var until = DateTime.UtcNow.AddSeconds(5);
             while (tokens.Count < 1 && DateTime.UtcNow < until) Thread.Sleep(10);
             Assert.True(GameWindow.HandleArcademyPanic(DateTime.Now));
-            Assert.True(tokens[0].IsCancellationRequested);   // now, not at the 6 s deadline
-            Settle(first);
-            Assert.Equal(JTokenType.Null, Assert.Single(AnnexReplies(frames))!.Type);
-            w.HandleMessage("{\"type\":\"annex-stats\"}");
-            var stale = w.ArcademyLastAnnex;
-            until = DateTime.UtcNow.AddSeconds(5);
-            while (tokens.Count < 2 && DateTime.UtcNow < until) Thread.Sleep(10);
+            Assert.False(tokens[0].IsCancellationRequested);
             w.Close();
-            Assert.True(tokens[1].IsCancellationRequested);
-            Settle(stale);
-            Assert.Single(AnnexReplies(frames));
+            Assert.True(tokens[0].IsCancellationRequested);
+            Settle(ask);
+            Assert.Empty(AnnexReplies(frames));
         });
     }
 }
