@@ -8,6 +8,7 @@ using System;
 using System.Linq;
 using Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Controls;
+using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Prizes;
@@ -118,6 +119,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                         Web.Focus();
                     });
                     return true;
+                case "fire-payload":
+                    FirePayload(o);   // WPF CaucusHostService.cs:333
+                    return true;
+                case "report-bug":
+                    RaceQueue(() => { _ = new BugReportWindow().ShowDialogSafe(this); });   // WPF :347,529
+                    return true;
                 case "run-started":
                     if (_raceRun.TryStart())
                     {
@@ -146,6 +153,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         // WPF CaucusHostService.CloseActive: a ready page gets time to settle its run.
         private void CloseRaceForPanic()
         {
+            StopPayload();
             try
             {
                 DisposeRaceCloud();

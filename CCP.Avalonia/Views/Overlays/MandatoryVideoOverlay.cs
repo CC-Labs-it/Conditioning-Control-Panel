@@ -721,7 +721,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     global::Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
                 Func<bool> audible = inst == null
                     ? () => _player?.IsPlaying == true && !_userMuted && PlayerVolume > 0 && HasFloatingSound(w)
-                    : () => inst.Playback?.IsPlaying == true && !_userMuted && !inst.Held && HasFloatingSound(w);
+                    : () => inst.Playback?.IsPlaying == true && !_userMuted && !_externalMuted && !inst.Held && HasFloatingSound(w);
                 w.Opened += (_, _) =>
                 {
                     ApplyFloatingPassive(w);

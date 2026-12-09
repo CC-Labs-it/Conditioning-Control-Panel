@@ -2040,6 +2040,13 @@ WPF (WebView2 on Windows) has no counterpart. A user who needs it sets <code>NO_
 <li>Deviation from WPF: <code>caps.assetCache</code> is false, because no compression workers run on this head. The Assets screen shows its own unavailable state.</li>
 <li>Not here: opening Goon straight into a join code (open tables, launcher lobby). <code>joinCode</code> is always empty in init.</li>
 <li>Tests: <code>GameWindowTests.Goon_EveryStopEndsTheToyCue</code>, <code>Goon_ToyCuesPlayOnAConnectedToyAndStopWithTheWindow</code>, <code>Goon_EscapePausesOnceUp_ASecondEscapeClosesIt</code>, <code>GoonToyCuesTests</code>.</li>
+<h2 id="2026-12-08-game-payload-panic">2026-12-08: DtRH and Classic race payloads stop with panic and close (rows game-dtrh, game-race; area-c-dtrh-payloads-1208, from #6282)</h2>
+<ul>
+<li>Decision: once panic or the page's own exit has started, <code>GameWindow.FirePayload</code> drops <code>fire-payload</code>, and DtRH drops <code>freeze-state</code> on (a release still lands) and posts no <code>payload-state</code>. Panic and window close also cut a whisper the page started, with its waiting card, haptic and Reset.</li>
+<li>Deviation from WPF: <code>DtrhHostService.cs:343-348</code> and <code>CaucusHostService.cs:333</code> still fire during the 1200 ms settle, and the whisper plays out after the window is gone. Stricter here because the DtRH panic rung stops only that window. The cut also ends an ambient whisper that happens to play at that moment; the ambient schedule goes on.</li>
+<li>Known difference: <code>payload-state</code> follows each clip, so an attention replay releases the page between clips; WPF raises VideoEnded only at the end of the sequence.</li>
+<li>Not taken from #6282: its <code>LibVlcAudio</code> pause and <code>SettingsService</code> load changes; the candidate already covers both.</li>
+<li>Tests: <code>GameWindowTests.Payload_*</code>, <code>Dtrh_PanicSettleStartsNoFreezeButReleasesOne</code>, <code>Dtrh_NativeVideoHoldsThePageUntilPanic</code> (fail-proven).</li>
 </ul>
 </body>
 </html>

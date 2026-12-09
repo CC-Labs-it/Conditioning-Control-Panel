@@ -17,19 +17,23 @@ public sealed partial class GameWindowTests
         var totals = DtrhSessionStatsStore.Record(new JObject(), "Gentle");
         var before = (totals.Runs, totals.VideoWatchSec, totals.VideosShown, totals.VideosSkipped,
             totals.VoicelinesHeard, totals.VoiceoverSec, totals.SubliminalsHeard);
-        var oldVideo = CoreEngine.Video;
+        var (oldVideo, oldFirer) = (CoreEngine.Video, EffectPayload.Firer);
         var video = new MandatoryVideoScheduler(null!);
         var videoStarted = typeof(MandatoryVideoScheduler).GetField("VideoStarted", BindingFlags.Instance | BindingFlags.NonPublic)!;
         try
         {
             CoreEngine.Video = video;
+            EffectPayload.Firer = _ => { };
+            const string whisper = "{type:'fire-payload',kind:'audio'}";
             var w = GameWindow.Launch("dtrh")!;
             w.HandleMessage("{type:'ready'}");
             CoreProgression.TrackVideoWatched(9);
+            w.HandleMessage(whisper);   // in the hub: not counted, as WPF :639
             GameWindow.NoteDtrhVoicelineHeard(TimeSpan.FromSeconds(7));
             w.HandleMessage("{type:'run-started'}");
             Assert.IsType<Action>(videoStarted.GetValue(video)).Invoke();
             CoreProgression.TrackVideoWatched(3.5);
+            w.HandleMessage(whisper);
             GameWindow.NoteDtrhVoicelineHeard(TimeSpan.FromSeconds(2.5));
 
             const string end = """
@@ -44,7 +48,7 @@ public sealed partial class GameWindowTests
             Assert.Equal(before.VideosSkipped, totals.VideosSkipped);
             Assert.Equal(before.VoicelinesHeard + 1, totals.VoicelinesHeard);
             Assert.Equal(before.VoiceoverSec + 2.5, totals.VoiceoverSec);
-            Assert.Equal(before.SubliminalsHeard, totals.SubliminalsHeard);
+            Assert.Equal(before.SubliminalsHeard + 1, totals.SubliminalsHeard);
 
             w.HandleMessage("{type:'run-started'}");
             w.HandleMessage(end);
@@ -52,8 +56,9 @@ public sealed partial class GameWindowTests
             Assert.Equal(before.VideoWatchSec + 3.5, totals.VideoWatchSec);
             Assert.Equal(before.VideosShown + 1, totals.VideosShown);
             Assert.Equal(before.VoicelinesHeard + 1, totals.VoicelinesHeard);
+            Assert.Equal(before.SubliminalsHeard + 1, totals.SubliminalsHeard);
             w.Close();
         }
-        finally { CoreEngine.Video = oldVideo; }
+        finally { (CoreEngine.Video, EffectPayload.Firer) = (oldVideo, oldFirer); }
     });
 }

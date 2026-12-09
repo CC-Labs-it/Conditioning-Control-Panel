@@ -8,11 +8,8 @@
 // Slice B: the manifest's online half (Core DtrhRemoteMedia: online media copied to this machine, re-posted as
 // copies land, loops lane, loops-dry back-off) and root-relative asset urls the page's WebGL layer may draw.
 // Slice C: heartbeat recovery (one relaunch per app session).
-// ponytail: slice game-dtrh-host-d, each its own unit (parity row game-dtrh): the meta bridge (DtrhMetaBridge:
-// meta snapshot, meta-command, the Warren shelves), the ccp.art / ccp.spirals / ccp.content origins, bark routing, sfx,
-// fire-payload, mute (native video), payload-state, vn-speaking, session stats,
-// achievements bubble credit, RevealService.Sync, the ccp.mod origin, tucking the panel to the tray. Browser failures and silent ready pages share recovery.
 // Slice D: favorites + asset-stats (engagement history, #3727), the saved Loom spirals (loom-list and loom-*, #3949).
+// Remaining gaps are tracked in docs/avalonia-parity.html (game-dtrh).
 using System;
 using System.IO;
 using System.Linq;
@@ -76,7 +73,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         private global::Avalonia.Controls.WindowState _dtrhWindowState;
         private bool _dtrhFullscreen, _dtrhHasWindowedFrame, _dtrhChangingMode;
         private DateTime _dtrhRunStartedUtc = DateTime.MinValue;
-        private (double VideoWatchSec, int VideosShown, int VoicelinesHeard, double VoiceoverSec) _dtrhRunMetrics;
+        private (double VideoWatchSec, int VideosShown, int VoicelinesHeard, double VoiceoverSec, int SubliminalsHeard) _dtrhRunMetrics;
 
         private DispatcherTimer? _dtrhHeartbeatWatch;
         private DateTime _dtrhLastHeartbeatUtc;
@@ -148,7 +145,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     try { DtrhHapticState(o); } catch (Exception ex) { Log.Debug("DtrhHost haptic state: {E}", ex.Message); }
                     return true;
                 case "freeze-state":
-                    ApplyDtrhWorldFreeze((bool?)o["on"] ?? false);
+                    // Stricter than WPF :346: a page settling after panic can lift a freeze, not start one.
+                    var freeze = (bool?)o["on"] ?? false;
+                    if (!freeze || !_dtrhExiting) ApplyDtrhWorldFreeze(freeze);
+                    return true;
+                case "fire-payload":
+                    FirePayload(o);
+                    return true;
+                case "mute-state":
+                    // WPF ApplyDiveMute (:889): the page's mute also silences a native video. Held until teardown.
+                    // Stricter than WPF: a page settling after panic can release mute, not re-mute.
+                    var mute = (bool?)o["on"] ?? false;
+                    if (!mute || !_dtrhExiting) Overlays.MandatoryVideoOverlay.Instance.SetExternalMute(mute);
                     return true;
                 case "boot-error":
                     // WPF DtrhHostService.cs:1014-1025: close the failed web host, then fall back on the
@@ -223,6 +231,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     OnDtrhRunEnded(o, fromTeardown: false);
                     return true;
                 case "report-bug":
+                    if (_dtrhExiting) return true;
                     try { _ = new BugReportWindow().ShowDialogSafe(this); }
                     catch (Exception ex) { Log.Warning("DtrhHost.report-bug: {E}", ex.Message); }
                     return true;
@@ -250,6 +259,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// A booting page, or a second close while exiting, closes immediately.</summary>
         private void CloseDtrhForPanic()
         {
+            StopPayload();
             // Panic stops the toy now: the page may take the whole 1,200 ms watchdog to settle (review P1).
             // Only panic cuts a farewell still playing; an ordinary close lets it finish, as WPF :1071.
             try { ConditioningControlPanel.Services.Haptics.DtrhHapticDirector.CancelFarewell(); ConditioningControlPanel.Services.Haptics.DtrhHapticDirector.OnClosed(); }
@@ -491,7 +501,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         {
             double? hostElapsed = _dtrhRunStartedUtc == DateTime.MinValue ? null : (DtrhUtcNow() - _dtrhRunStartedUtc).TotalSeconds;
             bool wasActive;
-            (double VideoWatchSec, int VideosShown, int VoicelinesHeard, double VoiceoverSec) metrics;
+            (double VideoWatchSec, int VideosShown, int VoicelinesHeard, double VoiceoverSec, int SubliminalsHeard) metrics;
             lock (Open)
             {
                 wasActive = _dtrhRunActive;
@@ -547,7 +557,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     stats["videosSkipped"] = 0; // Avalonia watch credit carries seconds only.
                     stats["voicelinesHeard"] = metrics.VoicelinesHeard;
                     stats["voiceoverSec"] = metrics.VoiceoverSec;
-                    stats["subliminalsHeard"] = 0; // WPF counts fire-payload whispers (:639); fire-payload is not ported.
+                    stats["subliminalsHeard"] = metrics.SubliminalsHeard;
                     stats["sparksEarned"] = sparksEarned;
                     stats["xpEarned"] = finalXp;
                     DtrhSessionStatsStore.Record(stats, booking.Difficulty);
@@ -623,15 +633,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             }
         }
 
-        // WPF OnVideoStarted (:959-961): count the video, then the haptics half; payload-state stays slice D.
+        // WPF OnVideoStarted (:959-961): count the video, then the haptics and the page.
         private void OnDtrhVideoStarted()
         {
             lock (Open)
                 if (_dtrhRunActive) _dtrhRunMetrics.VideosShown++;
             DtrhVideoCovering(true);
+            PostDtrhVideoState(true);
         }
 
-        private static void OnDtrhVideoEnded() => DtrhVideoCovering(false);
+        private void OnDtrhVideoEnded()
+        {
+            DtrhVideoCovering(false);
+            PostDtrhVideoState(false);
+        }
+
         private static void DtrhVideoCovering(bool on)
         {
             try { ConditioningControlPanel.Services.Haptics.DtrhHapticDirector.OnVideoCovering(on); }
@@ -704,6 +720,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 _dtrhWorldFrozen = false;
                 try { DtrhFreezeMedia(false); } catch (Exception ex) { Log.Debug("DtrhHost.ApplyWorldFreeze: {E}", ex.Message); }
             }
+            // WPF :1166-1171 (#1103): released whatever the page last said, or every later video stays silent.
+            try { Overlays.MandatoryVideoOverlay.Instance.SetExternalMute(false); }
+            catch (Exception ex) { Log.Debug("DtrhHost: mute release: {E}", ex.Message); }
             // WPF DtrhHostService.cs:1041-1046: dtrhClosed {minutes}, once per open.
             if (_dtrhOpenedUtc is DateTime opened)
             {
