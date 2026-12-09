@@ -100,7 +100,7 @@ public sealed class WinterFrostLightsTests
         Assert.True(layer.WipeFrost(20, 20));
         int hole = layer.FrostHoleSum(0); Assert.True(hole > 0); Assert.Equal(0, layer.FrostHoleSum(3));
         for (int i = 0; i < 12; i++) { now += 0.25; layer.Tick(0.25f); } // 3 s: still inside RefreezeDelaySecs
-        Assert.Equal(hole, layer.FrostHoleSum(0)); Assert.True(layer.TimerRunning);
+        Assert.Equal(hole, layer.FrostHoleSum(0)); Assert.True(layer.IdleRunning && !layer.TimerRunning); // WPF WinterLayer.cs:331: the refreeze rides the idle clock
         for (int i = 0; i < 8; i++) { now += 0.25; layer.Tick(0.25f); }
         Assert.InRange(layer.FrostHoleSum(0), 1, hole - 1);
         for (int i = 0; i < 130; i++) { now += 0.25; layer.Tick(0.25f); }
@@ -134,9 +134,63 @@ public sealed class WinterFrostLightsTests
         Assert.True(layer.IsVisible && layer.FrostAlpha == 1);
         Assert.False(layer.TimerRunning); // WPF WinterLayer.cs:151-155: stood down, no fast clock
         WinterSeason.AllowAmbientLoopsProvider = () => true; now += 5; WinterSeason.RaiseChanged();
-        Assert.True(layer.TimerRunning);
+        Assert.True(layer.IdleRunning || layer.TimerRunning); // awake again; the refreeze itself rides whichever clock runs (WPF WinterLayer.cs:331)
         for (int i = 0; i < 4; i++) { now += 0.25; layer.Tick(0.25f); }
         Assert.InRange(layer.FrostHoleSum(0), 0, hole - 1);
+    });
+
+    /// <summary>WPF WinterLayer.cs:323-324 runs HealFrost on every tick, stood down included (the slow 1 s clock, dt
+    /// capped at 0.1), so a wiped hole freezes back over slowly with no fast clock (audit c4 item 16).</summary>
+    [Fact]
+    public void WipedFrost_HealsSlowlyWhileStoodDown_OnTheSlowClock() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var wpf = WpfMotionParityTests.Wpf("Services/Season/WinterLayer.cs");
+        Assert.Contains("if (_aFrost > 0 && HealFrost(now, dt)) _dirty = true;", wpf);
+        using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20));
+        double now = 10; var layer = Calm(scope, () => now);
+        using (var surf = SKSurface.Create(new SKImageInfo(640, 360, SKColorType.Bgra8888, SKAlphaType.Premul))) layer.Draw(surf, surf.Canvas); // builds the frost
+        Assert.True(layer.WipeFrost(20, 20)); int hole = layer.FrostHoleSum(0); Assert.True(hole > 0);
+        WinterSeason.AllowAmbientLoopsProvider = () => false; WinterSeason.RaiseChanged();
+        for (int i = 0; i < 12; i++) { now += 1; layer.Tick(0.1f); }    // the slow clock: one tick a second
+        Assert.InRange(layer.FrostHoleSum(0), 1, hole - 1);
+        Assert.False(layer.TimerRunning);
+    });
+
+    /// <summary>WPF WinterLayer.Paint.cs:349-353 paints the far dust (SnowScene.PaintBack) before the caps and the light
+    /// strings, and only the near snow after them; audit c4 item 15 found every flake here in one pass over the lights.
+    /// The layer's own frame must equal "dust, then lights" drawn as two passes, never "lights, then dust".</summary>
+    [Fact]
+    public void FarDust_DrawsUnderTheLightStrings_AsWpfPaintsIt() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var wpf = WpfMotionParityTests.Wpf("Services/Season/WinterLayer.Paint.cs");
+        Assert.True(wpf.IndexOf("_scene.PaintBack(e.Surface, cv);", StringComparison.Ordinal) < wpf.IndexOf("if (_aLights > 0) foreach (var st in _strings) DrawString(", StringComparison.Ordinal));
+        using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20));
+        double now = 10; var layer = Calm(scope, () => now);
+        const System.Reflection.BindingFlags F = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        void Set(string name, object v) => typeof(WinterLayer).GetField(name, F)!.SetValue(layer, v);
+        var fall = (SnowFall)typeof(WinterLayer).GetField("_fall", F)!.GetValue(layer)!;
+        var b = layer.Strings[0].Bulbs.First(o => o.X is > 260 and < 380);   // clear of the corner frost and the wallet
+        float px = b.X - MathF.Sin(b.Ang) * 10 * SnowLedge.P, py = b.Y + MathF.Cos(b.Ang) * 10 * SnowLedge.P;   // in the lamp
+        SKColor Render(params (bool Dust, bool Lights)[] passes)
+        {
+            using var surf = SKSurface.Create(new SKImageInfo(640, 360, SKColorType.Bgra8888, SKAlphaType.Premul));
+            surf.Canvas.Clear(SKColors.Transparent);
+            foreach (var (dust, lights) in passes)
+            {
+                fall.Count = dust ? 1 : 0;
+                fall.Flakes[0] = new SnowFlake { X = px, Y = py, Size = 6, A = 1, Band = 0 };
+                Set("_fallA", dust ? 1f : 0f); Set("_aLights", lights ? 1f : 0f); Set("_aFrost", 0f); Set("_capsA", 0f);
+                layer.Draw(surf, surf.Canvas);
+            }
+            using var img = surf.Snapshot(); using var bmp = SKBitmap.FromImage(img);
+            return bmp.GetPixel((int)px, (int)py);
+        }
+        var frame = Render((true, true));
+        var dustThenLights = Render((true, false), (false, true));
+        var lightsThenDust = Render((false, true), (true, false));
+        int Diff(SKColor x, SKColor y) => Math.Max(Math.Max(Math.Abs(x.Red - y.Red), Math.Abs(x.Green - y.Green)), Math.Max(Math.Abs(x.Blue - y.Blue), Math.Abs(x.Alpha - y.Alpha)));
+        Assert.True(Diff(dustThenLights, lightsThenDust) > 20, $"the two orders must differ here: {dustThenLights} vs {lightsThenDust}");
+        Assert.InRange(Diff(frame, dustThenLights), 0, 3);
     });
 
     [Fact]

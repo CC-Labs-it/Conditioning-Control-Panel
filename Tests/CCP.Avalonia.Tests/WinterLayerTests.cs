@@ -299,6 +299,21 @@ public sealed class WinterLayerTests
         finally { win2.Close(); }
     });
 
+    /// <summary>WPF WinterLayer.cs:286-292: a window just shown, or a page whose tiles are still arriving, is walked ten
+    /// times a second until it holds still (the twin walked every 0.25 s).</summary>
+    [Fact]
+    public void SettlingPage_IsWalkedTenTimesASecond() => AvaloniaTestDispatcher.Run(() =>
+    {
+        Assert.Contains("((_walkSoon || settling) && now - _lastWalk >= 0.1)", WpfMotionParityTests.Wpf("Services/Season/WinterLayer.cs"));
+        using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20));
+        var (_, layer) = ShowLayer(scope); double now = 100; layer.Clock = () => now; layer.Tick(0.1f);
+        var settle = typeof(WinterLayer).GetField("_settleUntil", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        settle.SetValue(layer, now + 1.5);
+        int before = layer.WalkCount;
+        for (int i = 0; i < 6; i++) { now += 0.11; layer.Tick(0.11f); }
+        Assert.Equal(6, layer.WalkCount - before);
+    });
+
     private static void Settle(WinterLayer layer, ref double now) { for (int i = 0; i < 100 && (layer.TimerRunning || !layer.IdleRunning); i++) { now += 0.1; layer.Tick(0.1f); } }
 
     private static double AlphaSum(SKSurface s) { using var img = s.Snapshot(); using var pm = img.PeekPixels(); var sp = pm.GetPixelSpan(); double sum = 0; for (int i = 3; i < sp.Length; i += 4) sum += sp[i]; return sum; }
