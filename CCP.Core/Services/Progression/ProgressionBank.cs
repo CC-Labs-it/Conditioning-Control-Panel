@@ -8,7 +8,7 @@ namespace ConditioningControlPanel
     /// The engine half of WPF <c>ProgressionService.AddXP</c> / <c>SpendXPOnLevels</c>, for a head that seeds
     /// <see cref="CoreProgression.AddXPProvider"/> with <see cref="Add"/>: the login gate, the XP add and the
     /// level loop with <c>HighestLevelEver</c>.
-    /// Chaos awards use the full skill multiplier; other sources currently apply only Pink Rush. Each level
+    /// Every source takes the full skill multiplier and the Descent Cycle bonus (WPF AddXP:89-91). Each level
     /// gained credits <see cref="PointsPerLevel"/> Sparkle (WPF SkillTreeService.OnLevelUp, shared with web
     /// XP claims as WPF SpendXPOnLevels is). Companion XP: CompanionCore.AddCompanionXP. Level achievements listen to <see cref="LevelUp"/>; quests listen to <see cref="QuestAwarded"/>
     /// (the Avalonia head feeds it to QuestService.TrackXPEarned, as WPF AddXP:120 does).
@@ -48,17 +48,19 @@ namespace ConditioningControlPanel
                 Log.Debug("XP suppressed (idle): +{Amount} from {Source}", amount, source);
                 return;
             }
-            // WPF ProgressionService.AddXP:90: the lasting Descent bonus for a migrated account (1.0 otherwise).
-            // Awarded still carries the base amount: WPF feeds quests the base too (AddXP:120).
-            // WPF AddXP:89 applies the skill multiplier once, while quests and companions receive base XP.
-            var skillMult = source == "Chaos"
-                ? Models.SkillTreeRules.GetTotalXpMultiplier(s, DateTime.Now.Hour, 0.0)
-                : Models.PinkRushRules.XpFactor(s);
+            // WPF ProgressionService.AddXP:85-91: EVERY source takes the skill tree's total multiplier (Sparkle
+            // boosts, streak power, Night Shift, Early Bird, the live-event boost, Pink Rush) times the lasting
+            // Descent Cycle bonus (1.0 until migrated). Nothing arms a live event on either head, so its boost is
+            // 0.0, the value WPF's App.LiveEvent reads. Quests and the companion get the BASE amount (AddXP:117-120).
+            var skillMult = Models.SkillTreeRules.GetTotalXpMultiplier(s, DateTime.Now.Hour, 0.0);
             var adjusted = amount * skillMult * Services.Descent.DescentCycleXp.XpBonusFor(s);
             s.PlayerXP += adjusted;
             Log.Information("XP awarded: +{Amount} from {Source} (now {Now})", adjusted, source, s.PlayerXP);
             // WPF AddXP:117: the active companion gets the BASE amount, after the gates, before the level loop.
             Services.Companion.CompanionCore.AddCompanionXP(amount, source);
+            // WPF AddXP:119-120: quests count the base amount BEFORE the level spend (a quest it completes pays
+            // its own award re-entrantly, as WPF's does).
+            QuestAwarded?.Invoke(amount, source);
             SpendAndRaise(s, amount, adjusted, source);
         }
 
@@ -116,7 +118,6 @@ namespace ConditioningControlPanel
                 // Only after the save, as WPF: the header wallet's reward cue (presentation only).
                 SparklePointRewards.PublishCredit(before, after, SparklePointSource.LevelUp);
             }
-            if (source != null) QuestAwarded?.Invoke(amount, source);
             Awarded?.Invoke(amount, source ?? "Other");
             // WPF ProgressionService.cs:120,125-126,240-249: presentation runs last and cannot break an award.
             // A web claim raises XPSource.Other (WPF AddClaimedXP).
