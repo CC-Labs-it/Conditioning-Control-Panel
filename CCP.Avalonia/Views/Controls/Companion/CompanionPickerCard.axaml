@@ -108,7 +108,7 @@
             <Grid x:Name="PerkRow" Margin="0,10,0,0" ColumnDefinitions="Auto,Auto,*" ToolTip.Tip="{loc:Str modmgr_perk_tooltip}">
                 <Border x:Name="PerkBadge" Width="22" Height="22" CornerRadius="11" VerticalAlignment="Top"
                         Background="{DynamicResource PanelAccentBrush}">
-                    <TextBlock x:Name="TxtPerkGlyph" FontSize="11"
+                    <TextBlock x:Name="TxtPerkGlyph" FontSize="11" FontFamily="Segoe UI Symbol, Noto Sans Symbols 2, Noto Sans Symbols"
                                HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource PinkBrush}"/>
                 </Border>
                 <TextBlock Grid.Column="1" Text="{loc:Str modmgr_perk_label}" Theme="{StaticResource Type.Label}" VerticalAlignment="Center"
