@@ -81,6 +81,7 @@ namespace ConditioningControlPanel.Services
         /// <summary>WPF CompleteResist: the ring filled; it shrinks away (the defuse deflate, no burst, no XP).</summary>
         private void CompleteResist()
         {
+            _heldScale = ResistScale;   // WPF keeps _channelScale: the deflate starts from the shrunken bubble
             Resisting = false;
             ResistProgress = 0;
             if (Popping) return;

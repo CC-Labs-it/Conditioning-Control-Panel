@@ -21,7 +21,7 @@ public sealed class ChaosDarterFieldTests
         Assert.Equal(y, b.Y);
         b.Step();
         b.Step();
-        Assert.Equal(ChaosBubbleVariants.DARTER_SPEED, Math.Sqrt(Math.Pow(b.X - x, 2) + Math.Pow(b.Y - y, 2)), 5);
+        Assert.Equal(ChaosBubbleVariants.DARTER_SPEED * ChaosTuning.FIELD_PACE, Math.Sqrt(Math.Pow(b.X - x, 2) + Math.Pow(b.Y - y, 2)), 5);
     }
 
     [Fact]
