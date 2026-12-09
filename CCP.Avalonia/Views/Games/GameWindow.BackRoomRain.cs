@@ -20,7 +20,7 @@ internal sealed partial class GameWindow
     {
         if (_roomMinimized == minimized) return;
         _roomMinimized = minimized;
-        if (minimized) { _backRoomFx?.CancelAll(); if (IsBreakout) StopBreakoutHaptic(); }
+        if (minimized) { _backRoomFx?.CancelAll(); if (IsBreakout) { StopBreakoutHaptic(); StopBreakoutVoice(); } }
         Post(new { type = "suspend", on = minimized, reason = "minimise" });
     }
     internal Func<BackRoomRainBridge> RainBridgeFactory = () => new BackRoomRainBridge();
