@@ -21,6 +21,7 @@ public partial class EmiDeskWindow
     // and the pose returns to idle when the frames end or are cut.
     private void StartPatFeedback(IReadOnlyList<EmiPatFrame> frames, string pose, string? move = null)
     {
+        if (PropUp) HideProp();
         StopPatFeedback(restorePose: false);
         SetPose(pose);
         if (move != null) RunBodyMove(move);
