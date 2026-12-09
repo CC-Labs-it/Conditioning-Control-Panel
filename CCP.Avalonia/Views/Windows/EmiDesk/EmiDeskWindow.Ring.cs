@@ -11,7 +11,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
     ///
     /// <para>The ring moments fire as WPF does (<c>ringOpen</c> :106, <c>ringDismissed</c> :287,
     /// <c>suggestionIgnored3x</c> :293), and <see cref="EmiDeskService.NoteRingOpened"/> counts
-    /// the open and offers the pin nudge (:111). ponytail: <c>pinAdded</c> is not wired here yet.</para>
+    /// the open and offers the pin nudge (:111). <c>pinAdded</c> fires from <c>PinTop</c>
+    /// (EmiDeskService.Targets.cs), as WPF EmiDeskService.PinTop does; WPF's ring road to it
+    /// (<c>PinToggled</c>, :244-262) is never raised by its ring window, so there is nothing more to wire.</para>
     /// </summary>
     public partial class EmiDeskWindow
     {

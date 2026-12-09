@@ -97,6 +97,78 @@ public sealed class ChasterSweepParityTests
         Assert.Equal(new Thickness(0, 0, 0, 14), consent.Margin);
     });
 
+    // Proof stills for lane y25 (C:/Projects/ccp-p9-proof/y25/ when C:/Projects exists): the account chip with a
+    // frozen flake, and the consent card mid-rise and settled.
+    [Fact]
+    public void Y25StillsForTheProofFolder() => AvaloniaTestDispatcher.Run(() =>
+    {
+        if (!System.IO.Directory.Exists("C:/Projects")) return;
+        const string dir = "C:/Projects/ccp-p9-proof/y25";
+        System.IO.Directory.CreateDirectory(dir);
+        var (w, tab) = Shown();
+        var oldTime = ChasterTabView.ArrivalTime;
+        try
+        {
+            void Shot(Control c, string name)
+            {
+                Dispatcher.UIThread.RunJobs();
+                w.UpdateLayout();
+                var size = new PixelSize(System.Math.Max(1, (int)System.Math.Ceiling(c.Bounds.Width * 2)), System.Math.Max(1, (int)System.Math.Ceiling(c.Bounds.Height * 2)));
+                using var bmp = new global::Avalonia.Media.Imaging.RenderTargetBitmap(size, new Vector(192, 192));
+                bmp.Render(c);
+                bmp.Save(System.IO.Path.Combine(dir, name + ".png"));
+            }
+            tab.FindControl<Control>("AccountStrip")!.IsVisible = true;
+            tab.FindControl<TextBlock>("TxtAccountLock")!.Text = "Self-lock";
+            var left = tab.FindControl<TextBlock>("TxtAccountLeft")!;
+            left.Text = "2h 10m";
+            left.IsVisible = true;
+            tab.FindControl<Control>("AccountFrozen")!.IsVisible = true;
+            Shot(tab.FindControl<Control>("BtnChasterSite")!, "chaster-01-account-chip-frozen");
+
+            var clock = new StillClock();
+            ChasterTabView.ArrivalTime = clock;
+            tab.StepArrival(); clock.Now += System.TimeSpan.FromSeconds(2).Ticks; tab.StepArrival();
+            tab.FindControl<Control>("MenuPanel")!.IsVisible = true;
+            var consent = tab.FindControl<Border>("ConsentCard")!;
+            consent.IsVisible = true;
+            typeof(ChasterTabView).GetMethod("FxConsentShown", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(tab, null);
+            clock.Now += System.TimeSpan.FromMilliseconds(90).Ticks; tab.StepArrival();
+            Shot(consent, "chaster-02-consent-card-rising-90ms");
+            clock.Now += System.TimeSpan.FromSeconds(1).Ticks; tab.StepArrival();
+            Shot(consent, "chaster-03-consent-card-settled");
+        }
+        finally { ChasterTabView.ArrivalTime = oldTime; w.Close(); }
+    });
+
+    private sealed class StillClock : System.TimeProvider
+    {
+        internal long Now = 1_000_000;
+        public override long GetTimestamp() => Now;
+        public override long TimestampFrequency => global::System.TimeSpan.TicksPerSecond;
+    }
+
+    /// <summary>WPF ChasterTabView.xaml.cs:954 + xaml:366: a frozen lock reads "❄ 2h" in the 12 px Consolas line, so one
+    /// Consolas space (1126/2048 em = 6.6 px) parts the flake from the time; the line itself sits 8 px off the lock name.</summary>
+    [Fact]
+    public void TheFrozenFlakeSitsOneConsolasSpaceBeforeTheTime() => AvaloniaTestDispatcher.Run(() =>
+    {
+        ShellTestPlatform.Ensure();
+        var tab = new ChasterTabView();
+        var flake = tab.FindControl<Control>("AccountFrozen")!;
+        var left = tab.FindControl<TextBlock>("TxtAccountLeft")!;
+        var lockName = tab.FindControl<TextBlock>("TxtAccountLock")!;
+        lockName.Text = "Self-lock";
+        left.Text = "2h 10m";
+        flake.IsVisible = left.IsVisible = true;
+        var row = Assert.IsType<StackPanel>(flake.Parent);
+        row.Measure(Size.Infinity);
+        row.Arrange(new Rect(row.DesiredSize));
+        // Layout rounding snaps the 6.6 px to the nearest whole pixel; the old -4 margin gave 4.
+        Assert.InRange(left.Bounds.X - flake.Bounds.Right, 6.5, 7.0);
+        Assert.Equal(8, flake.Bounds.X - lockName.Bounds.Right, 1);
+    });
+
     /// <summary>WPF ChasterImportConfirmDialog.xaml:37-90: 6 px corners, padding 18,12 and 24,12.</summary>
     [Fact]
     public void ImportDialogButtonsAreWpfsSixPixelPills() => AvaloniaTestDispatcher.Run(() =>

@@ -34,7 +34,8 @@ public partial class EmiDeskWindow
         }
         catch (Exception ex) { Log.Debug(ex, "[EmiDesk] presentation setup step failed"); }
         _bodyRoot.IsVisible = true; SetCrt(1, 1); InputLocked = false; _transiting = false;
-        _btnGear.IsVisible = _btnHelp.IsVisible = false; Show(); Opacity = 1;
+        // WPF :33 RefreshOutfit() before Show: the show wears the Locker pick of now, not of her last summon.
+        _btnGear.IsVisible = _btnHelp.IsVisible = false; RefreshOutfit(); Show(); Opacity = 1;
         try { Topmost = false; Topmost = true; } catch (Exception ex) { Log.Debug(ex, "[EmiDesk] raise above the stage failed"); }
         SetPose("idle"); DrawFace("^_^");
     }

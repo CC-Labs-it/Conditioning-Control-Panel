@@ -101,6 +101,54 @@ public class ChasterArrivalTests
         }
     });
 
+    // WPF ChasterTabView.Fx.cs:738-742 -> MotionFx.StaggerIn (MotionFx.cs:187-223): the consent card fades in over
+    // 220 ms AND rises 10 px over 260 ms, because Fx.cs:99-107 gave it a translate at load.
+    [Fact]
+    public void TheConsentCardRisesAsItFadesIn() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var old = CoreSettings.Current.MotionLevel;
+        var clock = new Clock();
+        ChasterTabView.ArrivalTime = clock;
+        Window? window = null;
+        try
+        {
+            CoreSettings.Current.MotionLevel = MotionLevel.Full;
+            var view = new ChasterTabView();
+            window = new Window { Content = view, Width = 1200, Height = 800 };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            clock.Now += TimeSpan.FromSeconds(1).Ticks;
+            view.StepArrival();
+            var consent = view.FindControl<Border>("ConsentCard")!;
+            consent.IsVisible = true;
+            typeof(ChasterTabView).GetMethod("FxConsentShown", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(view, null);
+            TranslateTransform Slide() => consent.RenderTransform switch
+            {
+                TranslateTransform t => t,
+                TransformGroup g => g.Children.OfType<TranslateTransform>().Last(),
+                _ => throw new Xunit.Sdk.XunitException("no slide on the consent card"),
+            };
+            Assert.Equal(0, consent.Opacity);
+            var slide = Slide();
+            Assert.Equal(10, slide.Y);
+            clock.Now += TimeSpan.FromMilliseconds(130).Ticks;
+            view.StepArrival();
+            Assert.InRange(slide.Y, 2.49, 2.51);
+            Assert.InRange(consent.Opacity, 0.83, 0.84);
+            clock.Now += TimeSpan.FromSeconds(1).Ticks;
+            view.StepArrival();
+            Assert.Equal(1, consent.Opacity);
+            Assert.Equal(0, slide.Y);
+        }
+        finally
+        {
+            window?.Close();
+            ChasterTabView.ArrivalTime = TimeProvider.System;
+            CoreSettings.Current.MotionLevel = old;
+        }
+    });
+
     private sealed class Clock : TimeProvider
     {
         internal long Now = 1_000_000;

@@ -122,7 +122,7 @@ public partial class EmiDeskWindow
         bool hold = false;
         try { hold = EmiLineEngine.Instance?.HoldActive == true; }
         catch (Exception ex) { Log.Debug(ex, "[EmiDesk] hold probe threw"); }
-        return EmiAlive.CanPerk(Busy(), ChainLive, AskLive || RainAskLive, hold, _dragging, _resizing);
+        return EmiAlive.CanPerk(Busy(), ChainLive, AskLive, hold, _dragging, _resizing);
     }
 
     private void NudgeGaze(double dirX, double dirY, int ms)

@@ -797,6 +797,22 @@ public sealed class RemoteControlShellTests
             Assert.Equal(2, shell.Named<ItemsControl>("LstEmotePresetsBigBottom")!.ItemCount);
             Dispatcher.UIThread.RunJobs();
             var big = top.GetVisualDescendants().OfType<Button>().First(b => b.Tag is EmotePreset);
+            // WPF MainWindow.xaml:2601-2607: the icon fills a 40 x 40 slot (Twemoji there; the emoji font here, at 38 so
+            // a face's ink is the same 40 px), centred in the 72 px circle.
+            var slot = big.GetVisualDescendants().OfType<Grid>().First(g => g.Children.OfType<TextBlock>().Any());
+            Assert.Equal(40, slot.Width);
+            Assert.Equal(40, slot.Height);
+            Assert.Equal(38, slot.Children.OfType<TextBlock>().Single().FontSize);
+            if (System.IO.Directory.Exists("C:/Projects"))
+            {
+                // Lane y25 proof still: the top row of the big picker.
+                System.IO.Directory.CreateDirectory("C:/Projects/ccp-p9-proof/y25");
+                shell.UpdateLayout();
+                var px = new PixelSize(System.Math.Max(1, (int)System.Math.Ceiling(top.Bounds.Width * 2)), System.Math.Max(1, (int)System.Math.Ceiling(top.Bounds.Height * 2)));
+                using var bmp = new global::Avalonia.Media.Imaging.RenderTargetBitmap(px, new Vector(192, 192));
+                bmp.Render(top);
+                bmp.Save("C:/Projects/ccp-p9-proof/y25/remote-01-big-emote-row.png");
+            }
             big.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await WaitFor(() => f.Paths.Contains("/v2/remote/emote"));
             Dispatcher.UIThread.RunJobs();
