@@ -2098,5 +2098,12 @@ WPF (WebView2 on Windows) has no counterpart. A user who needs it sets <code>NO_
 <li>Decision: the pill holds the Enable label and switch only, exactly WPF <code>Features/FlashFeatureControl.xaml:42-50</code>. WPF fires one flash by hand nowhere a player reaches from the Flash page (its other one-shot paths are the stress harness and the voice command), so the button and its handler lines are gone; <code>FlashOverlay.TriggerOnce</code> stays for its other callers. Same on Windows and Linux.</li>
 <li>Tests: <code>StudioRowsR1Tests.Flash_hero_pill_has_no_test_button_as_WPF</code>.</li>
 </ul>
+<h2 id="2026-12-09-descent-migration-as-wpf">2026-12-09: The Descent migration is WPF 7.4.5's silent restore, and the stage line is WPF's English line (wave H q5 item 6; owner 1 to 1)</h2>
+<ul>
+<li>Supersedes: the 2026-10-08 entry &quot;Linux-only legacy accounts are not migrated by the Avalonia head&quot; (no offer, no ceremony, <code>descent_auto</code> omitted), which had already gone stale.</li>
+<li>What WPF 7.4.5 shows: no offer window and no ceremony (retired, client #2089). <code>DescentMigrationService</code> applies a sync offer silently (restore plus the +10% bonus), withholds the spiral until then, and speaks one stage line per local day through the companion (<code>GigglePriority</code>, no sound, not AI): &quot;Stage {roman}. You walked this once already. Walk it again with me.&quot;, English in every language.</li>
+<li>Decision: this head already does all of it (Core <code>SyncPush</code> sends <code>descent_auto</code>, <code>DescentAutoRestore.ApplyOffer</code>, <code>ReleaseStageCeremony</code>, the spiral withhold in <code>SpiralTabView</code>, <code>ProfileSpiral</code> and <code>SpiralRailHost</code>); the one gap was the stage line, which spoke the translated <code>descent_stage_drip</code> key. <code>AccountSeed.StageDripLine</code> now speaks WPF's English line. <code>SpiralTabView.MigrationGate.cs</code> stays: it is the live twin of WPF <code>NotifySpiralSurfaces</code>, not dead code. Same on Windows and Linux.</li>
+<li>Tests: <code>AccountSeedTests.StageDripSpeaksWpfsLineInEveryLanguage</code>.</li>
+</ul>
 </body>
 </html>

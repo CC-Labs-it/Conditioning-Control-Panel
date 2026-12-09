@@ -23,6 +23,26 @@ namespace CCP.Avalonia.Tests;
 /// </summary>
 public sealed partial class AccountSeedTests
 {
+    /// <summary>WPF 7.4.5 retired the ceremony; what a player still sees after the silent restore is one companion
+    /// line per local day (DescentMigrationService.cs:420-440), English verbatim in every language.</summary>
+    [Fact]
+    public void StageDripSpeaksWpfsLineInEveryLanguage()
+    {
+        var before = LocalizationManager.Instance.CurrentLanguage;
+        try
+        {
+            foreach (var lang in new[] { "en", "de", "ja" })
+            {
+                LocalizationManager.Instance.SetLanguage(lang);
+                Assert.Equal($"Stage {DescentStageCopy.RomanNumeral(3)}. You walked this once already. Walk it again with me.",
+                    AccountSeed.StageDripLine(3));
+            }
+            Assert.Equal("III", DescentStageCopy.RomanNumeral(3));
+            Assert.NotNull(AccountSeed.NewSync(() => null, () => false).StageCeremonyDue);
+        }
+        finally { LocalizationManager.Instance.SetLanguage(before); }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
