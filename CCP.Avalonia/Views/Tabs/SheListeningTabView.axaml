@@ -35,6 +35,7 @@
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
              xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
+             xmlns:pv="using:ConditioningControlPanel.Controls.Preview"
              rows:RowHue.Hue="#FF7E6B" rows:RowHue.TintSliders="True"
              x:Class="ConditioningControlPanel.Avalonia.Views.Tabs.SheListeningTabView"
              mc:Ignorable="d"
@@ -446,7 +447,9 @@
                     <Border x:Name="SheListeningSideArt"
                             Grid.Column="1" Margin="12,0,0,0" CornerRadius="14"
                             BorderThickness="2" BorderBrush="{StaticResource VelvetCardBorderBrush}"
-                            Background="#06050D" VerticalAlignment="Top" Height="520"/>
+                            Background="#06050D" VerticalAlignment="Top" Height="520">
+                        <pv:EffectPreview Scene="voice"/>
+                    </Border>
                 </Grid>
 
                 <!-- COMMAND CHEAT-SHEET (full width - genuinely rich content, not a dial rack) -->

@@ -147,6 +147,7 @@ public sealed class TabRowsR3Tests
     [Theory]
     [InlineData("BambiTakeoverTabView", "TakeoverSideArt", "takeover", false)]
     [InlineData("HapticsTabView", "HapticsSideArt", "haptics", true)]
+    [InlineData("SheListeningTabView", "SheListeningSideArt", "voice", false)]
     public Task Side_card_hosts_the_live_preview(string page, string card, string scene, bool wakes) => AvaloniaTestDispatcher.RunAsync(() =>
     {
         Boot();
