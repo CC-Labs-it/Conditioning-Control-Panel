@@ -117,6 +117,9 @@ internal sealed class BrainDrainPlayer
             }
             // WPF BrainDrainService.cs:405-411: only a clip that actually started enters Media Log.
             if (started) App.MediaHistory?.RecordAudio(path);
+            // WPF BrainDrainService.cs:408 EngineOffAudioLog.Note("braindrain"): the bug report's recent sounds.
+            if (started) ConditioningControlPanel.Services.Audio.RecentSounds.Shared.Note("braindrain", path,
+                CoreEngine.IsRunning || ConditioningControlPanel.CoreSession.IsSessionRunning, false, DateTime.Now);
         }
         catch { lock (_gate) if (generation == _generation) _busy = false; }
         finally { voice?.Dispose(); }

@@ -217,7 +217,7 @@ namespace ConditioningControlPanel.Services.Audio
         /// loopback refusal itself must set it false first.</summary>
         internal static bool TrustLoopbackForTests;
 
-        private static bool IsAllowedUrl(string url, out string reason)
+        internal static bool IsAllowedUrl(string url, out string reason)
         {
             reason = "ok";
             if (TrustLoopbackForTests && Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.IsLoopback) return true;

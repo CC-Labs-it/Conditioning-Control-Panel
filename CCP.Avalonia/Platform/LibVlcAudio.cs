@@ -270,7 +270,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
         public void Seed()
         {
             Instance = this;
-            LayeredAudio.Instance = new LayeredAudio((path, volume) => new LayeredAudio.VlcLayerPlayer(AcquireShared, path, initialVolume: volume));
+            // WPF LayeredAudioService.LoopingSampleProvider: each layer rewinds its decoded track with no gap (gapless).
+            LayeredAudio.Instance = new LayeredAudio((path, volume) => new LayeredAudio.VlcLayerPlayer(AcquireShared, path, initialVolume: volume, gapless: true));
             CoreAudio.PlayOneShotProvider = (path, volume, tag, started, finished) => PlayOneShot(path, volume, tag, started, finished);
             CoreAudio.PlayStoppableProvider = PlayOneShot;
             CoreAudio.IsOutputSuppressedProvider = () => IsOutputSuppressed;
@@ -792,6 +793,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
             }
         }, TaskScheduler.Default);
 
+        /// <summary>Test seam: one rescan tick of the current duck, now.</summary>
+        internal void RescanForTests() { long epoch; lock (_duckLock) epoch = _duckEpoch; RescanForNewSessions(epoch); }
+
         /// <summary>WPF RescanForNewSessions: a slow endpoint must not grow a backlog past unduck.</summary>
         private void RescanForNewSessions(long epoch)
         {
@@ -816,18 +820,25 @@ namespace ConditioningControlPanel.Avalonia.Platform
                         && (si.Name.StartsWith("WebKit", StringComparison.Ordinal)
                             || si.Name.Contains("webview2", StringComparison.OrdinalIgnoreCase))) continue;
                     var index = si.Index;
-                    // PulseAudio volume units: 65536 is unity. WPF skips <=0.001 on rescans so an
-                    // already-silent/recycled session is not captured as its original volume.
-                    if (rescan && si.Volumes.All(v => CoreAudio.IsSilentForDuckRescan(v / 65536f))) continue;
+                    // PulseAudio volume units: 65536 is unity. WPF AudioService.cs:1575 skips <=0.001 on rescans
+                    // so an already-silent/recycled session is not captured as its original volume, unless a
+                    // restore is parked (that silent stream may be the parked app, still at our old duck).
+                    var silent = si.Volumes.All(v => CoreAudio.IsSilentForDuckRescan(v / 65536f));
                     DuckRecovery.PulseStream original;
                     lock (_duckLock)
                     {
                         if (!_isDucked || epoch != _duckEpoch) return;
                         if (_originalVolumes.ContainsKey(index)) continue;
-                        // A parked restore still owes this stream its TRUE original: keep that, never the live
-                        // (still ducked) level, or the journal and the next unduck leave the app quieter.
-                        original = _originalVolumes[index] = _parked.Remove(index, out var owed)
-                            ? owed : new DuckRecovery.PulseStream(si.Pid, si.Name, si.Volumes.Select(v => v.ToString()).ToArray());
+                        if (rescan && silent && _parked.Count == 0) continue;
+                        // WPF AudioService.cs:1071, :1586 (DuckRecoveryRule.ClaimOriginal): a parked restore still owes
+                        // this app its TRUE original, by the same stream or, for an app that reopened its stream or
+                        // restarted (a new sink-input index), the same name; never the live (still ducked) level.
+                        var parkedNames = _parked.ToDictionary(p => p.Key, p => p.Value.Name);
+                        var live = new DuckRecovery.PulseStream(si.Pid, si.Name, si.Volumes.Select(v => v.ToString()).ToArray());
+                        if (!global::ConditioningControlPanel.Services.Audio.DuckRecoveryRule.ClaimOriginal(index, si.Name, live,
+                                _ => silent, _originalVolumes, _parked, parkedNames, skipSilent: rescan, out original)) continue;
+                        // The entry now names this stream; its volumes are the owed originals.
+                        if (!ReferenceEquals(original, live)) original = _originalVolumes[index] = live with { Volumes = original.Volumes };
                     }
                     // Journal BEFORE lowering: a crash between the two must still find the original.
                     Journal();

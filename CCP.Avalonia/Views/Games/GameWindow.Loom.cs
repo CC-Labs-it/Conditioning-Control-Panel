@@ -70,8 +70,7 @@ internal sealed partial class GameWindow
                 var cue = (string?)message["name"];
                 if (string.IsNullOrWhiteSpace(cue) || cue.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-' && c != '_')) break;
                 var relative = $"chaos/{cue}.mp3";
-                var audio = CoreModArt.AudioOverridePath(relative)
-                    ?? Path.Combine(AppContext.BaseDirectory, "Resources", "sounds", relative);
+                var audio = Platform.SoundPath.Resolve(relative);   // WPF ChaosSfx.Play: ModResourceResolver.ResolveAudioPath
                 if (File.Exists(audio)) CoreAudio.PlayOneShot(audio,
                     Math.Clamp(CoreSettings.Current.MasterVolume / 100f * ((float?)message["scale"] ?? 0.45f), 0, 1), "chaos-sfx");
                 break;
