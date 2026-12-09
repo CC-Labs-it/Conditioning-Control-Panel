@@ -151,6 +151,9 @@ public sealed class SuperHelpLoopsTests
             Assert.All(chipTexts, t => Assert.False(string.IsNullOrEmpty(t) || t.StartsWith("help_loop_"), t));
 
             HelpPopover.CloseActive();
+            // The card fades out over WPF's 150 ms first (WPF Controls/HelpPopover.cs:111 PopupAnimation.Fade, ported
+            // as FadePopup); the loop plays on through that fade as WPF's does. End the fade here as its timer would.
+            global::ConditioningControlPanel.Avalonia.Controls.FadePopup.SettleAll();
             Dispatcher.UIThread.RunJobs();
             view.Tick();
             Assert.False(view.IsRunning, "the loop kept ticking behind a closed card");
