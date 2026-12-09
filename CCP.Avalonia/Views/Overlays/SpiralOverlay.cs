@@ -230,7 +230,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             VoiceOpacity = next;
             return changed;
         }
-        internal static void Stop() { VoiceOpacity = null; if (HasTimedPayload) CloseAll(); else FadeOut(); }
+        // WPF OverlayService.StopSpiral (:2200-2226, SpiralLayer.GentleFades): a stop fades under Gentle Visuals
+        // even while a timed payload holds the spiral. The hold is dropped first so a reconcile mid-fade cannot
+        // bring the payload back; panic and the shell close still cut at once (they follow with CloseAll).
+        internal static void Stop() { VoiceOpacity = null; PayloadHold.Clear(); FadeOut(); }
         // WPF OverlayService.cs:1129,1189: a Deeper band shares the sustained hold at its own opacity.
         internal static void SetSustained(Visual host, double? opacity) { VoiceOpacity = opacity is { } o ? Math.Clamp(o, 0, 1) : null; Refresh(host); }
 
