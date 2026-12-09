@@ -54,6 +54,33 @@ public sealed class DeeperPlayerNavigationFailureTests
         finally { player.Close(); }
     });
 
+    // WPF OnVideoNavCompleted (player.xaml.cs:1849-1851): a finished load hides "Loading video", shows the pause
+    // glyph and "Playing." at once; the next tick puts the glyph on the page's real state (xaml.cs:1081). A video
+    // element answering a poll before the load finishes does not hide "Loading video" in WPF.
+    [Fact]
+    public Task FinishedNavigationShowsPlayingAtOnceAndTheTickFollowsThePage() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        var player = new EnhancementPlayerWindow(new Enhancement { MediaType = MediaTypes.Video }, "test");
+        var web = player.FindControl<WebHost>("VideoBrowser")!;
+        web.ScriptInvoker = _ => Task.FromResult<string?>("0|120|0");
+        var uri = new Uri("https://hypnotube.com/video/test");
+        try
+        {
+            player.Show();
+            typeof(EnhancementPlayerWindow).GetMethod("LoadVideoUrl", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(player, new object[] { uri.ToString() });
+            var status = player.FindControl<TextBlock>("TxtVideoStatus")!;
+            await (Task)typeof(EnhancementPlayerWindow).GetMethod("PollVideoTimeAsync", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(player, null)!;
+            Assert.True(status.IsVisible);
+            web.OnNavigationCompleted(uri, success: true);
+            Assert.False(status.IsVisible);
+            Assert.Equal(Symbol.Pause, player.FindControl<IconGlyph>("TxtPlayPauseGlyph")!.Kind);
+            Assert.Equal(Loc.Get("deeper_player_status_playing"), player.FindControl<TextBlock>("TxtStatus")!.Text);
+            typeof(EnhancementPlayerWindow).GetMethod("UiTimer_Tick", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(player, new object?[] { null, EventArgs.Empty });
+            Assert.Equal(Symbol.Play, player.FindControl<IconGlyph>("TxtPlayPauseGlyph")!.Kind);
+        }
+        finally { player.Close(); }
+    });
+
     // WPF EnhancementPlayerWindow.xaml.cs:1825-1842 keeps the source bound after a failure.
     [Fact]
     public Task FailedNavigationLeavesPlayWorkingAfterTheNextSuccess() => AvaloniaTestDispatcher.RunAsync(async () =>

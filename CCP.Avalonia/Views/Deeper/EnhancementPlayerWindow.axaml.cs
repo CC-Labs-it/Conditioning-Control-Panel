@@ -989,7 +989,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         // WPF EnhancementPlayerWindow.xaml.cs:1825-1835. WebHost exposes an outcome but no native error code.
         private void OnVideoNavigationFinished(Uri uri, bool success)
         {
-            if (success || _closing || !_isVideoMode || !_videoNavigated || _videoBrowser.AllowNavigation?.Invoke(uri) != true) return;
+            if (_closing || !_isVideoMode || !_videoNavigated || _videoBrowser.AllowNavigation?.Invoke(uri) != true) return;
+            if (success)
+            {
+                // WPF OnVideoNavCompleted (player.xaml.cs:1849-1851): the page is up, so "Loading video" goes, the
+                // transport reads as playing, and the tick puts the glyph back on the page's real state.
+                _txtVideoStatus.IsVisible = false;
+                _txtPlayPauseGlyph.Kind = IconKind.Pause;
+                _txtStatus.Text = Loc.Get("deeper_player_status_playing");
+                return;
+            }
             ++_videoLoad; // Ignore in-flight play and poll results from the failed page; the source stays bound as in WPF.
             _isPlaying = false;
             var message = Loc.GetF("deeper_player_video_nav_failed_fmt", uri.IsFile ? uri.Scheme : uri.Host);
@@ -1186,7 +1195,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             _deeperMinutes.Follow(_deeperHost?.IsActivelyPlaying == true);
             if (_miniScrubbing) return;
 
-            if (_isVideoMode) _ = PollVideoTimeAsync();
+            if (_isVideoMode)
+            {
+                _ = PollVideoTimeAsync();
+                // WPF UiTimer_Tick (player.xaml.cs:1081): in video mode the glyph follows the page's last-read
+                // playing state on every tick, so the pause glyph a finished load shows lasts one tick on a paused page.
+                if (_videoNavigated) _txtPlayPauseGlyph.Kind = _isPlaying ? IconKind.Pause : IconKind.Play;
+            }
             else if (_localAudio != null && !_audioHeldAtEnd)
             {
                 _currentSec = _localAudio.PositionSeconds;
@@ -1246,11 +1261,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                         ok = double.TryParse(parts[3 + i], NumberStyles.Float, CultureInfo.InvariantCulture, out rect[i]) && double.IsFinite(rect[i]);
                     if (ok) _videoRect = rect;
                 }
-                // A video element answered, so the page is up: "Loading video…" is now false. WPF
-                // hid this on NavigationCompleted; there the pane was Edge's own media viewer, so
-                // the navigation finishing WAS the video appearing. Here the page can be a site
-                // whose player mounts later, and the element answering is the honest signal.
-                _txtVideoStatus.IsVisible = false;
+                // "Loading video" is hidden by the finished navigation alone (OnVideoNavigationFinished), as in WPF.
                 var validCurrent = double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var cur) && double.IsFinite(cur);
                 if (validCurrent)
                     _currentSec = cur;
