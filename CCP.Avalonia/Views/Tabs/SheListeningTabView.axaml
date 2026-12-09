@@ -16,11 +16,7 @@
                                             equivalent on a brush, so both decode at full size.
        Border.OpacityMask gradient       -> kept; Avalonia has OpacityMask on Visual
        LinearGradientBrush "0,1"/"0,0"   -> "0%,100%"/"0%,0%" (RelativePoint needs the % form)
-       local TabHue* brushes             -> SectionHueStudio{,Border,Wash}Brush from Theme/Brushes.xaml.
-                                            Byte-identical colours (#FFFF7E6B / #40FF7E6B / the same
-                                            two wash stops); the WPF file keeps them local only to
-                                            dodge WPF's deferred-BAML cross-dictionary crash, which
-                                            Avalonia does not have.
+       local TabHue* brushes             -> kept local, the same coral #FF7E6B triad (the Studio keys are pink).
        <Slider> (unstyled)               -> Theme="{StaticResource PinkSlider}" (the WPF theme applies
                                             PinkSlider implicitly to every Slider: Resources/Theme/MainWindow.xaml:341)
        feat:AdaptiveSideArt.CollapseBelow-> sideart:AdaptiveSideArt (Helpers/AdaptiveSideArt.cs), same threshold as WPF
@@ -40,6 +36,16 @@
              x:Class="ConditioningControlPanel.Avalonia.Views.Tabs.SheListeningTabView"
              mc:Ignorable="d"
              d:DesignHeight="450" d:DesignWidth="800">
+
+    <!-- WPF SheListeningTabView.xaml:19-26: the page's own coral hue (#FF7E6B), not the Studio pink. -->
+    <UserControl.Resources>
+        <SolidColorBrush x:Key="TabHueBrush" Color="#FF7E6B"/>
+        <SolidColorBrush x:Key="TabHueBorderBrush" Color="#40FF7E6B"/>
+        <LinearGradientBrush x:Key="TabHueWashBrush" StartPoint="0%,0%" EndPoint="90%,70%">
+            <GradientStop Color="#14FF7E6B" Offset="0"/>
+            <GradientStop Color="#00000000" Offset="0.55"/>
+        </LinearGradientBrush>
+    </UserControl.Resources>
 
     <UserControl.Styles>
         <!-- "What you can say" row heads (fluent-icons 2026-10-10): one icon per row, text colour;
@@ -75,7 +81,7 @@
                      Content and Foreground (MainWindow.SheListening.cs / RefreshSheListeningStatus)
                      are the disarmed-state defaults here. -->
                 <Border Height="72" CornerRadius="16" Background="{DynamicResource SurfaceBgBrush}"
-                        BorderBrush="{StaticResource SectionHueStudioBorderBrush}" BorderThickness="2" Margin="0,0,0,12">
+                        BorderBrush="{StaticResource TabHueBorderBrush}" BorderThickness="2" Margin="0,0,0,12">
                     <Grid>
                         <!-- Hero plate. The art is painted in code (SheListeningHeroArt.Background)
                              so a mod's features/audio_whispers.png outranks the shipped copy; the
@@ -125,11 +131,11 @@
                         <!-- What is this -->
                         <Border Theme="{StaticResource SettingCardStyle}">
                             <Grid>
-                                <Border Background="{StaticResource SectionHueStudioWashBrush}" CornerRadius="11"/>
+                                <Border Background="{StaticResource TabHueWashBrush}" CornerRadius="11"/>
                                 <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
-                                        Background="{StaticResource SectionHueStudioBrush}"/>
+                                        Background="{StaticResource TabHueBrush}"/>
                                 <StackPanel Margin="16,10,16,12">
-                                    <TextBlock Text="WHAT IS THIS" Foreground="{StaticResource SectionHueStudioBrush}"
+                                    <TextBlock Text="WHAT IS THIS" Foreground="{StaticResource TabHueBrush}"
                                                FontSize="10" FontWeight="Bold" Margin="0,0,0,6"/>
                                     <TextBlock Foreground="{StaticResource TextLightBrush}" FontSize="13" TextWrapping="Wrap"
                                                LineHeight="20" Margin="0,0,0,6"
@@ -146,9 +152,9 @@
                              the disc 64px. -->
                         <Border Theme="{StaticResource SettingCardStyle}">
                             <Grid>
-                                <Border Background="{StaticResource SectionHueStudioWashBrush}" CornerRadius="11"/>
+                                <Border Background="{StaticResource TabHueWashBrush}" CornerRadius="11"/>
                                 <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
-                                        Background="{StaticResource SectionHueStudioBrush}"/>
+                                        Background="{StaticResource TabHueBrush}"/>
                                 <Grid Margin="16,12,16,12">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto"/>
@@ -158,7 +164,7 @@
                                     <Grid Grid.Column="0" Width="64" Height="64" VerticalAlignment="Center">
                                         <Border x:Name="SL_StatusGlow" CornerRadius="99" IsVisible="False" IsHitTestVisible="False"/>
                                         <Ellipse x:Name="SL_StatusDot" Width="64" Height="64" Fill="#3A3A52"
-                                                 Stroke="{StaticResource SectionHueStudioBorderBrush}" StrokeThickness="2"/>
+                                                 Stroke="{StaticResource TabHueBorderBrush}" StrokeThickness="2"/>
                                         <fx:IconGlyph Kind="Mic" Size="24" Foreground="{StaticResource TextLightBrush}"
                                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                     </Grid>
@@ -172,7 +178,7 @@
                                         <Button x:Name="BtnSL_OpenModels" IsVisible="False"
                                                 HorizontalAlignment="Left" Margin="0,7,0,0"
                                                 Theme="{StaticResource OutlineButton}"
-                                                BorderBrush="{StaticResource SectionHueStudioBorderBrush}"
+                                                BorderBrush="{StaticResource TabHueBorderBrush}"
                                                 Foreground="{DynamicResource TextSecondaryBrush}"
                                                 FontSize="11" Padding="10,4"
                                                 ToolTip.Tip="{loc:Str tooltip_open_models_folder}">
@@ -186,11 +192,11 @@
                         <!-- VOICE CONTROLS -->
                         <Border Theme="{StaticResource SettingCardStyle}">
                             <Grid>
-                                <Border Background="{StaticResource SectionHueStudioWashBrush}" CornerRadius="11"/>
+                                <Border Background="{StaticResource TabHueWashBrush}" CornerRadius="11"/>
                                 <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
-                                        Background="{StaticResource SectionHueStudioBrush}"/>
+                                        Background="{StaticResource TabHueBrush}"/>
                                 <StackPanel Margin="16,10,16,10">
-                                    <TextBlock Text="Voice controls" Foreground="{StaticResource SectionHueStudioBrush}"
+                                    <TextBlock Text="Voice controls" Foreground="{StaticResource TabHueBrush}"
                                                FontSize="10" FontWeight="Bold" Margin="0,0,0,8"/>
 
                                     <!-- Hardware + voice-mode summary. READ-ONLY: Settings > Devices has owned
@@ -207,10 +213,10 @@
                                                      pages. The glyphs stay OUTSIDE the strings - a translator
                                                      should never have to carry an emoji through nine files. -->
                                                 <TextBlock Text="{loc:Str set2_devices_mic_title}" FontSize="10" FontWeight="Bold"
-                                                           Foreground="{StaticResource SectionHueStudioBrush}" VerticalAlignment="Center"/>
+                                                           Foreground="{StaticResource TabHueBrush}" VerticalAlignment="Center"/>
                                                 <Button x:Name="BtnSL_OpenDeviceSettings" HorizontalAlignment="Right"
                                                         Theme="{StaticResource OutlineButton}"
-                                                        BorderBrush="{StaticResource SectionHueStudioBorderBrush}"
+                                                        BorderBrush="{StaticResource TabHueBorderBrush}"
                                                         Foreground="{DynamicResource TextSecondaryBrush}"
                                                         FontWeight="SemiBold" Padding="10,3" FontSize="10">
                                                     <TextBlock Text="{loc:Str set2_configure_in_settings}"/>
@@ -320,8 +326,8 @@
                                         <Button x:Name="BtnSL_Calibrate" Grid.Column="1"
                                                 FontSize="11" Padding="10,4" VerticalAlignment="Center"
                                                 Theme="{StaticResource OutlineButton}"
-                                                BorderBrush="{StaticResource SectionHueStudioBorderBrush}"
-                                                Foreground="{StaticResource SectionHueStudioBrush}"
+                                                BorderBrush="{StaticResource TabHueBorderBrush}"
+                                                Foreground="{StaticResource TabHueBrush}"
                                                 ToolTip.Tip="Tune the wake word to your own voice and mic — say 'Hey Bambi' a few times and it finds the right sensitivity. Re-run any time (new mic, noisy room).">
                                             <fx:IconLabel Kind="Options" Text="Calibrate"/>
                                         </Button>
@@ -335,9 +341,9 @@
                              so the divider lives INSIDE it and disappears with it. -->
                         <Border Theme="{StaticResource SettingCardStyle}">
                             <Grid>
-                                <Border Background="{StaticResource SectionHueStudioWashBrush}" CornerRadius="11"/>
+                                <Border Background="{StaticResource TabHueWashBrush}" CornerRadius="11"/>
                                 <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
-                                        Background="{StaticResource SectionHueStudioBrush}"/>
+                                        Background="{StaticResource TabHueBrush}"/>
                                 <StackPanel Margin="16,10,16,10">
 
                                     <Grid Background="Transparent">
@@ -353,7 +359,7 @@
                                         </StackPanel>
                                         <Button x:Name="BtnSL_TestMantra" Grid.Column="1"
                                                 Theme="{StaticResource OutlineButton}"
-                                                BorderBrush="{StaticResource SectionHueStudioBorderBrush}" Foreground="#90EE90"
+                                                BorderBrush="{StaticResource TabHueBorderBrush}" Foreground="#90EE90"
                                                 FontWeight="Bold" FontSize="12" Padding="14,7" VerticalAlignment="Center"
                                                 ToolTip.Tip="Fire a spoken mantra now.">
                                             <fx:IconLabel Kind="Mic" Text="Test mantra"/>
@@ -396,13 +402,13 @@
                              on a narrow window and nothing that teaches the feature may vanish with it. -->
                         <Border Theme="{StaticResource SettingCardStyle}">
                             <Grid>
-                                <Border Background="{StaticResource SectionHueStudioWashBrush}" CornerRadius="11"/>
+                                <Border Background="{StaticResource TabHueWashBrush}" CornerRadius="11"/>
                                 <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
-                                        Background="{StaticResource SectionHueStudioBrush}"/>
+                                        Background="{StaticResource TabHueBrush}"/>
                                 <StackPanel Margin="16,10,16,12">
                                     <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
                                         <fx:IconGlyph Kind="Lightbulb" Size="12" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                        <TextBlock Text="How it works" Foreground="{StaticResource SectionHueStudioBrush}"
+                                        <TextBlock Text="How it works" Foreground="{StaticResource TabHueBrush}"
                                                    FontSize="10" FontWeight="Bold" VerticalAlignment="Center"/>
                                     </StackPanel>
 
@@ -455,11 +461,11 @@
                 <!-- COMMAND CHEAT-SHEET (full width - genuinely rich content, not a dial rack) -->
                 <Border Theme="{StaticResource SettingCardStyle}" Margin="0,12,0,0">
                     <Grid>
-                        <Border Background="{StaticResource SectionHueStudioWashBrush}" CornerRadius="11"/>
+                        <Border Background="{StaticResource TabHueWashBrush}" CornerRadius="11"/>
                         <Border Width="3" HorizontalAlignment="Left" Margin="0,12" CornerRadius="0,2,2,0"
-                                Background="{StaticResource SectionHueStudioBrush}"/>
+                                Background="{StaticResource TabHueBrush}"/>
                         <StackPanel Margin="20,14,20,16">
-                            <TextBlock Text="WHAT YOU CAN SAY" Foreground="{StaticResource SectionHueStudioBrush}" FontSize="10" FontWeight="Bold" Margin="0,0,0,5"/>
+                            <TextBlock Text="WHAT YOU CAN SAY" Foreground="{StaticResource TabHueBrush}" FontSize="10" FontWeight="Bold" Margin="0,0,0,5"/>
                             <TextBlock Foreground="{DynamicResource TextMutedBrush}" FontSize="12" Margin="0,0,0,4" TextWrapping="Wrap"
                                        Text="Call her with your wake word (or push-to-talk), then say a command. Each line shows a few ways to say the same thing — any of them work:"/>
                             <TextBlock Foreground="{DynamicResource TextDimBrush}" FontSize="11" Margin="0,0,0,14" TextWrapping="Wrap"
