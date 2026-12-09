@@ -164,11 +164,16 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             _avatarGlow = null;
         }
 
+        private static readonly IBrush MutedIndicatorBrush = new global::Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromRgb(180, 180, 200));
+
         private void ShowAvatarMutedIndicator()
         {
             if (_speechBubble.IsVisible) return;
-            _txtSpeech.Inlines?.Clear();
-            _txtSpeech.Text = Loc.Get("avatar_muted_indicator");
+            // WPF Speech.cs:845-849: "MUTED" and a speaker, in a soft grey run.
+            _txtSpeech.Text = null;
+            _txtSpeech.Inlines ??= new global::Avalonia.Controls.Documents.InlineCollection();
+            _txtSpeech.Inlines.Clear();
+            _txtSpeech.Inlines.Add(new global::Avalonia.Controls.Documents.Run(Loc.Get("avatar_muted_indicator")) { Foreground = MutedIndicatorBrush });
             _txtSpeech.FontSize = 15;
             _speechBubble.IsVisible = true;
             _cancelMutedIndicator();

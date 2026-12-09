@@ -50,8 +50,8 @@ public partial class AvatarTubeWindow
             var modName = CoreMods.IsCCPDefault ? CoreMods.Service?.GetCompanionName() : null;
             name = !string.IsNullOrWhiteSpace(modName) ? modName : CoreMods.MakeModAware(name);
             var line = level == CompanionProgress.MaxLevel
-                ? $"{name} reached MAX LEVEL."
-                : $"{name} is now level {level}.";
+                ? $"{name} reached MAX LEVEL! *sparkles*"           // WPF Reactions.cs:557
+                : $"{name} is now level {level}! Keep going!";     // WPF Reactions.cs:561
             // Owner call A on #5440 (2026-11-18): a milestone earned in the post-panic quiet, or one a panic
             // retired on its way to the UI, is recorded silently in history: no bubble, no giggle.
             if (version != Volatile.Read(ref _levelReactionVersion) || PanicAftermath.TriggersSilenced())
