@@ -390,11 +390,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// the user's session folders.</summary>
         /// <summary>WPF MainWindow.RegisterExternallySavedSession (#614): a session written to CustomSessions
         /// after startup (the Graded Intake draft) joins the library and the rack now, not next launch.</summary>
-        internal void RegisterExternallySavedSession(Session session, string filePath)
+        /// A program reward passes <paramref name="announce"/> false: WPF's hop (MainWindow.SessionIO.cs:90-131)
+        /// only adds the row, it never moves the selection or writes a status line.
+        internal void RegisterExternallySavedSession(Session session, string filePath, bool announce = true)
         {
             var lib = SessionLibrary();
+            var keep = _selectedSession;
             if (lib.GetSession(session.Id) == null) lib.AddNewSession(session, filePath);
             UseSessionManager(lib);
+            if (!announce)
+            {
+                if (keep != null && lib.GetSession(keep.Id) is { } still) SelectSession(still);
+                return;
+            }
             SelectSession(lib.GetSession(session.Id) ?? session);
             ShowDropZoneStatus($"Session loaded: {session.Name}", isError: false);
         }
