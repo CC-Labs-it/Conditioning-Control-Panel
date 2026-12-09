@@ -44,12 +44,11 @@
        Border.Resources                ->  UserControl.Resources (one dictionary, and a template
                                            resolves its siblings there without ordering surprises)
 
-     FeatureCard/SplitFeatureCard Icons carry WPF's literal art (Resources/features/*.png); WPF's
-     mod-aware re-point of those icons lives in MainWindow.xaml.cs and is not ported.
-     ponytail: BrowserLoadingText starts hidden here. On WPF it is the prompt that stands in the
-     browser slot until BrowserLoadingText_Click creates the WebView2; this head puts the
-     cross-platform controls:WebHost in that slot from the start, so the prompt would sit straight
-     on top of the host's own panel. Show it again when the load-on-click flow is wired. -->
+     FeatureCard/SplitFeatureCard Icons carry WPF's literal art (Resources/features/*.png); the
+     mod-aware re-point (WPF MainWindow.xaml.cs:2685-2751) is MainShellWindow.ModTileArt.cs.
+     BrowserLoadingText starts hidden here and SettingsTabView.BrowserCard.cs SyncBrowserPrompt shows
+     it as WPF does (click to load, popped out, fullscreen, offline, crashed), hiding the native
+     host while it stands in the slot, since a web view draws over anything laid on it. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
@@ -699,8 +698,8 @@
                    as a background brush on an inner 11px Border so it follows the rounded corners
                    inside the 1px stroke (the outer Border's ClipToBounds does honour its
                    CornerRadius - DashboardShellGapTests proves it on LogoFaceLogo). Collapsed until IntakeNiche.PassCardImage() returns a bitmap.
-                   ponytail: the PNGs ship here; what is missing is the writer - WPF's
-                   MainWindow.UiUpdates.cs:1559 via IntakeNiche.PassCardImage(), neither ported. -->
+                   Written as WPF's MainWindow.UiUpdates.cs:1559 does, by MainShellWindow.IntakePassTile.cs
+                   (IntakePassCardImage: a mod's own intake/pass_card.png wins, else the niche's card). -->
               <Border x:Name="IntakePassArt" CornerRadius="11" IsVisible="False">
                 <Border.Background>
                   <ImageBrush Stretch="UniformToFill"
