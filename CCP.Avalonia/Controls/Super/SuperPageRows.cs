@@ -137,7 +137,7 @@ public static class SuperPageRows
     /// <summary>Scrawl on the bouncing text page (WPF BouncingTextFeatureControl.Scrawl.cs), Stamp size included.</summary>
     public static SuperOptionRows Scrawl()
     {
-        var r = new SuperOptionRows(SuperEffect.Scrawl, "ScrawlRows");
+        var r = new SuperOptionRows(SuperEffect.Scrawl, "ScrawlRows") { SliderSide = 10 };
         r.Slider("super_scrawl_life", ScrawlOptions.StampSecondsMin, ScrawlOptions.StampSecondsMax, 1,
             s => s.ScrawlStampSeconds, (s, v) => s.ScrawlStampSeconds = ScrawlOptions.ClampStampSeconds(R(v)),
             s => Loc.GetF("super_opt_seconds", s.ScrawlStampSeconds));
@@ -170,7 +170,7 @@ public static class SuperPageRows
     /// 2026-11-25: Undertow is not hosted on this head, so these stay folded behind "coming soon".</summary>
     public static SuperOptionRows Undertow()
     {
-        var r = new SuperOptionRows(SuperEffect.Undertow, "UndertowRows");
+        var r = new SuperOptionRows(SuperEffect.Undertow, "UndertowRows") { SliderSide = 10 };
         r.Slider("super_undertow_size", UndertowOptions.SizeMin, UndertowOptions.SizeMax, 5,
             s => s.UndertowLensSize, (s, v) => s.UndertowLensSize = UndertowOptions.ClampSize(UndertowOptions.Snap(v)), s => Pct(s.UndertowLensSize), owned: true);
         r.Slider("super_undertow_shrink", UndertowOptions.ShrinkMin, UndertowOptions.ShrinkMax, 5,
