@@ -1831,16 +1831,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static bool HasChaosShine(AmbientBubble b, bool variantSprite) =>
             b.Spec != null && !variantSprite && ChaosSkiaFxOverlay.Enabled;
         private static readonly IBrush HintBack = new ImmutableSolidColorBrush(Color.FromArgb(0xA0, 0x12, 0x0A, 0x18)), HintFore = new ImmutableSolidColorBrush(Color.FromRgb(0xFF, 0xE2, 0xF2));
+        /// <summary>WPF BubbleLayer.cs:380-388 (the default compositor path): 3.5 DIP, dashed 3 on 2 off in DIPs. A dash
+        /// style here counts in pen widths, so the 3 and 2 are divided by 3.5.</summary>
         internal static readonly IPen ShieldPen = new ImmutablePen(new ImmutableSolidColorBrush(Color.FromRgb(0x9C, 0xE8, 0xFF)), 3.5,
-            dashStyle: new ImmutableDashStyle(new[] { 3.0, 2.0 }, 0));
-        private static readonly Dictionary<uint, IPen> FuseCache = new();
+            dashStyle: new ImmutableDashStyle(new[] { 3.0 / 3.5, 2.0 / 3.5 }, 0));
+        private static readonly Dictionary<(uint, double), IPen> FuseCache = new();
+        /// <summary>WPF BubbleService.cs:5169 StrokeThickness 5 (BubbleLayer.cs:355 5 x dpi): the live bubble's fuse ring.</summary>
+        internal const double FuseRingDip = 5;
+        /// <summary>WPF BubbleService.cs:5292 StrokeThickness 4 (BubbleLayer.cs:409 4 x dpi): the rabbit's telegraph ring.</summary>
+        internal const double TelegraphRingDip = 4;
         private static readonly Dictionary<(uint, double), ValueTuple<IBrush>> TintCache = new();   // one brush per tint and Froth size, kept in a tuple as the old (fill, pen) pair was
 
         /// <summary>One pen per ring colour+opacity (a few hundred at most), so the render pass stays allocation-free.</summary>
-        internal static IPen FusePen(uint argb)
+        internal static IPen RingPen(uint argb, double thickness)
         {
-            if (FuseCache.TryGetValue(argb, out var p)) return p;
-            return FuseCache[argb] = new ImmutablePen(new ImmutableSolidColorBrush(Color.FromUInt32(argb)), 4);
+            var key = (argb, Math.Round(thickness, 3));
+            if (FuseCache.TryGetValue(key, out var p)) return p;
+            return FuseCache[key] = new ImmutablePen(new ImmutableSolidColorBrush(Color.FromUInt32(argb)), key.Item2);
         }
 
         /// <summary>One fill + pen per variant tint, built once (the render pass stays allocation-free).</summary>
@@ -2297,12 +2304,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                         using (dc.PushTransform(m))
                         using (dc.PushOpacity(Math.Clamp(b.DisplayFade * b.MotionFade * b.BaseOpacity, 0, 1)))   // WPF :4522 x _baseOpacity (Blindfold)
                         {
+                            // WPF BubbleService.cs:4446-4457: only the sprite carries the breathe, channel shrink and rotation; the
+                            // aura, the rings, the cracks, the shine, the tint, the face and the label are its siblings and keep
+                            // their own size (BubbleLayer.cs:180-415 draws them after the sprite transform is restored).
+                            var flatM = m.TryInvert(out var inv) ? inv : Matrix.Identity;
                             if (b.Spec != null && BubbleOverlay.Field.FreezeChaos)
                             {
+                                using (dc.PushTransform(flatM))
                                 using (dc.PushOpacity(BubbleOverlay.Field.FreezeAuraOpacity))
                                     dc.DrawEllipse(FreezeAura, null, new Point(cx, cy), (size + 6 * k) / 2, (size + 6 * k) / 2);
                             }
                             if (b.Spec?.IsBrittle == true)
+                            using (dc.PushTransform(flatM))
                             {
                                 if (BrittleGhostOpacity(b) is > 0 and var ghostOp && ChaosArt.Resolve("bubbles", b.Spec.MimicVariantId) is { } ghost)
                                     using (dc.PushOpacity(ghostOp / Math.Max(b.DisplayFade, 0.01)))   // undo the bubble fade: the ghost runs its own 0.6 -> 0
@@ -2336,6 +2349,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                                 }
                             }
                             BubbleOverlay.DrawNatashaWash(dc, b, cx, cy, size);   // WPF BubbleLayer.cs:254: Natasha's red blink across the body
+                            using var unscaledFurniture = dc.PushTransform(flatM);
                             if (b.Spec?.IsBrittle == true)
                             {
                                 var crack = BrittleCracks.GetValue(b, NewCracks);
@@ -2349,7 +2363,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                             if (HasChaosShine(b, variantImage != null))
                                 dc.DrawEllipse(ChaosShine, null, new Point(cx, cy), size / 2, size / 2);
                             if (b.Spec != null && variantImage == null)   // WPF hasTint (BubbleService.cs:3197): no tint over a variant sprite
-                                using (dc.PushTransform(m.TryInvert(out var flat) ? flat : Matrix.Identity))
                                 using (dc.PushOpacity(TintOpacity))
                                 {
                                     // WPF BubbleLayer.cs:277-288: over the sprite and the shine, under the face, unscaled and unrotated.
@@ -2359,7 +2372,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                             var hasFace = BubbleOverlay.TeaseFaces.TryGetValue(b, out var face);
                             var own = hasFace ? face.Frames[face.Animated
                                 ? (int)((Environment.TickCount64 - face.Start) / face.Delay % face.Frames.Count) : 0] : null;
-                            if (BubbleOverlay.FrothFaces.TryGetValue(b, out var stills)) using (dc.PushTransform(m.TryInvert(out var inverse) ? inverse : Matrix.Identity))
+                            if (BubbleOverlay.FrothFaces.TryGetValue(b, out var stills))
                             {
                                 // WPF BubbleLayer.Froth.cs:35-72: its own face first, then the stills it took in, circling inside the glass.
                                 int count = Math.Min(FrothRules.MaxPictures, stills.Count + (own != null ? 1 : 0));
@@ -2371,7 +2384,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                                         cx + slot.Dx * glass, cy + slot.Dy * glass, slot.Size * glass, disc: true, shine: false);
                                 }
                             }
-                            else if (own != null) using (dc.PushTransform(m.TryInvert(out var inverse) ? inverse : Matrix.Identity))
+                            else if (own != null)
                                 // WPF BubbleService.cs:5457: only the Tease gets the dark backing disc.
                                 DrawFace(dc, own, cx, cy, size * BubbleOverlay.FaceScale(b), disc: b.Spec?.IsTease == true, shine: true);
                             // WPF BubbleService.cs:4967-4975: the tease face sits under the label.
@@ -2383,16 +2396,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                             }
                             if (b.Spec is { IsDarter: true } rabbit && !b.Popping && b.TelegraphFraction > 0)
                             {
-                                double frac = b.TelegraphFraction, r = size / 2 * (1 + 0.30 * frac);
-                                using (dc.PushOpacity(0.85 * frac)) dc.DrawEllipse(null, FusePen(rabbit.Tint), new Point(cx, cy), r, r);
+                                // WPF BubbleLayer.cs:405-411: a 4 DIP ring of radius half x (1 + 0.30 x left), 0.85 x left opaque.
+                                double frac = b.TelegraphFraction, r = size / 2 * b.FrothScale * (1 + 0.30 * frac);
+                                using (dc.PushOpacity(0.85 * frac)) dc.DrawEllipse(null, BubbleOverlay.RingPen(rabbit.Tint, BubbleOverlay.TelegraphRingDip * k), new Point(cx, cy), r, r);
                             }
-                            if (b.FuseTotalMs > 0 && !b.Popping)   // WPF fuse ring: shrinks 1 -> 0.45; yellow, flash, red brink
+                            if (b.FuseTotalMs > 0 && !b.Popping)
                             {
-                                double rr = (size / 2 - 2) * (0.45 + 0.55 * b.FuseFraction);
-                                dc.DrawEllipse(null, FusePen(b.FuseRingArgb), new Point(cx, cy), rr, rr);
+                                // WPF BubbleLayer.cs:351-357 (BubbleService.cs:5165-5172, :4365-4368): a 5 DIP ring of radius
+                                // half x (0.45 + 0.55 x fuse left); yellow, the yellow-red flash, the red brink.
+                                double rr = size / 2 * b.FrothScale * (0.45 + 0.55 * b.FuseFraction);
+                                dc.DrawEllipse(null, BubbleOverlay.RingPen(b.FuseRingArgb, BubbleOverlay.FuseRingDip * k), new Point(cx, cy), rr, rr);
                             }
                             if (b.Spec?.IsEcho == true)   // WPF BubbleLayer.cs:371-376: the doubled, ghosted outline, offset 5,4 at 110 alpha
-                                dc.DrawEllipse(null, EchoPen(b.Spec.Tint, k), new Point(cx + 5 * k, cy + 4 * k), size / 2, size / 2);
+                                dc.DrawEllipse(null, EchoPen(b.Spec.Tint, k), new Point(cx + 5 * k, cy + 4 * k), size / 2 * b.FrothScale, size / 2 * b.FrothScale);
                         }
                         BubbleOverlay.DrawNatashaRing(dc, b, cx, cy, size, k);   // WPF BubbleLayer.cs:359: the mint ring, outside the shrink
                         if (BubbleOverlay.HintText(b) is { } hintText)   // WPF BubbleService.cs:5300-5340: pulsing 0.55-1 pill under the bubble
