@@ -76,7 +76,7 @@ public sealed class TabRowsR3Tests
     [Theory]
     [InlineData("BambiTakeoverTabView", 27)]
     [InlineData("HapticsTabView", 21)]
-    [InlineData("AwarenessTabView", 10)]
+    [InlineData("AwarenessTabView", 16)]
     [InlineData("LockdownTabView", 10)]
     [InlineData("ChasterTabView", 5)]
     [InlineData("RemoteControlTabView", 5)]

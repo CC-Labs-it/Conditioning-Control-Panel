@@ -503,7 +503,7 @@
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,14,0">
-                            <rows:RowLabel Text="{loc:Str setting_no_panic}" Emblem="Safe"/>
+                            <rows:RowLabel Text="{loc:StrBare setting_no_panic}" Emblem="Safe"/>
                             <TextBlock Text="{loc:StrBare tooltip_danger_completely_disables_panic_key_you_won}"
 
                                        Foreground="{DynamicResource TextMutedBrush}" FontSize="11"
