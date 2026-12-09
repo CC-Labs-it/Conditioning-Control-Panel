@@ -64,7 +64,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                         || string.Equals(Environment.GetEnvironmentVariable("CCP_MARQUEE_READS_FAST"), "1", StringComparison.Ordinal);
             Cadence = new MarqueeReadCadence { Fast = fast };
             if (fast) Serilog.Log.Information("[MarqueeReads] fast cadence armed (desk mode)");
-            _act = new BeatLoop(host, Step) { OnParked = Cancel };
+            _act = new BeatLoop(host, Step, pauseWhenInactive: false) { OnParked = Cancel };
             _loopTimer = new DispatcherTimer(DispatcherPriority.Background);
             _loopTimer.Tick += (_, _) => OnLoop();
             // WPF MarqueeRead_IsVisibleChanged stops the loop clock on hide and restarts it on show. Avalonia's
