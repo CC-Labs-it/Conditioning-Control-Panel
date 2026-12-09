@@ -207,6 +207,7 @@ public sealed class CompanionVoiceIdleTests
             Assert.Equal(0, reads);
             fire!();
             Assert.Equal(1, reads);
+            fire!();   // WPF Speech.cs:646-661: the preset's lead-in, then the bubble types
             while (tube.TypewriterFrame is { } twf) twf();   // presets type slowly (WPF Speech.cs:559)
             Assert.Equal("queued idle", tube.FindControl<TextBlock>("TxtSpeech")!.Text);
         }

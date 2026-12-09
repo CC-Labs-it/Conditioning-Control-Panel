@@ -178,6 +178,8 @@ public sealed class CompanionPersonalityZoneTests
             Assert.Equal(System.TimeSpan.FromSeconds(2), gap);
             Assert.NotNull(deliver);
             deliver!();
+            Assert.Equal(System.TimeSpan.FromSeconds(0.6), gap);   // WPF Speech.cs:646-661: the preset's lead-in
+            deliver!();
             while (tube.TypewriterFrame is { } frame) frame();
             Assert.Equal(Loc.Get("companion_spice_off_line"), text.Text);
         }

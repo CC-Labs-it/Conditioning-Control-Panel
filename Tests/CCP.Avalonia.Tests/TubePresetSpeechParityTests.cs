@@ -105,6 +105,7 @@ public sealed class TubePresetSpeechParityTests
         try
         {
             tube.Show();
+            tube.SpeechDelayScheduler = static (_, fire) => { fire(); return static () => { }; };   // WPF Speech.cs:646-661: past the 0.6 s lead-in
             tube.Giggle("fallback");
             var cue = Assert.Single(played);
             Assert.Contains(Assert.Single(names), new[] { "giggle1.MP3", "giggle2.MP3", "giggle3.MP3", "giggle4.MP3" });
@@ -164,6 +165,7 @@ public sealed class TubePresetSpeechParityTests
             }
             else if (scenario == 1)
             {
+                tube.SpeechDelayScheduler = static (_, fire) => { fire(); return static () => { }; };   // past the 0.6 s lead-in
                 tube.Giggle("prompted");
                 Assert.Equal(1, plays);
                 tube.Giggle("queued", unprompted: true);
@@ -173,6 +175,7 @@ public sealed class TubePresetSpeechParityTests
                 tube.EndSpeechBubble();
                 Assert.NotNull(deliver);
                 deliver!();
+                deliver!();   // the queued preset's own lead-in
                 Assert.Equal(1, plays);
                 plays = 0;
             }

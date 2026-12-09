@@ -66,7 +66,8 @@ public sealed class VoicedIdleBarkTests
         tube.SpeechClock = clock;
         CoreSession.IsEngineRunningProvider = () => true;
         TimeSpan delay = default;
-        tube.SpeechDelayScheduler = (d, _) => { delay = d; return () => { }; };
+        // WPF Speech.cs:646-661: a preset waits its 0.6 s lead-in (taken at once here); the gap is recorded.
+        tube.SpeechDelayScheduler = (d, f) => { if (d < TimeSpan.FromSeconds(2)) { f(); return () => { }; } delay = d; return () => { }; };
         BarkHead.Speak(new BarkSpeech("idle voice", clip, false, null, false, true), tube);
         while (tube.TypewriterFrame is { } twf) twf();   // presets type slowly (WPF Speech.cs:559)
         Assert.Equal("idle voice", tube.FindControl<TextBlock>("TxtSpeech")!.Text);
@@ -91,7 +92,8 @@ public sealed class VoicedIdleBarkTests
         CoreSettings.Current.CompanionSpeaksIdleWhenEngineOff = optedIn;
         Action? fire = null;
         TimeSpan delay = default;
-        tube.SpeechDelayScheduler = (d, f) => { delay = d; fire = f; return () => { }; };
+        // WPF Speech.cs:646-661: a preset waits its 0.6 s lead-in (taken at once here); the gap is held.
+        tube.SpeechDelayScheduler = (d, f) => { if (d < TimeSpan.FromSeconds(2)) { f(); return () => { }; } delay = d; fire = f; return () => { }; };
         tube.Giggle("foreground");
         while (tube.TypewriterFrame is { } typed) typed();
         if (!bubbleUp) tube.EndSpeechBubble();

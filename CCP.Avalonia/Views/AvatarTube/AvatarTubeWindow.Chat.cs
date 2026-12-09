@@ -63,6 +63,10 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 ApplySpeechBubblePlacement();
                 _speechBubble.IsVisible = true;
                 _isGiggling = true;
+                // WPF thinking is a ShowGiggle (Speech.cs:2825), so the phrase gets PlayEmotionForLine (:502):
+                // talk clips sized to the phrase, then a reaction, on an emote set; poses on a portrait.
+                if (IsAvatarVisibleOnScreen && !_isPlayingUninterruptibleClip)
+                    PlayEmotionForLine(null, null, _thinkingPhraseBase, null, silent: !MayVoice(false));
             }
 
             _thinkingTimer = new DispatcherTimer { Interval = ThinkingPhrases.TickInterval };

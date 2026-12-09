@@ -81,6 +81,7 @@ public sealed class CompanionQuietTests
             audio = 0;
             Assert.NotNull(pending);
             pending!();
+            pending!();   // WPF Speech.cs:646-661: the preset's lead-in, then the bubble types
             while (tube.TypewriterFrame is { } frame) frame();   // presets type slowly (WPF Speech.cs:559)
             Assert.Equal("queued sensing", tube.FindControl<TextBlock>("TxtSpeech")!.Text);
             Assert.Equal(0, audio);
