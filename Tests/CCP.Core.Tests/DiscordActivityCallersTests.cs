@@ -77,7 +77,9 @@ public sealed class DiscordActivityCallersTests : IDisposable
         {
             _rpc.SetActivity("Before playback");
             Assert.True(video.Trigger());
-            Assert.NotEqual("Watching", _rpc.CurrentState); // preroll isn't watching
+            // WPF PlayVideo prologue (VideoService.cs:3198): "Watching" from the start of the 1.3 s pre-roll.
+            Assert.Equal("Watching", _rpc.CurrentState);
+            Assert.Equal(0, host.Shows);
             clock.Advance(MandatoryVideoScheduler.PreRoll);
             Assert.Equal("Watching", _rpc.CurrentState);
             Assert.Equal("Mandatory viewing", _rpc.CurrentDetails);
