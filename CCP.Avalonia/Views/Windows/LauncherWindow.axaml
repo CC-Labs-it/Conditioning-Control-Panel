@@ -474,7 +474,7 @@
             </Button>
             <!-- WPF LauncherWindow.Lobby.cs:66-86, 131-141: the drop is a popup over the chip holding a glass card of
                  up to six table rows and "Open lobby"; LauncherWindow.Lobby.cs fills it. -->
-            <Popup x:Name="LobbyDrop" PlacementTarget="LobbyChip" Placement="Top" VerticalOffset="-8" IsLightDismissEnabled="True">
+            <Popup x:Name="LobbyDrop" PlacementTarget="LobbyChip" Placement="TopEdgeAlignedLeft" VerticalOffset="-8" IsLightDismissEnabled="True">
                 <Border x:Name="LobbyDropShell" Width="380" CornerRadius="16" Padding="12" Background="#F2160B22"
                         BorderBrush="#40FFFFFF" BorderThickness="1">
                     <StackPanel x:Name="LobbyDropRows"/>

@@ -261,7 +261,7 @@ public sealed class LauncherWindowTests
             Assert.Contains("Fredoka", chipWords.FontFamily.ToString());
             // WPF Lobby.cs:66-75, 131-141: a popup over the chip, 8 px up, holding the glass card.
             Assert.True(launcher.LobbyDropPopup.IsOpen);
-            Assert.Equal(PlacementMode.Top, launcher.LobbyDropPopup.Placement);
+            Assert.Equal(PlacementMode.TopEdgeAlignedLeft, launcher.LobbyDropPopup.Placement);   // WPF Top: above the chip, left edges aligned
             Assert.Equal(-8, launcher.LobbyDropPopup.VerticalOffset);
             var shellCard = Assert.IsType<Border>(launcher.LobbyDropPopup.Child);
             Assert.Equal(global::Avalonia.Media.Color.Parse("#F2160B22"), ((global::Avalonia.Media.ISolidColorBrush)shellCard.Background!).Color);
