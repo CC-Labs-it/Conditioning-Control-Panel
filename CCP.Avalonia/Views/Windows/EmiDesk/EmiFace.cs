@@ -61,6 +61,46 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             set { if (_flat == value) return; _flat = value; InvalidateVisual(); }
         }
 
+        /// <summary>WPF EmiFace.Blink's closed frame length (EmiFace.cs:301).</summary>
+        internal const int BlinkMs = 110;
+
+        private global::Avalonia.Threading.DispatcherTimer? _blinkTimer;
+        private string? _blinkRestore;
+
+        /// <summary>
+        /// WPF EmiFace.Blink (EmiFace.cs:291-327): a single eye-blink on whatever face is up, 110 ms of <c>-_-</c> then
+        /// back, the middle frame of the canon <c>blink</c> chain. Safe to call while a chain runs (the chain's next frame
+        /// simply wins); a second call restarts the timer rather than stacking.
+        /// </summary>
+        public void Blink()
+        {
+            try
+            {
+                var restore = Face;
+                if (string.IsNullOrEmpty(restore) || restore == "-_-") restore = "0_0";
+                _blinkTimer?.Stop();
+                Face = "-_-";
+                if (_blinkTimer == null)
+                {
+                    _blinkTimer = new global::Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(BlinkMs) };
+                    _blinkTimer.Tick += OnBlinkTick;
+                }
+                _blinkRestore = restore;
+                _blinkTimer.Start();
+            }
+            catch (Exception ex) { Log.Debug(ex, "[EmiDesk] Blink failed"); }
+        }
+
+        private void OnBlinkTick(object? sender, EventArgs e)
+        {
+            try
+            {
+                _blinkTimer?.Stop();
+                if (Face == "-_-") Face = _blinkRestore ?? "0_0";
+            }
+            catch (Exception ex) { Log.Debug(ex, "[EmiDesk] Blink tick failed"); }
+        }
+
         protected override Size MeasureOverride(Size availableSize)
         {
             double w = double.IsInfinity(availableSize.Width) ? VirtualWidth : availableSize.Width;
