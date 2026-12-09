@@ -18,6 +18,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+             xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
              xmlns:appset="clr-namespace:ConditioningControlPanel.Avalonia.Views.Controls.AppSettings"
              x:Class="ConditioningControlPanel.Avalonia.Views.Tabs.AppSettingsTabView"
              mc:Ignorable="d"
@@ -105,8 +106,9 @@
         <!-- ====================== mini-rail + scrolling body ==================== -->
         <Grid Grid.Row="1" ColumnDefinitions="Auto,*">
 
-            <!-- Table of contents. Fixed width, does not scroll with the body. -->
-            <Border Grid.Column="0" Width="186" Margin="0,0,16,0" VerticalAlignment="Top"
+            <!-- Table of contents. Fixed width, does not scroll with the body. 206 since the
+                 pills took the 16 px row label look (WPF 7.4.5; was 186). -->
+            <Border Grid.Column="0" Width="206" Margin="0,0,16,0" VerticalAlignment="Top"
                     Background="{DynamicResource SurfaceBgBrush}" BorderBrush="#2A2A46"
                     BorderThickness="1" CornerRadius="12" Padding="8,10">
                 <StackPanel>
@@ -120,8 +122,7 @@
                             <Ellipse Width="8" Height="8" Margin="0,0,8,0" VerticalAlignment="Center"
                                      Fill="{StaticResource SectionHueGeneralBrush}"/>
                             <fx:IconGlyph Grid.Column="1" Kind="Options" Size="13" Margin="0,0,7,0" VerticalAlignment="Center"/>
-                            <TextBlock Grid.Column="2" Text="{loc:Str set2_section_general}" VerticalAlignment="Center"
-                                       TextTrimming="CharacterEllipsis"/>
+                            <rows:DoorLabel Grid.Column="2" HueKey="SectionHueGeneralBrush" Text="{loc:Str set2_section_general}"/>
                         </Grid>
                     </RadioButton>
 
@@ -131,8 +132,7 @@
                             <Ellipse Width="8" Height="8" Margin="0,0,8,0" VerticalAlignment="Center"
                                      Fill="{StaticResource SectionHueAudioBrush}"/>
                             <fx:IconGlyph Grid.Column="1" Kind="Speaker2" Size="13" Margin="0,0,7,0" VerticalAlignment="Center"/>
-                            <TextBlock Grid.Column="2" Text="{loc:Str set2_section_audio}" VerticalAlignment="Center"
-                                       TextTrimming="CharacterEllipsis"/>
+                            <rows:DoorLabel Grid.Column="2" HueKey="SectionHueAudioBrush" Text="{loc:Str set2_section_audio}"/>
                         </Grid>
                     </RadioButton>
 
@@ -142,8 +142,7 @@
                             <Ellipse Width="8" Height="8" Margin="0,0,8,0" VerticalAlignment="Center"
                                      Fill="{StaticResource SectionHueDevicesBrush}"/>
                             <fx:IconGlyph Grid.Column="1" Kind="Camera" Size="13" Margin="0,0,7,0" VerticalAlignment="Center"/>
-                            <TextBlock Grid.Column="2" Text="{loc:Str set2_section_devices}" VerticalAlignment="Center"
-                                       TextTrimming="CharacterEllipsis"/>
+                            <rows:DoorLabel Grid.Column="2" HueKey="SectionHueDevicesBrush" Text="{loc:Str set2_section_devices}"/>
                         </Grid>
                     </RadioButton>
 
@@ -153,8 +152,7 @@
                             <Ellipse Width="8" Height="8" Margin="0,0,8,0" VerticalAlignment="Center"
                                      Fill="{StaticResource SectionHueDevicesBrush}"/>
                             <fx:IconGlyph Grid.Column="1" Kind="Desktop" Size="12" Margin="0,0,7,0" VerticalAlignment="Center"/>
-                            <TextBlock Grid.Column="2" Text="{loc:Str settings_section_monitors}" VerticalAlignment="Center"
-                                       TextTrimming="CharacterEllipsis"/>
+                            <rows:DoorLabel Grid.Column="2" HueKey="SectionHueDevicesBrush" Text="{loc:Str settings_section_monitors}"/>
                         </Grid>
                     </RadioButton>
 
@@ -164,8 +162,7 @@
                             <Ellipse Width="8" Height="8" Margin="0,0,8,0" VerticalAlignment="Center"
                                      Fill="{StaticResource SectionHuePerformanceBrush}"/>
                             <fx:IconGlyph Grid.Column="1" Kind="Flash" Size="13" Margin="0,0,7,0" VerticalAlignment="Center"/>
-                            <TextBlock Grid.Column="2" Text="{loc:Str set2_section_performance}" VerticalAlignment="Center"
-                                       TextTrimming="CharacterEllipsis"/>
+                            <rows:DoorLabel Grid.Column="2" HueKey="SectionHuePerformanceBrush" Text="{loc:Str set2_section_performance}"/>
                         </Grid>
                     </RadioButton>
 
@@ -175,8 +172,7 @@
                             <Ellipse Width="8" Height="8" Margin="0,0,8,0" VerticalAlignment="Center"
                                      Fill="{StaticResource SectionHueNotificationsBrush}"/>
                             <fx:IconGlyph Grid.Column="1" Kind="Alert" Size="13" Margin="0,0,7,0" VerticalAlignment="Center"/>
-                            <TextBlock Grid.Column="2" Text="{loc:Str set2_section_notifications}" VerticalAlignment="Center"
-                                       TextTrimming="CharacterEllipsis"/>
+                            <rows:DoorLabel Grid.Column="2" HueKey="SectionHueNotificationsBrush" Text="{loc:Str set2_section_notifications}"/>
                         </Grid>
                     </RadioButton>
 
@@ -192,8 +188,7 @@
                             <Ellipse Width="8" Height="8" Margin="0,0,8,0" VerticalAlignment="Center"
                                      Fill="{StaticResource SectionHueEmiDeskBrush}"/>
                             <fx:IconGlyph Grid.Column="1" Kind="Tv" Size="13" Margin="0,0,7,0" VerticalAlignment="Center"/>
-                            <TextBlock Grid.Column="2" Text="{loc:Str set2_section_emidesk}" VerticalAlignment="Center"
-                                       TextTrimming="CharacterEllipsis"/>
+                            <rows:DoorLabel Grid.Column="2" HueKey="SectionHueEmiDeskBrush" Text="{loc:Str set2_section_emidesk}"/>
                         </Grid>
                     </RadioButton>
 
@@ -203,8 +198,7 @@
                             <Ellipse Width="8" Height="8" Margin="0,0,8,0" VerticalAlignment="Center"
                                      Fill="{StaticResource SectionHueAccountBrush}"/>
                             <fx:IconGlyph Grid.Column="1" Kind="Heart" Size="13" Margin="0,0,7,0" VerticalAlignment="Center"/>
-                            <TextBlock Grid.Column="2" Text="{loc:Str settings_section_plans}" VerticalAlignment="Center"
-                                       TextTrimming="CharacterEllipsis"/>
+                            <rows:DoorLabel Grid.Column="2" HueKey="SectionHueAccountBrush" Text="{loc:Str settings_section_plans}"/>
                         </Grid>
                     </RadioButton>
 
@@ -214,8 +208,7 @@
                             <Ellipse Width="8" Height="8" Margin="0,0,8,0" VerticalAlignment="Center"
                                      Fill="{StaticResource SectionHueDataBrush}"/>
                             <fx:IconGlyph Grid.Column="1" Kind="Save" Size="13" Margin="0,0,7,0" VerticalAlignment="Center"/>
-                            <TextBlock Grid.Column="2" Text="{loc:Str set2_section_data}" VerticalAlignment="Center"
-                                       TextTrimming="CharacterEllipsis"/>
+                            <rows:DoorLabel Grid.Column="2" HueKey="SectionHueDataBrush" Text="{loc:Str set2_section_data}"/>
                         </Grid>
                     </RadioButton>
 
@@ -225,8 +218,7 @@
                             <Ellipse Width="8" Height="8" Margin="0,0,8,0" VerticalAlignment="Center"
                                      Fill="{StaticResource SectionHueUpdatesBrush}"/>
                             <fx:IconGlyph Grid.Column="1" Kind="ArrowCircleUp" Size="13" Margin="0,0,7,0" VerticalAlignment="Center"/>
-                            <TextBlock Grid.Column="2" Text="{loc:Str set2_section_updates}" VerticalAlignment="Center"
-                                       TextTrimming="CharacterEllipsis"/>
+                            <rows:DoorLabel Grid.Column="2" HueKey="SectionHueUpdatesBrush" Text="{loc:Str set2_section_updates}"/>
                         </Grid>
                     </RadioButton>
                 </StackPanel>
