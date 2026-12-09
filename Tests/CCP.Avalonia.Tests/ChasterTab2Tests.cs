@@ -188,6 +188,42 @@ public sealed class ChasterTab2Tests
         return Task.CompletedTask;
     }));
 
+    // WPF ChasterTabView.xaml:518-560: the punched hole and the pin are children of the rotated sheet Grid, so they
+    // tilt with the paper and ride its swing; beside it they stood still while the paper moved under them.
+    [Fact]
+    public Task ThePinSitsInsideTheRotatedSheet() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        var tab = new ChasterTabView();
+        var sheet = tab.FindControl<Control>("Sheet")!;
+        if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } evidence)
+        {
+            // the sheet with a week on it, every ancestor shown, drawn at 2x with its tilt
+            var w = new Window { Width = 1200, Height = 800, Content = tab };
+            w.Show();
+            try
+            {
+                tab.BuildCalendar((DateTime.Today.AddDays(-3), DateTime.Today.AddDays(4)), DateTime.Today);
+                for (Visual? v = tab.FindControl<Control>("CalendarRow"); v != null && v != tab; v = global::Avalonia.VisualTree.VisualExtensions.GetVisualParent(v)) v.IsVisible = true;
+                Dispatcher.UIThread.RunJobs();
+                var row = tab.FindControl<Control>("CalendarRow")!;
+                var px = new PixelSize((int)Math.Ceiling(row.Bounds.Width * 2) + 8, (int)Math.Ceiling(row.Bounds.Height * 2) + 8);
+                using var rtb = new global::Avalonia.Media.Imaging.RenderTargetBitmap(px, new Vector(192, 192));
+                rtb.Render(row);
+                Directory.CreateDirectory(evidence);
+                rtb.Save(Path.Combine(evidence, "chaster-sheet-pin.png"));
+            }
+            finally { w.Content = null; w.Close(); }
+        }
+        foreach (var name in new[] { "SheetHole", "SheetPin" })
+        {
+            var pin = tab.FindControl<global::Avalonia.Controls.Shapes.Ellipse>(name);
+            Assert.NotNull(pin);
+            Assert.Same(sheet, pin!.Parent);
+        }
+        Assert.Same(sheet, tab.FindControl<Control>("SheetBody")!.Parent);
+        return Task.CompletedTask;
+    });
+
     // WPF ChasterTabView.xaml.cs:99: the ticks run only while the page is on screen.
     [Fact]
     public Task HidingTheTabStopsBothTicksAndShowingResumesThem() => AvaloniaTestDispatcher.RunAsync(() => Run((_, _, _) =>
