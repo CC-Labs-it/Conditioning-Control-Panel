@@ -1846,9 +1846,9 @@ namespace ConditioningControlPanel.Avalonia
                     }
                 };
                 SeedLevelAchievements(Achievements);
+                Platform.ActivityIdleSource.Start();   // WPF App.xaml.cs:2864: the tracker runs before the bark sources hear its flip
                 StartQuests();
                 Platform.CompanionHead.Start();   // WPF App.Companion: switch seams, companion XP, drain, level-up
-                Platform.ActivityIdleSource.Start();   // WPF App.xaml.cs:2864, before the bark sources wire its edge
                 Platform.BarkHead.Start();        // WPF App.Bark (App.xaml.cs:313/336/604/2826): rules, gate, sources
                 // WPF App.xaml.cs:290: a game.* palette row is listed only when this head can start it.
                 SettingsPaletteIndex.GameAvailableProvider = Views.Windows.LauncherWindow.CanStartGame;

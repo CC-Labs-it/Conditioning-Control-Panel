@@ -10,9 +10,9 @@ namespace ConditioningControlPanel.Services
     /// the head's (Windows GetLastInputInfo as WPF, X11 XScreenSaver, Wayland ext-idle-notify or Mutter's
     /// IdleMonitor); a failed or missing reading counts as active, as WPF's failed GetLastInputInfo does.
     /// Readers: <see cref="ProgressionBank"/> (passive XP while idle), the heartbeat's is_active and the
-    /// IdleStateChanged bark.
+    /// IdleStateChanged bark through <see cref="IdleSignal"/>.
     /// </summary>
-    public sealed class ActivityIdleTracker
+    public sealed class ActivityIdleTracker : IIdleSource
     {
         /// <summary>WPF ActivityTracker.IdleThresholdSeconds: 3 minutes.</summary>
         public const int IdleThresholdSeconds = 180;

@@ -45,6 +45,7 @@ internal static class ActivityIdleSource
     {
         Stop();
         var tracker = ActivityIdleTracker.Current = new ActivityIdleTracker(Read);
+        IdleSignal.Source = tracker;   // the IdleStateChanged bark listens here (BarkHead), whichever starts first
         _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(ActivityIdleTracker.CheckIntervalSeconds) };
         _timer.Tick += (_, _) => tracker.Tick();
         _timer.Start();
@@ -56,5 +57,6 @@ internal static class ActivityIdleSource
     {
         _timer?.Stop();
         _timer = null;
+        IdleSignal.Source = null;   // WPF disposes the tracker: no flip reaches a listener after exit
     }
 }

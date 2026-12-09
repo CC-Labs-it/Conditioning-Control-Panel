@@ -12,6 +12,29 @@ namespace CCP.Core.Tests;
 [Collection(SessionStatics.Name)]
 public sealed class ActivityIdleTrackerTests
 {
+    [Fact]   // the IdleStateChanged bark (lane s4) listens on IdleSignal: the tracker is its source
+    public void TheTrackerIsTheIdleSignalSource()
+    {
+        var previous = IdleSignal.Source;
+        int? idle = 0;
+        var tracker = new ActivityIdleTracker(() => idle);
+        var heard = new List<bool>();
+        EventHandler<bool> h = (_, v) => heard.Add(v);
+        IdleSignal.IdleStateChanged += h;
+        try
+        {
+            IdleSignal.Source = tracker;
+            idle = 180; tracker.Tick();
+            idle = 0; tracker.Tick();
+            Assert.Equal(new[] { true, false }, heard);
+            Assert.False(IdleSignal.Source!.IsIdle);
+            IdleSignal.Source = null;
+            idle = 180; tracker.Tick();   // detached: nothing reaches a listener
+            Assert.Equal(2, heard.Count);
+        }
+        finally { IdleSignal.IdleStateChanged -= h; IdleSignal.Source = previous; }
+    }
+
     [Fact]
     public void TheNumbersAreWpfs()
     {
