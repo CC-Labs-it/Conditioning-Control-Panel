@@ -332,6 +332,7 @@ public sealed class PanicSurfacesTests
         "shell-hero",
         "camera",
         "help-popover",
+        "notification-history",
         "help-tooltips",
         "chaster-hold",
         "chaos",

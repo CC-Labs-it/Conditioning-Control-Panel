@@ -1348,6 +1348,30 @@
                             </ControlTemplate>
                         </Button.Template>
                     </Button>
+                    <!-- Notification history (ccp-bugs #1688): collapsed until a toast has shown,
+                         then opens the last 50. Painted by MainShellWindow.NotificationHistory.cs. -->
+                    <Button x:Name="BtnNotificationHistory" Click="BtnNotificationHistory_Click" Cursor="Hand"
+                            Margin="10,0,0,0" Width="26" Height="26" IsVisible="False"
+                            ToolTip.Tip="{loc:Str notif_history_tip}"
+                            AutomationProperties.Name="{loc:Str notif_history_tip}">
+                        <Button.Styles>
+                            <Style Selector="Button:pointerover /template/ Border#HistoryChip">
+                                <Setter Property="Background" Value="#2D2D50"/>
+                                <Setter Property="BorderBrush" Value="#5D5D80"/>
+                            </Style>
+                        </Button.Styles>
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Grid Background="Transparent" Width="26" Height="26">
+                                    <Border x:Name="HistoryChip" Background="#3D1A3D" CornerRadius="6"
+                                            BorderBrush="#3D3D60" BorderThickness="1"/>
+                                    <fx:IconGlyph Kind="Alert" Size="13"
+                                                  Foreground="{DynamicResource PinkBrush}"
+                                                  HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Grid>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
                     <!-- Re-homed from the row-2 button grid Phase 1 deleted. BtnMainHelp is a
                          tutorial spotlight target (TutorialService.cs) - the name must survive. -->
                     <Button x:Name="BtnMainHelp" Content="?" Click="BtnMainHelp_Click"
