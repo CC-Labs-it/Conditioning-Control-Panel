@@ -56,6 +56,7 @@
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
              xmlns:features="clr-namespace:ConditioningControlPanel.Avalonia.Views.Features"
              xmlns:controls="clr-namespace:ConditioningControlPanel.Avalonia.Views.Controls"
+             xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
              x:Class="ConditioningControlPanel.Avalonia.Views.Tabs.SettingsTabView">
 
   <UserControl.Resources>
@@ -504,8 +505,11 @@
                              Foreground="{DynamicResource PinkBrush}" Margin="0,0,0,10"/>
                   <TextBlock x:Name="ClickChoiceDescription" FontSize="13" LineHeight="20" Foreground="White"
                              TextWrapping="Wrap" Margin="0,0,0,14"/>
-                  <CheckBox x:Name="InvertDashboardClicks" Cursor="Hand" Content="{loc:Str dash_click_invert}"
-                            Foreground="White" FontSize="13"/>
+                  <CheckBox x:Name="InvertDashboardClicks" Cursor="Hand"
+                            Foreground="White" FontSize="13" VerticalContentAlignment="Center">
+                    <rows:RowLabel Text="{loc:Str dash_click_invert}" Emblem="Click"
+                                   IsOn="{Binding #InvertDashboardClicks.IsChecked}"/>
+                  </CheckBox>
                   <TextBlock Text="{loc:Str dash_click_pages_pin}" FontSize="12" LineHeight="18"
                              Foreground="#CCCCDF" TextWrapping="Wrap" Margin="0,14,0,0"/>
                 </StackPanel>
