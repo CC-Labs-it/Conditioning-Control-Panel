@@ -74,6 +74,51 @@ public sealed partial class AvatarTubeWindowingTests
             Assert.True(Win32Overlay.PassesThrough(rects, seam.Right + 5, below), "the clear margin past the seam is kept by the tube");
     });
 
+    /// <summary>Owner desk run 2026-12-09: with the dressing room open, the strip of the sheet under her
+    /// clear margin took no clicks. The hook's pass-through reaches this app's own windows only, and the
+    /// sheet is a web view (another process). Attached, the margin is cut out of the WINDOW (a region):
+    /// the dock side and the plate stay, the margin past the seam is no longer the tube's at all.</summary>
+    [Fact]
+    public System.Threading.Tasks.Task TheAttachedTubesMarginOverTheShellIsCutOutOfTheWindow() => Run(detached: false, (main, tube) =>
+    {
+        tube.FindControl<Border>("BtnAvatarGeneration")!.IsVisible = true;   // the pill pushes the hanger past the seam
+        tube.FindControl<Border>("BtnDressingRoom")!.IsVisible = true;
+        Dispatcher.UIThread.RunJobs();
+        var sent = new List<PixelRect[]?>();
+        tube.DockRegionWriter = sent.Add;
+        tube.ApplyInputShape();
+
+        var region = tube.DockRegion;
+        Assert.NotNull(region);
+        Assert.Same(region, sent[^1]);
+        var seam = Assert.IsType<PixelRect>(tube.InputRect);
+        var plate = Box(tube, "TitleBox");
+        var hanger = Box(tube, "BtnDressingRoom");
+        Assert.True(hanger.Right > seam.Right, $"hanger {hanger} sits inside the seam {seam}: the test no longer covers the overlap");
+
+        Assert.True(TubeInputShape.Hits(region, seam.X + seam.Width / 2, seam.Y + seam.Height / 2), "the dock side left the window");
+        Assert.True(TubeInputShape.Hits(region, hanger.X + hanger.Width / 2, hanger.Y + hanger.Height / 2), "the hanger left the window");
+        int width = (int)Math.Round(tube.Width), height = (int)Math.Round(tube.Height);
+        Assert.True(seam.Right + 5 < width, "no margin past the seam: the test covers nothing");
+        foreach (var y in new[] { 2, plate.Y / 2, plate.Y - 3, Math.Min(plate.Bottom + 40, height - 2) })
+            if (y < plate.Y || y >= plate.Bottom)
+                Assert.False(TubeInputShape.Hits(region, seam.Right + 5, y), $"margin point ({seam.Right + 5}, {y}) is still the tube's window");
+
+        int count = sent.Count;
+        tube.ApplyInputShape();   // unchanged: not sent again
+        Assert.Equal(count, sent.Count);
+    });
+
+    [Fact]
+    public System.Threading.Tasks.Task ADetachedTubeKeepsItsWholeWindow() => Run(detached: true, (main, tube) =>
+    {
+        var sent = new List<PixelRect[]?>();
+        tube.DockRegionWriter = sent.Add;
+        tube.ApplyInputShape();
+        Assert.Null(tube.DockRegion);
+        Assert.Null(sent[^1]);
+    });
+
     /// <summary>A control's laid-out box in the tube window's px.</summary>
     private static PixelRect Box(AvatarTubeWindow tube, string name)
     {

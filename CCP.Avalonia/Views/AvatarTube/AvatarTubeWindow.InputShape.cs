@@ -39,6 +39,16 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         private PixelRect[]? _appliedShape;
         private bool _shapePending;
 
+        /// <summary>The attached tube's window region (window px) as last computed; null = the whole
+        /// window (detached, or no dock cut). See <see cref="TubeInputShape.DockRegion"/>.</summary>
+        internal PixelRect[]? DockRegion { get; private set; }
+
+        /// <summary>Test seam: observes the window region instead of handing it to user32.</summary>
+        internal Action<PixelRect[]?>? DockRegionWriter { get; set; }
+
+        private PixelRect[]? _appliedRegion;
+        private bool _regionApplied;
+
         private void InitInputShape()
         {
             // Any layout pass is a candidate change: the chat input; a card; a new avatar pose; a
@@ -132,6 +142,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 var backend = X11Overlay.BackendOf(TryGetPlatformHandle());
                 var shape = ComputeInputShape();
                 InputRects = shape;   // Windows reads it in its hit-test hook; nothing is sent there
+                ApplyDockRegion(backend);
                 if (backend == OverlayBackend.Win32 && InputShapeWriter is null) return;
                 if (TubeInputShape.SameRects(shape, _appliedShape)) return;
                 if (InputShapeWriter is { } write) write(shape);
@@ -139,6 +150,19 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 _appliedShape = shape;
             }
             catch (Exception ex) { Log.Debug(ex, "AvatarTube: input shape failed"); }
+        }
+
+        /// <summary>Windows only: cuts her clear margin over the shell out of the window, so a web view
+        /// under it takes its own clicks. Sent only when it changed.</summary>
+        private void ApplyDockRegion(OverlayBackend backend)
+        {
+            if (backend != OverlayBackend.Win32 && DockRegionWriter is null) return;
+            var region = DockRegion;
+            if (_regionApplied && (region is null ? _appliedRegion is null : TubeInputShape.SameRects(region, _appliedRegion))) return;
+            if (DockRegionWriter is { } write) write(region);
+            else if (TryGetPlatformHandle() is not { HandleDescriptor: "HWND", Handle: var hwnd } || !Win32Overlay.SetWindowRegion(hwnd, region)) return;
+            _appliedRegion = region;
+            _regionApplied = true;
         }
 
         /// <summary>The painted parts of the tube, in window px: the tube art's alpha, then the box of
@@ -173,6 +197,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                     if (WindowBox(child, s) is { } box) TubeInputShape.AddBox(child.Name == "TitleBox" ? solid : rects, box);
                 }
 
+            DockRegion = _isAttached && InputRect is { } dock ? TubeInputShape.DockRegion(window, dock, solid) : null;
             return TubeInputShape.Finish(rects, window, _isAttached ? InputRect : null, solid);
         }
 

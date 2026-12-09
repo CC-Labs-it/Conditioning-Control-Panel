@@ -376,6 +376,14 @@ internal static class Win32Overlay
     internal static bool SetWindowInputRegion(TopLevel window, IntPtr hwnd, global::Avalonia.PixelRect[]? rects)
     {
         if (!OperatingSystem.IsWindows() || !SetClickThrough(window, hwnd, false)) return false;
+        return SetWindowRegion(hwnd, rects);
+    }
+
+    /// <summary>The window region alone (window px; null = the whole window), with no style change:
+    /// what lies outside it is not part of the window, for painting and for the mouse alike.</summary>
+    internal static bool SetWindowRegion(IntPtr hwnd, global::Avalonia.PixelRect[]? rects)
+    {
+        if (!OperatingSystem.IsWindows() || hwnd == IntPtr.Zero) return false;
         if (rects is null) return SetWindowRgn(hwnd, IntPtr.Zero, true) != 0;
         var region = CreateRectRgn(0, 0, 0, 0);
         if (region == IntPtr.Zero) return false;
