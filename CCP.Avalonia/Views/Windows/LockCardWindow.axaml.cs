@@ -187,6 +187,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // Both MUST tunnel: the bubbling versions run after TextBox's own handling, which is
             // exactly the bug #734 fixed on the WPF side.
             _txtInput.AddHandler(KeyDownEvent, TxtInput_PreviewKeyDown, RoutingStrategies.Tunnel);
+            // The key up that ends a held blocked gesture (WPF e.IsRepeat; see TxtInput_PreviewKeyDown).
+            AddHandler(KeyUpEvent, (_, e) => { if (e.Key == _heldRejectKey) _heldRejectKey = null; },
+                RoutingStrategies.Tunnel, handledEventsToo: true);
+            Deactivated += (_, _) => _heldRejectKey = null;
             _txtInput.AddHandler(TextInputEvent, (_, e) =>
             {
                 _keystrokes += Math.Max(1, e.Text?.Length ?? 1);
@@ -408,20 +412,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             if (!IsBlockedInputGesture(e.Key, e.KeyModifiers)) return;
 
-            // Auto-repeat: still swallowed, but WITHOUT the feedback. Holding Ctrl+Z fires ~30 of
-            // these a second and each RejectCheat starts an animation on a fullscreen window.
-            // The first press already shook the card, which is all the "no" the user needs.
-            // ponytail: Avalonia's KeyEventArgs has no IsRepeat, so the throttle is by elapsed time
-            // instead — same effect, one shake per burst.
-            var now = DateTime.UtcNow;
-            var repeat = now - _lastRejectAt < TimeSpan.FromMilliseconds(400);
-            _lastRejectAt = now;
+            // Auto-repeat: still swallowed, but WITHOUT the feedback (WPF :260 `e.IsRepeat`). Holding
+            // Ctrl+Z fires ~30 of these a second and each RejectCheat starts an animation on every
+            // fullscreen card. The first press already shook every card. Avalonia's KeyEventArgs has
+            // no IsRepeat, so a repeat is what the OS repeat is: a down of the key already held, with
+            // no key up between. Separate quick presses each shake, as in WPF.
+            var repeat = _heldRejectKey == e.Key;
+            _heldRejectKey = e.Key;
 
             e.Handled = true;
             if (!repeat) RejectCheat($"key {e.KeyModifiers}+{e.Key}");
         }
 
-        private DateTime _lastRejectAt = DateTime.MinValue;
+        /// <summary>The blocked gesture key held down right now (cleared on its key up).</summary>
+        private Key? _heldRejectKey;
 
         /// <summary>
         /// Every keyboard gesture that could put text into the box without typing it, or take text
@@ -473,12 +477,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         /// <summary>
         /// Visible "no" for a blocked shortcut or a rejected bulk insert. Deliberately wordless (a
-        /// shake of the card) so there is no new user-facing string to localize.
+        /// shake of every card, mirrors included, WPF :325-332) so there is no new user-facing string
+        /// to localize.
         /// </summary>
         private void RejectCheat(string reason)
         {
             Log.Debug("LockCardWindow: blocked cheat attempt ({Reason})", reason);
-            try { ShakeCard(); } catch { }
+            foreach (var window in Fanout())
+            {
+                try { window.ShakeCard(); } catch { }
+            }
         }
 
         /// <summary>Zero the typing credit. Called wherever the input is cleared.</summary>
@@ -711,7 +719,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         /// <summary>Also false while the listener's key resolved to no keycode: a strict card must not
         /// lose Esc to a panic key that can never fire.</summary>
-        private static bool PanicHookIsInstalled => Platform.PanicListeners.Live;   // X11 listener or the Windows hook
+        private static bool PanicHookIsInstalled => PanicLiveForTest ?? Platform.PanicListeners.Live;   // X11 listener or the Windows hook
+
+        /// <summary>Test seam: a headless run has no global listener; null = ask the real ones.</summary>
+        internal static bool? PanicLiveForTest;
+
+        /// <summary>Shakes started on this card (tests count the "no").</summary>
+        internal int ShakeCount { get; private set; }
+
+        /// <summary>The bottom hint as painted now (tests read it).</summary>
+        internal string EscHintShown => _txtEscHint?.Text ?? "";
 
         /// <summary>
         /// #875: does Esc close THIS card? Non-strict cards: yes. Strict cards: only while a panic
@@ -750,9 +767,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 }
                 else
                 {
-                    // Refused. The gate is live, so repaint the hint now that the user has told us
-                    // they are looking for the exit.
-                    RefreshEscHint();
+                    // Refused. The gate is live, so repaint the hint on every card now that the user
+                    // has told us they are looking for the exit (WPF :711-714).
+                    foreach (var window in Fanout())
+                    {
+                        try { window.RefreshEscHint(); } catch { }
+                    }
                 }
             }
 
@@ -865,6 +885,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// </summary>
         private void ShakeCard()
         {
+            ShakeCount++;
             var transform = new TranslateTransform();
             _cardBorder.RenderTransform = transform;
 
