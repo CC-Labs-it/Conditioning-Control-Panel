@@ -5,7 +5,7 @@
        WindowStyle="None" + AllowsTransparency="True"
                                       -> SystemDecorations="None" + TransparencyLevelHint="Transparent"
        ResizeMode="NoResize"          -> CanResize="False"
-       FontFamily="Segoe UI"          -> dropped (Windows-only face; the head's own font is used)
+       FontFamily="Segoe UI"          -> kept (type faces 2026-12-09: Segoe UI on Windows, CCP Sans elsewhere)
        <Style x:Key TargetType>       -> <ControlTheme x:Key TargetType>
        ItemContainerStyle             -> ItemContainerTheme
        ControlTemplate.Triggers       -> ^:pointerover / ^:selected selectors
@@ -31,7 +31,7 @@
         xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
         xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
         xmlns:vm="clr-namespace:ConditioningControlPanel.Avalonia.Views.Windows"
-        x:Class="ConditioningControlPanel.Avalonia.Views.Windows.SettingsPaletteWindow"
+        x:Class="ConditioningControlPanel.Avalonia.Views.Windows.SettingsPaletteWindow" FontFamily="Segoe UI"
         Title="{loc:Str title_command_palette}"
         Width="620" Height="470"
         SystemDecorations="None"

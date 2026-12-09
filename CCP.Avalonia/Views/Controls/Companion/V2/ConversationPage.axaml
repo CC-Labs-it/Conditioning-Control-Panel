@@ -8,7 +8,7 @@
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
              xmlns:v2="clr-namespace:ConditioningControlPanel.Avalonia.Views.Controls.Companion.V2"
-             x:Class="ConditioningControlPanel.Avalonia.Views.Controls.Companion.V2.ConversationPage"
+             x:Class="ConditioningControlPanel.Avalonia.Views.Controls.Companion.V2.ConversationPage" FontFamily="Segoe UI"
              x:DataType="v2:ConversationPageVm"
              Foreground="#FFF8FF" FontSize="14" MinHeight="560">
   <UserControl.Styles>

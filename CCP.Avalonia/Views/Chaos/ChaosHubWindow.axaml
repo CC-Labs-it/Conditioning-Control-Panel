@@ -6,7 +6,7 @@
        shell:WindowChrome                       -> dropped; Win32-only, and SystemDecorations
                                                    already removes the caption. Edge-resize comes
                                                    from CanResize + the platform frame instead.
-       FontFamily="Segoe UI"                    -> dropped (Windows-only face)
+       FontFamily="Segoe UI"                    -> kept (type faces 2026-12-09: Segoe UI on Windows, CCP Sans elsewhere)
        <Style x:Key TargetType>                 -> <ControlTheme x:Key TargetType>
        Style="{StaticResource X}"               -> Theme="{StaticResource X}"
        Stepper / WinBtn (property-only Button)  -> BasedOn="{StaticResource {x:Type Button}}", or
@@ -50,7 +50,7 @@
         xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
         xmlns:chaos="clr-namespace:ConditioningControlPanel.Avalonia.Views.Chaos"
         xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
-        x:Class="ConditioningControlPanel.Avalonia.Views.Chaos.ChaosHubWindow"
+        x:Class="ConditioningControlPanel.Avalonia.Views.Chaos.ChaosHubWindow" FontFamily="Segoe UI"
         Title="the Dollhouse"
         SystemDecorations="None"
         TransparencyLevelHint="Transparent"

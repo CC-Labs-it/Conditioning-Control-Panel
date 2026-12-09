@@ -435,7 +435,7 @@
                                                         <GradientStop Color="{DynamicResource PinkColor}" Offset="1"/>
                                                     </LinearGradientBrush>
                                                 </Border.Background>
-                                                <TextBlock Text="{loc:Str label_og_good_girl}" Foreground="{DynamicResource DarkerBgBrush}"
+                                                <TextBlock Text="{loc:Str label_og_good_girl}" FontFamily="Segoe UI" Foreground="{DynamicResource DarkerBgBrush}"
                                                            FontSize="10" FontWeight="ExtraBold" VerticalAlignment="Center"/>
                                             </Border>
                                             <!-- STAFF: dark pill, crimson->gold gradient border (inverse of the
@@ -451,7 +451,7 @@
                                                 </Border.BorderBrush>
                                                 <StackPanel Orientation="Horizontal">
                                                     <fx:IconGlyph Kind="WrenchScrewdriver" Size="10" Foreground="#FFB3C2" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                                                    <TextBlock x:Name="StaffBadgeLabel"
+                                                    <TextBlock x:Name="StaffBadgeLabel" FontFamily="Segoe UI"
                                                                Text="{loc:Str label_badge_staff}" Foreground="#FFB3C2" FontSize="10"
                                                                FontWeight="ExtraBold" VerticalAlignment="Center"/>
                                                 </StackPanel>
@@ -468,7 +468,7 @@
                                                 </Border.BorderBrush>
                                                 <StackPanel Orientation="Horizontal">
                                                     <fx:IconGlyph Kind="Beaker" Variant="Filled" Size="10" Foreground="#A9E4FF" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                                                    <TextBlock Text="{loc:Str label_badge_whitelist}" Foreground="#A9E4FF" FontSize="10"
+                                                    <TextBlock Text="{loc:Str label_badge_whitelist}" FontFamily="Segoe UI" Foreground="#A9E4FF" FontSize="10"
                                                                FontWeight="ExtraBold" VerticalAlignment="Center"/>
                                                 </StackPanel>
                                             </Border>
@@ -566,7 +566,7 @@
                                                             <GradientStop Color="#B478FF" Offset="1"/>
                                                         </LinearGradientBrush>
                                                     </Border.BorderBrush>
-                                                    <TextBlock x:Name="ProfileDescentReceiptText"
+                                                    <TextBlock x:Name="ProfileDescentReceiptText" FontFamily="Segoe UI"
                                                                Foreground="#E7DEFF" FontSize="9.5" FontWeight="Bold"
                                                                VerticalAlignment="Center"/>
                                                 </Border>
@@ -726,7 +726,7 @@
                                 Background="#B3252542" BorderBrush="#33FF69B4" BorderThickness="1">
                             <StackPanel>
                                 <!-- Column headers carry the equipped accent (Phase 2). -->
-                                <TextBlock x:Name="TxtProfileRecordHeader"
+                                <TextBlock x:Name="TxtProfileRecordHeader" FontFamily="Fredoka, Segoe UI"
                                            Text="{loc:Str profile_record_title}"
                                            FontWeight="Medium"
                                            FontSize="15" Foreground="White" Margin="0,0,0,10"/>
@@ -812,7 +812,7 @@
                                 Background="#B3252542" BorderBrush="#33B478FF" BorderThickness="1">
                             <StackPanel>
                                 <Grid Margin="0,0,0,10">
-                                    <TextBlock x:Name="TxtProfileShowcaseHeader"
+                                    <TextBlock x:Name="TxtProfileShowcaseHeader" FontFamily="Fredoka, Segoe UI"
                                                Text="{loc:Str profile_showcase_title}"
                                                FontWeight="Medium"
                                                FontSize="15" Foreground="White"/>
@@ -939,7 +939,7 @@
                         <Border Grid.Column="4" VerticalAlignment="Top" CornerRadius="12" Padding="14,12,14,12"
                                 Background="#B3252542" BorderBrush="#33FF69B4" BorderThickness="1">
                             <StackPanel>
-                                <TextBlock x:Name="TxtProfileCommunityHeader"
+                                <TextBlock x:Name="TxtProfileCommunityHeader" FontFamily="Fredoka, Segoe UI"
                                            Text="{loc:Str profile_community_title}"
                                            FontWeight="Medium"
                                            FontSize="15" Foreground="White" Margin="0,0,0,10"/>

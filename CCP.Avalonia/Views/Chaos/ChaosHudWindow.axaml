@@ -4,7 +4,7 @@
 
        WindowStyle="None" + AllowsTransparency  -> SystemDecorations="None" + TransparencyLevelHint
        ResizeMode="NoResize"                    -> CanResize="False"
-       FontFamily="Segoe UI"                    -> dropped (Windows-only face)
+       FontFamily="Segoe UI"                    -> kept (type faces 2026-12-09: Segoe UI on Windows, CCP Sans elsewhere)
        FontFamily="/Fonts/#Fredoka, Segoe UI"   -> "Fredoka, Segoe UI" (the asset is not packed on
                                                    this head; resolved by NAME where installed)
        Visibility="Collapsed"                   -> IsVisible="False"
@@ -45,7 +45,7 @@
      localized - so there is no {loc:Str} in this view and no key has been invented for one. -->
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        x:Class="ConditioningControlPanel.Avalonia.Views.Chaos.ChaosHudWindow"
+        x:Class="ConditioningControlPanel.Avalonia.Views.Chaos.ChaosHudWindow" FontFamily="Segoe UI"
         xmlns:local="clr-namespace:ConditioningControlPanel.Avalonia.Views.Chaos"
         xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
         xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"

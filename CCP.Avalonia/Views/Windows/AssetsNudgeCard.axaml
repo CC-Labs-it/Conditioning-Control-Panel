@@ -1,7 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
-        x:Class="ConditioningControlPanel.Avalonia.Views.Windows.AssetsNudgeCard"
+        x:Class="ConditioningControlPanel.Avalonia.Views.Windows.AssetsNudgeCard" FontFamily="Segoe UI"
         Title="Getting pictures in" Width="400" SizeToContent="Height"
         SystemDecorations="None" TransparencyLevelHint="Transparent" Background="Transparent"
         ShowInTaskbar="False" ShowActivated="False" Topmost="False" CanResize="False"

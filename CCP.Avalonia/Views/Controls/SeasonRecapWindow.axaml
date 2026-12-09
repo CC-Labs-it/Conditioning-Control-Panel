@@ -19,7 +19,7 @@
         CanResize="False"
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource RecapVoidBrush}"
-        FontFamily="Segoe UI, Liberation Sans, sans-serif">
+        FontFamily="Segoe UI">
     <Window.Resources>
         <!-- ponytail: local copy of Resources/Theme/SeasonRecapCard.xaml: RecapVoid, RecapInk,
              RecapInkDim, RecapLine, RecapVioletLite, RecapMagenta and their brushes; hoist when a

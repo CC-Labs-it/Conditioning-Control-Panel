@@ -795,8 +795,8 @@
                                         </ContextMenu>
                                     </Canvas.ContextMenu>
                                     <Border x:Name="HoverTimeTip" IsVisible="False" IsHitTestVisible="False"
-                                            Background="#DD202020" CornerRadius="3" Padding="4,2" ZIndex="200">
-                                        <TextBlock x:Name="TxtHoverTime" Foreground="White" FontSize="11"/>
+                                            Background="#D0101020" CornerRadius="3" Padding="4,1" ZIndex="200">
+                                        <TextBlock x:Name="TxtHoverTime" Foreground="{DynamicResource TextLightBrush}" FontSize="10" FontFamily="Consolas, Courier New"/>
                                     </Border>
                                     <!-- Playhead -->
                                     <Line x:Name="PlayheadLine" StartPoint="0,0" EndPoint="0,0"
