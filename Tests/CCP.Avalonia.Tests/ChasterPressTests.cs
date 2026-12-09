@@ -48,6 +48,8 @@ public class ChasterPressTests
                 if (button == consent)
                 {
                     view.FindControl<Control>("FactRow")!.IsVisible = false;
+                    // WPF ChasterTabView.xaml:870: the card lives in the linked panel, ahead of the menu.
+                    view.FindControl<Control>("MenuPanel")!.IsVisible = true;
                     view.FindControl<Control>("ConsentCard")!.IsVisible = true;
                     window.UpdateLayout();
                 }

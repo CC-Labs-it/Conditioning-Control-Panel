@@ -136,6 +136,8 @@ public sealed class ChasterTab2Tests
 
     private static void Click(Window w, Control c)
     {
+        c.BringIntoView();   // the consent card sits below the fold (WPF ChasterTabView.xaml:870), the switch above it
+        Dispatcher.UIThread.RunJobs();
         var p = c.TranslatePoint(new Point(c.Bounds.Width / 2, c.Bounds.Height / 2), w)!.Value;
         w.MouseDown(p, MouseButton.Left);
         w.MouseUp(p, MouseButton.Left);
