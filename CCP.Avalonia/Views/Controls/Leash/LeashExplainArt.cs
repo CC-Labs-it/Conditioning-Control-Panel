@@ -16,7 +16,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Leash;
 internal sealed class LeashExplainArt
 {
     public const double W = 120, H = 80;
-    private static readonly IBrush Ink = new SolidColorBrush(Color.FromRgb(0x0E, 0x3A, 0x2E)), EyeFill = new SolidColorBrush(Color.FromArgb(0x22, 0xB9, 0x9C, 0xFF));
+    // Immutable: a shared static brush must not belong to the thread that first touched the class.
+    private static readonly IBrush Ink = new global::Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromRgb(0x0E, 0x3A, 0x2E)), EyeFill = new global::Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromArgb(0x22, 0xB9, 0x9C, 0xFF));
     private readonly Border[] _panels = new Border[4];
     private readonly TranslateTransform[] _rise = new TranslateTransform[4];
     private readonly ScaleTransform[] _bars = new ScaleTransform[3];
