@@ -1,7 +1,8 @@
 // PORTED from ConditioningControlPanel/Views/Tabs/ChasterTabView.xaml.cs: the calendar (:434-560),
 // CalendarSpan (:484), BuildCalendar (:499), Cell (:577), Cross and Stroke (:653-685), Sticker and its foil (:704-738),
-// the padlock stamp through the padlock art (:616-621, PadlockMask :740), on Core LockCalendar. No Effect on a tile:
-// the sticker's DropShadowEffect is a BoxShadow. Tonight's tag and its bob live in Tag.cs and TagFx.cs.
+// the padlock stamp through the padlock art (:616-621, PadlockMask :740), tonight's two-pass ring (Ring :687-702), on Core
+// LockCalendar. No Effect on a tile: the sticker's DropShadowEffect is a BoxShadow. Tonight's tag and its bob live in Tag.cs
+// and TagFx.cs.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -133,7 +134,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             }
             else if (day.Today)
             {
-                plate.Children.Add(new Ellipse { Width = CellSize - 8, Height = CellSize - 10, Stroke = CalMarker, StrokeThickness = 2.4, Opacity = 0.9, Tag = "tonight-ring", RenderTransform = new ScaleTransform(), RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative) });
+                foreach (var pass in Ring(dayNumber)) plate.Children.Add(pass);
                 tip = Loc.Get("chaster_chain_tonight");
             }
             else
@@ -155,6 +156,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 {
                     Text = "...", FontSize = 11, FontWeight = FontWeight.Bold, FontFamily = CalMono, Foreground = CalInk, Opacity = 0.7,
                     HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 0, 4, 0),
+                    IsHitTestVisible = false,
                 });
                 tip = Loc.GetF("chaster_cal_elided", elided);
             }
@@ -188,9 +190,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         {
             private readonly Point _mid;
 
+            /// <summary>WPF Stroke's Tag (:677-678): the length of the bent stroke, start to middle to end, the dash
+            /// the draw-in pulls to nothing.</summary>
+            public double Length { get; }
+
             public MarkerStroke(Point start, Point mid, Point end)
             {
                 _mid = mid;
+                Length = Distance(start, mid) + Distance(mid, end);
                 StartPoint = start;
                 EndPoint = end;
                 Stroke = CalMarker;
@@ -212,6 +219,59 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 }
                 return geometry;
             }
+        }
+
+        private static double Distance(Point a, Point b) => Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Y - a.Y) * (b.Y - a.Y));
+
+        /// <summary>The length the draw-in dashes: a marker stroke's bent length (WPF's Tag), a plain line's own.</summary>
+        internal static double StrokeLength(Line line) => line is MarkerStroke marker ? marker.Length : Distance(line.StartPoint, line.EndPoint);
+
+        internal const string TonightRingTag = "tonight-ring";
+
+        /// <summary>WPF Ring (:687-702): tonight's number ringed in red ink, two passes of a slightly lopsided ellipse
+        /// round the number, the second lighter, the way a pen goes round twice; the tilt moves with the day. WPF scales
+        /// the one canvas that holds both passes about the number (12.5, 9.5); here the first pass is the ring the pulse
+        /// and the comet's pop find by its tag, and the second shares its scale and its origin, so both move as one.</summary>
+        private static Control[] Ring(int seed)
+        {
+            var tilt = -9 + (seed % 4) * 2;
+            var scale = new ScaleTransform(1, 1);
+            var origin = new RelativePoint(12.5 / CellSize, 9.5 / CellSize, RelativeUnit.Relative);
+            var first = new RingPass(new Point(12.5, 9.5), 11.5, 8.2, tilt)
+            {
+                Width = CellSize, Height = CellSize, Stroke = CalMarker, StrokeThickness = 1.9, Opacity = 0.9,
+                Tag = TonightRingTag, IsHitTestVisible = false, RenderTransformOrigin = origin, RenderTransform = scale,
+            };
+            var second = new Path
+            {
+                Data = RingPass.Pass(new Point(13.2, 10), 12, 7.6, tilt + 11), Width = CellSize, Height = CellSize,
+                Stroke = CalMarker, StrokeThickness = 1.2, Opacity = 0.5,
+                IsHitTestVisible = false, RenderTransformOrigin = origin, RenderTransform = scale,
+            };
+            return new Control[] { first, second };
+        }
+
+        /// <summary>One pen pass of tonight's ring: an ellipse about a centre, turned by the tilt. It stays an Ellipse
+        /// so the calendar's pulse and pop find it as before; its geometry is WPF's EllipseGeometry, not the bounds.</summary>
+        private sealed class RingPass : Ellipse
+        {
+            private readonly Point _centre;
+            private readonly double _rx, _ry, _tilt;
+
+            public RingPass(Point centre, double rx, double ry, double tilt)
+            {
+                (_centre, _rx, _ry, _tilt) = (centre, rx, ry, tilt);
+                Stretch = Stretch.None;
+            }
+
+            internal static Geometry Pass(Point centre, double rx, double ry, double tilt) => new EllipseGeometry
+            {
+                Center = centre, RadiusX = rx, RadiusY = ry,
+                Transform = new MatrixTransform(Matrix.CreateTranslation(-centre.X, -centre.Y)
+                    * Matrix.CreateRotation(tilt * Math.PI / 180) * Matrix.CreateTranslation(centre.X, centre.Y)),
+            };
+
+            protected override Geometry CreateDefiningGeometry() => Pass(_centre, _rx, _ry, _tilt);
         }
 
         /// <summary>WPF KeyGlyph (:477): the key's bow and bit, pressed into the sticker.</summary>

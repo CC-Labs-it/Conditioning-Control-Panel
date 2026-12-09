@@ -96,6 +96,7 @@ public class ChasterCalendarFxTests
             Assert.True(tab.CalendarCometVisible);
             tab.AdvanceCalendarMotion(1.6);
             Assert.False(tab.CalendarCometVisible);
+            tab.AdvanceCalendarMotion(1.6 + 0.38 * 0.35);           // WPF FxPop(ring, 1.25): the peak at 35 % of 380 ms
             Assert.True(tab.CalendarRingScale > 1.24);
             tab.AdvanceCalendarMotion(2.2);
             Assert.Equal(1.04, tab.CalendarRingScale, 3);

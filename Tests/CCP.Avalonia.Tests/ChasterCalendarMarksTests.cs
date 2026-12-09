@@ -8,11 +8,13 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Shapes;
 using Avalonia.Headless;
 using Avalonia.Layout;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
+using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Models;
@@ -126,7 +128,106 @@ public sealed class ChasterCalendarMarksTests
         frame?.Save(System.IO.Path.Combine(dir, name));
     }
 
-    private static Task Run(Action<ChasterTabView, Window, UniformGrid> body) => AvaloniaTestDispatcher.RunAsync(() =>
+    [Fact]
+    public Task Tonight_is_ringed_twice_in_red_ink_round_the_number() => Run((tab, window, calendar) =>
+    {
+        Save(window, "chaster-calendar-ring.png");
+        var tonight = (Panel)((Border)calendar.Children[4]).Child!;   // day 5 of the lock
+        var first = tonight.Children.OfType<Ellipse>().Single(e => Equals(e.Tag, "tonight-ring"));
+        var second = tonight.Children.OfType<global::Avalonia.Controls.Shapes.Path>().Single();
+        const int tilt = -9 + (5 % 4) * 2;   // WPF Ring(seed): -9 + (seed % 4) * 2
+        AssertPass(first.DefiningGeometry!, new Point(12.5, 9.5), 11.5, 8.2, tilt);
+        AssertPass(second.Data!, new Point(13.2, 10), 12, 7.6, tilt + 11);
+        Assert.Equal(1.9, first.StrokeThickness); Assert.Equal(0.9, first.Opacity, 3);
+        Assert.Equal(1.2, second.StrokeThickness); Assert.Equal(0.5, second.Opacity, 3);
+        Assert.All(new Shape[] { first, second }, p =>
+        {
+            Assert.Equal(Color.FromRgb(0xC8, 0x24, 0x4A), ((ISolidColorBrush)p.Stroke!).Color);
+            Assert.Null(p.Fill);
+            Assert.False(p.IsHitTestVisible);
+            Assert.Equal(new RelativePoint(12.5 / 44, 9.5 / 44, RelativeUnit.Relative), p.RenderTransformOrigin);
+        });
+        // one scale for both passes, the way WPF scales the canvas that holds them: the pulse and the pop move the pair
+        Assert.Same(first.RenderTransform, second.RenderTransform);
+        Assert.IsType<ScaleTransform>(first.RenderTransform);
+        Assert.Empty(tonight.Children.OfType<Canvas>());   // never a Canvas: the draw-in dashes every Canvas as a cross
+    });
+
+    /// <summary>A pass is WPF's EllipseGeometry(centre, rx, ry) with a RotateTransform(tilt, centre): the centre stays
+    /// put and the axes turn by the tilt.</summary>
+    private static void AssertPass(Geometry g, Point c, double rx, double ry, double degrees)
+    {
+        var e = Assert.IsType<EllipseGeometry>(g);
+        Assert.Equal(c, e.Center);
+        Assert.Equal(rx, e.RadiusX, 6); Assert.Equal(ry, e.RadiusY, 6);
+        var m = e.Transform!.Value;
+        var r = degrees * Math.PI / 180;
+        Assert.Equal(c.X, m.Transform(c).X, 6); Assert.Equal(c.Y, m.Transform(c).Y, 6);
+        var end = m.Transform(new Point(c.X + rx, c.Y));   // the long axis end, turned about the centre (y down, clockwise)
+        Assert.Equal(c.X + rx * Math.Cos(r), end.X, 6); Assert.Equal(c.Y + rx * Math.Sin(r), end.Y, 6);
+    }
+
+    [Fact]
+    public Task The_draw_in_dashes_each_bent_stroke_by_its_own_length() => Run(MotionLevel.Full, (tab, window, calendar) =>
+    {
+        // day 1: wobble 0, lean 0, so stroke 0 runs (10,10) -> (22,21.4) -> (34,34), WPF's Tag length
+        var stroke = ((Panel)((Border)calendar.Children[0]).Child!).Children.OfType<Canvas>().Single().Children.OfType<Line>().First();
+        double bent = Math.Sqrt(12 * 12 + 11.4 * 11.4) + Math.Sqrt(12 * 12 + 12.6 * 12.6);
+        tab.AdvanceCalendarDraw(0);                       // the first frame: every stroke still hidden under its dash
+        Assert.NotNull(stroke.StrokeDashArray);
+        Assert.Equal(bent / 3, stroke.StrokeDashArray![0], 6);
+        Assert.Equal(bent / 3, stroke.StrokeDashOffset, 6);
+    });
+
+    [Fact]
+    public Task The_comet_eases_its_run_glows_and_pops_the_ring_as_WPF() => Run(MotionLevel.Full, (tab, window, calendar) =>
+    {
+        var row = tab.FindControl<Panel>("CalendarRow")!;
+        Border Cell(int i) => (Border)calendar.Children[i];
+        var key = Cell(calendar.Children.Count - 1); var tonight = Cell(4);
+        var from = key.TranslatePoint(new Point(key.Bounds.Width / 2, key.Bounds.Height / 2), row)!.Value;
+        var to = tonight.TranslatePoint(new Point(tonight.Bounds.Width * 0.3, tonight.Bounds.Height * 0.25), row)!.Value;
+        tab.AdvanceCalendarMotion(10);
+        tab.CalendarComet();
+        var comet = row.GetLogicalDescendants().OfType<Border>().Single(b => b.Width == 8 && b.Height == 8);
+        // a quarter of the way in time is an eighth of the way on WPF's quadratic ease-in-out
+        tab.AdvanceCalendarMotion(10 + 0.4);
+        Assert.Equal(from.X + (to.X - from.X) * 0.125 - 4, Canvas.GetLeft(comet), 3);
+        Assert.Equal(from.Y + (to.Y - from.Y) * 0.125 - 4, Canvas.GetTop(comet), 3);
+        if (AmbientFxCanvas.Env.AllowGlow(AmbientFxCanvas.Env.CurrentTier))
+        {
+            Assert.Equal(1, comet.BoxShadow.Count); var halo = comet.BoxShadow[0];
+            Assert.Equal(12, halo.Blur, 3);
+            Assert.Equal(Color.FromArgb(0xE6, 0xFF, 0x6B, 0x8A), halo.Color);   // CostColour at 0.9
+        }
+        else Assert.Equal(0, comet.BoxShadow.Count);
+        Assert.Null(comet.Effect);
+        // it lands: the ring rises from where the pulse left it to 1.25 by 35 % of 380 ms, and is back to the pulse after
+        tab.AdvanceCalendarMotion(11.6);
+        var pulse = 1 + 0.02 * (1 - Math.Cos(Math.PI * 11.6 / 2.2));
+        Assert.Equal(pulse, tab.CalendarRingScale, 3);
+        tab.AdvanceCalendarMotion(11.6 + 0.38 * 0.35);
+        Assert.Equal(1.25, tab.CalendarRingScale, 3);
+        tab.AdvanceCalendarMotion(11.6 + 0.38);
+        Assert.Equal(1 + 0.02 * (1 - Math.Cos(Math.PI * 11.98 / 2.2)), tab.CalendarRingScale, 3);
+    });
+
+    [Fact]
+    public Task The_sheet_flutters_on_WPF_easing() => Run(MotionLevel.Full, (tab, window, calendar) =>
+    {
+        tab.AdvanceCalendarMotion(0);
+        tab.FlutterCalendarSheet();                       // -1.5 to -0.5 and back over 0.3 s
+        tab.AdvanceCalendarMotion(0.3 * 0.45 / 2);        // half the rise: quadratic ease-out is three quarters there
+        Assert.Equal(-1.5 + 1.0 * 0.75, tab.CalendarSheetAngle, 3);
+        tab.AdvanceCalendarMotion(0.3 * (0.45 + 0.55 / 4));   // a quarter of the fall on a sine ease-in-out
+        Assert.Equal(-0.5 - 1.0 * (1 - Math.Cos(Math.PI / 4)) / 2, tab.CalendarSheetAngle, 3);
+        tab.AdvanceCalendarMotion(0.3);
+        Assert.Equal(-1.5, tab.CalendarSheetAngle, 3);
+    });
+
+    private static Task Run(Action<ChasterTabView, Window, UniformGrid> body) => Run(MotionLevel.Off, body);
+
+    private static Task Run(MotionLevel motion, Action<ChasterTabView, Window, UniformGrid> body) => AvaloniaTestDispatcher.RunAsync(() =>
     {
         if (Application.Current is null)
             AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>().WithInterFont()
@@ -134,7 +235,7 @@ public sealed class ChasterCalendarMarksTests
                 .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
                 .SetupWithoutStarting();
         var old = CoreSettings.Current.MotionLevel;
-        CoreSettings.Current.MotionLevel = MotionLevel.Off;   // the final state, no draw-in dashes
+        CoreSettings.Current.MotionLevel = motion;   // Off: the final state, no draw-in dashes
         var tab = new ChasterTabView();
         var window = new Window { Content = tab, Width = 1100, Height = 1400 };
         try
@@ -145,7 +246,7 @@ public sealed class ChasterCalendarMarksTests
             window.UpdateLayout(); Dispatcher.UIThread.RunJobs();
             body(tab, window, tab.FindControl<UniformGrid>("Calendar")!);
         }
-        finally { window.Close(); CoreSettings.Current.MotionLevel = old; }
+        finally { window.Close(); CoreSettings.Current.MotionLevel = old; AmbientFxCanvas.Env.RaiseMotionGateChanged(); }
         return Task.CompletedTask;
     });
 }
