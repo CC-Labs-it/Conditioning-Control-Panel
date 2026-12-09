@@ -691,10 +691,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 Entry = entry,
                 Name = entry.Name,
                 MediaTypeIcon = isAudio ? IconKind.MusicNote2 : IconKind.Video,
-                MediaTypeBadgeBg = new SolidColorBrush(Color.FromArgb(0x33,
-                    isAudio ? (byte)0xFF : (byte)0x7B,
-                    isAudio ? (byte)0x69 : (byte)0x5C,
-                    isAudio ? (byte)0xB4 : (byte)0xFF)),
+                // WPF MainWindow.DeeperHub.cs:199-201, 235: the theme's type-badge brushes (#40 alpha).
+                MediaTypeBadgeBg = RowBrush(isAudio ? "DeeperHubAudioBadgeBgBrush" : "DeeperHubVideoBadgeBgBrush", Brushes.Transparent),
                 CreatorDisplay = entry.Creator,
                 ShowCreator = !string.IsNullOrEmpty(entry.Creator),
                 MediaSourceGlyph = source.Glyph,
@@ -702,7 +700,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 MediaSourceTooltip = source.Glyph == IconKind.Warning ? Loc.Get("deeper_hub_tip_media_missing") : source.Label,
                 DurationDisplay = entry.DurationSeconds > 0 ? MediaDurationCache.Format(entry.DurationSeconds) : "",
                 ShowDuration = entry.DurationSeconds > 0,
-                MediaSourceBrush = source.Exists ? new SolidColorBrush(Color.FromRgb(0x4A, 0xDE, 0x80)) : Brushes.Gray,
+                // WPF MainWindow.DeeperHub.cs:273-294: the Deeper accent for a URL or a present file, TextMuted for a missing one.
+                MediaSourceBrush = RowBrush(source.Exists ? "DeeperAccentBrush" : "TextMutedBrush", Brushes.Gray),
                 ShowMediaSource = !string.IsNullOrEmpty(source.Label),
                 TimestampDisplay = FormatRelativeTime(entry.LastModified),
                 ShowTimestamp = entry.LastModified != default,
