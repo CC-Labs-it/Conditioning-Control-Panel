@@ -270,28 +270,27 @@ public sealed class ChasterTab2Tests
             Assert.False(v.ChasterTabEnabled);
 
             // WPF ChasterTabView.xaml:871: the card sits under the lock rows (Row 5), below a 900 px window's
-            // fold, so a player scrolls to it; the test does the same before pressing its button.
-            tab.FindControl<Button>("BtnConsentOk")!.BringIntoView();
-            Dispatcher.UIThread.RunJobs(); w.UpdateLayout();
-            Click(w, tab.FindControl<Button>("BtnConsentOk")!);
+            // fold, so a player scrolls to it; the test scrolls to each control before pressing it.
+            void Press(Control c) { c.BringIntoView(); Dispatcher.UIThread.RunJobs(); w.UpdateLayout(); Click(w, c); }
+            Press(tab.FindControl<Button>("BtnConsentOk")!);
             Assert.False(consent.IsVisible);
             Assert.True(v.ChasterTabEnabled && v.ChasterConsentSeen);
             Assert.True(chk.IsChecked == true);
 
-            Click(w, chk);                            // off, no consent again
+            Press(chk);                               // off, no consent again
             Assert.False(v.ChasterTabEnabled);
-            Click(w, chk);
+            Press(chk);
             Assert.True(v.ChasterTabEnabled);
             Assert.False(consent.IsVisible);
 
             var txt = tab.FindControl<TextBlock>("TxtPause")!;
             Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("chaster_pause"), txt.Text);
-            Click(w, tab.FindControl<Button>("BtnPause")!);
+            Press(tab.FindControl<Button>("BtnPause")!);
             Assert.True(v.ChasterPaused && chaster.IsPaused);
             Assert.Equal(ConditioningControlPanel.Localization.Loc.Get("chaster_paused"), txt.Text);
             var glyph = tab.FindControl<IconGlyph>("PauseGlyph")!;
             Assert.Equal(FluentIcons.Common.Symbol.Play, glyph.Kind);    // WPF PlayArrow while paused
-            Click(w, tab.FindControl<Button>("BtnPause")!);
+            Press(tab.FindControl<Button>("BtnPause")!);
             Assert.False(v.ChasterPaused);
             Assert.Equal(FluentIcons.Common.Symbol.Pause, glyph.Kind);
             await Task.CompletedTask;
