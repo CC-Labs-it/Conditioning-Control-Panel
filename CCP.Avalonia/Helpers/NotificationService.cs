@@ -148,7 +148,7 @@ namespace ConditioningControlPanel.Avalonia.Helpers
                 Margin = new Thickness(0, 0, 0, 10),
                 MaxWidth = 360,
                 Opacity = 0,
-                BoxShadow = BoxShadows.Parse("0 2 16 0 #66000000"),
+                BoxShadow = BoxShadows.Parse("1.41 1.41 16 0 #66000000"),   // WPF DropShadowEffect ShadowDepth 2 at the default Direction 315: down and right
                 Transitions = new Transitions
                 {
                     new DoubleTransition { Property = Visual.OpacityProperty, Duration = TimeSpan.FromMilliseconds(180), Easing = new QuadraticEaseOut() },
