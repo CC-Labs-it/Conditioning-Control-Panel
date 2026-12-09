@@ -21,13 +21,14 @@ public sealed class J8SmallRowsTests
     private static string RepoRoot([CallerFilePath] string here = "") =>
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here)!, "..", ".."));
 
-    /// <summary>WPF Views/Tabs/ChasterTabView.xaml:594-595 (the pill's tooltip, chaster_lock_use_tip).</summary>
+    /// <summary>WPF Views/Tabs/ChasterTabView.xaml:594-595: the tooltip (chaster_lock_use_tip) sits on the UseLockPill border
+    /// around the button, where the q9/q10 Chaster sweeps put it on this head too.</summary>
     [Fact]
     public void The_use_this_lock_pill_says_nothing_goes_to_a_lock_you_did_not_pick() => AvaloniaTestDispatcher.Run(() =>
     {
         var view = new ChasterTabView();
-        var button = view.FindControl<Button>("BtnUseLock")!;
-        Assert.Equal(Loc.Get("chaster_lock_use_tip"), ToolTip.GetTip(button));
+        var pill = view.FindControl<Border>("UseLockPill")!;
+        Assert.Equal(Loc.Get("chaster_lock_use_tip"), ToolTip.GetTip(pill));
         Assert.Equal("Nothing goes to a lock you did not pick.", Loc.Get("chaster_lock_use_tip"));
     });
 
