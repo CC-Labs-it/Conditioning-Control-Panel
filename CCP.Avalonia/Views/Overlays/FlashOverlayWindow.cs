@@ -87,7 +87,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var r = new PixelRect(DeckPadPx, DeckPadPx, (int)Math.Ceiling(m.W) + 2 * glow, (int)Math.Ceiling(m.H) + 2 * glow);
             if (r == input[0]) return;
             input[0] = r;
-            X11Overlay.SetInputRect(this, r);   // Windows: the deck tick polls DeckInputPx
+            if (!Staged) X11Overlay.SetInputRect(this, r); else StageMotionInput(r);   // Windows: the deck tick polls DeckInputPx; staged: the stage's input
         }
         // The picture, its glow card and the TvOff whiten move together on an exit; the sparks do not.
         private readonly Panel _card, _picture, _root;
@@ -105,7 +105,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private void SetDisplayedAlpha(double alpha)
         {
             DisplayedAlpha = alpha;
-            X11Overlay.SetOpacity(this, alpha);
+            ApplyAlpha(alpha);
         }
         private DispatcherTimer? _lifetimeTimer;
         private DispatcherTimer? _fadeTimer;
@@ -174,21 +174,27 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             onTap ??= onPop;   // a left press or a tap; a Flicker Deck card flips here (WPF FlashService.cs:2700-2701)
             IsHitTestVisible = true;
+            TakesClicks = true;
+            var target = HitTarget;
+            if (_slot != null) { _slot.IsHitTestVisible = true; FlashOverlay.RefreshStageInput(); }
             double NowMs() => FlashOverlay.Clock.GetElapsedTime(0).TotalMilliseconds;
-            PointerPressed += (_, e) =>
+            target.PointerPressed += (_, e) =>
             {
                 // WPF FlashService.cs:5401-5408 routes only left and right mouse presses to the flash.
-                var properties = e.GetCurrentPoint(this).Properties;
+                var properties = e.GetCurrentPoint(target).Properties;
                 var kind = properties.PointerUpdateKind;
                 var mouse = e.Pointer.Type == PointerType.Mouse;
                 if (mouse && kind is not (PointerUpdateKind.LeftButtonPressed or PointerUpdateKind.RightButtonPressed)) return;
+                // WPF FlashService.cs:2685-2688 (#1416): bubbles draw above flashes, so a press where a bubble
+                // covers the flash is the bubble's. Unhandled, it bubbles on to the stage's bubble handler.
+                if (_slot != null && BubbleOverlay.BubbleAt(StagePoint(e))) return;
 
                 var pop = mouse ? kind == PointerUpdateKind.RightButtonPressed : !properties.IsLeftButtonPressed;
                 e.Handled = pop || !mouse;
                 if (pop) { onPop(); return; }
                 if (!CoreSettings.Current.FlashDraggable || !FlashOverlay.OwnsMotion) { onTap(); return; }
                 var m = FlashOverlay.MotionForDrag(this);
-                var p = this.PointToScreen(e.GetPosition(this));
+                var p = target.PointToScreen(e.GetPosition(target));
                 FlashDrag.Begin(m, p.X, p.Y, NowMs());
                 MotionStyle = FlashMotionStyle.DriftBounce;
                 _motionRotate.Angle = 0;
@@ -196,22 +202,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 _card.Width = m.MediaW / k;
                 _card.Height = m.MediaH / k;
                 if (_image.Clip is RectangleGeometry clip) clip.Rect = new Rect(0, 0, _card.Width, _card.Height);
-                e.Pointer.Capture(this);
+                e.Pointer.Capture(target);
             };
-            PointerMoved += (_, e) =>
+            target.PointerMoved += (_, e) =>
             {
                 if (FlashOverlay.Drifting.Find(x => x.Window == this).Motion?.Drag is not { Held: true } d) return;
-                var p = this.PointToScreen(e.GetPosition(this));
+                var p = target.PointToScreen(e.GetPosition(target));
                 FlashDrag.Sample(d, p.X, p.Y, NowMs());
             };
-            PointerReleased += (_, e) =>
+            target.PointerReleased += (_, e) =>
             {
                 var m = FlashOverlay.Drifting.Find(x => x.Window == this).Motion;
                 if (m?.Drag is not { Held: true }) return;
                 // WPF FlashService.cs:2768-2773,2876: final sample and destination work area, in pixels.
-                var p = this.PointToScreen(e.GetPosition(this));
+                var p = target.PointToScreen(e.GetPosition(target));
                 FlashDrag.Sample(m.Drag, p.X, p.Y, NowMs());
-                var area = (ScreenList.Enumerate(this).FirstOrDefault(s => s.Bounds.Contains(p)) ?? Screens.ScreenFromPoint(p))?.WorkingArea;
+                var area = (ScreenList.Enumerate(target).FirstOrDefault(s => s.Bounds.Contains(p)) ?? Screens.ScreenFromPoint(p))?.WorkingArea;
                 if (area is { Width: > 0, Height: > 0 } wa)
                     (m.BoundsX, m.BoundsY, m.BoundsW, m.BoundsH) = (wa.X, wa.Y, wa.Width, wa.Height);
                 var outcome = FlashDrag.Release(m, NowMs(), CoreSettings.Current.MotionLevel);
@@ -228,7 +234,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     ExpireAfter(700);
                 }
             };
-            PointerCaptureLost += (_, _) =>
+            target.PointerCaptureLost += (_, _) =>
             {
                 var m = FlashOverlay.Drifting.Find(x => x.Window == this).Motion;
                 if (m?.Drag is { Held: true }) FlashDrag.Release(m, NowMs(), MotionLevel.Off);
@@ -247,8 +253,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             HideDodgeRing(); // WPF FlashLayer.cs:759: no dodge ring during an exit.
             _lifetimeTimer?.Stop(); _lifetimeTimer = null;
             StopFadeClock();
-            IsHitTestVisible = false;
-            X11Overlay.SetClickThrough(this, true);
+            StopTakingClicks();
             GrowForExit();
             _exitScale = new ScaleTransform();
             _exitRotate = new RotateTransform();
@@ -289,8 +294,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _lifetimeTimer?.Stop(); _lifetimeTimer = null;
             StopFadeClock();
             SyncLiveSettings();
-            IsHitTestVisible = false;
-            X11Overlay.SetClickThrough(this, true);
+            StopTakingClicks();
             // WPF draws across its full-screen compositor. Give this short-lived break the same room.
             Position = bounds.Position;
             Width = bounds.Width / scale;
@@ -727,6 +731,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             Closed += (_, _) =>
             {
                 _lifetimeTimer?.Stop(); _lifetimeTimer = null; StopFadeClock(); _closed = true; _image.Source = null;
+                _pulse?.Stop();
                 _gifTimer?.Stop(); _gifTimer = null;
                 if (_gifFrames is { } frames) for (var i = 1; i < frames.Count; i++) frames[i].Dispose();
                 _gifFrames = null;

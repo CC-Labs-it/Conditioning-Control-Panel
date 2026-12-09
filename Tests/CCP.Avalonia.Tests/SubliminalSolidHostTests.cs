@@ -270,10 +270,13 @@ public sealed class SubliminalSolidHostTests
         Window? stage = null; var raised = 0;
         SharedOverlayHost.Configure = (w, _) => { stage = w; w.Width = 300; w.Height = 200; return true; };
         SharedOverlayHost.Raise = _ => { raised++; return true; };
+        var unified = ConditioningControlPanel.CoreSettings.Current.UnifiedOverlayHost;
         try
         {
             active.SetValue(null, true);
             ConditioningControlPanel.CoreSettings.Current.ChaosPinOnTop = false;
+            // Legacy solid mode: the stage is WPF's ChaosBubbleHostOverlay (ChaosWindowZ demotes it in Free Desktop).
+            ConditioningControlPanel.CoreSettings.Current.UnifiedOverlayHost = false;
             var lease = SharedOverlayHost.Acquire(new PixelRect(0, 0, 300, 200))!;
             Assert.False(stage!.Topmost);
             lease.Raise();
@@ -285,11 +288,18 @@ public sealed class SubliminalSolidHostTests
             lease.Raise();
             Assert.Equal(1, raised);
             lease.Dispose();
+            // Unified: WPF's compositor host is never demoted by a Free Desktop run.
+            ConditioningControlPanel.CoreSettings.Current.ChaosPinOnTop = false;
+            ConditioningControlPanel.CoreSettings.Current.UnifiedOverlayHost = true;
+            lease = SharedOverlayHost.Acquire(new PixelRect(0, 0, 300, 200))!;
+            Assert.True(stage!.Topmost);
+            lease.Dispose();
         }
         finally
         {
             active.SetValue(null, oldActive);
             ConditioningControlPanel.CoreSettings.Current.ChaosPinOnTop = pin;
+            ConditioningControlPanel.CoreSettings.Current.UnifiedOverlayHost = unified;
             SharedOverlayHost.Configure = configure;
             SharedOverlayHost.Raise = raise;
         }

@@ -381,7 +381,7 @@ public sealed class OnDemandOverlayStageTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Chaos_bubbles_use_the_stage_only_when_pinned_or_on_Windows(bool pin) => AvaloniaTestDispatcher.Run(() =>
+    public void Chaos_bubbles_keep_their_own_window_off_the_stage(bool pin) => AvaloniaTestDispatcher.Run(() =>
     {
         SubliminalSilentHintTests.EnsureAvalonia();
         var provider = CoreSettings.ServiceProvider;
@@ -404,17 +404,16 @@ public sealed class OnDemandOverlayStageTests
             Assert.True(ChaosRunHost.IsActive);
             BubbleOverlay.BeginChaos(host, _ => { });
             var w = Assert.Single(BubbleOverlay.OpenWindows);
-            var hosted = pin || OperatingSystem.IsWindows();
-            Assert.Equal(hosted, w.HostedOnDemand);
-            Assert.Equal(!hosted, w.IsVisible);   // the classic input window is shown at Start
+            // WPF ChaosBubbleHostOverlay: a run's bubbles have their own window, lifted over a video while the compositor
+            // host (tint, spiral) stays under it, pinned or not (lane h7, handoff-1209/linux-parity/h7-stage-order.md).
+            Assert.False(w.HostedOnDemand);
+            Assert.True(w.IsVisible);
             BubbleOverlay.Field.Bubbles.Add(new AmbientBubble { Screen = 0, X = 100, Y = 100, Size = 40, Clickable = true, Spec = new EffectBubbleSpec() });
             w.Sync();
             Assert.True(w.InputRectCount > 0);
-            // Pin off: drawing may ride the stage (pre-PR TryHost), but the stage stays click-through.
-            var stage = Assert.Single(stages);
-            Assert.Same(stage, w.StageWindow);
-            Assert.Equal(hosted, stage.IsHitTestVisible);
-            Assert.Equal(!hosted, w.IsVisible);
+            Assert.Null(w.StageWindow);
+            Assert.Empty(stages);
+            Assert.True(w.IsVisible);
         }
         finally
         {
@@ -427,10 +426,10 @@ public sealed class OnDemandOverlayStageTests
         }
     });
 
-    // A stage born in a Free Desktop run on X11 stays WM-managed (SharedOverlayHost.Place) while another lease keeps it.
-    // Bubbles after the run must not take input on it (WPF ChaosBubbleHostOverlay.cs:230 never activates).
+    // Legacy solid mode only: a stage born in a Free Desktop run on X11 is WM-managed (SharedOverlayHost.Place). The unified
+    // stage is WPF's compositor host, which ChaosWindowZ never demotes, so it is born topmost and serves bubbles after the run.
     [Fact]
-    public void A_stage_born_in_a_Free_Desktop_run_never_takes_bubble_input_after_the_run() => AvaloniaTestDispatcher.Run(() =>
+    public void A_unified_stage_born_in_a_Free_Desktop_run_stays_topmost_and_takes_bubble_input_after_the_run() => AvaloniaTestDispatcher.Run(() =>
     {
         SubliminalSilentHintTests.EnsureAvalonia();
         var provider = CoreSettings.ServiceProvider;
@@ -465,7 +464,10 @@ public sealed class OnDemandOverlayStageTests
             BubbleOverlay.Field.Bubbles.Add(new AmbientBubble { Screen = 0, X = 100, Y = 100, Size = 40, Clickable = true, Spec = new EffectBubbleSpec() });
             w.Sync();
             Assert.True(w.InputRectCount > 0);
-            var hosted = OperatingSystem.IsWindows();   // Windows stages are always override-redirect and NOACTIVATE
+            // Under the unified host the stage is WPF's compositor host, born topmost even in a Free Desktop run, so ambient
+            // bubbles after the run ride it on every system.
+            Assert.True(stage.Topmost);
+            var hosted = true;
             Assert.Equal(hosted, w.HostedOnDemand);
             Assert.Equal(!hosted, w.IsVisible);
             Assert.Equal(hosted, stage.IsHitTestVisible);
@@ -525,14 +527,14 @@ public sealed class OnDemandOverlayStageTests
             var w = Assert.Single(BubbleOverlay.OpenWindows);
             BubbleOverlay.Field.Bubbles.Add(new AmbientBubble { Screen = 0, X = 100, Y = 100, Size = 40, Clickable = true, Spec = new EffectBubbleSpec() });
             w.Sync();
-            Assert.NotNull(w.StageWindow);
+            Assert.Null(w.StageWindow);   // the run's bubbles keep their own window (WPF ChaosBubbleHostOverlay)
 
             video.Show();
             SharedOverlayHost.LiveVideos = () => new[] { video };
             spawning.SetValue(null, true);
             raised.Clear();
             ChaosRunHost.RaiseGameLayerAboveVideo();
-            Assert.Contains(w.StageWindow!, raised);
+            Assert.Contains(w, raised);
             foreach (var tint in PinkFilterOverlay.Shown) Assert.DoesNotContain(tint, raised);
             foreach (var h in PinkFilterOverlay.HostedShown) Assert.DoesNotContain(TopLevel.GetTopLevel(h.Lease.Canvas) as Window, raised);
             Assert.True(PinkFilterOverlay.IsShowing);
@@ -611,17 +613,18 @@ public sealed class OnDemandOverlayStageTests
             var w = Assert.Single(BubbleOverlay.OpenWindows);
             BubbleOverlay.Field.Bubbles.Add(new AmbientBubble { Screen = 0, X = 100, Y = 100, Size = 40, Clickable = true, Spec = new EffectBubbleSpec() });
             w.Sync();
-            Assert.NotNull(w.StageWindow);
+            Assert.Null(w.StageWindow);   // the run's bubbles keep their own window (WPF ChaosBubbleHostOverlay)
 
             video.Show();
             SharedOverlayHost.LiveVideos = () => new[] { video };
             spawning.SetValue(null, true);
             raised.Clear();
             ChaosRunHost.RaiseGameLayerAboveVideo();
-            Assert.Contains(w.StageWindow!, raised);
+            Assert.Contains(w, raised);
             foreach (var pool in SpiralOverlay.HostedPools) Assert.DoesNotContain(TopLevel.GetTopLevel(pool) as Window, raised);
             foreach (var spiral in SpiralOverlay.Shown) Assert.DoesNotContain(spiral, raised);
-            Assert.Contains(SpiralOverlay.Shown, x => x.Pool != null);   // the Whirlpool is still up, on the spiral's own window
+            Assert.Single(SpiralOverlay.HostedPools);   // the Whirlpool stays on the stage, under the video, as WPF's SpiralLayer
+            Assert.Empty(SpiralOverlay.Shown);
 
             spawning.SetValue(null, oldSpawning);
             ChaosRunHost.ForceShutdown();

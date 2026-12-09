@@ -381,8 +381,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var opacity = PulseOpacity;
             // WPF OverlayService.cs:1581: only the GIF path uses the compositor; video keeps its windows.
             // Whirlpool rides the shared stage at CompositorLayers.Whirlpool (72), eliminating 3 extra full-screen GLX windows.
-            // A pinned Chaos run raises bubble stages over a mandatory video; WPF keeps the spiral under it (OverlayService.cs:3290-3330).
-            var hostMode = s.UnifiedOverlayHost && !video && !Chaos.ChaosRunHost.IsActive;
+            // A Chaos run's bubbles keep their own windows (BubbleOverlay.OnDemandStageAllowed), so the spiral stays on the stage
+            // under a playing video as WPF's SpiralLayer does (OverlayService.cs:3246-3251).
+            var hostMode = s.UnifiedOverlayHost && !video;
 
             if (IsShowing && hostMode == _hostMode && want.SequenceEqual(_shownOn))
             {

@@ -195,8 +195,10 @@ public sealed class FlashSharedStageTests
             else Assert.Null(image.Clip);
         }));
 
+    // CanHost picks the plain picture item; a clickable, gazed, moving or glowing flash keeps its FlashOverlayWindow as a
+    // state bag and rides the stage in a slot instead (FlashOverlayWindow.Staged.cs, WPF FlashService.cs:1699-1773).
     [Fact]
-    public void Clickable_gazed_moving_or_glowing_flashes_stay_classic()
+    public void Clickable_gazed_moving_or_glowing_flashes_need_the_window_state_bag()
     {
         var s = new AppSettings { UnifiedOverlayHost = true, FlashMotionStyle = FlashMotionStyle.Still };
         bool Host(bool clickable = false, bool glow = false, FlashMotionStyle? inherit = null, bool gaze = false, string path = "a.png") =>
@@ -219,8 +221,11 @@ public sealed class FlashSharedStageTests
         Assert.True(Host());
     }
 
+    // WPF FlashService.cs:1699-1773: a clickable flash is a FlashLayer item on the host (ZIndex 30), its window never
+    // shown; the host takes the press through the layer hook (:2648-2720). Here: a slot on the stage, under the tint,
+    // and the stage takes the mouse over the picture only. Panic (CloseAll) clears the slot and the input at once.
     [Fact]
-    public void A_clickable_flash_uses_the_classic_window() => AvaloniaTestDispatcher.Run(() =>
+    public void A_clickable_flash_rides_the_stage_and_takes_clicks_over_its_picture_only() => AvaloniaTestDispatcher.Run(() =>
         WithStage((_, stage) =>
         {
             CoreSettings.Current.FlashClickable = true;
@@ -228,7 +233,29 @@ public sealed class FlashSharedStageTests
             Assert.True(ShowOne(clickable: true));
             Assert.Empty(FlashOverlay.Hosted);
             Assert.Equal(classic + 1, FlashOverlay.Active.Count);
-            Assert.Null(stage());
+            var (w, rect) = FlashOverlay.Active[^1];
+            Assert.True(w.Staged);
+            Assert.False(((Window)w).IsVisible);   // the state bag never maps a window of its own
+            Assert.True(w.IsVisible);
+            var st = Assert.IsAssignableFrom<Window>(stage());
+            Assert.Same(st, w.StageWindow);
+            var canvas = Assert.IsType<Grid>(st.Content);
+            var slot = Assert.IsType<StageInputSlot>(Assert.Single(canvas.Children));
+            Assert.Same(slot, w.StageSlot);
+            Assert.Equal(CompositorLayers.Flash, slot.ZIndex);
+            Assert.True(slot.IsHitTestVisible && w.TakesClicks);
+            Assert.True(st.IsHitTestVisible);
+            var input = Assert.Single(SharedOverlayHost.InputOf(st));
+            Assert.Equal(rect.Width, input.Width);
+            Assert.Equal(rect.Height, input.Height);
+            Assert.True(FlashOverlay.StageInputPumping);
+
+            FlashOverlay.CloseAll(final: false);
+            Assert.Empty(canvas.Children);
+            Assert.Empty(SharedOverlayHost.InputOf(st));
+            Assert.False(st.IsHitTestVisible);
+            Assert.False(FlashOverlay.StageInputPumping);
+            Assert.False(st.IsVisible);
         }));
 
     [Fact]

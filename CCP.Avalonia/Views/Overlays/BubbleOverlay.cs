@@ -391,6 +391,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }
         }
 
+        /// <summary>WPF BubbleService.HostBubbleAt (FlashService.cs:2688, #1416): a live bubble covers this screen-px
+        /// point, so a press there is the bubble's even when a clickable flash lies under it.</summary>
+        internal static bool BubbleAt(PixelPoint px)
+        {
+            foreach (var w in Windows)
+                if (w.Bounds.Contains(px) && Field.HitTest(w.Index, px.X / w.Scaling, px.Y / w.Scaling) is { Clickable: true, Popping: false })
+                    return true;
+            return false;
+        }
+
         // WPF BubbleService.cs:3428-3435: flash uses the base image; sweepers try their own art first.
         internal static Bitmap? VariantImage(EffectBubbleSpec? spec)
         {
@@ -405,11 +415,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         public static bool IsRunning => _running && !_chaosOpenedWindows && !_oneShotWindows;
 
-        // WPF's bubble host never activates (ChaosBubbleHostOverlay.cs:230). A Free Desktop stage on X11 is WM-managed
-        // (SharedOverlayHost.Place), so a click could focus it: keep the override-redirect input window instead.
-        // Read live at Start and at every stage acquire, so a run start or pin change applies at the next acquire.
-        internal static bool OnDemandStageAllowed =>
-            OperatingSystem.IsWindows() || !ChaosRunHost.IsActive || CoreSettings.Current.ChaosPinOnTop;
+        // WPF draws ambient bubbles on the compositor host (BubbleLayer, CompositorLayers.Bubbles) but a Chaos run's on
+        // their own ChaosBubbleHostOverlay, which the run lifts over a playing video (ChaosModeService.cs:760-776) while the
+        // compositor host, pink tint and spiral included, stays under it (#497). So a run's bubbles keep their own
+        // per-screen windows and the stage keeps the tint and the spiral. Read live at Start and at every stage acquire.
+        internal static bool OnDemandStageAllowed => !ChaosRunHost.IsActive;
         internal static bool IsFrameOwner(BubbleOverlayWindow w) => Windows.Count > 0 && Windows[0] == w;
 
         /// <summary><paramref name="frequency"/> per minute overrides the setting (WPF Start's).</summary>
@@ -456,7 +466,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     continue;
                 }
                 w.Show();
-                w.TryHost(s.UnifiedOverlayHost, sc.Bounds);
+                w.TryHost(s.UnifiedOverlayHost && !ChaosRunHost.IsActive, sc.Bounds);   // a run's bubbles keep their own window
                 Windows.Add(w);
                 Targets.Add(sc);
             }
@@ -1801,8 +1811,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 stage.PointerExited -= OnStageExited;
                 stage.PointerReleased -= OnStageReleased;
                 stage.PointerCaptureLost -= OnStageCaptureLost;
-                stage.IsHitTestVisible = false;
-                if (stage.IsVisible) X11Overlay.SetClickThrough(stage, true);
+                SharedOverlayHost.SetInputRects(stage, this, Rects, 0);   // a clickable flash may still hold its rects
             }
             (_stage, StageWindow) = (null, null);
             lease.Canvas.Children.Remove(_layer);
@@ -1910,6 +1919,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     _lastCount = 0;
                     return true;
                 }
+                // A Chaos run began while ambient bubbles rode the stage: the run's bubbles take their own window
+                // (OnDemandStageAllowed), so lifting them over a video never lifts the tint and spiral with them.
+                if (_stage != null && !BubbleOverlay.OnDemandStageAllowed) ReleaseStage(restore: false);
                 if (_stage == null && !AcquireOnDemandStage())
                 {
                     // Stage refused mid-run: fall back to showing this classic window only if click-through is accepted.
@@ -1928,8 +1940,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 }
                 if (StageWindow is { } sw)
                 {
-                    sw.IsHitTestVisible = InputRectCount > 0;
-                    X11Overlay.SetInputRects(sw, Rects, InputRectCount);
+                    SharedOverlayHost.SetInputRects(sw, this, Rects, InputRectCount);   // joined with any clickable flash on the stage
                 }
                 _layer.InvalidateVisual();
                 _lastCount = 1;
