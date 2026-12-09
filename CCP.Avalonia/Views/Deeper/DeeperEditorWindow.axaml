@@ -1514,7 +1514,7 @@
                                Foreground="{DynamicResource DeeperAccentBrush}"/>
                 </Button>
                 <!-- WPF DeeperEditorWindow.xaml:1778: shared, dismissible reference popup. -->
-                <Popup x:Name="EditorHelpPopup" Placement="Bottom" IsLightDismissEnabled="True"
+                <Popup x:Name="EditorHelpPopup" Placement="Bottom" IsLightDismissEnabled="True" fx:PopupOpenFx.Animation="Fade"
                        ShouldUseOverlayLayer="True">
                     <Border Background="{DynamicResource DarkerBgBrush}"
                             BorderBrush="{DynamicResource DeeperAccentBrush}" BorderThickness="1"
@@ -1538,7 +1538,7 @@
                            Foreground="{DynamicResource TextLightBrush}"
                            FontSize="12" VerticalAlignment="Center" Margin="0,0,12,0"
                            ToolTip.Tip="{loc:Str deeper_editor_tt_validation}"/>
-                <Popup x:Name="ValidationDetailsPopup"
+                <Popup x:Name="ValidationDetailsPopup" fx:PopupOpenFx.Animation="Fade"
                        PlacementTarget="{Binding #TxtValidationSummary}"
                        Placement="Top" IsLightDismissEnabled="True">
                     <Border Background="{DynamicResource DarkerBgBrush}"

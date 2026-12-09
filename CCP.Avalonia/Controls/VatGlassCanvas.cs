@@ -777,34 +777,29 @@ namespace ConditioningControlPanel.Avalonia.Controls
             // ---- liquid, clipped to the jar --------------------------------------
             using (context.PushClip(jarRect))
             {
+                var surfacePts = new List<Point>(64);
                 var body = new StreamGeometry();
-                var surface = new StreamGeometry();
                 using (var bc = body.Open())
-                using (var sc = surface.Open())
                 {
                     var first = new Point(x0, ySurf + Wave(x0, animated));
+                    surfacePts.Add(first);
                     bc.BeginFigure(first, isFilled: true);
-                    sc.BeginFigure(first, isFilled: false);
                     for (double x = x0; x <= x1; x += 4)
                     {
                         var p = new Point(x, ySurf + Wave(x, animated));
                         bc.LineTo(p);
-                        sc.LineTo(p);
+                        surfacePts.Add(p);
                     }
                     bc.LineTo(new Point(x1, yB));
                     bc.LineTo(new Point(x0, yB));
                     bc.EndFigure(true);
-                    sc.EndFigure(false);
                 }
 
                 context.DrawGeometry(new ImmutableSolidColorBrush(_liquid), null, body);
 
-                // ponytail: the WPF file glows the surface line with
-                // SKImageFilter.CreateDropShadow(0,0,4,4,edge). Avalonia's DrawingContext has no
-                // per-draw blur, so the glow is a wide translucent under-stroke; swap it for a
-                // real blur if a shared blur effect ever lands in the head.
-                context.DrawGeometry(null, new ImmutablePen(new ImmutableSolidColorBrush(_liquidEdge, 0.30), 7), surface);
-                context.DrawGeometry(null, new ImmutablePen(new ImmutableSolidColorBrush(_liquidEdge), 2), surface);
+                // WPF VatGlassCanvas.cs:780-787: the surface line, 2 px, with SKImageFilter.CreateDropShadow(0, 0, 4, 4, edge)
+                // drawn by Skia itself on the render thread (GlowLineOp), so the glow is WPF's own blur.
+                GlowLine(context, new Rect(0, 0, w, h), surfacePts.ToArray(), _liquidEdge, 2);
 
                 if (animated && _bubbles.Count > 0)
                 {
@@ -835,8 +830,8 @@ namespace ConditioningControlPanel.Avalonia.Controls
                 {
                     var from = new Point(fx, yT - 4);
                     var to = new Point(fx + Math.Sin(_now / 90) * 1.2, ySurf + Wave(fx, animated));
-                    context.DrawLine(new ImmutablePen(new ImmutableSolidColorBrush(_liquidEdge, 0.30), 8.5), from, to);
-                    context.DrawLine(new ImmutablePen(new ImmutableSolidColorBrush(WithA(_liquidEdge, 230)), 3.2), from, to);
+                    // WPF :819-827: 3.2 px at alpha 230 with the same drop-shadow glow.
+                    GlowLine(context, new Rect(0, 0, w, h), new[] { from, to }, WithA(_liquidEdge, 230), 3.2f, _liquidEdge);
                 }
 
                 foreach (var s in _splash)
@@ -953,6 +948,46 @@ namespace ConditioningControlPanel.Avalonia.Controls
         // ================================ palette ================================
 
         private static Color WithA(Color c, byte a) => Color.FromArgb(a, c.R, c.G, c.B);
+
+        /// <summary>A line with WPF's glow: Skia's drop shadow (0, 0, 4, 4, <paramref name="glow"/>) under the stroke, drawn
+        /// through the render thread's Skia lease. With no lease (a non-Skia backend) the line draws plain.</summary>
+        private static void GlowLine(DrawingContext context, Rect bounds, Point[] pts, Color color, float width, Color? glow = null)
+        {
+            if (pts.Length < 2) return;
+            context.Custom(new GlowLineOp(bounds, pts, color, width, glow ?? color));
+        }
+
+        private sealed class GlowLineOp : global::Avalonia.Rendering.SceneGraph.ICustomDrawOperation
+        {
+            private readonly Point[] _pts; private readonly Color _color, _glow; private readonly float _width;
+            public GlowLineOp(Rect bounds, Point[] pts, Color color, float width, Color glow)
+                => (Bounds, _pts, _color, _width, _glow) = (bounds, pts, color, width, glow);
+            public Rect Bounds { get; }
+            public bool HitTest(Point p) => false;
+            public bool Equals(global::Avalonia.Rendering.SceneGraph.ICustomDrawOperation? other) => false;
+            public void Dispose() { }
+            public void Render(ImmediateDrawingContext context)
+            {
+                var feature = context.TryGetFeature<global::Avalonia.Skia.ISkiaSharpApiLeaseFeature>();
+                if (feature == null)
+                {
+                    var pen = new ImmutablePen(new ImmutableSolidColorBrush(_color), _width);
+                    for (var i = 1; i < _pts.Length; i++) context.DrawLine(pen, _pts[i - 1], _pts[i]);
+                    return;
+                }
+                using var lease = feature.Lease();
+                using var path = new SkiaSharp.SKPath();
+                path.MoveTo((float)_pts[0].X, (float)_pts[0].Y);
+                for (var i = 1; i < _pts.Length; i++) path.LineTo((float)_pts[i].X, (float)_pts[i].Y);
+                using var glow = SkiaSharp.SKImageFilter.CreateDropShadow(0, 0, 4, 4, new SkiaSharp.SKColor(_glow.R, _glow.G, _glow.B, _glow.A));
+                using var paint = new SkiaSharp.SKPaint
+                {
+                    IsAntialias = true, Style = SkiaSharp.SKPaintStyle.Stroke, StrokeWidth = _width,
+                    Color = new SkiaSharp.SKColor(_color.R, _color.G, _color.B, _color.A), ImageFilter = glow,
+                };
+                lease.SkCanvas.DrawPath(path, paint);
+            }
+        }
 
         /// <summary>
         /// The mod accent, exactly as the mockup's VAT_APP derives it: the liquid is

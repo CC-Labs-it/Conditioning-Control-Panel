@@ -102,7 +102,9 @@ public partial class ChasterTabView
         {
             if (t >= .34) { StopTagTug(); return; }
             if (t <= .102) { var p = t / .102; _tagDrop.Y = 8 * (1 - (1 - p) * (1 - p)); }
-            else { var p = (t - .102) / .238 - 1; _tagDrop.Y = -8 * (p * p * (1.6 * p + .6)); }
+            // WPF ChasterTabView.Fx.cs:801-802: back to rest on BackEase EaseOut Amplitude 0.6 (WPF's sine curve, a 16 %
+            // overshoot; the Penner cubic that stood here overshot about 1 %).
+            else { var q = (t - .102) / .238; _tagDrop.Y = 8 * (1 - global::ConditioningControlPanel.Avalonia.Theme.BackEaseOutAmplitude.Out(q, 0.6)); }
         });
         _tagTug.OnParked = StopTagTug;
         _tagTug.Start();

@@ -244,15 +244,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         {
             if (!AmbientFxCanvas.Env.AllowTransitions) return;
             if (FavoritesDrawerStar.RenderTransform is not ScaleTransform st) return;
-            var ease = new BackEaseOut();
+            // WPF SettingsTabView.xaml.cs:303-308: BackEase EaseOut Amplitude 0.6, AutoReverse (the way back is the
+            // same curve played backwards).
+            var ease = new global::ConditioningControlPanel.Avalonia.Theme.BackEaseOutAmplitude { Amplitude = 0.6 };
             var up = TimeSpan.FromMilliseconds(ms);
-            st.Transitions = new Transitions
+            static Transitions Swell(TimeSpan d, Easing e) => new()
             {
-                new DoubleTransition { Property = ScaleTransform.ScaleXProperty, Duration = up, Easing = ease },
-                new DoubleTransition { Property = ScaleTransform.ScaleYProperty, Duration = up, Easing = ease },
+                new DoubleTransition { Property = ScaleTransform.ScaleXProperty, Duration = d, Easing = e },
+                new DoubleTransition { Property = ScaleTransform.ScaleYProperty, Duration = d, Easing = e },
             };
+            st.Transitions = Swell(up, ease);
             st.ScaleX = st.ScaleY = scale;
-            DispatcherTimer.RunOnce(() => { st.ScaleX = st.ScaleY = 1.0; }, up);
+            DispatcherTimer.RunOnce(() =>
+            {
+                st.Transitions = Swell(up, new global::ConditioningControlPanel.Avalonia.Theme.ReversedEasing(ease));
+                st.ScaleX = st.ScaleY = 1.0;
+            }, up);
         }
 
         /// <summary>A spark burst at the handle's centre; the canvas refuses it itself under reduced motion.</summary>

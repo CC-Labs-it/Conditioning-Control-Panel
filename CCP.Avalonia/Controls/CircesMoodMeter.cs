@@ -137,9 +137,9 @@ namespace ConditioningControlPanel.Avalonia.Controls
                 var run = _anim = new System.Threading.CancellationTokenSource();
                 var from = _cover.Height;
                 _cover.Height = target;   // the rest value; the animation plays over it
-                _ = Tween(_cover, HeightProperty, from, target, 420, new BackEaseOut(), run);
-                _ = Tween(_word, ScaleTransform.ScaleXProperty, 1.35, 1d, 420, new ElasticEaseOut(), run);
-                _ = Tween(_word, ScaleTransform.ScaleYProperty, 1.35, 1d, 420, new ElasticEaseOut(), run);
+                _ = Tween(_cover, HeightProperty, from, target, 420, new global::ConditioningControlPanel.Avalonia.Theme.BackEaseOutAmplitude { Amplitude = 0.4 }, run);   // WPF CircesMoodMeter.cs:158
+                _ = Tween(_word, ScaleTransform.ScaleXProperty, 1.35, 1d, 420, new global::ConditioningControlPanel.Avalonia.Theme.ElasticEaseOutWpf { Oscillations = 1, Springiness = 4 }, run);   // WPF :160
+                _ = Tween(_word, ScaleTransform.ScaleYProperty, 1.35, 1d, 420, new global::ConditioningControlPanel.Avalonia.Theme.ElasticEaseOutWpf { Oscillations = 1, Springiness = 4 }, run);   // WPF :160
                 _ = Tween(_glow, DropShadowEffect.OpacityProperty, 1d, 0.45, 600, new LinearEasing(), run);
             }
             else _cover.Height = target;

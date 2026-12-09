@@ -246,8 +246,8 @@ namespace ConditioningControlPanel.Avalonia.Controls
                 _peekRun = null;
                 if (!AmbientFxCanvas.Env.AllowTransitions) return;
                 var run = _peekRun = new System.Threading.CancellationTokenSource();
-                _ = CircesMoodMeter.Tween(_peekCard, ScaleTransform.ScaleXProperty, 0.55, 1d, 460, new ElasticEaseOut(), run);
-                _ = CircesMoodMeter.Tween(_peekCard, ScaleTransform.ScaleYProperty, 0.55, 1d, 460, new ElasticEaseOut(), run);
+                _ = CircesMoodMeter.Tween(_peekCard, ScaleTransform.ScaleXProperty, 0.55, 1d, 460, new global::ConditioningControlPanel.Avalonia.Theme.ElasticEaseOutWpf { Oscillations = 1, Springiness = 5 }, run);   // WPF ChasterRailChip.cs:533
+                _ = CircesMoodMeter.Tween(_peekCard, ScaleTransform.ScaleYProperty, 0.55, 1d, 460, new global::ConditioningControlPanel.Avalonia.Theme.ElasticEaseOutWpf { Oscillations = 1, Springiness = 5 }, run);   // WPF ChasterRailChip.cs:533
                 _ = CircesMoodMeter.Tween(_peekCard, OpacityProperty, 0d, 1d, 140, new LinearEasing(), run);
             }
             catch (Exception ex) { Serilog.Log.Debug("[Chaster] rail chip peek: {E}", ex.Message); }
@@ -504,8 +504,8 @@ namespace ConditioningControlPanel.Avalonia.Controls
             if (!_moodPip.IsVisible || !changed || AmbientFxCanvas.Env.Level != Models.MotionLevel.Full) return;
             _pop?.Cancel();
             var run = _pop = new System.Threading.CancellationTokenSource();
-            _ = CircesMoodMeter.Tween(_moodPip, ScaleTransform.ScaleXProperty, 1.8, 1d, 420, new ElasticEaseOut(), run);
-            _ = CircesMoodMeter.Tween(_moodPip, ScaleTransform.ScaleYProperty, 1.8, 1d, 420, new ElasticEaseOut(), run);
+            _ = CircesMoodMeter.Tween(_moodPip, ScaleTransform.ScaleXProperty, 1.8, 1d, 420, new global::ConditioningControlPanel.Avalonia.Theme.ElasticEaseOutWpf { Oscillations = 1, Springiness = 4 }, run);   // WPF ChasterRailChip.cs:508
+            _ = CircesMoodMeter.Tween(_moodPip, ScaleTransform.ScaleYProperty, 1.8, 1d, 420, new global::ConditioningControlPanel.Avalonia.Theme.ElasticEaseOutWpf { Oscillations = 1, Springiness = 4 }, run);   // WPF ChasterRailChip.cs:508
         }
 
         private static string LiveText(LockSnapshot? snapshot, int balance, DateTime now, string fallback)
