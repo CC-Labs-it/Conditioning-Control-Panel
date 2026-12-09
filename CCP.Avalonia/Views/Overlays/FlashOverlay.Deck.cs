@@ -225,10 +225,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (ReferenceEquals(w.Deck, deck)) deck.NoPicture = true;
                 return;
             }
-            // WPF ApplyDeckSwap (FlashService.cs:2918-2930): an animated face plays at the GIF speed slider.
+            // WPF ApplyDeckSwap (FlashService.cs:3007-3026): an animated face plays at the GIF speed slider, and a
+            // moving online face brings its clip, which plays on the card once the flip lands.
             GifFrames.TryGetValue(got.Picture, out var gif);
+            ClipPaths.TryGetValue(got.Picture, out var clip);
             if (w.OfferDeckPicture(deck, got.Picture, got.Path, gif?.Frames,
-                    gif is null ? default : GifFrameDelay(gif.Delay, CoreSettings.Current.FlashGifSpeedMultiplier, gentle: false)))
+                    gif is null ? default : GifFrameDelay(gif.Delay, CoreSettings.Current.FlashGifSpeedMultiplier, gentle: false), clip?.Path))
                 GifFrames.Remove(got.Picture);
             else if (ReferenceEquals(w.Deck, deck) && !w.IsClosed && !w.IsFadingOut && !w.HasDeckReady && !w.DeckPrefetching)
                 StashDeck(w, got);   // too late for this flip: kept for the next one
@@ -257,7 +259,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             GifFrames.TryGetValue(got.Picture, out var gif);
             var key = SourceIdentity(got.Path);
-            if (ConditioningControlPanel.Services.DeckPrefetch.KeepDecoded(gif?.Frames.Count ?? 1, hasClip: false)) w.StashDeckReady(got.Picture, got.Path, key);
+            // WPF :2925: a face with a clip is kept by its path, so the flip reads its files again as they are then.
+            if (ConditioningControlPanel.Services.DeckPrefetch.KeepDecoded(gif?.Frames.Count ?? 1, hasClip: ClipPaths.TryGetValue(got.Picture, out _)))
+                w.StashDeckReady(got.Picture, got.Path, key);
             else
             {
                 Drop(got.Picture);
@@ -271,6 +275,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var (still, path) = w.TakeDeckReady();
             if (path == null) return null;
             if (still != null) return (still, path);
+            if (path.Contains("://", StringComparison.Ordinal))
+            {
+                // An online face waits by its URL (WPF LoadImageAsync + CurrentRemoteClipPath, FlashService.cs:1218-1220):
+                // its poster and clip as they stand now, nothing once remote media is off or the files are swept.
+                if (RemoteFlashSource.TryReuse(path) is not { } item) return null;
+                if (await DeckDecode(item.PosterPath, w.DeckRect) is not { } poster) return null;
+                if (item.ClipPath.Length > 0) TagClip(poster, item.ClipPath);
+                return (poster, path);
+            }
             return await DeckDecode(path, w.DeckRect) is { } decoded ? (decoded, path) : null;
         }
 
@@ -300,21 +313,29 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             {
                 if (genToken.IsCancellationRequested) return null;
                 var files = FlashFiles(s);
-                var draws = new List<(string File, string Source, string Key)>();
+                var draws = new List<(string File, string Source, string Key, string? Clip)>();
                 for (var i = 0; i < 4; i++)
                 {
                     var remote = !localOnly && FlashSourceRules.ShouldDrawRemote(s, HasLocalImages(files.Count), Rng)
                         ? RemoteFlashSource.TryTake(Rng) : null;
-                    if (remote is { PosterPath: { Length: > 0 } poster, Url: { Length: > 0 } url }) { draws.Add((poster, url, url)); continue; }
+                    if (remote is { PosterPath: { Length: > 0 } poster, Url: { Length: > 0 } url } item) { draws.Add((poster, url, url, item.ClipPath)); continue; }
                     if (NextFlashPath(files) is not { } p) break;
-                    draws.Add((p, p, SourceIdentity(p)));
+                    draws.Add((p, p, SourceIdentity(p), null));
                 }
                 var order = draws.Where(d => !up.Contains(d.Key))
                     .Concat(draws.Where(d => up.Contains(d.Key) && !string.Equals(d.Key, own, StringComparison.OrdinalIgnoreCase)));
                 foreach (var d in order)
                 {
                     if (genToken.IsCancellationRequested) return null;
-                    try { if (DecodeDeckFace(d.File, rect, decodeMax, genToken) is { } face) return (face, d.Source); }
+                    try
+                    {
+                        if (DecodeDeckFace(d.File, rect, decodeMax, genToken) is { } face)
+                        {
+                            // WPF LoadRemoteImageAsync: the poster carries its clip (FlashService ClipPath).
+                            if (d.Clip is { Length: > 0 } clip) TagClip(face, clip);
+                            return (face, d.Source);
+                        }
+                    }
                     catch (OperationCanceledException) when (genToken.IsCancellationRequested) { return null; }
                     catch (Exception ex) { Log.Debug("Flicker Deck: could not decode {Path}: {E}", d.File, ex.Message); }
                 }
