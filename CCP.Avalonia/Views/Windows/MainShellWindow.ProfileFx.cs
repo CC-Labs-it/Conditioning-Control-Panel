@@ -45,25 +45,28 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _profileFxInitialized = true;
             try
             {
-                var page = ProfilePage;
-                if (page?.FindControl<TextBox>("TxtProfileSearch") is { } search)
-                {
-                    search.GotFocus += (_, _) => ApplyProfileSearchGlow(true);
-                    search.LostFocus += (_, _) => ApplyProfileSearchGlow(false);
-                }
-                if (page?.FindControl<Border>("ProfileSearchBox") is { } box)
-                    box.BorderBrush = new SolidColorBrush(GlowAt(0));
-
+                if (ProfilePageIfCreated is { } page) WireProfileFx(page);
                 Activated += OnProfileFxWindowStateish;
                 Deactivated += OnProfileFxWindowStateish;
                 PropertyChanged += OnProfileFxWindowProperty;
-                if (page != null) page.PropertyChanged += OnProfileFxVisibility;
-                if (page?.FindControl<Border>("OgBorderContainer") is { } og) og.PropertyChanged += OnProfileFxVisibility;
-                if (page?.FindControl<Grid>("ProfileCardWrapper") is { } wrapper) wrapper.PropertyChanged += OnProfileFxVisibility;
                 AmbientFxCanvas.Env.MotionGateChanged += ApplyOgBorderLoop;
                 Closed += (_, _) => { AmbientFxCanvas.Env.MotionGateChanged -= ApplyOgBorderLoop; StopOgBorderLoop(); };
             }
             catch (Exception ex) { Log.Warning(ex, "InitializeProfileFx failed"); }
+        }
+
+        private void WireProfileFx(Tabs.DiscordTabView page)
+        {
+            if (page.FindControl<TextBox>("TxtProfileSearch") is { } search)
+            {
+                search.GotFocus += (_, _) => ApplyProfileSearchGlow(true);
+                search.LostFocus += (_, _) => ApplyProfileSearchGlow(false);
+            }
+            if (page.FindControl<Border>("ProfileSearchBox") is { } box)
+                box.BorderBrush = new SolidColorBrush(GlowAt(0));
+            page.PropertyChanged += OnProfileFxVisibility;
+            if (page.FindControl<Border>("OgBorderContainer") is { } og) og.PropertyChanged += OnProfileFxVisibility;
+            if (page.FindControl<Grid>("ProfileCardWrapper") is { } wrapper) wrapper.PropertyChanged += OnProfileFxVisibility;
         }
 
         private void OnProfileFxWindowStateish(object? sender, EventArgs e) => ApplyOgBorderLoop();
@@ -90,7 +93,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             try
             {
-                var page = ProfilePage;
+                var page = ProfilePageIfCreated;
                 if (page?.FindControl<Border>("OgBorderContainer") is not { } container) return;
                 bool wanted = container.IsEffectivelyVisible   // also off when only ProfileCardWrapper hides
                               && AmbientFxCanvas.Env.AllowAmbientLoops
@@ -165,7 +168,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             try
             {
-                if (ProfilePage?.FindControl<Border>("ProfileSearchBox") is not { } box) return;
+                if (ProfilePageIfCreated?.FindControl<Border>("ProfileSearchBox") is not { } box) return;
                 if (box.BorderBrush is not SolidColorBrush brush) box.BorderBrush = brush = new SolidColorBrush(GlowAt(0));
                 var to = GlowAt(on ? ProfileSearchGlowAlpha : (byte)0);
                 brush.Transitions = AmbientFxCanvas.Env.AllowTransitions

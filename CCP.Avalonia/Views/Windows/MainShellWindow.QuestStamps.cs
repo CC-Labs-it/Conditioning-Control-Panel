@@ -155,7 +155,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 QuestsTabView.ClearQuestArtCache();
                 HideStampPopup();
                 RefreshQuestStamps();
-                if (Named<QuestsTabView>("QuestsTab") is { IsVisible: true } questsTab) questsTab.RefreshQuestUI();
+                if (NamedIfCreated<QuestsTabView>("QuestsTab") is { IsVisible: true } questsTab) questsTab.RefreshQuestUI();
             }
             catch (Exception ex) { Log.Debug("[QuestStamps] mod switch: {E}", ex.Message); }
         }

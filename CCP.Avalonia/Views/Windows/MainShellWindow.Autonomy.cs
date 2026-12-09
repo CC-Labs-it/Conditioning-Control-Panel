@@ -414,14 +414,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 s.AutonomyModeEnabled = false;
                 Autonomy.Stop();
                 CoreSettings.Save();
-                Named<Tabs.BambiTakeoverTabView>("BambiTakeoverTab")?.SyncFromSettings();
+                NamedIfCreated<Tabs.BambiTakeoverTabView>("BambiTakeoverTab")?.SyncFromSettings();
             }
         }
 
         /// <summary>WPF UpdateAutonomyButtonState: Stop in the mod accent, Start in light green.</summary>
         private void UpdateAutonomyButtonState(bool on)
         {
-            var btn = Named<Control>("BambiTakeoverTab")?.FindControl<Button>("BtnAutonomyStartStop");
+            var btn = NamedIfCreated<Control>("BambiTakeoverTab")?.FindControl<Button>("BtnAutonomyStartStop");
             if (btn == null) return;
             // A bound TextBlock, not a string: survives a language change and Avalonia's access keys.
             if (btn.Content is TextBlock tb)

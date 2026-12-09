@@ -72,7 +72,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             // WPF MainWindow.ProfileWardrobe.cs: the frame only. The preset avatar shares the picture slot
             // and reaches it through ApplyProfileAvatarPreset alone (#847: never over a pending picture).
-            if (ProfilePage?.ProfileHeroAvatar is { } avatar) avatar.FrameId = cosmetics.FrameId;
+            if (ProfilePageIfCreated?.ProfileHeroAvatar is { } avatar) avatar.FrameId = cosmetics.FrameId;
             ApplyProfileAvatarDecoration(cosmetics.AvatarDeco, cosmetics.DecoTransform);
             ApplyProfileCharms(cosmetics.Charms, cosmetics.CharmTransforms);
         }
@@ -85,7 +85,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             try
             {
-                var avatar = ProfilePage?.ProfileHeroAvatar;
+                var avatar = ProfilePageIfCreated?.ProfileHeroAvatar;
                 if (avatar == null) return;
                 avatar.DecorationId = decorationId;
                 avatar.DecorationTransform = transform;
@@ -98,7 +98,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             try
             {
-                var page = ProfilePage;
+                var page = ProfilePageIfCreated;
                 if (page == null) return;
 
                 _appliedCharmIds = charmIds != null ? new List<string>(charmIds) : null;
@@ -133,7 +133,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             try
             {
-                var page = ProfilePage;
+                var page = ProfilePageIfCreated;
                 if (page == null) return;
                 var width = page.ProfileHeroCard.Bounds.Width;
                 var height = page.ProfileHeroCard.Bounds.Height;
@@ -180,7 +180,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             try
             {
-                var page = ProfilePage;
+                var page = ProfilePageIfCreated;
                 var current = SanitizeOwnWardrobe(CoreSettings.Current.ProfileCosmetics);
                 // Declaration order, as WPF (Achievement.All.Values filtered by your unlocks).
                 var unlockedSet = new HashSet<string>(App.Achievements?.Progress?.UnlockedAchievements ?? new(), StringComparer.Ordinal);

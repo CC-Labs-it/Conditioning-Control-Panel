@@ -297,7 +297,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>WPF RefreshProfileShareButton: visible but disabled signed out, the tooltip says why.</summary>
         internal void RefreshProfileShareButton()
         {
-            if (ProfilePage?.FindControl<Button>("BtnProfileShare") is not { } btn) return;
+            if (ProfilePageIfCreated?.FindControl<Button>("BtnProfileShare") is not { } btn) return;
             bool signedIn = CoreAccount.IsLoggedIn;
             btn.IsEnabled = signedIn;
             btn.Opacity = signedIn ? 1.0 : 0.55;

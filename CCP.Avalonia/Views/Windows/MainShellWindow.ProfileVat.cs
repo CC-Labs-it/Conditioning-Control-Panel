@@ -53,14 +53,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         private void InitializeProfileVat()
         {
-            if (ProfilePage is not { } page) return;
             _vatDescent = App.Descent;
             if (_vatDescent != null) _vatDescent.BlockChanged += OnDescentBlockChanged;
-            if (VatGlass is { } glass) glass.FillPercentChanged += OnVatFillPercentChanged;
-            page.PropertyChanged += (_, e) =>
-            {
-                if (e.Property == IsVisibleProperty) OnProfileVatVisibilityChanged(page.IsEffectivelyVisible);
-            };
             Activated += (_, _) => { if (_vatArmed) UpdateFaucetPresentation(); EvaluateVatPoll(); }; // the waiting tap wakes with the window (restack b168)
             Deactivated += (_, _) => { _faucetKeyHeld = false; CancelFaucetCharge(); EvaluateVatPoll(); };
             PropertyChanged += (_, e) =>
@@ -77,7 +71,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (VatGlass is { } glass) glass.FillPercentChanged -= OnVatFillPercentChanged;
                 if (_vatDescent != null) _vatDescent.BlockChanged -= OnDescentBlockChanged;
             };
+            if (ProfilePageIfCreated is { } page) AttachProfileVat(page);
+        }
+
+        private void AttachProfileVat(Tabs.DiscordTabView page)
+        {
+            if (page.FindControl<VatGlassCanvas>("ProfileVatGlass") is { } glass)
+            {
+                glass.FillPercentChanged -= OnVatFillPercentChanged;
+                glass.FillPercentChanged += OnVatFillPercentChanged;
+            }
+            page.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == IsVisibleProperty) OnProfileVatVisibilityChanged(page.IsEffectivelyVisible);
+            };
             if (page.IsEffectivelyVisible) OnProfileVatVisibilityChanged(true);
+            else ApplyFaucetReading();
         }
 
         private void OnFaucetMotionGate()
@@ -98,7 +107,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             EvaluateVatPoll();
         }
 
-        private bool VatPollWanted => _vatArmed && _vatOnScreen && ProfilePage?.IsEffectivelyVisible == true
+        private bool VatPollWanted => _vatArmed && _vatOnScreen && ProfilePageIfCreated?.IsEffectivelyVisible == true
             && _vatDescent?.HasSeenBlock == true && VatGlassCanvas.WindowIsPresenting(this);
 
         private void OnDescentBlockChanged(object? sender, EventArgs e)
@@ -132,7 +141,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private int _vatCap;
 
         /// <summary>The glass, or null before the Profile tab has been realized.</summary>
-        private VatGlassCanvas? VatGlass => ProfilePage?.FindControl<VatGlassCanvas>("ProfileVatGlass");
+        private VatGlassCanvas? VatGlass => ProfilePageIfCreated?.FindControl<VatGlassCanvas>("ProfileVatGlass");
 
         /// <summary>Repaint the readout when the drawn percent changes (WPF ProfileVat.cs:175-205).</summary>
         private void OnVatFillPercentChanged(object? sender, int pct)
@@ -156,7 +165,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// </summary>
         private void UpdateVatReadout()
         {
-            var readout = ProfilePage?.FindControl<TextBlock>("ProfileVatReadout");
+            var readout = ProfilePageIfCreated?.FindControl<TextBlock>("ProfileVatReadout");
             if (readout == null) return;
 
             double fill = VatGlass?.Fill ?? 0;
@@ -210,7 +219,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             glass.Height = jarH;
             glass.IsVisible = true;
 
-            var avatar = ProfilePage?.FindControl<Controls.AdornedAvatar>("ProfileHeroAvatar");
+            var avatar = ProfilePageIfCreated?.FindControl<Controls.AdornedAvatar>("ProfileHeroAvatar");
             if (avatar != null)
             {
                 // AdornedAvatar scales its decoration off AvatarSize, so the wardrobe follows the
@@ -219,7 +228,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 avatar.Margin = new Thickness(left, top, 0, 0);
             }
 
-            var readout = ProfilePage?.FindControl<TextBlock>("ProfileVatReadout");
+            var readout = ProfilePageIfCreated?.FindControl<TextBlock>("ProfileVatReadout");
             if (readout != null)
             {
                 readout.Width = jarW;
@@ -251,14 +260,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             if (glass != null) glass.IsVisible = false;
 
-            var avatar = ProfilePage?.FindControl<Controls.AdornedAvatar>("ProfileHeroAvatar");
+            var avatar = ProfilePageIfCreated?.FindControl<Controls.AdornedAvatar>("ProfileHeroAvatar");
             if (avatar != null)
             {
                 avatar.AvatarSize = VatDarkAvatarSize;
                 avatar.Margin = new Thickness(6, 6, 0, 0);
             }
 
-            var readout = ProfilePage?.FindControl<TextBlock>("ProfileVatReadout");
+            var readout = ProfilePageIfCreated?.FindControl<TextBlock>("ProfileVatReadout");
             if (readout != null) readout.IsVisible = false;
             EvaluateVatPoll();
 

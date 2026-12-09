@@ -44,7 +44,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
                 EnsurePr4aFx();
 
-                var tab = Named<Control>("BambiTakeoverTab");
+                var tab = NamedIfCreated<Control>("BambiTakeoverTab");
                 if (tab == null) return;
 
                 // The orb owns its own colour and its own dormant/active look; all this has to tell
@@ -180,7 +180,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>Puts the live voice panel away (Takeover OFF, or the verdict's dwell ending).</summary>
         private void HideVoicePanel()
         {
-            var panel = Named<Control>("BambiTakeoverTab")?.FindControl<Border>("VoiceLivePanel");
+            var panel = NamedIfCreated<Control>("BambiTakeoverTab")?.FindControl<Border>("VoiceLivePanel");
             if (panel != null) panel.IsVisible = false;
         }
     }

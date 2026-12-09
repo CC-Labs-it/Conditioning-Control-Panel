@@ -206,7 +206,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 PaintBannerDepth(hue);
                 PaintDepthHud(hue);
                 Named<Tabs.SettingsTabView>("SettingsTab")?.PaintDepthHome(hue);
-                Named<global::ConditioningControlPanel.Avalonia.Views.Tabs.QuestsTabView>("QuestsTab")?.PaintDepthQuests(hue);
+                NamedIfCreated<global::ConditioningControlPanel.Avalonia.Views.Tabs.QuestsTabView>("QuestsTab")?.PaintDepthQuests(hue);
                 var level = CoreSettings.Current.MotionLevel;
                 int ms = level switch { Models.MotionLevel.Off => 0, Models.MotionLevel.Reduced => SectionWashMs / 2, _ => SectionWashMs };
                 PaintFill(Named<Border>("SectionWashFill"), NavStripRules.WithAlpha(hue, SectionWashAlpha / 255.0), ms);
@@ -399,7 +399,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // Settings keeps its own left pill column; the breadcrumb follows it (WPF :233).
             // A plain event, not IsCheckedChangedEvent: that routed event never reached the page,
             // so the crumb stayed "General" after the System bubble lit Monitors.
-            if (AppSettingsPage is { } page) page.SectionChecked += () =>
+            if (AppSettingsPageIfCreated is { } page) WireAppSettingsBreadcrumb(page);
+        }
+
+        private void WireAppSettingsBreadcrumb(Tabs.AppSettingsTabView page)
+        {
+            var strip = PageStrip;
+            if (strip is null) return;
+            page.SectionChecked += () =>
             {
                 if (CurrentTab != "appsettings") return;
                 var label = CurrentSettingsSectionLabel();
@@ -492,7 +499,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (key != "appsettings" && SettingsSectionLabelKey(key) != null)
                 {
                     var pillName = "SectionPill" + char.ToUpperInvariant(key[0]) + key.Substring(1);
-                    if (AppSettingsPage?.FindControl<Control>(pillName) is { } settingsPill)
+                    if (AppSettingsPageIfCreated?.FindControl<Control>(pillName) is { } settingsPill)
                         NavGlow.Once(settingsPill, NavStripRules.Accent(NavSections.Settings), level, "settings." + key);
                     else Serilog.Log.Debug("GlowNavTarget({Key}): no Settings pill {Name}", key, pillName);
                     return;
@@ -563,7 +570,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>The label of the Settings section whose pill is checked (null if none). WPF :340.</summary>
         private string? CurrentSettingsSectionLabel()
         {
-            var key = AppSettingsPage?.CheckedSectionKey;
+            var key = AppSettingsPageIfCreated?.CheckedSectionKey;
             if (key is null) return null;
             foreach (var t in NavSections.Find(NavSections.Settings)?.Tabs ?? Array.Empty<NavTab>())
                 if (t.Key == key) return Loc.Get(t.LabelKey);

@@ -23,7 +23,9 @@ public sealed class CompanionLostOptionsTests
     [InlineData("companionlinks", "Links", "CompanionLinksTab")][InlineData("companionai", "Ai", "CompanionAiTab")]
     public void PagesAreMountedAndShown(string key, string page, string host)
     {
-        Named("Views/Windows/MainShellWindow.axaml", host);
+        Named("Views/Windows/MainShellWindow.axaml", "TabContentGrid");
+        var lazy = Read("Views/Windows/MainShellWindow.LazyTabs.cs");
+        Assert.Contains($"[\"{host}\"] = (() => new Controls.Companion.Pages.{page}Page()", lazy);
         var nav = Read("Views/Windows/MainShellWindow.TabNavigation.cs");
         Assert.Contains($"[\"{key}\"] = \"{host}\"", nav);
         Assert.Contains($"{page}Page>(\"{host}\")?.OnShown(RoomView())", nav);

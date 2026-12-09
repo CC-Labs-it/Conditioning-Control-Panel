@@ -21,7 +21,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             try
             {
-                if (Named<Tabs.LeaderboardTabView>("LeaderboardTab")?.FindControl<Button>("BtnViewSeasonRecap") is { } btn)
+                if (NamedIfCreated<Tabs.LeaderboardTabView>("LeaderboardTab")?.FindControl<Button>("BtnViewSeasonRecap") is { } btn)
                     btn.IsVisible = SeasonRecapStore.HasAnySnapshot();
             }
             catch (Exception ex) { Log.Warning(ex, "SeasonRecap: failed to update re-view button visibility"); }

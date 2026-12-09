@@ -228,7 +228,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // A paused session keeps its labels, lock and pause button (WPF StopEngine leaves them).
             if (App.Sessions?.IsRunning == true) { SetPauseButton(App.Sessions.IsPaused); OnSessionTick(); return; }
             // WPF OnSessionStopped: the session button and the dials come back on every exit path.
-            Named<Tabs.PresetsTabView>("PresetsTab")?.SetSessionButtonLabel(null);
+            NamedIfCreated<Tabs.PresetsTabView>("PresetsTab")?.SetSessionButtonLabel(null);
             if (Named<Button>("BtnPauseSession") is { } pause) pause.IsVisible = false;
             RefreshSessionFeatureLock();
         }

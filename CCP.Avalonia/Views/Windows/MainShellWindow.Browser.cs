@@ -539,7 +539,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             try
             {
-                var page = ProfilePage;
+                var page = ProfilePageIfCreated;
                 if (page == null) return;
                 page.InvalidateProfileRequests();
 
@@ -585,7 +585,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 {
                     s.UserDisplayName = resultName;
                     CoreSettings.Save();
-                    var name = ProfilePage?.FindControl<TextBlock>("TxtProfileViewerName");
+                    var name = ProfilePageIfCreated?.FindControl<TextBlock>("TxtProfileViewerName");
                     if (name != null) name.Text = resultName;
                     UpdateQuickLoginUI();
                 }
@@ -608,7 +608,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal async System.Threading.Tasks.Task DeleteProfileAsync()
         {
             // WPF MainWindow.Browser.cs:1826-1828: both doors (Profile bin, Settings > Data) are off during the request.
-            Button?[] doors = { ProfilePage?.FindControl<Button>("BtnDeleteProfile"), AppSettingsPage?.SectionData.BtnDeleteAccount };
+            Button?[] doors = { ProfilePageIfCreated?.FindControl<Button>("BtnDeleteProfile"), AppSettingsPageIfCreated?.SectionData.BtnDeleteAccount };
             try
             {
                 if (!await new Dialogs.DisplayNameDialog("delete").ShowDialog<bool>(this)) return;

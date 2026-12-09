@@ -101,7 +101,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             svc.StopProgramSessionIfRunning(reason, suppressAbandonTracking: true);
         }
 
-        private void RefreshProgramsTab() => Named<ProgramsTabView>("ProgramsTab")?.RefreshPrograms();
+        private void RefreshProgramsTab() => NamedIfCreated<ProgramsTabView>("ProgramsTab")?.RefreshPrograms();
 
         /// <summary>WPF BtnProgramEnroll_Click :1968: CanEnroll BEFORE the dialog, Enroll only on a confirmed one.</summary>
         internal async Task EnrollProgramAsync(string? programId)

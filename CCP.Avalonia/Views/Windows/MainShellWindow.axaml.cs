@@ -244,7 +244,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// AvaloniaXamlLoader.Load, which does not populate generated fields.</summary>
         internal MainShellWindow(SessionManager sessions) : this()
         {
-            Named<Tabs.PresetsTabView>("PresetsTab")?.UseSessionManager(sessions);
+            _sessions = sessions;
+            NamedIfCreated<Tabs.PresetsTabView>("PresetsTab")?.UseSessionManager(sessions);
         }
 
         // Window-level drag and drop: MainShellWindow.SessionIO.cs.

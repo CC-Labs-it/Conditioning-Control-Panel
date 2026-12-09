@@ -407,15 +407,26 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         /// <summary>WPF WireFavoritePinMenus (:411): a pin menu on every rail row, door header and
-        /// Play card that has a palette row; an unresolved name is skipped.</summary>
+        /// Play card that has a palette row; uncreated PlayTab is wired when materialized.</summary>
         private void WireFavoritePinMenus()
         {
-            var play = Named<Control>("PlayTab");
             foreach (var (element, id) in FavoritePinMap)
             {
-                bool onPlayWall = element.StartsWith("BtnPlay", StringComparison.Ordinal);
-                var target = onPlayWall ? play?.FindControl<Control>(element) : Named<Control>(element);
+                if (element.StartsWith("BtnPlay", StringComparison.Ordinal)) continue;
+                var target = NamedIfCreated<Control>(element);
                 if (target == null) { Log.Debug("Favorites rail: no element named {Name} to pin", element); continue; }
+                AttachPinMenu(target, id);
+            }
+            if (NamedIfCreated<Control>("PlayTab") is { } play) WirePlayWallPinMenus(play);
+        }
+
+        private void WirePlayWallPinMenus(Control play)
+        {
+            foreach (var (element, id) in FavoritePinMap)
+            {
+                if (!element.StartsWith("BtnPlay", StringComparison.Ordinal)) continue;
+                var target = play.FindControl<Control>(element);
+                if (target == null) { Log.Debug("Favorites rail: no Play element named {Name} to pin", element); continue; }
                 AttachPinMenu(target, id);
             }
         }

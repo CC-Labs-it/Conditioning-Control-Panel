@@ -62,7 +62,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             EventHandler<Achievement> unlocked = (_, _) => Dispatcher.UIThread.Post(() =>
             {
                 // Visible tiles own the attempt and its nav fallback (WPF EventFx.cs:295).
-                if (Named<Tabs.AchievementsTabView>("AchievementsTab")?.IsEffectivelyVisible != true)
+                if (NamedIfCreated<Tabs.AchievementsTabView>("AchievementsTab")?.IsEffectivelyVisible != true)
                     CelebrateAchievementNav();
             });
             if (achievements != null) achievements.Unlocked += unlocked;
