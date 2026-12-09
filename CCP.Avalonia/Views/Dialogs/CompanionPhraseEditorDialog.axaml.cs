@@ -637,8 +637,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
                 Padding = new Thickness(8, 5, 8, 5),
                 FontSize = 13
             };
-            // WPF's TryFindResource("DarkComboBox"); the hoisted theme is DarkComboBoxStyle here.
-            if (this.TryFindResource("DarkComboBoxStyle", out var darkStyle) && darkStyle is ControlTheme ct)
+            // WPF's TryFindResource("DarkComboBox"): the window's own combo look (PhraseComboBox in the markup).
+            if (this.TryFindResource("PhraseComboBox", out var darkStyle) && darkStyle is ControlTheme ct)
                 categoryCombo.Theme = ct;
 
             var categoryItems = CategoryNames

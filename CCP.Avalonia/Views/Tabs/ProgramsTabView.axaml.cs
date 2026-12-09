@@ -23,12 +23,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
     public partial class ProgramsTabView : UserControl
     {
         private IReadOnlyList<ProgramDefinition> _library = BuiltInPrograms.All();
-        private string? _selectedProgramId;
 
         public ProgramsTabView()
         {
             InitializeComponent();
-            Find<ListBox>("ProgramLibraryList").SelectionChanged += ProgramLibraryList_SelectionChanged;
             RefreshPrograms();
         }
 
@@ -66,69 +64,21 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         {
             ArgumentNullException.ThrowIfNull(library);
             _library = library;
-            _selectedProgramId = null;
             RefreshBrowse();
         }
 
+        /// <summary>WPF MainWindow.ProgramsTab.cs:646: the library is a plain ItemsControl (ProgramsTabView.xaml:88);
+        /// a card has no selection and the only door on it is its Enroll button.</summary>
         private void RefreshBrowse()
         {
-            var list = Find<ListBox>("ProgramLibraryList");
-            // Snapshot first: replacing ItemsSource raises SelectionChanged with an empty
-            // selection, which would null out _selectedProgramId before we can restore it.
-            var wantedId = _selectedProgramId;
             var items = MainShellWindow.BuildProgramBrowseItems(_library, AvApp.Programs);
-            list.ItemsSource = items;
+            Find<ItemsControl>("ProgramLibraryList").ItemsSource = items;
 
             Find<StackPanel>("ProgramsBrowsePanel").IsVisible = true;
             Find<StackPanel>("ProgramsRunPanel").IsVisible = false;
             Find<StackPanel>("ProgramsLapsedPanel").IsVisible = false;
             Find<StackPanel>("ProgramsGraduatedPanel").IsVisible = false;
             Find<TextBlock>("TxtProgramsBrowseEmpty").IsVisible = items.Count == 0;
-
-            var selected = items.FirstOrDefault(item => item.ProgramId == wantedId)
-                           ?? items.FirstOrDefault();
-            list.SelectedItem = selected;
-            _selectedProgramId = selected?.ProgramId;
-            ShowProgramDetails(selected);
-        }
-
-        private void ProgramLibraryList_SelectionChanged(object? sender, SelectionChangedEventArgs e)
-        {
-            var selected = Find<ListBox>("ProgramLibraryList").SelectedItem as ProgramBrowseItem;
-            _selectedProgramId = selected?.ProgramId;
-            ShowProgramDetails(selected);
-        }
-
-        private void ShowProgramDetails(ProgramBrowseItem? item)
-        {
-            var panel = Find<Border>("ProgramDetailsPanel");
-            panel.IsVisible = item is not null;
-            var chapters = Find<ItemsControl>("ProgramDetailsChapterList");
-            chapters.ItemsSource = item?.Definition.Chapters.Select(chapter => new ProgramChapterBrowseItem
-            {
-                Name = chapter.Name,
-                Subtitle = chapter.Subtitle,
-                DaysLabel = Loc.GetF("programs_length_days", chapter.Days.Count),
-                RewardText = chapter.RewardDescription ?? ""
-            }).ToList();
-
-            if (item is null)
-            {
-                Find<TextBlock>("TxtProgramDetailsIcon").Text = "";
-                Find<TextBlock>("TxtProgramDetailsTitle").Text = "";
-                Find<TextBlock>("TxtProgramDetailsSubtitle").Text = "";
-                Find<TextBlock>("TxtProgramDetailsPitch").Text = "";
-                Find<TextBlock>("TxtProgramDetailsLength").Text = "";
-                Find<TextBlock>("TxtProgramDetailsTier").Text = "";
-                return;
-            }
-
-            Find<TextBlock>("TxtProgramDetailsIcon").Text = item.Icon;
-            Find<TextBlock>("TxtProgramDetailsTitle").Text = item.Title;
-            Find<TextBlock>("TxtProgramDetailsSubtitle").Text = item.Subtitle;
-            Find<TextBlock>("TxtProgramDetailsPitch").Text = item.Pitch;
-            Find<TextBlock>("TxtProgramDetailsLength").Text = item.LengthLabel;
-            Find<TextBlock>("TxtProgramDetailsTier").Text = item.TierLabel;
         }
 
         // ---- HANDLERS -------------------------------------------------------------
@@ -234,16 +184,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         public bool ReasonVisible { get; set; }
 
         public double CardOpacity { get; set; } = 1.0;
-    }
-
-    /// <summary>One chapter in the selected read-only program details.</summary>
-    public class ProgramChapterBrowseItem
-    {
-        public string Name { get; set; } = "";
-        public string Subtitle { get; set; } = "";
-        public string DaysLabel { get; set; } = "";
-        public string RewardText { get; set; } = "";
-        public bool RewardVisible => !string.IsNullOrWhiteSpace(RewardText);
     }
 
     /// <summary>One node on the whole-program reward track.</summary>

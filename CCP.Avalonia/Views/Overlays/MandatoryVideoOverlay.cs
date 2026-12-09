@@ -291,6 +291,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _capSpent = 0;
             // WPF VideoService.cs:3082-3085: a cached remote clip keeps its URL identity (credit, remote guards).
             _source = Scheduler.ShowingPath ?? path;
+            // WPF VideoService.cs:3091-3096: the configuration up front, in the video/panic trace.
+            var cfg = CoreSettings.Current;
+            VideoDiag.Log("VIDEO", string.Format(
+                "BEGIN {0} strict={1} voutRetry={2} blurBg={3} hwDecode={4} dualMon={5}",
+                Path.GetFileName(path), strict, false, cfg.VideoBlurredBackgroundEnabled,
+                cfg.VideoForceHardwareDecoding, cfg.DualMonitorEnabled));
             Play(path, strict, () => { if (Floating) SpawnTogetherExtras(); started?.Invoke(); });
         });
 
@@ -320,7 +326,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         // Await without blocking the dispatcher, and invalidate the continuation on any later close/play.
         private async Task AwaitStopAsync(Task pending, LibVLC? owner, int generation, string path, bool strict, bool muted, Action? started)
         {
+            VideoDiag.Log("VIDEO", $"pre-roll: 1 previous Stop() task(s) still running - waiting up to {PendingStopWaitMs}ms");
+            var sw = Stopwatch.StartNew();
             await Task.WhenAny(pending, Task.Delay(PendingStopWaitMs)).ConfigureAwait(false);
+            if (!pending.IsCompleted) VideoDiag.Log("VIDEO", $"pre-roll: previous Stop() overran {sw.ElapsedMilliseconds}ms, stillRunning=True");
             Dispatcher.UIThread.Post(() =>
             {
                 if (generation != EscapeGeneration) return;
@@ -387,11 +396,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     try { p.Stop(); }
                     catch (Exception ex) { Log.Debug(ex, "Wedge rescue: player stop failed"); }
                 })).ToArray();
+                VideoDiag.Log("WEDGE", $"UI THREAD WEDGED during playback - rung 1: off-thread player Stop() ({stops.Length} player(s))");
                 if (!Task.WaitAll(stops, WedgeStopBudgetMs))
+                {
                     Log.Warning("VideoService: a wedge rescue player stop is still running after {Ms} ms", WedgeStopBudgetMs);
+                    VideoDiag.Log("WEDGE", $"at least one Stop() is STILL running after {WedgeStopBudgetMs}ms - leaving it to the quarantine path");
+                }
             }
             else
             {
+                VideoDiag.Log("WEDGE", "still wedged - rung 2: retiring the shared LibVLC instance");
                 _engineUnusable = true;   // the next clip builds on a fresh engine
                 LibVlcAudio.Retire(_playingEngine);
             }
@@ -469,6 +483,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (vlc == null && !browser && RoutedPlaybackForTests == null)
             {
                 Log.Warning("VideoService: LibVLC is not available - cannot play {Path}", path);
+                VideoDiag.Log("VIDEO", "StartVideoPlayback ABORT - LibVLC is not available");
                 Dispatcher.UIThread.Post(Scheduler.End);
                 return false;
             }
@@ -479,6 +494,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             // WPF VideoService.cs:3542-3550: windows are up and the duck is done; the pre-roll stall does not count.
             // WPF VideoService.Browser.cs:229-235 disarms: no native player to rescue. Stay unarmed but keep the 28 s escape hatch.
             if (_surfaces.Count > 0 && !browser) _wedge?.ArmPlayback();
+            VideoDiag.Log("VIDEO", $"show complete +{_sinceShow.ElapsedMilliseconds}ms - {_surfaces.Count} window(s) on screen");
             if (browser)
             {
                 StartBrowserClocks(path);
@@ -527,6 +543,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     FirstFrameMs = _sinceShow.ElapsedMilliseconds;
                     if (!_gracePaused && !PrimaryPaused) _sinceFrame.Start();   // WPF arms the length/max timers once playing
                     Log.Information("VideoService: first frame after {Ms} ms", FirstFrameMs);
+                    VideoDiag.Log("VOUT", $"first frame after {FirstFrameMs}ms");
                     // WPF player.js:915 and VideoService.FloatingInstances.cs:603:
                     // animate independently of decoded frames, then reveal the controls.
                     RevealVideoSurfaces();
@@ -579,17 +596,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     if (len > 0 && _cutClock == null) Interlocked.Exchange(ref _watchedMs, len);
                     // WPF OnEnded: a clip that really played to its end earns Circe's "video" note.
                     if (Scheduler.IsPlaying && FirstFrameMs >= 0) App.ChasterNote("video");
+                    VideoDiag.Log("VIDEO", $"END (natural-end path) - playing={Scheduler.IsPlaying}, windows={_surfaces.Count}");
                     OnPrimaryPictureEnded();
                 });
             };
-            _player.EncounteredError += (_, _) => Dispatcher.UIThread.Post(() => { if (_player == live) EndPrimary("player error"); });
+            _player.EncounteredError += (_, _) => Dispatcher.UIThread.Post(() =>
+            {
+                if (_player != live) return;
+                VideoDiag.Log("VIDEO", "player EncounteredError - ending the clip");
+                EndPrimary("player error");
+            });
             _media = new Media(vlc, path, VideoSelectionRules.IsRemoteMediaPath(path) ? FromType.FromLocation : FromType.FromPath);
             sinkMedia = _media;
             foreach (var option in ConditioningControlPanel.Services.Video.RemoteVideoOptions.For(path)) _media.AddOption(option);
             if (MandatoryVideoScheduler.SoftwareDecodeOption(s.VideoForceHardwareDecoding) is { } swDecode) _media.AddOption(swDecode);
             // WPF VideoService.cs:4061-4066: VLC replays the input itself, with no EndReached between passes, so the run ends once.
             if (LoopPasses > 1) _media.AddOption($":input-repeat={LoopPasses - 1}");
+            VideoDiag.Log("VIDEO", $"win[primary]: Play() issued +{_sinceShow.ElapsedMilliseconds}ms");
             _player.Play(_media);
+            VideoDiag.Log("VIDEO", $"win[primary]: Play() returned +{_sinceShow.ElapsedMilliseconds}ms");
             BeginEnhancement(path);
             // WPF VideoService.cs:3410: discover the companion script only after playback starts.
             try { CoreHaptics.Service?.FunScript.OnVideoStarted(path); }
@@ -945,7 +970,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             if (!WantsGlobalEscape) return false;
             var s = CoreSettings.Current;
-            if (TryGracePause(ConditioningControlPanel.Services.Safety.PanicPolicy.EscapeIsThePanicKey(s.PanicKeyEnabled, s.PanicKey))) return true;
+            if (TryGracePause(ConditioningControlPanel.Services.Safety.PanicPolicy.EscapeIsThePanicKey(s.PanicKeyEnabled, s.PanicKey)))
+            {
+                VideoDiag.Log("PANIC", "ESC consumed as video grace pause (global hook, unfocused video)");
+                return true;
+            }
+            VideoDiag.Log("PANIC", "ESC received by the global hook - dismissing the unfocused video via Cleanup");
             Scheduler.End();
             return true;
         }
@@ -956,7 +986,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal bool TryGracePause(bool fromPanicKey)
         {
             try { return GracePause(fromPanicKey); }
-            catch (Exception ex) { Log.Warning(ex, "VideoService: grace pause failed; panic proceeds"); return false; }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "VideoService: grace pause failed; panic proceeds");
+                VideoDiag.Log("PANIC", "grace pause THREW - falling through to the normal panic ladder: " + ex.Message);
+                return false;
+            }
         }
 
         internal GraceDecision EvaluateGraceRequest(bool playerExists, double since) =>
@@ -972,7 +1007,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var now = Now;
             var since = _lastGraceUtc == default ? double.MaxValue : (now - _lastGraceUtc).TotalMilliseconds;
             var d = EvaluateGraceRequest(_playback != null || _floaters.Count > 0, since);
-            if (d == GraceDecision.ConsumedDedup) return true;
+            if (d == GraceDecision.ConsumedDedup)
+            {
+                VideoDiag.Log("PANIC", $"grace pause dedup - same keystroke as the pause {since:F0}ms ago, swallowed");
+                return true;
+            }
             if (d != GraceDecision.Pause) return false;
             SampleCutPlayback();
             _gracePaused = true;
@@ -990,6 +1029,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _graceTimer.Tick += (_, _) => GraceTick();
             _graceTimer.Start();
             Log.Information("VideoService: grace pause engaged ({Window}s window)", MandatoryVideoScheduler.GraceWindowSeconds);
+            VideoDiag.Log("PANIC", $"GRACE PAUSE engaged - video held, auto-resume in {MandatoryVideoScheduler.GraceWindowSeconds}s");
             return true;
         }
 
@@ -1079,6 +1119,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _browser?.ShowViews(true);
             _playback?.SetPause(false);
             Log.Information("VideoService: grace pause released ({Reason}) after {Sec:F1}s", reason, (Now - _gracePausedAt).TotalSeconds);
+            VideoDiag.Log("PANIC", $"grace pause RELEASED ({reason}) after {(Now - _gracePausedAt).TotalSeconds:F1}s - playback resumed");
         }
 
         /// <summary>WPF safety/fallback/max-length timers and the vout watchdog, as one tick: a clip
@@ -1107,6 +1148,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (!enhanced)
                 {
                     Log.Warning("VideoService: safety timeout after {Sec:F1}s - ending the clip", Elapsed);
+                    VideoDiag.Log("VIDEO", $"safety timeout after {Elapsed:F1}s - ending the clip");
                     EndPrimary("safety timeout");
                     return;
                 }
@@ -1143,6 +1185,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             {
                 // WPF DispatchVoutHeal(retry): the same clip once more, same strictness.
                 Log.Warning("VideoService: clip guard fired ({Why}) after {Sec:F1}s - replaying the clip once", why, Elapsed);
+                VideoDiag.Log("HEAL", $"clip guard fired ({why}) after {Elapsed:F1}s - replaying the clip once");
                 Scheduler.NoteReplay();
                 var spent = _capSpent + (_cutClock == null ? played : _cutClock.PlayedMs / 1000.0 + PlayedSkew);
                 // WPF DispatchVoutHeal -> CloseAll -> FinalizeWatchCredit credits each attempt.
@@ -1156,6 +1199,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 return;
             }
             Log.Warning("VideoService: clip guard fired ({Why}) after {Sec:F1}s - ending the clip", why, Elapsed);
+            VideoDiag.Log("HEAL", $"giving up on this video ({why} after {Elapsed:F1}s) - ending the clip");
             // WPF VideoService.cs:6759-6762: the duration cap also releases a queued credit link.
             if (why == "max length") OpenQueuedCreditLink();
             EndPrimary("guard");
@@ -1699,13 +1743,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <summary>Every window of the run, joined floating windows first (WPF CloseFloatingInstances), then the run's clip.</summary>
         public double CloseAll() => Dispatcher.UIThread.Invoke(() =>
         {
+            // WPF VideoService.cs:7600, 7986: the teardown's begin and end bracket the trace.
+            var closeSw = Stopwatch.StartNew();
+            VideoDiag.Log("CLOSE", $"CloseAll begin (windows={_surfaces.Count + _floaters.Count})");
+            try { return CloseAllCore(); }
+            finally { VideoDiag.Log("CLOSE", $"CloseAll end after {closeSw.ElapsedMilliseconds}ms of UI-thread time"); }
+        });
+
+        private double CloseAllCore()
+        {
             if (!Scheduler.CleanEnd && !Scheduler.NaturalEnding) CancelPendingCreditLinks();
             // WPF OnVideoTeardown (VideoService.cs:7616), before decoder teardown: a full-screen dim goes now,
             // a floating one fades; the panic key's own lights-down surface closes it at once.
             LightsDownOverlay.EndOfVideo();
             CloseFloatingInstances("close all");
             return ClosePrimary(retire: false);
-        });
+        }
 
         /// <param name="retire">The run goes on (other floating windows, or the heal's replay): keep the duck and the paused text.</param>
         private double ClosePrimary(bool retire)
@@ -1792,6 +1845,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                         var finished = await Task.WhenAny(stop, Task.Delay(graceMs)).ConfigureAwait(false);
                         if (finished != stop || Interlocked.Read(ref stopElapsed) >= graceMs || stop.IsFaulted || stop.IsCanceled)
                         {
+                            VideoDiag.Log("CLOSE", $"player Stop() WEDGED past the {graceMs}ms grace - detaching anyway (poisoning signature)");
                             lock (_quarantinedPlayback) _quarantinedPlayback.Add(graph);
                             LibVlcAudio.Retire(owner);
                             Views.Windows.BubbleCountWindow.RecordMandatoryNativePoisoning();

@@ -76,9 +76,16 @@ internal static class Win32Input
             return;
         }
         // An Escape aimed at a CCP surface that drops or closes on it is that surface's (TAB-8 / DESK-3).
-        if (EscapeClaim.TakenBySurface(s.PanicKeyEnabled, s.PanicKey, LockCardWindow.IsAnyOpen(), DateTime.UtcNow)) return;
+        if (EscapeClaim.TakenBySurface(s.PanicKeyEnabled, s.PanicKey, LockCardWindow.IsAnyOpen(), DateTime.UtcNow))
+        {
+            VideoDiag.Log("PANIC", "Escape left to the surface with the keyboard (it drops an edit or closes a popup) - not a panic press");
+            return;
+        }
         Log.Information("Panic trigger: WH_KEYBOARD_LL key press");
+        // WPF MainWindow.xaml.cs:992-994: received, then queued; "handling" missing after them = a wedged UI thread.
+        VideoDiag.Log("PANIC", $"panic key '{s.PanicKey}' RECEIVED by the global hook - queueing handler");
         PanicWatchdog.QueueWatched(onPanicPress);   // #919b: torn down off-thread if the UI never runs it
+        VideoDiag.Log("PANIC", "handler queued on the dispatcher");
     }
 
     /// <summary>WPF's optional Pause key (v6.8.5, MainWindow.xaml.cs:955): parks a playing mandatory video
@@ -102,6 +109,7 @@ internal static class Win32Input
     internal static void QueuePause()
     {
         Log.Information("Pause key {Key} received - queueing the video grace pause", CoreSettings.Current.PauseKey);
+        VideoDiag.Log("PANIC", $"pause key '{CoreSettings.Current.PauseKey}' received - queueing the video grace pause");   // WPF MainWindow.xaml.cs:1010
         Dispatcher.UIThread.Post(() =>
         {
             try { MandatoryVideoOverlay.Instance.TryGracePause(fromPanicKey: false); }

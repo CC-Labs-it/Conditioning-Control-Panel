@@ -43,27 +43,34 @@ public static class AmbientBubblePayloads
         return spec;
     }
 }
-/// <summary>UI-independent ambient payload delivery: heavy takeovers yield the input handler,
-/// wait for rain, and recheck both stop and video gates before opening.</summary>
+/// <summary>UI-independent ambient payload delivery (WPF BubbleService.FireAmbientPayload :1341-1406): a popped
+/// trigger bubble fires its payload whether or not the bubble service runs (keyword, quiz, gaze and remote one-shots
+/// too); heavy takeovers yield the input handler and wait for rain, and only a payload held through the rain
+/// rechecks that bubbles (or a Chaos run) still run. Stricter than WPF, kept: nothing fires in the post-panic
+/// quiet, a Stop cancels a delivery already queued, and a heavy one rechecks the playing video when it lands.</summary>
 public sealed class AmbientPayloadRunner
 {
     private int _generation;
     public void Stop() => _generation++;
+    /// <param name="running">WPF <c>_isRunning || _chaosActive</c>: read only for a payload deferred behind gif rain.</param>
+    /// <param name="quiet">The post-panic quiet (PanicAftermath.TriggersSilenced): nothing fires while it holds.</param>
     public void Run(EffectPayload payload, Func<bool> running, Func<bool> videoPlaying,
-        Func<bool> raining, Action<Action> post, Action<Action> whenClear, Action<EffectPayload> fire)
+        Func<bool> raining, Action<Action> post, Action<Action> whenClear, Action<EffectPayload> fire, Func<bool>? quiet = null)
     {
         var generation = _generation;
         bool Heavy() => payload.Kind is EffectBubblePayloadKind.Video or EffectBubblePayloadKind.HtLink;
-        void Deliver()
+        void Deliver(bool deferred)
         {
-            if (generation != _generation || !running() || (Heavy() && videoPlaying())) return;
+            if (generation != _generation || quiet?.Invoke() == true) return;
+            if (deferred && !running()) return;   // WPF :1373: the user is no longer in the mode that earned it
+            if (Heavy() && videoPlaying()) return;
             try { fire(payload); }
             catch (Exception ex) { Log.Warning(ex, "Bubble: {Kind} payload failed", payload.Kind); }
         }
-        if (!Heavy()) { Deliver(); return; }
-        if (videoPlaying()) return;
-        if (raining()) whenClear(Deliver);
-        else post(Deliver);
+        if (!Heavy()) { Deliver(false); return; }
+        if (videoPlaying() || quiet?.Invoke() == true) return;
+        if (raining()) whenClear(() => Deliver(true));
+        else post(() => Deliver(false));
     }
 }
 

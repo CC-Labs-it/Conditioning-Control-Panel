@@ -21,10 +21,10 @@
         CanResize="False">
 
     <Window.Styles>
-        <Style Selector="Button.secondary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Style Selector="Button.secondary:pointerover /template/ Border#border">
             <Setter Property="Background" Value="{DynamicResource PanelAccentHoverBrush}"/>
         </Style>
-        <Style Selector="Button.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Style Selector="Button.primary:pointerover /template/ Border#border">
             <Setter Property="Background" Value="#FF8DC7"/>
         </Style>
     </Window.Styles>
@@ -58,13 +58,13 @@
 
             <!-- Buttons -->
             <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
-                <Button x:Name="BtnNo" Classes="secondary" Cursor="Hand" Margin="0,0,10,0"
+                <Button x:Name="BtnNo" Classes="secondary" Theme="{StaticResource WpfFaceButton}" Cursor="Hand" Margin="0,0,10,0"
                         Background="{DynamicResource PanelAccentBrush}" Foreground="White"
                         FontWeight="Bold" FontSize="13" Padding="18,12"
                         BorderThickness="0" CornerRadius="6">
                     <TextBlock Text="{loc:Str btn_no_choose_another}"/>
                 </Button>
-                <Button x:Name="BtnYes" Classes="primary" Cursor="Hand"
+                <Button x:Name="BtnYes" Classes="primary" Theme="{StaticResource WpfFaceButton}" Cursor="Hand"
                         Background="{StaticResource PinkBrush}" Foreground="White"
                         FontWeight="Bold" FontSize="13" Padding="24,12"
                         BorderThickness="0" CornerRadius="6">

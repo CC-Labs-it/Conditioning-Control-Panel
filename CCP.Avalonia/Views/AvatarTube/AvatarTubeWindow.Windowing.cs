@@ -503,8 +503,10 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 if (_avatarSetsClosed || PlatformImpl == null) return;
                 // WPF Windowing.cs:297: stand down during interactive move or display-change settle.
                 if (ConditioningControlPanel.Services.UI.DisplayChangeCoordinator.RenderQuiesced) return;
-                // Avalonia twin of SuppressSelfRaiseForGameHost: a chaos run owns her placement.
-                if (_chaosRunActive) return;
+                // WPF's tick has no Chaos-run exit (Windowing.cs:289-359): the run detaches her and she keeps her 500 ms
+                // ReassertTopmost, directly under the host over her, else on top (SetChaosRunActive :1662-1670). Only a
+                // Story run's hide leaves nothing to place.
+                if (_hiddenForChaos) return;
                 // WPF Windowing.cs:305: while a game host owns the screen, sink an attached tube back to
                 // main's Z-order on every 500 ms tick instead of running the hide/restore dance.
                 if (SuppressSelfRaiseForGameHost) { SinkToMainZOrder(); return; }

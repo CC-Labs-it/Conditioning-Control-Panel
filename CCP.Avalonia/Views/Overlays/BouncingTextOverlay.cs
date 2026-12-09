@@ -66,6 +66,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private static TimeSpan _cpuAtStart;
 
         public static bool IsRunning => _running;
+        /// <summary>The per-screen windows and whether they ride the shared stage now (tests, stills).</summary>
+        internal static IReadOnlyList<BouncingTextOverlayWindow> OpenWindows => Windows;
+        internal static bool OnStage => _hostedMode;
         internal static bool SkipPlatformChecksForTests;
         internal static bool ManualFramesForTests;
         internal static event Action? Bounced;
@@ -154,6 +157,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if ((TopLevel.GetTopLevel(host) ?? host) is Window hw) { _hostWindow = hw; hw.Closed += OnHostClosed; }
             _running = true;
             _last = null;
+            BrainDrainOverlay.ShowingChanged -= OnDrainShowingChanged;
+            BrainDrainOverlay.ShowingChanged += OnDrainShowingChanged;
             StartScrawl();
             for (var i = 0; i < Engine.Logos.Count; i++)
             {
@@ -192,7 +197,56 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         /// <summary>Show Over Videos keeps classic windows: the shared stage holds the spiral, tint and cards,
         /// which stay under a mandatory video (WPF BouncingTextService.cs:444-469 has its own windows).</summary>
-        private static bool WantsHosted(AppSettings s) => s.UnifiedOverlayHost && SharedOverlayHost.CanUseHost && !s.BouncingTextAlwaysOnTop;
+        /// While Brain Drain is up the words leave the stage too: the drain follows the stage (WPF draws it after the host),
+        /// and WPF's words are their own window re-raised over it every 0.5 s (BouncingTextService.cs:365-372).
+        private static bool WantsHosted(AppSettings s) => s.UnifiedOverlayHost && SharedOverlayHost.CanUseHost && !s.BouncingTextAlwaysOnTop
+            && !BrainDrainOverlay.IsShowing;
+
+        private static void OnDrainShowingChanged()
+        {
+            if (_running && _wantHosted != WantsHosted(CoreSettings.Current)) HandOver(WantsHosted(CoreSettings.Current));
+        }
+
+        /// <summary>Moves the running words between the stage and their own windows without restarting the engine, so
+        /// nothing jumps when a drain comes or goes. Own windows map at alpha 0 and show from the next painted frame,
+        /// as Start does; a paused run (a mandatory video) stays hidden.</summary>
+        internal static void HandOver(bool hosted)
+        {
+            if (!_running) return;
+            _wantHosted = hosted;
+            if (hosted == _hostedMode) return;
+            _chain++;   // the old mode's requested frame must not become a second chain
+            if (!hosted)
+            {
+                foreach (var w in Windows)
+                {
+                    w.ReleaseStage();
+                    w.HostedOnDemand = false;
+                    w.RestoreContent();
+                    if (!SkipPlatformChecksForTests && (!X11Overlay.SetClickThrough(w, true) || !X11Overlay.SetOpacity(w, 0) || !X11Overlay.SetOverrideRedirect(w, w.ScreenBounds)))
+                    {
+                        Log.Warning("Bouncing text: the platform refused a click-through topmost overlay window; rebuilding");
+                        Restart();
+                        return;
+                    }
+                    w.Show();
+                }
+            }
+            else
+            {
+                foreach (var w in Windows)
+                {
+                    w.Hide();
+                    w.HostedOnDemand = true;
+                    if (!_paused && w.HasVisibleContent && !w.SyncHost(true)) { Restart(); return; }
+                }
+            }
+            _hostedMode = hosted;
+            Log.Information("Bouncing text moved {Where}", hosted ? "back onto the shared stage" : "to its own windows over Brain Drain");
+            if (_paused) return;
+            _last = null;
+            if (!ManualFramesForTests) NextFrame();
+        }
 
         private static Window? _hostWindow;
         private static void OnHostClosed(object? sender, EventArgs e) => Stop();
@@ -203,6 +257,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             _running = false;
             _hostedMode = false;
+            BrainDrainOverlay.ShowingChanged -= OnDrainShowingChanged;
             _chain++;   // a frame a Restart's old run still has requested must not become a second chain
             if (_screenOwner != null) _screenOwner.Screens.Changed -= OnScreensChanged;
             _screenOwner = null;
@@ -241,14 +296,31 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             if (!_running) return;
             var s = CoreSettings.Current;
-            if (_wantHosted != WantsHosted(s)) { OnScreensChanged(null, EventArgs.Empty); return; }   // Show Over Videos moved: rebuild, keep a pause
-            Engine.RefreshSpeed(s);
-            Engine.RefreshFontSize(s);   // both re-measure the logos when their setting moved
-            Engine.RefreshFont(s);
-            ResetScrawlForFont();
-            foreach (var w in Windows) w.Restyle(Engine.FontSize, Family(), s.BouncingTextOpacity);
-            if (s.BouncingTextColorMode == 1) Engine.ApplyFixedColor(s);
-            for (var i = 0; i < Engine.Logos.Count; i++) UpdateText(i);
+            if (_wantHosted != WantsHosted(s)) OnScreensChanged(null, EventArgs.Empty);   // Show Over Videos moved: rebuild, keep a pause
+            else
+            {
+                Engine.RefreshSpeed(s);
+                Engine.RefreshFontSize(s);   // both re-measure the logos when their setting moved
+                Engine.RefreshFont(s);
+                ResetScrawlForFont();
+                foreach (var w in Windows) w.Restyle(Engine.FontSize, Family(), s.BouncingTextOpacity);
+                if (s.BouncingTextColorMode == 1) Engine.ApplyFixedColor(s);
+                for (var i = 0; i < Engine.Logos.Count; i++) UpdateText(i);
+            }
+            // WPF BouncingTextService.cs:528-535: Show Over Videos toggled mid-video resumes or pauses the loop at once.
+            if (_running && VideoPlaying()) PauseForVideo(!s.BouncingTextAlwaysOnTop);
+        }
+
+        /// <summary>WPF <c>App.Video.IsPlaying</c>: a mandatory video is on screen (a seam for tests).</summary>
+        internal static Func<bool> VideoPlaying = () => CoreEngine.Video?.IsPlaying == true;
+
+        /// <summary>WPF Animate (BouncingTextService.cs:345-352) re-checks every frame: while a mandatory video plays and
+        /// Show Over Videos is off the words hide at once and the loop stops. True when this frame paused the loop.</summary>
+        internal static bool VideoGate()
+        {
+            if (!_running || _paused || !VideoPlaying() || CoreSettings.Current.BouncingTextAlwaysOnTop) return false;
+            PauseForVideo(true);
+            return true;
         }
 
         /// <summary>The word and Scrawl stamp face: the picked font, then Segoe UI (Windows), then the bundled
@@ -318,6 +390,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         private static void OnFrame(TimeSpan now)
         {
+            if (VideoGate()) return;   // the pause dropped this chain; the video's end resumes it
             NextFrame();
 
             // WPF Animate: baseline on the first frame, skip duplicates, clamp a stall at 0.1 s,

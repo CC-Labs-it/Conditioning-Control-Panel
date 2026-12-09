@@ -22,8 +22,10 @@
             <StackPanel Margin="15,12,15,12">
                 <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
                     <fx:IconGlyph Kind="WeatherSnowflake" Size="16" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                    <!-- WPF WinterSettingsCard.xaml:24-25 sets no hue: the title wears the section ink, unlike
+                         its General siblings, which set SectionHueGeneral themselves. -->
                     <TextBlock Theme="{StaticResource SettingsCardTitle}" Text="{loc:Str section_winter}"
-                               Foreground="{StaticResource SectionHueGeneralBrush}" VerticalAlignment="Center" Margin="0"/>
+                               VerticalAlignment="Center" Margin="0"/>
                 </StackPanel>
                 <Grid Theme="{StaticResource OptionRow}" ColumnDefinitions="*,Auto" ToolTip.Tip="{loc:Str tooltip_winter_look}">
                     <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_winter_look}" Emblem="Glow" IsOn="{Binding #ChkWinterLook.IsChecked}" Margin="0,0,14,0"/>

@@ -52,7 +52,7 @@ public sealed class ChaosBoundPairsTests
         var bY = b.Y;
         b.FuseRemainingMs = 1000; b.Enrage();
         b.Step();
-        Assert.Equal(568, b.FuseRemainingMs);
+        Assert.Equal(600 - AmbientBubble.FuseStepMs * ChaosTuning.FIELD_PACE, b.FuseRemainingMs, 6);   // floored to 600, then one step at the field pace
         // Identical seeds isolate the speed multiplier.
         var copy = AmbientBubble.SpawnChaos(new Random(2), 0, 0, 0, 1920, 1080, 1, b.Spec!);
         var copyY = copy.Y; copy.Step();

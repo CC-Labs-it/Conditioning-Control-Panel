@@ -265,7 +265,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// WPF MainWindow/MainWindow.xaml.cs:2489-2536, RefreshThemeAwareElements: the same keys, the same math, written to
         /// the application resources so every DynamicResource repaints. Only neutrals see the fuse's
         /// dim step; accent washes always blend from the active mod's original ground, as WPF.
-        /// ponytail: per-control writes (title bar, level label, XP bar, banner) are not ported.
+        /// WPF's per-control writes (:2660-2697: title bar rule, player title and its glow, LVL chip fill and glow, XP
+        /// fill, banner lines) are DynamicResource bindings on PinkBrush / PinkColor / AccentGradientBrush in this
+        /// head's markup, which Avalonia re-resolves on the writes below; the chip's drop band is painted here.
         /// </summary>
         private void RefreshThemeAwareElements()
         {
@@ -327,6 +329,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 res["AccentGradientBrush"] = mods.IsCCPDefault && this.TryFindResource("BrandGradient", out var brand) && brand is IBrush b
                     ? b : new SolidColorBrush(accent);
                 ReleaseLockdownAccentHolds();   // WPF :2628-2636 repaints title glow, LVL chip and XP fill even in Lockdown
+                PaintHudChipDepth(accent);      // WPF :2679 PaintLevelChip -> PaintHudChipDepth
             }
             catch (Exception ex)
             {

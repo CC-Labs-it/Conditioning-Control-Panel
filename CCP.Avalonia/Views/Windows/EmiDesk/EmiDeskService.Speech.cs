@@ -109,7 +109,9 @@ internal sealed partial class EmiDeskService
                     if (parked != null && !parked.Hold) _window.ParkLine(parked, engine);
                     return;
                 }
-                _window.CancelAsk();
+                // WPF EmiDeskService.cs:752-761 -> HoldFace (Bubble.cs:554-580): a hold moment during a question
+                // holds the face and the question STAYS up. It is not an ignore (no -_- "...", no strike toward the
+                // three-ignore stop). Panic and the other kill moments ended the question above.
             }
             var ctx = EmiLineEngine.ToCtx(context);
             var line = engine.Draw(moment, ctx);

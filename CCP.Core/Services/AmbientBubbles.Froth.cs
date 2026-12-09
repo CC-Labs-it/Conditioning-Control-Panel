@@ -32,7 +32,9 @@ namespace ConditioningControlPanel.Services
         public double FrothSquash(bool gentle) => FrothRules.Squash(_frothWob, _frothT, gentle);
         public double FrothRadius => Size * FrothRules.GlassOfSprite * _frothGrow;
         public int FrothPartCount => 1 + (FrothParts?.Count ?? 0);
-        internal bool FrothLive => !Popping && !IsNatasha && Size > 0 && (Spec == null || (AmbientTrigger && Spec.VariantId == "flash"));
+        // WPF IsFrothLive (BubbleService.Froth.cs:325-326): never a bubble the avatar has claimed or one held under a press.
+        internal bool FrothLive => !Popping && !IsNatasha && !ClaimedByAvatar && !Resisting && Size > 0
+            && (Spec == null || (AmbientTrigger && Spec.VariantId == "flash"));
 
         internal void FrothAbsorb(AmbientBubble other, double fresh, double cap)
         {

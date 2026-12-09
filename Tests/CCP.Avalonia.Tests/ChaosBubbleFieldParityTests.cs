@@ -89,11 +89,11 @@ public sealed class ChaosBubbleFieldParityTests
         b.X = 500; b.Y = 500;
         double cx = b.X + b.Size / 2, cy = b.Y + b.Size / 2;
         b.ApplyCursorPull(2, cx + 300, cy, 1);
-        Assert.Equal(502, b.X, 3);
+        Assert.Equal(501.6, b.X, 3);   // WPF pull x ts, ts = FIELD_PACE 0.8
         b.ApplyCursorPull(2, b.X + b.Size / 2 + 10, cy, 1);   // inside the 30 DIP dead zone
-        Assert.Equal(502, b.X, 3);
+        Assert.Equal(501.6, b.X, 3);
         b.ApplyCursorPull(-4, b.X + b.Size / 2 + 130, cy, 1);   // flee at half the radius: half the step
-        Assert.Equal(500, b.X, 3);
+        Assert.Equal(500, b.X, 3);   // 4 x 0.8 x half = 1.6 back
         b.ApplyCursorPull(-4, b.X + b.Size / 2 + 400, cy, 1);   // outside 260: no flee
         Assert.Equal(500, b.X, 3);
         b.Popping = true; b.ApplyCursorPull(2, 0, 0, 1);

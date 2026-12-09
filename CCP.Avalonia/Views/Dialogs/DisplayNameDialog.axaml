@@ -24,6 +24,20 @@
 
     <Window.Resources>
         <SolidColorBrush x:Key="WarningBrush" Color="#FFB347"/>
+        <!-- WPF BtnClose is a bare TextBlock "×" (DisplayNameDialog.xaml:78-81): no face, no hover plate.
+             A Button keeps the keyboard and screen-reader path; this template draws only its glyph. -->
+        <ControlTheme x:Key="BareGlyphButton" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <ControlTemplate TargetType="Button">
+                    <ContentPresenter Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"
+                                      Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"/>
+                </ControlTemplate>
+            </Setter>
+        </ControlTheme>
     </Window.Resources>
 
     <Border BorderBrush="{StaticResource PinkBrush}" BorderThickness="1" CornerRadius="0">
@@ -74,8 +88,9 @@
             <TextBlock x:Name="TxtStatus" Grid.Row="4" IsVisible="False"
                        Foreground="{StaticResource WarningBrush}" FontSize="11" Margin="0,5,60,0"
                        TextWrapping="Wrap" VerticalAlignment="Top"/>
-            <Button x:Name="BtnClose" Grid.Row="0" IsVisible="False"
-                    HorizontalAlignment="Right" VerticalAlignment="Top" Padding="5"
+            <Button x:Name="BtnClose" Grid.Row="0" IsVisible="False" Theme="{StaticResource BareGlyphButton}"
+                    HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-12,-8,0"
+                    Foreground="{DynamicResource TextMutedBrush}"
                     ToolTip.Tip="{loc:Str name_ask_close_tip}"
                     AutomationProperties.Name="{loc:Str name_ask_close_tip}">
                 <fx:IconGlyph Kind="Dismiss" Size="12"/>

@@ -38,20 +38,17 @@
         <!-- The WPF ControlTemplate.Triggers block for the close button, setters verbatim.
              #PART_ContentPresenter is the default Button template's own presenter, so the
              content still draws (trap 6). -->
-        <Style Selector="Button#BtnClose /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="CornerRadius" Value="0"/>
+        <!-- BtnClose is WPF's inline bare-Border template (WpfFaceButton): the trigger paints the border
+             #E81123 and turns the mark white (MiniPlayerWindow.xaml:37-55). BtnPlayPause has no style in WPF,
+             so it keeps the stock Aero2 template (Aero2Button) and shows Aero2's blue plate on hover. -->
+        <Style Selector="Button#BtnClose">
+            <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
         </Style>
-        <Style Selector="Button#BtnClose:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Style Selector="Button#BtnClose:pointerover">
+            <Setter Property="Foreground" Value="White"/>
+        </Style>
+        <Style Selector="Button#BtnClose:pointerover /template/ Border#border">
             <Setter Property="Background" Value="#E81123"/>
-            <Setter Property="TextElement.Foreground" Value="White"/>
-        </Style>
-        <!-- Not in the original: Avalonia's Fluent Button lightens on hover, which on this dark
-             chrome reads as the button flashing white. Hold the WPF colours instead. -->
-        <Style Selector="Button#BtnPlayPause /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="#353555"/>
-            <Setter Property="TextElement.Foreground" Value="{DynamicResource PinkBrush}"/>
         </Style>
     </Window.Styles>
 
@@ -73,9 +70,8 @@
                            Foreground="{DynamicResource PinkBrush}" FontSize="12" FontWeight="SemiBold"
                            VerticalAlignment="Center" Margin="12,0,0,0"
                            TextTrimming="CharacterEllipsis"/>
-                <Button x:Name="BtnClose" Grid.Column="1" Width="32" Height="32"
-                        Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                        Background="Transparent" Foreground="{DynamicResource TextMutedBrush}"
+                <Button x:Name="BtnClose" Grid.Column="1" Width="32" Height="32" Theme="{StaticResource WpfFaceButton}"
+                        Background="Transparent"
                         BorderThickness="0" FontSize="14" Cursor="Hand"
                         AutomationProperties.Name="{loc:Str tooltip_close_escape}"
                         ToolTip.Tip="{loc:Str tooltip_close_escape}">
@@ -110,9 +106,8 @@
                 </Grid.ColumnDefinitions>
 
                 <!-- Play/Pause Button -->
-                <Button x:Name="BtnPlayPause" Grid.Column="0"
+                <Button x:Name="BtnPlayPause" Grid.Column="0" Theme="{StaticResource Aero2Button}"
                         Width="36" Height="28"
-                        Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                         Background="#353555" Foreground="{DynamicResource PinkBrush}"
                         BorderThickness="0" FontSize="12" Cursor="Hand"
                         Margin="8,0,0,0"

@@ -385,7 +385,7 @@ public sealed class PremiumCelebrationTests
         var programs = shell.FindControl<ConditioningControlPanel.Avalonia.Views.Tabs.ProgramsTabView>("ProgramsTab")!;
         programs.IsVisible = true;
         programs.RefreshPrograms();
-        var list = programs.FindControl<ListBox>("ProgramLibraryList")!;
+        var list = programs.FindControl<ItemsControl>("ProgramLibraryList")!;
         var before = list.Items.Cast<object>().ToArray();
         Assert.NotEmpty(before);
         var takeover = shell.FindControl<ConditioningControlPanel.Avalonia.Views.Tabs.BambiTakeoverTabView>("BambiTakeoverTab")!;

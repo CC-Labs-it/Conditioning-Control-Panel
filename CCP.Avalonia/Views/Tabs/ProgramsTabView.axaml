@@ -92,23 +92,6 @@
                 </ControlTemplate>
             </Setter>
         </ControlTheme>
-
-        <!-- WPF ProgramsTabView.xaml:88 is an ItemsControl: the card is the whole row, no padding,
-             hover or selection chrome. Replaces the implicit InputListBoxItemTheme halo. -->
-        <ControlTheme x:Key="ProgramCardContainer" TargetType="ListBoxItem">
-            <Setter Property="Padding" Value="0"/>
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="FocusAdorner" Value="{x:Null}"/>
-            <Setter Property="Template">
-                <ControlTemplate>
-                    <ContentPresenter Name="PART_ContentPresenter"
-                                      Background="{TemplateBinding Background}"
-                                      Padding="{TemplateBinding Padding}"
-                                      Content="{TemplateBinding Content}"
-                                      ContentTemplate="{TemplateBinding ContentTemplate}"/>
-                </ControlTemplate>
-            </Setter>
-        </ControlTheme>
     </UserControl.Resources>
     <Grid>
         <Border Theme="{StaticResource SectionPanel}">
@@ -145,16 +128,13 @@
                                    Foreground="{DynamicResource TextMutedBrush}"
                                    FontSize="13" Margin="2,10,0,0" IsVisible="False"/>
 
-                        <ListBox x:Name="ProgramLibraryList" Margin="0,10,0,0"
-                                 Background="Transparent" BorderThickness="0"
-                                 ItemContainerTheme="{StaticResource ProgramCardContainer}"
-                                 SelectionMode="Single">
-                            <ListBox.ItemsPanel>
+                        <ItemsControl x:Name="ProgramLibraryList" Margin="0,10,0,0">
+                            <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
                                     <WrapPanel Orientation="Horizontal"/>
                                 </ItemsPanelTemplate>
-                            </ListBox.ItemsPanel>
-                            <ListBox.ItemTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
                                 <DataTemplate x:DataType="tabs:ProgramBrowseItem">
                                     <!-- Tall hero card. Fixed width so cards read as objects, not strips;
                                          VerticalAlignment=Stretch lets the WrapPanel line height equalise
@@ -272,76 +252,8 @@
                                         </Grid>
                                     </Border>
                                 </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
-
-                        <!-- Selection is descriptive only in this slice. The disabled card action
-                             does not enroll, start a timer, or create progress. -->
-                        <Border x:Name="ProgramDetailsPanel" IsVisible="False" Margin="0,4,0,14"
-                                Padding="22,18" CornerRadius="12"
-                                Background="{DynamicResource ElevatedSurfaceBrush}"
-                                BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1">
-                            <Grid ColumnDefinitions="Auto,*">
-                                <TextBlock x:Name="TxtProgramDetailsIcon" Grid.Column="0" Text=""
-                                           FontSize="48" VerticalAlignment="Top" Margin="0,0,18,0"/>
-                                <StackPanel Grid.Column="1">
-                                    <TextBlock x:Name="TxtProgramDetailsTitle"
-                                               Foreground="{DynamicResource TextLightBrush}"
-                                               FontSize="22" FontWeight="Bold" TextWrapping="Wrap"/>
-                                    <TextBlock x:Name="TxtProgramDetailsSubtitle"
-                                               Foreground="{DynamicResource TextMutedBrush}"
-                                               FontSize="13" Margin="0,4,0,0" TextWrapping="Wrap"/>
-                                    <TextBlock x:Name="TxtProgramDetailsPitch"
-                                               Foreground="{DynamicResource TextLightBrush}"
-                                               FontSize="13" Margin="0,10,0,0" TextWrapping="Wrap"/>
-                                    <WrapPanel Margin="0,10,0,0">
-                                        <Border CornerRadius="9999" Padding="8,2" Margin="0,0,6,4"
-                                                Background="{DynamicResource SurfaceBgBrush}">
-                                            <TextBlock x:Name="TxtProgramDetailsLength"
-                                                       Foreground="{DynamicResource TextLightBrush}"
-                                                       FontSize="11" FontWeight="SemiBold"/>
-                                        </Border>
-                                        <Border CornerRadius="9999" Padding="8,2" Margin="0,0,6,4"
-                                                Background="{DynamicResource SurfaceBgBrush}">
-                                            <TextBlock x:Name="TxtProgramDetailsTier"
-                                                       Foreground="{DynamicResource PinkBrush}"
-                                                       FontSize="11" FontWeight="SemiBold"/>
-                                        </Border>
-                                    </WrapPanel>
-                                    <TextBlock Text="{loc:Str programs_track_header}"
-                                               Foreground="{DynamicResource PinkBrush}"
-                                               FontSize="11" FontWeight="Bold" Margin="0,10,0,5"/>
-                                    <ItemsControl x:Name="ProgramDetailsChapterList">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate x:DataType="tabs:ProgramChapterBrowseItem">
-                                                <Border Padding="0,5" BorderBrush="{DynamicResource GlassBorderBrush}"
-                                                        BorderThickness="0,0,0,1">
-                                                    <Grid ColumnDefinitions="Auto,*,Auto">
-                                                        <TextBlock Grid.Column="0" Text="{Binding Name}"
-                                                                   Foreground="{DynamicResource TextLightBrush}"
-                                                                   FontSize="12" FontWeight="SemiBold"/>
-                                                        <TextBlock Grid.Column="1" Text="{Binding Subtitle}"
-                                                                   Foreground="{DynamicResource TextMutedBrush}"
-                                                                   FontSize="11" TextWrapping="Wrap"
-                                                                   Margin="10,0,8,0"/>
-                                                        <StackPanel Grid.Column="2" HorizontalAlignment="Right">
-                                                            <TextBlock Text="{Binding DaysLabel}"
-                                                                       Foreground="{DynamicResource TextLightBrush}"
-                                                                       FontSize="11" HorizontalAlignment="Right"/>
-                                                            <TextBlock Text="{Binding RewardText}"
-                                                                       IsVisible="{Binding RewardVisible}"
-                                                                       Foreground="{DynamicResource TextMutedBrush}"
-                                                                       FontSize="10" TextWrapping="Wrap"
-                                                                       MaxWidth="250" HorizontalAlignment="Right"/>
-                                                        </StackPanel>
-                                                    </Grid>
-                                                </Border>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </StackPanel>
-                            </Grid>
-                        </Border>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                     </StackPanel>
 
                     <!-- Linux-only (docs/avalonia-decisions.html, programs 3a): shown with any run panel only

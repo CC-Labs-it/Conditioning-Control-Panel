@@ -86,8 +86,9 @@ public sealed class AmbientBubblesTests
         Assert.Equal(AmbientBubble.Result.Alive, b.Step()); Assert.Equal(AmbientBubble.Result.Alive, b.Step());
         Assert.Equal(x, b.X); Assert.Equal(y, b.Y);
         Assert.Equal(AmbientBubble.Result.Alive, b.Step());
-        Assert.Equal(9, Math.Sqrt(Math.Pow(b.X - x, 2) + Math.Pow(b.Y - y, 2)), 8);
-        Assert.Equal(AmbientBubble.Result.Alive, b.Step()); Assert.Equal(AmbientBubble.Result.Done, b.Step());
+        Assert.Equal(9 * ChaosTuning.FIELD_PACE, Math.Sqrt(Math.Pow(b.X - x, 2) + Math.Pow(b.Y - y, 2)), 8);   // WPF _vx * ts, ts = 0.8
+        for (int i = 0; i < 3; i++) Assert.Equal(AmbientBubble.Result.Alive, b.Step());   // life burns 32 x 0.8 a step: 160 ms lasts 7
+        Assert.Equal(AmbientBubble.Result.Done, b.Step());
     }
 
     [Fact]
@@ -134,8 +135,8 @@ public sealed class AmbientBubblesTests
         b.Step(); heading = Math.Atan2(b.Y - y, b.X - x); x = b.X; y = b.Y;
         b.SteerToward(b.CenterX - 500 * Math.Cos(heading), b.CenterY - 500 * Math.Sin(heading), 1);
         b.Step();
-        Assert.Equal(0.065, Math.Abs(Math.IEEERemainder(Math.Atan2(b.Y - y, b.X - x) - heading, 2 * Math.PI)), 6);
-        Assert.Equal(9, Math.Sqrt(Math.Pow(b.X - x, 2) + Math.Pow(b.Y - y, 2)), 6);
+        Assert.Equal(0.065 * ChaosTuning.FIELD_PACE, Math.Abs(Math.IEEERemainder(Math.Atan2(b.Y - y, b.X - x) - heading, 2 * Math.PI)), 6);
+        Assert.Equal(9 * ChaosTuning.FIELD_PACE, Math.Sqrt(Math.Pow(b.X - x, 2) + Math.Pow(b.Y - y, 2)), 6);
         b.Popping = true; double scale = b.Scale; b.Step();
         Assert.Equal(scale + 0.07, b.Scale, 6); Assert.Equal(0.97, b.Fade, 6);
     }
@@ -226,7 +227,7 @@ public sealed class AmbientBubblesTests
         f.Bubbles.Add(b);
         var y = b.Y;
         f.Step();
-        Assert.InRange(y - b.Y, 1.0, 2.0);                      // 1..2 DIP a step
+        Assert.InRange(y - b.Y, 0.8, 1.6);                      // WPF _speed 1..2 x ts (FIELD_PACE 0.8) a step
         var missed = 0;
         for (var i = 0; i < 2000 && f.Bubbles.Count > 0; i++) missed += f.Step();
         Assert.Equal(1, missed);                                // left through the top

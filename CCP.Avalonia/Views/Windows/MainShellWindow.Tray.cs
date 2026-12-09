@@ -190,12 +190,29 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             menu.Add(back);
             // WPF reads the label once at tray creation (TrayIconService.cs Initialize);
             // App.Mods.IsBambiMode there is the active-mod check AppSettings.IsBambiMode makes here.
-            menu.Add(Item(CoreSettings.Current.IsBambiMode ? "tray_wake_bambi" : "tray_wake", WakeBambiUp));
+            menu.Add(Item(CoreSettings.Current.IsBambiMode ? "tray_wake_bambi" : "tray_wake", WakeFromTray));
             menu.Add(cut);
             menu.Add(new NativeMenuItemSeparator());
             menu.Add(Item("tray_stop_everything", StopEverything));
             menu.Add(Item("tray_exit", RequestExit));
             return menu;
+        }
+
+        /// <summary>WPF TrayIconService.OnWakeBambiRequested. BarkService.AttachTray subscribes before the
+        /// window's own handler (MainWindow.xaml.cs:342 then :350), so the WakeBambiRequested bark is raised
+        /// before WakeBambiUp switches the companion on.</summary>
+        internal static event Action? TrayWakeRequested;
+
+        internal void WakeFromTray()
+        {
+            RaiseTrayWake();
+            WakeBambiUp();
+        }
+
+        internal static void RaiseTrayWake()
+        {
+            try { TrayWakeRequested?.Invoke(); }
+            catch (Exception ex) { Serilog.Log.Debug("Tray wake handler threw: {E}", ex.Message); }
         }
 
         private static NativeMenuItem Item(string key, Action action) =>

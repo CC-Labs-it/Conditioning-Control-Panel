@@ -184,7 +184,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         // Test seam for the fade close deadline; production schedules on the UI dispatcher.
         internal static Action<Action, TimeSpan> ScheduleFadeClose = (action, delay) => DispatcherTimer.RunOnce(action, delay);
 
-        private static bool GentleWindows => GentleVisuals.On && !CoreSettings.Current.UnifiedOverlayHost;
+        // WPF's per-screen tint window always fades in under Gentle Visuals (OverlayService.cs CreatePinkFilterForScreen),
+        // the window used as a fallback while the shared renderer is on included.
+        private static bool GentleWindows => GentleVisuals.On;
         private static Transitions FadeTransition(double seconds) => new()
         {
             new DoubleTransition { Property = Visual.OpacityProperty, Duration = TimeSpan.FromSeconds(seconds) }
@@ -432,6 +434,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 w.Opacity = 0;
                 ScheduleFadeClose(() => { FadingWindows.Remove(w); Close(w); }, duration);
             }
+        }
+
+        /// <summary>WPF RecreateOverlays (OverlayService.cs:3519-3546) for the tint: its own windows are closed and built
+        /// again with every hold kept. A tint on the shared stage is left to the stage.</summary>
+        internal static void RecreateWindows()
+        {
+            if (Windows.Count == 0 || _hookedOwner is not { } owner) return;
+            CloseWindows();
+            Refresh(owner);
         }
 
         public static void CloseAll()

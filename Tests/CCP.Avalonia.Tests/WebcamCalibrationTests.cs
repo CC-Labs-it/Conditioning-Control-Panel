@@ -525,7 +525,8 @@ public sealed class WebcamCalibrationTests
             Assert.True(tracker.Start(), tracker.LastError);
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(new[] { 0.08, 0.25, 0.55, 0.92, 1.0 }, seen.Select(x => x.P));
-            Assert.Equal("Opening camera…", seen[2].Text);
+            // WPF WebcamTrackingService.cs:855-889: engine 0.08, camera 0.25, models 0.55, capture 0.92.
+            Assert.Equal(new[] { "Preparing eye-tracking engine…", "Opening camera…", "Loading AI models…", "Starting capture…" }, seen.Take(4).Select(x => x.Text));
             Assert.Equal("Ready", seen[4].Text);
             var splash = Assert.IsType<WebcamLoadingSplash>(shownSplash);
             PumpUntilSplashGone(shell);
@@ -728,5 +729,35 @@ public sealed class WebcamCalibrationTests
         Assert.True(SpinWait.SpinUntil(() => Gaze(win, () => !win.IsVisible, 10), 5000));
         Assert.Null(Attractor(tracker));
         Assert.Null(GazeHandlers(tracker));
+    });
+
+    private sealed class ClosedCapture : OpenCvFrameSource.ICapture
+    {
+        public bool IsOpened() => false;
+        public bool Read(Mat frame) => false;
+        public void Set(VideoCaptureProperties property, double value) { }
+        public void Dispose() { }
+    }
+
+    /// <summary>WPF WebcamTrackingService.cs:1311-1315: the camera opens at 0.25 and each slower backend steps the bar
+    /// toward 0.45 (0.25 + 0.20 x attempt index / attempts); the models (0.55) wait until a camera opened.</summary>
+    [Fact]
+    public void ASlowCameraStepsTheSplashBetweenWpfsCameraMarks() => WithTracker(start: false, (tracker, _) =>
+    {
+        var seen = new List<double>();
+        Action<double, string> spy = (p, _) => seen.Add(p);
+        tracker.OnStartupProgress += spy;
+        try
+        {
+            tracker.Stop();
+            WebcamTracker.SourceFactory = () => new OpenCvFrameSource { Create = (_, _) => new ClosedCapture() };
+            Assert.False(tracker.Start());
+            Dispatcher.UIThread.RunJobs();
+            var n = OpenCvFrameSource.Attempts(OperatingSystem.IsLinux(), OperatingSystem.IsWindows()).Length;
+            var expected = new List<double> { 0.08, 0.25 };
+            for (int attempt = 2; attempt <= n; attempt++) expected.Add(0.25 + 0.20 * (attempt - 1) / n);
+            Assert.Equal(expected, seen);   // no 0.55: the models never load without a camera
+        }
+        finally { tracker.OnStartupProgress -= spy; }
     });
 }

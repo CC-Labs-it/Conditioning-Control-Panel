@@ -42,8 +42,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     && Named<Button>("BtnMaximize") is { } button)
                     button.Content = WindowState == WindowState.Maximized ? "❐" : "☐";
             };
+            Opened += (_, _) => _openedOnce = true;
             Closed += (_, _) => { _windowClosed = true; _liveSessionRecap?.Close(); };
         }
+
+        private bool _openedOnce;
+
+        /// <summary>WPF StartupPresenter.cs:402-409 SafeWindowReady reads the owner's <c>IsLoaded</c>, which stays
+        /// true while the panel sits in the tray: a ladder modal waits for the window to exist, not to be on screen.
+        /// Here: opened once and not closed (a hidden owner is handled by <c>ShowDialogSafe</c>).</summary>
+        internal bool LadderReady => _openedOnce && !_windowClosed;
 
         private void NotifyChromeScalingChanged()
             => Services.UI.DisplayChangeCoordinator.NotifyDisplayChange("dpi-changed");

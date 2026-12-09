@@ -84,8 +84,9 @@ public partial class EnhancementPlayerWindow
         }
         if (!await MessageDialog.ConfirmAsync(this, title, Loc.Get("deeper_player_eye_tracking_confirm_start"))) return;
         if (_webcamClosed) return;
+        // WPF EnhancementPlayerWindow.xaml.cs:910 (and the banner :807) name the tracker state in the failure line.
         if (!await StartPlayerWebcam(fromBanner: false))
-            await MessageDialog.ShowAsync(this, title, string.Format(Loc.Get("deeper_player_eye_tracking_start_failed_fmt"), tracker.LastError ?? tracker.State.ToString()));
+            await MessageDialog.ShowAsync(this, title, string.Format(Loc.Get("deeper_player_eye_tracking_start_failed_fmt"), tracker.State));
     }
 
     private void WebcamDismiss_Click(object? sender, RoutedEventArgs e) => CameraBanner.IsVisible = false;
@@ -101,7 +102,7 @@ public partial class EnhancementPlayerWindow
         try
         {
             if (await StartPlayerWebcam(fromBanner: true)) CameraBanner.IsVisible = false;
-            else CameraText.Text = string.Format(Loc.Get("deeper_player_eye_tracking_start_failed_fmt"), WebcamTracker.Instance.LastError ?? WebcamTracker.Instance.State.ToString());
+            else CameraText.Text = string.Format(Loc.Get("deeper_player_eye_tracking_start_failed_fmt"), WebcamTracker.Instance.State);
         }
         finally { CameraEnable.IsEnabled = true; }
     }

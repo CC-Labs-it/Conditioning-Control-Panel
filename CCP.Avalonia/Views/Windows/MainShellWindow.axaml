@@ -44,10 +44,10 @@
      window's own CLR properties, which live in partials this head cannot bring over. One opt-out
      beats 67 invented x:DataTypes.
 
-     Every ControlTemplate.Triggers block became a ponytail comment naming the trigger properties
-     it dropped: Avalonia writes those as Style selectors OUTSIDE the template, and there are ~20
-     inline templates here. The two rail themes below (the ones the user actually looks at) got
-     real ":pointerover /template/" selectors instead. -->
+     Every ControlTemplate.Triggers block is a Style selector here: a ControlTheme carries nested
+     "^:pointerover" / "^:selected" styles, and an inline Button.Template takes a Button.Styles
+     selector ("Button#Name:pointerover /template/ Border#x") beside it, with WPF's colours and
+     WPF's trigger order (a later trigger wins). A SelectedItem={x:Null} trigger is a binding. -->
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:poss="clr-namespace:ConditioningControlPanel.Avalonia.Possession"
@@ -758,6 +758,12 @@
                                                       IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
                                                       Focusable="False" ClickMode="Press"
                                                       HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+                                            <!-- WPF MainWindow.xaml:949-954 IsMouseOver trigger -->
+                                            <ToggleButton.Styles>
+                                                <Style Selector="ToggleButton:pointerover /template/ Border#chip">
+                                                    <Setter Property="Background" Value="{DynamicResource TransparentPink20Brush}"/>
+                                                </Style>
+                                            </ToggleButton.Styles>
                                             <ToggleButton.Template>
                                                 <ControlTemplate TargetType="ToggleButton">
                                                     <Border x:Name="chip" CornerRadius="12" Cursor="Hand"
@@ -774,9 +780,6 @@
                                                                   Data="M 0 0 L 3.5 3.5 L 7 0 Z"/>
                                                         </Grid>
                                                     </Border>
-                                                    <!-- ponytail: WPF ControlTemplate.Triggers (IsMouseOver) dropped. Avalonia writes these as
-                                                         Style selectors outside the template (":pointerover /template/ Border#x"); the
-                                                         rest state renders correctly and only the hover/press/tag skins are lost. -->
                                                 </ControlTemplate>
                                             </ToggleButton.Template>
                                         </ToggleButton>
@@ -839,6 +842,12 @@
                                 ToolTip.Tip="{loc:Str tooltip_manage_mods}"
                                 Margin="4,0,0,0" Height="28" VerticalAlignment="Center"
                                 Background="Transparent" BorderThickness="0" Cursor="Hand">
+                            <!-- the last WPF MainWindow.xaml with this button (3ee5134553^) IsMouseOver trigger -->
+                            <Button.Styles>
+                                <Style Selector="Button:pointerover /template/ Border#capsule">
+                                    <Setter Property="Background" Value="{DynamicResource TransparentPink40Brush}"/>
+                                </Style>
+                            </Button.Styles>
                             <Button.Template>
                                 <ControlTemplate TargetType="Button">
                                     <!-- #857: padding trimmed 7->5 so the capsule costs the
@@ -879,9 +888,6 @@
                                                            Margin="0.7,0,0.7,-1"/></InlineUIContainer><Run
                                                        Text="D MANAGER"/></TextBlock>
                                     </Border>
-                                    <!-- ponytail: WPF ControlTemplate.Triggers (IsMouseOver) dropped. Avalonia writes these as
-                                         Style selectors outside the template (":pointerover /template/ Border#x"); the
-                                         rest state renders correctly and only the hover/press/tag skins are lost. -->
                                 </ControlTemplate>
                             </Button.Template>
                         </Button>
@@ -1145,9 +1151,10 @@
                                                                   ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
                                                                   Margin="8,6,25,6" VerticalAlignment="Center" HorizontalAlignment="Left"
                                                                   Foreground="{StaticResource TextLightBrush}"/>
+                                                <!-- WPF MainWindow.xaml:1326-1328 Trigger SelectedItem={x:Null}: shown while nothing is picked -->
                                                 <TextBlock x:Name="Watermark" Text="{loc:Str label_preset}" Foreground="{DynamicResource TextMutedBrush}"
                                                            Margin="8,6,25,6" VerticalAlignment="Center" IsHitTestVisible="False"
-                                                           IsVisible="False"/>
+                                                           IsVisible="{Binding SelectedItem, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static ObjectConverters.IsNull}}"/>
                                                 <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" WindowManagerAddShadowHint="False"
                                                        Placement="Bottom" Focusable="False">
                                                     <Border Background="{DynamicResource SurfaceBgBrush}" BorderBrush="{DynamicResource PinkBrush}"
@@ -1159,9 +1166,6 @@
                                                     </Border>
                                                 </Popup>
                                             </Grid>
-                                            <!-- ponytail: WPF ControlTemplate.Triggers (SelectedItem) dropped. Avalonia writes these as
-                                                 Style selectors outside the template (":pointerover /template/ Border#x"); the
-                                                 rest state renders correctly and only the hover/press/tag skins are lost. -->
                                         </ControlTemplate>
                                 </Setter>
                             </ControlTheme>
@@ -1179,11 +1183,16 @@
                                                                  Content="{TemplateBinding Content}"
                                                                  ContentTemplate="{TemplateBinding ContentTemplate}"/>
                                             </Border>
-                                            <!-- ponytail: WPF ControlTemplate.Triggers (IsMouseOver, IsSelected) dropped. Avalonia writes these as
-                                                 Style selectors outside the template (":pointerover /template/ Border#x"); the
-                                                 rest state renders correctly and only the hover/press/tag skins are lost. -->
                                         </ControlTemplate>
                                 </Setter>
+                                <!-- WPF MainWindow.xaml:1348-1355 (CmbPresets items): IsMouseOver then IsSelected, so a selected row under the pointer stays pink -->
+                                <Style Selector="^:pointerover">
+                                    <Setter Property="Background" Value="{DynamicResource TransparentPinkBrush}"/>
+                                </Style>
+                                <Style Selector="^:selected">
+                                    <Setter Property="Background" Value="{DynamicResource PinkBrush}"/>
+                                    <Setter Property="Foreground" Value="White"/>
+                                </Style>
                             </ControlTheme>
                         </ComboBox.ItemContainerTheme>
                     </ComboBox>
@@ -1259,11 +1268,16 @@
                                                                  Content="{TemplateBinding Content}"
                                                                  ContentTemplate="{TemplateBinding ContentTemplate}"/>
                                             </Border>
-                                            <!-- ponytail: WPF ControlTemplate.Triggers (IsMouseOver, IsSelected) dropped. Avalonia writes these as
-                                                 Style selectors outside the template (":pointerover /template/ Border#x"); the
-                                                 rest state renders correctly and only the hover/press/tag skins are lost. -->
                                         </ControlTemplate>
                                 </Setter>
+                                <!-- the last WPF MainWindow.xaml with CmbLanguagePill (3ee5134553^): IsMouseOver then IsSelected, so a selected row under the pointer stays pink -->
+                                <Style Selector="^:pointerover">
+                                    <Setter Property="Background" Value="{DynamicResource TransparentPinkBrush}"/>
+                                </Style>
+                                <Style Selector="^:selected">
+                                    <Setter Property="Background" Value="{DynamicResource PinkBrush}"/>
+                                    <Setter Property="Foreground" Value="White"/>
+                                </Style>
                             </ControlTheme>
                         </ComboBox.ItemContainerTheme>
                     </ComboBox>
@@ -1376,15 +1390,16 @@
                     <Button x:Name="BtnMainHelp" Content="?" Click="BtnMainHelp_Click"
                             Width="26" Height="26" ToolTip.Tip="{loc:Str tooltip_how_to_use}"
                             AutomationProperties.Name="{loc:Str tooltip_how_to_use}" Margin="10,0,0,0">
+                        <!-- WPF MainWindow.xaml:1480-1484: the trigger sets the button's own Opacity -->
+                        <Button.Styles>
+                            <Style Selector="Button#BtnMainHelp:pointerover"><Setter Property="Opacity" Value="0.85"/></Style>
+                        </Button.Styles>
                         <Button.Template>
                             <ControlTemplate TargetType="Button">
                                 <Border Background="{DynamicResource PinkBrush}" CornerRadius="13" Width="26" Height="26" Cursor="Hand">
                                     <TextBlock Text="?" Foreground="White" FontWeight="Bold" FontSize="16"
                                                HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                 </Border>
-                                <!-- ponytail: WPF ControlTemplate.Triggers (IsMouseOver) dropped. Avalonia writes these as
-                                     Style selectors outside the template (":pointerover /template/ Border#x"); the
-                                     rest state renders correctly and only the hover/press/tag skins are lost. -->
                             </ControlTemplate>
                         </Button.Template>
                     </Button>
@@ -1462,6 +1477,12 @@
                             Background="{DynamicResource SurfaceBgBrush}"
                             BorderBrush="{DynamicResource PinkBrush}" BorderThickness="1"
                             ToolTip.Tip="{loc:Str tooltip_account_chip}">
+                        <!-- WPF MainWindow.xaml:1573-1578 IsMouseOver trigger (beats the tier colour the refresh paints) -->
+                        <Button.Styles>
+                            <Style Selector="Button#BtnAccountChip:pointerover /template/ Border#chip">
+                                <Setter Property="Background" Value="{DynamicResource TransparentPink20Brush}"/>
+                            </Style>
+                        </Button.Styles>
                         <Button.Template>
                             <ControlTemplate TargetType="Button">
                                 <Border x:Name="chip" CornerRadius="12" Padding="9,0"
@@ -1472,9 +1493,6 @@
                                                      Content="{TemplateBinding Content}"
                                                      ContentTemplate="{TemplateBinding ContentTemplate}"/>
                                 </Border>
-                                <!-- ponytail: WPF ControlTemplate.Triggers (IsMouseOver) dropped. Avalonia writes these as
-                                     Style selectors outside the template (":pointerover /template/ Border#x"); the
-                                     rest state renders correctly and only the hover/press/tag skins are lost. -->
                             </ControlTemplate>
                         </Button.Template>
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -1573,11 +1591,15 @@
                                                                              Content="{TemplateBinding Content}"
                                                                              ContentTemplate="{TemplateBinding ContentTemplate}"/>
                                                         </Border>
-                                                        <!-- ponytail: WPF ControlTemplate.Triggers (IsMouseOver) dropped. Avalonia writes these as
-                                                             Style selectors outside the template (":pointerover /template/ Border#x"); the
-                                                             rest state renders correctly and only the hover/press/tag skins are lost. -->
                                                     </ControlTemplate>
                                             </Setter>
+                                            <!-- WPF MainWindow.xaml:1679-1684 ProfileMenuItemStyle IsMouseOver trigger -->
+                                            <Style Selector="^:pointerover">
+                                                <Setter Property="Foreground" Value="{StaticResource TextLightBrush}"/>
+                                            </Style>
+                                            <Style Selector="^:pointerover /template/ Border#bg">
+                                                <Setter Property="Background" Value="#2D2D50"/>
+                                            </Style>
                                         </ControlTheme>
                                         <!-- Same skin, stretched presenter. The row above hosts a
                                              single left-aligned caption, which is all any of the
@@ -1598,11 +1620,15 @@
                                                                              Content="{TemplateBinding Content}"
                                                                              ContentTemplate="{TemplateBinding ContentTemplate}"/>
                                                         </Border>
-                                                        <!-- ponytail: WPF ControlTemplate.Triggers (IsMouseOver) dropped. Avalonia writes these as
-                                                             Style selectors outside the template (":pointerover /template/ Border#x"); the
-                                                             rest state renders correctly and only the hover/press/tag skins are lost. -->
                                                     </ControlTemplate>
                                             </Setter>
+                                            <!-- WPF MainWindow.xaml:1707-1712 ProfileMenuWideItemStyle IsMouseOver trigger -->
+                                            <Style Selector="^:pointerover">
+                                                <Setter Property="Foreground" Value="{StaticResource TextLightBrush}"/>
+                                            </Style>
+                                            <Style Selector="^:pointerover /template/ Border#bg">
+                                                <Setter Property="Background" Value="#2D2D50"/>
+                                            </Style>
                                         </ControlTheme>
                                     </StackPanel.Resources>
 
@@ -2389,15 +2415,6 @@
                                HorizontalAlignment="Center"/>
                 </Border>
 
-                <!-- More stays reachable while the remote overlay covers the tab. -->
-                <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Margin="16" ZIndex="1">
-                    <Button x:Name="BtnRemoteMoreOverlay" HorizontalAlignment="Right"
-                            Click="BtnRemoteMoreOverlay_Click" ToolTip.Tip="{loc:Str remote_hud_more_tip}"
-                            Content="{loc:Str remote_hud_more}"/>
-                    <TextBlock x:Name="TxtRemoteMoreStatus" Foreground="White" HorizontalAlignment="Right"
-                               Margin="0,4,0,0" MaxWidth="240" TextWrapping="Wrap"/>
-                </StackPanel>
-
                 <!-- Center content -->
                 <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
                     <TextBlock Text="🎮" FontSize="60" Margin="0,0,0,10" HorizontalAlignment="Center"/>
@@ -2475,9 +2492,18 @@
                     </ItemsControl>
 
                     <!-- End Session button -->
-                    <Button Content="{loc:Str btn_end_session}" Click="BtnEndRemoteSession_Click" Cursor="Hand"
+                    <Button x:Name="BtnEndRemoteSession" Content="{loc:Str btn_end_session}" Click="BtnEndRemoteSession_Click" Cursor="Hand"
                             Foreground="White" FontSize="15" FontWeight="SemiBold" Padding="32,12"
                             HorizontalAlignment="Center">
+                        <!-- WPF MainWindow.xaml:2629-2635: IsMouseOver then IsPressed, so a press reads darker over the hover -->
+                        <Button.Styles>
+                            <Style Selector="Button#BtnEndRemoteSession:pointerover /template/ Border#BtnBorder">
+                                <Setter Property="Background" Value="#FF4444"/>
+                            </Style>
+                            <Style Selector="Button#BtnEndRemoteSession:pressed /template/ Border#BtnBorder">
+                                <Setter Property="Background" Value="#AA2222"/>
+                            </Style>
+                        </Button.Styles>
                         <Button.Template>
                             <ControlTemplate TargetType="Button">
                                 <Border x:Name="BtnBorder" Background="#CC3333" CornerRadius="8" Padding="{TemplateBinding Padding}">
@@ -2485,9 +2511,6 @@
                                                      Content="{TemplateBinding Content}"
                                                      ContentTemplate="{TemplateBinding ContentTemplate}"/>
                                 </Border>
-                                <!-- ponytail: WPF ControlTemplate.Triggers (IsMouseOver, IsPressed) dropped. Avalonia writes these as
-                                     Style selectors outside the template (":pointerover /template/ Border#x"); the
-                                     rest state renders correctly and only the hover/press/tag skins are lost. -->
                             </ControlTemplate>
                         </Button.Template>
                     </Button>
@@ -2907,6 +2930,12 @@
                                 <Button x:Name="BtnStartTutorial" IsVisible="False" Content="{loc:Str btn_start_interactive_tutorial}" Click="BtnStartTutorial_Click" Margin="0,0,15,0"
                                         Background="Transparent" Foreground="{DynamicResource PinkBrush}" BorderBrush="{DynamicResource PinkBrush}" BorderThickness="1"
                                         Padding="20,10" FontWeight="SemiBold" Cursor="Hand">
+                                    <!-- the last WPF MainWindow.xaml with this button (8637659d19, 6.10.3) IsMouseOver trigger -->
+                                    <Button.Styles>
+                                        <Style Selector="Button#BtnStartTutorial:pointerover /template/ Border#border">
+                                            <Setter Property="Background" Value="{DynamicResource TransparentPink20Brush}"/>
+                                        </Style>
+                                    </Button.Styles>
                                     <Button.Template>
                                         <ControlTemplate TargetType="Button">
                                             <Border x:Name="border" Background="{TemplateBinding Background}"
@@ -2917,9 +2946,6 @@
                                                                  Content="{TemplateBinding Content}"
                                                                  ContentTemplate="{TemplateBinding ContentTemplate}"/>
                                             </Border>
-                                            <!-- ponytail: WPF ControlTemplate.Triggers (IsMouseOver) dropped. Avalonia writes these as
-                                                 Style selectors outside the template (":pointerover /template/ Border#x"); the
-                                                 rest state renders correctly and only the hover/press/tag skins are lost. -->
                                         </ControlTemplate>
                                     </Button.Template>
                                 </Button>

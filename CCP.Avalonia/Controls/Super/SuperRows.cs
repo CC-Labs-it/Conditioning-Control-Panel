@@ -62,6 +62,11 @@ public sealed class SuperOptionRows : StackPanel
     public static readonly Color GoldHue = Color.Parse("#FFE08A");
 
     public SuperEffect Kind { get; }
+
+    /// <summary>The slider's side margin. 14 in six WPF gold boxes; the Brain Drain page and the
+    /// Bouncing Text page give their Undertow and Scrawl sliders the page's own 10
+    /// (BrainDrainFeatureControl.xaml:417-441, BouncingTextFeatureControl.xaml Scrawl rows).</summary>
+    public double SliderSide { get; init; } = 14;
     private readonly List<Action> _refresh = new();
     private bool _loading;
 
@@ -178,7 +183,7 @@ public sealed class SuperOptionRows : StackPanel
         var slider = new global::Avalonia.Controls.Slider
         {
             Minimum = min, Maximum = max, SmallChange = step, LargeChange = large > 0 ? large : step,
-            TickFrequency = step, IsSnapToTickEnabled = true, Margin = new Thickness(14, 0), VerticalAlignment = VerticalAlignment.Center,
+            TickFrequency = step, IsSnapToTickEnabled = true, Margin = new Thickness(SliderSide, 0), VerticalAlignment = VerticalAlignment.Center,
         };
         var value = new RowValue();
         var look = SuperRowLooks.For(key);

@@ -69,6 +69,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 _expiry.Tick += (_, _) => ExpiryTick();
             }
             _expiry.Start();
+            Raise(Started, "started");   // WPF SkillTreeService.cs:255, heard first by the bark (BarkService.cs:814)
             Log.Information("Pink Rush activated! 60 seconds of 3x XP");
 
             // Perk effects Off (WPF 7.2.3 296207d57) drops the wash; the 3x still pays.
@@ -96,8 +97,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             PinkRushRules.Clear(CoreSettings.Current);
             _expiry?.Stop();
+            Raise(Ended, "ended");   // WPF SkillTreeService.cs:279 (BarkService.cs:816), before the popup closes
             ClosePopup();
             Log.Information("Pink Rush ended");
+        }
+
+        /// <summary>WPF SkillTreeService.PinkRushStarted / PinkRushEnded. Ended also fires from the engine-stop
+        /// <see cref="Stop"/>, as WPF's EndPinkRush does.</summary>
+        internal static event Action? Started, Ended;
+
+        private static void Raise(Action? handler, string what)
+        {
+            try { handler?.Invoke(); }
+            catch (Exception ex) { Log.Debug("Pink Rush {What} handler threw: {E}", what, ex.Message); }
         }
 
         /// <summary>WPF SkillTreeService.Stop, called on every engine stop (so panic and exit too).</summary>

@@ -17,6 +17,29 @@ namespace CCP.Avalonia.Tests;
 
 public class MandatoryVideoEnhancementTests
 {
+    // WPF MainWindow.DeeperTab.cs:418-432 writes the nudge's English inline; this head's keys read the same words.
+    [Fact]
+    public void TheNudgeReadsWpfsEnglish()
+    {
+        var root = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Here())!, "..", ".."));
+        var wpf = File.ReadAllText(Path.Combine(root, "ConditioningControlPanel", "MainWindow", "MainWindow.DeeperTab.cs"));
+        var en = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(Path.Combine(root, "CCP.Core", "Localization", "Languages", "en.json")));
+        string En(string key) => (string)en[key]!;
+        Assert.Contains("sb.Append(\"Some videos in your mandatory video folder have enhancements \");\n"
+            .Replace("\n", ""), wpf.Replace("\r", ""));
+        Assert.Equal("Some videos in your mandatory video folder have enhancements (synced flashes, haptics, overlays and more).",
+            En("deeper_nudge_intro"));
+        Assert.Contains("sb.Append(\"(synced flashes, haptics, overlays and more).\\n\\n\");", wpf);
+        foreach (var key in new[] { "deeper_nudge_enhance_off", "deeper_nudge_webcam_off", "deeper_nudge_yes_both",
+                     "deeper_nudge_yes_enhance", "deeper_nudge_yes_webcam", "deeper_nudge_ask_enhance" })
+        {
+            var text = En(key).Replace("Would you like to turn ", "");
+            Assert.Contains(text, wpf);
+        }
+    }
+
+    private static string Here([System.Runtime.CompilerServices.CallerFilePath] string path = "") => path;
+
     private static TimelineItem Rule(EnhancementTrigger trigger) => new() { Kind = TimelineItemKind.Rule, Trigger = trigger, CooldownMs = 0,
         Action = new TriggerEffectAction { EffectType = EffectTypes.Flash, DurationMs = 500 } };
 

@@ -60,6 +60,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// plain glass sprite (no variant art, no picture face). Soap or an unknown id leaves it as it was.</summary>
         internal static void ApplySkin(AmbientBubble b, string? skin)
         {
+            // WPF ctor (BubbleService.cs:1268-1270): EVERY ambient bubble keeps the worn skin for its pop sound and takes the
+            // plain sprite when that skin would otherwise sit on the Locked mod's lock picture; only the drawing below is
+            // limited to the plain glass.
+            b.PopSkin = BubbleSkinChoice.Resolve(skin);
+            b.PlainSprite = BubbleSkinChoice.SkinTakesPlainBubble(skin, ImageCarriesLock);
             if (!BubbleSkinIds.IsDrawn(skin) || VariantImage(b.Spec) != null || b.Spec?.IsTease == true) return;
             b.Skin = skin;
             b.SkinSeed = unchecked(Environment.TickCount * 31 + ++s_skinSeq * 7919);
@@ -83,7 +88,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// switch is rare.</summary>
         internal static SKImage? SkinSprite()
         {
-            var src = Image;
+            // WPF SpriteForNewBubble: a drawn skin never sits on the lock picture, it takes the plain bubble.
+            var src = SpriteFor(skinned: true);
             if (ReferenceEquals(src, s_spriteSource)) return s_sprite;
             s_spriteSource = src;
             s_sprite = null;

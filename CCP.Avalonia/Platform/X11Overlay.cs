@@ -67,6 +67,7 @@ internal static class X11Overlay
     private delegate int XErrorHandler(IntPtr display, IntPtr errorEvent);
 
     [DllImport(LibX11)] private static extern IntPtr XOpenDisplay(IntPtr name);
+    [DllImport(LibX11)] private static extern int XCloseDisplay(IntPtr display);
     [DllImport(LibX11)] private static extern int XFlush(IntPtr display);
     [DllImport(LibX11)] private static extern int XSync(IntPtr display, bool discard);
     [DllImport(LibX11)] private static extern int XChangeWindowAttributes(IntPtr display, IntPtr window, nuint valueMask, IntPtr attributes);
@@ -680,6 +681,27 @@ internal static class X11Overlay
             XUnmapWindow(_display, xid);
             XFlush(_display);
         }
+    }
+
+    /// <summary>The lock card dead-man's switch (WPF LockCardWindow EmergencyDrop): unmaps each cover
+    /// over a connection opened, used and closed on the calling thread. It never takes <see cref="Gate"/>
+    /// or the shared display, so a UI thread wedged inside an overlay call that holds them cannot hold
+    /// up the drop. Returns how many unmap requests reached the server.</summary>
+    internal static int UnmapOnOwnConnection(IntPtr[] xids)
+    {
+        if (xids.Length == 0 || OperatingSystem.IsWindows()) return 0;
+        IntPtr display;
+        try { display = XOpenDisplay(IntPtr.Zero); }
+        catch (DllNotFoundException) { return 0; }
+        if (display == IntPtr.Zero) return 0;
+        try
+        {
+            foreach (var xid in xids) if (xid != IntPtr.Zero) XUnmapWindow(display, xid);
+            // A stale XID raises BadWindow through the process-wide handler, which logs and continues.
+            XSync(display, false);
+            return xids.Length;
+        }
+        finally { XCloseDisplay(display); }
     }
 
     // WPF ChaosWindowZ.cs:47-50: explicitly leave the native topmost band on every request.

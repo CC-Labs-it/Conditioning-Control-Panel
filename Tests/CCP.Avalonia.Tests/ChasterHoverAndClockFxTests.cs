@@ -167,6 +167,20 @@ public sealed class ChasterHoverAndClockFxTests
         Assert.True(chaster.Note("attention").Booked);
         tab.RefreshNumbers(); clock.Step(0.60); Assert.Equal(0, bloom.Opacity, 3);
     });
+    /// <summary>WPF ChasterTabView.xaml:449: the tag's press is StatRun_Click (xaml.cs:894-902), so the run card
+    /// pops with it, as when the run card itself is pressed.</summary>
+    [Fact]
+    public Task PaperTagPressPopsTheRunCardAsWpf() => Run((tab, _, _, clock, _) =>
+    {
+        var tag = tab.FindControl<Button>("PaperTag")!;
+        var statRun = tab.FindControl<Border>("StatRun")!;
+        tag.IsVisible = true;
+        Assert.False(tag.Focusable);   // WPF's tag is a Grid: no keyboard stop
+        tag.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        clock.Step(0.133);
+        Assert.True(ScaleOf(statRun) > 1.03, $"Expected StatRun pop above 1.03, got {ScaleOf(statRun)}");
+    });
+
     [Fact]
     public Task PaperTagPopAndTug_StopOnPanic() => Run((tab, _, _, clock, _) =>
     {

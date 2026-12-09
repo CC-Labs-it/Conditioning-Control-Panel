@@ -17,11 +17,12 @@
        ListBox HorizontalContentAlignment
                                       -> moved onto the ListBoxItem theme (Avalonia's ListBox is
                                          not a ContentControl); the row still stretches.
-       <MediaElement PreviewVideo/>   -> dropped. Avalonia has no MediaElement and no package may
-                                         be added, so the video branch of ShowPreview is a stub.
-       Image + ThumbConverter         -> dropped. MediaThumbnailConverter lives in the WPF head;
-                                         the placeholder glyph the WPF markup draws underneath it
-                                         is what shows.
+       <MediaElement PreviewVideo/>   -> dropped. Avalonia has no MediaElement: the video preview
+                                         plays muted through LibVLC into PreviewImage (VlcFrameSink,
+                                         see the code-behind).
+       Image + ThumbConverter         -> Image bound to MediaHistoryRow.Thumb, the same 96 px decode in
+                                         a 128-entry LRU as WPF's MediaThumbnailConverter; the glyph
+                                         under it still shows when there is no bitmap.
        Click= / MouseLeftButtonDown=  -> wired in the constructor
      Buttons carry a TextBlock child rather than Content (trap 1: "_" is an access key). -->
 <Window xmlns="https://github.com/avaloniaui"
@@ -256,7 +257,8 @@
                         <StackPanel Grid.Row="1" Margin="0,12,0,0">
                             <TextBlock x:Name="PreviewName" Foreground="White" FontSize="14" FontWeight="Bold"
                                        TextTrimming="CharacterEllipsis"/>
-                            <SelectableTextBlock x:Name="PreviewPath" Foreground="#7A7A90" FontSize="11" Margin="0,4,0,0"
+                            <SelectableTextBlock x:Name="PreviewPath" Foreground="#9A9AB0" FontSize="11" Margin="0,4,0,0"
+                                       SelectionBrush="{DynamicResource PinkBrush}"
                                        TextWrapping="Wrap" MaxHeight="54"/>
                         </StackPanel>
 

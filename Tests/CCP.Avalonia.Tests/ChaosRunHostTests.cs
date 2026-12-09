@@ -1873,7 +1873,7 @@ public sealed class ChaosRunHostTests
             void Detonate()
             {
                 var b = BubbleOverlay.SpawnChaos(Live());
-                for (int i = 0; i < 10; i++) BubbleOverlay.Field.Step();   // 10 x 32 ms burns the fuse
+                for (int i = 0; i < 13; i++) BubbleOverlay.Field.Step();   // 13 x 32 x 0.8 ms (WPF ts) burns the fuse
                 Assert.True(b.Popping);
             }
             (int Gold, bool SilkAfterLoop1, int Detonated, long Popup) Run(bool detonate)
@@ -2102,7 +2102,7 @@ public sealed class ChaosRunHostTests
         var other = BubbleOverlay.SpawnChaos(new EffectBubbleSpec { IsTease = true, SizePx = 200 });
         BubbleOverlay.Field.Step();
         Assert.False(BubbleOverlay.ShowsTeaseHint(other));   // learned: retired from live bubbles too
-        Assert.True(b.Popping && b.Deflating);
+        Assert.True(b.Popping && b.Dissolving && !b.Deflating);   // WPF Denied :5015-5019 dissolves
         Assert.Equal((30, "WIDERSTANDEN", 5, 0), (state.Focus, label, ChaosMeta.State.Gold, state.Detonated));
         Assert.True(state.Score > 0);
         if (hint) Assert.Contains("tease", ChaosMeta.State.BubbleHintsLearned);

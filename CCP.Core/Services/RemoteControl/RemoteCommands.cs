@@ -62,6 +62,11 @@ namespace ConditioningControlPanel.Services
         public static Func<string, string?>? PlayHypnotube;
         public static Action? StopBrowserVideo;
 
+        /// <summary>WPF App.KillAllAudio (App.xaml.cs:1947), which StopAllRemoteEffects calls first (RemoteControlService.cs:969):
+        /// the head's audio player, one-shots, Goon toy cue, Lights Down, winter sounds and radio, mantra and chant, the
+        /// tube's voice, the wallpaper collage and the duck. Core's own services stop beside it in <see cref="StopEffects"/>.</summary>
+        public static Action? KillAllAudio;
+
         /// <summary>WPF ApplyEasy (RemoteControlService.V2.cs:87): a controller-set or showing spiral / pink
         /// fades, the remote haptic replays at the new level. UI thread.</summary>
         public static void ApplyEasy()
@@ -330,14 +335,18 @@ namespace ConditioningControlPanel.Services
             // WPF RemoteControlService.StopAllRemoteEffects: the controller's panic arms the post-panic quiet too
             // (PanicAftermath). It only ever refuses; no pause mark, so the controller may still resume.
             if (force) Safety.PanicAftermath.ArmQuiet();
+            // WPF :969 App.KillAllAudio on every path but a controller leaving (StopRemoteTriggeredEffects never calls it).
+            if (!controllerLeft)
+                try { KillAllAudio?.Invoke(); } catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] audio teardown failed"); }
             if (force) StopHaptics(); else RemoteHaptics.Stop();
             try { CoreHaptics.Service?.PanicStop(); } catch { }
             CoreAudio.ForceUnduck();
             // WPF StopAllRemoteEffects (:1001, :1164): the controller's browser video stops too; a no-op unless one plays.
             try { StopBrowserVideo?.Invoke(); } catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] browser video stop failed"); }
             // Keep the base's wearer restoration; never clear the subject's saved switches.
-            if (force || remoteSession || !CoreEngine.IsRunning) StopOverlays();
-            var playerStopped = force || remoteSession || !CoreEngine.IsRunning;
+            // WPF KillAllAudio's Overlay.Stop (App.xaml.cs:2000) runs on a leash cut over the wearer's own run too.
+            if (force || leashCut || remoteSession || !CoreEngine.IsRunning) StopOverlays();
+            var playerStopped = force || leashCut || remoteSession || !CoreEngine.IsRunning;
             if (force || remoteSession)
             {
                 // Session, then engine, as WPF.
@@ -348,6 +357,8 @@ namespace ConditioningControlPanel.Services
             {
                 CoreFlash.Stop(); CoreSubliminal.Stop(); CoreBubbles.Stop(); CoreBouncingText.Stop();
                 CoreEngine.Video?.Stop(); CoreEngine.BubbleCount?.Stop(); LockCardScheduler.Instance.Stop(); CoreMindWipe.Stop();
+                // WPF BubbleCountWindow.ForceCloseAll (RemoteControlService.cs:1021, :1180): an open game closes too.
+                CoreEngine.BubbleCount?.ForceCleanup();
                 // WPF StopRemoteTriggeredEffects stops Brain Drain even if the session keeps its engine.
                 try { CoreEngine.StopBrainDrain?.Invoke(); }
                 catch (Exception ex) { Serilog.Log.Warning(ex, "[RemoteControl] Brain Drain stop failed"); }

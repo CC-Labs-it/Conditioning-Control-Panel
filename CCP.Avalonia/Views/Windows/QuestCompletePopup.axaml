@@ -34,16 +34,10 @@
         WindowStartupLocation="Manual">
 
     <Window.Styles>
-        <!-- The WPF <Button.Style> IsMouseOver trigger. The Fluent theme paints its own hover
-             plate, so the rest state has to be pinned too or this borderless glyph grows a grey
-             background on hover - which the WPF Background="Transparent" got for free.
-             ponytail: byte-identical to RoadmapStepPopup.axaml:popupclose; hoist both to
-             Theme/Styles.xaml when a third popup wants it (this layer may not edit Theme). -->
-        <Style Selector="Button.popupclose /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="Transparent"/>
-        </Style>
-        <Style Selector="Button.popupclose:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="Transparent"/>
+        <!-- WPF keeps the stock Aero2 template on the close button (QuestCompletePopup.xaml:47-62), so Aero2's
+             blue plate shows on hover. Its Foreground trigger loses to the local Foreground (dead in WPF, dead
+             here the same way; kept so the two diff). Same as RoadmapStepPopup.axaml:popupclose. -->
+        <Style Selector="Button.popupclose:pointerover">
             <Setter Property="Foreground" Value="White"/>
         </Style>
     </Window.Styles>
@@ -78,10 +72,9 @@
             </StackPanel>
 
             <!-- Close Button -->
-            <Button x:Name="BtnClose" Grid.Column="1" Classes="popupclose"
+            <Button x:Name="BtnClose" Grid.Column="1" Classes="popupclose" Theme="{StaticResource Aero2Button}"
                     HorizontalAlignment="Right" VerticalAlignment="Top"
-                    Width="24" Height="24" Margin="0,-5,-5,0" Padding="0"
-                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                    Width="24" Height="24" Margin="0,-5,-5,0"
                     Background="Transparent" Foreground="{DynamicResource TextMutedBrush}"
                     BorderThickness="0" Cursor="Hand"
                     AutomationProperties.Name="{loc:Str btn_close}">

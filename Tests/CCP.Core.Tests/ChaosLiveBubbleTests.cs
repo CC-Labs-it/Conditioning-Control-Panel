@@ -44,10 +44,10 @@ public class ChaosLiveBubbleTests
     }
 
     [Fact]
-    public void The_fuse_burns_32ms_a_step_and_fuse_out_detonates_once()
+    public void The_fuse_burns_32ms_a_step_at_the_field_pace_and_fuse_out_detonates_once()
     {
         var (f, b, log) = Field(Live(320));
-        for (int i = 0; i < 9; i++) f.Step();
+        for (int i = 0; i < 12; i++) f.Step();   // WPF 32 x ts, ts = FIELD_PACE 0.8: 25.6 ms a step, 320 ms lasts 13
         Assert.Empty(log);
         f.Step();
         Assert.Equal(new[] { "det:fuse" }, log);
@@ -96,7 +96,7 @@ public class ChaosLiveBubbleTests
         var (f, b, _) = Field(new EffectBubbleSpec { SizePx = 200, TreatLifeMs = 320 });
         int expired = 0;
         f.ChaosTreatExpired = x => { Assert.Same(b, x); expired++; };
-        for (int i = 0; i < 9; i++) f.Step();
+        for (int i = 0; i < 12; i++) f.Step();   // 12.8 ms left at 25.6 a step
         f.HoldChaos = true;
         for (int i = 0; i < 20; i++) f.Step();
         Assert.Equal(0, expired);

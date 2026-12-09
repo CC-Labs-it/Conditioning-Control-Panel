@@ -25,6 +25,23 @@ public sealed class PanicCancelsAiScanTests
         Assert.Contains(call, src.Substring(start, end - start));
     }
 
+    /// <summary>WPF MainWindow.xaml.cs:1664 and :1668: a panic press that a lock card, the palette, a video grace
+    /// pause or a game hand-off takes still stops the Sparkles flight and lifts Lights Down, so both stops sit
+    /// before the rung is decided on this head too (no stop here is weaker than WPF's panic key).</summary>
+    [Theory]
+    [InlineData("Games.SparkleFlightDirector.Stop();")]
+    [InlineData("Overlays.LightsDownOverlay.CloseAll();")]
+    public void EveryPanicPressStopsItBeforeAnyRungCanReturn(string call)
+    {
+        var src = File.ReadAllText(Path.Combine(RepoRoot(), "CCP.Avalonia/Views/Windows/MainShellWindow.PanicKey.cs")).ReplaceLineEndings("\n");
+        var start = src.IndexOf("private void HandlePanicKeyPress(DateTime now, bool fromStopButton)", System.StringComparison.Ordinal);
+        var rung = src.IndexOf("PanicPolicy.Decide(", start, System.StringComparison.Ordinal);
+        var pause = src.IndexOf("if (TryGamePauseOnEscape(", start, System.StringComparison.Ordinal);
+        var at = src.IndexOf(call, start, System.StringComparison.Ordinal);
+        Assert.True(start >= 0 && rung > start && pause > start, "handler shape changed");
+        Assert.True(at > pause && at < rung, $"{call} must run after a game's Escape pause and before the rung is decided");
+    }
+
     private static string RepoRoot([CallerFilePath] string here = "") =>
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here)!, "..", ".."));
 }

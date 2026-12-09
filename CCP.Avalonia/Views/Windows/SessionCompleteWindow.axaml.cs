@@ -185,15 +185,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             try
             {
-                // WPF's Helpers/ExplorerLauncher.cs SELECTS the file in Explorer (a Win32 shell
-                // call, head-only). The portable half of that is opening the containing folder,
-                // which is what every other opener on this head does.
-                var dir = Path.GetDirectoryName(path);
-                if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
-                {
-                    Platform.ExternalOpener.Open(dir);
-                    return;
-                }
+                // WPF :188 ExplorerLauncher.RevealInExplorer: the file manager with the file SELECTED
+                // (Explorer /select, the freedesktop FileManager1 call on Linux), or its folder when the
+                // file is gone or the desktop cannot select (#998).
+                if (Platform.ExternalOpener.Reveal(path)) return;
 
                 // Neither the file nor its folder survived (#998). WPF said so in a MessageBox;
                 // MessageDialog is this head's equivalent, and the handler is async void for it -

@@ -46,6 +46,20 @@ public sealed class WindowsLocTests
         return Task.CompletedTask;
     });
 
+    /// <summary>WPF Windows/AchievementPopup.xaml:40 shows the literal "ACHIEVEMENT UNLOCKED!"; this head keeps its loc key,
+    /// and the English value is WPF's text character for character (the other nine languages are the owner's call).</summary>
+    [Fact]
+    public void AchievementToastHeaderInEnglishIsWpfsText()
+    {
+        var dir = Path.Combine(AppContext.BaseDirectory, "Localization", "Languages");
+        if (!Directory.Exists(dir)) dir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "CCP.Core", "Localization", "Languages"));
+        Assert.Equal("ACHIEVEMENT UNLOCKED!", JObject.Parse(File.ReadAllText(Path.Combine(dir, "en.json")))["achievement_unlocked"]?.ToString());
+        var axaml = File.ReadAllText(Path.Combine(TestFileDir(), "..", "..", "CCP.Avalonia", "Views", "Windows", "AchievementPopup.axaml"));
+        Assert.Contains("x:Name=\"TxtHeaderText\" Text=\"{loc:Str achievement_unlocked}\"", axaml);
+    }
+
+    private static string TestFileDir([System.Runtime.CompilerServices.CallerFilePath] string here = "") => Path.GetDirectoryName(here)!;
+
     [Fact]
     public void PartAKeysExistInAllTenLanguages()
     {

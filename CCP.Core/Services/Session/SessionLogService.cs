@@ -141,19 +141,24 @@ namespace ConditioningControlPanel.Services
             }
         }
 
-        /// <summary>Called by the head's flash service after each displayed batch.</summary>
+        /// <summary>Called by the head's flash service after each displayed batch. An online pick is logged by
+        /// its source URL, never by the device-cache copy the Avalonia head shows (a sha256 file name): WPF's
+        /// remote FlashImage.FilePath IS the URL (FlashService.cs:1669-1680, DecodeRemoteStill), so its
+        /// session log and recap name the link. The log holds the URL only, never media. WPF passes URLs
+        /// already, so the lookup finds nothing there and the path is kept.</summary>
         public void RecordImages(IReadOnlyList<string>? paths)
         {
             try
             {
                 if (paths == null || paths.Count == 0) return;
+                var logged = paths.Select(p => Flash.RemoteFlashSource.SourceUrlOf(p) ?? p).ToList();
 
                 lock (_lock)
                 {
                     if (_activeLog == null) return;
                     var now = DateTime.Now;
                     var offset = now - _sessionStart;
-                    foreach (var path in paths)
+                    foreach (var path in logged)
                     {
                         if (string.IsNullOrEmpty(path)) continue;
                         _activeLog.Media.Add(new MediaLogEntry

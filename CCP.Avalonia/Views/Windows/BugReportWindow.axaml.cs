@@ -140,7 +140,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private void EnableTimer_Tick(object? sender, EventArgs e)
         {
             _enableTimer.Stop();
-            if (!_closed && !_submitting && !_submitted && _draft is not null)
+            // WPF BugReportWindow.xaml.cs:42-49: Send opens after 2 s even when the preview failed.
+            if (!_closed && !_submitting && !_submitted)
                 _btnSend.IsEnabled = true;
         }
 
@@ -179,28 +180,33 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
             catch (Exception ex)
             {
+                // WPF BugReportWindow.xaml.cs:142-145 logs it and shows nothing.
                 Log.Warning(ex, "[BugReport] preview render failed");
-                _txtStatus.Text = Loc.Get("bug_report_error_toast");
             }
         }
 
         private async void BtnSend_Click(object? sender, RoutedEventArgs e)
         {
-            if (_closed || _submitting || _submitted || !_btnSend.IsEnabled || _draft is null) return;
+            if (_closed || _submitting || _submitted || !_btnSend.IsEnabled) return;
 
             _submitting = true;
             _btnSend.IsEnabled = false;
             _btnCancel.IsEnabled = false;
-            _txtDescription.IsEnabled = false;
-            _txtSteps.IsEnabled = false;
-            _chkIncludeAppLog.IsEnabled = false;
             _txtStatus.Text = "…";
 
-            // Keep the exact snapshot shown in the preview while the request is in flight. The
-            // input controls are disabled too, so a visible edit cannot diverge from the payload.
+            // Keep the exact snapshot shown in the preview while the request is in flight. WPF
+            // BugReportWindow.xaml.cs:148-162 leaves description, steps and the log box editable
+            // while it sends; an edit made now goes into the next attempt, never this one.
             var draft = _draft;
             try
             {
+                // No snapshot means the preview failed: WPF (BugReportWindow.xaml.cs:158-162) builds the
+                // draft at Send, and a failure here lands in the error dialog below as it does there.
+                draft ??= _service.CreateDraft(
+                    _txtDescription.Text,
+                    _txtSteps.Text,
+                    _chkIncludeAppLog.IsChecked == true,
+                    _kind);
                 var result = await _service.SubmitAsync(draft);
                 if (_closed) return;
 
@@ -242,8 +248,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             if (_closed) return;
             var caption = Loc.Get(_kind == ReportKind.Suggestion ? "suggestion_title" : "bug_report_title");
-            var message = Loc.Get("bug_report_error_toast") +
-                (string.IsNullOrWhiteSpace(detail) ? string.Empty : "\n\n" + detail);
+            // WPF BugReportWindow.xaml.cs:196-219 always appends "\n\n" + the detail, even an empty one.
+            // Its MessageBox carries a Warning (refused) or Error (thrown) mark; this head's MessageDialog
+            // has no icon set, so the text is the whole of it.
+            var message = ErrorText(detail);
             try
             {
                 await Views.Dialogs.MessageDialog.ShowAsync(this, caption, message);
@@ -258,11 +266,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _submitted = false;
             _btnSend.IsEnabled = true;
             _btnCancel.IsEnabled = true;
-            _txtDescription.IsEnabled = true;
-            _txtSteps.IsEnabled = true;
-            _chkIncludeAppLog.IsEnabled = true;
             _txtStatus.Text = string.Empty;
         }
+
+        internal static string ErrorText(string? detail) => Loc.Get("bug_report_error_toast") + "\n\n" + (detail ?? "");
 
         private void BtnCancel_Click(object? sender, RoutedEventArgs e)
         {

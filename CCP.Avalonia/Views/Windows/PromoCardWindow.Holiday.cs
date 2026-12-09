@@ -269,7 +269,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             WinterGiftHead.ClaimFailed += OnGiftFailed;
             try
             {
-                if (_holiday.Snow && WinterSeason.IsOn) WinterLayer.Attach(this, Root, WinterWindowKind.Card);
+                if (_holiday.Snow && WinterSeason.IsOn) WinterLayer.Attach(this, Frame, WinterWindowKind.Card); // WPF Holiday.cs:294: the whole window, not the card
             }
             catch (Exception ex) { Log.Debug("Holiday card snow: {E}", ex.Message); }
             SyncHoliday();

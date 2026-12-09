@@ -175,6 +175,44 @@ public sealed class QuestRewardWireTests
         }
     }
 
+    // WPF AchievementService.TrackSessionComplete:751: Chaster's "session" note for a completed run only.
+    [Fact]
+    public void OnlyACompletedSessionBooksTheChasterSessionNote()
+    {
+        var (oldSettings, oldAchievements, oldNote) = (CoreSettings.ServiceProvider, AvApp.Achievements, AvApp.SessionChasterNote);
+        var dir = Directory.CreateTempSubdirectory("ccp-session-chaster-").FullName;
+        var settings = new SettingsService(Path.Combine(dir, "settings.json"));
+        var runner = new SessionRunner(new SessionLogService());
+        var notes = 0;
+        try
+        {
+            CoreSettings.ServiceProvider = () => settings;
+            AvApp.Achievements = new AchievementEngine(new AchievementStore(Path.Combine(dir, "achievements.json")));
+            AvApp.SessionChasterNote = () => notes++;
+            AvApp.WireQuestRewards(runner);
+            var session = new Session { Id = "chaster-credit", Name = "Chaster credit", DurationMinutes = 1 };
+            runner.Start(session);
+            runner.Stop();                                   // abandoned
+            Assert.Equal(0, notes);
+            runner.Start(session);
+            runner.Stop(suppressAbandonTracking: true);      // stopped without credit
+            Assert.Equal(0, notes);
+            runner.Start(session);
+            runner.Stop(completed: true);
+            Assert.Equal(1, notes);
+            runner.Stop(completed: true);                    // nothing running: no second note
+            Assert.Equal(1, notes);
+        }
+        finally
+        {
+            runner.Stop();
+            CoreSettings.ServiceProvider = oldSettings;
+            AvApp.Achievements = oldAchievements;
+            AvApp.SessionChasterNote = oldNote;
+            Directory.Delete(dir, true);
+        }
+    }
+
     // WPF SessionEngine.cs:190-192 and 461-466: only a completed run, with the panic key read at start.
     [Fact]
     public void CompletedSessionTracksAchievementsWithStartPanicKey()

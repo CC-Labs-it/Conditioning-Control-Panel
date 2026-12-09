@@ -99,6 +99,42 @@ public class BrainDrainMeltTests
         Assert.Equal(d, c);   // WPF's 0.05 floor: no warp
     }
 
+    /// <summary>WPF BrainDrainCapturePump (:402 surface Bgra8888 Premul, :439 <c>SKImageFilter.CreateBlur(sigma, sigma)</c>
+    /// with Skia's default Decal tile mode, :511 cleared to transparent, :527 the raw capture drawn through it): the
+    /// blurred frame thins toward the monitor edges, where nothing lies past the frame. Ours lands on the same bytes,
+    /// edge rows and coverage included.</summary>
+    [Theory]
+    [InlineData(0.3f)]
+    [InlineData(1.17f)]
+    [InlineData(2.33f)]
+    public void TheBlurIsWpfsDecalOntoATransparentSurface(float sigma)
+    {
+        const int W = 120, H = 90;
+        var src = Ramp(W, H);
+        var ours = (byte[])src.Clone();
+        BrainDrainFrameFx.Blur(ours, W, H, sigma);
+
+        var info = new SKImageInfo(W, H, SKColorType.Bgra8888, SKAlphaType.Premul);
+        using var surface = SKSurface.Create(info);
+        var handle = GCHandle.Alloc(src, GCHandleType.Pinned);
+        try
+        {
+            using var raw = SKImage.FromPixels(new SKImageInfo(W, H, SKColorType.Bgra8888, SKAlphaType.Opaque), handle.AddrOfPinnedObject(), W * 4);
+            using var filter = SKImageFilter.CreateBlur(sigma, sigma);   // WPF's spelling: the default tile mode
+            using var paint = new SKPaint { ImageFilter = filter };
+            surface.Canvas.Clear(SKColors.Transparent);
+            surface.Canvas.DrawImage(raw, 0, 0, paint);
+        }
+        finally { handle.Free(); }
+        var wpf = new byte[W * H * 4];
+        surface.ReadPixels(info, Marshal.UnsafeAddrOfPinnedArrayElement(wpf, 0), W * 4, 0, 0);
+
+        for (int i = 0; i < wpf.Length; i++) Assert.InRange(ours[i] - wpf[i], -1, 1);
+        // The edge really thins: the corner keeps about a quarter of its coverage at a sigma of a pixel or more.
+        Assert.Equal(255, ours[((H / 2) * W + W / 2) * 4 + 3]);
+        if (sigma > 1f) Assert.InRange(ours[3], 40, 120);
+    }
+
     [Theory]
     [InlineData(2.35f)]
     [InlineData(5.5f)]

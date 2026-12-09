@@ -712,6 +712,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _textPanel.HorizontalAlignment = HorizontalAlignment.Center;
             // MainShellWindow beside MainWindow: on this head the app shell is the tour's home
             // and the diagnostics MainWindow is not, so the centred card must follow the shell.
+            // Checked against WPF TutorialOverlay.xaml.cs:965-978 (lane s12, 9 Dec): WPF centres only
+            // when the target is MainWindow, its panel, which is MainShellWindow here, and otherwise
+            // sits 30 px off the bottom. WPF's target is never null (a constructor argument); null here
+            // is only the render constructor. The monitor card above takes the same branch (Monitor.cs:220).
             if (_targetWindow is null or MainWindow or MainShellWindow)
             {
                 _textPanel.VerticalAlignment = VerticalAlignment.Center;

@@ -64,14 +64,14 @@ public partial class EmiDeskWindow
         if (WrongInGrace) return true; // the release of the press it rode in on
         string? tapped = _glassLanded ? _glassChannel : null;
         string? videoPath = _glassVideo?.Path;
-        CloseGlass();
+        // WPF Glass.cs:113-118: the channel closes (rest face, the wrong-channel roll) and THEN the effect fires.
+        CloseChannel(declined: false);
         if (!ConditioningControlPanel.Services.Safety.PanicAftermath.TriggersSilenced())
         {
             if (tapped == "spiral") EmiOffers.FireSpiral(fromAsk: false, host: this);
             else if (tapped == "video") EmiOffers.FireVideo(fromAsk: false, specificPath: videoPath, host: this);
             else if (tapped == "burst") EmiOffers.FireBurst(fromAsk: false, host: this);
         }
-        MaybeLandWrong();
         return true;
     }
 
@@ -96,16 +96,16 @@ public partial class EmiDeskWindow
     {
         _glassWatch?.Stop();
         _glassWatch = null;
-        CloseGlass();
+        CloseChannel(declined: false, silent: true);   // WPF TearDownGlass
         EmiOffers.ClearVideoOwnership();
     }
 
+    // WPF Glass.cs:182-186: coming back is not a decline.
     internal void NoteGlassActivity()
     {
         _glassActivity = DateTime.UtcNow;
         if (!_glassLive || WrongInGrace) return;
-        CloseGlass();
-        MaybeLandWrong();
+        CloseChannel(declined: false);
     }
 
     internal bool GlassIsLive => _glassLive;
@@ -170,10 +170,10 @@ public partial class EmiDeskWindow
         return true;
     }
 
-    // WPF EmiDeskWindow.Glass.cs:480-536 and EmiChannels.cs:150-160: once a window session, 1 in 40, a channel
-    // exit (tap or the user coming back) is not a clean cut and the wrong channel flashes for 1.4 s. It rides
-    // exits only, never the rotation, never its own exit; full motion only, and never with Gentle visuals on
-    // (it is a flash). The untouched expiry hands over to the effectDeclined hold, so it never lands there.
+    // WPF EmiDeskWindow.Glass.cs:480-536 and EmiChannels.cs:150-160: once a window session, 1 in 40, ANY live,
+    // non-silent channel exit (a tap, the user coming back, the untouched 10 s expiry, a line or hold taking the
+    // face) is not a clean cut and the wrong channel flashes for 1.4 s. It rides exits only, never the rotation,
+    // never its own exit, never while a chain or a question owns her; full motion only.
     internal static Func<bool> GlassRollWrong = () => GlassRng.Next(40) == 0;
     private const int WrongLifeMs = 1400;
     // A press closes the channel and lands the wrong one; that same gesture's release (or a window move
@@ -185,10 +185,15 @@ public partial class EmiDeskWindow
 
     private void MaybeLandWrong()
     {
-        if (_wrongAired || _glassLive || _rainGlass || RainAskLive || _closingForGood || !IsVisible || PresentationActive ||
-            InputLocked || Transiting || ChainLive || RingOpen || !CoreSettings.Current.EmiDeskGlass ||
-            EmiLineEngine.BedtimeSet || EmiLineEngine.Instance.HoldActive || CoreEngine.Video?.IsPlaying == true ||
-            AmbientFxCanvas.Env.Level != MotionLevel.Full || ConditioningControlPanel.Services.Safety.GentleVisuals.On ||
+        // WPF's gates (Glass.cs:484-486, EmiChannels.RollWrong): once, not closing, visible, no chain, no question,
+        // full motion. Kept beside them: one channel at a time on the glass (_glassLive, the rain layer) and a
+        // presentation (WPF closes its channel silently before one, so no exit can roll there). Kept on purpose
+        // as comfort and safety guards: Gentle visuals (WPF reaches the same answer through MotionFx.Level, which
+        // Gentle visuals caps at Reduced) and the five-minute post-panic quiet (it is a flash).
+        if (_wrongAired || _glassLive || _rainGlass || RainAskLive || AskLive || _closingForGood || !IsVisible ||
+            PresentationActive || ChainLive || AmbientFxCanvas.Env.Level != MotionLevel.Full ||
+            ConditioningControlPanel.Services.Safety.GentleVisuals.On ||
+            ConditioningControlPanel.Services.Safety.PanicAftermath.TriggersSilenced() ||
             !GlassRollWrong())
             return;
         if (!OpenGlassLayer("wrong", DateTime.UtcNow)) return;
@@ -229,28 +234,27 @@ public partial class EmiDeskWindow
         if (_glassWrong != null)
         {
             // No decline and no second roll: it simply cuts out (WPF EmiDeskWindow.Glass.cs:529).
-            if (elapsed >= WrongLifeMs) { CloseGlass(); return; }
+            if (elapsed >= WrongLifeMs) { CloseChannel(declined: false); return; }
             _glassWrong.Tick(elapsed);
             return;
         }
         if (elapsed >= 10_000)
         {
-            // WPF EmiChannels.cs:58-59 and EmiDeskWindow.Glass.cs:472-477: an untouched channel ends in the
-            // wordless effectDeclined hold (a HOLD row: a face, no bubble).
-            var channel = _glassChannel ?? "offair";
-            CloseGlass();
-            EmiDeskService.Instance.Fire("effectDeclined", new { channel });
+            // WPF EmiChannels.cs:58-59 and EmiDeskWindow.Glass.cs:411-412, 466-490: an untouched channel ends in
+            // the wordless effectDeclined hold (a HOLD row: a face, no bubble), and that exit can carry the
+            // wrong channel like any other.
+            CloseChannel(declined: true);
             return;
         }
         if (_glassPong != null)
         {
-            // The moving ball IS the channel: a motion drop mid-air puts her face back (WPF EmiChannels.cs:130-135).
-            if (!PongFeasible(AmbientFxCanvas.Env.Level)) { CloseGlass(); return; }
+            // Stricter than WPF, which keeps the channel to its 10 s end: a motion drop mid-air puts her face back.
+            if (!PongFeasible(AmbientFxCanvas.Env.Level)) { CloseChannel(declined: false); return; }
             _glassPong.Tick(elapsed);
         }
         if (_glassCodeRain != null)
         {
-            if (!PongFeasible(AmbientFxCanvas.Env.Level)) { CloseGlass(); return; }
+            if (!PongFeasible(AmbientFxCanvas.Env.Level)) { CloseChannel(declined: false); return; }
             _glassCodeRain.Tick(elapsed);
         }
         _glassSpiral?.Tick(elapsed); // WPF EmiDeskWindow.Glass.cs:421-427: every channel frame.
@@ -410,18 +414,27 @@ public partial class EmiDeskWindow
     internal void CloseGlassForPanic()
     {
         _glassOffering = false;
-        CloseGlass();
+        // Stricter than WPF, kept: panic takes the glass down SILENTLY before its hold lands, so a panic never
+        // fires effectDeclined and never rolls the wrong channel (WPF's panic hold closes it as a decline).
+        CloseChannel(declined: false, silent: true);
         // The rain channel, its ask and a pending or owned cascade go with the glass on panic.
-        CloseRainGlass();
+        CloseRainGlass(declined: false, silent: true);
         CancelRainOffer();
         EmiGifRain.Stop();
         EmiOffers.ClearVideoOwnership();
     }
 
-    private void CloseGlass()
+    /// <summary>A tear-down that takes the glass with it: no face, no decline, no roll (WPF TearDownGlass).</summary>
+    private void CloseGlass() => CloseChannel(declined: false, silent: true);
+
+    // WPF EmiDeskWindow.Glass.cs:440-491 CloseChannel. Declined = shown and not taken. A live, non-silent close
+    // puts her rest face back (unless a chain or a question owns it), fires the wordless effectDeclined hold
+    // on a decline, and may land the once-a-session wrong channel.
+    private void CloseChannel(bool declined, bool silent = false)
     {
         if (_glassOffering) return; // WPF: the offer cannot close its own channel.
         bool wasLive = _glassLive;
+        string? id = _glassChannel;
         _glassLive = _glassLanded = false;
         _glassFrames?.Stop(); _glassFrames = null;
         if (_glassLayer != null) GlassHost.Children.Remove(_glassLayer);
@@ -429,6 +442,19 @@ public partial class EmiDeskWindow
         _glassLayer = null; _glassDim = null; _glassSignal = null;
         _glassActivity = DateTime.UtcNow;
         _glassIdle = NextGlassIdle();
-        if (wasLive && !_closingForGood && IsVisible && !ChainLive) RestartIdleBeats();
+        if (!wasLive || silent) return;
+        AfterChannelExit(id, declined);
+    }
+
+    // The tail every live channel exit shares, the rain channel's included (WPF has one CloseChannel for all).
+    private void AfterChannelExit(string? id, bool declined)
+    {
+        if (!_closingForGood && IsVisible && !ChainLive && !AskLive)
+        {
+            DrawFace(EmiChains.RestFace);
+            RestartIdleBeats();
+        }
+        if (declined) EmiDeskService.Instance.Fire("effectDeclined", new { channel = id ?? "offair" });
+        if (id != "wrong") MaybeLandWrong();
     }
 }

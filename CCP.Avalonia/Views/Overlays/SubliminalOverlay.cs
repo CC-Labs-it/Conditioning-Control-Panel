@@ -36,6 +36,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
     {
         private static readonly List<SubliminalOverlayWindow> Active = new();
         internal static int ActiveCardCount => Active.Count + HostedCards.Count + StyledCards.Count;
+        /// <summary>The card windows of their own (WPF GetSubliminalWindowHandles), for the attention layer's forced raise.</summary>
+        internal static IReadOnlyList<Window> ClassicWindows => Active;
         private static object? _drawingOwner, _visibleOwner;
         internal static void WithOwner(object owner, Action draw)
         {

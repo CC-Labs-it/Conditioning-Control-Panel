@@ -281,7 +281,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             else if (_onlineHover?.IsOpen == true) PaintOnlineHover(st);
             if (!st.Show) return;
             text.Text = OnlineMeterHead.PillText(st);
-            text.Foreground = st.Spent ? new SolidColorBrush(Color.FromRgb(0xA7, 0xA7, 0xC1)) : Brushes.White;
+            // WPF MainWindow.OnlineMeter.cs:188 OnlineText2 (#CCCCE0, :30) once the daily share is spent.
+            text.Foreground = st.Spent ? new SolidColorBrush(Color.FromRgb(0xCC, 0xCC, 0xE0)) : Brushes.White;
             if (OnlinePillRing is { } ring) { ring.Percent = st.Percent; ring.Tone = st.Tone; }
             pill.Background = new SolidColorBrush(st.Tone switch
             {

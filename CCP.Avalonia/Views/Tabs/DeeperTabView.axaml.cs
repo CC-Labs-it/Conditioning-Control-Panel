@@ -412,7 +412,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         private bool _webcam;
         private DeeperFilter.SortMode _sort = DeeperFilter.SortMode.Recent;
         private bool _descending = DeeperFilter.DefaultDescending(DeeperFilter.SortMode.Recent);
-        private bool _libraryError;
 
         // The shell/visual-tree attach owns the first scan. Keeping construction cheap prevents
         // the first show from enumerating the folder twice (the standalone renderer still scans
@@ -425,11 +424,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         public DeeperFilter.MediaTypeFilter MediaType => _mediaType;
         public bool Haptics => _haptics;
         public bool Webcam => _webcam;
-        public bool ShowLibraryError => _libraryError;
-        public string LibraryErrorText => Loc.Get("deeper_import_library_not_ready");
-        public bool ShowLibraryEmpty => !_libraryError && FilteredEntries.Count == 0;
+        // WPF MainWindow.DeeperHub.cs:383-403 + EnhancementLibrary.ScanLibrary: a scan that fails logs and lists what
+        // it read, so an unreadable folder reads as the plain empty library (the import toast names it, :772).
+        public bool ShowLibraryEmpty => FilteredEntries.Count == 0;
         // WPF MainWindow.DeeperHub.cs:383-403: no actions for filtered-out files.
-        public bool ShowLibraryEmptyActions => !_libraryError && _allEntries.Count == 0;
+        public bool ShowLibraryEmptyActions => _allEntries.Count == 0;
         public string LibraryEmptyText => Loc.Get(_allEntries.Count == 0 ? "deeper_library_empty" : "deeper_hub_empty_filtered");
         public string LibraryCountText => FilteredEntries.Count == _allEntries.Count
             ? Loc.GetF("deeper_library_count_fmt", _allEntries.Count)
@@ -454,7 +453,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             // A row in its undo grace period stays hidden although the file is still on disk
             // (WPF MainWindow.DeeperHub.cs:733).
             _allEntries.AddRange(result.Entries.Where(e => !PendingDeletes.ContainsKey(FullPath(e.FilePath))));
-            _libraryError = result.HasError;
             ApplyFilter();
             // WPF MainWindow.TabNavigation.cs:480 and MainWindow.DeeperHub.cs:741: only a
             // visible door starts parsing. Hidden attachment/imports still rebuild the index.
@@ -640,7 +638,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             }
             Notify(nameof(LibraryCountText), nameof(ShowLibraryEmpty), nameof(ShowLibraryEmptyActions), nameof(LibraryEmptyText),
                 nameof(PillAllCount), nameof(PillVideoCount), nameof(PillAudioCount),
-                nameof(PillHapticsCount), nameof(PillWebcamCount), nameof(ShowLibraryError),
+                nameof(PillHapticsCount), nameof(PillWebcamCount),
                 nameof(SortDirectionGlyph));
         }
 

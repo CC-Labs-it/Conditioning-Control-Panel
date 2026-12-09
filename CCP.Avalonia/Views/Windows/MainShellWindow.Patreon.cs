@@ -90,6 +90,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     FollowTakeoverQuestTick(false);
                     UpdateAutonomyButtonState(false);
                 }
+                // WPF MainWindow.Patreon.cs:195 App.Autonomy.RefreshVoiceInputModes(): the wake-word loop and
+                // push-to-talk stand down (and a command turn in flight ends) the moment the flags clear, before
+                // the page refreshes below, so a refresh that throws can never leave the microphone open.
+                if (cleared.Contains("voice-mic")) RefreshVoiceInputModes();
                 // WPF MainWindow.Patreon.cs:279-290: the live window has no setting to clear.
                 if (!CoreAccount.HasLabAccess) GameWindow.CloseArcademy();
                 // WPF Patreon.cs:152 - the mirror case: entitlement resolving late re-arms what the

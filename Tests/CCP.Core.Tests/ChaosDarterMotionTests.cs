@@ -20,7 +20,7 @@ public sealed class ChaosDarterMotionTests
         var x = b.X; var y = b.Y;
         for (int i = 0; i < 13; i++) { Assert.Equal(0, field.Step()); Assert.Equal(x, b.X); Assert.Equal(y, b.Y); }
         field.Step();
-        Assert.Equal(spec.DarterSpeed, Math.Sqrt(Math.Pow(b.X - x, 2) + Math.Pow(b.Y - y, 2)), 6);
+        Assert.Equal(spec.DarterSpeed * ChaosTuning.FIELD_PACE, Math.Sqrt(Math.Pow(b.X - x, 2) + Math.Pow(b.Y - y, 2)), 6);
         bool sawBounce = false;
         double previousX = b.X - x, previousY = b.Y - y;
         for (int i = 0; i < 220 && field.Bubbles.Count > 0; i++)
@@ -56,7 +56,7 @@ public sealed class ChaosDarterMotionTests
             int next = Math.Sign(b.X - x);
             if (next != 0 && next != direction)
             {
-                if (turns == 0) Assert.Equal(1 + 0.10 * Math.Sin((i + 1) * 0.5) + 0.17, b.Scale, 6);
+                if (turns == 0) Assert.Equal(1 + 0.10 * Math.Sin((i + 1) * 0.5 * ChaosTuning.FIELD_PACE) + 0.17, b.Scale, 6);
                 turns++; direction = next;
             }
         }
@@ -70,7 +70,8 @@ public sealed class ChaosDarterMotionTests
         var spec = new EffectBubbleSpec { IsDarter = true, SizePx = 80, TelegraphMs = 400, LifetimeMs = 64 };
         var b = AmbientBubble.SpawnChaos(new Random(1), 0, 0, 0, 1920, 1080, 1, spec);
         Assert.Equal(AmbientBubble.Result.Alive, b.Step());
-        Assert.Equal(1 + 0.10 * Math.Sin(0.5), b.Scale, 6);
+        Assert.Equal(1 + 0.10 * Math.Sin(0.5 * ChaosTuning.FIELD_PACE), b.Scale, 6);   // WPF throb 0.5 x max(ts, 0.4), ts 0.8
+        Assert.Equal(AmbientBubble.Result.Alive, b.Step());   // 64 ms of life at 25.6 a step lasts three
         Assert.Equal(AmbientBubble.Result.Done, b.Step());
         b.Popping = true;
         b.Scale = 1; b.Fade = 1;

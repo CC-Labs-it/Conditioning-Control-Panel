@@ -211,6 +211,74 @@
     <Setter Property="CornerRadius" Value="0"/>
   </ControlTheme>
 
+  <!-- WPF's stock Aero2 Button template, for a WPF button that keeps it and only adds a Style trigger
+       (RoadmapDiaryDialog.xaml:33/125/139, RoadmapStepPopup.xaml:68). The template's own IsMouseOver and
+       IsPressed triggers set the inner border by TargetName, which beats the button's Background, so a
+       WPF player sees Aero2's blue plate on hover and press whatever the trigger sets; a Foreground
+       trigger still shows. Colours are Aero2's Button.* resources (PresentationFramework.Aero2). -->
+  <ControlTheme x:Key="Aero2Button" TargetType="Button">
+    <Setter Property="Background" Value="#FFDDDDDD"/>
+    <Setter Property="BorderBrush" Value="#FF707070"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="Foreground" Value="Black"/>
+    <Setter Property="Padding" Value="1"/>
+    <Setter Property="CornerRadius" Value="0"/>
+    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Template">
+      <ControlTemplate TargetType="Button">
+        <!-- CornerRadius: a WPF <Style TargetType="Border"> in Button.Resources rounds Aero2's border
+             (QuizWindow.xaml:428-432); CornerRadius on the button is that here. -->
+        <Border x:Name="border" Background="{TemplateBinding Background}"
+                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                CornerRadius="{TemplateBinding CornerRadius}">
+          <ContentPresenter x:Name="contentPresenter" Margin="{TemplateBinding Padding}"
+                            Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                            VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:pointerover /template/ Border#border">
+      <Setter Property="Background" Value="#FFBEE6FD"/>
+      <Setter Property="BorderBrush" Value="#FF3C7FB1"/>
+    </Style>
+    <Style Selector="^:pressed /template/ Border#border">
+      <Setter Property="Background" Value="#FFC4E5F6"/>
+      <Setter Property="BorderBrush" Value="#FF2C628B"/>
+    </Style>
+    <Style Selector="^:disabled /template/ Border#border">
+      <Setter Property="Background" Value="#FFF4F4F4"/>
+      <Setter Property="BorderBrush" Value="#FFADB2B5"/>
+    </Style>
+    <Style Selector="^:disabled /template/ ContentPresenter#contentPresenter">
+      <Setter Property="Foreground" Value="#FF838383"/>
+    </Style>
+  </ControlTheme>
+
+  <!-- The one-off WPF dialog button: a <Button.Style> with a Border "border" (CornerRadius, Padding)
+       around a centred ContentPresenter and an IsMouseOver trigger only (RoadmapConfirmDialog.xaml:43,
+       RoadmapStartDialog.xaml:50, WelcomeDialog.xaml:83, ...). No pressed or disabled look, unlike
+       Fluent's Button, which greys and shrinks to 0.98 on press. Views set Background, CornerRadius,
+       Padding and font on the button and keep their own ":pointerover /template/ Border#border" rule. -->
+  <ControlTheme x:Key="WpfFaceButton" TargetType="Button">
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Template">
+      <ControlTemplate TargetType="Button">
+        <Border x:Name="border" Background="{TemplateBinding Background}"
+                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+          <ContentPresenter Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                            VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </ControlTheme>
+
   <!-- Controls.xaml:36. The press-feedback Storyboards (scale 0.97 in, BackEase out) become a
        :pressed RenderTransform plus the direction-specific Transitions above.
        WPF's bare <ContentPresenter/> also has to name what it presents on Avalonia. -->

@@ -19,4 +19,16 @@ public partial class MainShellWindow
         foreach (var cell in this.GetLogicalDescendants().OfType<WorkshopBehaviorCell>())
             cell.SetPauseBrowserChecked(paused);
     }
+
+    /// <summary>WPF SyncWhispersUI (MainWindow.Patreon.cs:2230-2250): the tube's Mute whispers item
+    /// repaints the Workshop's mute box from SubAudioMuted, which the caller has already saved. The
+    /// whispers ENABLE needs no push: its editor re-reads the setting itself.</summary>
+    internal void SyncWhispersUI()
+    {
+        var muted = CoreSettings.Current.SubAudioMuted;
+        // WPF writes the room's one shelf cell (CompanionTab.ChkMuteWhispersCompanion), seated or not.
+        var cells = this.GetLogicalDescendants().OfType<WorkshopBehaviorCell>().ToList();
+        if (RoomView()?.WorkshopParts?.Behavior is { } shelf && !cells.Contains(shelf)) cells.Add(shelf);
+        foreach (var cell in cells) cell.SetMuteWhispersChecked(muted);
+    }
 }

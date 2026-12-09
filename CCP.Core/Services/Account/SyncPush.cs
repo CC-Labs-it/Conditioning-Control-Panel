@@ -21,8 +21,9 @@ namespace ConditioningControlPanel.Services
     /// Achievements = server-loaded ∪ local. Gates, all
     /// required: signed in, loaded THIS session (<see cref="MarkLoaded"/>), the 30 s cooldown and the XP watermark.
     /// The post-login failed-read fallback alone may send guarded XP and level without opening the loaded gate.
-    /// Also the 120 s heartbeat and the coalesced XP nudge. No periodic push (WPF has none).
-    /// ponytail: no 401 recovery or heartbeat adopt - add with the features that need them.
+    /// Also the 120 s heartbeat (is_active from <see cref="ActivityIdleTracker"/> as WPF ProfileSyncService.cs:639, a 401
+    /// through AuthRecovery, the reply handed to <see cref="HeartbeatBody"/> / <see cref="HeartbeatIdentityBody"/>) and
+    /// the coalesced XP nudge. No periodic push (WPF has none).
     /// </summary>
     public sealed class SyncPush
     {
@@ -979,14 +980,15 @@ namespace ConditioningControlPanel.Services
             Interlocked.Exchange(ref _heartbeat, null)?.Dispose();
         }
 
-        /// <summary>WPF's four fields (Core <see cref="SyncBody.Heartbeat"/>); is_active true, as WPF with no idle tracker.</summary>
+        /// <summary>WPF's four fields (Core <see cref="SyncBody.Heartbeat"/>); is_active is false only while the
+        /// idle tracker says idle (WPF ProfileSyncService.cs:639, <c>App.ActivityTracker?.IsIdle != true</c>).</summary>
         public Task<bool> HeartbeatAsync()
         {
             var s = CoreSettings.Current;
             if (!SignedIn(s)) return Task.FromResult(false);
             var id = s.UnifiedId!;
             var token = s.AuthToken;
-            return new V2AuthService(() => s, _handler).SendHeartbeatAsync(id, true, _inSession(), body =>
+            return new V2AuthService(() => s, _handler).SendHeartbeatAsync(id, ActivityIdleTracker.Current?.IsIdle != true, _inSession(), body =>
             {
                 HeartbeatBody?.Invoke(body);
                 HeartbeatIdentityBody?.Invoke(id, token, body);

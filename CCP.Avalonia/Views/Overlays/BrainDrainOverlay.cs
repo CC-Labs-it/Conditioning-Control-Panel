@@ -96,8 +96,17 @@ internal static class BrainDrainOverlay
         InvalidateFrame(canvas);
         return true;
     }
+    /// <summary>Before Show, off Windows with frames of its own: the drain host goes override-redirect like the stage.
+    /// Under a reparenting WM a managed window's raise only restacks its frame among other managed frames, so it never
+    /// climbs over an override-redirect stage the app raised itself (seen on openbox: words, stage, then the drain),
+    /// and WPF's drain sits over the whole host. The X11 composer leaves every ccp-overlay window out of the frames.
+    /// The KWin blur fallback keeps its managed window, which KWin's blur-behind decorates.</summary>
+    internal static Func<Window, PixelRect, bool> Unmanage = (w, bounds) =>
+        DesktopFrames.OnWindows() || !FramesAvailable() || X11Overlay.SetOverrideRedirect(w, bounds);
     internal static Action<Window> Raise = w => X11Overlay.Raise(w);
     internal static Action<Window, Window> Below = (w, a) => X11Overlay.InsertBelow(w, a);
+    /// <summary>WPF ReassertOne PinBelowVideo: directly under the video on the drain's own monitor.</summary>
+    internal static Func<Window, IReadOnlyList<Window>, bool> UnderVideo = X11Overlay.StackBelow;
     internal static Func<Window, IReadOnlyList<(PixelRect Bounds, double Scaling, bool IsPrimary)>> Screens =
         w => ScreenList.Enumerate(w).Select(s => (s.Bounds, s.Scaling, s.IsPrimary)).ToArray();
     internal static Func<IEnumerable<Window>> OwnWindows = () =>
@@ -216,12 +225,45 @@ internal static class BrainDrainOverlay
     private static void BeginLent(Window owner, int intensity, bool melt)
     {
         Adopt(owner);
-        if (_fadingOut || Hosts.Count == 0)
+        if (_fadingOut)
         {
-            // A drain fading away is over: the new one picks its own variant (WPF BrainDrainLayer.Start re-arms the pump).
-            if (_fadingOut) { _fadingOut = false; TearDownHosts(); }
+            // A drain called back mid fade-out (WPF StopBrainDrainBlur left the layer fading, then StartBrainDrainBlur ->
+            // BrainDrainLayer.Start): the run picks the new variant and strength on fresh pumps (Start's StopPump and new
+            // pump), the hosts and their last frame stay, and the fade climbs back from where it stands (BaseLayer
+            // SetActive: "a re-show mid fade-out climbs from where it is"), never from nothing.
+            _fadingOut = false;
             _runMelt = melt;
             _adHocIntensity = Math.Clamp(intensity, 1, 200);
+            RearmPumps();
+            NoteEmiOn(_adHocIntensity, melt);   // WPF fires brainDrainOn on every start; the fade-out fired brainDrainOff
+            StartFade();
+        }
+        else if (Hosts.Count == 0)
+        {
+            _runMelt = melt;
+            _adHocIntensity = Math.Clamp(intensity, 1, 200);
+        }
+    }
+
+    /// <summary>The capture interval and fixed look for a run on the current tier (WPF BrainDrainLayer.Start :128-134).</summary>
+    private static (TimeSpan Interval, PumpLook Look) RunLook(AppSettings s)
+    {
+        var tier = AmbientFxCanvas.Env.CurrentTier;
+        return (TimeSpan.FromSeconds(1.0 / BrainDrainLook.Fps(tier, s.BrainDrainHighRefresh)),
+            new PumpLook(BrainDrainLook.Downscale(tier), _runMelt == true));
+    }
+
+    /// <summary>New pumps on the live hosts for the run's look (WPF BrainDrainLayer.Start: StopPump, then a new pump);
+    /// a host whose source cannot give a new pump keeps the one it has.</summary>
+    private static void RearmPumps()
+    {
+        var (interval, look) = RunLook(CoreSettings.Current);
+        foreach (var w in Frames.Keys.ToArray())
+        {
+            var state = Frames[w];
+            if (CreatePump(state.Bounds, interval, look) is not { } pump) continue;
+            state.Pump.Shutdown();
+            Frames[w] = (pump, state.Canvas, state.Bounds);
         }
     }
 
@@ -259,7 +301,7 @@ internal static class BrainDrainOverlay
         if (!CanShow || OwnerFor(host) is not { } owner) return false;
         bool wasUp = Hosts.Count > 0 && !_fadingOut;
         if (wasUp) NoteEmiOn(intensity, melt);   // WPF ShowOverlaySustained -> StartBrainDrainBlur, as ShowTimed
-        int current = wasUp ? Intensity(CoreSettings.Current) : Math.Clamp(intensity, 1, 200);
+        int current = wasUp ? SteadyIntensity(CoreSettings.Current) : Math.Clamp(intensity, 1, 200);
         BeginLent(owner, intensity, melt);
         _sustained = true;
         Reconcile();
@@ -274,6 +316,7 @@ internal static class BrainDrainOverlay
     {
         if (!_sustained || Hosts.Count == 0) return false;
         _rampIntensity = Math.Clamp(intensity, 1, 200);
+        if (_pulseIntensity != null && _pulseSlam) { _pulseIntensity = null; _pulseSlam = false; _pulseYielded = true; }
         ApplyLook(CoreSettings.Current);
         return true;
     }
@@ -287,7 +330,9 @@ internal static class BrainDrainOverlay
         Reconcile();
     }
 
-    private static int Intensity(AppSettings s) => _pulseIntensity ?? _rampIntensity
+    private static int Intensity(AppSettings s) => _pulseIntensity ?? SteadyIntensity(s);
+    /// <summary>WPF _currentBrainDrainIntensity: the band's ramp while one holds the drain, else the strength.</summary>
+    private static int SteadyIntensity(AppSettings s) => _rampIntensity
         ?? (BaseWants(s) ? Math.Clamp(s.BrainDrainBlurStrength, 1, 100) : _adHocIntensity);
     internal static void Reconcile(DateTime? now = null)
     {
@@ -328,16 +373,14 @@ internal static class BrainDrainOverlay
         var targets = PinkFilterOverlay.ResolveScreenIndices(Services.UI.MonitorTarget.FollowGlobal, s.GlobalTargetMonitor,
             s.DualMonitorEnabled, screens.Count, primary).Select(i => screens[i]).ToArray();
         if (targets.Length == 0 && screens.Count > 0) targets = new[] { screens[0] };
-        bool fresh = Hosts.Count == 0;
+        bool fresh = Hosts.Count == 0 && !_recreating;
         _runMelt ??= s.BrainDrainMeltEnabled;   // a run the player's own feature starts takes the Melting switch
         // WPF OverlayService.cs:2985-3023: retain full physical bounds and scaling.
         if (Hosts.Count != targets.Length || Hosts.Where((w, i) => i < targets.Length && (!Equals(w.Tag, targets[i]) || w.Position != targets[i].Bounds.Position)).Any())
         {
             TearDownHosts(); _retryAfterUtc = utcNow.AddSeconds(_retrySeconds); _retrySeconds = Math.Min(_retrySeconds * 2, 60); // WPF :3803-3810,3858-3872.
             // WPF BrainDrainLayer.cs:128-134 and PerformanceProfile.cs:111-126: capture rate and downscale per tier.
-            var tier = AmbientFxCanvas.Env.CurrentTier;
-            var interval = TimeSpan.FromSeconds(1.0 / BrainDrainLook.Fps(tier, s.BrainDrainHighRefresh));
-            var look = new PumpLook(BrainDrainLook.Downscale(tier), _runMelt == true);
+            var (interval, look) = RunLook(s);
             foreach (var screen in targets)
             {
                 var b = screen.Bounds; var scale = screen.Scaling > 0 ? screen.Scaling : 1;
@@ -350,7 +393,7 @@ internal static class BrainDrainOverlay
                     Tag = screen, Position = b.Position, Width = b.Width / scale, Height = b.Height / scale };
                 try
                 {
-                    if (Capture(w, affinity))
+                    if (Capture(w, affinity) && Unmanage(w, b))
                     {
                         w.Show();
                         if (Capture(w, affinity) && Prepare(w))
@@ -371,6 +414,7 @@ internal static class BrainDrainOverlay
                 }
                 catch { w.Close(); TearDownHosts(); return; }
             }
+            AnnounceShowing();
             if (fresh && Hosts.Count > 0)
             {
                 Serilog.Log.Information("Brain Drain started, intensity {Intensity}%, melt {Melt}, frames {Frames}", Intensity(s), _runMelt, Frames.Count > 0);
@@ -401,25 +445,39 @@ internal static class BrainDrainOverlay
     private static bool _pulseSlam;
     internal static int? PulseIntensity => _pulseIntensity;
     /// <summary>WPF OverlayService.PulseOverlays (:675-688) and its gentle twin (:747-783): the overlay pulse (gaze
-    /// reward) doubles the blur strength, capped at 200, for a second. <paramref name="weight"/> 1 with
-    /// <paramref name="slam"/> is WPF BrainDrainLayer.Pulse (boosted blur at full draw alpha); Gentle Visuals eases
-    /// the intensity along the envelope on the usual alpha curve; null restores the live setting.</summary>
+    /// reward) doubles the LIVE drain strength (<see cref="SteadyIntensity"/>, WPF <c>_currentBrainDrainIntensity</c>, whoever
+    /// set it), capped at 200, for a second, and RestoreAfterPulse (:708-727) goes back to that live value.
+    /// <paramref name="weight"/> 1 with <paramref name="slam"/> is WPF BrainDrainLayer.Pulse (:296-302: boosted blur
+    /// at full draw alpha, the melt amplitude kept); Gentle Visuals eases the intensity along the envelope through
+    /// SetIntensity, which moves the alpha and the melt with it; null restores the live strength.</summary>
     internal static void SetPulse(double? weight, bool slam)
     {
-        if (weight is not { } k) { _pulseIntensity = null; _pulseSlam = false; }
+        if (weight is not { } k) { _pulseIntensity = null; _pulseSlam = false; _pulseBase = null; _pulseYielded = false; }
         else
         {
-            int steady = Math.Clamp(CoreSettings.Current.BrainDrainBlurStrength, 1, 100), peak = Math.Min(steady * 2, 200);
+            if (_pulseYielded) return;
+            // WPF :677 and :747-748 read _currentBrainDrainIntensity ONCE, when the pulse starts: the live strength,
+            // a Deeper band's ramp included (written at :2396 and :2727), never only the saved setting.
+            _pulseBase ??= SteadyIntensity(CoreSettings.Current);
+            int steady = _pulseBase.Value, peak = Math.Min(steady * 2, 200);
             _pulseIntensity = (int)Math.Round(steady + (peak - steady) * Math.Clamp(k, 0, 1));
             _pulseSlam = slam;
         }
         if (Hosts.Count > 0) ApplyLook(CoreSettings.Current);
     }
+    private static int? _pulseBase;
+    // WPF's slam (BrainDrainLayer.Pulse, set once) is overwritten by the next ramp tick's SetIntensity (:1345-1346);
+    // the gentle envelope re-applies every 33 ms (:776-781), so only the slam yields to the ramp.
+    private static bool _pulseYielded;
     private static void ApplyLook(AppSettings s)
     {
         int intensity = Intensity(s);
-        foreach (var entry in Frames.Values) entry.Pump.SetBlur(intensity);
-        double alpha = _pulseIntensity != null && _pulseSlam ? 1.0 : AlphaFor(intensity);
+        bool slam = _pulseIntensity != null && _pulseSlam;
+        // WPF BrainDrainLayer.Pulse (:296-302) moves only the blur radius and the draw alpha: the melt keeps the
+        // amplitude the live strength last set (SetIntensity), so a slam never doubles the warp.
+        int meltStrength = slam ? _pulseBase ?? SteadyIntensity(s) : intensity;
+        foreach (var entry in Frames.Values) entry.Pump.SetBlur(intensity, meltStrength);
+        double alpha = slam ? 1.0 : AlphaFor(intensity);
         foreach (var w in Hosts) Alpha(w, alpha * _fade);
         ShownAlpha = alpha * _fade;
     }
@@ -481,6 +539,37 @@ internal static class BrainDrainOverlay
         var band = ReadBand(windows).Select(e => e with { Drain = drains.Contains(e.Hwnd) }).ToArray();
         BrainDrainKeepClear.Sink(true, band, (w, a) => Below(byHandle[w], byHandle[a]));
     }
+
+    /// <summary>The drain follows the shared stage (<see cref="SharedOverlayHost.StagePlaced"/>): WPF's reconciler places
+    /// the capture-excluded Brain Drain host after the main host on every pass (CompositorEngine.cs:140-147,
+    /// OverlayService.cs:3248-3251), so it sits directly over the host, or directly under a playing video above the host,
+    /// or over both in a Deeper band; keep-clear then sinks it under every window of ours (OverlayService.cs:3307).
+    /// With the unified host off WPF's drain is a legacy window the attention layer covers, so nothing moves.</summary>
+    internal static void FollowStage()
+    {
+        if (Hosts.Count == 0 || !CoreSettings.Current.UnifiedOverlayHost) return;
+        var videos = SharedOverlayHost.Anchors();   // a playing video, else a Bubble Count round holding effects
+        bool underVideo = videos.Count > 0 && !SharedOverlayHost.DeeperOverlayBandActive;
+        foreach (var w in Hosts.ToArray())
+        {
+            try { if (underVideo) UnderVideo(w, videos); else Raise(w); }
+            catch (Exception ex) { Serilog.Log.Debug(ex, "Brain Drain: following the stage failed"); }
+        }
+        SinkKeepClear();
+    }
+
+    /// <summary>Raised (posted to the UI thread) when the drain's hosts come up or all go away. Bouncing text listens:
+    /// WPF draws it in its own topmost window re-raised every 0.5 s (BouncingTextService.cs:365-372), so it stays over
+    /// the drain, which a slot on the stage under the drain could not.</summary>
+    internal static event Action? ShowingChanged;
+    private static bool _announcedShowing;
+    private static void AnnounceShowing()
+    {
+        bool now = Hosts.Count > 0;
+        if (now == _announcedShowing) return;
+        _announcedShowing = now;
+        if (ShowingChanged is { } handler) Dispatcher.UIThread.Post(() => handler());
+    }
     // The UI only takes completed byte arrays; desktop GDI calls stay on the worker.
     internal static void PresentFrames()
     {
@@ -492,8 +581,9 @@ internal static class BrainDrainOverlay
             _receivedFrame = true;
             try
             {
-                // The pump's buffer goes back to its pool, so the canvas gets its own copy (opaque BGRA, as the pump writes it).
-                var image = SKImage.FromPixelCopy(new SKImageInfo(frame.Width, frame.Height, SKColorType.Bgra8888, SKAlphaType.Opaque),
+                // The pump's buffer goes back to its pool, so the canvas gets its own copy (premultiplied BGRA, as the pump
+                // writes it: WPF's Decal blur thins the frame toward the monitor edges, BrainDrainCapturePump.cs:402, 439).
+                var image = SKImage.FromPixelCopy(new SKImageInfo(frame.Width, frame.Height, SKColorType.Bgra8888, SKAlphaType.Premul),
                     frame.Pixels, frame.Width * 4);
                 if (image == null) continue;
                 // What this host now draws (blurred and melted): the Wayland stream sees it and takes it back out.
@@ -547,6 +637,19 @@ internal static class BrainDrainOverlay
         UndertowOverlay.Stop(); // WPF BrainDrainLayer.ReleaseCaptures -> StopUndertow
         foreach (var w in Hosts) w.Close();
         Hosts.Clear(); _clear = null;
+        AnnounceShowing();
+    }
+    private static bool _recreating;
+    /// <summary>WPF RecreateOverlays (OverlayService.cs:3519-3546): the hosts are closed and built again inside the same
+    /// run, so the strength, the melt pick, the fade and every hold carry on (WPF restarted only the player's own drain).</summary>
+    internal static void RecreateHosts()
+    {
+        if (Hosts.Count == 0 || _fadingOut || _owner == null) return;
+        TearDownHosts();
+        _retryAfterUtc = DateTime.MinValue;
+        _recreating = true;
+        try { Reconcile(); }
+        finally { _recreating = false; }
     }
     internal static void CloseAll()
     {

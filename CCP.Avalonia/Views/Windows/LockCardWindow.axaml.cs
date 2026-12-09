@@ -358,10 +358,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <c>Closing</c> — the same hook, so strict mode keeps its teeth off Windows.
         ///
         /// Deregistration from the visible set happens in <see cref="OnClosed"/> rather than here,
-        /// since a cancelled close must not leave the set. ponytail: the WPF override also
-        /// refreshed the watchdog snapshot, un-poisoned its hwnd, pulled the card out of the
-        /// keep-alive pool and released App.InteractionQueue's LockCard slot (#462) — all four are
-        /// Win32 or service, see <see cref="ShowOnAllMonitors"/>.
+        /// since a cancelled close must not leave the set; that is also where the card leaves the
+        /// dead-man's switch and the last one releases the LockCard queue slot (#462). WPF's
+        /// un-poisoning of the hwnd and the pool removal have no twin here: there is no pool.
         /// </summary>
         protected override void OnClosing(WindowClosingEventArgs e)
         {
@@ -387,6 +386,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _closeTimer?.Stop();
             _closeTimer = null;
             _allWindows.Remove(this);
+            Platform.LockCardDeadManSwitch.Cards.Unregister(this);   // the last card out stands the switch down
             if (_allWindows.Count == 0 || _isPrimary) ClearRemoteSnapshot();
             base.OnClosed(e);
             if (_allWindows.Count == 0)
@@ -1129,13 +1129,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <para>What the WPF original did that is deliberately NOT reproduced:</para>
         ///  - the keep-alive pool of realized layered windows and its #494 render-thread deadlock
         ///    workaround, both WPF-specific;
-        ///  - the background dead-man's switch that force-dropped every cover through
-        ///    <c>SetLayeredWindowAttributes</c> + <c>SetWindowPos</c> on raw hwnds. There is no
-        ///    equivalent, so a wedged UI thread on this head leaves the cover up. That is the
-        ///    single largest behavioural loss in this file;
-        ///  - the deferred show across display changes, and
-        ///    <c>DisableProcessWindowsGhosting</c> / the <c>WM_DPICHANGED</c> swallow-hook, both
+        ///  - the deferred show across display changes, and the <c>WM_DPICHANGED</c> swallow-hook,
         ///    Windows-only and simply dropped.
+        ///
+        /// <para>The dead-man's switch IS reproduced (<see cref="Platform.LockCardDeadManSwitch"/>):
+        /// every card registers in <see cref="Build"/>, a background thread drops every cover off the
+        /// UI thread after 10 s without an answer and ends the process at 40 s, and ghosting is
+        /// switched off once before the first card, as WPF does.</para>
         ///
         /// <para>Placement: each card is un-maximized and given its screen's pixel rect before it
         /// is shown, so the WM maps it there. A move after mapping is the WM's call (KWin clamped
@@ -1160,6 +1160,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     () => ShowOnAllMonitors(phrase, repeats, strictMode, isTest, voiceMode));
                 return;
             }
+
+            // WPF :1707-1710: a hung fullscreen topmost cover must never be replaced by a DWM ghost the
+            // dead-man's switch cannot reach.
+            Platform.LockCardDeadManSwitch.DisableGhostingOnce();
 
             try
             {
@@ -1216,6 +1220,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var window = new LockCardWindow { _isPrimary = isPrimary, _isTest = isTest };
             window.Configure(phrase, repeats, strictMode, voiceMode);
             _allWindows.Add(window);
+            // Armed before Show, on every card (primary and each mirror): the native window exists from the
+            // constructor, so the Show that could wedge is already covered (WPF BeginWatchdogShow, #984).
+            Platform.LockCardDeadManSwitch.Cards.Register(window, window.TryGetPlatformHandle());
             if (isPrimary) window.PublishRemoteSnapshot(0);
             return window;
         }
@@ -1223,6 +1230,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>Whether a lock card is on screen. BubbleCountResultWindow's mercy flow polls
         /// this every 500 ms to learn when the card has been solved.</summary>
         public static bool IsAnyOpen() => _allWindows.Count > 0;
+        /// <summary>Every open card, mirrors included: the z-order reconciler raises them back over a forced pass.</summary>
+        internal static IReadOnlyList<LockCardWindow> OpenCards => _allWindows;
 
         /// <summary>WPF sizes each card to its screen's full bounds (:380-396). Maximized alone is
         /// not enough: KWin will not maximize a CanResize=False window, which left the live card a
@@ -1452,6 +1461,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     {
                         window._isCompleted = true;
                         try { window.Close(); } catch { }
+                        Platform.LockCardDeadManSwitch.Cards.Unregister(window);   // a never-shown card too
                     }
                     if (windows.Count > 0) Queue.Complete(InteractionQueueCoordinator.InteractionType.LockCard);
                 }, DispatcherPriority.Send, System.Threading.CancellationToken.None, TimeSpan.FromSeconds(5));
@@ -1464,6 +1474,34 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 // The dispatcher may cancel pending work during shutdown.
             }
+        }
+
+        /// <summary>WPF EmergencyRecoveryCleanup (:1499-1558): the UI thread is back after the dead-man's
+        /// switch dropped the covers. Those cards are cloaked or unmapped and cannot be shown again, so
+        /// every one is closed (strict included) and the interaction slot is released. Runs on the UI
+        /// thread, posted at Send priority by the switch.</summary>
+        internal static void EmergencyRecoveryCleanup()
+        {
+            var windows = _allWindows.ToList();
+            _allWindows.Clear();
+            ClearRemoteSnapshot();
+            Log.Warning("[WATCHDOG] LockCardWindow: UI thread recovered after emergency drop - closing {N} dropped card(s)",
+                windows.Count);
+            foreach (var w in windows)
+            {
+                try
+                {
+                    w._isCompleted = true;   // let OnClosing through even in strict mode
+                    w._voiceMode = false;
+                    w.StopVoiceSolve();
+                    w._closeTimer?.Stop();
+                    w._closeTimer = null;
+                    w.Close();
+                }
+                catch { }
+                Platform.LockCardDeadManSwitch.Cards.Unregister(w);
+            }
+            if (windows.Count > 0) Queue.Complete(InteractionQueueCoordinator.InteractionType.LockCard);
         }
 
         /// <summary>
