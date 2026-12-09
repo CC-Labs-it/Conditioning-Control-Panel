@@ -18,6 +18,14 @@ using Xunit;
 
 namespace CCP.Avalonia.Tests;
 
+/// <summary>A gold box's own rows: the body itself, or the rows heading a body panel (the BubblePop page since
+/// WPF 7.4.5 puts the Froth rows and the Bubbles v2 rows in one gold body).</summary>
+internal static class SuperBodyRows
+{
+    internal static SuperOptionRows Of(SuperBox box) => box.Body as SuperOptionRows
+        ?? Assert.Single(Assert.IsAssignableFrom<Panel>(box.Body).Children.OfType<SuperOptionRows>());
+}
+
 public class SuperRowsTests
 {
     [Fact]
@@ -40,7 +48,7 @@ public class SuperRowsTests
             window = new Window { Content = page, Width = 800, Height = 800 };
             window.Show(); Dispatcher.UIThread.RunJobs();
             var box = Assert.Single(page.GetLogicalDescendants().OfType<SuperBox>());
-            var rows = Assert.IsType<SuperOptionRows>(box.Body);
+            var rows = SuperBodyRows.Of(box);
             SuperAccess.Set(SuperEffect.InnerBloom, false);
             Assert.False(rows.IsVisible);
             Assert.Equal(0.45, rows.Opacity);
@@ -84,6 +92,61 @@ public class SuperRowsTests
         }
     });
 
+    /// <summary>WPF 7.4.5 BubblePopFeatureControl.xaml:312-387: Froth lit and both v2 motions owned, the gold box
+    /// carries the Froth rows, then the Bubbles v2 heading and the motion picker. The proof render (1100 px wide)
+    /// goes to C:/Projects/ccp-p9-proof/g3/ when C:/Projects exists.</summary>
+    [Fact]
+    public void BubblesV2RowsSitInTheGoldBoxUnderFroth() => AvaloniaTestDispatcher.Run(() =>
+    {
+        ShellTestPlatform.Ensure();
+        var oldLanguage = LocalizationManager.Instance.CurrentLanguage;
+        LocalizationManager.Instance.SetLanguage("en");
+        var oldService = CoreSettings.ServiceProvider;
+        var oldPremium = CoreEntitlement.HasPremiumProvider;
+        var oldTrying = SuperAccess.TryingProvider;
+        var oldGranted = ConditioningControlPanel.Avalonia.Platform.PrizeOwnership.IsGranted;
+        var service = new SettingsService();
+        Window? window = null;
+        try
+        {
+            CoreSettings.ServiceProvider = () => service;
+            CoreEntitlement.HasPremiumProvider = () => true;
+            SuperAccess.TryingProvider = () => null;
+            ConditioningControlPanel.Avalonia.Platform.PrizeOwnership.IsGranted = _ => true;
+            SuperAccess.Set(SuperEffect.InnerBloom, true);
+            var page = new BubblePopFeatureControl();
+            window = new Window { Content = new ScrollViewer { Content = page }, Width = 1100, Height = 2000 };
+            window.Show(); Dispatcher.UIThread.RunJobs();
+            var box = Assert.Single(page.GetLogicalDescendants().OfType<SuperBox>());
+            var rows = SuperBodyRows.Of(box);
+            var v2 = page.FindControl<Border>("V2Box")!;
+            Assert.True(rows.IsVisible);
+            Assert.True(v2.IsVisible);
+            Assert.True(page.FindControl<Control>("MotionRow")!.IsVisible);
+            Assert.Contains(v2, box.GetLogicalDescendants());   // inside the gold box, not the main card
+            var body = Assert.IsAssignableFrom<Panel>(box.Body);
+            Assert.True(body.Children.IndexOf(rows) < body.Children.IndexOf(v2));
+            if (System.IO.Directory.Exists("C:/Projects"))
+            {
+                window.Height = Math.Min(2000, page.Bounds.Height + 20);
+                Dispatcher.UIThread.RunJobs();
+                System.IO.Directory.CreateDirectory("C:/Projects/ccp-p9-proof/g3");
+                var size = new global::Avalonia.PixelSize((int)Math.Ceiling(window.Bounds.Width), (int)Math.Ceiling(window.Bounds.Height));
+                using var rtb = new global::Avalonia.Media.Imaging.RenderTargetBitmap(size, new global::Avalonia.Vector(96, 96));
+                rtb.Render(window);
+                rtb.Save("C:/Projects/ccp-p9-proof/g3/BubblePopFeatureControl-goldbox.png");
+            }
+        }
+        finally
+        {
+            window?.Close(); CoreSettings.ServiceProvider = oldService;
+            CoreEntitlement.HasPremiumProvider = oldPremium; SuperAccess.TryingProvider = oldTrying;
+            ConditioningControlPanel.Avalonia.Platform.PrizeOwnership.IsGranted = oldGranted;
+            service.SealForReset();
+            LocalizationManager.Instance.SetLanguage(oldLanguage);
+        }
+    });
+
     [Fact]
     public void PanicReturnsFrothRowsToLockedState() => AvaloniaTestDispatcher.Run(() =>
     {
@@ -102,7 +165,7 @@ public class SuperRowsTests
             var page = new BubblePopFeatureControl();
             window = new Window { Content = page, Width = 800, Height = 800 };
             window.Show(); Dispatcher.UIThread.RunJobs();
-            var rows = Assert.IsType<SuperOptionRows>(Assert.Single(page.GetLogicalDescendants().OfType<SuperBox>()).Body);
+            var rows = SuperBodyRows.Of(Assert.Single(page.GetLogicalDescendants().OfType<SuperBox>()));
             Assert.True(rows.IsVisible);
             Assert.Equal(0.45, rows.Opacity);
             Assert.False(rows.IsHitTestVisible);
@@ -149,7 +212,7 @@ public class SuperRowsTests
             var page = new BubblePopFeatureControl();
             window = new Window { Content = page, Width = 800, Height = 800 };
             window.Show(); Dispatcher.UIThread.RunJobs();
-            var rows = Assert.IsType<SuperOptionRows>(Assert.Single(page.GetLogicalDescendants().OfType<SuperBox>()).Body);
+            var rows = SuperBodyRows.Of(Assert.Single(page.GetLogicalDescendants().OfType<SuperBox>()));
             var row = rows.Children.OfType<Grid>().First();
             var title = Assert.IsType<ConditioningControlPanel.Avalonia.Controls.Rows.RowLabel>(row.Children[0]);
             string englishTitle = title.Text!;

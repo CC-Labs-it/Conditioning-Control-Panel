@@ -19,7 +19,8 @@ public partial class BubblePopFeatureControl
             s => s.FrothPopReach, (s, v) => s.FrothPopReach = FrothOptions.ClampReach((int)System.Math.Round(v)), s => Pct(s.FrothPopReach));
         _frothRows.Slider("super_froth_push", FrothOptions.PushMin, FrothOptions.PushMax, FrothOptions.PushStep,
             s => s.FrothCursorPush, (s, v) => s.FrothCursorPush = FrothOptions.ClampPush((int)System.Math.Round(v)), s => Pct(s.FrothCursorPush));
-        SuperBoxMain.Body = _frothRows;
+        // WPF 7.4.5 BubblePopFeatureControl.xaml:312-387: the Froth rows, then the v2 prize rows, in one gold body.
+        SuperBody.Children.Insert(0, _frothRows);
     }
 
     private static string Pct(int v) => v <= 0 ? Loc.Get("super_opt_off") : $"{v}%";

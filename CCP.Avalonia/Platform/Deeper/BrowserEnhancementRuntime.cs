@@ -96,10 +96,13 @@ internal sealed class BrowserEnhancementDispatcher : IActionDispatcher, IEnhance
     // Do not claim a match is active when this head cannot run its effects.
     internal static bool Supports(Enhancement enhancement)
     {
-        // Brain drain kinds need a desktop blur this head does not have yet.
-        static bool EffectSupported(string? type, string? overlay) => type is EffectTypes.Haptic or EffectTypes.Flash or EffectTypes.Subliminal or EffectTypes.Bubble or EffectTypes.Speak
-            || (type == EffectTypes.Overlay && overlay is null or OverlayKinds.PinkFilter or OverlayKinds.Spiral);
-        static bool ActionSupported(EnhancementAction? action) => action is not TriggerEffectAction effect || EffectSupported(effect.EffectType, effect.OverlayKind);
+        // Brain drain kinds play the timed drain veil the bubble and keyword payloads use
+        // (BubblePayloadHost); a desktop that cannot show it (Linux without an X display) keeps refusing.
+        var drain = Views.Overlays.BubblePayloadHost.DrainVeilCanRun;
+        bool EffectSupported(string? type, string? overlay) => type is EffectTypes.Haptic or EffectTypes.Flash or EffectTypes.Subliminal or EffectTypes.Bubble or EffectTypes.Speak
+            || (type == EffectTypes.Overlay && (overlay is null or OverlayKinds.PinkFilter or OverlayKinds.Spiral
+                || (drain && overlay is OverlayKinds.BrainDrain or OverlayKinds.BrainDrainMelt)));
+        bool ActionSupported(EnhancementAction? action) => action is not TriggerEffectAction effect || EffectSupported(effect.EffectType, effect.OverlayKind);
         return enhancement.Rules.All(r => !r.Enabled || ActionSupported(r.Action))
             && enhancement.TimelineItems.All(i => !i.Enabled || (i.Kind == TimelineItemKind.Effect ? EffectSupported(i.EffectType, i.EffectOverlayKind) : ActionSupported(i.Action)));
     }
@@ -142,7 +145,14 @@ internal sealed class BrowserEnhancementDispatcher : IActionDispatcher, IEnhance
     {
         if (kind == OverlayKinds.PinkFilter) Views.Overlays.PinkFilterOverlay.SetSustained(host, opacity);
         else if (kind == OverlayKinds.Spiral) Views.Overlays.SpiralOverlay.SetSustained(host, opacity);
+        else if (IsDrain(kind))
+        {
+            // WPF OverlayService.cs:1213-1251 (show) and :1291-1296 (hide): both kinds are one drain.
+            if (opacity is { } o) Views.Overlays.BubblePayloadHost.DeeperDrainHold(host, o);
+            else Views.Overlays.BubblePayloadHost.DeeperDrainRelease();
+        }
     }
+    private static bool IsDrain(string kind) => kind is OverlayKinds.BrainDrain or OverlayKinds.BrainDrainMelt;
 
     // WPF RealActionDispatcher.cs:222-273 -> OverlayService.cs:924 (timed), :1129 (show), :1189 (hide), :1247 (ramp).
     internal global::Avalonia.Visual? OverlayHost;
@@ -173,11 +183,13 @@ internal sealed class BrowserEnhancementDispatcher : IActionDispatcher, IEnhance
                 if (kind == OverlayKinds.PinkFilter ? Views.Overlays.PinkFilterOverlay.ApplySessionOpacity(effect.Opacity * 100)
                     : kind == OverlayKinds.Spiral && Views.Overlays.SpiralOverlay.ApplySessionOpacity(effect.Opacity * 100))
                     Sustain(host, kind, effect.Opacity);
+                else if (IsDrain(kind)) Views.Overlays.BubblePayloadHost.DeeperDrainRamp(effect.Opacity); // WPF :1340-1346
                 break;
             case EffectPhase.Restart: break; // WPF :258 no remaining time to recompute
             default:
                 if (kind == OverlayKinds.PinkFilter) Views.Overlays.PinkFilterOverlay.ShowTimed(host, effect.DurationMs, effect.Opacity);
                 else if (kind == OverlayKinds.Spiral) Views.Overlays.SpiralOverlay.ShowTimed(host, effect.DurationMs, effect.Opacity);
+                else if (IsDrain(kind)) Views.Overlays.BubblePayloadHost.DeeperDrainTimed(host, effect.DurationMs, effect.Opacity); // WPF :1101-1106
                 break;
         }
     }

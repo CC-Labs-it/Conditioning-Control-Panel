@@ -238,6 +238,36 @@ public sealed class BubbleOverlayTests
         }
         finally { CoreModArt.AudioOverridePathProvider = previous; dir.Delete(true); }
     }
+
+    /// <summary>WPF BubbleService.cs:2275-2285: a skin plays its own pops, a missing one falls back to the soap
+    /// pops, and the Classic pop sound switch (BubbleClassicPop) gives every skin the original pop.</summary>
+    [Fact]
+    public void Pop_sound_follows_the_skin_unless_classic_pop_is_on()
+    {
+        var dir = System.IO.Directory.CreateTempSubdirectory("ccp-bubble-skin-sound-");
+        var path = System.IO.Path.Combine(dir.FullName, "cue.wav");
+        System.IO.File.WriteAllBytes(path, new byte[0]);
+        var previous = CoreModArt.AudioOverridePathProvider;
+        var requests = new System.Collections.Generic.List<string>();
+        try
+        {
+            CoreModArt.AudioOverridePathProvider = cue => { requests.Add(cue); return path; };
+            BubbleOverlay.ResolvePopSound(false, false, new System.Random(1), "disco");
+            Assert.StartsWith("bubbles/disco_", Assert.Single(requests));
+            requests.Clear();
+            BubbleOverlay.ResolvePopSound(false, false, new System.Random(1), "disco", classicPop: true);
+            Assert.StartsWith("bubbles/Pop", Assert.Single(requests));
+            requests.Clear();
+            BubbleOverlay.ResolvePopSound(false, false, new System.Random(1), "soap");
+            Assert.StartsWith("bubbles/Pop", Assert.Single(requests));
+            requests.Clear();
+            CoreModArt.AudioOverridePathProvider = cue => { requests.Add(cue); return cue.Contains("frost") ? path + ".missing" : path; };
+            Assert.Equal((path, false), BubbleOverlay.ResolvePopSound(false, false, new System.Random(1), "frost"));
+            Assert.Equal(2, requests.Count);
+            Assert.StartsWith("bubbles/Pop", requests[1]);
+        }
+        finally { CoreModArt.AudioOverridePathProvider = previous; dir.Delete(true); }
+    }
     public void One_shots_obey_cap_and_retire_without_starting_ambient_schedule() => AvaloniaTestDispatcher.Run(() =>
     {
         if (Application.Current is null)

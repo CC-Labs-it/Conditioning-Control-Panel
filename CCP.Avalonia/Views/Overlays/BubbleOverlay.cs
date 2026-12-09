@@ -1346,7 +1346,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (Stopped()) return;
             var master = s.MasterVolume / 100f;
             var vol = (float)Math.Pow(master * (s.BubblesVolume / 100f), 1.5);
-            var (path, chime) = ResolvePopSound(b.Lucky, s.SuppressPerkNotifications, Field.Random);
+            var (path, chime) = ResolvePopSound(b.Lucky, s.SuppressPerkNotifications, Field.Random, b.Skin, s.BubbleClassicPop);
             if (chime) vol *= 0.35f;
             vol *= volumeMultiplier;
             if (File.Exists(path)) CoreAudio.PlayOneShot(path, Math.Min(vol, 1f), "bubble-pop");
@@ -1407,7 +1407,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         }
 
         // WPF BubbleService.cs:2191-2236: mod audio, perk opt-out and missing-chime fallback.
-        internal static (string Path, bool Chime) ResolvePopSound(bool lucky, bool suppressed, Random random)
+        // WPF BubbleService.cs:2275-2285: a skinned bubble plays one of its own three clips (BubbleSkinSounds),
+        // soap and unknown skins the three pops, a skin clip missing on disk falls back to them, and the
+        // Classic pop sound switch (BubbleClassicPop) gives every skin the original pop.
+        internal static (string Path, bool Chime) ResolvePopSound(bool lucky, bool suppressed, Random random,
+            string? skin = null, bool classicPop = false)
         {
             string Resolve(string cue) => CoreModArt.AudioOverridePath(cue)
                 ?? Path.Combine(AppContext.BaseDirectory, "Resources", "sounds", cue);
@@ -1416,7 +1420,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 var chime = Resolve($"chime{random.Next(1, 4)}.mp3");
                 if (File.Exists(chime)) return (chime, true);
             }
-            return (Resolve("bubbles/" + new[] { "Pop.mp3", "Pop2.mp3", "Pop3.mp3" }[random.Next(3)]), false);
+            if (classicPop) skin = null;
+            var clips = ConditioningControlPanel.BubbleCore.BubbleSkinSounds.PopClips(skin);
+            var pop = Resolve(clips[random.Next(clips.Count)]);
+            if (!File.Exists(pop) && ConditioningControlPanel.BubbleCore.BubbleSkinSounds.HasOwnPop(skin))
+            {
+                var soap = ConditioningControlPanel.BubbleCore.BubbleSkinSounds.SoapPops;
+                pop = Resolve(soap[random.Next(soap.Count)]);
+            }
+            return (pop, false);
         }
 
         internal static void OnFrame(TimeSpan now)

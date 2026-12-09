@@ -153,7 +153,7 @@ public sealed class SuperRowsLookTests
     public void FrothRowsWearTheirWpfEmblems() => WithLitRows(_ =>
     {
         var page = new ConditioningControlPanel.Avalonia.Views.Features.BubblePopFeatureControl();
-        var rows = Assert.IsType<SuperOptionRows>(Assert.Single(page.GetLogicalDescendants().OfType<SuperBox>()).Body);
+        var rows = SuperBodyRows.Of(Assert.Single(page.GetLogicalDescendants().OfType<SuperBox>()));
         rows.Refresh();
         Assert.Equal(new[] { "super_froth_size", "super_froth_reach", "super_froth_push" }, Keys(rows));
         var emblems = rows.GetLogicalDescendants().OfType<RowLabel>().Select(l => l.Emblem).ToArray();
@@ -207,8 +207,8 @@ public sealed class SuperRowsLookTests
     {
         var page = new ConditioningControlPanel.Avalonia.Views.Features.BubblePopFeatureControl();
         var box = page.GetLogicalDescendants().OfType<SuperBox>().Single();
-        var rows = (SuperOptionRows)box.Body!;
-        box.Body = null;
+        var rows = SuperBodyRows.Of(box);
+        ((global::Avalonia.Controls.Panel)box.Body!).Children.Remove(rows);
         return rows;
     }
 }

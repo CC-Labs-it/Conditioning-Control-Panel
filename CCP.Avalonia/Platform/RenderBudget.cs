@@ -60,8 +60,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
             return list.Count == 0 ? null : list;
         }
 
-        /// <summary>One DXGI adapter as EnumAdapters1/GetDesc1 reports it.</summary>
-        public readonly record struct DxgiAdapter(string Name, uint VendorId, uint DeviceId, uint Flags)
+        /// <summary>One DXGI adapter as EnumAdapters1/GetDesc1 reports it (DedicatedBytes for the crash.log
+        /// render block, Platform/RenderFailureReport).</summary>
+        public readonly record struct DxgiAdapter(string Name, uint VendorId, uint DeviceId, uint Flags, ulong DedicatedBytes = 0)
         {
             /// <summary>The Microsoft Basic Render Driver (vendor 0x1414, device 0x8C) or any adapter
             /// flagged DXGI_ADAPTER_FLAG_SOFTWARE (2).</summary>
