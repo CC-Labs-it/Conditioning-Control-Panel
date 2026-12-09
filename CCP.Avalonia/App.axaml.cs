@@ -2077,8 +2077,6 @@ namespace ConditioningControlPanel.Avalonia
             Views.Overlays.BrainDrainOverlay.CloseAll(); // WPF OverlayService.StopBrainDrainBlur :2571
         }
 
-        /// <summary>WPF App.OnAchievementUnlocked (App.xaml.cs:3815): one popup per unlock, shown at once.
-        /// ponytail: no sound, no Discord webhook - neither service exists on this head.</summary>
         // WPF ProgressionService.cs:104,162: achievements count settled XP from awards and claims.
         internal static Action<ProgressionBank.XpAward> SeedAchievementXp(AchievementEngine engine)
         {
@@ -2131,11 +2129,21 @@ namespace ConditioningControlPanel.Avalonia
         /// startup leaves it null and the seeded account is read at unlock time.</summary>
         internal static void WireAchievementUnlocks(AchievementEngine engine, DiscordAccount? discord = null)
         {
-            engine.Unlocked += (_, a) => Dispatcher.UIThread.Post(() => ShowAchievementPopup(a));
+            // WPF AchievementService.cs:69-78: on the UI thread, the unlock event then ONE achievement pattern.
+            engine.Unlocked += (_, a) => Dispatcher.UIThread.Post(() =>
+            {
+                ShowAchievementPopup(a);
+                try { AchievementHaptic(); }
+                catch (Exception ex) { Serilog.Log.Debug("Achievement haptic failed: {E}", ex.Message); }
+            });
             engine.Unlocked += (_, a) => ShowWardrobeRewardToasts(a);
             engine.Unlocked += (_, a) => AnnounceAchievement(a, discord ?? Platform.AccountSeed.Discord);
             engine.BubbleMilestone += total => Dispatcher.UIThread.Post(() => ShowBubbleMilestonePopup(total));
         }
+
+        /// <summary>WPF <c>_ = App.Haptics?.AchievementPatternAsync()</c>: the service gates it (its Achievement rule,
+        /// the mixer's HapticsAccess door, panic). Tests swap it.</summary>
+        internal static Action AchievementHaptic = () => _ = CoreHaptics.Service?.AchievementPatternAsync();
 
         /// <summary>WPF AchievementService.ShowBubbleMilestoneNotification (AchievementService.cs:468-490): the
         /// same card the race shows for a crossed hundred (GameWindow.Race.cs RaceCreateMilestonePopup).</summary>

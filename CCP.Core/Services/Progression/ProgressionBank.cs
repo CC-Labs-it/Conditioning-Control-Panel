@@ -33,6 +33,9 @@ namespace ConditioningControlPanel
         public sealed record XpAward(double Amount, XPSource Source, bool LeveledUp);
         public static event Action<XpAward>? XPAwarded;
 
+        /// <summary>WPF <c>_ = App.Haptics?.LevelUpPatternAsync()</c> (ProgressionService.cs:281); tests swap it.</summary>
+        internal static Action LevelUpHaptic = () => _ = CoreHaptics.Service?.LevelUpPatternAsync();
+
         public static void Add(double amount, string source)
         {
             var s = CoreSettings.Current;
@@ -113,6 +116,10 @@ namespace ConditioningControlPanel
             foreach (var (level, before, after) in levels)
             {
                 LevelUp?.Invoke(level);
+                // WPF SpendXPOnLevels:281: one level-up pattern per level gained, right after LevelUp. The service
+                // gates it (its LevelUp rule, the mixer's HapticsAccess door, panic), as WPF's App.Haptics does.
+                try { LevelUpHaptic(); }
+                catch (Exception ex) { Log.Debug("Level-up haptic failed: {E}", ex.Message); }
                 try { SkillPointsAwarded?.Invoke(after - before); }
                 catch (Exception ex) { Log.Debug("SkillPointsAwarded subscriber failed: {E}", ex.Message); }
                 // Only after the save, as WPF: the header wallet's reward cue (presentation only).

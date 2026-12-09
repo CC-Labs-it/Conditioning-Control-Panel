@@ -82,6 +82,43 @@ public sealed class AchievementUnlockAnnounceTests
         });
     }
 
+    // WPF AchievementService.cs:69-78: ONE AchievementPatternAsync per unlock, none for a suppressed restore.
+    [Fact]
+    public void EachUnlockPlaysTheAchievementPatternOnce()
+    {
+        AvaloniaTestDispatcher.Run(() =>
+        {
+            if (Application.Current is null)
+                AppBuilder.Configure<AvApp>().UseSkia()
+                    .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+            var s = CoreSettings.Current;
+            var (oldShare, oldHaptic, oldPlay) = (s.DiscordShareAchievements, AvApp.AchievementHaptic, CoreAudio.PlayOneShotProvider);
+            var dir = Directory.CreateTempSubdirectory("ccp-ach-haptic-").FullName;
+            var plays = 0;
+            try
+            {
+                s.DiscordShareAchievements = false;
+                CoreAudio.PlayOneShotProvider = (_, _, _, _, done) => done?.Invoke();
+                AvApp.AchievementHaptic = () => plays++;
+                var engine = new AchievementEngine(new AchievementStore(Path.Combine(dir, "achievements.json")));
+                AvApp.WireAchievementUnlocks(engine);
+                engine.CheckLevelAchievements(25);   // plastic_initiation (10) and dumb_bimbo (20) at once
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(2, plays);
+                engine.SuppressPopups = true;        // a silent cloud restore: recorded, never announced
+                engine.CheckLevelAchievements(50);
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(engine.Progress.IsUnlocked("fully_synthetic"));
+                Assert.Equal(2, plays);
+            }
+            finally
+            {
+                (s.DiscordShareAchievements, AvApp.AchievementHaptic, CoreAudio.PlayOneShotProvider) = (oldShare, oldHaptic, oldPlay);
+                Directory.Delete(dir, true);
+            }
+        });
+    }
+
     [Fact]
     public void ToastsSitInTheCornerInDevicePixelsWithItemToastsStackedAbove()
     {

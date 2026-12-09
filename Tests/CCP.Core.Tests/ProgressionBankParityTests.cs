@@ -61,6 +61,27 @@ public sealed class ProgressionBankParityTests
         }
     });
 
+    // WPF SpendXPOnLevels:281: one LevelUpPatternAsync per level gained, for an award and for a web claim.
+    [Fact]
+    public void TheLevelUpPatternPlaysOncePerLevelGained() => WithBank(s =>
+    {
+        var old = ProgressionBank.LevelUpHaptic;
+        var plays = new List<int>();
+        ProgressionBank.LevelUpHaptic = () => plays.Add(s.PlayerLevel);
+        try
+        {
+            var epoch = XpCurve.EpochOf(s);
+            var cycle = ConditioningControlPanel.Services.Descent.DescentCycleXp.XpBonusFor(s);
+            ProgressionBank.Add(1 / cycle, "Session");
+            Assert.Empty(plays);
+            ProgressionBank.Add((XpCurve.GetXPForLevel(10, epoch) + XpCurve.GetXPForLevel(11, epoch)) / cycle, "Session");
+            Assert.Equal(2, plays.Count);
+            ProgressionBank.AddClaimed(XpCurve.GetXPForLevel(12, epoch));
+            Assert.Equal(3, plays.Count);
+        }
+        finally { ProgressionBank.LevelUpHaptic = old; }
+    });
+
     internal static void WithBank(Action<ConditioningControlPanel.Models.AppSettings> body)
     {
         var previous = CoreSettings.ServiceProvider;
