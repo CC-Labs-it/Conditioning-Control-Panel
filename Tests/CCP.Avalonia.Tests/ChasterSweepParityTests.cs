@@ -97,6 +97,26 @@ public sealed class ChasterSweepParityTests
         Assert.Equal(new Thickness(0, 0, 0, 14), consent.Margin);
     });
 
+    /// <summary>WPF ChasterTabView.xaml.cs:954 + xaml:366: a frozen lock reads "❄ 2h" in the 12 px Consolas line, so one
+    /// Consolas space (1126/2048 em = 6.6 px) parts the flake from the time; the line itself sits 8 px off the lock name.</summary>
+    [Fact]
+    public void TheFrozenFlakeSitsOneConsolasSpaceBeforeTheTime() => AvaloniaTestDispatcher.Run(() =>
+    {
+        ShellTestPlatform.Ensure();
+        var tab = new ChasterTabView();
+        var flake = tab.FindControl<Control>("AccountFrozen")!;
+        var left = tab.FindControl<TextBlock>("TxtAccountLeft")!;
+        var lockName = tab.FindControl<TextBlock>("TxtAccountLock")!;
+        lockName.Text = "Self-lock";
+        left.Text = "2h 10m";
+        flake.IsVisible = left.IsVisible = true;
+        var row = Assert.IsType<StackPanel>(flake.Parent);
+        row.Measure(Size.Infinity);
+        row.Arrange(new Rect(row.DesiredSize));
+        Assert.InRange(left.Bounds.X - flake.Bounds.Right, 6.5, 6.7);
+        Assert.Equal(8, flake.Bounds.X - lockName.Bounds.Right, 1);
+    });
+
     /// <summary>WPF ChasterImportConfirmDialog.xaml:37-90: 6 px corners, padding 18,12 and 24,12.</summary>
     [Fact]
     public void ImportDialogButtonsAreWpfsSixPixelPills() => AvaloniaTestDispatcher.Run(() =>

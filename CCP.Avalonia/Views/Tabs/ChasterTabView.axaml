@@ -274,7 +274,9 @@
                                     <fx:IconGlyph Kind="LockClosed" Variant="Filled" Size="12" Foreground="#FF8FA3" VerticalAlignment="Center" Margin="0,0,6,0"/>
                                     <TextBlock x:Name="TxtAccountLock" FontSize="12" MaxWidth="170" TextTrimming="CharacterEllipsis"
                                                Foreground="{DynamicResource TextLightBrush}" VerticalAlignment="Center"/>
-                                    <fx:IconGlyph x:Name="AccountFrozen" Kind="WeatherSnowflake" Size="12" Foreground="#FF8FA3" Margin="8,0,-4,0"
+                                    <!-- WPF ChasterTabView.xaml.cs:954 writes "❄ " into the Consolas line: one Consolas space (1126/2048 em, 6.6 px at 12)
+                                         sits between the flake and the time, so the flake's box ends 6.6 px before the text (-1.4 + the text's 8). -->
+                                    <fx:IconGlyph x:Name="AccountFrozen" Kind="WeatherSnowflake" Size="12" Foreground="#FF8FA3" Margin="8,0,-1.4,0"
                                                   VerticalAlignment="Center" IsVisible="False"/>
                                     <TextBlock x:Name="TxtAccountLeft" FontFamily="Consolas, Courier New" FontSize="12" FontWeight="Bold"
                                                Foreground="#FF8FA3" Margin="8,0,0,0" VerticalAlignment="Center" IsVisible="False"/>
