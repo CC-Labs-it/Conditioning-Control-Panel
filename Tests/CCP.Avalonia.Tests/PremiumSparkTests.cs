@@ -166,6 +166,44 @@ public sealed class PremiumSparkTests
         });
     }
 
+    /// <summary>Audit c10 item 9 (WPF PremiumSpark.xaml.cs:726, 753 OnGraceClosed): a closed grace
+    /// window repaints the header card. Here the shell's one GraceClosed handler reaches it through
+    /// RefreshProfileBubble -> RefreshPremiumSpark.</summary>
+    [Fact]
+    public async Task AClosedGraceWindowRepaintsTheHeaderCard()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            Platform();
+            var (premium, lab) = (CoreAccount.HasPremiumAccessProvider, CoreAccount.HasLabAccessProvider);
+            MainShellWindow? shell = null;
+            try
+            {
+                CoreAccount.HasPremiumAccessProvider = () => true;
+                CoreAccount.HasLabAccessProvider = () => true;
+                shell = new MainShellWindow { Width = 1400, Height = 900 };
+                shell.Show();
+                Dispatcher.UIThread.RunJobs();
+                shell.RefreshProfileBubble();
+                var spark = shell.Named<PremiumSpark>("HeaderPremiumSpark")!;
+                Assert.Equal(SparkTier.Prime, spark.Tier);
+
+                CoreAccount.HasPremiumAccessProvider = () => false;
+                CoreAccount.HasLabAccessProvider = () => false;
+                var field = typeof(AccountSeed).GetField("GraceClosed", BindingFlags.Static | BindingFlags.NonPublic)!;
+                ((Action?)field.GetValue(null))?.Invoke();
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(SparkTier.Free, spark.Tier);
+            }
+            finally
+            {
+                shell?.Close();
+                (CoreAccount.HasPremiumAccessProvider, CoreAccount.HasLabAccessProvider) = (premium, lab);
+            }
+            return Task.CompletedTask;
+        });
+    }
+
     /// <summary>Render() swallows exceptions (a broken frame must not take the header down), so prove
     /// it actually paints: a Basic card is gold at the star's heart and the label strip is inked.</summary>
     [Fact]
