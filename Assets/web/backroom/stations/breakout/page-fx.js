@@ -83,7 +83,9 @@ export function createPageFx({
   function remove(n) {
     if (!n) return;
     try { if (typeof n.getAnimations === 'function') n.getAnimations().forEach(a => a.cancel()); } catch (e) { /* noop */ }
-    if (n.tagName === 'VIDEO') { try { n.pause(); } catch (e) { /* noop */ } n.removeAttribute?.('src'); }
+    // load() after dropping src frees the decoder now (room/clip-source.js); WebKitGTK otherwise keeps every
+    // dropped clip's decoder until GC, and a long run grew its web process by gigabytes (2026-12-07).
+    if (n.tagName === 'VIDEO') { try { n.pause(); } catch (e) { /* noop */ } n.removeAttribute?.('src'); try { n.load?.(); } catch (e) { /* noop */ } }
     if (n.parentNode) n.parentNode.removeChild(n);
   }
   const drop = (n, ms) => { if (n) later(() => remove(n), ms); };

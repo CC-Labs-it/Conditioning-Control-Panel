@@ -395,6 +395,29 @@ public sealed class BackRoomWindowTests
         Assert.Equal("suspend", (string?)Assert.Single(roomFrames)["type"]);
         Assert.Same(room, GameWindow.OpenForTests(GameWindow.BackRoomId));
     });
+    [Fact]
+    public void BackRoom_WebProcessFailureClosesTheWindow() => Run(() =>
+    {
+        WebProcessMemoryGuard.Stop();
+        var room = GameWindow.Launch(GameWindow.BackRoomId)!;
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(room.IsVisible);
+        Assert.Equal(1, WebProcessMemoryGuard.ActiveCount);
+        Assert.Equal(OperatingSystem.IsLinux(), WebProcessMemoryGuard.IsRunning);
+
+        var postedAfterClose = new List<string>();
+        room.Web.OnBrowserProcessFailed();
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(room.IsVisible);
+        Assert.Null(GameWindow.OpenForTests(GameWindow.BackRoomId));
+        Assert.Equal(0, WebProcessMemoryGuard.ActiveCount);
+        Assert.False(WebProcessMemoryGuard.IsRunning);
+
+        room.Posted += postedAfterClose.Add;
+        CoreSettings.Current.SkillPoints = 99;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Empty(postedAfterClose);
+    });
     private sealed class Relay : IBackRoomRelay
     {
         public int Calls;
