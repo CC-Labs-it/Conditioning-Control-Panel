@@ -50,6 +50,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 hero.ViewModel?.Sync();
         }
 
+        /// <summary>WPF SyncCompanionRoom (MainWindow.CompanionRoom.cs:26, CompanionRoomRuntimeVm.Sync):
+        /// re-reads the whole Companion page from settings and services.</summary>
+        internal void SyncCompanionRoom()
+        {
+            SyncHero();
+            RoomView()?.SyncZones();
+        }
+
         /// <summary>WPF SetAvatarMuted: persist the shared voice gate, then the live in-memory mute and the tube menu
         /// (WPF MainWindow.CompanionRoom.cs:99 SetMuteAvatar).</summary>
         internal void SetAvatarMuted(bool muted)

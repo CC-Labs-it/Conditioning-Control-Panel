@@ -175,7 +175,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             CoreSettings.Current.AvatarEnabled = false;
             CoreSettings.Save();
             if (!_isAttached) Attach();
-            if (QuickShell is { } shell) { shell.HideAvatarTube(); shell.SyncHero(); }
+            // WPF ChatInput.cs:434-438: SyncCompanionRoom, the whole page re-reads, not only the hero.
+            if (QuickShell is { } shell) { shell.HideAvatarTube(); shell.SyncCompanionRoom(); }
             else RunOnAvatar(Hide);
         }
 

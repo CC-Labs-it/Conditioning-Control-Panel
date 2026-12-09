@@ -307,6 +307,29 @@ public sealed class TubeQuickMenuTests
     });
 
     [Fact]
+    public Task DismissReReadsTheWholeCompanionRoom() => WithShell((shell, tube) =>
+    {
+        // WPF ChatInput.cs:434-438 SyncCompanionRoom = CompanionRoomRuntimeVm.Sync: every zone re-reads,
+        // so the engine room's daily-limit line follows a value written behind its back.
+        var prompt = CoreSettings.Current.CompanionPrompt!;
+        var limit = prompt.DailyRequestLimit;
+        try
+        {
+            var engine = (ConditioningControlPanel.Avalonia.Views.Controls.Companion.EngineRoomVm)shell.RoomView()!
+                .FindControl<ConditioningControlPanel.Avalonia.Views.Controls.Companion.EngineRoomDrawer>("EngineZone")!.DataContext!;
+            prompt.DailyRequestLimit = 0;
+            engine.Sync();
+            var before = engine.DailyLimitLabel;
+            prompt.DailyRequestLimit = 4321;
+            Click(tube, "MenuItemDismiss");
+            Dispatcher.UIThread.RunJobs();
+            Assert.NotEqual(before, engine.DailyLimitLabel);
+            Assert.Contains("4321", engine.DailyLimitLabel);
+        }
+        finally { prompt.DailyRequestLimit = limit; }
+    });
+
+    [Fact]
     public Task PressOutsideTheInputPanelClosesIt() => WithShell((_, tube) =>
     {
         var panel = tube.FindControl<Border>("InputPanel")!;
