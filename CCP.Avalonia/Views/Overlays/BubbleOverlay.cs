@@ -288,15 +288,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             tier switch { PerformanceTier.Performance => Services.Chaos.ChaosTuning.TEASE_MAX_ANIMATED, PerformanceTier.Balanced => 6, _ => 10 };
 
         // WPF BubbleService.cs:5300-5340, :1935-1944: every chaos bubble wears its verb pill until that verb is learned or the
-        // bubble dies; learning a verb strips the pill from every bubble at once. Returns the pill's loc key, or null.
-        internal static string? HintKey(AmbientBubble b)
+        // bubble dies; learning a verb strips the pill from every bubble at once. Returns the pill's text (WPF's English
+        // literal in every language), or null.
+        internal static string? HintText(AmbientBubble b)
         {
             if (b.Spec == null || b.Popping || b.HintSuppressed) return null;
             var learned = Services.Chaos.ChaosVerbHints.KeyFor(b.Spec);
-            return learned == null || Services.Chaos.ChaosVerbHints.IsLearned(learned) ? null : Services.Chaos.ChaosVerbHints.TextKeyFor(b.Spec);
+            if (learned == null || Services.Chaos.ChaosVerbHints.IsLearned(learned)) return null;
+            var text = Services.Chaos.ChaosVerbHints.TextFor(b.Spec);
+            return text.Length == 0 ? null : text;
         }
 
-        internal static bool ShowsTeaseHint(AmbientBubble b) => b.Spec?.IsTease == true && HintKey(b) != null;
+        internal static bool ShowsTeaseHint(AmbientBubble b) => b.Spec?.IsTease == true && HintText(b) != null;
 
         /// <summary>Super Froth: the stills a merged bubble took in (WPF BubbleItem.FrothPictures), and the
         /// carriers holding "via Scrolller" for a remote picture inside (WPF Bubble._frothCredit).</summary>
@@ -2253,9 +2256,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                                 dc.DrawEllipse(null, EchoPen(b.Spec.Tint, k), new Point(cx + 5 * k, cy + 4 * k), size / 2, size / 2);
                         }
                         BubbleOverlay.DrawNatashaRing(dc, b, cx, cy, size, k);   // WPF BubbleLayer.cs:359: the mint ring, outside the shrink
-                        if (BubbleOverlay.HintKey(b) is { } hintKey)   // WPF BubbleService.cs:5300-5340: pulsing 0.55-1 pill under the bubble
+                        if (BubbleOverlay.HintText(b) is { } hintText)   // WPF BubbleService.cs:5300-5340: pulsing 0.55-1 pill under the bubble
                         {
-                            var hKey = (global::ConditioningControlPanel.Localization.Loc.Get(hintKey), Math.Round(12.5 * k, 2));
+                            var hKey = (hintText, Math.Round(12.5 * k, 2));
                             if (!HintCache.TryGetValue(hKey, out var hint))
                                 HintCache[hKey] = hint = new FormattedText(hKey.Item1, System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, HintFace, hKey.Item2, HintFore);
                             var box = new Rect(cx - hint.Width / 2 - 8 * k, cy + size / 2 + 8 * k, hint.Width + 16 * k, hint.Height + 5 * k);

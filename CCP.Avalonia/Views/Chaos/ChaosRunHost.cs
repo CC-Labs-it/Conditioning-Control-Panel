@@ -694,9 +694,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             {
                 ChaosMeta.State.SeenEcho = true;
                 ChaosMeta.Save();
-                ChaosAnnouncerOverlay.Announce($"◌ {Loc.Get("chaos_echo_title")}: {Loc.Get("chaos_echo_hint")}", ChaosAnnounceKind.Item,
-                    artKey: "echo", subText: Loc.Get("chaos_echo_hint"));
-                state.PushEvent($"◌ {Loc.Get("chaos_echo_event")}");
+                // WPF :1251-1254 writes these as English literals.
+                ChaosAnnouncerOverlay.Announce("◌ THE ECHO — hold it down, or it multiplies", ChaosAnnounceKind.Item,
+                    artKey: "echo", subText: "hold it down, or it multiplies");
+                state.PushEvent("◌ something doubled stirs below");
             }
             ChaosMeta.MarkDiscovered("bubble:echo");
             return BubbleOverlay.SpawnChaos(ChaosBubbleVariants.BuildEcho(intensity, state.FuseTimeMult,
@@ -716,7 +717,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                     state.Config.EffectIntensity);
                 BubbleOverlay.SpawnChaos(child, hitboxScale: state.Config.HitboxScale, liveMagnet: state.MagnetEnabled);
             }
-            state.PushEvent($"◌ {Loc.Get("chaos_echo_split_event")}");
+            state.PushEvent("◌ it splits — two more");   // WPF :1437, an English literal
             Pulse(Color.FromRgb(0xC9, 0xC4, 0xE8), 0.30);
         }
 

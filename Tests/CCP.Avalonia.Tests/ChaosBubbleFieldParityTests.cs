@@ -107,12 +107,14 @@ public sealed class ChaosBubbleFieldParityTests
         var echo = ChaosRunHost.SpawnEcho(0.5);
         Assert.True(echo.Spec!.IsEcho && ChaosMeta.State.SeenEcho);
         Assert.Contains("bubble:echo", ChaosMeta.State.DiscoveredCodexIds!);
+        Assert.Equal("◌ something doubled stirs below", state.RecentEvents[0]);   // WPF :1254, an English literal
         echo.Popping = true;
         int before = BubbleOverlay.ChaosCount, fired = state.EffectsFired, det = state.Detonated;
         ChaosRunHost.OnDetonated(echo);
         Assert.Equal(before + 2, BubbleOverlay.ChaosCount);
         Assert.Equal(fired, state.EffectsFired);
         Assert.Equal(det + 1, state.Detonated);
+        Assert.Contains("◌ it splits — two more", state.RecentEvents);   // WPF :1437
         var children = BubbleOverlay.Field.Bubbles.Where(c => c.Spec is { IsEcho: false, IsLive: true } && !c.Popping).ToList();
         Assert.Equal(2, children.Count);
         Assert.All(children, c => Assert.Equal(ChaosMotion.RoamBounce, c.TriggerMotion));
@@ -125,47 +127,47 @@ public sealed class ChaosBubbleFieldParityTests
         var live = BubbleOverlay.SpawnChaos(Live());
         var treat = BubbleOverlay.SpawnChaos(new EffectBubbleSpec { VariantId = "pink", SizePx = 140, Payload = new FlashPayload() });
         var golden = BubbleOverlay.SpawnChaos(new EffectBubbleSpec { IsGolden = true, SizePx = 120, Payload = new FlashPayload() });
-        Assert.Equal("chaos_hint_live", BubbleOverlay.HintKey(live));
-        Assert.Equal("chaos_hint_treat", BubbleOverlay.HintKey(treat));
-        Assert.Equal("chaos_hint_golden", BubbleOverlay.HintKey(golden));
+        Assert.Equal("hold to snap", BubbleOverlay.HintText(live));
+        Assert.Equal("click to pop", BubbleOverlay.HintText(treat));
+        Assert.Equal("pop for gold", BubbleOverlay.HintText(golden));
         BubbleOverlay.Press(treat, treat.CenterX, treat.CenterY);   // a click pop of a treat teaches "treat:pink"
         Assert.Contains("treat:pink", ChaosMeta.State.BubbleHintsLearned);
         var second = BubbleOverlay.SpawnChaos(new EffectBubbleSpec { VariantId = "pink", SizePx = 140, Payload = new FlashPayload() });
-        Assert.Null(BubbleOverlay.HintKey(second));
-        Assert.Equal("chaos_hint_live", BubbleOverlay.HintKey(live));   // a live learns on the completed hold, not a click
+        Assert.Null(BubbleOverlay.HintText(second));
+        Assert.Equal("hold to snap", BubbleOverlay.HintText(live));   // a live learns on the completed hold, not a click
         ChaosVerbHints.MarkLearned("live:pink");
-        Assert.Null(BubbleOverlay.HintKey(live));
+        Assert.Null(BubbleOverlay.HintText(live));
         state.SpankerActive = true;
         var rabbit = BubbleOverlay.SpawnChaos(new EffectBubbleSpec { IsDarter = true, SizePx = 90, Payload = new FlashPayload() });
-        Assert.Null(BubbleOverlay.HintKey(rabbit));
+        Assert.Null(BubbleOverlay.HintText(rabbit));
         Assert.Null(ChaosVerbHints.KeyFor(new EffectBubbleSpec { IsSweeper = true, IsDarter = true }));
-        Assert.Equal("chaos_hint_escort", ChaosVerbHints.TextKeyFor(new EffectBubbleSpec { IsEscort = true }));
-        Assert.Equal("chaos_hint_chaperone_live", ChaosVerbHints.TextKeyFor(new EffectBubbleSpec { IsChaperoneLive = true, IsLive = true }));
-    });
+            });
 
+    // WPF ChaosBubbleHints.TextFor writes English literals, so a German player reads these pills in English on both heads.
     [Fact]
-    public void Every_verb_pill_key_is_in_every_language()
+    public void Verb_pills_are_wpf_literals_in_every_language()
     {
-        var specs = new[]
+        var expected = new (EffectBubbleSpec Spec, string Text)[]
         {
-            new EffectBubbleSpec { IsDarter = true }, new EffectBubbleSpec { IsFreeze = true }, new EffectBubbleSpec { IsTease = true },
-            new EffectBubbleSpec { IsBrittle = true }, new EffectBubbleSpec { IsEscort = true }, new EffectBubbleSpec { IsChaperoneLive = true, IsLive = true },
-            new EffectBubbleSpec { IsEcho = true, IsLive = true }, new EffectBubbleSpec { IsBoundHalf = true, IsLive = true },
-            new EffectBubbleSpec { IsGolden = true }, new EffectBubbleSpec { IsHeart = true }, new EffectBubbleSpec { IsDroplet = true },
-            new EffectBubbleSpec { IsPrism = true }, new EffectBubbleSpec { PayMult = 3 }, new EffectBubbleSpec { VariantId = "pink", IsLive = true },
-            new EffectBubbleSpec { VariantId = "pink" },
+            (new EffectBubbleSpec { IsDarter = true }, "click to catch"), (new EffectBubbleSpec { IsFreeze = true }, "click to freeze"),
+            (new EffectBubbleSpec { IsTease = true }, "don't touch. let it leave"), (new EffectBubbleSpec { IsBrittle = true }, "glass. dodge it"),
+            (new EffectBubbleSpec { IsEscort = true }, "pop me first"), (new EffectBubbleSpec { IsChaperoneLive = true, IsLive = true }, "pop my escort first"),
+            (new EffectBubbleSpec { IsEcho = true, IsLive = true }, "hold fully or it splits"), (new EffectBubbleSpec { IsBoundHalf = true, IsLive = true }, "hold both. fast"),
+            (new EffectBubbleSpec { IsGolden = true }, "pop for gold"), (new EffectBubbleSpec { IsHeart = true }, "click. +1 resistance"),
+            (new EffectBubbleSpec { IsDroplet = true }, "catch the gold"), (new EffectBubbleSpec { IsPrism = true }, "pop. pays 10x"),
+            (new EffectBubbleSpec { PayMult = 3 }, "click. pays x3"), (new EffectBubbleSpec { VariantId = "pink", IsLive = true }, "hold to snap"),
+            (new EffectBubbleSpec { VariantId = "pink" }, "click to pop"), (new EffectBubbleSpec { IsSweeper = true, IsDarter = true }, ""),
         };
-        var dir = System.IO.Path.Combine(AppContext.BaseDirectory, "Localization", "Languages");
-        if (!System.IO.Directory.Exists(dir)) dir = FindLanguages();
-        var files = System.IO.Directory.GetFiles(dir, "*.json");
-        Assert.Equal(10, files.Length);
-        foreach (var f in files)
+        var language = global::ConditioningControlPanel.Localization.LocalizationManager.Instance.CurrentLanguage;
+        try
         {
-            var text = System.IO.File.ReadAllText(f);
-            foreach (var s in specs) Assert.Contains($"\"{ChaosVerbHints.TextKeyFor(s)}\":", text);
-            foreach (var k in new[] { "chaos_echo_title", "chaos_echo_hint", "chaos_echo_event", "chaos_echo_split_event" })
-                Assert.Contains($"\"{k}\":", text);
+            foreach (var lang in new[] { "en", "de", "ja" })
+            {
+                global::ConditioningControlPanel.Localization.LocalizationManager.Instance.SetLanguage(lang);
+                foreach (var (spec, text) in expected) Assert.Equal(text, ChaosVerbHints.TextFor(spec));
+            }
         }
+        finally { global::ConditioningControlPanel.Localization.LocalizationManager.Instance.SetLanguage(language); }
     }
 
     // WPF BubbleService.cs:1997-2020 (Poppers): an overlapping neighbour pops one hop later; off at reach 1.
@@ -221,8 +223,8 @@ public sealed class ChaosBubbleFieldParityTests
         BubbleOverlay.Field.Bubbles.Add(echo); BubbleOverlay.Field.Bubbles.Add(live);
         try
         {
-            Assert.Equal("chaos_hint_echo", BubbleOverlay.HintKey(echo));
-            Assert.Equal("chaos_hint_live", BubbleOverlay.HintKey(live));
+            Assert.Equal("hold fully or it splits", BubbleOverlay.HintText(echo));
+            Assert.Equal("hold to snap", BubbleOverlay.HintText(live));
             window.Sync(); Dispatcher.UIThread.RunJobs();
             using var frame = window.CaptureRenderedFrame()!;
             var dir = Environment.GetEnvironmentVariable("CCP_Q7_PROOF");
@@ -249,12 +251,5 @@ public sealed class ChaosBubbleFieldParityTests
         while (g.Backoff > 1.0 && ticks < 500) { g.Tick(); ticks++; }
         Assert.InRange(ticks, 20, 120);
         Assert.Equal(ChaosFieldMath.SpawnIntervalMs(0.5, 1, 1) * 2, ChaosFieldMath.SpawnIntervalMs(0.5, 1, 1, 1, 2.0), 3);
-    }
-
-    private static string FindLanguages()
-    {
-        var d = new System.IO.DirectoryInfo(AppContext.BaseDirectory);
-        while (d != null && !System.IO.Directory.Exists(System.IO.Path.Combine(d.FullName, "CCP.Core", "Localization", "Languages"))) d = d.Parent;
-        return System.IO.Path.Combine(d!.FullName, "CCP.Core", "Localization", "Languages");
     }
 }
