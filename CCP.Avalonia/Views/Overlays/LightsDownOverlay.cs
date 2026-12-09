@@ -26,7 +26,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays;
 /// it lies over the picture's edges the same way). It needs no window manager, so it draws wherever the
 /// video does.</item>
 /// <item>FLOATING: one refusing dim window per video screen (<see cref="TryOpen"/>: click-through set
-/// before mapping, a real transparent visual, the video restacked over it, never under WSLg), kept under
+/// before mapping, a real transparent visual, the video restacked over it, never under WSLg; on Windows a
+/// layered WS_EX_TRANSPARENT|NOACTIVATE window slotted directly under the video as WPF does), kept under
 /// every floating window and grace card twice a second. A WM that does not keep that order, or whose
 /// order cannot be read, ends Lights Down for the run (<see cref="LightsDownStackGuard"/>): it refuses
 /// rather than dim a video.</item>
@@ -75,13 +76,22 @@ internal static class LightsDownOverlay
         Func<Window, bool>? eligible = null, Func<Window, bool>? clickThrough = null,
         Func<Window, bool>? transparent = null, Func<Window, Window, bool>? below = null, Control? content = null)
     {
-        eligible ??= w => X11Overlay.BackendOf(w.TryGetPlatformHandle()) == OverlayBackend.X11
-            && X11Overlay.IsAvailable && X11Overlay.IsCompositing;
+        var backend = X11Overlay.BackendOf(video.TryGetPlatformHandle());
+        eligible ??= _ => EligibleBackend(backend, () => X11Overlay.IsAvailable && X11Overlay.IsCompositing);
+        // Windows: WS_EX_TRANSPARENT|WS_EX_NOACTIVATE|WS_EX_LAYERED through the style callback, set before the
+        // window shows (WPF LightsDownOverlay.cs:107-111); a layered transparent window passes clicks to every
+        // process under it, which an HTTRANSPARENT answer would not (AGENTS.md click-through trap).
         clickThrough ??= w => X11Overlay.SetClickThrough(w, true);
         transparent ??= w => w.ActualTransparencyLevel != WindowTransparencyLevel.None;
-        below ??= (w, v) => X11Overlay.RestackAbove(v, w);
-        // A WM that ignores restacking (WSLg) leaves the last-mapped dim window over the video.
-        if (!eligible(video) || X11Overlay.WmCannotKeepAbove) return false;
+        // Windows: the dim goes directly under the video in the topmost band, as WPF KeepBelow does
+        // (LightsDownOverlay.cs:180-199); X11 asks the WM to lift the video over the dim.
+        below ??= (w, v) => backend == OverlayBackend.Win32
+            ? w.TryGetPlatformHandle() is { Handle: var dim } && dim != IntPtr.Zero
+                && v.TryGetPlatformHandle() is { Handle: var vid } && vid != IntPtr.Zero && Win32Overlay.StackBelow(dim, vid)
+            : X11Overlay.RestackAbove(v, w);
+        // A WM that ignores restacking (WSLg) leaves the last-mapped dim window over the video. Windows keeps
+        // the order itself (SetWindowPos is synchronous), so that X11 probe does not apply there.
+        if (!eligible(video) || (backend != OverlayBackend.Win32 && X11Overlay.WmCannotKeepAbove)) return false;
 
         var w = new Window
         {
@@ -116,6 +126,11 @@ internal static class LightsDownOverlay
             return false;
         }
     }
+
+    /// <summary>Where a floating dim may open: Windows always (DWM composes every window, as WPF relies on), X11
+    /// only with a compositing window manager; anything else (headless, Wayland without X) refuses.</summary>
+    internal static bool EligibleBackend(OverlayBackend backend, Func<bool> x11Composited) =>
+        backend == OverlayBackend.Win32 || (backend == OverlayBackend.X11 && x11Composited());
 
     private static bool Wanted(MandatoryVideoOverlay v)
         => LightsDownRules.ShouldRun(EffectOn(), v.Scheduler.IsPlaying, v.LightsDownClosing, v.LightsDownHasWindows);

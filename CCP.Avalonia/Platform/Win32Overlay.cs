@@ -95,6 +95,40 @@ internal static class Win32Overlay
     internal static bool StackBelow(IntPtr hwnd, IntPtr anchor) =>
         PositionWindow(hwnd, anchor, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate);
 
+    /// <summary>Lights Down (floating) on Windows, WPF <c>LightsDownOverlay.KeepBelow</c> (Services/Super/LightsDownOverlay.cs:180-199):
+    /// walk the z-order from the top and, when the dim sits over any of <paramref name="above"/>, put it directly
+    /// under the lowest of them. SetWindowPos is synchronous, so a move that succeeded is already Below; Unknown
+    /// when the dim or one of the windows is not in the order (the Core guard refuses after two seconds of that).</summary>
+    internal static ConditioningControlPanel.SuperCore.LightsDownStack StackUnder(IntPtr me, IReadOnlyList<IntPtr> above)
+    {
+        var topDown = new List<IntPtr>();
+        var seen = new HashSet<IntPtr>();
+        for (var h = GetTopWindow(IntPtr.Zero); h != IntPtr.Zero && seen.Count < 4096 && seen.Add(h); h = GetWindow(h, 2 /* GW_HWNDNEXT */))
+            topDown.Add(h);
+        return StackUnder(me, above, topDown, StackBelow);
+    }
+
+    internal static ConditioningControlPanel.SuperCore.LightsDownStack StackUnder(IntPtr me, IReadOnlyList<IntPtr> above,
+        IReadOnlyList<IntPtr> topDown, Func<IntPtr, IntPtr, bool> insertBelow)
+    {
+        // LightsDownStackGuard.Order reads a bottom-to-top list, as X11's _NET_CLIENT_LIST_STACKING is.
+        int n = topDown.Count;
+        int BottomUp(IntPtr h) { int i = h == IntPtr.Zero ? -1 : IndexOf(topDown, h); return i < 0 ? -1 : n - 1 - i; }
+        var at = new List<int>(above.Count);
+        foreach (var a in above) at.Add(BottomUp(a));
+        var order = ConditioningControlPanel.SuperCore.LightsDownStackGuard.Order(BottomUp(me), at, out var lowest);
+        if (order != ConditioningControlPanel.SuperCore.LightsDownStack.Wrong) return order;
+        return insertBelow(me, topDown[n - 1 - lowest])
+            ? ConditioningControlPanel.SuperCore.LightsDownStack.Below
+            : ConditioningControlPanel.SuperCore.LightsDownStack.Wrong;
+    }
+
+    private static int IndexOf(IReadOnlyList<IntPtr> list, IntPtr h)
+    {
+        for (int i = 0; i < list.Count; i++) if (list[i] == h) return i;
+        return -1;
+    }
+
     /// <summary>The Windows half of <see cref="X11Overlay.RestackAbove"/>: z-order only, no activation, no
     /// geometry, no owner moves. Styles, click-through and focus are untouched.</summary>
     internal static bool Sink(IntPtr hwnd, Func<IntPtr, IntPtr, int, int, int, int, uint, bool>? position = null)
