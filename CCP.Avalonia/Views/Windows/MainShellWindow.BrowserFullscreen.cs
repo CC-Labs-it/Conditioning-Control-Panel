@@ -32,6 +32,8 @@ public partial class MainShellWindow
     private bool _browserTakeoverClosing;
     private double? _browserPreFullscreenZoom;
     private readonly BrowserFullscreenGate _browserFsGate = new();
+    private readonly List<IDisposable> _takeoverReassertTimers = new();
+    internal int PendingTakeoverReassertTimerCount => _takeoverReassertTimers.Count;
     // WPF OverlayService.cs:124-163, 595, 969-1010, 3250-3381; BrowserService.cs:575, 1417, 1506:
     // keep visible effect windows above a topmost fullscreen browser on entry, activation, 500 ms tick and exit.
     private DispatcherTimer? _browserFullscreenEffectTimer;
@@ -99,7 +101,7 @@ public partial class MainShellWindow
     {
         _browserFullscreenHost = BrowserView;
         if (_browserFullscreenHost == null) return;
-        _browserFullscreenHost.NativeFullscreenEntered += EnterBrowserFullscreen;
+        _browserFullscreenHost.NativeFullscreenEntered += BrowserFullscreenPageEntered;
         _browserFullscreenHost.NativeFullscreenExited += BrowserFullscreenPageExited;
         _browserFullscreenHost.NavigationBeginning += BrowserFullscreenNavigationStarted;
         _browserFullscreenHost.NavigationCompleted += BrowserFullscreenNavigation;
@@ -120,14 +122,51 @@ public partial class MainShellWindow
         // A later fullscreen entry belongs to the loading page, not the navigation being completed.
         if (session != null && session == _browserFullscreenSession) ExitBrowserPopoutFullscreen();
     }
+
     private void BrowserFullscreenMessage(string message)
     {
-        if (message.Trim().Trim('"') == "ccp_browser_fullscreen_off" && !HoldsTakeoverPageExit()) ExitBrowserFullscreenByUser();
+        if (message.Trim().Trim('"') != "ccp_browser_fullscreen_off" || HoldsTakeoverPageExit()) return;
+        if (_browserFullscreenWindow != null && _takeoverFallbackSession == _browserFullscreenSession)
+        {
+            ExitBrowserFullscreenByUser();
+            return;
+        }
+        QueueBrowserFullscreenRequest(false);
+    }
+
+    private void BrowserFullscreenPageEntered()
+    {
+        _browserFsGate.NoteEnterWish(Environment.TickCount64);
+        QueueBrowserFullscreenRequest(true);
     }
 
     private void BrowserFullscreenPageExited()
     {
-        if (!HoldsTakeoverPageExit()) ExitBrowserPopoutFullscreen();
+        if (!HoldsTakeoverPageExit()) QueueBrowserFullscreenRequest(false);
+    }
+
+    // WPF MainWindow.Browser.cs:3026-3069: callbacks only record the latest wish and post one drain
+    // at Normal priority, so concurrent or back-to-back flips never race or run nested inside a native callback.
+    private void QueueBrowserFullscreenRequest(bool fullscreen)
+    {
+        if (_browserFullscreenHost == null) return;
+        if (!_browserFsGate.Request(fullscreen)) return;
+        Dispatcher.UIThread.Post(DrainBrowserFullscreenRequest, DispatcherPriority.Normal);
+    }
+
+    private void DrainBrowserFullscreenRequest()
+    {
+        var wish = _browserFsGate.Take();
+        if (!BrowserFullscreenGate.ShouldApply(wish, _browserFullscreenWindow != null)) return;
+        try { HandleBrowserFullscreenChanged(wish!.Value); }
+        catch (Exception ex) { Serilog.Log.Error(ex, "Browser fullscreen change failed"); }
+    }
+
+    private void HandleBrowserFullscreenChanged(bool isFullscreen)
+    {
+        if (_browserFullscreenHost == null) return;
+        if (isFullscreen) EnterBrowserFullscreen();
+        else ExitBrowserPopoutFullscreen();
     }
 
     // WPF MainWindow.Browser.cs:2889-2895 (#1649): the reparent dropped the takeover page's fullscreen for a
@@ -135,36 +174,53 @@ public partial class MainShellWindow
     // fullscreen, so its exits are always the user's.
     private bool HoldsTakeoverPageExit()
     {
-        if (_browserFullscreenWindow == null || _takeoverFallbackSession == _browserFullscreenSession ||
+        if ((_browserFullscreenWindow != null && _takeoverFallbackSession == _browserFullscreenSession) ||
             !_browserFsGate.HoldsExit(Environment.TickCount64)) return false;
         Serilog.Log.Information("Web takeover fullscreen: page exit held during the enter");
         return true;
+    }
+
+    private void CancelTakeoverReassertTimers()
+    {
+        foreach (var timer in _takeoverReassertTimers) timer.Dispose();
+        _takeoverReassertTimers.Clear();
     }
 
     // WPF MainWindow.Browser.cs:2906-2923: ask the takeover page back into fullscreen after 700 ms and once the
     // hold is over, unless a newer enter or exit started.
     private void ReassertTakeoverFullscreenLater(WebHost host, int transition)
     {
+        CancelTakeoverReassertTimers();
         foreach (var delayMs in new[] { 700L, BrowserFullscreenGate.TakeoverHoldMs + 200 })
-            global::Avalonia.Threading.DispatcherTimer.RunOnce(() =>
+        {
+            IDisposable? handle = null;
+            handle = global::Avalonia.Threading.DispatcherTimer.RunOnce(() =>
             {
+                if (handle != null) _takeoverReassertTimers.Remove(handle);
                 if (!_browserFsGate.IsCurrent(transition) || _browserFullscreenWindow == null) return;
                 _ = host.InvokeScriptAsync(WebHostTakeover.FullscreenRecheckScript);
             }, TimeSpan.FromMilliseconds(delayMs));
+            _takeoverReassertTimers.Add(handle);
+        }
     }
 
     private void EnterBrowserFullscreen()
     {
         if (_browserFullscreenWindow != null || _browserFullscreenHost is not { } host) return;
-        var takeover = ReferenceEquals(_takeoverRetryHost, host) || BrowserMediaSession.Shared.IsTakeover;
-        CancelTakeoverGestureRetry();
-        // WPF :2821-2828 RemoteBrowserStopRule.HideBrowser: the remote card refuses page fullscreen unless the
-        // page is the controller's own video (#4423).
-        if (Named<Border>("RemoteControlOverlay")?.IsVisible == true && !_remoteBrowserVideoActive)
+        // WPF MainWindow.Browser.cs:3038-3047 RemoteBrowserStopRule.RefuseFullscreen: a late fullscreen
+        // event from a stopped page must not reopen a topmost host under the remote card, while an
+        // app-started takeover passes while armed (a stop or panic clears the arm).
+        var now = Environment.TickCount64;
+        var takeoverArmed = _browserFsGate.TakeoverArmed(now);
+        if (RemoteBrowserStopRule.RefuseFullscreen(
+            Named<Border>("RemoteControlOverlay")?.IsVisible == true, _remoteBrowserVideoActive, takeoverArmed))
         {
+            Serilog.Log.Information("Browser fullscreen refused under the remote card (no takeover armed)");
             _ = host.InvokeScriptAsync(BrowserFullscreenCleanupScript);
             return;
         }
+        var takeover = takeoverArmed || ReferenceEquals(_takeoverRetryHost, host) || BrowserMediaSession.Shared.IsTakeover;
+        CancelTakeoverGestureRetry();
         var window = _browserPopoutWindow;
         var page = BrowserPage;
         if (window == null && (page == null || !page.BrowserContainer.Children.Contains(host))) return;
@@ -185,7 +241,7 @@ public partial class MainShellWindow
         _browserFullscreenWindow = window;
         _browserFullscreenSession++;
         var transition = _browserFsGate.BeginTransition();
-        var takeoverEnter = _browserFsGate.NoteEnterApplied(Environment.TickCount64); // WPF :3181-3183
+        var takeoverEnter = _browserFsGate.NoteEnterApplied(now); // WPF :3181-3183
         _ = InstallBrowserFullscreenExitScriptAsync(host);
         _browserPreviousState = window.WindowState;
         _browserPreviousDecorations = window.WindowDecorations;
@@ -347,9 +403,12 @@ public partial class MainShellWindow
 
     internal void ExitBrowserPopoutFullscreen()
     {
-        // WPF :3320-3322: any exit (panic, teardown, Esc) ends the takeover hold and stands down its re-checks.
+        // WPF :3320-3322: any exit (panic, teardown, Esc) drops queued enters, ends the takeover hold and
+        // disposes pending re-checks.
+        CancelTakeoverGestureRetry();
         _browserFsGate.Clear();
         _browserFsGate.BeginTransition();
+        CancelTakeoverReassertTimers();
         StopBrowserFullscreenEffectTimer();
         // WPF :3389-3390: the copies go first, before the host they show, even when the host already left.
         CloseBrowserFullscreenCopies();
@@ -395,7 +454,7 @@ public partial class MainShellWindow
         ExitBrowserPopoutFullscreen();
         _browserFullscreenEffectTimer = null;
         if (_browserFullscreenHost is not { } host) return;
-        host.NativeFullscreenEntered -= EnterBrowserFullscreen;
+        host.NativeFullscreenEntered -= BrowserFullscreenPageEntered;
         host.NativeFullscreenExited -= BrowserFullscreenPageExited;
         host.NavigationBeginning -= BrowserFullscreenNavigationStarted;
         host.NavigationCompleted -= BrowserFullscreenNavigation;

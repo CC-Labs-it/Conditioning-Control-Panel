@@ -99,6 +99,8 @@ public sealed class BrowserEmbeddedFullscreenTests
             return Task.CompletedTask;
         });
 
+    private static void DrainFs() => Dispatcher.UIThread.RunJobs(DispatcherPriority.Normal);
+
     private static void AssertBackInCard(MainShellWindow shell, SettingsTabView page, WebHost host, Window window)
     {
         Assert.Null(shell.BrowserTakeoverWindow);
@@ -115,6 +117,7 @@ public sealed class BrowserEmbeddedFullscreenTests
     {
         host.SetBrowserZoom(0.5);
         host.OnNativeFullscreenEntered();
+        DrainFs();
         var window = shell.BrowserTakeoverWindow!;
         Assert.Null(shell.BrowserPopoutWindow);
         Assert.Same(host, window.Content);
@@ -136,6 +139,7 @@ public sealed class BrowserEmbeddedFullscreenTests
         Assert.Same(window, shell.BrowserTakeoverWindow);
 
         host.OnWebMessage("ccp_browser_fullscreen_off");
+        DrainFs();
         AssertBackInCard(shell, page, host, window);
         Assert.Equal(0.5, host.BrowserZoom);
     });
@@ -144,11 +148,13 @@ public sealed class BrowserEmbeddedFullscreenTests
     public Task EscapeAndClosingTheWindowBothReturnThePage() => WithShell(false, (shell, page, host, _) =>
     {
         host.OnNativeFullscreenEntered();
+        DrainFs();
         var window = shell.BrowserTakeoverWindow!;
         window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
         AssertBackInCard(shell, page, host, window);
 
         host.OnNativeFullscreenEntered();
+        DrainFs();
         var second = shell.BrowserTakeoverWindow!;
         Assert.NotSame(window, second);
         second.Close();
@@ -180,10 +186,12 @@ public sealed class BrowserEmbeddedFullscreenTests
     public Task TwoContentScreensGetALiveCopyInsteadOfADisplayClone() => WithShell(true, (shell, page, host, topo) =>
     {
         host.OnNativeFullscreenEntered();
+        DrainFs();
         var window = shell.BrowserTakeoverWindow!;
         Assert.Empty(shell.BrowserFullscreenCopies);   // queued after the switch, never inside it (WPF :3101)
         var copy = SingleCopyOnTheSecondScreen(shell, window);
         host.OnNativeFullscreenExited();
+        DrainFs();
         AssertCopiesClosed(shell, copy);
         Assert.Empty(topo.Calls);
         AssertBackInCard(shell, page, host, window);
@@ -197,11 +205,14 @@ public sealed class BrowserEmbeddedFullscreenTests
         Dispatcher.UIThread.RunJobs();
         Assert.Empty(shell.BrowserFullscreenCopies);   // a black screen is worse than no copy (WPF :93)
         host.OnNativeFullscreenExited();
+        DrainFs();
 
         int asked = 0;
         MainShellWindow.BrowserCopyThumbnail = (_, _) => { asked++; return new FakeThumb(); };
         host.OnNativeFullscreenEntered();
+        DrainFs();
         host.OnNativeFullscreenExited();
+        DrainFs();
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(0, asked);
         Assert.Empty(shell.BrowserFullscreenCopies);
@@ -219,12 +230,14 @@ public sealed class BrowserEmbeddedFullscreenTests
         Assert.Equal(0, opened);
         Assert.Empty(shell.BrowserFullscreenCopies);
         host.OnNativeFullscreenExited();
+        DrainFs();
     });
 
     [Fact]
     public Task DoubleClickingACopyLeavesFullscreen() => WithShell(true, (shell, page, host, _) =>
     {
         host.OnNativeFullscreenEntered();
+        DrainFs();
         var window = shell.BrowserTakeoverWindow!;
         var copy = SingleCopyOnTheSecondScreen(shell, window);
         copy.RaiseEvent(new TappedEventArgs(InputElement.DoubleTappedEvent, null!));
@@ -240,11 +253,13 @@ public sealed class BrowserEmbeddedFullscreenTests
         page.FindControl<Button>("BtnPopOutBrowser")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         var popout = shell.BrowserPopoutWindow!;
         host.OnNativeFullscreenEntered();
+        DrainFs();
         Assert.Null(shell.BrowserTakeoverWindow);
         Assert.Equal(WindowState.FullScreen, popout.WindowState);
         Assert.Equal(1.0, host.BrowserZoom);
         var copy = SingleCopyOnTheSecondScreen(shell, popout);
         host.OnNativeFullscreenExited();
+        DrainFs();
         Assert.Equal(0.75, host.BrowserZoom);
         AssertCopiesClosed(shell, copy);
         Assert.Empty(topo.Calls);
@@ -263,6 +278,7 @@ public sealed class BrowserEmbeddedFullscreenTests
             LockdownService.Current = lockdown;
             lockdown.Activate(TimeSpan.FromMinutes(30));
             host.OnNativeFullscreenEntered();
+            DrainFs();
             var window = shell.BrowserTakeoverWindow!;
             Assert.True(window.IsVisible);
             var copy = SingleCopyOnTheSecondScreen(shell, window);
@@ -285,6 +301,7 @@ public sealed class BrowserEmbeddedFullscreenTests
     public Task PanicLeavesDisplayTopologyUntouched() => WithShell(true, (shell, page, host, topo) =>
     {
         host.OnNativeFullscreenEntered();
+        DrainFs();
         var window = shell.BrowserTakeoverWindow!;
         PanicSurfaces.StopAll("browser fullscreen topology test", shell);
         AssertBackInCard(shell, page, host, window);
@@ -295,6 +312,7 @@ public sealed class BrowserEmbeddedFullscreenTests
     public Task EngineStopEndsEmbeddedFullscreen() => WithShell(false, (shell, page, host, _) =>
     {
         host.OnNativeFullscreenEntered();
+        DrainFs();
         var window = shell.BrowserTakeoverWindow!;
         shell.OnEngineStopped();
         AssertBackInCard(shell, page, host, window);
@@ -310,11 +328,13 @@ public sealed class BrowserEmbeddedFullscreenTests
         try
         {
             host.OnNativeFullscreenEntered();
+            DrainFs();
             Assert.Null(shell.BrowserTakeoverWindow);
             Assert.Contains(host, page.BrowserContainer.Children);
 
             Assert.Null(shell.PlayHypnotubeFromRemote("https://127.0.0.1/video/example-123.html"));
             host.OnNativeFullscreenEntered();
+            DrainFs();
             var window = shell.BrowserTakeoverWindow!;
             Assert.Same(host, window.Content);
             Assert.Equal(WindowState.FullScreen, window.WindowState);
@@ -381,8 +401,10 @@ public sealed class BrowserEmbeddedFullscreenTests
         {
             media.ReplaceSession(ConditioningControlPanel.Services.Browser.BrowserMediaSession.MediaOwner.Autonomy, takeover: true);
             host.OnNativeFullscreenEntered();
+            DrainFs();
             Assert.NotNull(shell.BrowserTakeoverWindow);
             host.OnWebMessage("ccp_browser_fullscreen_off");
+            DrainFs();
             Assert.Null(shell.BrowserTakeoverWindow);
             Assert.True(media.IsTakeover); // the page's own fsExit reports a real fullscreen exit
         }
@@ -400,10 +422,12 @@ public sealed class BrowserEmbeddedFullscreenTests
             media.ReplaceSession(ConditioningControlPanel.Services.Browser.BrowserMediaSession.MediaOwner.Autonomy, takeover: true);
             shell.ArmTakeoverGestureRetry(host);
             host.OnNativeFullscreenEntered();
+            DrainFs();
             var window = shell.BrowserTakeoverWindow!;
             host.OnNativeFullscreenExited();
             host.OnWebMessage("ccp_browser_fullscreen_off");
             shell.OnBrowserMediaMessage("{\"type\":\"fsExit\"}");
+            DrainFs();
             Assert.Same(window, shell.BrowserTakeoverWindow);
             Assert.True(media.IsTakeover);
             window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
@@ -418,11 +442,14 @@ public sealed class BrowserEmbeddedFullscreenTests
     {
         shell.ArmTakeoverGestureRetry(host);
         host.OnNativeFullscreenEntered();
+        DrainFs();
         PanicSurfaces.StopAll("takeover exit hold test", shell);
         Assert.Null(shell.BrowserTakeoverWindow);
         host.OnNativeFullscreenEntered();
+        DrainFs();
         var late = shell.BrowserTakeoverWindow!;
         host.OnNativeFullscreenExited();
+        DrainFs();
         AssertBackInCard(shell, page, host, late);
     });
 
@@ -487,6 +514,7 @@ public sealed class BrowserEmbeddedFullscreenTests
             if (mode == "session") media.ReplaceSession(ConditioningControlPanel.Services.Browser.BrowserMediaSession.MediaOwner.Autonomy, takeover: true);
             else if (mode == "armed") shell.ArmTakeoverGestureRetry(host);
             host.OnNativeFullscreenEntered();
+            DrainFs();
             Assert.Equal(expectedX, shell.BrowserTakeoverWindow!.Position.X);
         }
         finally { media.OnMediaStopped("test"); }
@@ -520,6 +548,7 @@ public sealed class BrowserEmbeddedFullscreenTests
         try
         {
             host.OnNativeFullscreenEntered();
+            DrainFs();
             Assert.Equal(expected, raised);
             Assert.True(shell.IsBrowserFullscreenEffectTimerRunning);
             Assert.Equal(TimeSpan.FromMilliseconds(500), shell.BrowserFullscreenEffectTimerInterval);
@@ -534,6 +563,7 @@ public sealed class BrowserEmbeddedFullscreenTests
 
             raised.Clear();
             host.OnWebMessage("ccp_browser_fullscreen_off");
+            DrainFs();
             Assert.False(shell.IsBrowserFullscreenEffectTimerRunning);
             Assert.Equal(expected, raised);
 
@@ -570,6 +600,7 @@ public sealed class BrowserEmbeddedFullscreenTests
             var popout = shell.BrowserPopoutWindow!;
 
             host.OnNativeFullscreenEntered();
+            DrainFs();
             Assert.Equal(expected, raised);
             Assert.True(shell.IsBrowserFullscreenEffectTimerRunning);
 
@@ -585,6 +616,7 @@ public sealed class BrowserEmbeddedFullscreenTests
 
             raised.Clear();
             host.OnNativeFullscreenExited();
+            DrainFs();
             Assert.False(shell.IsBrowserFullscreenEffectTimerRunning);
             Assert.Equal(expected, raised);
 
@@ -617,6 +649,7 @@ public sealed class BrowserEmbeddedFullscreenTests
             playingField.SetValue(CoreEngine.Video, true);
 
             host.OnNativeFullscreenEntered();
+            DrainFs();
             SimulateActivated(shell.BrowserTakeoverWindow!);
             shell.TickBrowserFullscreenEffects();
             Assert.Empty(raised);
@@ -644,6 +677,7 @@ public sealed class BrowserEmbeddedFullscreenTests
         try
         {
             host.OnNativeFullscreenEntered();
+            DrainFs();
             Assert.True(shell.IsBrowserFullscreenEffectTimerRunning);
             PanicSurfaces.StopAll("browser fullscreen raise panic test", shell);
             Assert.False(shell.IsBrowserFullscreenEffectTimerRunning);
@@ -665,6 +699,7 @@ public sealed class BrowserEmbeddedFullscreenTests
         shell.BrowserFullscreenEffectWindows = Array.Empty<Window>;
         shell.RaiseBrowserFullscreenEffect = raised.Add;
         host.OnNativeFullscreenEntered();
+        DrainFs();
         Assert.True(shell.IsBrowserFullscreenEffectTimerRunning);
         shell.BrowserTakeoverWindow!.Close();
         Assert.False(shell.IsBrowserFullscreenEffectTimerRunning);

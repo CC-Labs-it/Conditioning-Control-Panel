@@ -164,15 +164,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         CancelTakeoverGestureRetry();
                         media.OnMediaStopped("takeover-injection");
                         LockCardWindow.EndWebVideo();
-                        ExitBrowserPopoutFullscreen();
+                        _browserFsGate.Clear(); // WPF MainWindow.Browser.cs:1158: real end clears the takeover hold
+                        QueueBrowserFullscreenRequest(false);
                         break;
                     case "videoDuration":
                         _takeoverNavigationPending = false;
                         media.OnMediaPlaying(Num("seconds"));
                         break;
                     case "fsAsk":
-                        _browserFsGate.NoteTakeoverAsk(Environment.TickCount64); // WPF MainWindow.Browser.cs:1177
-                        NoteTakeoverFullscreenAsk();
+                        if (_browserFsGate.NoteTakeoverAsk(Environment.TickCount64)) // WPF MainWindow.Browser.cs:1177
+                            NoteTakeoverFullscreenAsk();
                         break;
                     case "fsDenied":
                         Log.Warning("Web takeover fullscreen refused by the page: {Reason}", Str("reason"));
@@ -184,7 +185,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         if (HoldsTakeoverPageExit()) break;
                         CancelTakeoverGestureRetry();
                         media.OnFullscreenExited();
-                        ExitBrowserPopoutFullscreen();
+                        QueueBrowserFullscreenRequest(false);
                         break;
                 }
             }
