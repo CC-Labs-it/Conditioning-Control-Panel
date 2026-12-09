@@ -77,7 +77,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (_slot == null) { base.Show(); return; }
             _stageShown = true;
             _slot.IsVisible = true;
-            _stageLease?.Raise();
+            // WPF #497: with a video up the stage already sits under it (born seated, ReassertVideoOrder); raising here would bury the clip.
+            if (SubliminalOverlay.VideoWindowCount() == 0) _stageLease?.Raise();
         }
 
         /// <summary>Move this flash's picture onto the stage of <paramref name="screen"/>. Call before

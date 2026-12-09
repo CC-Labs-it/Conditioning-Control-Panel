@@ -191,12 +191,15 @@ public sealed class SubliminalCompositorRouteTests
             var stage = Assert.Single(env.Stages);
             Assert.Equal(expected(stage), raised);
 
-            raised.Clear(); // a flash maps on top; the card and everything over it go back above
+            // A clickable flash rides the same stage (lane h7, WPF FlashLayer): raising it must leave the tint and spiral
+            // in their compositor order over or under the stage, so the last raise of each window keeps that order.
+            raised.Clear();
             Assert.True(FlashOverlay.Show(new global::Avalonia.Media.Imaging.Bitmap(global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.Open(
                     "features/flash.png")),
-                new PixelRect(10, 10, 50, 50), "flash.png", env.Owner.Screens.All[0], 1, TimeSpan.Zero,
+                new PixelRect(10, 10, 50, 50), "flash.png", ScreenList.Enumerate(env.Owner)[0], 1, TimeSpan.Zero,
                 TimeSpan.FromSeconds(6), true, false, 0));
-            Assert.Equal(expected(stage), raised);
+            Assert.Same(stage, FlashOverlay.Active[^1].Window.StageWindow);
+            Assert.Equal(expected(stage), expected(stage).OrderBy(w => raised.LastIndexOf(w)).ToArray());
 
             // A passive flash joins the card's stage (WPF FlashLayer.cs:139, Flash 30, under SubliminalLayer.cs:161,
             // Subliminal 40, under SpiralLayer.cs:29, Spiral 60): its stage raise (with an over tint's re-sort)
@@ -214,7 +217,7 @@ public sealed class SubliminalCompositorRouteTests
             raised.Clear();
             Assert.True(FlashOverlay.Show(new global::Avalonia.Media.Imaging.Bitmap(global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.Open(
                     "features/flash.png")),
-                new PixelRect(10, 10, 50, 50), "flash-video.png", env.Owner.Screens.All[0], 1, TimeSpan.Zero,
+                new PixelRect(10, 10, 50, 50), "flash-video.png", ScreenList.Enumerate(env.Owner)[0], 1, TimeSpan.Zero,
                 TimeSpan.FromSeconds(6), true, false, 0));
             Assert.Empty(raised);
             env.Videos = 0;
@@ -223,9 +226,11 @@ public sealed class SubliminalCompositorRouteTests
             raised.Clear();
             Assert.True(FlashOverlay.Show(new global::Avalonia.Media.Imaging.Bitmap(global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.Open(
                     "features/flash.png")),
-                new PixelRect(10, 10, 50, 50), "flash2.png", env.Owner.Screens.All[0], 1, TimeSpan.Zero,
+                new PixelRect(10, 10, 50, 50), "flash2.png", ScreenList.Enumerate(env.Owner)[0], 1, TimeSpan.Zero,
                 TimeSpan.FromSeconds(6), true, false, 0));
-            Assert.Empty(raised);
+            // A staged flash lifts only its own stage (a show edge, as WPF's host), with an over tint kept above it.
+            Assert.IsType<SharedOverlayStageWindow>(raised[0]);
+            Assert.Equal(tintUnder ? new Window[] { raised[0] } : new Window[] { raised[0], tint }, raised);
         }
         finally
         {
