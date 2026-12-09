@@ -188,10 +188,11 @@
                     <rows:RowValue Grid.Column="2" x:Name="TxtPinkComfortLimit" Text="10%"/>
                 </Grid>
 
-                <!-- Lighter effects (Avalonia head only, lane perf 2026-11-06; WPF has no software tier).
-                     Item order IS the LighterEffectsMode ordinal (Auto=0, On=1, Off=2) - never reorder.
+                <!-- Lighter effects (LINUX ONLY, lane perf 2026-11-06; WPF has no software tier, so the row is
+                     hidden on Windows by SoftwareRender.LinuxTier in code-behind). Item order IS the
+                     LighterEffectsMode ordinal (Auto=0, On=1, Off=2) - never reorder.
                      Auto takes WPF's Performance-mode FX tier when Skia draws on the CPU (no GPU). -->
-                <Grid Theme="{StaticResource OptionRow}" Margin="0,2,0,0" ColumnDefinitions="*,Auto"
+                <Grid x:Name="RowLighterEffects" Theme="{StaticResource OptionRow}" Margin="0,2,0,0" ColumnDefinitions="*,Auto"
                       ToolTip.Tip="{loc:Str tooltip_lighter_effects}">
                     <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_lighter_effects}" Emblem="Perf" Margin="0,0,14,0"/>
                     <ComboBox Grid.Column="1" x:Name="CmbLighterEffects"

@@ -84,6 +84,41 @@ public sealed class PerformanceSettingsWiringTests
         return Task.CompletedTask;
     });
 
+    /// <summary>Audit c22 #2: WPF ChkAutoPerformance_Changed (MainWindow.UiUpdates.cs:2343-2351) raises
+    /// MotionFx.AmbientChanged once and the snow follows it (WinterSeason re-raises Changed on it). Here the
+    /// same: one motion-gate raise, which App.SeedWinter forwards, so the snow hears it exactly once.</summary>
+    [Fact]
+    public Task AutoPerformanceTellsTheSnowOnceThroughTheMotionGate() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        EnsureApp();
+        global::ConditioningControlPanel.Avalonia.App.SeedWinter();
+        var s = CoreSettings.Current;
+        var auto = s.AutoPerformanceMode;
+        Window? w = null;
+        int winter = 0;
+        void OnWinter() => winter++;
+        global::ConditioningControlPanel.Services.Season.WinterSeason.Changed += OnWinter;
+        try
+        {
+            s.AutoPerformanceMode = true;
+            var section = new PerformanceSettingsSection();
+            w = new Window { Content = section, Width = 700, Height = 1400 };
+            w.Show();
+            Dispatcher.UIThread.RunJobs();
+            winter = 0;
+            section.FindControl<CheckBox>("ChkAutoPerformance")!.IsChecked = false;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(1, winter);
+        }
+        finally
+        {
+            global::ConditioningControlPanel.Services.Season.WinterSeason.Changed -= OnWinter;
+            w?.Close();
+            s.AutoPerformanceMode = auto;
+        }
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task HwDecodeBoxFollowsTheMonitorsEditor() => AvaloniaTestDispatcher.RunAsync(() =>
     {
