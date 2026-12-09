@@ -885,10 +885,11 @@
       </Grid>
 
       <!-- The badge sits OUTSIDE the flip host so it stays legible while the plate is edge-on
-           mid-turn. Top-right because the FREE TODAY price tag owns the card's top-left. -->
+           mid-turn. Top-right because the FREE TODAY price tag owns the card's top-left.
+           No BoxShadow on the scaling badge (MysteryGlow behind it provides the gold halo without
+           re-rasterizing a shadow at 30 Hz). -->
       <Border x:Name="MysteryBadge"
               Grid.Row="1" Grid.Column="0" ZIndex="12" IsHitTestVisible="False"
-              BoxShadow="0 0 10 0 #D9FFD54A"
               HorizontalAlignment="Right" VerticalAlignment="Top"
               Margin="0,2,2,0" Padding="8,3,8,4" CornerRadius="8"
               RenderTransformOrigin="50%,50%">
@@ -920,25 +921,23 @@
            rather than inside FeatureCard so the card control stays generic. IsHitTestVisible
            =False - clicks land on the card. Glow colour is the Fx colour, so a mod switch
            re-themes the CTA with zero code. -->
-      <TextBlock x:Name="VaultCta"
-                 Grid.Row="3" Grid.Column="0" Grid.ColumnSpan="2"
-                 Text="{loc:Str mosaic_vault_cta}"
-                 IsHitTestVisible="False" ZIndex="12"
-                 HorizontalAlignment="Center" VerticalAlignment="Center"
-                 TextAlignment="Center" TextWrapping="Wrap" MaxWidth="330"
-                 Foreground="White" FontSize="17" FontWeight="Black"
-                 RenderTransformOrigin="50%,50%">
-        <TextBlock.RenderTransform>
+      <fx:GlowTextBlock x:Name="VaultCta"
+                        Grid.Row="3" Grid.Column="0" Grid.ColumnSpan="2"
+                        Text="{loc:Str mosaic_vault_cta}"
+                        IsHitTestVisible="False" ZIndex="12"
+                        HorizontalAlignment="Center" VerticalAlignment="Center"
+                        TextAlignment="Center" TextWrapping="Wrap" MaxWidth="330"
+                        Foreground="White" FontSize="17" FontWeight="Black"
+                        RenderTransformOrigin="50%,50%"
+                        GlowColor="{DynamicResource FxGlowColor}"
+                        GlowRadius="14" GlowOpacity="0.95">
+        <fx:GlowTextBlock.RenderTransform>
           <TransformGroup>
             <ScaleTransform ScaleX="1" ScaleY="1"/>
             <RotateTransform Angle="-7"/>
           </TransformGroup>
-        </TextBlock.RenderTransform>
-        <TextBlock.Effect>
-          <DropShadowEffect Color="{DynamicResource FxGlowColor}"
-                            BlurRadius="14" OffsetX="0" OffsetY="0" Opacity="0.95"/>
-        </TextBlock.Effect>
-      </TextBlock>
+        </fx:GlowTextBlock.RenderTransform>
+      </fx:GlowTextBlock>
       <features:FeatureCard Grid.Row="3" Grid.Column="2" x:Name="CardBubblePop" DashboardDepth="True" DimWhenInactive="True" Icon="/Resources/features/Bubble_pop.png"
                             Title="Bubble Pop"
                             HelpSectionId="BubblePop" Super="InnerBloom"/>
@@ -1551,13 +1550,8 @@
             BoxShadow="0 0 15 0 #80FF1493">
       <!-- BoxShadow, not a DropShadowEffect: the strip below scrolls on the 30 fps beat, and an Effect
            over a moving child re-rasterises its blur every frame (SettingsTabView.Marquee.cs). -->
-      <!-- Chrome FX edge fade. The mask CANNOT live on MarqueeCanvas: a relative-mapped
-           OpacityMask is stretched over the masked visual's own bounds, and the canvas's bounds
-           are its overflowing child - a marquee string thousands of pixels wide. A 6% fade of
-           THAT is hundreds of pixels off-screen, which is exactly why the fade was invisible in
-           the shipped build. Two changes fix it for good: the mask lives on this wrapper, whose
-           only child clips itself, and the brush is rebuilt in code with absolute mapping
-           (MarqueeFadeHost_SizeChanged) so the fade is a genuine ~40px at each end. -->
+      <!-- Chrome FX edge fade: two static 40px gradient overlays matching MarqueeBanner's #1A0A1A
+           ground, avoiding a per-frame OpacityMask SaveLayer over the scrolling ticker. -->
       <Grid x:Name="MarqueeFadeHost" ClipToBounds="True">
         <Canvas x:Name="MarqueeCanvas" ClipToBounds="True">
           <!-- Text comes from SettingsTabView.Marquee.cs (the saved message); no {loc:Str} under it.
@@ -1577,6 +1571,22 @@
             <TranslateTransform/>
           </Grid.RenderTransform>
         </Grid>
+        <Border Width="40" HorizontalAlignment="Left" IsHitTestVisible="False">
+          <Border.Background>
+            <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+              <GradientStop Color="#FF1A0A1A" Offset="0"/>
+              <GradientStop Color="#001A0A1A" Offset="1"/>
+            </LinearGradientBrush>
+          </Border.Background>
+        </Border>
+        <Border Width="40" HorizontalAlignment="Right" IsHitTestVisible="False">
+          <Border.Background>
+            <LinearGradientBrush StartPoint="100%,0%" EndPoint="0%,0%">
+              <GradientStop Color="#FF1A0A1A" Offset="0"/>
+              <GradientStop Color="#001A0A1A" Offset="1"/>
+            </LinearGradientBrush>
+          </Border.Background>
+        </Border>
       </Grid>
     </Border>
   </Grid>

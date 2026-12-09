@@ -91,6 +91,28 @@ public sealed class WinterLayerTests
     });
 
     [Fact]
+    public void GpuAtlasDraw_RendersFineSnowDirectlyWithoutCpuOffscreenSurface() => AvaloniaTestDispatcher.Run(() =>
+    {
+        using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20));
+        var (win, layer) = ShowLayer(scope); layer.Tick(0.033f); Assert.True(layer.FlakeCount > 0);
+        using var surf = SKSurface.Create(new SKImageInfo(640, 360, SKColorType.Bgra8888, SKAlphaType.Premul));
+        surf.Canvas.Clear(SKColors.Transparent);
+        layer.Draw(null, surf.Canvas, gpuLease: true);
+        Assert.True(layer.GpuAtlasDots > 0);
+        Assert.True(AlphaSum(surf) > 0);
+        Assert.Equal(0, layer.SplatDots);
+        Assert.False(layer.HasCpuOffscreen);
+        Assert.True(layer.HasGpuDot);
+        int dotsBefore = layer.GpuAtlasDots;
+        surf.Canvas.Clear(SKColors.Transparent);
+        layer.DrawFlakesGpu(surf.Canvas);
+        Assert.True(layer.GpuAtlasDots > dotsBefore);
+        win.Close();
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(layer.HasGpuDot);
+    });
+
+    [Fact]
     public void SnowfallOff_FadesOutOver1400ms_ThenClears() => AvaloniaTestDispatcher.Run(() =>
     {
         using var scope = new WinterSettingsCardTests.WinterScope(new DateTime(2026, 12, 20));

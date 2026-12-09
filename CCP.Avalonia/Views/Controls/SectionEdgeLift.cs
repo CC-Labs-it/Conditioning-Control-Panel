@@ -66,6 +66,7 @@ public sealed class SectionEdgeLift : Grid
 
     internal void Paint(Color color, int ms)
     {
+        var clear = Color.FromArgb(0, color.R, color.G, color.B);
         for (int i = 0; i < 4; i++)
         {
             _bands[i].Transitions = ms <= 0 ? null : new global::Avalonia.Animation.Transitions
@@ -73,12 +74,11 @@ public sealed class SectionEdgeLift : Grid
                 new global::Avalonia.Animation.BrushTransition { Property = Border.BackgroundProperty,
                     Duration = TimeSpan.FromMilliseconds(ms), Easing = new global::Avalonia.Animation.Easings.QuadraticEaseOut() },
             };
-            _bands[i].Background = new SolidColorBrush(color);
-            _bands[i].OpacityMask = new LinearGradientBrush
+            _bands[i].Background = new LinearGradientBrush
             {
                 StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
                 EndPoint = new RelativePoint(i % 2 == 0 ? 1 : 0, i % 2 == 0 ? 0 : 1, RelativeUnit.Relative),
-                GradientStops = { new GradientStop(Colors.Transparent, 0.4), new GradientStop(Colors.Black, 0.5), new GradientStop(Colors.Transparent, 0.6) },
+                GradientStops = { new GradientStop(clear, 0.4), new GradientStop(color, 0.5), new GradientStop(clear, 0.6) },
             };
         }
     }

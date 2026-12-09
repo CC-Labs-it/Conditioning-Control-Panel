@@ -21,7 +21,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             // Owner decision (lane perf, 2026-11-06): on the CPU path (the lighter-effects tier) the idle bob
             // holds still; each bob frame repaints the whole tube window there. Speech, bounces and the other
             // animation states are not this loop and keep playing. With a GPU it is WPF's ungated bob.
-            if (global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.SoftwareFloorHoldsIdleLoops) return;
+            if (_floatPausedForRain || global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.SoftwareFloorHoldsIdleLoops) return;
             BeatLoop? loop = null;
             FloatingFrame = seconds =>
             {
@@ -72,10 +72,30 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
 
         /// <summary>The bob was asked for (shown and attached), whether or not it is moving right now.</summary>
         private bool _floatWanted;
+        private bool _floatPausedForRain;
         private bool _floatGateHooked;
 
         /// <summary>True while the idle bob is actually moving (tests).</summary>
         internal bool IsFloating => _floatLoop != null;
+
+        internal void PauseFloatingForRain()
+        {
+            _floatPausedForRain = true;
+            if (_floatLoop == null) return;
+            _floatLoop.Stop();
+            _floatLoop = null;
+            FloatingFrame = null;
+            _avatarFloat.Y = 0;
+        }
+
+        internal void ResumeFloatingAfterRain()
+        {
+            if (!_floatPausedForRain) return;
+            _floatPausedForRain = false;
+            if (_floatWanted && _floatLoop == null
+                && !global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.SoftwareFloorHoldsIdleLoops)
+                StartFloatingAnimation();
+        }
 
         private void HookFloatGate()
         {
@@ -89,7 +109,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         private void OnFloatGate()
         {
             if (!_floatWanted) return;
-            bool hold = global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.SoftwareFloorHoldsIdleLoops;
+            bool hold = _floatPausedForRain || global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.SoftwareFloorHoldsIdleLoops;
             if (hold && _floatLoop != null)
             {
                 _floatLoop.Stop();

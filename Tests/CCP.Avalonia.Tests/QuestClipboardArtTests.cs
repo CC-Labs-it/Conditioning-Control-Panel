@@ -196,6 +196,7 @@ public sealed class QuestClipboardArtTests
         Assert.InRange((int)pixels[at + 2], alpha - 1, alpha + 1);
         Assert.InRange((int)pixels[at + 1], (int)Math.Round(alpha * 201.0 / 255) - 1, (int)Math.Round(alpha * 201.0 / 255) + 1);
         Assert.InRange((int)pixels[at], (int)Math.Round(alpha * 74.0 / 255) - 1, (int)Math.Round(alpha * 74.0 / 255) + 1);
+        Assert.All(Raster(d => { using var pose = d.PushTransform(Matrix.CreateTranslation(100, 100)); QuestsArtView.PaintHalo(d, 100, 40, double.NaN); }), b => Assert.Equal(0, b));
         return Task.CompletedTask;
     });
 }

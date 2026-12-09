@@ -113,17 +113,29 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
     public sealed class TopLevelFrameSource : IFrameSource
     {
         private static readonly ConditionalWeakTable<TopLevel, TopLevelFrameSource> Table = new();
+        // Process-wide shared beats keyed by interval ms: active windows (e.g. MainShellWindow +
+        // AvatarTubeWindow) share one beat epoch and park timer so they request frames in phase
+        // instead of waking the render thread out of phase at 2x the rate.
+        private static readonly Dictionary<long, SharedBeat> SharedBeats = new();
+        private static readonly List<WeakReference<TopLevelFrameSource>> ActiveSources = new();
 
         private readonly WeakReference<TopLevel> _top;
         private readonly List<Action<TimeSpan>> _subs = new();
+        private readonly Dictionary<long, (long Epoch, long FrameSeq)> _lastWindowBeat = new();
         private Action<TimeSpan>[] _snapshot = Array.Empty<Action<TimeSpan>>();
         private bool _requested;
+        private bool _closed;
+        private long _frameSeq;
+        private SharedBeat? _parkedOn;
         private readonly Action<TimeSpan> _callback;
+        internal Action<TopLevel, Action<TimeSpan>>? RequestFrameOverride;
 
         private TopLevelFrameSource(TopLevel top)
         {
             _top = new WeakReference<TopLevel>(top);
             _callback = OnFrame;
+            if (top.PlatformImpl == null) _closed = true;
+            else top.Closed += OnTopClosed;
         }
 
         public static TopLevelFrameSource For(TopLevel top) => Table.GetValue(top, t => new TopLevelFrameSource(t));
@@ -142,15 +154,90 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
 
         public void Subscribe(Action<TimeSpan> onFrame)
         {
+            if (_closed) return;
+            if (!_top.TryGetTarget(out var top) || top.PlatformImpl == null) { OnTopClosed(top, EventArgs.Empty); return; }
             if (_subs.Contains(onFrame)) return;
             _subs.Add(onFrame);
             _snapshot = _subs.ToArray();
+            AddActiveSource(this);
             Request();
         }
 
         public void Unsubscribe(Action<TimeSpan> onFrame)
         {
-            if (_subs.Remove(onFrame)) _snapshot = _subs.ToArray();
+            if (!_subs.Remove(onFrame)) return;
+            _snapshot = _subs.ToArray();
+            if (_subs.Count == 0) GoIdle();
+        }
+
+        private void OnTopClosed(object? sender, EventArgs e)
+        {
+            if (sender is TopLevel top) top.Closed -= OnTopClosed;
+            _closed = true;
+            _requested = false;
+            _subs.Clear();
+            _snapshot = Array.Empty<Action<TimeSpan>>();
+            GoIdle();
+        }
+
+        private void GoIdle()
+        {
+            Unpark();
+            Wake(false);
+            _lastWindowBeat.Clear();
+            if (RemoveActiveSource(this) == 0) ClearSharedBeats();
+        }
+
+        private static void AddActiveSource(TopLevelFrameSource src)
+        {
+            bool found = false;
+            for (int i = ActiveSources.Count - 1; i >= 0; i--)
+            {
+                if (!ActiveSources[i].TryGetTarget(out var target)) ActiveSources.RemoveAt(i);
+                else if (ReferenceEquals(target, src)) found = true;
+            }
+            if (!found) ActiveSources.Add(new WeakReference<TopLevelFrameSource>(src));
+        }
+
+        private static int RemoveActiveSource(TopLevelFrameSource src)
+        {
+            for (int i = ActiveSources.Count - 1; i >= 0; i--)
+            {
+                if (!ActiveSources[i].TryGetTarget(out var target) || ReferenceEquals(target, src))
+                    ActiveSources.RemoveAt(i);
+            }
+            return ActiveSources.Count;
+        }
+
+        internal static int ActiveSourceCountForTests
+        {
+            get
+            {
+                for (int i = ActiveSources.Count - 1; i >= 0; i--)
+                    if (!ActiveSources[i].TryGetTarget(out _)) ActiveSources.RemoveAt(i);
+                return ActiveSources.Count;
+            }
+        }
+
+        private static void ClearSharedBeats()
+        {
+            foreach (var beat in SharedBeats.Values) beat.Stop();
+            SharedBeats.Clear();
+        }
+
+        /// <summary>Test isolation hook: stops every shared beat timer and clears process-wide epochs.</summary>
+        internal static void ResetSharedBeatsForTests()
+        {
+            foreach (var wr in ActiveSources.ToArray())
+            {
+                if (wr.TryGetTarget(out var src))
+                {
+                    src.Unpark();
+                    src._lastWindowBeat.Clear();
+                }
+            }
+            ActiveSources.Clear();
+            ClearSharedBeats();
         }
 
         /// <summary>Frames requested by every window's clocks since start (PerfBench idle rate, tests).</summary>
@@ -158,13 +245,22 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
 
         private void Request()
         {
-            _park?.Stop();
+            Unpark();
             Wake(false);
-            if (_requested || _subs.Count == 0) return;
-            if (!_top.TryGetTarget(out var top)) return;
+            if (_closed || _requested || _subs.Count == 0) return;
+            if (!_top.TryGetTarget(out var top) || top.PlatformImpl == null) { OnTopClosed(top, EventArgs.Empty); return; }
             _requested = true;
             System.Threading.Interlocked.Increment(ref FrameRequests);
-            top.RequestAnimationFrame(_callback);
+            try
+            {
+                if (RequestFrameOverride != null) RequestFrameOverride(top, _callback);
+                else top.RequestAnimationFrame(_callback);
+            }
+            catch
+            {
+                _requested = false;
+                throw;
+            }
         }
 
         /// <summary>True when <paramref name="clock"/>'s owner draws nothing on this window: detached or moved off it,
@@ -181,7 +277,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
         // an attach, a tab switch) runs a layout pass, and a restore changes WindowState; either wakes the source.
         private void Sleep(TopLevel top)
         {
-            if (_asleep) return;
+            if (_asleep || _closed) return;
             _asleep = true;
             top.LayoutUpdated += OnWake;
             top.PropertyChanged += OnTopChanged;
@@ -203,42 +299,152 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
                 top.LayoutUpdated -= OnWake;
                 top.PropertyChanged -= OnTopChanged;
             }
-            if (request) Request();
+            if (request && !_closed) Request();
         }
 
         /// <summary>True while every listener is gated and the source waits for a show or restore (tests).</summary>
         internal bool IsAsleep => _asleep;
 
-        // ---- the shared beat (Home lag, 2026-10-09) -------------------------------------------
+        // ---- the shared beat (Home lag, 2026-10-09; cross-window coalescing, 2026-12-08) -----
         //
-        // Every clock used to gate on its own FrameGate, so two 30 fps clocks on one window (the
-        // Home fog and the logo dial) could tick on ALTERNATE 60 Hz frames: the compositor then ran
-        // 60 times a second and each frame repainted the whole dashboard under the fog. Clocks of
-        // the same rate on one window now share one gate, so they tick on the same frames and the
-        // window composes 30 frames a second. A clock that starts mid-beat waits for the next one
-        // (at most one interval); a clock alone behaves exactly as before.
+        // Clocks of the same interval share one process-wide FrameGate, epoch and park timer across
+        // all active windows so MainShellWindow and AvatarTubeWindow request frames in phase at 30 Hz
+        // instead of waking the shared render thread out of phase at 60 Hz.
 
-        private readonly Dictionary<long, (FrameGate Gate, TimeSpan Frame, bool Due)> _beats = new();
+        internal sealed class SharedBeat
+        {
+            public readonly FrameGate Gate;
+            public TimeSpan Frame = TimeSpan.MinValue;
+            public long Epoch;
+            public TimeSpan EpochTime = TimeSpan.MinValue;
+            public TimeSpan TargetDue = TimeSpan.MinValue;
+            public DispatcherTimer? Timer;
+            public readonly List<WeakReference<TopLevelFrameSource>> Parked = new();
 
-        /// <summary>True when the beat for <paramref name="own"/>'s interval is due on this frame.</summary>
+            public SharedBeat(TimeSpan interval) => Gate = new FrameGate { Interval = interval };
+
+            public void Park(TopLevelFrameSource src, TimeSpan due, TimeSpan wait)
+            {
+                PruneDead();
+                if (!Contains(src)) Parked.Add(new WeakReference<TopLevelFrameSource>(src));
+                if (Timer == null)
+                {
+                    Timer = new DispatcherTimer(DispatcherPriority.Render);
+                    Timer.Tick += (_, _) => OnTimerTick();
+                }
+                if (!Timer.IsEnabled || due < TargetDue)
+                {
+                    if (Timer.IsEnabled) Timer.Stop();
+                    TargetDue = due;
+                    Timer.Interval = wait;
+                    Timer.Start();
+                }
+            }
+
+            public void Unpark(TopLevelFrameSource src)
+            {
+                for (int i = Parked.Count - 1; i >= 0; i--)
+                {
+                    if (!Parked[i].TryGetTarget(out var target) || ReferenceEquals(target, src))
+                        Parked.RemoveAt(i);
+                }
+                if (Parked.Count == 0) Stop();
+            }
+
+            public void Stop()
+            {
+                Timer?.Stop();
+                TargetDue = TimeSpan.MinValue;
+                foreach (var wr in Parked)
+                    if (wr.TryGetTarget(out var target) && target._parkedOn == this) target._parkedOn = null;
+                Parked.Clear();
+            }
+
+            private bool Contains(TopLevelFrameSource src)
+            {
+                foreach (var wr in Parked)
+                    if (wr.TryGetTarget(out var target) && ReferenceEquals(target, src)) return true;
+                return false;
+            }
+
+            private void PruneDead()
+            {
+                for (int i = Parked.Count - 1; i >= 0; i--)
+                    if (!Parked[i].TryGetTarget(out _)) Parked.RemoveAt(i);
+            }
+
+            private void OnTimerTick()
+            {
+                Timer?.Stop();
+                TargetDue = TimeSpan.MinValue;
+                var wake = new List<TopLevelFrameSource>(Parked.Count);
+                foreach (var wr in Parked)
+                {
+                    if (wr.TryGetTarget(out var target))
+                    {
+                        if (target._parkedOn == this) target._parkedOn = null;
+                        wake.Add(target);
+                    }
+                }
+                Parked.Clear();
+                foreach (var target in wake)
+                {
+                    try { target.OnSharedBeatWake(this); }
+                    catch (Exception ex) { Serilog.Log.Debug("FrameClock shared beat wake: {E}", ex.Message); }
+                }
+            }
+        }
+
+        private void Unpark()
+        {
+            if (_parkedOn == null) return;
+            var beat = _parkedOn;
+            _parkedOn = null;
+            beat.Unpark(this);
+        }
+
+        private void OnSharedBeatWake(SharedBeat beat)
+        {
+            if (_parkedOn == beat) _parkedOn = null;
+            if (_closed) return;
+            Request();
+        }
+
+        /// <summary>True when the shared beat for <paramref name="own"/>'s interval is due on this frame.</summary>
         internal bool BeatDue(FrameGate own, TimeSpan now)
         {
             long key = (long)Math.Round(own.Interval.TotalMilliseconds);
-            if (!_beats.TryGetValue(key, out var beat))
-                beat = (new FrameGate { Interval = own.Interval }, TimeSpan.MinValue, false);
+            if (!SharedBeats.TryGetValue(key, out var beat))
+                SharedBeats[key] = beat = new SharedBeat(own.Interval);
             if (beat.Frame != now)
             {
-                beat = (beat.Gate, now, beat.Gate.Due(now));
-                if (beat.Due && Platform.SoftwareRender.FrameStats) System.Threading.Interlocked.Increment(ref Platform.SoftwareRender.BeatTicks);
+                beat.Frame = now;
+                if (beat.Gate.Due(now))
+                {
+                    beat.Epoch++;
+                    beat.EpochTime = now;
+                    if (Platform.SoftwareRender.FrameStats)
+                        System.Threading.Interlocked.Increment(ref Platform.SoftwareRender.BeatTicks);
+                }
             }
-            _beats[key] = beat;
-            return beat.Due;
+            if (beat.Epoch == 0) return false;
+            if (_lastWindowBeat.TryGetValue(key, out var seen))
+            {
+                if (seen.FrameSeq == _frameSeq) return true;
+                if (seen.Epoch == beat.Epoch) return false;
+            }
+            if ((now - beat.EpochTime).TotalMilliseconds > FrameGate.SlackMs) return false;
+            _lastWindowBeat[key] = (beat.Epoch, _frameSeq);
+            return true;
         }
 
         private void OnFrame(TimeSpan now)
         {
+            if (_closed) { _requested = false; return; }
+            _frameSeq++;
             foreach (var s in _snapshot)
             {
+                if (_closed) break;
                 try { s(now); }
                 catch (Exception ex) { Serilog.Log.Debug("FrameClock subscriber: {E}", ex.Message); }
             }
@@ -246,49 +452,44 @@ namespace ConditioningControlPanel.Avalonia.Controls.Fx
             // the next pulse and its animation timer (or the compositor) brings that pulse round.
             // Posting the re-arm instead schedules an immediate render op and spins the dispatcher.
             _requested = false;
-            var wait = UntilNextBeat(now);
+            if (_closed || _subs.Count == 0) return;
+            var wait = UntilNextBeat(now, out var due, out var beat);
             if (wait <= TimeSpan.Zero) { Request(); return; }
             if (wait == TimeSpan.MaxValue)
             {
-                if (_subs.Count > 0 && _top.TryGetTarget(out var top)) Sleep(top);
+                if (!_closed && _subs.Count > 0 && _top.TryGetTarget(out var top) && top.PlatformImpl != null) Sleep(top);
                 return;
             }
-            // Nothing is due before the next beat: park instead of asking for every frame in between.
-            // Avalonia's X11 loop runs at the FASTEST monitor's refresh (360 Hz on the owner's PC), so 30 fps
-            // clocks re-arming each frame kept it at 360 ticks/s for 30 useful ones (real-app-perf 2026-11-11).
-            // WPF's DesiredFrameRate throttles its render loop the same way. An idle loop restarts on request,
-            // so the frame lands right at the beat.
-            if (_park == null)
-            {
-                _park = new DispatcherTimer(DispatcherPriority.Render);
-                _park.Tick += (_, _) => Request();
-            }
-            _park.Interval = wait;
-            _park.Start();
+            // Nothing is due before the next beat: park on the shared beat timer so every window at
+            // this interval wakes on the same dispatcher tick instead of asking for frames out of phase.
+            Unpark();
+            _parkedOn = beat;
+            beat!.Park(this, due, wait);
         }
 
-        private DispatcherTimer? _park;
+        /// <summary>True while the source waits on a shared timer for the next beat instead of a frame (tests).</summary>
+        internal bool IsParked => _parkedOn?.Timer?.IsEnabled == true;
 
-        /// <summary>True while the source waits on a timer for the next beat instead of a frame (tests).</summary>
-        internal bool IsParked => _park?.IsEnabled == true;
-
-        /// <summary>The one-shot timer a parked source waits on (tests).</summary>
-        internal DispatcherTimer? ParkTimer => _park;
+        /// <summary>The shared one-shot timer a parked source waits on (tests).</summary>
+        internal DispatcherTimer? ParkTimer => _parkedOn?.Timer;
 
         /// <summary>How long after <paramref name="now"/> the first listener can tick; zero when one may tick on
         /// the very next frame (a raw subscriber, a clock that never ticked, or a beat within 2 ms);
         /// <see cref="TimeSpan.MaxValue"/> when every listener is gated.</summary>
-        internal TimeSpan UntilNextBeat(TimeSpan now)
+        internal TimeSpan UntilNextBeat(TimeSpan now) => UntilNextBeat(now, out _, out _);
+
+        private TimeSpan UntilNextBeat(TimeSpan now, out TimeSpan due, out SharedBeat? earliestBeat)
         {
-            var due = TimeSpan.MaxValue;
+            due = TimeSpan.MaxValue;
+            earliestBeat = null;
             foreach (var s in _snapshot)
             {
                 if (s.Target is not FrameClock c) return TimeSpan.Zero;
                 if (!c.IsEnabled || Gated(c)) continue;
-                if (!_beats.TryGetValue((long)Math.Round(c.Interval.TotalMilliseconds), out var beat)) return TimeSpan.Zero;
+                if (!SharedBeats.TryGetValue((long)Math.Round(c.Interval.TotalMilliseconds), out var beat)) return TimeSpan.Zero;
                 var next = beat.Gate.NextDue;
                 if (next == TimeSpan.MinValue) return TimeSpan.Zero;
-                if (next < due) due = next;
+                if (next < due) { due = next; earliestBeat = beat; }
             }
             if (due == TimeSpan.MaxValue) return due;
             // +1 ms so a timer that fires a hair early does not bring a frame that is not due yet.

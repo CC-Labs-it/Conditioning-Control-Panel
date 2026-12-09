@@ -1,8 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
 using Avalonia.Media;
-using Avalonia.Media.Imaging;
 using ConditioningControlPanel.Services.UI;
 using ConditioningControlPanel.Services.UI.EdgeEffects;
 using Serilog;
@@ -14,8 +14,8 @@ namespace ConditioningControlPanel.Avalonia.Controls
     /// PORTED from ConditioningControlPanel/Controls/AmbientFxCanvas.EdgeFog.cs:184 (nav polish 11):
     /// the section edge's fog puffs and dust on one window-edge strip, numbers from Core
     /// <see cref="EdgeFogMath"/>. WPF drew its white 160/128 px sprites through an SKColorFilter
-    /// under SKBlendMode.Plus on the SKElement's own surface; here each sprite is baked in the tint
-    /// (when the hue moves, as WPF rebuilt its filter) and drawn Plus inside a layer (DrawEdgeFog).
+    /// under SKBlendMode.Plus on the SKElement's own surface; here both EdgeFog and EdgeDrift emit
+    /// into <see cref="PlusDrawOp"/> so Skia composites them in one SaveLayer per strip.
     /// </summary>
     public partial class AmbientFxCanvas
     {
@@ -31,8 +31,9 @@ namespace ConditioningControlPanel.Avalonia.Controls
         // The fog's own tint, crossfaded by SetEdgeFog; the embers keep Retint's instant swap.
         private Color _fogFrom, _fogTo, _fogNow;
         private float _fogGainFrom = 1f, _fogGainTo = 1f, _fogGainNow = 1f, _fogFadeT, _fogFadeDur;
-        private Color? _fogBakedFor;
-        private RenderTargetBitmap? _fogBigDot, _fogSmallDot, _grainDot;
+        private Color? _fogBrushesFor;
+        private Color _grainColor;
+        private IBrush? _fogBigFallback, _fogSmallFallback, _grainFallback;
 
         internal int GrainCount => _grainN; internal int FogPuffCount => _fogN;
         internal (Color Tint, float Gain) FogPaint => (_fogNow, _fogGainNow);
@@ -185,43 +186,26 @@ namespace ConditioningControlPanel.Avalonia.Controls
             return n;
         }
 
-        private void BakeFogDots()
+        private void EnsureFogBrushes()
         {
-            static RenderTargetBitmap Bake(Color c, float core, int px)
-            {
-                var bmp = new RenderTargetBitmap(new PixelSize(px, px));
-                using (var ctx = bmp.CreateDrawingContext())
-                    ctx.DrawEllipse(MakeDot(c, core), null, new Point(px / 2.0, px / 2.0), px / 2.0, px / 2.0);
-                return bmp;
-            }
-            _fogBigDot?.Dispose(); _fogSmallDot?.Dispose(); _grainDot?.Dispose();
-            _fogBakedFor = _fogNow;
-            _fogBigDot = Bake(_fogNow, 0.28f, 160);   // WPF GlowSprite
-            _fogSmallDot = Bake(_fogNow, 0f, 128);    // WPF Dot
+            if (_fogBrushesFor == _fogNow) return;
+            _fogBrushesFor = _fogNow;
             // Dust wears the rail ring's vivid hue, lifted toward white so it glints over the fog.
             uint vivid = NavRailPaintRules.Vivid(_fogNow.ToUInt32());
             byte Lift(int shift) { int c = (int)((vivid >> shift) & 0xFF); return (byte)(c + (255 - c) * (float)EdgeFogMath.DustLift); }
-            _grainDot = Bake(Color.FromRgb(Lift(16), Lift(8), Lift(0)), 0f, 128);
+            _grainColor = Color.FromRgb(Lift(16), Lift(8), Lift(0));
+            _fogBigFallback = MakeDot(_fogNow, 0.28f);   // WPF GlowSprite (160, core 0.28)
+            _fogSmallFallback = MakeDot(_fogNow, 0f);    // WPF Dot (128, core 0)
+            _grainFallback = MakeDot(_grainColor, 0f);
         }
 
-        /// <summary>Free the baked fog sprites (render target surfaces) when the strip leaves the tree;
-        /// the next draw bakes them again.</summary>
-        private void DisposeFogDots()
+        /// <summary>Big puffs first, small over them, then the dust (WPF :549/:337). Pushed into
+        /// <see cref="PlusDrawOp"/> so EdgeFog and EdgeDrift share one SKCanvas.SaveLayer per strip
+        /// without RenderTargetBitmap copies or per-sprite PushOpacity layers.</summary>
+        private void CollectEdgeFog(List<PlusSprite> dst, float aw, float ah)
         {
-            _fogBigDot?.Dispose(); _fogSmallDot?.Dispose(); _grainDot?.Dispose();
-            (_fogBigDot, _fogSmallDot, _grainDot, _fogBakedFor) = (null, null, null, null);
-        }
-
-        /// <summary>Big puffs first, small over them, then the dust (WPF :549/:337). WPF summed them
-        /// Plus on its own surface and composited that over the window; the opacity mask is that
-        /// surface here (a bare Plus would add the window under the strip too).</summary>
-        private void DrawEdgeFog(DrawingContext ctx)
-        {
-            double aw = Bounds.Width, ah = Bounds.Height;
             if (_fogN + _grainN == 0 || aw <= 1 || ah <= 1) return;
-            if (_fogBakedFor != _fogNow) BakeFogDots();
-            using var layer = ctx.PushOpacityMask(Brushes.White, new Rect(0, 0, aw, ah));
-            using var plus = ctx.PushRenderOptions(new RenderOptions { BitmapBlendingMode = BitmapBlendingMode.Plus });
+            EnsureFogBrushes();
             for (int pass = 0; pass < 2; pass++)
                 for (int i = 0; i < _fogN; i++)
                 {
@@ -231,7 +215,8 @@ namespace ConditioningControlPanel.Avalonia.Controls
                     if (a <= 0.003f) continue;
                     var (x, y) = EdgeFogMath.Position(_config.EdgeSide, p.Along, EdgeFogMath.Depth(p.BaseDepth, p.Breathe, p.Phase), aw, ah);
                     float span = p.Size * p.Stretch;
-                    DrawImageSprite(ctx, p.Big ? _fogBigDot : _fogSmallDot, x, y, FogLongSide ? span : p.Size, FogLongSide ? p.Size : span, a);
+                    AddPlusSprite(dst, p.Big ? _fogBigFallback : _fogSmallFallback, _fogNow,
+                        (float)x, (float)y, FogLongSide ? span : p.Size, FogLongSide ? p.Size : span, a, softGlow: p.Big);
                 }
             for (int i = 0; i < _grainN; i++)
             {
@@ -240,15 +225,9 @@ namespace ConditioningControlPanel.Avalonia.Controls
                 if (a <= 0.01f) continue;
                 var (x, y) = EdgeFogMath.Position(_config.EdgeSide, d.Along, d.BaseDepth + d.Wander * Math.Sin(d.Phase), aw, ah);
                 // The soft dot drawn 2.2x the speck so its bright core is the speck (WPF :382).
-                DrawImageSprite(ctx, _grainDot, x, y, d.Size * 2.2, d.Size * 2.2, a);
+                float size = d.Size * 2.2f;
+                AddPlusSprite(dst, _grainFallback, _grainColor, (float)x, (float)y, size, size, a);
             }
-        }
-
-        private static void DrawImageSprite(DrawingContext ctx, IImage? img, double cx, double cy, double w, double h, float alpha)
-        {
-            if (img == null) return;
-            using (ctx.PushOpacity(Math.Min(alpha, 1f)))
-                ctx.DrawImage(img, new Rect(cx - w / 2, cy - h / 2, w, h));
         }
 
         /// <summary>Test seam: the (x, y, size) in DIPs of every live puff.</summary>

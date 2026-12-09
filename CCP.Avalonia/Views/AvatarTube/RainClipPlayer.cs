@@ -25,7 +25,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube;
         private WriteableBitmap? _bitmap;
         public RainClipPlayer(Image target) {
             _target = target ?? throw new ArgumentNullException(nameof(target));
-            _timer = new BeatLoop(_target, _ => Tick(Now()));
+            _timer = new BeatLoop(_target, _ => Tick(Now()), TimeSpan.FromMilliseconds(33));
         }
         public bool IsReady { get; private set; }
         public bool IsComplete { get; private set; }
@@ -34,7 +34,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube;
         public int FrameIndex => _index;
         public event Action<RainClipPlayer>? Completed;
         public Func<long> Now { get; set; } = static () => Environment.TickCount64;
-        internal bool ManualClock { get; set; } internal bool TimerRunning => _timer.IsRunning; internal long FrameStarted => _frameStartMs; internal int Decodes { get; private set; }
+        internal bool ManualClock { get; set; } internal bool TimerRunning => _timer.IsRunning; internal TimeSpan TimerInterval => _timer.Interval; internal long FrameStarted => _frameStartMs; internal int Decodes { get; private set; }
         public async Task Load(Uri source) {
             int gen = ++_generation;
             IsReady = false; IsComplete = false; _timer.Stop(); ReleaseCodec();

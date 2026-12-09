@@ -172,8 +172,9 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         private void AddAvatar(List<PixelRect> rects, double s)
         {
             if (!_avatarBorder.IsVisible || _avatarBorder.Child is not Panel host) return;
-            // The click-squash wrapper holds AvatarBounceHost; her layers (with their own scale) sit inside it.
-            if (host.Name == "ClickBounceHost" && host.Children is [Panel bounce]) host = bounce;
+            // The click-squash wrapper holds AvatarBounceHost (and the non-hit-testable AnimatedAvatarGlow);
+            // her layers (with their own scale) sit inside AvatarBounceHost.
+            if (host.Name == "ClickBounceHost" && this.FindControl<Panel>("AvatarBounceHost") is { } bounce) host = bounce;
             foreach (var layer in host.Children)
             {
                 if (!layer.IsVisible || layer is Image { Source: null }) continue;
