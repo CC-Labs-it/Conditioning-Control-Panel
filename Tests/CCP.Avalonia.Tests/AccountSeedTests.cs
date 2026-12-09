@@ -226,6 +226,7 @@ public sealed partial class AccountSeedTests : IDisposable
         var clearsWork = false;
         try
         {
+            SecretStore.KeyringPlatform = true;   // the Linux keyring path, on every test host
             SecretStore.Sandboxed = SecretStore.NotRemembered = false;
             SecretStore.OsWriteOverride = (_, v) => v != null || clearsWork;   // a locked keyring: writes land, removals do not
             CoreSecrets.RetrieveProvider = SecretStore.Retrieve;
@@ -242,6 +243,7 @@ public sealed partial class AccountSeedTests : IDisposable
         }
         finally
         {
+            SecretStore.KeyringPlatform = OperatingSystem.IsLinux();
             SecretStore.OsWriteOverride = null;
             (SecretStore.Sandboxed, SecretStore.NotRemembered) = (sandboxed, notRemembered);
             SecretStore.ClearFailed = false;
