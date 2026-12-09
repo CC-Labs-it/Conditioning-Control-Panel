@@ -1065,6 +1065,7 @@ namespace ConditioningControlPanel.Avalonia
 
             AvaloniaXamlLoader.Load(this);
             ConditioningControlPanel.Services.Chaos.ChaosRunState.IconResolver = Views.Chaos.ChaosBoonBarArt.Resolve;
+            Views.Chaos.ChaosStoryCards.WireDirector();   // WPF App.xaml.cs:509-513: the Madam's voice and story cards
             Platform.FontGuard.Startup.Verify(Resources, OperatingSystem.IsWindows()); // before any window, including the splash
             // Fluent names Inter for every control (ContentControlThemeFontFamily "fonts:Inter#Inter, $Default"), so the
             // FontManager default alone never reached the UI. Off Windows, unstyled text draws WPF's Segoe UI stand-in.
