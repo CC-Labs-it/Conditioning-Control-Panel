@@ -165,7 +165,7 @@ public sealed class MandatoryVideoFloatingTests
             {
                 var chk = card.FindControl<CheckBox>("ChkMiniGame")!;
                 var row = card.FindControl<Grid>("RowMiniGame")!;
-                var section = card.FindControl<StackPanel>("SectionMiniGame")!;
+                var section = card.FindControl<OptionSection>("SectionMiniGame")!; // WPF 7.4.5: an OptionSection
                 var note = card.FindControl<TextBlock>("TxtMiniGameFloatNote")!;
                 Assert.False(chk.IsChecked);
                 Assert.False(row.IsEnabled);

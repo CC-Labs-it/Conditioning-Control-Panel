@@ -295,12 +295,13 @@ public sealed class Sync7BarAndVideoTests
                 var label = Assert.IsType<RowLabel>(row.Children[0]);
                 Assert.Equal(ConditioningControlPanel.Emblems.EmblemKind.Big, label.Emblem);
                 Assert.Equal(new Thickness(14, 0, 0, 0), label.Margin);
-                var referenceLabel = (RowLabel)((Grid)control.FindControl<Slider>("SliderPerHour")!.Parent!).Children[0];
+                // Same "How it shows" OptionSection as Strict, so the same section hue (WPF 7.4.5 Theme="Look").
+                var referenceLabel = (RowLabel)((Grid)control.FindControl<CheckBox>("ChkStrict")!.Parent!).Children[0];
                 Assert.Equal(referenceLabel.EffectiveHue, label.EffectiveHue);
                 var value = control.FindControl<RowValue>("TxtFloatingSize")!;
                 Assert.Equal(2, Grid.GetColumn(value));
                 Assert.Equal(global::Avalonia.Layout.HorizontalAlignment.Right, value.HorizontalAlignment);
-                Assert.Equal(control.FindControl<RowValue>("TxtPerHour")!.EffectiveHue, value.EffectiveHue);
+                Assert.Equal(label.EffectiveHue, value.EffectiveHue);
                 Assert.Equal(label.Bounds.Center.Y, value.Bounds.Center.Y, 1);
                 Assert.True(row.Bounds.Height >= 46);
                 size.Value = 55;

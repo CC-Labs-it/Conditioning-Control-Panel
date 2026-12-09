@@ -134,8 +134,8 @@ public sealed class SessionIoTests
         return Task.CompletedTask;
     });
 
-    /// <summary>WPF VideoFeatureControl.xaml:315-381: replay closes the SectionMiniGame group,
-    /// and the gaze divider and row follow that section in the outer panel.</summary>
+    /// <summary>WPF VideoFeatureControl.xaml:315-400 (7.4.5): replay closes the SectionMiniGame
+    /// OptionSection, and the gaze OptionSection follows it in the outer panel.</summary>
     [Fact]
     public Task VideoReplayRowStaysBetweenTargetSizeAndTheGazeDivider() => AvaloniaTestDispatcher.RunAsync(() =>
     {
@@ -148,17 +148,16 @@ public sealed class SessionIoTests
             var size = Assert.IsType<Grid>(panel.FindControl<Slider>("SliderTargetSize")!.GetVisualParent());
             var replay = Assert.IsType<Grid>(panel.FindControl<CheckBox>("ChkReplayFailedCheck")!.GetVisualParent());
             var gaze = Assert.IsType<Grid>(panel.FindControl<CheckBox>("ChkVideoGazeClick")!.GetVisualParent());
-            var rows = Assert.IsType<StackPanel>(size.GetVisualParent());
-            Assert.Same(panel.FindControl<StackPanel>("SectionMiniGame"), rows);
-            Assert.Same(rows, replay.GetVisualParent());
-            var replayIndex = rows.Children.IndexOf(replay);
-            Assert.Equal(rows.Children.IndexOf(size) + 1, replayIndex);
-            Assert.Equal(rows.Children.Count - 1, replayIndex);
-            var outer = Assert.IsType<StackPanel>(rows.GetVisualParent());
-            var i = outer.Children.IndexOf(rows);
-            var divider = Assert.IsType<Border>(outer.Children[i + 1]);
-            Assert.Equal(1, divider.Height);
-            Assert.Same(gaze, outer.Children[i + 2]);
+            var section = panel.FindControl<ConditioningControlPanel.Avalonia.Views.Features.OptionSection>("SectionMiniGame")!;
+            var rows = section.Rows;
+            Assert.Contains(size, rows);
+            var replayIndex = rows.IndexOf(replay);
+            Assert.Equal(rows.IndexOf(size) + 1, replayIndex);
+            Assert.Equal(rows.Count - 1, replayIndex);
+            var outer = Assert.IsType<StackPanel>(section.GetVisualParent());
+            var i = outer.Children.IndexOf(section);
+            var gazeSection = Assert.IsType<ConditioningControlPanel.Avalonia.Views.Features.OptionSection>(outer.Children[i + 1]);
+            Assert.Contains(gaze, gazeSection.Rows);
         }
         finally { host.Close(); }
         return Task.CompletedTask;
