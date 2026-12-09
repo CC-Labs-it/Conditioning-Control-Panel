@@ -95,18 +95,31 @@ public sealed class WpfMotionParityTests
 
     // ---- items 3 and 4: popup open motion -----------------------------------------------------------
 
+    /// <summary>The XAML says Slide with rounded corners, but WPF 7.4.5 de-layers every ComboBox popup on Loaded
+    /// (App.xaml.cs:2171-2191, the render-thread deadlock guard), so a WPF player's dropdown has no open animation,
+    /// square corners and no shadow. Every combo popup on this head matches that.</summary>
     [Fact]
-    public void EveryComboDropdownSlidesAsWpfsDo()
+    public void EveryComboDropdownOpensStillSquareAndShadowlessAsWpfsRuntimeMakesIt()
     {
-        Assert.Contains("PopupAnimation=\"Slide\"", Wpf("Resources/Theme/Inputs.xaml"));
-        Assert.Equal(2, Regex.Matches(Wpf("MainWindow/MainWindow.xaml"), "PopupAnimation=\"Slide\"").Count);
-        Assert.Contains("PopupAnimation=\"Slide\"", Wpf("Resources/Theme/MainWindow.xaml"));
-        var styles = Head("Theme/Styles.xaml");
-        Assert.Matches("<Popup x:Name=\"PART_Popup\"[^>]*fx:PopupOpenFx.Animation=\"Slide\"[^>]*IsDropDownOpen", styles.Replace("\r\n", " ").Replace("\n", " "));
-        var shell = Head("Views/Windows/MainShellWindow.axaml").Replace("\r\n", " ").Replace("\n", " ");
-        var combos = Regex.Matches(shell, "<Popup x:Name=\"PART_Popup\" IsOpen=\"\\{TemplateBinding IsDropDownOpen\\}\"[^>]*>");
-        Assert.Equal(3, combos.Count);
-        Assert.All(combos, m => Assert.Contains("fx:PopupOpenFx.Animation=\"Slide\"", m.Value));
+        var app = Wpf("App.xaml.cs");
+        Assert.Contains("EventManager.RegisterClassHandler(typeof(System.Windows.Controls.ComboBox), FrameworkElement.LoadedEvent,", app);
+        Assert.Contains("p.AllowsTransparency = false;", app);
+        Assert.Contains("p.PopupAnimation = System.Windows.Controls.Primitives.PopupAnimation.None;", app);
+
+        static string Flat(string s) => s.Replace("\r\n", " ").Replace("\n", " ");
+        var sources = new[] { Flat(Head("Theme/Styles.xaml")), Flat(Head("Views/Windows/MainShellWindow.axaml")) };
+        int combos = 0;
+        foreach (var src in sources)
+            foreach (Match m in Regex.Matches(src, "<Popup x:Name=\"PART_Popup\"[^>]*IsDropDownOpen[^>]*>\\s*(?:<!--.*?-->\\s*)?<Border\\b[^>]*>"))
+            {
+                combos++;
+                Assert.DoesNotContain("PopupOpenFx.Animation", m.Value);
+                Assert.Contains("WindowManagerAddShadowHint=\"False\"", m.Value);
+                Assert.Contains("CornerRadius=\"0\"", m.Value);
+                Assert.DoesNotContain("BoxShadow", m.Value);
+            }
+        Assert.Equal(4, combos);   // the house InputComboBoxTheme and the shell's three keyed combo templates
+        Assert.DoesNotContain("PopupOpenFx.Animation=\"Slide\"", string.Concat(sources));
     }
 
     [Fact]
@@ -116,7 +129,11 @@ public sealed class WpfMotionParityTests
         Assert.Matches("x:Name=\"ProfileBubblePopup\"[^>]*PopupAnimation=\"Fade\"",
             Wpf("MainWindow/MainWindow.xaml").Replace("\r\n", " ").Replace("\n", " "));
         Assert.Contains("PopupOpenFx.SetAnimation(_popup, PopupOpenFx.Motion.Fade)", Head("Controls/HelpPopover.cs"));
-        Assert.Matches("<Popup x:Name=\"ProfileBubblePopup\"[^>]*fx:PopupOpenFx.Animation=\"Fade\"",
+        // WPF animates a popup only when it AllowsTransparency, and a Fade runs both ways (open and close).
+        Assert.Contains("AllowsTransparency = true", Wpf("Controls/HelpPopover.cs"));
+        Assert.Contains("AllowsTransparency=\"True\"", PopupTag(Wpf("MainWindow/MainWindow.xaml"), "ProfileBubblePopup"));
+        Assert.Contains("_popup = new FadePopup", Head("Controls/HelpPopover.cs"));
+        Assert.Matches("<fx:FadePopup x:Name=\"ProfileBubblePopup\"[^>]*fx:PopupOpenFx.Animation=\"Fade\"",
             Head("Views/Windows/MainShellWindow.axaml"));
         // WPF Popup.AnimationDelayTime.
         Assert.Equal(150, ConditioningControlPanel.Avalonia.Controls.PopupOpenFx.DurationMs);
@@ -214,11 +231,16 @@ public sealed class WpfMotionParityTests
     [InlineData("Views/Windows/SessionEditorWindow.axaml", "SettingsPopup", "Windows/SessionEditorWindow.xaml")]
     public void NamedPopupsFadeAsWpfsDo(string head, string name, string wpf)
     {
-        static string Tag(string xaml, string name) =>
-            Regex.Match(xaml, $"<Popup\\b[^>]*x:Name=\"{name}\"[^>]*>", RegexOptions.Singleline).Value;
-        Assert.Contains("PopupAnimation=\"Fade\"", Tag(Wpf(wpf), name));
-        Assert.Contains("fx:PopupOpenFx.Animation=\"Fade\"", Tag(Head(head), name));
+        Assert.Contains("PopupAnimation=\"Fade\"", PopupTag(Wpf(wpf), name));
+        // Both ways, as WPF's transparent Fade popup: the open (PopupOpenFx) and the close (FadePopup holds it).
+        Assert.Contains("AllowsTransparency=\"True\"", PopupTag(Wpf(wpf), name));
+        Assert.Contains("fx:PopupOpenFx.Animation=\"Fade\"", PopupTag(Head(head), name));
+        Assert.StartsWith("<fx:FadePopup", PopupTag(Head(head), name));
     }
+
+    /// <summary>The opening tag of the popup named <paramref name="name"/> (a WPF Popup or a head FadePopup).</summary>
+    private static string PopupTag(string xaml, string name) =>
+        Regex.Match(xaml, $"<(?:fx:Fade)?Popup\\b[^>]*x:Name=\"{name}\"[^>]*>", RegexOptions.Singleline).Value;
 
     [Fact]
     public void VatSurfaceAndPourGlowWithWpfsDropShadow()
