@@ -18,7 +18,9 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+             xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
              x:Class="ConditioningControlPanel.Avalonia.Views.Controls.AppSettings.PerformanceSettingsSection"
+             rows:RowHue.TintSliders="True"
              mc:Ignorable="d" d:DesignWidth="620">
 
     <!-- ================================================================
@@ -50,7 +52,7 @@
 
     <Border x:Name="PerformanceSectionCard" CornerRadius="12" Padding="0" Margin="0,0,0,10"
             Background="{DynamicResource ElevatedSurfaceBrush}"
-            BorderBrush="{StaticResource SectionHuePerformanceBorderBrush}" BorderThickness="1">
+            BorderBrush="{StaticResource SectionHuePerformanceBorderBrush}" BorderThickness="1" rows:RowHue.Hue="{StaticResource SectionHuePerformance}">
         <Grid>
             <Border CornerRadius="11" Background="{StaticResource SectionHuePerformanceWashBrush}"/>
             <Border Width="3" HorizontalAlignment="Left" Margin="0,10" CornerRadius="0,2,2,0"
@@ -68,14 +70,12 @@
                            Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,0,0,8"/>
 
                 <!-- Motion (accessibility). The three items ARE the enum ordinals - never reorder. -->
-                <Grid MinHeight="34" Margin="0,2,0,0" ColumnDefinitions="*,Auto"
+                <Grid Theme="{StaticResource OptionRow}" Margin="0,2,0,0" ColumnDefinitions="*,Auto"
                       ToolTip.Tip="{loc:Str tooltip_motion_level}">
-                    <TextBlock Grid.Column="0" Theme="{StaticResource SettingLabel}"
-                               Text="{loc:Str setting_motion_level}"
-                               Margin="0,0,14,0" TextTrimming="CharacterEllipsis"/>
+                    <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_motion_level}" Emblem="Motion" Margin="0,0,14,0"/>
                     <ComboBox Grid.Column="1" x:Name="CmbMotionLevel"
-                              Theme="{StaticResource DarkComboBoxStyle}" FontSize="11"
-                              Width="110" MinHeight="28" VerticalAlignment="Center" SelectedIndex="0"
+                              Theme="{StaticResource RowComboBoxStyle}"
+                              Width="130" MinHeight="28" VerticalAlignment="Center" SelectedIndex="0"
                               SelectionChanged="CmbMotionLevel_SelectionChanged">
                         <ComboBoxItem Content="{loc:Str label_motion_full}"/>
                         <ComboBoxItem Content="{loc:Str label_motion_reduced}"/>
@@ -83,104 +83,78 @@
                     </ComboBox>
                 </Grid>
 
-                <!-- Four related switches = one 2-column chip grid (contract). Every
-                     description became its chip's ToolTip; not one loc key changed. -->
-                <Grid ColumnDefinitions="*,6,*" RowDefinitions="Auto,Auto">
+                <!-- Four related switches, one option row each (WPF 7.4.5). Every description is its
+                     row's ToolTip; not one loc key changed. -->
+                <StackPanel>
 
-                    <Border Grid.Row="0" Grid.Column="0" Theme="{StaticResource SettingChip}"
-                            ToolTip.Tip="{loc:Str set2_tooltip_performance_mode}">
-                        <Grid MinHeight="22" ColumnDefinitions="*,Auto">
-                            <TextBlock Grid.Column="0" Text="{loc:Str set2_setting_performance_mode}"
-                                       Foreground="{DynamicResource TextLightBrush}"
-                                       FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap"
-                                       VerticalAlignment="Center" Margin="0,0,10,0"/>
-                            <CheckBox Grid.Column="1" x:Name="ChkPerformanceMode"
-                                      Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"
-                                      IsCheckedChanged="ChkPerformanceMode_Changed"/>
-                        </Grid>
-                    </Border>
+                    <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ColumnDefinitions="*,Auto"
+                          ToolTip.Tip="{loc:Str set2_tooltip_performance_mode}">
+                        <rows:RowLabel Grid.Column="0" Text="{loc:Str set2_setting_performance_mode}" Emblem="Perf" IsOn="{Binding #ChkPerformanceMode.IsChecked}" Margin="0,0,10,0"/>
+                        <CheckBox Grid.Column="1" x:Name="ChkPerformanceMode"
+                                  Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"
+                                  IsCheckedChanged="ChkPerformanceMode_Changed"/>
+                    </Grid>
 
-                    <Border Grid.Row="0" Grid.Column="2" Theme="{StaticResource SettingChip}"
-                            ToolTip.Tip="{loc:Str set2_tooltip_auto_performance}">
-                        <Grid MinHeight="22" ColumnDefinitions="*,Auto">
-                            <TextBlock Grid.Column="0" Text="{loc:Str set2_setting_auto_performance}"
-                                       Foreground="{DynamicResource TextLightBrush}"
-                                       FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap"
-                                       VerticalAlignment="Center" Margin="0,0,10,0"/>
-                            <CheckBox Grid.Column="1" x:Name="ChkAutoPerformance"
-                                      Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center" IsChecked="True"
-                                      IsCheckedChanged="ChkAutoPerformance_Changed"/>
-                        </Grid>
-                    </Border>
+                    <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ColumnDefinitions="*,Auto"
+                          ToolTip.Tip="{loc:Str set2_tooltip_auto_performance}">
+                        <rows:RowLabel Grid.Column="0" Text="{loc:Str set2_setting_auto_performance}" Emblem="Perf" IsOn="{Binding #ChkAutoPerformance.IsChecked}" Margin="0,0,10,0"/>
+                        <CheckBox Grid.Column="1" x:Name="ChkAutoPerformance"
+                                  Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center" IsChecked="True"
+                                  IsCheckedChanged="ChkAutoPerformance_Changed"/>
+                    </Grid>
 
-                    <Border Grid.Row="1" Grid.Column="0" Theme="{StaticResource SettingChip}"
-                            ToolTip.Tip="{loc:Str set2_tooltip_unified_overlay}">
-                        <Grid MinHeight="22" ColumnDefinitions="*,Auto">
-                            <TextBlock Grid.Column="0" Text="{loc:Str set2_setting_unified_overlay}"
-                                       Foreground="{DynamicResource TextLightBrush}"
-                                       FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap"
-                                       VerticalAlignment="Center" Margin="0,0,10,0"/>
-                            <CheckBox Grid.Column="1" x:Name="ChkUnifiedOverlay"
-                                      Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center" IsChecked="True"
-                                      IsCheckedChanged="ChkUnifiedOverlay_Changed"/>
-                        </Grid>
-                    </Border>
+                    <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ColumnDefinitions="*,Auto"
+                          ToolTip.Tip="{loc:Str set2_tooltip_unified_overlay}">
+                        <rows:RowLabel Grid.Column="0" Text="{loc:Str set2_setting_unified_overlay}" Emblem="Layers" IsOn="{Binding #ChkUnifiedOverlay.IsChecked}" Margin="0,0,10,0"/>
+                        <CheckBox Grid.Column="1" x:Name="ChkUnifiedOverlay"
+                                  Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center" IsChecked="True"
+                                  IsCheckedChanged="ChkUnifiedOverlay_Changed"/>
+                    </Grid>
 
                     <!-- Force video GPU decode. -->
-                    <Border Grid.Row="1" Grid.Column="2" Theme="{StaticResource SettingChip}"
-                            ToolTip.Tip="{loc:Str set2_tooltip_video_hw_decode}">
-                        <Grid MinHeight="22" ColumnDefinitions="*,Auto">
-                            <TextBlock Grid.Column="0" Text="{loc:Str set2_setting_video_hw_decode}"
-                                       Foreground="{DynamicResource TextLightBrush}"
-                                       FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap"
-                                       VerticalAlignment="Center" Margin="0,0,10,0"/>
-                            <CheckBox Grid.Column="1" x:Name="ChkVideoHwDecode"
-                                      Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"
-                                      IsCheckedChanged="ChkVideoHwDecode_Changed"/>
-                        </Grid>
-                    </Border>
-                </Grid>
+                    <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ColumnDefinitions="*,Auto"
+                          ToolTip.Tip="{loc:Str set2_tooltip_video_hw_decode}">
+                        <rows:RowLabel Grid.Column="0" Text="{loc:Str set2_setting_video_hw_decode}" Emblem="Perf" IsOn="{Binding #ChkVideoHwDecode.IsChecked}" Margin="0,0,10,0"/>
+                        <CheckBox Grid.Column="1" x:Name="ChkVideoHwDecode"
+                                  Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"
+                                  IsCheckedChanged="ChkVideoHwDecode_Changed"/>
+                    </Grid>
+                </StackPanel>
 
                 <!-- Gentle visuals (photosensitivity, 2026-10-14): one switch; its two choices show
                      only while it is on. Item lists are filled from GentleVisuals.FadeChoices /
                      SpeedChoices in code so the steps live in one place. -->
-                <Grid MinHeight="34" Margin="0,2,0,0" ToolTip.Tip="{loc:Str tooltip_gentle_visuals}">
+                <Grid Theme="{StaticResource OptionRow}" Margin="0,2,0,0" ToolTip.Tip="{loc:Str tooltip_gentle_visuals}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock Grid.Column="0" Theme="{StaticResource SettingLabel}"
-                               Text="{loc:Str setting_gentle_visuals}"
-                               Margin="0,0,14,0" TextTrimming="CharacterEllipsis"/>
+                    <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_gentle_visuals}" Emblem="Gentle" IsOn="{Binding #ChkGentleVisuals.IsChecked}" Margin="0,0,14,0"/>
                     <CheckBox Grid.Column="1" x:Name="ChkGentleVisuals"
                               Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"
                               IsCheckedChanged="ChkGentleVisuals_Changed"/>
                 </Grid>
                 <StackPanel x:Name="PnlGentleChoices" IsVisible="False" Margin="14,0,0,0">
-                    <Grid MinHeight="34" Margin="0,2,0,0">
+                    <Grid Theme="{StaticResource OptionRow}" Margin="0,2,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Theme="{StaticResource SettingLabel}"
-                                   Text="{loc:Str setting_gentle_fade}"
-                                   Margin="0,0,14,0" TextTrimming="CharacterEllipsis"/>
+                        <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_gentle_fade}" Emblem="Long" Margin="0,0,14,0"/>
                         <ComboBox Grid.Column="1" x:Name="CmbGentleFade"
-                                  Theme="{StaticResource DarkComboBoxStyle}" FontSize="11"
-                                  Width="110" MinHeight="28" VerticalAlignment="Center"
+                                  Theme="{StaticResource RowComboBoxStyle}"
+                                  Width="130" MinHeight="28" VerticalAlignment="Center"
                                   SelectionChanged="CmbGentle_SelectionChanged"/>
                     </Grid>
-                    <Grid MinHeight="34" Margin="0,2,0,0">
+                    <Grid Theme="{StaticResource OptionRow}" Margin="0,2,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Theme="{StaticResource SettingLabel}"
-                                   Text="{loc:Str setting_gentle_speed}"
-                                   Margin="0,0,14,0" TextTrimming="CharacterEllipsis"/>
+                        <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_gentle_speed}" Emblem="Fast" Margin="0,0,14,0"/>
                         <ComboBox Grid.Column="1" x:Name="CmbGentleSpeed"
-                                  Theme="{StaticResource DarkComboBoxStyle}" FontSize="11"
-                                  Width="110" MinHeight="28" VerticalAlignment="Center"
+                                  Theme="{StaticResource RowComboBoxStyle}"
+                                  Width="130" MinHeight="28" VerticalAlignment="Center"
                                   SelectionChanged="CmbGentle_SelectionChanged"/>
                     </Grid>
                 </StackPanel>
@@ -191,40 +165,38 @@
                      preset, session, mod or ramp can paint past it. Range from Core Looks/PinkComfort. -->
                 <TextBlock Text="{loc:Str set2_accessibility_header}" FontSize="12.5" FontWeight="SemiBold"
                            Foreground="{DynamicResource TextLightBrush}" Margin="0,10,0,0"/>
-                <Grid MinHeight="34" Margin="0,2,0,0" ColumnDefinitions="*,Auto"
+                <Grid Theme="{StaticResource OptionRow}" Margin="0,2,0,0" ColumnDefinitions="*,Auto"
                       ToolTip.Tip="{loc:Str tooltip_pink_comfort_limit}">
-                    <TextBlock Grid.Column="0" Theme="{StaticResource SettingLabel}"
-                               Text="{loc:Str setting_pink_comfort_limit}"
-                               Margin="0,0,14,0" TextTrimming="CharacterEllipsis"/>
+                    <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_pink_comfort_limit}" Emblem="Gentle"
+                                   IsOn="{Binding #ChkPinkComfortLimit.IsChecked}" Margin="0,0,14,0"/>
                     <CheckBox Grid.Column="1" x:Name="ChkPinkComfortLimit"
                               Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"
                               IsCheckedChanged="ChkPinkComfortLimit_Changed"/>
                 </Grid>
-                <Grid x:Name="PnlPinkComfortLimit" IsVisible="False" MinHeight="34" Margin="14,0,0,0"
-                      ColumnDefinitions="*,160,Auto" ToolTip.Tip="{loc:Str tooltip_pink_comfort_limit}">
-                    <TextBlock Grid.Column="0" Theme="{StaticResource SettingLabel}"
-                               Text="{loc:Str setting_pink_comfort_max}"
-                               Margin="0,0,14,0" TextTrimming="CharacterEllipsis"/>
+                <Grid x:Name="PnlPinkComfortLimit" IsVisible="False" Theme="{StaticResource OptionRow}" Margin="14,0,0,0"
+                      ToolTip.Tip="{loc:Str tooltip_pink_comfort_limit}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" MinWidth="150"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto" MinWidth="56"/>
+                    </Grid.ColumnDefinitions>
+                    <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_pink_comfort_max}" Emblem="Clear"/>
                     <Slider Grid.Column="1" x:Name="SliderPinkComfortLimit"
                             Minimum="5" Maximum="50" Value="10" SmallChange="1" LargeChange="5"
-                            IsSnapToTickEnabled="True" TickFrequency="1" VerticalAlignment="Center"
+                            IsSnapToTickEnabled="True" TickFrequency="1" VerticalAlignment="Center" Margin="14,0"
                             ValueChanged="SliderPinkComfortLimit_Changed"/>
-                    <TextBlock Grid.Column="2" x:Name="TxtPinkComfortLimit" Text="10%" MinWidth="44"
-                               HorizontalAlignment="Right" VerticalAlignment="Center" Margin="10,0,0,0"
-                               Foreground="{DynamicResource PinkBrush}" FontSize="12.5" FontWeight="Bold"/>
+                    <rows:RowValue Grid.Column="2" x:Name="TxtPinkComfortLimit" Text="10%"/>
                 </Grid>
 
                 <!-- Lighter effects (Avalonia head only, lane perf 2026-11-06; WPF has no software tier).
                      Item order IS the LighterEffectsMode ordinal (Auto=0, On=1, Off=2) - never reorder.
                      Auto takes WPF's Performance-mode FX tier when Skia draws on the CPU (no GPU). -->
-                <Grid MinHeight="34" Margin="0,2,0,0" ColumnDefinitions="*,Auto"
+                <Grid Theme="{StaticResource OptionRow}" Margin="0,2,0,0" ColumnDefinitions="*,Auto"
                       ToolTip.Tip="{loc:Str tooltip_lighter_effects}">
-                    <TextBlock Grid.Column="0" Theme="{StaticResource SettingLabel}"
-                               Text="{loc:Str setting_lighter_effects}"
-                               Margin="0,0,14,0" TextTrimming="CharacterEllipsis"/>
+                    <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_lighter_effects}" Emblem="Perf" Margin="0,0,14,0"/>
                     <ComboBox Grid.Column="1" x:Name="CmbLighterEffects"
-                              Theme="{StaticResource DarkComboBoxStyle}" FontSize="11"
-                              Width="110" MinHeight="28" VerticalAlignment="Center" SelectedIndex="0"
+                              Theme="{StaticResource RowComboBoxStyle}"
+                              Width="130" MinHeight="28" VerticalAlignment="Center" SelectedIndex="0"
                               SelectionChanged="CmbLighterEffects_SelectionChanged">
                         <ComboBoxItem Content="{loc:Str label_lighter_effects_auto}"/>
                         <ComboBoxItem Content="{loc:Str label_lighter_effects_on}"/>
@@ -234,14 +206,12 @@
 
                 <!-- THE BACK ROOM effects intensity. Item order IS the BackRoomFxIntensity ordinal
                      (Calm=0, Normal=1, Full=2) - never reorder. Motion caps it: below Full plays Calm. -->
-                <Grid MinHeight="34" Margin="0,2,0,0" ColumnDefinitions="*,Auto"
+                <Grid Theme="{StaticResource OptionRow}" Margin="0,2,0,0" ColumnDefinitions="*,Auto"
                       ToolTip.Tip="{loc:Str tooltip_backroom_fx_intensity}">
-                    <TextBlock Grid.Column="0" Theme="{StaticResource SettingLabel}"
-                               Text="{loc:Str setting_backroom_fx_intensity}"
-                               Margin="0,0,14,0" TextTrimming="CharacterEllipsis"/>
+                    <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_backroom_fx_intensity}" Emblem="Much" Margin="0,0,14,0"/>
                     <ComboBox Grid.Column="1" x:Name="CmbBackRoomFxIntensity"
-                              Theme="{StaticResource DarkComboBoxStyle}" FontSize="11"
-                              Width="110" MinHeight="28" VerticalAlignment="Center" SelectedIndex="1"
+                              Theme="{StaticResource RowComboBoxStyle}"
+                              Width="130" MinHeight="28" VerticalAlignment="Center" SelectedIndex="1"
                               SelectionChanged="CmbBackRoomFxIntensity_SelectionChanged">
                         <ComboBoxItem Content="{loc:Str label_backroom_fx_calm}"/>
                         <ComboBoxItem Content="{loc:Str label_backroom_fx_normal}"/>
@@ -282,34 +252,24 @@
                     </Button>
                 </StackPanel>
 
-                <Grid Margin="0,6,0,0" ColumnDefinitions="*,6,*">
+                <StackPanel Margin="0,6,0,0">
 
-                    <Border Grid.Column="0" Theme="{StaticResource SettingChip}"
-                            ToolTip.Tip="{loc:Str set2_tooltip_dnd_videos}">
-                        <Grid MinHeight="22" ColumnDefinitions="*,Auto">
-                            <TextBlock Grid.Column="0" Text="{loc:Str set2_setting_dnd_videos}"
-                                       Foreground="{DynamicResource TextLightBrush}"
-                                       FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap"
-                                       VerticalAlignment="Center" Margin="0,0,10,0"/>
-                            <CheckBox Grid.Column="1" x:Name="ChkDndSuppressVideos"
-                                      Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center" IsChecked="True"
-                                      IsCheckedChanged="ChkDndSuppressVideos_Changed"/>
-                        </Grid>
-                    </Border>
+                    <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ColumnDefinitions="*,Auto"
+                          ToolTip.Tip="{loc:Str set2_tooltip_dnd_videos}">
+                        <rows:RowLabel Grid.Column="0" Text="{loc:Str set2_setting_dnd_videos}" Emblem="Many" Subject="Video" IsOn="{Binding #ChkDndSuppressVideos.IsChecked}" Margin="0,0,10,0"/>
+                        <CheckBox Grid.Column="1" x:Name="ChkDndSuppressVideos"
+                                  Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center" IsChecked="True"
+                                  IsCheckedChanged="ChkDndSuppressVideos_Changed"/>
+                    </Grid>
 
-                    <Border Grid.Column="2" Theme="{StaticResource SettingChip}"
-                            ToolTip.Tip="{loc:Str set2_tooltip_dnd_flashes}">
-                        <Grid MinHeight="22" ColumnDefinitions="*,Auto">
-                            <TextBlock Grid.Column="0" Text="{loc:Str set2_setting_dnd_flashes}"
-                                       Foreground="{DynamicResource TextLightBrush}"
-                                       FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap"
-                                       VerticalAlignment="Center" Margin="0,0,10,0"/>
-                            <CheckBox Grid.Column="1" x:Name="ChkDndSuppressFlashes"
-                                      Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"
-                                      IsCheckedChanged="ChkDndSuppressFlashes_Changed"/>
-                        </Grid>
-                    </Border>
-                </Grid>
+                    <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ColumnDefinitions="*,Auto"
+                          ToolTip.Tip="{loc:Str set2_tooltip_dnd_flashes}">
+                        <rows:RowLabel Grid.Column="0" Text="{loc:Str set2_setting_dnd_flashes}" Emblem="Many" Subject="Image" IsOn="{Binding #ChkDndSuppressFlashes.IsChecked}" Margin="0,0,10,0"/>
+                        <CheckBox Grid.Column="1" x:Name="ChkDndSuppressFlashes"
+                                  Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"
+                                  IsCheckedChanged="ChkDndSuppressFlashes_Changed"/>
+                    </Grid>
+                </StackPanel>
 
             </StackPanel>
         </Grid>

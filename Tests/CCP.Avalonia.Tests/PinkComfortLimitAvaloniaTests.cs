@@ -111,7 +111,7 @@ public sealed class PinkComfortLimitAvaloniaTests
             var box = section.FindControl<CheckBox>("ChkPinkComfortLimit")!;
             var panel = section.FindControl<Grid>("PnlPinkComfortLimit")!;
             var slider = section.FindControl<Slider>("SliderPinkComfortLimit")!;
-            var label = section.FindControl<TextBlock>("TxtPinkComfortLimit")!;
+            var label = section.FindControl<ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtPinkComfortLimit")!;
             Assert.False(box.IsChecked);
             Assert.False(panel.IsVisible);   // the slider shows only while the limit is on
 
