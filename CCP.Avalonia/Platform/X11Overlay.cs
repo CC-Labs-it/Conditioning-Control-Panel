@@ -232,6 +232,7 @@ internal static class X11Overlay
                 XFixesDestroyRegion(_display, region);
 
             XSync(_display, false); // apply the input shape before Avalonia can map the window
+            if (!_xErrored) NoteInputRegion(window, clickThrough ? Array.Empty<PixelRect>() : null, 0);
             return !_xErrored;
         }
     }
@@ -259,6 +260,7 @@ internal static class X11Overlay
             XFixesSetWindowShapeRegion(_display, xid, ShapeInput, 0, 0, region);
             if (region != IntPtr.Zero) XFixesDestroyRegion(_display, region);
             XFlush(_display);
+            NoteInputRegion(window, rect is PixelRect one ? new[] { one } : null, 1);
             return true;
         }
     }
@@ -315,8 +317,37 @@ internal static class X11Overlay
             XFixesSetWindowShapeRegion(_display, xid, ShapeInput, 0, 0, region);
             XFixesDestroyRegion(_display, region);
             XFlush(_display);
+            NoteInputRegion(window, rects, count);
             return true;
         }
+    }
+
+    /// <summary>The input region last given to a window on X11, kept so the app can tell where its own windows take
+    /// the mouse (Super Scrawl leaves those out of the words' region, as WPF's MaySwallow lets CCP's own windows
+    /// keep their clicks). No entry = the whole window, the X default.</summary>
+    private sealed class InputRegion { internal PixelRect[] Rects = Array.Empty<PixelRect>(); internal int Count; }
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<TopLevel, InputRegion> InputRegions = new();
+
+    /// <param name="rects">Null: the whole window again; empty: click-through.</param>
+    private static void NoteInputRegion(TopLevel window, PixelRect[]? rects, int count)
+    {
+        lock (InputRegions)
+        {
+            if (rects == null) { InputRegions.Remove(window); return; }
+            var region = InputRegions.GetOrCreateValue(window);
+            count = Math.Min(count, rects.Length);
+            if (region.Rects.Length < count) region.Rects = new PixelRect[Math.Max(count, region.Rects.Length * 2)];
+            Array.Copy(rects, region.Rects, count);
+            region.Count = count;
+        }
+    }
+
+    /// <summary>Window-relative px rects the window takes the mouse over (empty = click-through), or null for
+    /// the whole window (nothing set, or set back).</summary>
+    internal static IReadOnlyList<PixelRect>? InputRegionOf(TopLevel window)
+    {
+        lock (InputRegions)
+            return InputRegions.TryGetValue(window, out var region) ? new ArraySegment<PixelRect>(region.Rects, 0, region.Count).ToArray() : null;
     }
 
     /// <summary>Takes <paramref name="window"/> out of the window manager's hands: no frame, no
