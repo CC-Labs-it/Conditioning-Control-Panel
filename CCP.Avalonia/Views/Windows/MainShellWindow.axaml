@@ -2473,10 +2473,11 @@
                                             Click="BtnEmotePresetBig_Click"
                                             HorizontalAlignment="Center"
                                             ToolTip.Tip="{Binding Text}">
-                                        <Grid>
-                                            <!-- ponytail: EmojiToImageSource is WPF-only (Twemoji SVG through SharpVectors). Avalonia
-                                                     draws colour emoji natively, so the Image collapses into the TextBlock. -->
-                                            <TextBlock Text="{Binding Icon}" FontSize="32"
+                                        <!-- WPF MainWindow.xaml:2601-2607 draws the Twemoji SVG as a 40 x 40 Image (the 36-unit art fills its box, so a
+                                             face is 40 px of ink). Twemoji is not shipped here (CCP.Avalonia.csproj): the colour emoji font draws it, in
+                                             the same 40 x 40 slot, at 38 so its ink matches (Segoe UI Emoji faces are 1.06 em of ink: 32 gave 34 px). -->
+                                        <Grid Width="40" Height="40">
+                                            <TextBlock Text="{Binding Icon}" FontSize="38"
                                                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                         </Grid>
                                     </Button>
@@ -2531,10 +2532,11 @@
                                             Click="BtnEmotePresetBig_Click"
                                             HorizontalAlignment="Center"
                                             ToolTip.Tip="{Binding Text}">
-                                        <Grid>
-                                            <!-- ponytail: EmojiToImageSource is WPF-only (Twemoji SVG through SharpVectors). Avalonia
-                                                     draws colour emoji natively, so the Image collapses into the TextBlock. -->
-                                            <TextBlock Text="{Binding Icon}" FontSize="32"
+                                        <!-- WPF MainWindow.xaml:2601-2607 draws the Twemoji SVG as a 40 x 40 Image (the 36-unit art fills its box, so a
+                                             face is 40 px of ink). Twemoji is not shipped here (CCP.Avalonia.csproj): the colour emoji font draws it, in
+                                             the same 40 x 40 slot, at 38 so its ink matches (Segoe UI Emoji faces are 1.06 em of ink: 32 gave 34 px). -->
+                                        <Grid Width="40" Height="40">
+                                            <TextBlock Text="{Binding Icon}" FontSize="38"
                                                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                         </Grid>
                                     </Button>

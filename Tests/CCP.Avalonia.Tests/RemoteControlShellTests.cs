@@ -786,6 +786,12 @@ public sealed class RemoteControlShellTests
             Assert.Equal(2, shell.Named<ItemsControl>("LstEmotePresetsBigBottom")!.ItemCount);
             Dispatcher.UIThread.RunJobs();
             var big = top.GetVisualDescendants().OfType<Button>().First(b => b.Tag is EmotePreset);
+            // WPF MainWindow.xaml:2601-2607: the icon fills a 40 x 40 slot (Twemoji there; the emoji font here, at 38 so
+            // a face's ink is the same 40 px), centred in the 72 px circle.
+            var slot = big.GetVisualDescendants().OfType<Grid>().First(g => g.Children.OfType<TextBlock>().Any());
+            Assert.Equal(40, slot.Width);
+            Assert.Equal(40, slot.Height);
+            Assert.Equal(38, slot.Children.OfType<TextBlock>().Single().FontSize);
             big.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await WaitFor(() => f.Paths.Contains("/v2/remote/emote"));
             Dispatcher.UIThread.RunJobs();
