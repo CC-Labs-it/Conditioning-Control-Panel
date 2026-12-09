@@ -68,6 +68,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             }
             else if (PrizeSheetHost.IsOpen) PrizeSheetHost.CloseFor(PrizeCounterRules.CloseBack);
             var w = OpenCounterWindow();
+            // WPF :336: a modal over the door, no counter open: the sheet would open under it, the chip only nudges.
+            if (want == CounterSheetRules.Surface.DoorSheet && w == null && PrizeSheetHost.NudgeIfBusy(from)) return null;
             if (w == null && want == CounterSheetRules.Surface.DoorSheet && PrizeSheetHost.TryLaunch(from, tab, onClosed)) return null;
             if (w != null)
             {

@@ -33,8 +33,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
     /// <para>One page per door, kept between opens (CONTRACT.md "Reuse"): after a close a page that served an open
     /// is sent <c>reset</c> and the next open takes it as it stands; no <c>ready</c> within 400 ms loads it again.
     /// The bridge mirrors GameWindow's: navigation locked to the page's own origin, <c>ready</c> then queued frames,
-    /// <c>log</c> to the app log, every other frame to the open counter only. Not warmed ahead of a press (WPF warms
-    /// 1.2 s after the door shows): the first open loads it.</para>
+    /// <c>log</c> to the app log, every other frame to the open counter only. WARMED like WPF (ScheduleWarm): the page
+    /// is made and loaded <see cref="CounterSheetRules.WarmDelayMs"/> after the door shows (again when a hidden door shows
+    /// later), hidden and waiting for its <c>init</c>, so the first press does not wait on a cold page. A game sheet never
+    /// warms (it opens cold).</para>
     /// </summary>
     internal sealed partial class CounterSheetView : Panel
     {
@@ -110,7 +112,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             _clock.Tick += (_, _) => Step();
             WirePage();
             SizeChanged += (_, _) => OnResized();
-            door.PropertyChanged += (_, e) => { if (e.Property == Visual.IsVisibleProperty && e.NewValue is false) OnDoorHidden(); };
+            door.PropertyChanged += (_, e) =>
+            {
+                if (e.Property != Visual.IsVisibleProperty) return;
+                if (e.NewValue is false) OnDoorHidden();
+                else if (!_down) ScheduleWarm();   // WPF OnDoorVisibleChanged: a hidden door warms when it shows
+            };
             door.Closed += (_, _) => OnDoorClosed();
         }
 
@@ -125,13 +132,42 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             Apply(0);
         }
 
-        /// <summary>WPF Mount: lay a sheet over <paramref name="host"/> (the window's root panel) under <paramref name="bar"/>.</summary>
-        internal static CounterSheetView Mount(Window door, Panel host, Control bar, string from, Func<Control?>? walletChip = null)
+        /// <summary>WPF Mount: lay a sheet over <paramref name="host"/> (the window's root panel) under <paramref name="bar"/>,
+        /// and warm its page <see cref="CounterSheetRules.WarmDelayMs"/> after the window is up (<paramref name="warm"/> false:
+        /// a game sheet, made on a press, opens cold).</summary>
+        internal static CounterSheetView Mount(Window door, Panel host, Control bar, string from, Func<Control?>? walletChip = null, bool warm = true)
         {
-            var view = new CounterSheetView(door, bar, from, walletChip);
+            var view = new CounterSheetView(door, bar, from, walletChip) { _warms = warm };
             if (host is Grid) { Grid.SetRowSpan(view, 99); Grid.SetColumnSpan(view, 99); }
             host.Children.Add(view);
+            view.ScheduleWarm();
             return view;
+        }
+
+        // ============================== warm ==============================
+
+        private bool _warms, _warmPending;
+
+        /// <summary>A warm-up is waiting on its timer (tests).</summary>
+        internal bool WarmPending => _warmPending;
+
+        /// <summary>WPF ScheduleWarm (CounterSheetView.cs:218): make and load the page <see cref="CounterSheetRules.WarmDelayMs"/>
+        /// after the door window shows, so the first press finds it ready. A hidden door warms when it shows.</summary>
+        private void ScheduleWarm()
+        {
+            if (!_warms || _warmPending || HasPage || _disposed) return;
+            _warmPending = true;
+            DispatcherTimer.RunOnce(WarmNow, TimeSpan.FromMilliseconds(CounterSheetRules.WarmDelayMs));
+        }
+
+        /// <summary>The warm-up's tick (internal: tests call it without waiting on the clock).</summary>
+        internal void WarmNow()
+        {
+            _warmPending = false;
+            if (!_warms || _disposed || HasPage || !DoorWindow.IsVisible) return;   // a hidden door warms when it shows
+            var sw = Stopwatch.StartNew();
+            WarmPage();
+            Log.Information("PrizeSheet: warming the {From} page ({Ms} ms on the UI thread)", _from, sw.ElapsedMilliseconds);
         }
 
         // ============================== open and close ==============================
@@ -152,6 +188,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             _scrim.IsHitTestVisible = true;
             ShowCard();
             ShowPage(false);
+            PressChip(true);   // WPF :600
             AnimateTo(1);
             return _session;
         }
@@ -166,6 +203,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             _scrim.IsHitTestVisible = false;
             ShowPage(false);
             ShowCard();
+            PressChip(false);   // WPF :620: the chip pops back as the close starts
             if (animate) AnimateTo(0); else Finish(0);
         }
 
@@ -212,6 +250,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             ShowEdge(false);
             _down = false;
             IsVisible = false;
+            PressChip(false);   // WPF :669
             HideAdorners(false);
             KeepPage();
             try { if (DoorWindow.IsActive) DoorWindow.Focus(); } catch (Exception ex) { Log.Debug("PrizeSheet: refocus: {E}", ex.Message); }
@@ -316,6 +355,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             var ask = _wantsClose;
             _disposed = true;
             _clock.Stop();
+            PressChip(false);
             DropPage();
             ask?.Invoke("door-closed");
         }

@@ -34,6 +34,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
 
         partial void WirePage() => _resetWatch.Tick += (_, _) => OnResetTimeout();
 
+        /// <summary>The sheet page's address, the same for the warm-up and every open (settable for tests).</summary>
+        internal static Func<Uri> SheetUrl { get; set; } = () => new Uri(GameWindow.Server().Url("prizecounter/sheet.html"));
+
+        private bool HasPage => _page != null;
+        private int _loads;
+
+        /// <summary>Page loads so far (WPF _loads): a warm page taken by the first open is not loaded again (tests).</summary>
+        internal int PageLoads => _loads;
+
+        /// <summary>WPF ScheduleWarm's tick: make the page and load it, hidden, waiting for the first open's init.</summary>
+        private void WarmPage()
+        {
+            EnsurePage();
+            if (_page != null && _pageUrl == null) Navigate(SheetUrl());
+        }
+
         partial void DropOpen()
         {
             _live = false;
@@ -136,6 +152,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         private void Navigate(Uri url)
         {
             _pageUrl = url;
+            _loads++;
             (_pageReady, _live, _used, _resetting, _earlyReady) = (false, false, false, false, false);
             _resetWatch.Stop();
             _fresh = _session == 0;

@@ -89,6 +89,43 @@ public sealed partial class GameWindowTests
         Assert.False(PrizeSheetHost.IsOpen);
     });
 
+    /// <summary>WPF CounterSheetView.cs:600-669 PressChip and :887 NudgeIfBusy (PrizeCounterHostService.cs:336): ON IS
+    /// PRESSED IN, the wallet chip sits in its well while its sheet is down and pops back when it goes up; a press while a
+    /// dialog holds the door only nudges the chip and never opens the sheet under it.</summary>
+    [Fact]
+    public void PrizeSheet_TheChipSitsInWhileDown_AModalOnlyNudgesIt() => RunSheet((shell, launcher, sent) =>
+    {
+        var oldModal = CounterSheetView.ModalState;
+        try
+        {
+            launcher.RefreshAccount();
+            var chip = launcher.FindControl<Button>("SpChip")!;
+            var face = (Control)chip.Content!;
+            Click(chip);
+            var view = PrizeSheetHost.OpenView!;
+            Assert.True(view.ChipPressedIn);
+            Assert.Equal(1, Assert.IsType<global::Avalonia.Media.TranslateTransform>(face.RenderTransform).Y);   // the face drops a pixel
+            CounterSheetViewTests.ShootIf(launcher, "chip-pressed-in.png");
+            Click(chip);   // the second press: the sheet goes up, the chip pops back
+            Assert.False(PrizeSheetHost.IsOpen);
+            Assert.False(view.ChipPressedIn);
+            Assert.Equal(0, ((global::Avalonia.Media.TranslateTransform)face.RenderTransform!).Y);
+            CounterSheetViewTests.ShootIf(launcher, "chip-at-rest.png");
+
+            CounterSheetView.ModalState = _ => (false, true);   // a dialog over the launcher
+            int nudges = view.Nudges;
+            Click(chip);
+            Assert.False(PrizeSheetHost.IsOpen);
+            Assert.False(GameWindow.IsAnyOpen());
+            Assert.Equal(nudges + 1, view.Nudges);
+            Assert.False(view.ChipPressedIn);
+            CounterSheetView.ModalState = _ => (true, false);
+            Click(chip);
+            Assert.True(PrizeSheetHost.IsOpen);
+        }
+        finally { CounterSheetView.ModalState = oldModal; }
+    });
+
     [Fact]
     public void PrizeSheet_PanelWalletOpensItThere_EscapeIsItsBack_AGameDoorTakesTheWindow() => RunSheet((shell, launcher, sent) =>
     {

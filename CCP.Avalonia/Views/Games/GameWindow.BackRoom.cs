@@ -11,6 +11,7 @@ using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.BackRoom;
 using Newtonsoft.Json.Linq;
+using Serilog;
 
 namespace ConditioningControlPanel.Avalonia.Views.Games;
 
@@ -146,7 +147,108 @@ internal sealed partial class GameWindow
         if ((string?)message["type"] == "ready") { IsReady = true; _room?.OnReady(); }
         else if ((string?)message["type"] == "boot-error") Close();
         else if ((string?)message["type"] == "game-open") OpenRaceFromRoom(message);
+        else if (IsCounterRequest(message, out var tab)) OpenRoomCounter(tab);
         else _room?.Handle(message);
+    }
+
+    // ============================ the Prize Counter door (WPF BackRoomHostService.cs:453-511) ============================
+
+    /// <summary>The Prize Counter is open over this room (contract 1); the room is suspended under it.</summary>
+    private bool _roomCounterOpen;
+
+    /// <summary>WPF PrizeCounterHostService.TryReadOpenRequest (:68): the page's <c>open-prize-counter</c> from a game door,
+    /// with the tab as the counter knows it.</summary>
+    internal static bool IsCounterRequest(JObject message, out string? tab)
+    {
+        tab = null;
+        if (message["type"]?.Type != JTokenType.String || (string?)message["type"] != "open-prize-counter") return false;
+        var from = message["from"]?.Type == JTokenType.String ? ((string?)message["from"])?.Trim() : null;
+        if (from == null || Array.IndexOf(ConditioningControlPanel.Services.PrizeCounter.PrizeCounterRules.GameDoors, from) < 0) return false;
+        tab = ConditioningControlPanel.Services.PrizeCounter.PrizeCounterRules.CounterTab(message["tab"]?.Type == JTokenType.String ? (string?)message["tab"] : null);
+        return true;
+    }
+
+    /// <summary>WPF CounterReturn (:461): the room resumes unless a panic press holds it (or the counter went on panic or
+    /// app exit), and takes the focus back only on a plain back (a Wear leaves it with whoever wears).</summary>
+    internal static (bool Resume, bool Focus) RoomCounterReturn(string reason, bool panicSuspended)
+    {
+        bool calm = reason != ConditioningControlPanel.Services.PrizeCounter.PrizeCounterRules.ClosePanic
+            && reason != ConditioningControlPanel.Services.PrizeCounter.PrizeCounterRules.CloseAppExit;
+        return (calm && !panicSuspended,
+            calm && !panicSuspended && reason != ConditioningControlPanel.Services.PrizeCounter.PrizeCounterRules.CloseWear);
+    }
+
+    /// <summary>WPF OpenCounter (:471): walking to the counter + E suspends the room and opens the counter for
+    /// <c>backroom</c> on the Back Room tab; its close resumes the room.</summary>
+    private void OpenRoomCounter(string? tab)
+    {
+        if (_room is not { } room || _closing) return;
+        if (!_roomCounterOpen)
+        {
+            _roomCounterOpen = true;
+            room.Suspend(true, "counter");
+        }
+        Log.Information("BackRoom: the Prize Counter door on {Tab}", tab ?? "backroom");
+        LaunchPrizeCounter("backroom", tab ?? "backroom", reason => Dispatcher.UIThread.Post(() => OnRoomCounterClosed(reason, room)));
+    }
+
+    /// <summary>WPF OnCounterClosed (:487): the room comes back, re-reads what the account owns (<c>owned {grants}</c>,
+    /// contract 1) and takes the keyboard back so Escape is the room's again.</summary>
+    private void OnRoomCounterClosed(string reason, BackRoomBridge room)
+    {
+        if (!_roomCounterOpen) return;
+        _roomCounterOpen = false;
+        if (_closing || !ReferenceEquals(room, _room)) return;
+        var (resume, focus) = RoomCounterReturn(reason, _roomPanicSuspended);
+        if (resume && !_roomMinimised) room.Suspend(false, "counter");
+        Post(new { type = "owned", grants = RoomGrants() });
+        if (focus)
+        {
+            // Now, and once more after the close settles: the activation goes to the owner as the counter goes, and
+            // Escape must reach the room again.
+            FocusRoom();
+            Dispatcher.UIThread.Post(() => { if (!_closing && !_roomCounterOpen && ReferenceEquals(room, _room)) FocusRoom(); }, DispatcherPriority.Background);
+        }
+        Log.Information("BackRoom: Prize Counter closed ({Reason}), room {State}", reason, resume ? "resumed" : "held");
+    }
+
+    /// <summary>What the account owns now (settable for tests; the ownership service may be down in a sandbox).</summary>
+    internal static Func<string[]> RoomGrants = () =>
+    {
+        try { return PrizeOwnership.Grants; }
+        catch (Exception ex) { Log.Debug("BackRoom: grants read: {E}", ex.Message); return Array.Empty<string>(); }
+    };
+
+    private void FocusRoom()
+    {
+        try { Activate(); Web.Focus(); } catch (Exception ex) { Log.Debug("BackRoom: focus after the counter: {E}", ex.Message); }
+    }
+
+    /// <summary>WPF OnWindowActivated (:641): the counter window and the room are siblings, so a click on the held room
+    /// raised it over the counter; the counter owns the room until it closes. Otherwise a late activation wakes a
+    /// panic-held room.</summary>
+    private void OnBackRoomActivated()
+    {
+        if (_roomCounterOpen && !PrizeSheetHost.IsOpen && OpenCounterWindow() is { } counter)
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_roomCounterOpen || !counter.IsVisible || counter._closing) return;
+                try { counter.Activate(); } catch (Exception ex) { Log.Debug("BackRoom: counter forward: {E}", ex.Message); }
+            }, DispatcherPriority.Background);
+            return;
+        }
+        ResumeBackRoomAfterPanic();
+    }
+
+    /// <summary>WPF OnWindowStateChanged (:630): minimise holds the room; a restore under an open counter keeps it held
+    /// (the counter's close resumes it).</summary>
+    private void OnBackRoomMinimised(bool min)
+    {
+        if (min == _roomMinimised) return;
+        _roomMinimised = min;
+        if (!min && _roomCounterOpen) return;
+        _room?.Suspend(min, "minimise");
     }
     // WPF BackRoomHostService.cs:523-538: always answer, or the portal holds the room's scene.
     private void OpenRaceFromRoom(JObject message)
@@ -174,6 +276,9 @@ internal sealed partial class GameWindow
         result["stations"] = JArray.FromObject(BackRoomApi.Ops.Keys);
         result["open"] = null;
         result["breakoutStandalone"] = false;
+        // WPF BuildInit (:671): the counter + E opens the Prize Counter (open-prize-counter, contract 1) instead of the
+        // 2D station cards.
+        result["prizeCounter"] = true;
         return result;
     }
     private static object BackRoomSettings(string type)
