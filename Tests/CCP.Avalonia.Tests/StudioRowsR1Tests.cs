@@ -42,6 +42,7 @@ public sealed class StudioRowsR1Tests
         "BubblePop" => new BubblePopFeatureControl(),
         "BubbleCount" => new BubbleCountFeatureControl(),
         "BouncingText" => new BouncingTextFeatureControl(),
+        "Subliminal" => new SubliminalFeatureControl(),
         _ => throw new ArgumentOutOfRangeException(nameof(page)),
     };
 
@@ -52,6 +53,7 @@ public sealed class StudioRowsR1Tests
     [InlineData("BubblePop", 17)]
     [InlineData("BubbleCount", 4)]
     [InlineData("BouncingText", 14)]
+    [InlineData("Subliminal", 7)]
     public Task Page_reads_as_its_WPF_rows(string page, int rowLabels) => AvaloniaTestDispatcher.RunAsync(() =>
     {
         Boot();
