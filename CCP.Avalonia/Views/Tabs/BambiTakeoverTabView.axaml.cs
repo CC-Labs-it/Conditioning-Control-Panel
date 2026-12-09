@@ -637,11 +637,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 // #1053: every top-level image in it becomes a wallpaper she can put on screen.
                 if (Windows.MainShellWindow.IsPersonalFolderRoot(path))
                 {
-                    await Dialogs.MessageDialog.ShowAsync(owner, "Pick a folder of your own",
-                        "That folder is one of your system's own - your Desktop, Documents, Pictures, Downloads, " +
-                        "your home folder or a whole drive." + Environment.NewLine + Environment.NewLine +
-                        "Every image sitting in it would become a wallpaper she can put on your screen, so pick " +
-                        "a folder you filled with wallpapers on purpose instead.");
+                    await Dialogs.MessageDialog.ShowAsync(owner, "Pick a folder of your own", PersonalFolderRefusal(OperatingSystem.IsWindows()));
                     return;
                 }
                 s.WallpaperSourceFolder = path;
@@ -650,6 +646,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             }
             catch (Exception ex) { Log.Warning(ex, "Wallpaper folder pick failed"); }
         }
+
+        /// <summary>WPF MainWindow.Autonomy.cs:354-360, word for word on Windows. Linux has no "Windows' own"
+        /// folders or "user folder", so there it names the system's own and the home folder.</summary>
+        internal static string PersonalFolderRefusal(bool windows) =>
+            (windows
+                ? "That folder is one of Windows' own - your Desktop, Documents, Pictures, Downloads, " +
+                  "your user folder or a whole drive."
+                : "That folder is one of your system's own - your Desktop, Documents, Pictures, Downloads, " +
+                  "your home folder or a whole drive.")
+            + Environment.NewLine + Environment.NewLine +
+            "Every image sitting in it would become a " +
+            "wallpaper she can put on your screen, so pick a folder you filled with wallpapers " +
+            "on purpose instead.";
 
         // =====================================================================================
         //  Mantra Chant (#653) - the one block whose handlers live in this view on WPF too
