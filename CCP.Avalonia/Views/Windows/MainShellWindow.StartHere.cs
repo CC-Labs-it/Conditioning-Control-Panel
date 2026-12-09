@@ -34,7 +34,8 @@ public partial class MainShellWindow
                     CoreSettings.Current.StartHereShown = true;
                     CoreSettings.Save();
                 }
-                ShowStartHereCard();
+                // WPF MainWindow.StartHere.cs:45-46: the assets nudge follows Start here, never on top of it.
+                ShowStartHereCard(() => OfferAssetsNudgeIfNeeded(freshInstall: true));
             },
         }));
     }
@@ -45,11 +46,12 @@ public partial class MainShellWindow
         ShowStartHereCard();
     }
 
-    private void ShowStartHereCard()
+    private void ShowStartHereCard(Action? onClosed = null)
     {
         try
         {
             var card = new StartHereCard(StartHereGo);
+            if (onClosed != null) card.Closed += (_, _) => onClosed();
             Window? owner = IsVisible ? this : LauncherWindow.Instance is { IsVisible: true } launcher ? launcher : null;
             if (owner != null) card.Show(owner); else card.Show();
         }

@@ -2587,8 +2587,12 @@
                         <!-- Header -->
                         <Border Grid.Row="0" Background="{DynamicResource SurfaceBgBrush}" CornerRadius="10,10,0,0" Padding="20,15">
                             <Grid>
-                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                                 <Button x:Name="BtnHelpStartHere" Grid.Row="3" Content="{loc:Str help_starthere}" Click="BtnStartHereReplay_Click"
+                                        Theme="{StaticResource SecondaryButton}" FontSize="14"
+                                        HorizontalAlignment="Stretch" Padding="18,9" Margin="0,8,0,0"/>
+                                <!-- WPF MainWindow.xaml:2755: replay the assets nudge. -->
+                                <Button x:Name="BtnHelpAssetsNudge" Grid.Row="4" Content="{loc:Str help_assetsnudge}" Click="BtnAssetsNudgeReplay_Click"
                                         Theme="{StaticResource SecondaryButton}" FontSize="14"
                                         HorizontalAlignment="Stretch" Padding="18,9" Margin="0,8,0,0"/>
                                 <!-- WPF MainWindow.xaml:2683 (nav rework): replay the current What moved card. -->

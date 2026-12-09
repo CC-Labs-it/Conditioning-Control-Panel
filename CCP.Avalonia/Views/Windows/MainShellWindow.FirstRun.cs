@@ -55,6 +55,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 // Nav rework (WPF MainWindow.xaml.cs:537/589): the one-time What moved card, upgrades only.
                 if (!fresh) ArmUpgradeIntro();
                 OfferWhatMovedIfNeeded(freshInstall: fresh);
+                // WPF MainWindow.xaml.cs:620-621: the assets nudge, upgrades only when the library is still empty.
+                if (!fresh) OfferAssetsNudgeIfNeeded(freshInstall: false);
                 if (fresh)
                 {
                     // WPF MainWindow.xaml.cs:569-571: a HOLD, never a line; she does not talk over the wizard.
