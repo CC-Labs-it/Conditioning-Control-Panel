@@ -635,7 +635,7 @@
                                                    Foreground="{DynamicResource PinkSoftBrush}"/>
                                     </StackPanel>
                                 </Border>
-                                <Button Classes="lbdiscord" Cursor="Hand" Tag="{Binding DiscordId}"
+                                <Button Classes="lbdiscord" Cursor="Hand" Tag="{Binding DiscordId}" Click="BtnLeaderboardDiscord_Click"
                                         ToolTip.Tip="{loc:Str tooltip_send_discord_dm}"
                                         IsVisible="{Binding HasDiscord}">
                                     <Button.Template>
@@ -863,7 +863,7 @@
                                                     </StackPanel>
                                                 </Border>
                                                 <!-- Discord (keeps the old column's click + tooltip) -->
-                                                <Button Classes="lbdiscord" Cursor="Hand" Tag="{Binding DiscordId}"
+                                                <Button Classes="lbdiscord" Cursor="Hand" Tag="{Binding DiscordId}" Click="BtnLeaderboardDiscord_Click"
                                                         ToolTip.Tip="{loc:Str tooltip_send_discord_dm}"
                                                         IsVisible="{Binding HasDiscord}">
                                                     <Button.Template>
