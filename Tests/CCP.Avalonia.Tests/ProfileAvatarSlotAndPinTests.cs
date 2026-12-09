@@ -54,7 +54,11 @@ public sealed class ProfileAvatarSlotAndPinTests
             page.DisplayOwnProfile();   // no Discord picture: the empty slot is final, so the preset takes it
             Assert.Same(preset, avatar.AvatarImage);
 
-            shell.RefreshProfileBubble();   // the header bust wears the same preset
+            // The header bust wears the same preset, signed in only: WPF MainWindow.ProfileBubble.cs:176
+            // (`var own = loggedIn ? OwnProfileLook.Current : default`), ported in 9ed2de663a.
+            var signedIn = CoreAccount.IsLoggedInProvider;
+            CoreAccount.IsLoggedInProvider = () => true;
+            try { shell.RefreshProfileBubble(); } finally { CoreAccount.IsLoggedInProvider = signedIn; }
             var bubble = Assert.IsType<ImageBrush>(shell.FindControl<Ellipse>("ProfileBubbleFill")!.Fill);
             Assert.Same(preset, bubble.Source);
 
