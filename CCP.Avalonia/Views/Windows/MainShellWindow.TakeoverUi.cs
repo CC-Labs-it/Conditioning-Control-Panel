@@ -9,7 +9,8 @@
 // AutonomyService.EnabledChanged), so start, stop, panic and startup resume all repaint it.
 //
 // The live voice panel opens only from Core SpokenMantra's PromptStarted (a real prompt about to
-// listen), shows SpeechEngine's partials and level while that prompt runs, and the verdict after.
+// listen) and shows the verdict after; SpeechEngine's partials and level feed the readout and the orb
+// for every capture, as WPF InitTakeoverVoiceUi subscribes them for good.
 //
 // EnsurePr4aFx() is on this head (MainShellWindow.TabFxTakeoverLabStatus.cs) and is called from
 // SetTakeoverActiveUi for the same reason WPF calls it from InitTakeoverVoiceUi: the Takeover
@@ -85,9 +86,45 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (tab.FindControl<TextBlock>("TxtTakeoverStatus") is { } status)
             {
                 status.Text = "● LISTENING";
-                if (Color.TryParse(CoreMods.AccentColorHex, out var accent)) status.Foreground = new SolidColorBrush(accent);
+                // WPF :103 FxTheme.GlowColor: her glow from the mod palette (FxGlowColor), not the accent.
+                status.Foreground = new SolidColorBrush(AmbientFxCanvas.Env.GlowColor);
             }
         }
+
+        private SpeechEngine? _takeoverVoiceEngine;
+
+        /// <summary>WPF InitTakeoverVoiceUi (MainWindow.TakeoverUi.cs:22-32): the orb, the level bar and "I heard"
+        /// follow EVERY capture of the one speech engine (wake word, push-to-talk, a voice command, a lock card,
+        /// a spoken mantra), for the shell's whole life. Hooked at startup and again before a prompt, so an engine
+        /// seeded later is followed too; unhooked when the shell closes.</summary>
+        internal void HookTakeoverVoiceUi() => PointTakeoverVoiceUiAt(_windowClosed ? null : VoiceSpeech);
+
+        private void PointTakeoverVoiceUiAt(SpeechEngine? engine)
+        {
+            if (ReferenceEquals(engine, _takeoverVoiceEngine)) return;
+            if (_takeoverVoiceEngine is { } old)
+            {
+                old.PartialTranscript -= OnTakeoverSpeechPartial;
+                old.LevelChanged -= OnTakeoverSpeechLevel;
+            }
+            _takeoverVoiceEngine = engine;
+            if (engine == null) return;
+            engine.PartialTranscript += OnTakeoverSpeechPartial;
+            engine.LevelChanged += OnTakeoverSpeechLevel;
+        }
+
+        private void InitializeTakeoverVoiceUi()
+        {
+            HookTakeoverVoiceUi();
+            Closed += (_, _) => PointTakeoverVoiceUiAt(null);
+        }
+
+        // WPF OnSpeechPartial / OnSpeechLevel: raised on the capture thread, painted on the UI thread.
+        private void OnTakeoverSpeechPartial(object? sender, string text) =>
+            global::Avalonia.Threading.Dispatcher.UIThread.Post(() => ShowVoiceHeard(text));
+
+        private void OnTakeoverSpeechLevel(object? sender, double level) =>
+            global::Avalonia.Threading.Dispatcher.UIThread.Post(() => SetVoiceLevel(level));
 
         /// <summary>WPF OnSpeechPartial.</summary>
         internal void ShowVoiceHeard(string? text)
