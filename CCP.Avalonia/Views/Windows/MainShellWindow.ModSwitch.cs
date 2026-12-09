@@ -5,11 +5,11 @@
 // already live in Core's PendingModChoice. The combo, the Mod Manager, the pending first-run
 // choice and the wizard all go through ActivateMod + ApplyActiveModChange; nothing else switches.
 //
-// ponytail: ApplyActiveModChange repaints what this head has - the selector, the palette. WPF also
-// reloads the takeover art, achievement grid, BambiCloud radio + browser URL, Hypnotube link
-// editor; each joins here when its surface is live. Home tile art now follows
-// CoreMods.ModChanged as well as startup; the per-mod default presets picked in the Customise
-// window apply last (ApplyModDefaultPresets), as WPF.
+// ApplyActiveModChange repaints the selector, the logo and the palette. The other surfaces WPF reloads
+// here repaint themselves on CoreMods.ModChanged instead: the takeover art (BambiTakeoverTabView), the
+// achievement grid (AchievementsTabView), the BambiCloud radio and browser URL (SettingsTabView.BrowserCard),
+// the video link pool editor (WorkshopLibraryCell) and the Home tile art (OnModChangedFeatureImages).
+// The per-mod default presets picked in the Customise window apply last (ApplyModDefaultPresets), as WPF.
 
 using System;
 using System.Linq;

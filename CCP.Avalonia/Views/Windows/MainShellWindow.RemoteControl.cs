@@ -4,7 +4,7 @@
 // "someone is controlling you" overlay (fade in/out, session code + PIN, idle subtitle, session info card,
 // big emote picker, End Session), the 2 s command toast, the controller-joined notice and the Start
 // button lock while a controller drives.
-// ponytail: still missing here - tray minimise for remote.
+// WPF's MinimizeToTrayForRemote (MainWindow.RemoteControl.cs:1537) has no caller there, so it has no twin here.
 
 using System;
 using System.Linq;

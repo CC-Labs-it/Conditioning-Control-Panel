@@ -23,8 +23,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
     /// The Assets tab's "Online media today" card, the one-time official note and the Scrolller credit (WPF
     /// MainWindow.OnlineMeter.cs PaintOnlineMeterCard / PaintOnlineOfficialNote + AssetsTabView.xaml:273-465). What
     /// shows is Core <see cref="OnlineMeterRules"/> through <see cref="OnlineMeterHead"/>; this file only paints it.
-    /// <para>ponytail: not on this head yet - the spent corner notice,
-    /// and the licence card on the startup ladder.</para>
+    /// <para>The spent corner notice lives with the title-bar pill (MainShellWindow.OnlineMeter.cs) and the licence
+    /// card on the startup ladder in MainShellWindow.OnlineLicence.cs.</para>
     /// </summary>
     public partial class AssetsTabView
     {
