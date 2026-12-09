@@ -815,7 +815,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 {
                     var b = BubbleScratch[j];
                     // WPF :1794 skips darters and freeze pickups; Pop() itself keeps Tease/Brittle immune.
-                    if (b.Popping || b.AmbientTrigger || b.Spec is not { } spec || spec.IsDarter || spec.IsFreeze
+                    if (b.Popping || b.Spec is not { } spec || spec.IsDarter || spec.IsFreeze
                         || spec.IsTease || spec.IsBrittle || !Field.Bubbles.Contains(b)) continue;
                     var point = CenterPx(b);
                     double dx = point.X - center.X, dy = point.Y - center.Y;
@@ -896,7 +896,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 for (int j = 0, n = SnapshotBubbles(); j < n; j++)
                 {
                     var b = BubbleScratch[j];
-                    if (b.Popping || b.AmbientTrigger || b.Spec is not { } spec || wave.Hit.Contains(b)) continue;
+                    if (b.Popping || b.Spec is not { } spec || wave.Hit.Contains(b)) continue;   // WPF :1788: trigger bubbles too
                     if (spec.IsFreeze || spec.IsTease || spec.IsBrittle) continue;
                     var point = CenterPx(b);
                     double dx = point.X - wave.Center.X, dy = point.Y - wave.Center.Y;
@@ -1283,7 +1283,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }
             double Reach2 = free ? 620 * 620 : 600 * 600;
             const int MaxChain = 40;
-            var pool = Field.Bubbles.Where(b => !ReferenceEquals(b, source) && !b.Popping && (free || !b.AmbientTrigger) &&
+            // WPF Suitable (BubbleService.cs:379, :461) = IsChainable minus rabbits and freeze pickups: a dashboard trigger bubble
+            // carries a spec, so a charged click conducts into it as well and its pop is its own (the hop below).
+            var pool = Field.Bubbles.Where(b => !ReferenceEquals(b, source) && !b.Popping &&
                 b.Spec is { IsDarter: false, IsFreeze: false, IsTease: false, IsBrittle: false } && !EscortShielded(b)).ToList();
             var hits = new List<(AmbientBubble From, AmbientBubble To, int DelayMs)>();
             if (free || !_estimFork)
@@ -1390,6 +1392,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static void PopChaos(AmbientBubble b)
         {
             if (b.Popping || b.Spec == null || Field.HoldChaos) return;   // held: the click is swallowed
+            // WPF Bubble.Pop (BubbleService.cs:4823-4891): every chaos sweep (Size Queen, the DVD logo, residue, the player's
+            // ripple) pops whatever spec'd bubble it reaches with the one Pop(), and a dashboard trigger bubble's pop is its
+            // own benign pop (reward, word, payload), never a chaos treat handed to the run.
+            if (b.AmbientTrigger) { Pop(b); return; }
             if (b.Spec is { IsDarter: true } rabbit)
             {
                 if (_chaosPopped == null) return;
@@ -1496,6 +1502,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             if (b.Popping || b.ClaimedByAvatar) return;   // WPF BubbleService.cs:4647-4659.
             if (b.Spec != null && !b.AmbientTrigger) { PopChaos(b); return; }
+            // WPF :4839: a paused chaos run swallows every pop of a spec'd bubble, a dashboard trigger bubble's included.
+            if (b.Spec != null && Field.HoldChaos) return;
             PrepareFlashDelivery(b);
             // WPF Bubble.Pop :4890: a trigger bubble's pop flashes its variant's word before the reward and the payload.
             if (b.AmbientTrigger && b.Spec != null)

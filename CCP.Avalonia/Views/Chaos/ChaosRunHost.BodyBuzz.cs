@@ -39,7 +39,8 @@ internal static partial class ChaosRunHost
     private static void EStimBurstAt(Point fromPx, int maxArcs, double rangePx)
     {
         if (!BubbleOverlay.IsChaosActive || BubbleOverlay.Field.HoldChaos || maxArcs <= 0 || rangePx <= 0) return;
-        var targets = BubbleOverlay.Field.Bubbles.Where(b => !b.Popping && !b.AmbientTrigger
+        // WPF :461: IsChainable (a dashboard trigger bubble included) minus rabbits and freeze pickups.
+        var targets = BubbleOverlay.Field.Bubbles.Where(b => !b.Popping
                 && b.Spec is { IsDarter: false, IsFreeze: false, IsTease: false, IsBrittle: false }
                 && !BubbleOverlay.IsShielded(b))
             .Select(b => (Bubble: b, Point: BubbleOverlay.CenterPx(b)))
@@ -55,7 +56,10 @@ internal static partial class ChaosRunHost
                 BodyBuzzHops.Remove(hop!);
                 if (!BubbleOverlay.Field.HoldChaos && BubbleOverlay.IsChaosActive
                     && BubbleOverlay.Field.Bubbles.Contains(target) && !target.Popping && !BubbleOverlay.IsShielded(target))
-                    BubbleOverlay.PopChaos(target);
+                {
+                    // WPF :475 target.Pop(): a trigger bubble pops as itself, never as a chaos treat.
+                    if (target.AmbientTrigger) BubbleOverlay.Pop(target); else BubbleOverlay.PopChaos(target);
+                }
             }, TimeSpan.FromMilliseconds(70 * (i + 1)));
             BodyBuzzHops.Add(hop);
         }

@@ -227,6 +227,31 @@ public sealed class ChaosBubbleFieldParityTests
         }
     });
 
+    // WPF BubbleService.cs:1781-1796 + Bubble.Pop :4823-4891: the player's ripple reaches a dashboard trigger bubble like any
+    // spec'd bubble, and its pop is the trigger's own benign pop (5 XP from the ambient bucket), never a chaos treat the run
+    // scores; a paused run (:4839) swallows that pop too.
+    [Fact]
+    public Task A_sweep_pops_a_trigger_bubble_as_its_own_pop() => InRun(state =>
+    {
+        var trigger = new AmbientBubble { AmbientTrigger = true, Size = 120, X = 400, Y = 400, Spec = new EffectBubbleSpec { VariantId = "pink" } };
+        BubbleOverlay.Field.Bubbles.Add(trigger);
+        try
+        {
+            var score = state.Score;
+            var c = BubbleOverlay.CenterPx(trigger);
+            BubbleOverlay.HoldChaos(true);
+            BubbleOverlay.PopChaos(trigger);
+            BubbleOverlay.Pop(trigger);
+            Assert.False(trigger.Popping);   // held: swallowed
+            BubbleOverlay.HoldChaos(false);
+            BubbleOverlay.TriggerPlayerRipple(c, 200, 100);
+            for (int i = 0; i < 6 && !trigger.Popping; i++) BubbleOverlay.StepPlayerRipples();
+            Assert.True(trigger.Popping);
+            Assert.Equal(score, state.Score);   // the run never scored it as a chaos treat
+        }
+        finally { BubbleOverlay.Field.Bubbles.Remove(trigger); }
+    });
+
     // WPF BubbleLayer.cs:371-376 (the Echo's ghost ring) and BubbleService.cs:5300-5340 (the verb pill), drawn by the
     // overlay. CCP_Q7_PROOF=<dir> also writes the frame there for a human look.
     [Fact]
