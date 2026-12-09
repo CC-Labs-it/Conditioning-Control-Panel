@@ -2080,5 +2080,11 @@ WPF (WebView2 on Windows) has no counterpart. A user who needs it sets <code>NO_
 <li>Decision: both are gone from <code>MainShellWindow.axaml</code> and <code>MainShellWindow.HeroFx.cs</code>, so the fill ends in its own gloss and sheen only, exactly WPF <code>MainWindow.xaml:1906-1909</code> (&quot;No light rides the tip&quot;, owner 2026-10-31 &quot;the white dot is gone&quot;). <code>DepthTubeBead</code> and the beads on the Programs and Quests bars stay, as WPF still draws them. Same on Windows and Linux.</li>
 <li>Tests: <code>SyncSixTipAndWindowTests.NothingLightsTheTipOfTheXpFill</code> (port of WPF <code>XpBarTipTests</code>: centre rows at three fill fractions carry no brighter pixel at the tip), <code>HeroXpFxTests.NoLightRidesTheTipOfTheFill</code>, <code>SyncS6bDepthTests.FillTracksItsWidthOnLaunchWithNoBeadAtTheTip</code>. Still: <code>C:/Projects/ccp-p9-proof/q5/HeroXpTip.png</code>.</li>
 </ul>
+<h2 id="2026-12-09-age-gate-yes-no">2026-12-09: The app-level 18+ gate asks Yes / No with WPF's text (wave H q5 item 3; owner 1 to 1)</h2>
+<ul>
+<li>Supersedes: the 2026-09-29 table row &quot;App-level 18+ gate (Welcomed but never accepted)&quot;, which changed the body to &quot;By clicking &quot;OK&quot;&quot; over OK / Cancel.</li>
+<li>Decision: <code>MainShellWindow.BuildAgeGateDialog</code> shows WPF's title and body verbatim (<code>App.xaml.cs:4353-4360</code>, &quot;By clicking &quot;Yes&quot;&quot;), with the buttons labelled by WPF's keys <code>btn_yes</code> / <code>btn_no</code>, Yes before No as WPF's <code>MessageBoxButton.YesNo</code>, and No as the default (Enter answers No, <code>MessageBoxResult.No</code>). Same on Windows and Linux.</li>
+<li>Tests: <code>FirstRunGateDeadClickTests.WelcomedButNeverAccepted_AsksTheAppLevelGate</code>. Still: <code>C:/Projects/ccp-p9-proof/q5/AgeGate.png</code>.</li>
+</ul>
 </body>
 </html>
