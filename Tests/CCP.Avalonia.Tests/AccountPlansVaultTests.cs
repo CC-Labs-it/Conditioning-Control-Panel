@@ -81,4 +81,34 @@ public sealed class AccountPlansVaultTests
             }
         });
     }
+
+    /// <summary>WPF ExclusivesTabView.xaml.cs:150-158 lifts the Plans copy out of its own ScrollViewer so a wheel
+    /// notch over it reaches the Settings page scroller; here the disabled inner scroller must let it through.</summary>
+    [Fact]
+    public void AWheelNotchOverThePlansCopyScrollsTheSettingsPage()
+    {
+        AvaloniaTestDispatcher.Run(() =>
+        {
+            if (Application.Current is null)
+                global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                    .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                    .SetupWithoutStarting();
+            var plans = new ExclusivesTabView { PlansMode = true };
+            var outer = new ScrollViewer { Content = new StackPanel { Children = { plans, new Border { Height = 3000 } } } };
+            var host = new Window { Width = 900, Height = 600, Content = outer };
+            try
+            {
+                host.Show();
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                var title = plans.FindControl<TextBlock>("TxtVaultTitle")!;
+                var point = title.TranslatePoint(new Point(4, 4), host)!.Value;
+                Assert.InRange(point.Y, 0, host.Bounds.Height);
+                Assert.Equal(0, outer.Offset.Y, 1);
+                host.MouseWheel(point, new Vector(0, -1));
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Assert.True(outer.Offset.Y > 0, "the wheel died inside the Plans copy");
+            }
+            finally { host.Close(); }
+        });
+    }
 }
