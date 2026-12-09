@@ -92,6 +92,13 @@ namespace ConditioningControlPanel.Services.Flash
             }
         }
         internal static string? ClipPath(string url) => OwnedPath(url, posterOnly: false);
+        /// <summary>The online item a shown file (its poster or clip copy) stands for: WPF logs a remote flash by its URL
+        /// (FlashService LastDisplayedImagePaths), so the Media Log row is the link. Null = not an online pick.</summary>
+        internal static string? SourceUrlOf(string? file)
+        {
+            if (string.IsNullOrEmpty(file)) return null;
+            lock (Lock) return Clips.UrlOf(file);
+        }
         private static string? OwnedPath(string url, bool posterOnly)
         {
             lock (Lock) return Clips.TryUse(url, Environment.TickCount64, out var path, out var poster) && (path == poster) == posterOnly && File.Exists(path) ? path : null;

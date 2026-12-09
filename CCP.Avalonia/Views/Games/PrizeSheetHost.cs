@@ -23,8 +23,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
     /// same session as the window (<see cref="PrizeCounterSession"/>) with <see cref="CounterSheetRules.SheetUrl"/>'s
     /// page and <c>init.sheet = true</c>. It closes on the page's <c>close</c>, the scrim, a second wallet press, its
     /// door hiding or closing, and panic (PanicSurfaces "games"); losing activation to another app does not close it.
-    /// A game door slides the same sheet over the game, as WPF (<see cref="TryLaunchOverGame"/>, called from
-    /// GameWindow.PrizeCounter.cs); the counter window opens only when the sheet has no room.
+    /// The game doors (Back Room, Racing Thoughts, Piece by Piece, Rain's wardrobe) slide the same sheet down inside the
+    /// game's own window, as WPF does (<see cref="TryLaunchOverGame"/>, <see cref="GameCounterSheet"/>, routed by
+    /// <c>GameWindow.LaunchPrizeCounter</c>); the counter window opens only when that window cannot carry one (not up,
+    /// or the Linux race running in its own Electron shell process).
     /// </summary>
     internal static class PrizeSheetHost
     {

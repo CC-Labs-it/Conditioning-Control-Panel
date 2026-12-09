@@ -24,8 +24,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
     /// <para>Refuses (draws nothing) unless X11 click-through and a compositor are there: an opaque or
     /// click-eating stage-sized topmost window would lock the desktop.</para>
     ///
-    /// <para>ponytail: Size Queen is wired by ChaosRunHost.OnDefused through BubbleOverlay.
-    /// Player casts, residue, trails and tethers still need their field producers.</para>
+    /// <para>Every WPF BubbleService producer has its twin here: Size Queen and the Body Buzz shockwave (Ripple),
+    /// the player's cast (BubbleOverlay.TriggerPlayerRipple -> SnapRipple), Aftermath residue (AddChaosResidue),
+    /// rabbit and sweeper trails (TrailDot) and The Bound tethers (SetTether/ClearTether), each through
+    /// ChaosSkiaFxOverlay instead when that is on wherever WPF branches (ripples, cast, trails).</para>
     /// </summary>
     internal sealed class ChaosFieldFxOverlay : Window
     {

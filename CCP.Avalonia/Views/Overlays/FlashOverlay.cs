@@ -688,7 +688,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static void Paid(string path, AppSettings s, int hydraGeneration, int multiplier, bool remixMirror = false)
         {
             App.Sessions?.SessionLog.RecordImages(new[] { path });
-            App.MediaHistory?.RecordImages(new[] { path });   // WPF MediaHistoryService.OnFlashDisplayed
+            // WPF MediaHistoryService.OnFlashDisplayed: an online pick is logged by its URL (WPF FlashImage.FilePath), so its
+            // Media Log row is the link with the Scrolller credit and previews from the device cache, never a cache file.
+            App.MediaHistory?.RecordImages(new[] { Services.Flash.RemoteFlashSource.SourceUrlOf(path) ?? path });
             // WPF FlashService.cs:2210-2211: a remix is ONE flash, its copies on the other monitors pay and count nothing
             // (ShowImages still logs every copy's path, :1671-1680).
             if (remixMirror) return;
