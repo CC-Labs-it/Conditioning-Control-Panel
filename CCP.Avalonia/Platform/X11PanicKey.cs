@@ -225,9 +225,16 @@ internal static class X11PanicKey
     {
         var ev = Marshal.AllocHGlobal(XEventSize);
         string? boundName = null, pauseName = null;
-        int pauseCode = 0;
+        int pauseCode = 0, escapeCode = 0, tabCode = 0, leftAltCode = 0, rightAltCode = 0;
         bool escapeDown = false, pauseDown = false;
-        var escapeCode = XKeysymToKeycode(display, KeysymOf("Escape"));
+        void ResolveFixedKeys()
+        {
+            escapeCode = XKeysymToKeycode(display, KeysymOf("Escape"));
+            tabCode = XKeysymToKeycode(display, KeysymOf("Tab"));
+            leftAltCode = XKeysymToKeycode(display, KeysymOf("LeftAlt"));
+            rightAltCode = XKeysymToKeycode(display, KeysymOf("RightAlt"));
+        }
+        ResolveFixedKeys();
         void Resolve()
         {
             var name = currentKey();
@@ -254,7 +261,7 @@ internal static class X11PanicKey
                 {
                     // Layout/keymap change: refresh Xlib's cache and re-resolve the keycode.
                     XRefreshKeyboardMapping(ev);
-                    escapeCode = XKeysymToKeycode(display, KeysymOf("Escape"));
+                    ResolveFixedKeys();
                     boundName = null;
                     pauseName = null;
                     Resolve();
@@ -280,6 +287,7 @@ internal static class X11PanicKey
                 RouteRawKeys(evType == XI_RawKeyPress, keycode, escapeCode, ref escapeDown,
                     () => QueueVideoEscape(eventTime), onPress, pauseCode, _boundCode, ref pauseDown, Win32Input.QueuePause);
                 if (evType == XI_RawKeyRelease) continue;
+                RouteAltTab(keycode, tabCode, () => IsAltKeyDown(display, leftAltCode, rightAltCode));
                 var keyword = KeywordPress;
                 RouteKeyword(keycode, keyword == null ? null : code => keyword(display, code));
                 // Preserve the base safety order: panic posts before countdown completion.
@@ -304,6 +312,30 @@ internal static class X11PanicKey
         RouteRawKey(press, code, escapeCode, ref escapeDown, video, panic);
         RoutePauseKey(press, code, pauseCode, panicCode, ref pauseDown, pause);
     }
+
+    // WPF MainWindow.xaml.cs:934-947: Alt+Tab while the engine runs clears Gamer Girl eligibility, never under Lockdown.
+    internal static void RouteAltTab(int code, int tabCode, Func<bool> isAltDown)
+    {
+        if (tabCode == 0 || code != tabCode) return;
+        if (!CoreEngine.IsRunning || Views.Windows.MainShellWindow.LockdownActive) return;
+        if (!isAltDown()) return;
+        App.Achievements?.TrackAltTab();
+        Log.Debug("Alt+Tab detected during session");
+    }
+
+    private static bool IsAltKeyDown(IntPtr display, int leftAltCode, int rightAltCode)
+    {
+        if (display == IntPtr.Zero || (leftAltCode == 0 && rightAltCode == 0)) return false;
+        var keys = new byte[32];
+        XQueryKeymap(display, keys);
+        return IsAnyKeyDownInKeymap(keys, leftAltCode, rightAltCode);
+    }
+
+    internal static bool IsAnyKeyDownInKeymap(byte[] keys, int leftAltCode, int rightAltCode) =>
+        IsKeymapBitSet(keys, leftAltCode) || IsKeymapBitSet(keys, rightAltCode);
+
+    internal static bool IsKeymapBitSet(byte[] keys, int code) =>
+        code is > 0 and <= 255 && keys.Length > (code >> 3) && (keys[code >> 3] & (1 << (code & 7))) != 0;
 
     internal static void RoutePauseKey(bool press, int code, int pauseCode, int panicCode, ref bool down, Action queue)
     {
