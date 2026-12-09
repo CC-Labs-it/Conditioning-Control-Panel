@@ -94,6 +94,28 @@
         <Style Selector="ContextMenu MenuItem">
             <Setter Property="Foreground" Value="White"/>
             <Setter Property="Padding" Value="10,6"/>
+            <!-- WPF's item template is a square, margin-less Border (AvatarTubeWindow.xaml MenuItem
+                 Style: BorderThickness 0, no CornerRadius); the app-wide rows are r6 with 0,1. -->
+            <Setter Property="Margin" Value="0"/>
+            <Setter Property="CornerRadius" Value="0"/>
+        </Style>
+        <!-- WPF IsHighlighted fill #3D3D60 (the app-wide rows use TransparentPink20). -->
+        <Style Selector="ContextMenu MenuItem:selected /template/ Border#PART_LayoutRoot, ContextMenu MenuItem:open /template/ Border#PART_LayoutRoot">
+            <Setter Property="Background" Value="#3D3D60"/>
+        </Style>
+        <!-- WPF greys a disabled row's text to #666666 and keeps it opaque. -->
+        <Style Selector="ContextMenu MenuItem:disabled">
+            <Setter Property="Opacity" Value="1"/>
+            <Setter Property="Foreground" Value="#666666"/>
+        </Style>
+        <!-- WPF's submenu popup is the menu's own shell: DarkerBg, pink 2, radius 8, padding 4. Trigger
+             priority (:not(:pressed) / :pressed) to beat the template's resource bindings, as InputMenus does. -->
+        <Style Selector="ContextMenu MenuItem:not(:pressed) /template/ Popup#PART_Popup > Border, ContextMenu MenuItem:pressed /template/ Popup#PART_Popup > Border">
+            <Setter Property="Background" Value="{DynamicResource DarkerBgBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource PinkBrush}"/>
+            <Setter Property="BorderThickness" Value="2"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Padding" Value="4"/>
         </Style>
         <Style Selector="ContextMenu Separator">
             <Setter Property="Height" Value="1"/>
@@ -223,10 +245,12 @@
                         </Grid.RowDefinitions>
 
                         <DockPanel Grid.Row="0" Margin="0,0,0,6" LastChildFill="True">
+                            <!-- No style in WPF (AvatarTubeWindow.xaml:207-218): the stock Aero2 template, whose
+                                 hover and press fills show through the local Transparent. -->
                             <Button x:Name="BtnCloseChatHistory"
                                     DockPanel.Dock="Right"
+                                    Theme="{StaticResource Aero2Button}"
                                     Width="24" Height="24"
-                                    Padding="0"
                                     Background="Transparent"
                                     Foreground="{DynamicResource PinkBrush}"
                                     BorderThickness="0"
@@ -335,10 +359,11 @@
                              BorderThickness="1"
                              Padding="5,3"
                              VerticalContentAlignment="Center"/>
+                    <!-- No style in WPF (AvatarTubeWindow.xaml:330-340): the stock Aero2 template. -->
                     <Button x:Name="BtnSendChat"
+                            Theme="{StaticResource Aero2Button}"
                             Width="50"
                             Height="30"
-                            Padding="0"
                             Margin="5,0,0,0"
                             Background="{DynamicResource PinkBrush}"
                             Foreground="White"
