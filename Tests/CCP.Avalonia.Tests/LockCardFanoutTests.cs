@@ -16,9 +16,11 @@ using Xunit;
 
 namespace CCP.Avalonia.Tests;
 
-/// <summary>Audit c10 items 4 to 6 (WPF Windows/LockCardWindow.xaml.cs): a cheat shakes every card,
+/// <summary>Audit c10 items 4 to 7 (WPF Windows/LockCardWindow.xaml.cs): a cheat shakes every card,
 /// mirrors included (:325-332); only an auto-repeat skips the shake (:260 e.IsRepeat), never a quick
-/// second press; a refused Esc repaints the hint on every card (:711-714).</summary>
+/// second press; a refused Esc repaints the hint on every card (:711-714); a second show takes the
+/// cards on screen down and shows the new one (:1683-1694), except that an unsolved strict card is
+/// never swapped for a card that is not strict (stricter here).</summary>
 public sealed class LockCardFanoutTests
 {
     private static Screen MakeScreen(PixelRect bounds, bool primary)
@@ -103,5 +105,41 @@ public sealed class LockCardFanoutTests
         Assert.True(LockCardWindow.IsAnyOpen());     // strict with a live panic: refused
         Assert.Contains("F12", primary.EscHintShown);
         Assert.Contains("F12", mirror.EscHintShown);
+    });
+
+    [Fact]
+    public void A_second_card_takes_the_place_of_the_one_on_screen() => Run(shown =>
+    {
+        var closedAll = 0;
+        void OnAll() => closedAll++;
+        LockCardWindow.AllClosed += OnAll;
+        try
+        {
+            LockCardWindow.ShowOnAllMonitors("first", 2, strictMode: false, isTest: true);
+            Dispatcher.UIThread.RunJobs();
+            var first = shown.ToList();
+            LockCardWindow.ShowOnAllMonitors("second", 2, strictMode: false, isTest: true);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("second", LockCardWindow.Primary!.PhraseShown);
+            Assert.All(first, w => Assert.False(w.IsVisible));
+            Assert.Equal(0, closedAll);              // the slot passes to the new card, never released
+            Assert.True(LockCardWindow.IsAnyOpen());
+        }
+        finally { LockCardWindow.AllClosed -= OnAll; }
+    });
+
+    [Fact]
+    public void An_unsolved_strict_card_is_never_swapped_for_an_easier_one() => Run(shown =>
+    {
+        LockCardWindow.ShowOnAllMonitors("strict one", 2, strictMode: true, isTest: true);
+        Dispatcher.UIThread.RunJobs();
+        LockCardWindow.ShowOnAllMonitors("easy one", 2, strictMode: false, isTest: true);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("strict one", LockCardWindow.Primary!.PhraseShown);
+        Assert.True(LockCardWindow.Primary!.IsStrict);
+
+        LockCardWindow.ShowOnAllMonitors("strict two", 2, strictMode: true, isTest: true);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("strict two", LockCardWindow.Primary!.PhraseShown);
     });
 }

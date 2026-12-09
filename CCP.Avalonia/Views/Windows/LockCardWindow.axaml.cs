@@ -96,6 +96,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>A test card awards no XP and notifies no service - WPF's own gate.</summary>
         private bool _isTest;
         private bool _covered;   // CoverScreen ran; the Opened fallback must not re-place the card
+        /// <summary>Taken down by a newer card's show (WPF DismissToPool): the slot and the remote
+        /// snapshot belong to the successor, so this card's close releases neither.</summary>
+        private bool _replaced;
 
         // Per-session config (mutable: the WPF original pooled windows and reconfigured on reuse).
         private string _phrase = "";
@@ -391,6 +394,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _closeTimer = null;
             _allWindows.Remove(this);
             Platform.LockCardDeadManSwitch.Cards.Unregister(this);   // the last card out stands the switch down
+            if (_replaced)
+            {
+                base.OnClosed(e);
+                return;
+            }
             if (_allWindows.Count == 0 || _isPrimary) ClearRemoteSnapshot();
             base.OnClosed(e);
             if (_allWindows.Count == 0)
@@ -1164,12 +1172,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// </summary>
         public static void ShowOnAllMonitors(string phrase, int repeats, bool strictMode, bool isTest = false, bool voiceMode = false)
         {
-            // A card is already up. Reconfiguring live covers would drop the lock mid-solve, which
-            // is also why the WPF original deferred a second show rather than reusing the set.
+            // A card is already up (a stray overlap: the interaction queue normally keeps cards apart).
+            // WPF :1683-1694 takes every visible card down (DismissToPool) and shows the new one in the
+            // same queue slot, a card still fading out included. Stricter here: an unsolved strict card
+            // is never swapped for a card that is not strict, so a stray show can never hand out an
+            // easier exit; that new card is dropped instead.
             if (_allWindows.Count > 0)
             {
-                if (!_allWindows.All(w => w._fadingOut)) return;
-                ForceCloseAll();
+                if (!strictMode && _allWindows.Any(w => w._strictMode && !w._isCompleted && !w._fadingOut))
+                {
+                    Log.Warning("LockCard: a strict card is on screen; a non-strict card never replaces it. Dropped.");
+                    return;
+                }
+                ReplaceAll();
             }
 
             // #763 (WPF LockCardService.cs:157): a visible pop quiz blocks the card. It waits in the
@@ -1492,6 +1507,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             catch (OperationCanceledException)
             {
                 // The dispatcher may cancel pending work during shutdown.
+            }
+        }
+
+        /// <summary>WPF ShowOnAllMonitors' defensive dismiss (:1683-1694): every card on screen goes so a
+        /// newer one can show. Unlike <see cref="ForceCloseAll"/> the queue slot is kept (the successor
+        /// reuses it) and nothing announces the set closed.</summary>
+        private static void ReplaceAll()
+        {
+            var windows = _allWindows.ToList();
+            _allWindows.Clear();
+            ClearRemoteSnapshot();
+            foreach (var window in windows)
+            {
+                window._replaced = true;
+                window._isCompleted = true;   // lets a strict card's OnClosing through
+                window._fadingOut = false;    // a running fade must not close anything later
+                try { window.Close(); } catch { }
+                Platform.LockCardDeadManSwitch.Cards.Unregister(window);
             }
         }
 
