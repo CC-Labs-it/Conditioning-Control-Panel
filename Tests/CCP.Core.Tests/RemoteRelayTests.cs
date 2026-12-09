@@ -95,6 +95,13 @@ public sealed class RemoteRelayTests
             log.Clear();
             Assert.Null(RemoteCommands.Execute("trigger_panic", null));
             Assert.Equal(new[] { "pulses", "stop", "close" }, log);
+            // A head that seeds the panic stop ends Takeover there instead of re-arming it (owner 2026-12-02).
+            s.AutonomyModeEnabled = true;
+            log.Clear();
+            RemoteCommands.AutonomyPanicStop = () => log.Add("panic stop");
+            try { Assert.Null(RemoteCommands.Execute("trigger_panic", null)); }
+            finally { RemoteCommands.AutonomyPanicStop = null; }
+            Assert.Equal(new[] { "panic stop", "close" }, log);
 
             s.AutonomyModeEnabled = true;
             var f = new FakeRelay();

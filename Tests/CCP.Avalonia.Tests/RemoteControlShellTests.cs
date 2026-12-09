@@ -205,6 +205,17 @@ public sealed class RemoteControlShellTests
             RemoteCommands.ResetAutonomy();
             Assert.False(shell.Autonomy.IsEnabled);
 
+            // Owner 2026-12-02 "panic ends Takeover": a controller's panic ends her like the panic key,
+            // where WPF :979-984 re-arms her; the saved switch stays and the user restarts her.
+            s.AutonomyModeEnabled = true;
+            Assert.True(shell.Autonomy.Start());
+            Assert.Null(RemoteCommands.Execute("trigger_panic", null));
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(shell.Autonomy.IsEnabled);
+            Assert.True(shell.AutonomyStoppedForPanic);
+            Assert.True(s.AutonomyModeEnabled);
+            ConditioningControlPanel.Services.Safety.PanicAftermath.EndQuiet();
+
             (s.LockCardPhrases, s.LockCardStrict) = (new Dictionary<string, bool> { ["GOOD GIRL"] = true }, false);
             (CoreLockCard.ShowHandler, CoreLockCard.CloseAllHandler) = (LockCardWindow.PostNext, LockCardWindow.ForceCloseAll);
             Assert.Null(RemoteCommands.Execute("trigger_lock_card", null));
