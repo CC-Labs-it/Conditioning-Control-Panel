@@ -3,7 +3,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const { PassThrough } = require('node:stream');
-const { launchUrl, allowedRequest, allowedPermission, windowOptions, encode, decode, start } = require('../main.js');
+const { launchUrl, allowedRequest, allowedPermission, windowOptions, encode, decode, start, isElectronMain } = require('../main.js');
 
 const url = 'http://127.0.0.1:4567/glassroad/index.html?ccp_t=0123456789ABCDEF0123456789ABCDEF&join=room';
 const origin = 'http://127.0.0.1:4567';
@@ -39,10 +39,11 @@ test('only the race page gets gamepad and fullscreen permission', () => {
 });
 
 function fixture({ ready = Promise.resolve(), failLoad = false, autoDom = true, load = Promise.resolve(), initialFocus = false } = {}) {
-  const app = new EventEmitter(); app.commandLine = { getSwitchValue: () => 'x11', appendSwitch: (...args) => { app.switch = args; } }; app.whenReady = () => ready; app.quit = () => { app.quits++; }; app.quits = 0;
+  const app = new EventEmitter(); app.commandLine = { getSwitchValue: () => 'x11', appendSwitch: (...args) => { (app.switches ||= []).push(args); } }; app.whenReady = () => ready; app.quit = () => { app.quits++; }; app.quits = 0;
   const ipcMain = new EventEmitter(), stdin = new PassThrough(), stdout = new PassThrough();
   let output = ''; stdout.on('data', chunk => { output += chunk; });
-  const ses = { protocol: { handle: (_scheme, cb) => { ses.proxy = cb; } }, webRequest: { onBeforeRequest: (_filter, cb) => { ses.request = cb; } },
+  const ses = { protocol: { handle: (scheme, cb) => { if (scheme === 'ccp-race') ses.proxy = cb; else ses.handlers[scheme] = cb; } },
+    handlers: {}, fetch: (request, options) => ({ passed: request, options }), webRequest: { onBeforeRequest: (_filter, cb) => { ses.request = cb; } },
     setPermissionRequestHandler: cb => { ses.permit = cb; }, setPermissionCheckHandler: cb => { ses.check = cb; } };
   const windows = [];
   class Window extends EventEmitter {
@@ -97,7 +98,7 @@ test('one window, locked navigation, IPC, focus and Escape follow the real handl
   assert.equal(f.windows.length, 1);
   const w = f.windows[0], web = w.webContents, event = { sender: web, senderFrame: web.mainFrame };
   assert.equal(w.menuRemoved, true);
-  assert.equal(w.url, stable + new URL(url).pathname + new URL(url).search); assert.deepEqual(f.app.switch, ['autoplay-policy', 'no-user-gesture-required']);
+  assert.equal(w.url, stable + new URL(url).pathname + new URL(url).search); assert.deepEqual(f.app.switches, [['autoplay-policy', 'no-user-gesture-required'], ['enable-unsafe-swiftshader']]);
   assert.deepEqual(f.output(), [{ type: 'shell-focus', active: false }, { type: 'shell-loaded', displayBackend: 'x11' }]);
   f.input({ type: 'focus' }); assert.equal(w.focused, true);
   w.emit('focus'); w.emit('blur');
@@ -272,4 +273,36 @@ test('persistent origin proxies each run to its own authenticated server', async
     assert.equal(f.ses.proxy({ url: 'ccp-race://other/x', method: 'GET', headers: new Headers() }).status, 403);
     assert.equal(f.ses.proxy({ url: stable + '/x', method: 'POST', headers: new Headers() }).status, 403);
   }
+});
+
+test('the media host serves the app library and its Scrolller copies from the run server, nothing else moves', async () => {
+  const f = fixture(); f.input({ type: 'launch', url }); await turn();
+  const media = f.ses.handlers.https;
+  const response = media({ url: 'https://ccp.assets/.temp/race3d-stills/a%20b.jpg?v=2', method: 'GET', headers: new Headers({ range: 'bytes=0-9' }) });
+  const target = new URL(response.target);
+  assert.equal(target.origin, origin);
+  assert.equal(target.pathname, '/ccp.assets/.temp/race3d-stills/a%20b.jpg');
+  assert.equal(target.searchParams.get('v'), '2');
+  assert.equal(target.searchParams.get('ccp_t'), '0123456789ABCDEF0123456789ABCDEF');
+  assert.equal(response.options.headers.get('range'), 'bytes=0-9');
+  assert.equal(media({ url: 'https://ccp.assets/x.jpg', method: 'POST', headers: new Headers() }).status, 403);
+  // A signed room song is not the media host: it goes out unchanged, past every custom handler.
+  const song = { url: 'https://glassroad-room.cclabs-race.workers.dev/song/id/a.mp3?sig=x', method: 'GET', headers: new Headers() };
+  const passed = media(song);
+  assert.equal(passed.passed, song); assert.equal(passed.options.bypassCustomProtocolHandlers, true);
+  // The request filter admits the media host only as itself; Scrolller and look-alikes stay refused.
+  for (const good of ['https://ccp.assets/images/a.png', 'https://ccp.assets/.temp/c.mp4'])
+    assert.equal(allowedRequest(good, stable), true, good);
+  for (const bad of ['https://ccp.assets:444/a.png', 'http://ccp.assets/a.png', 'https://user@ccp.assets/a.png',
+    'https://ccp.assets.evil.test/a.png', 'https://scrolller.com/a.jpg', 'https://images.scrolller.com/a.jpg'])
+    assert.equal(allowedRequest(bad, stable), false, bad);
+});
+
+test('the shell starts in Electron main even though the default app, not this file, is require.main', () => {
+  // `electron main.js` (LinuxRaceHost's launch) loads this file from Electron's default app: the old require.main
+  // check never ran start(), so the race window never opened and the host gave up after its page watch.
+  assert.equal(isElectronMain({ versions: { node: '22', electron: '45.1.0' }, type: 'browser' }), true);
+  assert.equal(isElectronMain({ versions: { node: '22', electron: '45.1.0' }, type: 'renderer' }), false);
+  assert.equal(isElectronMain({ versions: { node: '22' } }), false);   // these Node tests: start() is never run by require
+  assert.equal(isElectronMain(process), false);
 });

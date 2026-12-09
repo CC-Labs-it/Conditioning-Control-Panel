@@ -1499,6 +1499,9 @@ namespace ConditioningControlPanel.Avalonia
                 _achievementSaveTimer?.Stop();
                 _achievementSaveTimer = StartAchievementAutosave(Achievements);
                 SeedAchievementXp(Achievements);
+#if DEBUG
+                Platform.SandboxPictures.Install();   // desk runs only: a local Scrolller kit for the race's pictures
+#endif
                 if (Platform.AccountSeed.Seed())
                 {
                     // Unit 7c, with the logout clear: the push, XP banking and its two triggers (WPF
