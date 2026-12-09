@@ -107,15 +107,17 @@ public class HomeBrowserEnhanceTests
             var unsupported = new Enhancement { MediaSource = url, Metadata = new EnhancementMetadata { Name = "Unsupported", Creator = "test" } };
             unsupported.Rules.Add(new EnhancementRule { Trigger = new TimeReachedTrigger { Time = 1 }, Action = new TriggerEffectAction { EffectType = EffectTypes.Overlay, OverlayKind = OverlayKinds.BrainDrain } });
             File.WriteAllText(path, EnhancementSerializer.Save(unsupported));
-            var veilSeam = BubblePayloadHost.DrainVeilPlatform;   // a desktop where the drain veil cannot run
+            // A desktop where no drain can run: neither the real drain (BrainDrainOverlay.CanShow, which Supports asks
+            // first since it landed) nor the veil.
+            var (veilSeam, blurSeam) = (BubblePayloadHost.DrainVeilPlatform, BubblePayloadHost.DrainBlur);
             try
             {
-                BubblePayloadHost.DrainVeilPlatform = () => false;
+                (BubblePayloadHost.DrainVeilPlatform, BubblePayloadHost.DrainBlur) = (() => false, () => false);
                 web.OnNavigationCompleted(new Uri(url));
                 Assert.Null(tab.BrowserEnhanceHost.LoadedEnhancement);
                 Assert.Equal(Loc.Get("browser_enhance_unsupported"), status.Text);
             }
-            finally { BubblePayloadHost.DrainVeilPlatform = veilSeam; }
+            finally { (BubblePayloadHost.DrainVeilPlatform, BubblePayloadHost.DrainBlur) = (veilSeam, blurSeam); }
             File.WriteAllText(path, original);
             web.OnNavigationCompleted(new Uri(url));
             Assert.True(tab.BrowserEnhanceHost.IsRunning);
@@ -599,9 +601,15 @@ public class HomeBrowserEnhanceTests
             Enhancement With(string kind) { var e = new Enhancement(); e.Rules.Add(new EnhancementRule { Trigger = new TimeReachedTrigger { Time = 1 }, Action = new TriggerEffectAction { EffectType = EffectTypes.Overlay, OverlayKind = kind } }); return e; }
             Assert.True(BrowserEnhancementDispatcher.Supports(With(OverlayKinds.PinkFilter)));
             Assert.True(BrowserEnhancementDispatcher.Supports(With(OverlayKinds.Spiral)));
-            var veil = BubblePayloadHost.DrainVeilPlatform;   // brain drain bands: BubbleBrainDrainMeltTests
-            try { BubblePayloadHost.DrainVeilPlatform = () => false; Assert.False(BrowserEnhancementDispatcher.Supports(With(OverlayKinds.BrainDrainMelt))); }
-            finally { BubblePayloadHost.DrainVeilPlatform = veil; }
+            // brain drain bands: BubbleBrainDrainMeltTests. A desktop with neither drain: since the real drain landed
+            // (BrainDrainOverlay, WPF OverlayService.StartBrainDrainBlur) Supports asks it first, then the veil.
+            var (veil, blur) = (BubblePayloadHost.DrainVeilPlatform, BubblePayloadHost.DrainBlur);
+            try
+            {
+                (BubblePayloadHost.DrainVeilPlatform, BubblePayloadHost.DrainBlur) = (() => false, () => false);
+                Assert.False(BrowserEnhancementDispatcher.Supports(With(OverlayKinds.BrainDrainMelt)));
+            }
+            finally { (BubblePayloadHost.DrainVeilPlatform, BubblePayloadHost.DrainBlur) = (veil, blur); }
             using var source = new WebHostVideoTimeSource(new WebHost());
             var ctx = new EnhancementDispatchContext(new Enhancement(), source, 0, null);
             var dispatcher = new BrowserEnhancementDispatcher();
