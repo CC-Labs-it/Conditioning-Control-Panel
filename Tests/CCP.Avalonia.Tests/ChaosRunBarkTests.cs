@@ -5,6 +5,8 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Headless;
 using CCP.Avalonia.Testing;
+using ConditioningControlPanel;
+using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Chaos;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Services;
@@ -14,7 +16,7 @@ using Xunit;
 
 namespace CCP.Avalonia.Tests;
 
-/// <summary>WPF ChaosModeService run barks (:1037, :1074, :1468, :1564-1582, :1890, :1962-2132, :2391, :3080-3110)
+/// <summary>WPF ChaosModeService run barks (:1037, :1074, :1468, :1564-1582, :1890, :1962-2132, :2380, :2391, :3080-3110)
 /// raised by the Avalonia run host with the BarkService context keys.</summary>
 public sealed class ChaosRunBarkTests
 {
@@ -71,6 +73,92 @@ public sealed class ChaosRunBarkTests
         ChaosRunHost.State!.Combo = 24;
         ChaosRunHost.OnBubblePopped(new AmbientBubble { Spec = new EffectBubbleSpec { VariantId = "flash", Payload = new FlashPayload() } });
         Assert.Equal(25.0, One(heard, "ChaosComboBig").Values["threshold"]);
+    });
+
+    [Fact]
+    public Task Darter_catch_barks_points_combo_and_quick_for_normal_and_quick_catches() => WithRun(false, heard =>
+    {
+        var state = ChaosRunHost.State!;
+        state.BoonMult = 1.5;
+
+        double before = state.Score, mult = state.TotalMult;
+        Assert.True(mult > 1.0);
+        ChaosRunHost.OnDarterCaught(quick: false);
+        Assert.Equal(ChaosBubbleVariants.DARTER_BASE_POINTS * mult, state.Score - before, 6);
+        var normal = One(heard, "ChaosDarterCaught");
+        // WPF ChaosModeService.cs:2361-2362, :2380: Score applies TotalMult while the bark carries raw pts.
+        Assert.Equal(((double)ChaosBubbleVariants.DARTER_BASE_POINTS, 1.0, false),
+            ((double)normal.Values["points"], (double)normal.Values["combo"], (bool)normal.Values["quick"]));
+
+        heard.Clear();
+        before = state.Score;
+        mult = state.TotalMult;
+        ChaosRunHost.OnDarterCaught(quick: true);
+        int quickPts = ChaosBubbleVariants.DARTER_BASE_POINTS + ChaosBubbleVariants.DARTER_QUICK_BONUS;
+        Assert.Equal(quickPts * mult, state.Score - before, 6);
+        var quick = One(heard, "ChaosDarterCaught");
+        Assert.Equal(((double)quickPts, 2.0, true),
+            ((double)quick.Values["points"], (double)quick.Values["combo"], (bool)quick.Values["quick"]));
+    });
+
+    [Fact]
+    public Task Darter_catch_at_a_milestone_barks_darter_first() => WithRun(false, heard =>
+    {
+        ChaosRunHost.State!.Combo = 9;
+        ChaosRunHost.OnDarterCaught(quick: true);
+        // WPF ChaosModeService.cs:2380-2383: the darter bark is raised before CheckComboMilestone.
+        var darter = One(heard, "ChaosDarterCaught");
+        Assert.Equal(((double)(ChaosBubbleVariants.DARTER_BASE_POINTS + ChaosBubbleVariants.DARTER_QUICK_BONUS), 10.0, true),
+            ((double)darter.Values["points"], (double)darter.Values["combo"], (bool)darter.Values["quick"]));
+        Assert.Equal(10.0, One(heard, "ChaosComboMilestone").Values["combo"]);
+        Assert.True(heard.FindIndex(x => x.Trigger == "ChaosDarterCaught") < heard.FindIndex(x => x.Trigger == "ChaosComboMilestone"));
+    });
+
+    [Fact]
+    public Task Darter_catch_does_not_throw_when_bark_engine_is_null_or_disabled() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Setup(); FreshMeta();
+        var settings = CoreSettings.Current;
+        var oldEngine = BarkHead.Engine;
+        var oldAvatar = settings.AvatarEnabled;
+        var oldFirer = EffectPayload.Firer;
+        try
+        {
+            EffectPayload.Firer = null;
+            ChaosRunHost.StartRun(new ChaosRunConfig { DurationSec = 60, WaveCount = 3, BoonDraftEnabled = false });
+            ChaosRunHost.Overlay!.FinishCountdown();
+            ChaosRunHost.StopTimerForTests();
+            var state = ChaosRunHost.State!;
+
+            BarkHead.Engine = null;
+            ChaosRunHost.OnDarterCaught(quick: false);
+            Assert.Equal(1, state.Combo);
+
+            int spoken = 0;
+            var rule = new BarkRule
+            {
+                Id = "darter_test",
+                Trigger = "ChaosDarterCaught",
+                VariantPool = new() { new BarkVariant("caught") },
+            };
+            var engine = new BarkEngine(() => new BarkRuleSet(new[] { rule })) { Speak = _ => spoken++ };
+            engine.Start();
+            BarkHead.Engine = engine;
+            settings.AvatarEnabled = false;
+
+            ChaosRunHost.OnDarterCaught(quick: true);
+            Assert.Equal(2, state.Combo);
+            Assert.Equal(0, spoken);
+        }
+        finally
+        {
+            ChaosRunHost.ForceShutdown();
+            BarkHead.Engine = oldEngine;
+            settings.AvatarEnabled = oldAvatar;
+            EffectPayload.Firer = oldFirer;
+            FreshMeta();
+        }
+        return Task.CompletedTask;
     });
 
     [Fact]

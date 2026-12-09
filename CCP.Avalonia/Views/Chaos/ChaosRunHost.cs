@@ -463,12 +463,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         /// <summary>The darter roll (Core ChaosBubbleVariants.RollDarter). Tests swap it.</summary>
         internal static Func<double, double, EffectBubbleSpec?> RollDarter = (i, rate) => ChaosBubbleVariants.RollDarter(i, rate);
 
-        /// <summary>WPF OnDarterCaught (:2351-2375): score, focus, combo; time slows, or a catch while
+        /// <summary>WPF OnDarterCaught (:2358-2384): score, focus, combo, bark; time slows, or a catch while
         /// slow-mo already runs tops it up by 0.8 s (and hands a pendulum swing back to normal pay).</summary>
         internal static void OnDarterCaught(bool quick)
         {
             if (_state == null) return;
-            _state.Score += (ChaosBubbleVariants.DARTER_BASE_POINTS + (quick ? ChaosBubbleVariants.DARTER_QUICK_BONUS : 0)) * _state.TotalMult;
+            int pts = ChaosBubbleVariants.DARTER_BASE_POINTS + (quick ? ChaosBubbleVariants.DARTER_QUICK_BONUS : 0);
+            _state.Score += pts * _state.TotalMult;
             _state.Focus += ChaosTuning.FOCUS_PER_RABBIT;
             _state.Combo++;
             _state.Heat = Math.Min(1.0, _state.Heat + 0.05);
@@ -478,6 +479,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             if (extended) { _slowMoRemainingSec += 0.8; _pendulumSlowActive = false; }
             else ActivateSlowMo(SlowMoDurationSec + _state.SlowMoBonusSec, pendulum: false, Loc.Get("chaos_slowmo_banner"));
             Pulse(Color.FromRgb(120, 200, 255), quick ? 0.32 : 0.24);
+            RunBark("ChaosDarterCaught", c => c.Set("points", (double)pts).Set("combo", (double)_state.Combo).Set("quick", quick));   // WPF :2380, before the milestone so it wins the 60 s bark gap
             _state.PushEvent(Loc.Get(extended ? "chaos_darter_event_extended" : quick ? "chaos_darter_event_quick" : "chaos_darter_event"));
             CheckComboMilestone();
         }
