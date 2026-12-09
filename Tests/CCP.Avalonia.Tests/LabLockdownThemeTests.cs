@@ -100,6 +100,26 @@ public sealed class LabLockdownThemeTests
         Assert.Equal(color, ConditioningControlPanel.Avalonia.Controls.InputFx.GetGlowColor(chip));
     });
 
+    /// <summary>WPF PaintLevelChip -> PaintHudChipDepth (MainWindow.HeroFx.cs:557, HudDepth.cs:35-42): the LVL chip's
+    /// drop band is its own colour's shadow, crimson under Lockdown, back to the mod accent's after.</summary>
+    [Fact]
+    public void LevelChipDropTakesTheChipColour() => Run((shell, ld) =>
+    {
+        var drop = shell.Named<Border>("LevelChipDrop")!;
+        static Color Shadow(Color c) => Color.FromUInt32(ConditioningControlPanel.Services.UI.DepthLaw.ShadowColor(0xFF000000u | (c.ToUInt32() & 0xFFFFFFu)));
+        var accent = Color.Parse("#3C88CC");
+        shell.PaintHudChipDepth(accent);
+        Assert.Equal(Shadow(accent), Assert.IsType<LinearGradientBrush>(drop.Background).GradientStops[0].Color);
+        ld.Activate(TimeSpan.FromMinutes(30));
+        Dispatcher.UIThread.RunJobs();
+        var crimson = Assert.IsType<LinearGradientBrush>(drop.Background);
+        Assert.Equal(Shadow(Color.Parse("#DC143C")), crimson.GradientStops[0].Color);
+        Assert.Equal(0, crimson.GradientStops[1].Color.A);
+        ld.Deactivate();
+        Dispatcher.UIThread.RunJobs();
+        Assert.NotEqual(Shadow(Color.Parse("#DC143C")), (drop.Background as LinearGradientBrush)?.GradientStops[0].Color);
+    });
+
     [Fact]
     public void XpFillIsCrimsonDuringLockdownAndRestoresTheCurrentAccent() => Run((shell, ld) =>
     {
