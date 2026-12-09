@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
@@ -25,6 +26,20 @@ public sealed class EmiDeskPresentationTests
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
     private static T Field<T>(EmiDeskWindow desk, string name) =>
         (T)typeof(EmiDeskWindow).GetField(name, Private)!.GetValue(desk)!;
+
+    // WPF EmiDeskWindow.Presentation.cs:33: RefreshOutfit() before Show, so the welcome show wears the Locker
+    // pick of now rather than whatever she had on at her last summon.
+    [Fact]
+    public Task PresentationWearsTheLockerPickOfNow() => Run(desk =>
+    {
+        var now = EmiChains.OutfitName(global::ConditioningControlPanel.Avalonia.Views.Games.GameWindow.ArcademyEquippedEmiOutfit());
+        var stale = EmiChains.Outfits.First(o => o != now);
+        desk.SetOutfit(stale);
+        Assert.Equal(stale, desk.Outfit);
+        desk.BeginPresentation(() => { });
+        Assert.Equal(now, desk.Outfit);
+        return Task.CompletedTask;
+    });
 
     [Fact]
     public Task PresentationCancelsLiveAskAndSpeechResumes() => Run(desk =>
