@@ -20,7 +20,8 @@
 //     and the first-launch tour silently never started.
 //
 // WHAT IS DELIBERATELY NOT PORTED:
-//   * `QueueEmiKnock(knockSeenVersion)`, listed as dropped in MainShellWindow.axaml.cs already.
+//   * `QueueEmiKnock(knockSeenVersion)`: WPF 7.4.5 defines it (MainWindow.xaml.cs:4318) but nothing
+//     calls it, so no WPF player sees the knock; dead code is not ported.
 //   * The automatic season recap modal is retired; silent bookkeeping runs below.
 
 using System;

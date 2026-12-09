@@ -19,10 +19,9 @@
 //   ChkPopQuizEnabled_Changed / SliderPopQuizFrequency_ValueChanged / BtnTestPopQuiz_Click because
 //   the intake markup was inline in MainWindow.xaml. The port moved that markup to
 //   CCP.Avalonia/Views/Tabs/GradedIntakeTabView.axaml, whose Click=/Changed= handlers name THAT
-//   view (GradedIntakeTabView.axaml.cs:36-38, still stubs). The first two are one CoreSettings
-//   write each - PopQuizEnabled and PopQuizFrequency are both in Core, and the slider needs the
-//   `_isLoading` guard because Avalonia raises ValueChanged on a programmatic set too. Restoring
-//   them HERE would be a second copy no click can reach; they belong in that view's layer.
+//   view, which writes them itself (GradedIntakeTabView.axaml.cs ChkPopQuizEnabled_Changed,
+//   SliderPopQuizFrequency_ValueChanged, BtnTestPopQuiz_Click, against CoreSettings with the
+//   `_isLoading` guard). Restoring them HERE would be a second copy no click can reach.
 //   RefreshGradedIntakeGate / SetGradedIntakeGateCopy / EnsureIntakePassHooked / BtnStartIntake_Click
 //   live in GradedIntakeTabView now (IntakePassService moved to Core); only the launch
 //   (IntakeHostService) is still missing.

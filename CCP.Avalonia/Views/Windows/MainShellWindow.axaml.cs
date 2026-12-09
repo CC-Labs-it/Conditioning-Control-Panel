@@ -9,8 +9,9 @@
 // WHAT THIS FILE DOES: load the XAML, wire the four window-level drag-and-drop events WPF
 // declared as Window attributes, and hold the handful of members MainShellWindow.axaml
 // dereferences that live in MainWindow.xaml.cs. Everything else in the WPF file reaches App.*,
-// a service, a device, WebView2 or Win32 and is a stub — see the ledger at the bottom, and the
-// 83 MainShellWindow.<Suffix>.cs partials for the rest.
+// a service, a device, WebView2 or Win32 and was ported into the MainShellWindow.<Suffix>.cs
+// partials, Platform/* and the tab views, not here; the inventory at the bottom is where each
+// started from.
 //
 // Win32 in this file (10 P/Invokes), mapped rather than copied — user32/dwmapi do not exist on
 // a net10.0 head:
@@ -292,8 +293,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     }
 }
 
-// Members of ConditioningControlPanel/MainWindow/MainWindow.xaml.cs dropped (181). Named here so
-// nothing disappears silently; each one reaches App.*, a service, a device, WebView2 or Win32.
+// Members of ConditioningControlPanel/MainWindow/MainWindow.xaml.cs NOT in this file (181), the
+// inventory taken at the first port. It is a map of where each one started, not a list of what is
+// missing: most now live elsewhere on this head (for example the panic watchdog in
+// Platform/PanicWatchdog.cs, the quick-recal hotkey in Platform/PortalQuickRecalHotkey.cs, the level-up
+// sound in MainShellWindow.Companion.cs, the No Panic and offline toggles in the Settings sections,
+// startup placement in Platform/StartupPlacement.cs); the Win32 members are mapped in the header above.
 //   private static extern void DwmSetWindowAttribute(…)
 //   private const int DWMWA_WINDOW_CORNER_PREFERENCE
 //   private const int DWMWCP_ROUND

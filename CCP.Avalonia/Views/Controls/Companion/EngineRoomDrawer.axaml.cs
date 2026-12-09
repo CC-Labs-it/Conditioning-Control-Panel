@@ -9,11 +9,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
     /// <summary>
     /// Z7 — the Engine Room drawer. See the XAML header for the visual spec.
     ///
-    /// <para>Two things the WPF code-behind does are NOT done here, and neither is stubbed:</para>
+    /// <para>Two WPF code-behind calls have no line here, and neither leaves a gap:</para>
     /// <list type="bullet">
-    ///   <item><description><c>CompanionWheelRelay.Attach(LiveActionsFeed)</c> — the relay is a WPF
-    ///   helper for WPF's routed <c>MouseWheel</c> event. Not ported: this relies on Avalonia's
-    ///   ScrollViewer chaining wheel input at the capped list's edge, which is untested.</description></item>
+    ///   <item><description><c>CompanionWheelRelay.Attach(LiveActionsFeed)</c> — the relay works around
+    ///   WPF's ScrollViewer swallowing every wheel notch, even one it cannot use. Avalonia's ScrollViewer
+    ///   hands a spent notch to the page by itself (<c>IsScrollChainingEnabled</c>, default true, and the
+    ///   feed's template in CompanionTheme leaves it on), the same call MemoryDiaryView, ChatThresholdView
+    ///   and the Workshop cells make for their capped lists.</description></item>
     ///   <item><description>The typed <c>ViewModel</c> accessor — <c>IEngineRoomDrawerVm</c> lives
     ///   in the WPF head. The drawer builds its own <see cref="EngineRoomVm"/> instead.</description></item>
     /// </list>

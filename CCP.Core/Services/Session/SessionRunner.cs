@@ -172,6 +172,8 @@ namespace ConditioningControlPanel.Services
             var s = CoreSettings.Current;
             CurrentSession = session;
             IsRunning = true;
+            // WPF SessionEngine.cs:158: the hang report names the session that was live when the UI thread died.
+            Diagnostics.CoreHangContext.Enter("session:" + (session.Name ?? "?"));
             RunNumber++;
             CurrentPhaseIndex = 0;
             IsPaused = false;
@@ -744,6 +746,7 @@ namespace ConditioningControlPanel.Services
         {
             var session = CurrentSession;
             if (!IsRunning || session == null) return;
+            Diagnostics.CoreHangContext.Leave("session:" + (session.Name ?? "?"));   // WPF SessionEngine.cs:337
             IsRunning = IsPaused = false;
             void Step(string name, Action step) => RunStep("stop:" + name, step);
             Step("release-pools", () => _custody?.Release());

@@ -34,7 +34,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Lab.GazeMinigame
     ///
     /// PORTED from ConditioningControlPanel/Lab/GazeMinigame/GazeMinigameWindow.xaml.cs.
     /// Every screen, the round builder, the difficulty presets, the pass-time warning and the
-    /// results list are ported whole; what needs a service is stubbed. Deviations:
+    /// results list are ported whole, and every service the game calls has a real twin here. Deviations:
     ///
     ///  - Settings, pack roles and discovery are the Core <c>GazeMinigameSettings</c> /
     ///    <c>GazePackLibrary</c> (moved from the WPF head), so both heads share the same JSON.
@@ -43,7 +43,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Lab.GazeMinigame
     ///    <c>App.Flash</c> suspend/resume -> <c>CoreFlash</c>; <c>App.Haptics</c> -> <c>CoreHaptics</c>.
     ///  - Panic closes the game (PanicSurfaces "gaze-minigame"): panic also closes the camera here.
     ///  - Video panes reuse InlineLoopVideo's muted VLC frame sink; GIFs reuse the spiral decoder.
-    ///  - ponytail: Flashes / Bubbles / MindWipe rewards are covered by a separate lane.
+    ///  - The reward effects fire for real (FireRewardEffect, WPF :1240-1263): Flashes through
+    ///    <c>CoreFlash.ShowProvider</c> (the one-shot flash on the user's settings), Bubbles as WPF's
+    ///    five-bubble burst, MindWipe through <c>CoreMindWipe</c>, Audio and OverlayPulse likewise.
     ///  - <c>MessageBox.Show</c> -> this head's <c>Views/Dialogs/MessageDialog.ConfirmAsync</c>,
     ///    so the mid-run "quit the session?" confirmation is raised again (awaited, hence the
     ///    re-test of <c>_gameRunning</c> after it).

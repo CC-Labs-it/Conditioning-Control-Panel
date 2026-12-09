@@ -11,9 +11,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
     /// <summary>
     /// PORTED from ConditioningControlPanel/Views/Tabs/QuestsTabView.xaml.cs.
     ///
-    /// Every handler in the WPF original is a one-line forward to MainWindow, so almost all of
-    /// them become stubs here - the quest, roadmap and streak services all still live in the WPF
-    /// head. Two exceptions are genuinely view-only and are ported for real:
+    /// Every handler in the WPF original is a one-line forward to MainWindow; here the view owns
+    /// them (QuestsTabView.Quests.cs, .Roadmap.cs, .StreakFix.cs, .Art.cs) over Core's QuestService,
+    /// the head's RoadmapService and Core StreakFix. Two of them were always view-only:
     ///
     ///  - the sub-tab swap (MainWindow.Roadmap.cs:37/48) is nothing but a panel IsVisible flip
     ///    plus a theme swap on the two buttons; its trailing RefreshRoadmapUI() is ported in

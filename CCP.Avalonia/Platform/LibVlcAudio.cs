@@ -284,6 +284,18 @@ namespace ConditioningControlPanel.Avalonia.Platform
             CoreAudio.DuckGenerationProvider = () => { lock (_duckLock) return _duckGeneration; };
         }
 
+        /// <summary>The recent-sounds name WPF writes for a clip this head plays through the one-shot path.
+        /// WPF plays the flash voice (FlashService.cs:5087) and keyword-trigger audio (KeywordTriggerService.cs:1952,
+        /// its Test button with asked = true, :1905) on players of their own and notes them by name; every
+        /// other tag is WPF AudioService.PlayOneShot's "oneshot:" + tag (AudioService.Playback.cs:303).</summary>
+        internal static (string Player, bool Asked) RecentSoundName(string tag) => tag switch
+        {
+            "flash-voice" => ("flash-voice", false),
+            "keyword-trigger" => ("keyword-trigger", false),
+            "keyword-preview" => ("keyword-trigger", true),
+            _ => ("oneshot:" + tag, false),
+        };
+
         /// <summary>Same contract as WPF's AudioService.PlayOneShot: onStarted gets the clip length
         /// once playing (flash may report zero, then its known length); onFinished fires exactly once - off the UI thread when the clip ends or
         /// errors, synchronously on the caller's thread when it is refused (muted, missing file).
@@ -357,8 +369,9 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 var ms = len > 0 ? (int)Math.Clamp(len + 5_000, SafetyFloorMs, SafetyCeilingMs) : SafetyCeilingMs;
                 Volatile.Write(ref safetyMs, ms);
                 try { safety?.Change(TimeSpan.FromMilliseconds(ms), Timeout.InfiniteTimeSpan); } catch (ObjectDisposedException) { }
-                // The bug report's last section (#4076): every sound, engine on or off.
-                ConditioningControlPanel.Services.Audio.RecentSounds.Shared.Note("oneshot:" + tag, path, CoreEngine.IsRunning || ConditioningControlPanel.CoreSession.IsSessionRunning, false, DateTime.Now);
+                // The bug report's last section (#4076): every sound, engine on or off, under WPF's player name.
+                var (noteAs, asked) = RecentSoundName(tag);
+                ConditioningControlPanel.Services.Audio.RecentSounds.Shared.Note(noteAs, path, CoreEngine.IsRunning || ConditioningControlPanel.CoreSession.IsSessionRunning, asked, DateTime.Now);
                 // Setting volume before Play, or inside this libvlc event, is lost: the pulse
                 // output only takes it once it exists, from a thread that is not libvlc's own.
                 ThreadPool.QueueUserWorkItem(_ => { lock (player) if (done == 0) { if (volume != 0f) ApplyPreferredDevice(player); player.Volume = vol; } });

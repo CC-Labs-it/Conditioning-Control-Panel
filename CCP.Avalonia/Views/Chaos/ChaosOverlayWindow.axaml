@@ -24,10 +24,10 @@
                                                   there is one.
        Click= / PreviewMouseLeftButtonDown=    -> wired in the constructor
        x:Name on the six transforms            -> dropped. Avalonia has no Name on a Transform at
-                                                  all (AVLN2000), and nothing needs one now that
-                                                  the animations they existed for are stubbed -
-                                                  the one offset the code-behind still sets is
-                                                  reached through StoryPortrait.RenderTransform.
+                                                  all (AVLN2000). The animations they existed for
+                                                  all run (the code-behind's animation pump): each
+                                                  reaches its transform through the element's own
+                                                  RenderTransform, so no name is needed.
        Button Content="..."                    -> a named TextBlock child. Avalonia parses "_" in
                                                   Content as an access key, and the code-behind
                                                   rewrites three of these captions at runtime.

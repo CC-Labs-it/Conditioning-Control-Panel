@@ -61,7 +61,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
     /// built trigger/action fields, the haptic curve editor, and validation via
     /// <see cref="EnhancementValidator"/>. All of that runs off Core models, so it ports whole.</para>
     ///
-    /// <para><b>What is stubbed, and why.</b> Each site carries a <c>ponytail:</c> comment.</para>
+    /// <para><b>How each WPF dependency is met on this head.</b></para>
     /// <list type="bullet">
     ///   <item><b>Media playback.</b> LOCAL AUDIO and LOCAL VIDEO use LibVLC (video frames through the
     ///         shared frame sink into <c>LocalVideoImage</c>); Core AudioWaveformCache supplies the
@@ -72,11 +72,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
     ///         fence, and the page's own &lt;video&gt; driven and read back through
     ///         <c>WebHost.InvokeScriptAsync</c>, so duration, playhead, play/pause and seek
     ///         describe the video rather than a free-running timer. The preview has an isolated
-    ///         user-data folder. Stubbed because NativeWebView has no counterpart at
-    ///         all: ZoomFactor, ContainsFullScreenElementChanged (and the fullscreen reparent it
-    ///         drove), and AddScriptToExecuteOnDocumentCreatedAsync.</item>
+    ///         user-data folder. WPF's ZoomFactor is <c>WebHost.SetBrowserZoom</c>
+    ///         (AdjustPreviewZoom), ContainsFullScreenElementChanged is
+    ///         <c>WebHost.NativeFullscreenEntered/Exited</c> driving the same fullscreen reparent, and
+    ///         AddScriptToExecuteOnDocumentCreatedAsync is <c>WebHost.AllFramesDocumentStartScript</c>
+    ///         (all three wired in the Unified partial's HookPreviewZoomKeys).</item>
     ///   <item><b>Win32.</b> <c>System.Windows.Forms.Screen.FromHandle</c> +
-    ///         <c>WindowInteropHelper</c> (the borderless-fullscreen preview window).
+    ///         <c>WindowInteropHelper</c> (the borderless-fullscreen preview window) are
+    ///         <c>Screens.ScreenFromWindow</c> and a borderless topmost Window here.
     ///         <c>VisualTreeHelper.GetDpi</c> is NOT one of these any more: TopLevel.RenderScaling
     ///         is its twin and the gaze picker uses it - see BeginGazePick in the RuleEditor
     ///         partial.</item>
@@ -3519,27 +3522,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         // ---------------------------------------------------------------------------------
         // Preview fullscreen / audio-player surface
         //
-        // What is left here after the browser preview was wired and local video joined it: the
-        // fullscreen reparent, and ONE player callback - the audio one. It is kept named and typed
-        // against a portable signature rather than deleted, so the layer that brings an audio
-        // decoder has an exact place to fill in. The framework-typed parameter (StoppedEventArgs)
-        // becomes EventArgs, since naming it would require the very package this head must not
-        // reference.
-        //
-        // The FULLSCREEN half is stubbed for one reason and it is not a missing wrapper method:
-        // ContainsFullScreenElementChanged has no counterpart in NativeWebView, so nothing on this
-        // head can tell that the page went fullscreen. Without that signal every member below is
-        // unreachable, whatever else were built. HT's video.requestFullscreen() therefore just
-        // expands the video to fill the small preview cell, with the timeline still visible behind
-        // it - degraded, but not a lie: no control here claims fullscreen is on.
+        // The fullscreen reparent is real: WPF's ContainsFullScreenElementChanged is
+        // WebHost.NativeFullscreenEntered / NativeFullscreenExited (Platform/WebFullscreenSignal:
+        // WebView2 on Windows, WebKit's enter-fullscreen / leave-fullscreen on Linux), hooked in
+        // DeeperEditorWindow.Unified.cs HookPreviewZoomKeys, and drives the members below. Local
+        // audio stops through LocalAudioStopped (LibVLC).
         //
         // Two members that were stubbed for a WebView2 reason are GONE rather than stubbed, because
         // the gate in InitializeBrowserAsync now does their job (DeeperPreview.IsAllowedPreviewHost).
         // ---------------------------------------------------------------------------------
 
         // The preview's own state. _fsTransitionInFlight and _isPreviewFullscreen are read by
-        // PollBrowserTimeAsync / OnBrowserTimeChanged and written only by the fullscreen members
-        // below, so they are permanently false until those are real - which is the honest state.
+        // PollBrowserTimeAsync / OnBrowserTimeChanged and written only by the fullscreen members below.
         private bool _browserInitInFlight;
         private bool _browserNavigated;
         private bool _browserPollInFlight;

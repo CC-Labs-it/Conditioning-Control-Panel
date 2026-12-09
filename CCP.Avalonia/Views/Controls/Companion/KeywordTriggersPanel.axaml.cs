@@ -29,8 +29,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
     /// showed the detail rows over a source that was switched off.</para>
     ///
     /// <para>The trigger list (add, import, per-row editors) is in KeywordTriggersPanel.TriggerList.cs.
-    /// <b>Still stubbed:</b> the live services - <c>App.ScreenOcr</c>, <c>App.KeywordHighlight</c>
-    /// and the KeywordTriggerService engine that would fire these triggers.</para>
+    /// The live services are the head's: Platform/KeywordTriggerHead.cs fires these triggers (WPF
+    /// KeywordTriggerService) over ScreenOcrService, and Views/Overlays/KeywordHighlightOverlay draws
+    /// WPF's App.KeywordHighlight.</para>
     /// </summary>
     public partial class KeywordTriggersPanel : UserControl
     {

@@ -5,16 +5,17 @@ using Avalonia.Controls.Primitives;
 namespace ConditioningControlPanel.Avalonia.Views.Features
 {
     /// <summary>
-    /// The one view-side thing every feature panel's slider handler does: repaint the value
-    /// (a RowValue, or a TextBlock) beside it. On WPF each handler also writes App.Settings; that half is not
-    /// portable yet, so this is what remains of ~40 near-identical handlers across the panels.
+    /// The one view-side thing every feature panel's slider handler does: repaint the value beside it. The
+    /// settings write that WPF's handlers do in the same breath stays with each caller (each adds its own
+    /// ValueChanged that writes CoreSettings.Current and saves), so this is only the repaint half.
     /// </summary>
     internal static class SliderLabel
     {
         public static Slider Wire(Control host, string slider, string label, Func<double, string> format)
         {
             var s = host.FindControl<Slider>(slider)!;
-            // The value beside a slider is a Readable Rows RowValue (7.4) or, on pages not ported yet, a TextBlock.
+            // Every caller's value is a Readable Rows RowValue (7.4), as on WPF; a plain TextBlock is still painted
+            // so a page that labels a slider with one keeps working.
             var t = host.FindControl<Control>(label)!;
             void Show(double v)
             {

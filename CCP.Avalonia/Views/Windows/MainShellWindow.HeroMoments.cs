@@ -3,7 +3,7 @@
 // WPF MainWindow/MainWindow.xaml.cs:764-813: level-up notification and volume-curved sound.
 // WPF MainWindow/MainWindow.EventFx.cs:249-262: right-edge 110-particle burst before repaint.
 // Adapted to the existing shared beat and Core seams.
-// ponytail: Bank counter hold stays with the unported Bank pot/flight host; never freeze XP alone.
+// The Bank counter hold is MainShellWindow.BankFx.cs (with its pot and flights); nothing here freezes XP alone.
 using System;
 using System.IO;
 using System.Linq;

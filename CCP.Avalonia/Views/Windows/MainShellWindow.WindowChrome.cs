@@ -43,7 +43,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     && Named<Button>("BtnMaximize") is { } button)
                     button.Content = WindowState == WindowState.Maximized ? "❐" : "☐";
             };
-            Opened += (_, _) => _openedOnce = true;
+            Opened += (_, _) => { _openedOnce = true; _lastChromeScaling = RenderScaling; };
             Closed += (_, _) => { _windowClosed = true; _liveSessionRecap?.Close(); };
         }
 
@@ -54,8 +54,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// Here: opened once and not closed (a hidden owner is handled by <c>ShowDialogSafe</c>).</summary>
         internal bool LadderReady => _openedOnce && !_windowClosed;
 
+        private double _lastChromeScaling = 1;
+
         private void NotifyChromeScalingChanged()
-            => Services.UI.DisplayChangeCoordinator.NotifyDisplayChange("dpi-changed");
+        {
+            Services.UI.DisplayChangeCoordinator.NotifyDisplayChange("dpi-changed");
+            // WPF WindowChrome.cs:417-420: a mixed-DPI wedge dies inside this transition, so the hang report says so.
+            double next = RenderScaling;
+            Platform.HangContext.Note(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                "MainWindow DPI transition {0:0.##}x -> {1:0.##}x{2}", _lastChromeScaling, next,
+                Services.UI.DisplayChangeCoordinator.InteractiveMoveActive ? " (mid-drag)" : ""));
+            _lastChromeScaling = next;
+        }
 
         // WPF WindowChrome.cs:115: restore borrowed session settings before any exit save/Closing observer.
         private void EnsureSessionRestoredForExit()

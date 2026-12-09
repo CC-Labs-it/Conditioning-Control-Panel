@@ -278,11 +278,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         }
 
         /// <summary>WPF FlashPhrase: Core's ambient scheduler calls this for every show.</summary>
-        public static void Phrase(string text)
+        public static void Phrase(string text) => Phrase(text, mayRest: true);
+
+        /// <summary>WPF FlashPhrase with its restCard flag: <paramref name="mayRest"/> false is WPF
+        /// <c>FlashSubliminal()</c> (the quiz roll), whose card always shows.</summary>
+        internal static void Phrase(string text, bool mayRest)
         {
             // Super Afterglow: the word leaves a ghost, and while Afterglow runs alone the card rests
             // (WPF FlashAmbient -> FlashPhrase); the whisper, the haptic and the XP still follow the word.
-            bool rest = AfterglowLineOverlay.RestsCard();
+            bool rest = mayRest && AfterglowLineOverlay.RestsCard();
             AfterglowLineOverlay.WordShown(text);
             if (Whisper(text, rest))
             {

@@ -26,11 +26,16 @@ internal sealed class MantraChantHost : IDisposable
             StopAudio();
             _voice = LibVlcAudio.Instance?.PlayVoice(path, Volume, false,
                 () => Dispatcher.UIThread.Post(() => { _loop!.ClipEnded(generation, _clock.Elapsed); ScheduleWatch(); }));
+            if (_voice != null) NoteStarted(path);
             return _voice != null;
         }, StopAudio);
         _watch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(.5) };
         _watch.Tick += (_, _) => { _loop.Tick(_clock.Elapsed); ApplyVolume(); ScheduleWatch(); };
     }
+    /// <summary>The bug report's recent sounds, under WPF's name (MantraChantService.cs:312, via EngineOffAudioLog).</summary>
+    internal static void NoteStarted(string path) =>
+        ConditioningControlPanel.Services.Audio.RecentSounds.Shared.Note("mantra-chant", path,
+            CoreEngine.IsRunning || CoreSession.IsSessionRunning, false, DateTime.Now);
     private double Volume => MantraChantLoop.ResolveVolume((Views.AvatarTube.AvatarTubeWindow.Live?.IsMuted ?? CoreSettings.Current.AvatarMuted),
         CoreSettings.Current.MantraChantVolume, CoreSettings.Current.MasterVolume);
     internal bool IsRunning => _loop.IsRunning;

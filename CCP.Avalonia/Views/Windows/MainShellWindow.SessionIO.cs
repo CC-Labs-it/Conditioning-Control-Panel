@@ -1,7 +1,7 @@
-// NOT PORTED from ConditioningControlPanel/MainWindow/MainWindow.SessionIO.cs (2212 lines).
-// Sorted member by member against the fifteen Core seams. SessionBtn_Edit and
-// BtnCreateSession_Click are restored in PresetsTabView (EditSession / BtnCreateSession_Click) over
-// Core SessionManager + SessionFileService; the rest is below.
+// ConditioningControlPanel/MainWindow/MainWindow.SessionIO.cs (2212 lines), sorted member by member.
+// Most of it lives in PresetsTabView on this head (the session rack, its toolbar, edit, create,
+// export, delete, share and drop), over Core SessionManager + SessionFileService; this partial
+// keeps the window-level drag and drop. The paragraphs below map each WPF group to where it went.
 //
 // FIRST: the session rack pill (WPF MainWindow.SessionIO.cs:432-435) is live in PresetsTabView's
 // rack row builder, over CreateCatalogueStatusBadge (MainShellWindow.CatalogueStatus.cs).
@@ -9,33 +9,22 @@
 // SECOND: Services.SessionManager, SessionFileService and AssetImportService are now in Core
 // (CCP.Core/Services/Session, CCP.Core/Services/Content). SessionManager owns AllSessions, the
 // reload and add/remove events, DeleteSession's refusal to touch a built-in, and the disk sync;
-// every member below either reads it or repaints something it changed. Models.Session IS in Core,
-// which is why the FILTER half looks portable - see the next paragraph for why it is still out.
+// every member below either reads it or repaints something it changed.
 //
-//   The rack - RepaintSessionRack, EnumerateRackSessions, BuildSessionRackRow, MakeRackMeta,
-//   MakeRackPill, AttachRoundedClip, CreateSessionActionButton, CreateSessionDeleteButton,
-//   CreateSessionRowButton, SelectSession, RefreshSessionRackSelection, HasSessionRackRow,
-//   GenerateSessionTimelineDescription, RevealSessionInLibrary. The host panel for these rows
-//   already exists on this head (Views/Tabs/PresetsTabView.axaml:653 - "ONE panel.
-//   RepaintSessionRack clears and refills it"), so this is a real, bounded next layer.
+//   The rack - RepaintSessionRack, the row builder (rows, meta, pills, action buttons),
+//   SelectSession, GenerateSessionTimelineDescription, RevealSessionInLibrary: PresetsTabView
+//   (RepaintSessionRack and its row builder).
 //
-//   The rack toolbar - EnsureSessionRackToolbar, RackSourceChip_Changed, RackDifficultyChip_Changed,
-//   CmbRackSort_SelectionChanged, TxtRackSearch_TextChanged, ClearSessionRackFilters,
-//   UpdateRackToolbarCounts, RackSourceLabel, RackSourceChipLabel, RackDifficultyLabel, the four
-//   RackSource* constants and the six filter fields.
-//
-//   RackAccepts, SortRackSessions and RackFileStamp now live in Core's shared SessionRackQuery and
-//   are consumed by PresetsTabView for its mounted available-only rack. The remaining WPF builder
-//   and lifecycle stay here as execution/CRUD/import work; this note does not claim those actions
-//   are restored on the Avalonia head.
+//   The rack toolbar - the source and difficulty chips, CmbRackSort, TxtRackSearch and the counts:
+//   PresetsTabView.axaml / .axaml.cs, filtering through Core's shared SessionRackQuery
+//   (RackAccepts, SortRackSessions, RackFileStamp).
 //
 //   Session lifecycle - InitializeSessionManager, OnSessionsReloaded, OnSessionAdded,
 //   OnSessionRemoved, RegisterExternallySavedSession, SyncCustomSessionsFromDisk, GetSessionById,
-//   SessionBtn_Share, SessionContextMenu_Export. RESTORED in PresetsTabView (session-io):
-//   SessionBtn_Export, BtnExportSession_Click, ExportSessionToFile, SessionBtn_Delete and
-//   HandleSessionDrop (a .session.json / .preset.json dropped on the Sessions tab).
-//   SessionBtn_Share also needs the catalogue client (App.Catalogue) and the WRITE half of
-//   MainShellWindow.CatalogueSubmissions.cs, which is out for its head-only SubmissionResult type.
+//   SessionBtn_Share, SessionContextMenu_Export: PresetsTabView (session-io) over Core
+//   SessionManager, with SessionBtn_Export, BtnExportSession_Click, ExportSessionToFile,
+//   SessionBtn_Delete and HandleSessionDrop (a .session.json / .preset.json dropped on the
+//   Sessions tab); the share row calls MainShellWindow.PresetIO.cs ShareSessionToCatalogueAsync.
 //
 //   Drag and drop - PORTED below: Window_DragEnter/Over/Leave/Drop, ImportDroppedFilesAsync,
 //   UpdateDropOverlay, HandleAssetDropAsync, over Core DropRules (the DetectDropType lift both
@@ -46,12 +35,11 @@
 //   MainShellWindow.CameraHotkey.cs. ToggleCameraCommand, OpenAvatarChat_Executed and _cameraCommandBound
 //   are WPF RoutedUICommand plumbing with no twin here.
 //
-//   RefreshImagesList / RefreshVideosList - the assets tab's lists, blocked with the asset tree in
-//   MainShellWindow.Assets.cs.
+//   RefreshImagesList / RefreshVideosList - WPF's bodies only write a Debug line (the flash and
+//   video services reload their own lists), so there is nothing to carry.
 //
-// Checked and NOT the blocker: CoreSession. It answers the RUNNING session (start, stop, current
-// state); this file is the session LIBRARY - files on disk, the rack that lists them, import and
-// export. They share the word and nothing else.
+// CoreSession is a different thing: it answers the RUNNING session (start, stop, current state);
+// this file is the session LIBRARY - files on disk, the rack that lists them, import and export.
 //
 // No member of this partial is referenced from MainShellWindow.axaml.
 

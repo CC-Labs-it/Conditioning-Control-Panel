@@ -17,9 +17,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
     /// <para><b>This file is the host only.</b> On WPF all but three of its members are one-line
     /// shims that look up the hosting MainWindow and forward to a MainWindow partial of the same
     /// name - the premium rail, the mosaic wall, the browser card, the account strip and the
-    /// quick-toggle pills every one of them. MainWindow is a WPF type, so on this head each shim
-    /// is a stub wired to the same control with the same handler name, so the eventual wiring
-    /// diffs cleanly.</para>
+    /// quick-toggle pills every one of them. On this head each shim keeps its WPF handler name and
+    /// forwards the same way, to the hosting MainShellWindow's partial (<c>Shell?.X</c>), so none
+    /// is a stub.</para>
     ///
     /// <para><b>The three that are NOT shims are ported for real:</b> the marquee's edge-fade
     /// mask (it needs nothing but its own width), the advanced-audio disclosure (purely local -
@@ -131,13 +131,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         }
 
         // ------------------------------------------------------------------------------
-        // The stubs. Every one of these forwards to a MainWindow partial on the WPF head; the
-        // handler NAMES are kept verbatim, because they are the behaviour-parity contract and
-        // the wiring is a rename away once those partials reach Core.
-        //
-        // ponytail: needs MainWindow (DashboardFx, Browser, Login,
-        // TeaseCard, TabNavigation) and PremiumFeature - both WPF-head. TierGate is NOT
-        // among them any more: CCP.Core/Services/TierGate.cs, over the CoreEntitlement seam.
+        // The forwarders (the method keeps its old WireStubs name; none of them is a stub now).
+        // Every one forwards to a MainWindow partial on the WPF head and to the matching
+        // MainShellWindow partial here (DashboardFx, Browser, Login, TeaseCard, TabNavigation,
+        // through Shell?.X); the handler NAMES are kept verbatim, because they are the
+        // behaviour-parity contract. TierGate is Core (CCP.Core/Services/TierGate.cs).
         //
         // LinkPhoneDialog and LayeredAudioWindow are the only two handlers in the WPF file that
         // do not forward. LayeredAudioWindow is wired (HomeBtnAudioLayers_Click); LinkPhoneDialog

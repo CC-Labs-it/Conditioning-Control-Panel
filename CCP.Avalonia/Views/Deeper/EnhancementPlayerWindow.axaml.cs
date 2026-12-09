@@ -101,24 +101,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
     /// transport read-out. Those run off <see cref="_loadedEnhancement"/>, <see cref="_currentSec"/>
     /// and <see cref="_durationSec"/> rather than off the services.</para>
     ///
-    /// <para><b>What is stubbed, and why.</b> Three families, each marked <c>ponytail:</c> at the
-    /// call site:</para>
+    /// <para><b>How each WPF dependency is met on this head.</b></para>
     /// <list type="bullet">
     ///   <item><b>Services.</b> Eye tracking runs on this head's WebcamTracker (EnhancementPlayerWindow.Webcam.cs).
     ///         Local audio transport uses DeeperLocalAudio; editor jumps are wired below.
     ///         The library tier and embedded promotion use the shell's one EnhancementLibrary. EnhancementHostService and DeeperFetcher no longer block anything: the host's
     ///         load path is EnhancementSerializer + EnhancementValidator, both public in Core, and
     ///         App.DeeperFetcher IS Core's <c>EnhancementFetcher</c>. Both are wired below. The
-    ///         player drives the Core rule engine from its playback clock for speak cues only (App seeds
-    ///         the browser dispatcher for the browser and mandatory-video paths; the webcam adapter is seeded in .Webcam.cs);
-    ///         the player's other effect dispatch remains unported.</item>
+    ///         player drives the Core rule engine from its playback clock (EnhancementPlayerWindow.Speak.cs
+    ///         TickDeeper binds every action, as WPF EnhancementHostService.cs:190 does): speak cues go to
+    ///         SpeakActionDispatcher and every other effect to BrowserEnhancementDispatcher; the webcam
+    ///         adapter is seeded in .Webcam.cs.</item>
     ///   <item><b>WebView2.</b> The WPF pane hosted a <c>wv2:WebView2</c> driven through
     ///         <c>CoreWebView2</c>. <see cref="Controls.WebHost"/> covers more of that than the
     ///         first pass assumed: NavigationStarted carries a settable Cancel (so the allowlist
-    ///         and the one-shot file:// pin are real) and InvokeScript is ExecuteScriptAsync. What
-    ///         genuinely has no counterpart is ZoomFactor, AddScriptToExecuteOnDocumentCreatedAsync
-    ///         and ContainsFullScreenElementChanged. Fullscreen entry reads the engine's
-    ///         own signal through the platform handle (Platform/WebFullscreenSignal), exit uses page messages.</item>
+    ///         and the one-shot file:// pin are real) and InvokeScript is ExecuteScriptAsync. ZoomFactor
+    ///         is <c>WebHost.SetBrowserZoom</c>; WPF's document-created script is
+    ///         <c>BrowserFullscreenScript</c>, run on each loaded page behind its own bound-once guard
+    ///         (.Fullscreen.cs); ContainsFullScreenElementChanged is the engine's own signal through the
+    ///         platform handle (Platform/WebFullscreenSignal), and exit uses page messages.</item>
     ///   <item>Dark title bars are tinted globally by Win32Window on Windows. Fullscreen uses Avalonia windows.</item>
     /// </list>
     /// </summary>
