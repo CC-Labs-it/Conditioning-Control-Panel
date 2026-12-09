@@ -317,6 +317,13 @@ public sealed class DeeperPlayerAudioTests
             Assert.Equal(1.0, (double)typeof(EnhancementPlayerWindow).GetMethod("Fraction", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(win, null)!, 3);
             Assert.Equal(Loc.Get("deeper_player_status_ended"), win.FindControl<TextBlock>("TxtStatus")!.Text);
             Assert.False(endedReplay.Disposed);
+            if (Directory.Exists("C:/Projects"))
+            {
+                Directory.CreateDirectory("C:/Projects/ccp-p9-proof/y24");
+                HeadlessRendering.RenderLiveTree(win);
+                using var frame = win.CaptureRenderedFrame();
+                frame?.Save("C:/Projects/ccp-p9-proof/y24/01-player-audio-held-at-end.png");
+            }
             Click(win, "BtnPlayPause");
             Dispatcher.UIThread.RunJobs();
             Assert.True(endedReplay.Playing);

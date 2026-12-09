@@ -1,8 +1,11 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
+using Avalonia.Headless;
 using Avalonia.Media;
+using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Models.Deeper;
@@ -41,6 +44,49 @@ public sealed class DeeperLibraryRowBrushTests
             Assert.Equal(Color.Parse("#A7A7C1"), ColorOf(missing.MediaSourceBrush));
         }
         finally { File.Delete(present); }
+        return Task.CompletedTask;
+    });
+
+    // Still of three rows (present audio, URL video, missing video) in the real tab: C:/Projects/ccp-p9-proof/y24/.
+    [Fact]
+    public Task RowsRenderWithTheThemeBrushes() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        AmbientBeatLoopsTests.Setup();
+        if (!Directory.Exists("C:/Projects")) return Task.CompletedTask;
+        var tag = $"y24brush{Guid.NewGuid():N}"[..14];
+        Directory.CreateDirectory(DeeperLocalLibrary.DefaultFolder);
+        var media = Path.Combine(Path.GetTempPath(), $"{tag}.mp3");
+        File.WriteAllBytes(media, new byte[4]);
+        var files = new[]
+        {
+            (name: $"{tag} audio here", type: MediaTypes.Audio, source: media),
+            (name: $"{tag} url video", type: MediaTypes.Video, source: "https://hypnotube.com/video/x"),
+            (name: $"{tag} gone video", type: MediaTypes.Video, source: media + ".gone.mp4"),
+        }.Select(f =>
+        {
+            var e = new Enhancement { MediaType = f.type, MediaSource = f.source };
+            e.Metadata.Name = f.name;
+            var path = Path.Combine(DeeperLocalLibrary.DefaultFolder, $"{f.name.Replace(' ', '-')}.ccpenh.json");
+            File.WriteAllText(path, EnhancementSerializer.Save(e));
+            return path;
+        }).ToList();
+        var view = new DeeperTabView();
+        var host = new global::Avalonia.Controls.Window { Width = 1100, Height = 700, Content = view };
+        try
+        {
+            host.Show();
+            var model = (DeeperTabViewModel)view.DataContext!;
+            model.SetSearch(tag);
+            model.ReloadLibrary();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(3, model.FilteredEntries.Count);
+            host.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+            Directory.CreateDirectory("C:/Projects/ccp-p9-proof/y24");
+            HeadlessRendering.RenderLiveTree(host);
+            using var frame = host.CaptureRenderedFrame();
+            frame?.Save("C:/Projects/ccp-p9-proof/y24/10-11-deeper-library-row-brushes.png");
+        }
+        finally { host.Close(); foreach (var f in files) File.Delete(f); File.Delete(media); }
         return Task.CompletedTask;
     });
 }
