@@ -134,8 +134,18 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 info.IsNewer = false;
             }
             Latest = info;
+            if (info.IsNewer)
+            {
+                // WPF UpdateService.cs:221-223: every check that finds a newer, unskipped version (the companion's egg_update).
+                Log.Information("Update available: {Version}", info.Version);
+                try { UpdateAvailable?.Invoke(info); }
+                catch (Exception ex) { Log.Debug("UpdateAvailable handler threw: {E}", ex.Message); }
+            }
             return info;
         }
+
+        /// <summary>WPF UpdateService.UpdateAvailable.</summary>
+        internal static event Action<UpdateInfo>? UpdateAvailable;
 
         /// <summary>A beta install also takes pre-releases (the build's CcpReleaseChannel, CCP.Avalonia.csproj).</summary>
         internal static Func<bool> BetaInstall = () => string.Equals(typeof(AppUpdater).Assembly
