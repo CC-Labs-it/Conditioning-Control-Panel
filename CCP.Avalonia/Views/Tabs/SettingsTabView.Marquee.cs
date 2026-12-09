@@ -10,11 +10,11 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Helpers;
-using ConditioningControlPanel.Avalonia.Views.Games;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
 
@@ -43,7 +43,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             }
             EventHandler onLanguage = (_, _) => StartIfLive();
             Action onGate = StartIfLive;
-            Action onGameOpen = () => { if (Dispatcher.UIThread.CheckAccess()) StartIfLive(); else Dispatcher.UIThread.Post(StartIfLive); };
             void Teardown(object? _, EventArgs __)
             {
                 if (!hooked && top == null) return;
@@ -51,7 +50,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 if (top != null) { top.Closed -= Teardown; top = null; }
                 LocalizationManager.Instance.LanguageChanged -= onLanguage;
                 AmbientFxCanvas.Env.MotionGateChanged -= onGate;
-                GameWindow.OpenStateChanged -= onGameOpen;
                 reads.Disarm();
                 reads.Cancel();
                 strip.Stop();
@@ -65,11 +63,36 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 top.Closed += Teardown;
                 LocalizationManager.Instance.LanguageChanged += onLanguage;
                 AmbientFxCanvas.Env.MotionGateChanged += onGate;
-                GameWindow.OpenStateChanged += onGameOpen;
                 strip.Start();
             };
             MarqueeText.DetachedFromVisualTree += Teardown;
             MarqueeCanvas.SizeChanged += (_, e) => { if (e.WidthChanged) StartIfLive(); };
+            MarqueeFadeHost.SizeChanged += (_, e) => { if (e.WidthChanged) ApplyMarqueeFade(e.NewSize.Width); };
+        }
+
+        /// <summary>WPF SettingsTabView.xaml.cs MarqueeFadePx: the edge fade's width at each end.</summary>
+        internal const double MarqueeFadePx = 40;
+
+        /// <summary>
+        /// WPF MarqueeFadeHost_SizeChanged: an alpha mask on the wrapper (whose bounds are the 48 px viewport,
+        /// not the overflowing string), transparent at both ends and opaque between, absolute stops so the
+        /// fade is a real min(40, width / 4) px whatever the width. Under 16 px wide, no mask.
+        /// </summary>
+        internal void ApplyMarqueeFade(double w)
+        {
+            try
+            {
+                if (double.IsNaN(w) || w <= 16) { MarqueeFadeHost.OpacityMask = null; return; }
+                double stop = Math.Min(MarqueeFadePx, w / 4.0) / w;
+                MarqueeFadeHost.OpacityMask = new ImmutableLinearGradientBrush(new[]
+                {
+                    new ImmutableGradientStop(0.0, Colors.Transparent),
+                    new ImmutableGradientStop(stop, Colors.Black),
+                    new ImmutableGradientStop(1.0 - stop, Colors.Black),
+                    new ImmutableGradientStop(1.0, Colors.Transparent),
+                }, startPoint: new RelativePoint(0, 0, RelativeUnit.Absolute), endPoint: new RelativePoint(w, 0, RelativeUnit.Absolute));
+            }
+            catch (Exception ex) { Serilog.Log.Debug("MarqueeFadeHost_SizeChanged: {E}", ex.Message); }
         }
     }
 
@@ -79,10 +102,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// <summary>WPF: "Speed: 80 pixels per second".</summary>
         internal const double PixelsPerSecond = 80;
 
-        /// <summary>Owner decision (lane perf, 2026-11-06): on the CPU path (the lighter-effects tier) the
-        /// strip steps at 20 fps; every frame there costs a whole-window present. Wave 3 had lowered it to
-        /// 15 fps for beat alignment, which the owner never chose (lane h8 put his 20 back).</summary>
-        internal static readonly TimeSpan CpuPathInterval = TimeSpan.FromSeconds(1.0 / 20);
+        /// <summary>WPF Timeline.SetDesiredFrameRate(animation, AmbientFrameRate = 30) (MainWindow.Marquee.cs:1245): the
+        /// strip steps 30 times a second on every render path, the CPU-only one included (no decisions row holds a
+        /// lower rate there).</summary>
         internal static readonly TimeSpan BeatInterval = TimeSpan.FromSeconds(1.0 / 30);
 
         /// <summary>WPF: 10 spaces between repetitions.</summary>
@@ -165,7 +187,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                     Reads?.Disarm();
                     return;
                 }
-                if (GameWindow.IsAnyOpen()) Reads?.Disarm();
                 var canvasWidth = _canvas.Bounds.Width;
                 if (canvasWidth <= 0) return;
 
@@ -180,21 +201,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 SegmentWidth = probe.DesiredSize.Width;
 
                 Transform.X = 0;
-                if (GameWindow.IsAnyOpen())   // lane perf: paused while a game window is open; keep interlude clock disarmed
-                {
-                    _text.Text = segment;
-                    Reads?.Cancel();
-                    Reads?.Disarm();
-                    return;
-                }
-                if (!AmbientFxCanvas.Env.AllowMarqueeScroll)   // lane perf: not parked by the CPU-render floor
+                // WPF parks only when !MotionFx.AllowAmbientLoops (:1221). AllowMarqueeScroll is that gate at the
+                // user's own tier: WPF has no CPU-render floor, so the floor never parks the strip either.
+                if (!AmbientFxCanvas.Env.AllowMarqueeScroll)
                 {
                     _text.Text = segment;   // parked: one segment at the origin
                     Reads?.Arm(0);
                     return;
                 }
                 _text.Text = string.Concat(Enumerable.Repeat(segment, (int)Math.Ceiling(canvasWidth / SegmentWidth) + 2));
-                _loop.Interval = AmbientFxCanvas.Env.SoftwareFloorHoldsIdleLoops ? CpuPathInterval : BeatInterval;
+                _loop.Interval = BeatInterval;
                 _loop.Start();
                 Reads?.Arm(SegmentWidth / PixelsPerSecond);
             }

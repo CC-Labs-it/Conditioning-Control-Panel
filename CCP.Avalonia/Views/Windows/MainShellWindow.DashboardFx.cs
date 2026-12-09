@@ -57,8 +57,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     // so connected and failed statuses immediately stop the progress cue.
                     if (tab.FindControl<TextBlock>("TxtBrowserStatus") is { } status)
                         status.PropertyChanged += (_, e) => { if (e.Property == TextBlock.TextProperty) ApplyBrowserFx(); };
-                    if (tab.FindControl<Control>("BrowserWebHost") is { } host)
-                        host.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) ApplyBrowserFx(); };
                 }
                 // A static event: subscribe while open, never root a closed shell (P41).
                 Opened += (_, _) => { Env.MotionGateChanged -= ApplyDashboardFxLoops; Env.MotionGateChanged += ApplyDashboardFxLoops; ApplyDashboardFxLoops(); };
@@ -179,9 +177,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     }
                 }
                 if (status == null) return;
-                bool hostVisible = tab?.FindControl<Control>("BrowserWebHost")?.IsVisible == true;
+                // WPF ApplyBrowserStatusPulse (MainWindow.DashboardFx.cs:894-920): Loading, ambient and transitions only.
+                // The status sits in the card header, so a folded card or a hidden web host still shows it pulsing.
                 bool loading = string.Equals(IconText.Bare(status.Text).Trim(), IconText.BareLoc("label_loading").Trim(), StringComparison.OrdinalIgnoreCase);
-                bool pulse = loading && !BrowserFolded && hostVisible && ambient && Env.AllowTransitions;
+                bool pulse = loading && ambient && Env.AllowTransitions;
                 if (!pulse)
                 {
                     _browserStatusPulse?.Stop();
