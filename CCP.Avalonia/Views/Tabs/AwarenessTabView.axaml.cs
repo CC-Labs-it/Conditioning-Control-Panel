@@ -66,7 +66,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 var art = Helpers.ModArt.TryLoad("features/awareness.png", 800);
                 if (art == null) return;
                 ImgAwarenessFeature.Source = art;
-                AwarenessHeroArt.Background = new ImageBrush(art) { Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Right };
+                // WPF AwarenessTabView.xaml:67: the hero strip's brush paints at Opacity 0.9.
+                AwarenessHeroArt.Background = new ImageBrush(art) { Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Right, Opacity = 0.9 };
                 AwarenessSideArt.Background = new ImageBrush(art) { Stretch = Stretch.UniformToFill };
             }
             void ModChanged(object? sender, ConditioningControlPanel.Models.ModPackage mod) =>
