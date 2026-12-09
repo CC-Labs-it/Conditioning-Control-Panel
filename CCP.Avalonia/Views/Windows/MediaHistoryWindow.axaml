@@ -17,11 +17,12 @@
        ListBox HorizontalContentAlignment
                                       -> moved onto the ListBoxItem theme (Avalonia's ListBox is
                                          not a ContentControl); the row still stretches.
-       <MediaElement PreviewVideo/>   -> dropped. Avalonia has no MediaElement and no package may
-                                         be added, so the video branch of ShowPreview is a stub.
-       Image + ThumbConverter         -> dropped. MediaThumbnailConverter lives in the WPF head;
-                                         the placeholder glyph the WPF markup draws underneath it
-                                         is what shows.
+       <MediaElement PreviewVideo/>   -> dropped. Avalonia has no MediaElement: the video preview
+                                         plays muted through LibVLC into PreviewImage (VlcFrameSink,
+                                         see the code-behind).
+       Image + ThumbConverter         -> Image bound to MediaHistoryRow.Thumb, the same 96 px decode in
+                                         a 128-entry LRU as WPF's MediaThumbnailConverter; the glyph
+                                         under it still shows when there is no bitmap.
        Click= / MouseLeftButtonDown=  -> wired in the constructor
      Buttons carry a TextBlock child rather than Content (trap 1: "_" is an access key). -->
 <Window xmlns="https://github.com/avaloniaui"
