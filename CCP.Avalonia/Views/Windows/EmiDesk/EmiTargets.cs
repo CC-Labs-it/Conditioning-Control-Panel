@@ -15,11 +15,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
     /// openers this head has. WPF twin: ConditioningControlPanel/Services/EmiDesk/EmiTargets.cs, whose
     /// availability, lock probe and opener this mirrors door for door.
     ///
-    /// <para>ponytail: HIDDEN until this head has their surface: arcademy, spiral (overlay),
-    /// goon and backroom. Each is a host window or overlay no
-    /// Avalonia code launches yet; a null from <see cref="Door"/> keeps the card out of the ring the
-    /// same way an unavailable door does. Pick fires WPF's moments (<c>ringPick</c>,
-    /// <c>lockedCardTapped</c>) through <see cref="EmiDeskService.Fire"/>.</para>
+    /// <para>Every WPF door is here, in Core's order, so a brand new user sees WPF's six first cards
+    /// (arcademy, loom, fyp, sessions, flashes, codex). Pick fires WPF's moments (<c>ringPick</c>,
+    /// <c>arcademyFromRing</c>, <c>lockedCardTapped</c>) through <see cref="EmiDeskService.Fire"/>.</para>
     /// </summary>
     internal static class EmiTargets
     {
@@ -67,6 +65,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         // WPF Services/EmiDesk/EmiTargets.cs:182,204 and ShowGate:296 (dtrh is the keyed premium door below, :179/:295).
         private static (Func<bool> Available, Func<bool> Locked, Action Open)? Door(string id) => id switch
         {
+            // WPF :157-160: the door is a build flag AND a Lab gate; Launch runs ArcademyGate, which owns the
+            // Lab refusal and the audio-only refusal as WPF's ArcademyHostService.Launch does.
+            "arcademy" => (() => Views.Games.GameWindow.ArcademyExposed,
+                () => !TierGate.RequiresLab(Loc.Get("emi_desk_target_arcademy")).Allowed,
+                () => Views.Games.GameWindow.Launch("arcademy")),
+            // WPF :186-187: the one card that is not navigation; it fires the overlay where the user already is.
+            "spiral" => Free(FireSpiral),
+            // WPF :197 GoonHostService.Launch(): a live table is focused, else a fresh window (main ducked).
+            "goon" => Free(() => Views.Games.GameWindow.LaunchGoon()),
+            // WPF :199-200: the Back Room is free for everyone, so never locked; its gate asks for an account.
+            "backroom" => Free(() => Views.Games.GameWindow.Launch(Views.Games.GameWindow.BackRoomId)),
             "intake" => (Always, () => !App.IntakePass.CanStartIntake,
                 () => Views.Tabs.GradedIntakeTabView.OpenIntake(Shell, duckMain: true)),
             "justdrop" => (() => Services.JustDrop.JustDropService.DoorAvailable, Never, () => Nav("justdrop")),
@@ -107,6 +116,33 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
             mw.ShowTab(tab);
         }
 
+        /// <summary>
+        /// WPF FireSpiral (EmiTargets.cs:218-235): the spiral overlay on whatever the user is already
+        /// looking at, for six seconds, at their configured opacity with a floor so the card never
+        /// looks broken on a 0 percent setting. Same timed path as the chaos overlay payload.
+        /// </summary>
+        private static void FireSpiral()
+        {
+            try
+            {
+                double opacity = 0.35;
+                try
+                {
+                    int pct = CoreSettings.Current?.SpiralOpacity ?? 35;
+                    opacity = Math.Max(0.15, Math.Min(1.0, pct / 100.0));
+                }
+                catch (Exception ex) { Log.Debug(ex, "[EmiDesk] spiral opacity read failed"); }
+                if (Shell is { } host) SpiralShow(host, 6000, opacity);
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "[EmiDesk] spiral card failed to fire");
+            }
+        }
+
+        /// <summary>Test seam: the timed spiral overlay (WPF App.Overlay.ShowOverlayTimed("spiral", ...)).</summary>
+        internal static Action<Visual, int, double> SpiralShow = Views.Overlays.SpiralOverlay.ShowTimed;
+
         private static void Rack(string rack)
         {
             var mw = Shell;
@@ -127,8 +163,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
                 if (locked)
                 {
                     var name = Loc.Get("emi_desk_target_" + id);
-                    // WPF ShowGate:295-296: intake is a Lab prompt; dtrh keeps its keyed premium prompt (DtRH is Basic).
-                    if (id == "intake") TierGate.DemandLab(name);
+                    // WPF ShowGate:294-296: arcademy and intake are Lab prompts; dtrh keeps its keyed premium prompt (DtRH is Basic).
+                    if (id is "intake" or "arcademy") TierGate.DemandLab(name);
                     else
                     {
                         string? daily = id is "awareness" or "remote" or "takeover" or "dtrh" ? id : null;
