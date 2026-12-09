@@ -213,6 +213,8 @@ internal static class LightsDownOverlay
             if (!OpenDim(reference, bounds, scale, view) || Windows.Count == before) return false;
             Dims.Add(new Dim(ld, view, Windows[^1], null));
         }
+        Screens.Clear();
+        foreach (var d in Dims) Screens.Add(d.Screen);
         return Dims.Count > 0;
     }
 
@@ -312,11 +314,10 @@ internal static class LightsDownOverlay
         if (run.Floating)
         {
             v.CopyLightsDownFloats(Floats);
-            if (Dims.Count == 0 && Floats.Count > 0)
+            if (Dims.Count == 0 && Floats.Count > 0 && !OpenFloating(v, Floats[0].Window))
             {
-                if (!OpenFloating(v, Floats[0].Window)) { Refuse("the dim window could not open safely"); return; }
-                Screens.Clear();
-                foreach (var d in Dims) Screens.Add(d.Screen);
+                Refuse("the dim window could not open safely");
+                return;
             }
             Videos.Clear();
             foreach (var (w, px) in Floats)

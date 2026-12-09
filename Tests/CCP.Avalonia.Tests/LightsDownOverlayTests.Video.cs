@@ -202,6 +202,10 @@ public partial class LightsDownOverlayTests
                 Assert.Empty(layer.Screen.Holes.Current);   // no hole before the first frame reads the floats
                 Frames(1);
                 Assert.Equal(1, LightsDownOverlay.Count);   // the frame opens nothing more
+                Frames(80, 0.25);
+                var hole = Assert.Single(layer.Screen.Holes.Current);   // the dim this start opened is the one that paints
+                Assert.Equal(o.Windows.Single().Position.X, hole.Rect.X);
+                Assert.True(layer.CanvasForTest.At(0, 0).A > 60);
             });
         }
         finally { LightsDownOverlay.OpensAtStart = opens; }
