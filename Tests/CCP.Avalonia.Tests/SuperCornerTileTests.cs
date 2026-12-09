@@ -65,6 +65,23 @@ public sealed class SuperCornerTileTests
         Assert.Null(SuperCorner.For("NotAnEffect", false, () => false));
     });
 
+    /// <summary>WPF Controls/SuperCorner.cs:57-59, 162-167: the slip is dark glass with a 1 px gold edge, padding 10,8,
+    /// shows after 350 ms and closes after 20 s.</summary>
+    [Fact]
+    public void TheCornerTipIsTheDarkGoldSlipForTwentySeconds() => AvaloniaTestDispatcher.Run(() =>
+    {
+        var corner = new SuperCorner(SuperEffect.Scrawl, bottomRight: false);
+        Assert.Equal(350, ToolTip.GetShowDelay(corner));
+        Assert.Equal(20000, global::ConditioningControlPanel.Avalonia.Controls.ToolTipLifetime.GetDuration(corner));
+        var tip = Assert.IsType<ToolTip>(corner.BuildTip());
+        Assert.Equal(new Thickness(10, 8, 10, 8), tip.Padding);
+        Assert.Equal(new Thickness(1), tip.BorderThickness);
+        Assert.Equal(global::Avalonia.Media.Color.FromArgb(0xF5, 0x1A, 0x1A, 0x2E),
+            Assert.IsAssignableFrom<global::Avalonia.Media.ISolidColorBrush>(tip.Background).Color);
+        Assert.Equal(global::Avalonia.Media.Color.FromRgb(0xFF, 0xCF, 0x6B),
+            Assert.IsAssignableFrom<global::Avalonia.Media.ISolidColorBrush>(tip.BorderBrush).Color);
+    });
+
     [Fact]
     public void TheCornerIsTheCutTriangleOnly() => AvaloniaTestDispatcher.Run(() =>
     {

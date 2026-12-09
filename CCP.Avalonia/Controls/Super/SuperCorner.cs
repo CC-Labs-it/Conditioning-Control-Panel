@@ -55,6 +55,7 @@ public sealed class SuperCorner : Control, ICustomHitTest
         Margin = bottomRight ? new Thickness(0, 0, Inset, Inset) : new Thickness(Inset, Inset, 0, 0);
         Cursor = new Cursor(StandardCursorType.Hand);
         ToolTip.SetShowDelay(this, 350);
+        ToolTipLifetime.SetDuration(this, 20000);   // WPF ToolTipService.SetShowDuration(this, 20000)
         ToolTip.SetTip(this, "");
         ToolTip.AddToolTipOpeningHandler(this, (_, _) => ToolTip.SetTip(this, BuildTip()));
         PointerEntered += (_, _) => { _hot = true; InvalidateVisual(); };
@@ -145,7 +146,7 @@ public sealed class SuperCorner : Control, ICustomHitTest
         else dc.DrawGeometry(null, StarLine, star);
     }
 
-    private Control BuildTip()
+    internal Control BuildTip()
     {
         var panel = new StackPanel { MaxWidth = 250 };
         panel.Children.Add(new TextBlock { Text = Loc.GetF("super_corner_title", Name()), FontWeight = FontWeight.SemiBold, Foreground = GoldBrush, FontSize = 12.5 });
@@ -161,8 +162,15 @@ public sealed class SuperCorner : Control, ICustomHitTest
         });
         if (!SuperAccess.IsUnlocked(Kind))
             panel.Children.Add(new TextBlock { Text = Loc.Get("super_for_supporters"), Foreground = GoldBrush, FontSize = 11, Margin = new Thickness(0, 4, 0, 0) });
-        return panel;
+        // WPF SuperCorner.BuildTip: the dark glass slip with a 1 px gold edge.
+        return new ToolTip
+        {
+            Content = panel, Padding = new Thickness(10, 8, 10, 8),
+            Background = TipBackground, BorderBrush = GoldBrush, BorderThickness = new Thickness(1),
+        };
     }
+
+    private static readonly IBrush TipBackground = new ImmutableSolidColorBrush(Color.FromArgb(0xF5, 0x1A, 0x1A, 0x2E));
 
     /// <summary>The corner for a tile's effect name, or null for none or an effect this head does not host.</summary>
     public static SuperCorner? For(string? name, bool bottomRight, Func<bool> inverted)
