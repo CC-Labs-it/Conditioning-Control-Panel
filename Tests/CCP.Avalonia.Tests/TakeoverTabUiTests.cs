@@ -120,8 +120,8 @@ public sealed class TakeoverTabUiTests
             Assert.Equal(.296, voice.Level, 8);
             Assert.Equal(37, s.MantraChantVolume);
             Assert.Equal(7, s.MantraChantGapSeconds);
-            Assert.Equal("37%", tab.FindControl<TextBlock>("TxtMantraChantVolume")!.Text);
-            Assert.Equal("7s", tab.FindControl<TextBlock>("TxtMantraChantGap")!.Text);
+            Assert.Equal("37%", tab.FindControl<ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtMantraChantVolume")!.Text);
+            Assert.Equal("7s", tab.FindControl<ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtMantraChantGap")!.Text);
             // WPF MantraChantService.cs:185-193,231-253: live minimize mute, then a fresh pair.
             s.AvatarMuted = false;
             s.AvatarEnabled = true;
