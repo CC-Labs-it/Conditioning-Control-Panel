@@ -233,28 +233,27 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     case BugReportService.SubmitOutcome.ValidationFailed:
                     case BugReportService.SubmitOutcome.NetworkError:
                     default:
-                        await ShowErrorAndResetAsync(result.ErrorMessage);
+                        await ShowErrorAndResetAsync(result.ErrorMessage, Dialogs.MessageIcon.Warning);
                         break;
                 }
             }
             catch (Exception ex)
             {
                 Log.Error(ex, "[BugReport] submit failed");
-                if (!_closed) await ShowErrorAndResetAsync(ex.Message);
+                if (!_closed) await ShowErrorAndResetAsync(ex.Message, Dialogs.MessageIcon.Error);
             }
         }
 
-        private async Task ShowErrorAndResetAsync(string? detail)
+        private async Task ShowErrorAndResetAsync(string? detail, Dialogs.MessageIcon icon)
         {
             if (_closed) return;
             var caption = Loc.Get(_kind == ReportKind.Suggestion ? "suggestion_title" : "bug_report_title");
             // WPF BugReportWindow.xaml.cs:196-219 always appends "\n\n" + the detail, even an empty one.
-            // Its MessageBox carries a Warning (refused) or Error (thrown) mark; this head's MessageDialog
-            // has no icon set, so the text is the whole of it.
+            // Its MessageBox carries a Warning (refused) or Error (thrown) mark, passed in as <paramref name="icon"/>.
             var message = ErrorText(detail);
             try
             {
-                await Views.Dialogs.MessageDialog.ShowAsync(this, caption, message);
+                await Views.Dialogs.MessageDialog.ShowAsync(this, caption, message, icon);
             }
             catch (Exception ex)
             {

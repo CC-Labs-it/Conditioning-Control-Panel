@@ -225,7 +225,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 await Dialogs.MessageDialog.ShowAsync(this, "She's Listening",
                     CoreSpeech.HasCaptureDevice
                         ? "The offline speech model isn't installed yet, so the mic can't start."
-                        : "No microphone detected — connect one to use voice control.");
+                        : "No microphone detected — connect one to use voice control.", Dialogs.MessageIcon.Information);
                 return;
             }
             if (!s.MicConsentGiven)
@@ -261,7 +261,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 if (!await Dialogs.MessageDialog.ConfirmAsync(this, "Revoke microphone consent",
                         "This turns off every voice feature (wake word, push-to-talk, spoken mantras, voice lock cards) and clears your mic consent. You'll be asked again next time you enable one.",
-                        defaultToCancel: true))
+                        defaultToCancel: true, icon: Dialogs.MessageIcon.Warning))
                     return;
                 RevokeMicConsent();
             }

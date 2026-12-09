@@ -142,7 +142,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>WPF App.xaml.cs:4353-4360: the title, the body verbatim, Yes before No, Enter answers No.</summary>
         internal static Dialogs.MessageDialog BuildAgeGateDialog()
         {
-            var dialog = new Dialogs.MessageDialog("Age Verification", AgeGateBody, showCancel: true, defaultToCancel: true,
+            var dialog = new Dialogs.MessageDialog("Age Verification", AgeGateBody, showCancel: true, defaultToCancel: true, icon: Dialogs.MessageIcon.Warning,   // WPF App.xaml.cs:4353 YesNo + Warning, default No
+               
                 okText: ConditioningControlPanel.Localization.Loc.Get("btn_yes"),
                 cancelText: ConditioningControlPanel.Localization.Loc.Get("btn_no"));
             dialog.UseStyledYesNoOrder();

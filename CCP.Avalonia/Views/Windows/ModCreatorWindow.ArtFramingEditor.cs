@@ -55,7 +55,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             try { bitmap = DecodeFramingPreview(path); }
             catch
             {
-                await MessageDialog.ShowAsync(this, Loc.Get("mod_art_frame_title"), Loc.Get("mod_art_frame_decode"));
+                await MessageDialog.ShowAsync(this, Loc.Get("mod_art_frame_title"), Loc.Get("mod_art_frame_decode"), MessageIcon.Warning);
                 return;
             }
             using (bitmap)

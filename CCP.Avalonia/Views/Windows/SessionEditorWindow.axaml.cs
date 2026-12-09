@@ -1064,7 +1064,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 // Same reason as export: an unhandled throw here would close the editor.
                 Log.Error(ex, "session editor: import failed");
-                Warn("title_import_error", Loc.Get("msg_failed_to_import_session"));
+                Warn("title_import_error", Loc.Get("msg_failed_to_import_session"), MessageIcon.Error);   // WPF OK + Error
             }
         }
 
@@ -1072,14 +1072,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             if (!_fileService.ValidateSessionFile(path, out var error))
             {
-                Warn("title_import_error", Loc.GetF("msg_invalid_session_file", error));
+                Warn("title_import_error", Loc.GetF("msg_invalid_session_file", error), MessageIcon.Error);   // WPF OK + Error
                 return;
             }
 
             var definition = _fileService.ImportSession(path);
             if (definition == null)
             {
-                Warn("title_import_error", Loc.Get("msg_failed_to_import_session"));
+                Warn("title_import_error", Loc.Get("msg_failed_to_import_session"), MessageIcon.Error);   // WPF OK + Error
                 return;
             }
 
@@ -1101,7 +1101,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             RefreshTimeline();
             RefreshStats();
 
-            _ = MessageDialog.ShowAsync(this, Loc.Get("title_import_successful"), Loc.GetF("msg_imported_session", _session.Name));
+            _ = MessageDialog.ShowAsync(this, Loc.Get("title_import_successful"), Loc.GetF("msg_imported_session", _session.Name), MessageIcon.Information);
         }
 
         private async void BtnExport_Click()
@@ -1132,7 +1132,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 _ = MessageDialog.ShowAsync(this, Loc.Get("title_export_failed"), ex.Message);
                 return;
             }
-            _ = MessageDialog.ShowAsync(this, Loc.Get("title_export_successful"), Loc.GetF("msg_session_exported_to", path));
+            _ = MessageDialog.ShowAsync(this, Loc.Get("title_export_successful"), Loc.GetF("msg_session_exported_to", path), MessageIcon.Information);
         }
 
         private void BtnCancel_Click()
@@ -1159,16 +1159,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         #endregion
 
-        /// <summary>WPF's <c>MessageBox.Show(..., MessageBoxImage.Warning)</c>: this head's
+        /// <summary>WPF's <c>MessageBox.Show(..., MessageBoxImage.Warning)</c> (Error for the import failures): this head's
         /// <see cref="MessageDialog"/>, owned by this window. Both call sites are notices the code
         /// returns straight after, so nothing reads the answer and the dialog is not awaited -
         /// which keeps both handlers synchronous. The log line stays: it is what a headless run
         /// sees, and the dialog is a no-op before this window is shown.</summary>
-        private void Warn(string titleKey, string message)
+        private void Warn(string titleKey, string message, MessageIcon icon = MessageIcon.Warning)
         {
             var title = Loc.Get(titleKey);
             Log.Warning("session editor [{Title}]: {Message}", title, message);
-            _ = MessageDialog.ShowAsync(this, title, message);
+            _ = MessageDialog.ShowAsync(this, title, message, icon);
         }
 
         private IBrush? Res(string key) => this.TryFindResource(key, out var v) ? v as IBrush : null;

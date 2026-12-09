@@ -52,7 +52,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             var url = txtUrl.Text?.Trim();
             if (string.IsNullOrWhiteSpace(url))
             {
-                await MessageDialog.ShowAsync(this, "Validation Error", Loc.Get("msg_enter_url"));
+                await MessageDialog.ShowAsync(this, "Validation Error", Loc.Get("msg_enter_url"), MessageIcon.Warning);
                 txtUrl.Focus();
                 return;
             }
@@ -61,7 +61,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             var title = txtTitle.Text?.Trim();
             if (string.IsNullOrWhiteSpace(title))
             {
-                await MessageDialog.ShowAsync(this, "Validation Error", Loc.Get("msg_enter_title"));
+                await MessageDialog.ShowAsync(this, "Validation Error", Loc.Get("msg_enter_title"), MessageIcon.Warning);
                 txtTitle.Focus();
                 return;
             }

@@ -89,7 +89,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private async Task<bool> ProgramRefusedByLockdown()
         {
             if (!LockdownActive) return false;
-            await MessageDialog.ShowAsync(this, Loc.Get("title_lockdown"), Loc.Get("msg_you_are_in_lockdown_mode_nthere_is_no_escape"));
+            await MessageDialog.ShowAsync(this, Loc.Get("title_lockdown"), Loc.Get("msg_you_are_in_lockdown_mode_nthere_is_no_escape"), MessageIcon.Error);   // the WPF Exit refusal's Stop mark (MainWindow.Settings.cs:452)
             return true;
         }
 
@@ -145,9 +145,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (App.Programs is not { ActiveEnrollment: not null, IsReadOnly: false } svc) return;
                 if (await ProgramRefusedByLockdown()) return;
                 var sessionLive = App.Sessions is { IsRunning: true } r && svc.IsProgramSession(r.CurrentSession);
-                var confirmed = await MessageDialog.ConfirmAsync(this, Loc.Get("programs_withdraw_confirm_title"),
-                    Loc.Get(sessionLive ? "programs_withdraw_confirm_body_session" : "programs_withdraw_confirm_body"),
+                var withdraw = new MessageDialog(Loc.Get("programs_withdraw_confirm_title"),
+                    Loc.Get(sessionLive ? "programs_withdraw_confirm_body_session" : "programs_withdraw_confirm_body"), showCancel: true,
                     okText: Loc.Get("btn_program_withdraw_confirm"), cancelText: Loc.Get("btn_program_withdraw_keep"));
+                withdraw.UseStyledYesNoOrder();   // WPF ShowStyledDialog (ProgramsTab.cs:2057): confirm first, no default
+                var confirmed = await withdraw.ShowDialogSafe<bool?>(this) == true;
                 if (!confirmed) return;
                 EndProgramSessionQuietly("withdraw");   // WPF :2111: the confirm already said it stops
                 svc.Withdraw();

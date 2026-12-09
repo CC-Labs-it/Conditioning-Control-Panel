@@ -278,7 +278,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         {
             var chaster = ChasterHead.Service;
             if (chaster == null || !chaster.IsLinked) return false;
-            ask ??= (o, title, body) => Dialogs.MessageDialog.ConfirmAsync(o, title, body);
+            ask ??= (o, title, body) => Dialogs.MessageDialog.AskYesNoAsync(o, title, body, Dialogs.MessageIcon.Question);   // WPF ChasterTabView.xaml.cs:981
             if (!await ask(owner, Loc.Get("chaster_unlink_confirm_title"), Loc.Get("chaster_unlink_confirm_body"))) return false;
             try { await chaster.UnlinkAsync(); return true; }
             catch (Exception ex) { Serilog.Log.Debug(ex, "[Chaster] unlink"); return false; }

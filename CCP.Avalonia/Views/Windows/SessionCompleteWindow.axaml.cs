@@ -196,7 +196,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 // the method does.
                 Log.Information("SessionCompleteWindow: media file and its folder are both gone: {Path}", path);
                 await MessageDialog.ShowAsync(this, Loc.Get("title_error"),
-                    Loc.GetF("msg_file_not_found_with_path", path));
+                    Loc.GetF("msg_file_not_found_with_path", path), MessageIcon.Information);
             }
             catch (Exception ex)
             {

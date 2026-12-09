@@ -437,7 +437,7 @@ internal sealed partial class GameWindow
         try
         {
             CloseGoonBootErrorForPanic();
-            var dialog = new Views.Dialogs.MessageDialog(title, message, showCancel: false);
+            var dialog = new Views.Dialogs.MessageDialog(title, message, showCancel: false, icon: Views.Dialogs.MessageIcon.Warning);   // WPF GoonHostService.cs:1808 OK + Warning
             _goonBootErrorDialog = dialog;
             dialog.Closed += (_, _) => { if (ReferenceEquals(_goonBootErrorDialog, dialog)) _goonBootErrorDialog = null; };
             _ = dialog.ShowDialogSafe<bool?>(owner);

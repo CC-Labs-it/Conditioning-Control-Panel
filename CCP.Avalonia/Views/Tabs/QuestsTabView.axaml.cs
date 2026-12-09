@@ -158,7 +158,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 return;
             }
             if (TopLevel.GetTopLevel(this) is Window owner)
-                _ = Dialogs.MessageDialog.ShowAsync(owner, ConditioningControlPanel.Localization.Loc.Get("quest_reroll_limit_title"), ConditioningControlPanel.Localization.Loc.Get(key));
+                _ = Dialogs.MessageDialog.ShowAsync(owner, ConditioningControlPanel.Localization.Loc.Get("quest_reroll_limit_title"), ConditioningControlPanel.Localization.Loc.Get(key), Dialogs.MessageIcon.Information);   // WPF MainWindow.QuestsTab.cs:80
         }
 
         // ---- STREAK CALENDAR ------------------------------------------------------

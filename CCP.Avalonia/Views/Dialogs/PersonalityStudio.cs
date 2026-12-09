@@ -89,7 +89,7 @@ internal static class PersonalityStudio
             delete.Name = "Delete";
             delete.Click += async (_, _) =>
             {
-                var asked = await MessageDialog.ConfirmAsync(dialog, L("title"), string.Format(L("delete_confirm"), own.Name),
+                var asked = await MessageDialog.ConfirmAsync(dialog, L("title"), string.Format(L("delete_confirm"), own.Name), icon: MessageIcon.Warning,
                     okText: Loc.Get("btn_yes"), cancelText: Loc.Get("btn_no"));
                 // A panic that closed the studio while the confirmation was up deletes nothing.
                 if (!asked || !dialog.IsVisible || !service.DeletePreset(own.Id)) return;

@@ -309,7 +309,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 }
                 bool needsCalibration = tracker.Calibration == null;
                 if (needsCalibration && !await Dialogs.MessageDialog.ConfirmAsync(owner,
-                        Loc.Get("browser_webcam_calibrate_prompt_title"), Loc.Get("browser_webcam_calibrate_prompt_body")))
+                        Loc.Get("browser_webcam_calibrate_prompt_title"), Loc.Get("browser_webcam_calibrate_prompt_body"), icon: Dialogs.MessageIcon.Information))   // WPF MainWindow.DeeperTab.cs:276 OKCancel + Information
                     return;
 
                 bool started = await tracker.StartAsync();

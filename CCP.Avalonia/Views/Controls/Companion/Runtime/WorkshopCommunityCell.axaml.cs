@@ -38,8 +38,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion.Runtime
             finally { Dialogs.Remove(dialog); }
         }
 
-        private static Task<bool> MessageAsync(Window owner, string title, string body) =>
-            ShowPromptDialogAsync(owner, new MessageDialog(title, body, false));
+        // WPF ShowStyledDialog (MainWindow.Patreon.cs:2414): Install before Cancel, no default button.
+        private static MessageDialog Styled(MessageDialog dialog) { dialog.UseStyledYesNoOrder(); return dialog; }
+
+        private static Task<bool> MessageAsync(Window owner, string title, string body, MessageIcon icon = MessageIcon.None) =>
+            ShowPromptDialogAsync(owner, new MessageDialog(title, body, false, icon: icon));
 
         // The existing Core service is shared with WPF; only presentation and native pickers live here.
         private CommunityPromptService? _service;
@@ -57,7 +60,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion.Runtime
                 global::Avalonia.Threading.Dispatcher.UIThread.Post(async () =>
                 {
                     if (epoch == _panicEpoch && Owner is { } owner)
-                        await MessageAsync(owner, Loc.Get("community_prompt_warning_title"), Loc.GetF("community_prompt_warning_body", count));
+                        await MessageAsync(owner, Loc.Get("community_prompt_warning_title"), Loc.GetF("community_prompt_warning_body", count), MessageIcon.Warning);
                 });
             };
             return service;
@@ -177,7 +180,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion.Runtime
                 foreach (var p in choices.Take(5)) body += $"• {p.Name} by {p.Author}\n  {p.Description}\n\n";
                 if (choices.Count > 5) body += Loc.GetF("label_and_more_prompts", choices.Count - 5);
                 body += Loc.Get("label_install_first_one");
-                if (ownerOf() is { } owner && await ShowPromptDialogAsync(owner, new MessageDialog(Loc.Get("title_browse_community_prompts"), body, true, okText: Loc.Get("btn_install"), cancelText: Loc.Get("btn_cancel"))))
+                if (ownerOf() is { } owner && await ShowPromptDialogAsync(owner, Styled(new MessageDialog(Loc.Get("title_browse_community_prompts"), body, true, okText: Loc.Get("btn_install"), cancelText: Loc.Get("btn_cancel")))))
                 {
                     var prompt = await service.InstallPromptAsync(choices[0].Id);
                     if (epoch != _panicEpoch) return;

@@ -526,7 +526,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         }
 
         internal static Action<string> ShowArcademyBootError = message =>
-            _ = new Dialogs.MessageDialog(Loc.Get("launcher_game_arcademy_title"), message, showCancel: false).ShowDialogSafe<bool?>(null);
+            _ = new Dialogs.MessageDialog(Loc.Get("launcher_game_arcademy_title"), message, showCancel: false, icon: Dialogs.MessageIcon.Warning).ShowDialogSafe<bool?>(null);
 
         /// <summary>WPF ArcademyHostService.BootFailedThisSession (:137): the page's LAST boot failed (boot-error or
         /// the 45 s deadline). Set before the teardown, cleared only by a boot that reaches ready (:520).</summary>

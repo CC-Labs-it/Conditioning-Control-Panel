@@ -127,7 +127,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             catch (Exception ex)
             {
                 Log.Warning(ex, "Mod Creator original text export failed");
-                await MessageDialog.ShowAsync(this, Loc.Get("mod_text_export"), Loc.Get("mod_text_export_error"));
+                await MessageDialog.ShowAsync(this, Loc.Get("mod_text_export"), Loc.Get("mod_text_export_error"), MessageIcon.Warning);
             }
         }
         internal async Task WriteOriginalTexts(IStorageFile file, IReadOnlyList<ModTextEntry> entries)

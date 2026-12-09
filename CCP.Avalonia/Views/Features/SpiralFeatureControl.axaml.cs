@@ -484,7 +484,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             RefreshLibrary();
             Overlays.SpiralOverlay.Refresh(this);
             if (TopLevel.GetTopLevel(this) is Window owner)
-                await Dialogs.MessageDialog.ShowAsync(owner, "Spiral Selected", Loc.GetF("msg_selected_0", Path.GetFileName(file)));
+                await Dialogs.MessageDialog.ShowAsync(owner, "Spiral Selected", Loc.GetF("msg_selected_0", Path.GetFileName(file)), Dialogs.MessageIcon.Information);
         }
 
         private async void BtnSelectGif_Click(object? sender, RoutedEventArgs e)

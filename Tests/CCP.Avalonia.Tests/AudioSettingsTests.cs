@@ -45,7 +45,7 @@ public sealed class AudioSettingsTests
             AudioSettingsBinder.Enumerate = () => new[] { Default, Headset };
             string? shown = null;
             var dialog = new TaskCompletionSource();
-            AudioSettingsBinder.ShowDiagnostics = (_, text) => { shown = text; dialog.TrySetResult(); return Task.CompletedTask; };
+            AudioSettingsBinder.ShowDiagnostics = (_, text, _) => { shown = text; dialog.TrySetResult(); return Task.CompletedTask; };
             var played = new List<(string Path, float Volume)>();
             CoreAudio.PlayOneShotProvider = (p, v, _, _, done) => { played.Add((p, v)); done?.Invoke(); };
 

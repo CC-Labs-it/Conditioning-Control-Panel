@@ -194,7 +194,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     // WPF MainWindow.DeeperTab.cs:610-616, 662-669: report launch failures.
                     Log.Error(ex, "Failed to open dropped media in Deeper");
                     var error = DroppedMediaError(choice == Dialogs.MediaDropChoice.Play, ex);
-                    await Dialogs.MessageDialog.ShowAsync(this, error.Title, error.Message);
+                    await Dialogs.MessageDialog.ShowAsync(this, error.Title, error.Message, Dialogs.MessageIcon.Error);   // WPF OK + Error
                 }
                 return;
             }
@@ -278,12 +278,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 if (result.VideosImported > 0) Overlays.MandatoryVideoOverlay.Instance.Scheduler.RefreshVideosPath();
                 ShowTab("assets");
                 Log.Information("Asset import complete: {Summary}", result.GetSummary());
-                await Dialogs.MessageDialog.ShowAsync(this, Loc.Get("title_import_complete"), result.GetSummary());
+                await Dialogs.MessageDialog.ShowAsync(this, Loc.Get("title_import_complete"), result.GetSummary(),
+                    result.TotalImported > 0 ? Dialogs.MessageIcon.Information : Dialogs.MessageIcon.Warning);   // WPF MainWindow.SessionIO.cs:1703
             }
             catch (Exception ex)
             {
                 Log.Error(ex, "Asset import failed");
-                await Dialogs.MessageDialog.ShowAsync(this, Loc.Get("title_import_error"), Loc.GetF("msg_import_failed_0", ex.Message));
+                await Dialogs.MessageDialog.ShowAsync(this, Loc.Get("title_import_error"), Loc.GetF("msg_import_failed_0", ex.Message), Dialogs.MessageIcon.Error);
             }
         }
     }

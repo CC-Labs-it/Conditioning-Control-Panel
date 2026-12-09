@@ -116,7 +116,7 @@ public partial class ModCreatorWindow
     private void PortraitNotice(string titleKey, string text)
     {
         _txtStatus.Text = text;
-        if (IsVisible) _ = MessageDialog.ShowAsync(this, Loc.Get(titleKey), text);
+        if (IsVisible) _ = MessageDialog.ShowAsync(this, Loc.Get(titleKey), text, MessageIcon.Warning);   // WPF ModCreatorWindow.Portraits.cs:218-320, all OK + Warning
     }
 
     // WPF Portraits.cs:202-233.

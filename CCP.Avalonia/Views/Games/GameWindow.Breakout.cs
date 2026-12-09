@@ -202,8 +202,8 @@ internal sealed partial class GameWindow
     // WPF BackRoomHostService.cs:295-325: focus, ask with No as default, then replace. The room, Breakout and the demo
     // share WPF's one host, so the same question stands between any two of them (IsRoomHostGame).
     internal static Func<GameWindow, Task<bool>> ConfirmBreakoutSwitch = owner =>
-        MessageDialog.ConfirmAsync(owner, Loc.Get("launcher_switch_title"), Loc.Get("launcher_switch_body"),
-            defaultToCancel: true, okText: Loc.Get("btn_yes"), cancelText: Loc.Get("btn_no"));
+        MessageDialog.AskYesNoAsync(owner, Loc.Get("launcher_switch_title"), Loc.Get("launcher_switch_body"),
+            MessageIcon.Question, defaultNo: true);
 
     private async Task SwitchRoomHostAsync(string id)
     {

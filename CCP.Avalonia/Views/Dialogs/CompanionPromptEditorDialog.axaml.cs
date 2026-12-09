@@ -260,8 +260,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
         {
             // These two strings are hardcoded English in the WPF original, not loc keys; ported as
             // literals rather than inventing key names no catalogue carries.
-            var confirmed = await MessageDialog.ConfirmAsync(this, "Reset All Prompts",
-                "Put every box back to your companion's own text?\n\nThis cannot be undone.");
+            var confirmed = await MessageDialog.AskYesNoAsync(this, "Reset All Prompts",
+                "Put every box back to your companion's own text?\n\nThis cannot be undone.", MessageIcon.Warning);
             if (!confirmed) return;
 
             _txtPersonality.Text = _defaults.Personality;
@@ -346,8 +346,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
         {
             if (_hasUnsavedChanges)
             {
-                var discard = await MessageDialog.ConfirmAsync(this, "Unsaved Changes",
-                    "You have unsaved changes. Discard them?");
+                var discard = await MessageDialog.AskYesNoAsync(this, "Unsaved Changes",
+                    "You have unsaved changes. Discard them?", MessageIcon.Question);
                 if (!discard) return;
             }
 

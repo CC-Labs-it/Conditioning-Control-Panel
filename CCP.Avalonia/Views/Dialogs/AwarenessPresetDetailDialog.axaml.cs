@@ -554,9 +554,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
                 deleteTriggerBtn.Click += async (_, _) =>
                 {
                     var label = string.IsNullOrWhiteSpace(trigger.Keyword) ? "(unnamed trigger)" : $"\"{trigger.Keyword}\"";
-                    var confirm = await MessageDialog.ConfirmAsync(this,
+                    var confirm = await MessageDialog.AskYesNoAsync(this,
                         "Delete trigger",
-                        $"Delete trigger {label}?\n\nThis removes the keyword and all its actions.");
+                        $"Delete trigger {label}?\n\nThis removes the keyword and all its actions.", MessageIcon.Warning);
                     if (confirm)
                         DeleteTrigger(trigger);
                 };
@@ -1323,7 +1323,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             Changed = true;
             if (copy == null)
             {
-                await MessageDialog.ShowAsync(this, "Copy failed", "Couldn't copy this preset.");
+                await MessageDialog.ShowAsync(this, "Copy failed", "Couldn't copy this preset.", MessageIcon.Warning);
                 return;
             }
 
@@ -1353,9 +1353,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             }
 
             var label = string.IsNullOrWhiteSpace(_preset.Name) ? "this preset" : $"\"{_preset.Name}\"";
-            var confirm = await MessageDialog.ConfirmAsync(this,
+            var confirm = await MessageDialog.AskYesNoAsync(this,
                 "Delete preset",
-                $"Delete {label}?\n\nThis removes the preset and all its triggers permanently.");
+                $"Delete {label}?\n\nThis removes the preset and all its triggers permanently.", MessageIcon.Warning);
             if (!confirm) return;
 
             // Uninstall first so cloned triggers / canned phrases are cleaned up.

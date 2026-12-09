@@ -189,10 +189,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             }
 
             // defaultToCancel is the WPF call's MessageBoxResult.No: Enter must KEEP the guard.
-            var answer = await MessageDialog.ConfirmAsync(this,
+            var answer = await MessageDialog.AskYesNoAsync(this,
                 Loc.Get("companion_awareness_picker_drop_guard_title"),
                 Loc.GetF("companion_awareness_picker_drop_guard", row.Label),
-                defaultToCancel: true);
+                MessageIcon.Warning, defaultNo: true);
 
             if (answer)
             {
@@ -224,7 +224,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
             if (clean == null)
             {
                 await MessageDialog.ShowAsync(this, Loc.Get("title_confirm"),
-                    Loc.Get("companion_awareness_picker_bad_entry"));
+                    Loc.Get("companion_awareness_picker_bad_entry"), MessageIcon.Information);
                 return;
             }
 

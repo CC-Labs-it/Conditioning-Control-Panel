@@ -362,7 +362,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 if (!Roadmap.IsStepActive(stepId))
                 {
                     await MessageDialog.ShowAsync(owner, "Step Locked",
-                        Loc.Get("msg_complete_the_previous_steps_first"));
+                        Loc.Get("msg_complete_the_previous_steps_first"), MessageIcon.Information);
                     return;
                 }
 

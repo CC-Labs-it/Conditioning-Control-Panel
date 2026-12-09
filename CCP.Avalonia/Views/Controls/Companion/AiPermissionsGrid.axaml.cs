@@ -204,15 +204,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
         {
             if (_isPreview) return;
             if (TopLevel.GetTopLevel(this) is not Window owner) return;
-            if (!await Dialogs.MessageDialog.ConfirmAsync(owner, Loc.Get("btn_forget_everything"),
-                    Loc.Get("dialog_forget_everything_prompt"))) return;
+            if (!await Dialogs.MessageDialog.AskYesNoAsync(owner, Loc.Get("btn_forget_everything"),
+                    Loc.Get("dialog_forget_everything_prompt"), Dialogs.MessageIcon.Warning)) return;
             try
             {
                 App.Brain?.ForgetConversation();
                 (App.Ai as Services.AIService.AiServiceStrategy)?.ClearLocalHistory();
                 App.AiLiveActions.Clear();
                 await Dialogs.MessageDialog.ShowAsync(owner, Loc.Get("btn_forget_everything"),
-                    Loc.Get("dialog_forget_everything_done"));
+                    Loc.Get("dialog_forget_everything_done"), Dialogs.MessageIcon.Information);
             }
             catch (Exception ex) { Log.Warning(ex, "BtnClearChatMemory_Click failed"); }
         }

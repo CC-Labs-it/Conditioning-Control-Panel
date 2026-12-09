@@ -326,7 +326,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
                 // WPF's MessageBox.Show(…, "No Phrases", OK, Warning), through this head's twin.
                 if (TopLevel.GetTopLevel(this) is Window owner)
                     await Dialogs.MessageDialog.ShowAsync(
-                        owner, "No Phrases", Loc.Get("msg_no_phrases_enabled_add_some_phrases_first"));
+                        owner, "No Phrases", Loc.Get("msg_no_phrases_enabled_add_some_phrases_first"), Dialogs.MessageIcon.Warning);
                 return;
             }
             CoreLockCard.Show(isTest: true);

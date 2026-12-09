@@ -244,9 +244,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
                 var status = await DetectLocal(CoreSettings.Current?.CompanionPrompt?.AiModel);
                 if (status.Status == Services.AIService.OllamaSetupService.InstallStatus.Ready
                     || Provider != Mode.LocalOllama || !owner.IsVisible) return;
-                if (await Views.Dialogs.MessageDialog.ConfirmAsync(owner,
-                    Loc.Get("dialog_local_ai_setup_offer_title"), Loc.Get("dialog_local_ai_setup_offer_body"),
-                    okText: Loc.Get("label_yes"), cancelText: Loc.Get("btn_cancel")))
+                if (await Views.Dialogs.MessageDialog.AskYesNoAsync(owner,
+                    Loc.Get("dialog_local_ai_setup_offer_title"), Loc.Get("dialog_local_ai_setup_offer_body"), Views.Dialogs.MessageIcon.Question))
                     await SetupLocalAsync();
             }
             catch (Exception ex) { Serilog.Log.Warning(ex, "Companion room: detect-on-local-toggle failed"); }

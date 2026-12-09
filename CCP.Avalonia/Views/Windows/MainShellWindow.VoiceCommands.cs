@@ -325,8 +325,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 // Usually the companion was switched off (Dismiss sticks across restarts). Offer to
                 // turn it on right here, then carry on (WPF AutonomyService.TestVoiceCommand, 9dfccda39).
                 if (_avatarTubeWindow == null && !CoreSettings.Current.AvatarEnabled
-                    && await Dialogs.MessageDialog.ConfirmAsync(this, Loc.Get("voice_test_companion_off_title"),
-                                                               Loc.Get("voice_test_companion_off_body")))
+                    && await Dialogs.MessageDialog.AskYesNoAsync(this, Loc.Get("voice_test_companion_off_title"),
+                                                               Loc.Get("voice_test_companion_off_body")))   // WPF AutonomyService.cs:234 YesNo, no icon
                     SetAvatarEnabled(true);
                 if (_avatarTubeWindow == null)
                 {

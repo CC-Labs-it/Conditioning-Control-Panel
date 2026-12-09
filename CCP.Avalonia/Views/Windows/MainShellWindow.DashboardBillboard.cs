@@ -240,7 +240,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 Log.Warning(ex, "Back Room launch failed");
                 _ = Dialogs.MessageDialog.ShowAsync(this, Loc.Get("play_backroom_title"),
-                    Loc.GetF("play_backroom_open_failed_body", ex.Message));
+                    Loc.GetF("play_backroom_open_failed_body", ex.Message), Dialogs.MessageIcon.Warning);
             }
         }
 

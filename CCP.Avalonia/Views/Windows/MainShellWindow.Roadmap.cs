@@ -67,12 +67,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     if (e.UnlockedNewTrack)
                         await MessageDialog.ShowAsync(owner, "Track Unlocked!",
                             "Congratulations! You've unlocked a new track!\n\n" +
-                            "Check the track tabs to continue your transformation.");
+                            "Check the track tabs to continue your transformation.", MessageIcon.Information);
                     if (e.EarnedBadge)
                         await MessageDialog.ShowAsync(owner, ConditioningControlPanel.Localization.Loc.Get("label_badge_earned"),
                             "🏆 CONGRATULATIONS! 🏆\n\n" +
                             "You have completed the entire Transformation Roadmap!\n\n" +
-                            "You have earned the \"Certified Blowdoll\" badge!");
+                            "You have earned the \"Certified Blowdoll\" badge!", MessageIcon.Information);
                 }
                 catch (Exception ex) { Log.Warning(ex, "Roadmap step popup failed"); }
             });

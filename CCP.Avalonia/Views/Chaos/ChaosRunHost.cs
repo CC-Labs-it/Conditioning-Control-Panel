@@ -278,7 +278,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         internal static Action<string, string> ShowStartFailed = (title, body) =>
         {
             Window? owner = ChaosHubWindow.Current is { IsVisible: true } hub ? hub : Views.Windows.MainShellWindow.Current;
-            _ = new Views.Dialogs.MessageDialog(title, body, showCancel: false).ShowDialogSafe<bool?>(owner);
+            _ = new Views.Dialogs.MessageDialog(title, body, showCancel: false, icon: Views.Dialogs.MessageIcon.Warning).ShowDialogSafe<bool?>(owner);
         };
 
         /// <summary>The countdown's completion. WPF BeginRun also applies the start boon and

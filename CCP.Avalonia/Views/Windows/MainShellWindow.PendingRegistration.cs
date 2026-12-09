@@ -113,7 +113,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     {
                         Log.Warning("AccountService: Conflict! {Provider} is linked to another account than {OtherProvider}'s. Rejecting.", provider, otherProvider);
                         await MessageDialog.ShowAsync(this, Loc.Get("account_cannot_link_title"),
-                            Loc.GetF("account_conflict_different_profile", provider, lookup.DisplayName, existingDisplayName, otherProvider));
+                            Loc.GetF("account_conflict_different_profile", provider, lookup.DisplayName, existingDisplayName, otherProvider), MessageIcon.Warning);
                         AccountSeed.LogoutProvider(provider);
                         return false;
                     }
@@ -197,23 +197,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
                 if (!result.CanClaim)
                 {
-                    await MessageDialog.ShowAsync(this, Loc.Get("account_name_unavailable_title"), result.Error ?? Loc.Get("account_name_taken"));
+                    await MessageDialog.ShowAsync(this, Loc.Get("account_name_unavailable_title"), result.Error ?? Loc.Get("account_name_taken"), MessageIcon.Warning);
                     continue;
                 }
 
                 // The name belongs to another provider account: offer to claim (link) it.
-                if (!await MessageDialog.ConfirmAsync(this, Loc.Get("account_claim_title"), Loc.GetF("account_claim_prompt", name)))
+                if (!await MessageDialog.AskYesNoAsync(this, Loc.Get("account_claim_title"), Loc.GetF("account_claim_prompt", name), MessageIcon.Question))   // WPF AccountService.cs:619 YesNo + Question
                     continue;
                 var claim = await api.ClaimAsync(provider, accessToken, name);
                 if (!claim.Success)
                 {
-                    await MessageDialog.ShowAsync(this, Loc.Get("account_link_failed_title"), claim.Error ?? Loc.Get("account_link_failed_email_hint"));
+                    await MessageDialog.ShowAsync(this, Loc.Get("account_link_failed_title"), claim.Error ?? Loc.Get("account_link_failed_email_hint"), MessageIcon.Warning);
                     continue;
                 }
                 CoreAccount.UnifiedUserId = claim.UnifiedId;
                 adopt(claim.UnifiedId, name);
                 Log.Information("AccountService: Claimed account ({UnifiedId})", claim.UnifiedId);
-                await MessageDialog.ShowAsync(this, Loc.Get("account_success_title"), Loc.Get("account_accounts_linked"));
+                await MessageDialog.ShowAsync(this, Loc.Get("account_success_title"), Loc.Get("account_accounts_linked"), MessageIcon.Information);
                 await AccountSeed.LoadProfileAsync();
                 return true;
             }

@@ -345,9 +345,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
         }
 
         /// <summary>Tests only: the dialog every link outcome is told through (WPF MessageBox.Show).</summary>
-        internal static Func<Window?, string, string, Task> Tell = async (owner, title, body) =>
+        internal static Func<Window?, string, string, MessageIcon, Task> Tell = async (owner, title, body, icon) =>
         {
-            if (owner != null) await MessageDialog.ShowAsync(owner, title, body);
+            if (owner != null) await MessageDialog.ShowAsync(owner, title, body, icon);
         };
 
         /// <summary>WPF BtnLinkPatreon_Click/BtnLinkDiscord_Click + AccountService.LinkProviderV2Async:
@@ -356,7 +356,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
         {
             if (string.IsNullOrEmpty(CoreSettings.Current.UnifiedId))
             {
-                await Tell(Owner, Loc.Get("account_not_logged_in_title"), Loc.Get("account_login_first"));
+                await Tell(Owner, Loc.Get("account_not_logged_in_title"), Loc.Get("account_login_first"), MessageIcon.Warning);
                 return;
             }
             button.IsEnabled = false;
@@ -375,7 +375,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 // No network: fail now with the link-failed copy rather than wait out the 5-minute OAuth.
                 if (!await LoginDialog.ProxyReachable(ct))
                 {
-                    await Tell(Owner, Loc.Get("account_link_failed_title"), Loc.GetF("account_link_failed_generic", provider));
+                    await Tell(Owner, Loc.Get("account_link_failed_title"), Loc.GetF("account_link_failed_generic", provider), MessageIcon.Warning);
                     return;
                 }
                 string? token;
@@ -399,7 +399,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 if (!result.Success && !alreadyLinked)
                 {
                     Log.Warning("Failed to link {Provider}: {Error}", provider, result.Error);
-                    await Tell(Owner, Loc.Get("account_link_failed_title"), result.Error ?? Loc.GetF("account_link_failed_generic", provider));
+                    await Tell(Owner, Loc.Get("account_link_failed_title"), result.Error ?? Loc.GetF("account_link_failed_generic", provider), MessageIcon.Warning);
                     return;
                 }
                 if (provider == "discord") s.HasLinkedDiscord = true; else s.HasLinkedPatreon = true;
@@ -412,7 +412,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                     _ = AccountSeed.Patreon?.ValidateSubscriptionAsync(forceRefresh: true);
                 }
                 else
-                    await Tell(Owner, Loc.Get("account_linked_title"), Loc.GetF("account_linked_success", provider));
+                    await Tell(Owner, Loc.Get("account_linked_title"), Loc.GetF("account_linked_success", provider), MessageIcon.Information);
                 Shell?.UpdateQuickLoginUI();
                 if (provider == "discord" && Shell is { } shell)
                     await shell.OfferAchievementSharingAfterDiscordLink();
@@ -423,7 +423,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
             catch (Exception ex)
             {
                 Log.Error(ex, "Failed to link {Provider}", provider);
-                await Tell(Owner, Loc.Get("account_link_failed_title"), Loc.GetF("account_link_failed_generic", provider) + "\n\n" + ex.Message);
+                await Tell(Owner, Loc.Get("account_link_failed_title"), Loc.GetF("account_link_failed_generic", provider) + "\n\n" + ex.Message, MessageIcon.Warning);
             }
             finally
             {
@@ -523,7 +523,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
 
         /// <summary>Tests only: the restore question (WPF MessageBox YesNo).</summary>
         internal static Func<Window?, string, string, Task<bool>> Confirm = async (owner, title, body) =>
-            owner != null && await MessageDialog.ConfirmAsync(owner, title, body);
+            owner != null && await MessageDialog.AskYesNoAsync(owner, title, body, MessageIcon.Question);
 
         private async void BtnBackupSettingsNow_Click(object? sender, RoutedEventArgs e) => await Guard(BackupNowAsync());
         private async void BtnRestoreSettings_Click(object? sender, RoutedEventArgs e) => await Guard(RestoreAsync());
@@ -542,15 +542,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 App.CloudAutoBackup?.NoteForced();   // WPF BackupSettingsAsync(force: true) stamps the debounce
                 if (await NewBackup().BackupAsync(CoreSettings.Current))
                 {
-                    await Tell(Owner, Loc.Get("title_backup_complete"), Loc.Get("msg_settings_backed_up_to_cloud_successfully"));
+                    await Tell(Owner, Loc.Get("title_backup_complete"), Loc.Get("msg_settings_backed_up_to_cloud_successfully"), MessageIcon.Information);
                     await UpdateBackupStatusAsync();
                 }
-                else await Tell(Owner, Loc.Get("title_backup_failed"), Loc.Get("msg_failed_to_backup_settings"));
+                else await Tell(Owner, Loc.Get("title_backup_failed"), Loc.Get("msg_failed_to_backup_settings"), MessageIcon.Warning);
             }
             catch (Exception ex)
             {
                 Log.Warning(ex, "Manual settings backup failed");
-                await Tell(Owner, Loc.Get("title_backup_error"), Loc.GetF("msg_backup_failed_0", ex.Message));
+                await Tell(Owner, Loc.Get("title_backup_error"), Loc.GetF("msg_backup_failed_0", ex.Message), MessageIcon.Warning);
             }
             finally
             {
@@ -579,7 +579,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 var restored = await NewBackup().DownloadAsync(CoreSettings.Current);
                 if (restored == null || CoreSettings.Service is not { } service)
                 {
-                    await Tell(Owner, Loc.Get("title_restore_failed"), Loc.Get("msg_no_cloud_backup_found_or_restore_failed"));
+                    await Tell(Owner, Loc.Get("title_restore_failed"), Loc.Get("msg_no_cloud_backup_found_or_restore_failed"), MessageIcon.Warning);
                     return;
                 }
                 // WPF MainWindow.CloudBackup.cs:108: never swap settings in a locked session.
@@ -591,12 +591,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 CloudSettingsBackup.HoldSafetyFloor(service.Current, restored);
                 service.RestoreFrom(restored);
                 this.FindAncestorOfType<Tabs.AppSettingsTabView>()?.RefreshSections();
-                await Tell(Owner, Loc.Get("title_settings_restored"), Loc.Get("msg_settings_restored_from_cloud"));
+                await Tell(Owner, Loc.Get("title_settings_restored"), Loc.Get("msg_settings_restored_from_cloud"), MessageIcon.Information);
             }
             catch (Exception ex)
             {
                 Log.Warning(ex, "Manual settings restore failed");
-                await Tell(Owner, Loc.Get("title_restore_error"), Loc.GetF("msg_restore_failed_0", ex.Message));
+                await Tell(Owner, Loc.Get("title_restore_error"), Loc.GetF("msg_restore_failed_0", ex.Message), MessageIcon.Warning);
             }
             finally
             {
@@ -648,7 +648,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 var (success, error, json) = await NewBackup().ExportDataAsync(CoreSettings.Current);
                 if (!success || json == null)
                 {
-                    await Tell(Owner, Loc.Get("title_export_failed"), error ?? Loc.Get("msg_failed_to_export_data"));
+                    await Tell(Owner, Loc.Get("title_export_failed"), error ?? Loc.Get("msg_failed_to_export_data"), MessageIcon.Warning);
                     return;
                 }
                 using var file = await PickExportFile(Owner);
@@ -659,12 +659,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                     await using var writer = new StreamWriter(stream);
                     await writer.WriteAsync(json);
                 }
-                await Tell(Owner, Loc.Get("title_export_complete"), Loc.GetF("msg_data_exported_to_0", file.TryGetLocalPath() ?? file.Name));
+                await Tell(Owner, Loc.Get("title_export_complete"), Loc.GetF("msg_data_exported_to_0", file.TryGetLocalPath() ?? file.Name), MessageIcon.Information);
             }
             catch (Exception ex)
             {
                 Log.Warning(ex, "Data export failed");
-                await Tell(Owner, Loc.Get("title_export_error"), Loc.GetF("msg_export_failed_0", ex.Message));
+                await Tell(Owner, Loc.Get("title_export_error"), Loc.GetF("msg_export_failed_0", ex.Message), MessageIcon.Warning);
             }
             finally
             {

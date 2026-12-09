@@ -450,14 +450,14 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 {
                     // WPF App.xaml.cs:5990-6022: some installs come up empty while the server knows better.
                     Log.Warning("Update check returned no update, but server banner indicated update available. Offering browser fallback.");
-                    if (await AskFallback(owner, Loc.Get("dialog_update_available"), Loc.Get("msg_update_manual_fallback")))
+                    if (await AskFallback(owner, Loc.Get("dialog_update_available"), Loc.Get("msg_update_manual_fallback"), MessageIcon.Information))
                         await OpenReleasesFallback(owner);
                 }
                 else
                 {
                     Shell?.ShowUpdateAvailableButton(false);
                     await MessageDialog.ShowAsync(owner, Loc.Get("title_no_updates"),
-                        Loc.GetF("msg_already_on_latest", CoreReleaseContent.AppVersion));
+                        Loc.GetF("msg_already_on_latest", CoreReleaseContent.AppVersion), MessageIcon.Information);
                 }
             }
             catch (Exception ex)
@@ -466,11 +466,11 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 // WPF App.xaml.cs:6038-6062: even on an error, a server banner earns the browser fallback.
                 if (ServerIndicatedUpdate())
                 {
-                    if (await AskFallback(owner, Loc.Get("title_update_check_failed"), Loc.GetF("msg_update_check_failed_fallback", ex.Message)))
+                    if (await AskFallback(owner, Loc.Get("title_update_check_failed"), Loc.GetF("msg_update_check_failed_fallback", ex.Message), MessageIcon.Warning))
                         await OpenReleasesFallback(owner);
                 }
                 else
-                    await MessageDialog.ShowAsync(owner, Loc.Get("title_update_check_failed"), Loc.GetF("msg_update_check_failed", ex.Message));
+                    await MessageDialog.ShowAsync(owner, Loc.Get("title_update_check_failed"), Loc.GetF("msg_update_check_failed", ex.Message), MessageIcon.Warning);
             }
             finally
             {
@@ -483,8 +483,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
         internal static Func<bool, Task<UpdateInfo?>> ManualCheck = CheckAsync;
 
         /// <summary>The Yes/No fallback question (test seam), WPF's MessageBoxButton.YesNo.</summary>
-        internal static Func<Window, string, string, Task<bool>> AskFallback = (owner, title, body) =>
-            MessageDialog.ConfirmAsync(owner, title, body, okText: Loc.Get("btn_yes"), cancelText: Loc.Get("btn_no"));
+        internal static Func<Window, string, string, MessageIcon, Task<bool>> AskFallback = (owner, title, body, icon) =>
+            MessageDialog.AskYesNoAsync(owner, title, body, icon);
 
         /// <summary>WPF: <c>mainWindow?.BtnUpdateAvailable?.Tag?.ToString() == "UrgentUpdate"</c>, set by the
         /// server update banner (MainShellWindow.ApplyServerUpdateBanner).</summary>
@@ -553,7 +553,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 var installer = await DownloadInstallerAsync(api, info.Version, p => Dispatcher.UIThread.Post(() =>
                     progress.SetProgress(p / 100.0, (fill?.Parent as Control)?.Bounds.Width ?? 0)));
 
-                var go = await MessageDialog.ConfirmAsync(progress, Loc.Get("title_ready_to_update"), Loc.Get("msg_ready_to_update"));
+                var go = await MessageDialog.AskYesNoAsync(progress, Loc.Get("title_ready_to_update"), Loc.Get("msg_ready_to_update"), MessageIcon.Question);
                 progress.Close();
                 if (!go) { Restore(); return; }
                 if (!RunInstallerSilentlyAndExit(installer, info.Version))

@@ -392,7 +392,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 await Dialogs.MessageDialog.ShowAsync(
                     this,
                     Loc.Get("session_lock_action_title"),
-                    Loc.GetF("session_lock_action_body", reason));
+                    Loc.GetF("session_lock_action_body", reason), Dialogs.MessageIcon.Information);   // WPF MainWindow.SessionFeatureLock.cs:492
             }
             catch (Exception ex)
             {

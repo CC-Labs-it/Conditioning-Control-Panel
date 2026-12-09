@@ -1661,7 +1661,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             catch (Exception ex)
             {
                 Log.Warning(ex, "Player: open-in-editor route failed");
-                _ = Dialogs.MessageDialog.ShowAsync(this, "Deeper", ex.Message);
+                _ = Dialogs.MessageDialog.ShowAsync(this, "Deeper", ex.Message, Dialogs.MessageIcon.Warning);
             }
         }
 
