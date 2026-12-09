@@ -5,6 +5,8 @@
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
              x:Class="ConditioningControlPanel.Avalonia.Views.Controls.SparkleWalletHelpCard">
     <UserControl.Styles>
+    <!-- WPF gives these buttons no style (SparkleWallet.xaml:82-110), so they keep the stock Aero2
+         template: its hover and press plates show through their own Background. -->
         <Style Selector="TextBlock.head">
             <Setter Property="Foreground" Value="#FFD580"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
@@ -19,14 +21,6 @@
         <Style Selector="Button.wallet">
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Padding" Value="12,8"/>
-            <Setter Property="Template">
-                <ControlTemplate>
-                    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
-                        <ContentPresenter Content="{TemplateBinding Content}"/>
-                    </Border>
-                </ControlTemplate>
-            </Setter>
         </Style>
     </UserControl.Styles>
     <Border Width="360" VerticalAlignment="Top" Background="#24182E" BorderBrush="#C996C3" BorderThickness="1" CornerRadius="14" Padding="17">
@@ -42,11 +36,11 @@
             <TextBlock Classes="head" Text="{loc:Str sparkle_help_honest_title}"/>
             <TextBlock Classes="body" Text="{loc:Str sparkle_help_honest_body}" Margin="0,2,0,12"/>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button x:Name="HelpLaterButton" Classes="wallet" Background="Transparent" BorderBrush="#C996C3"
+                <Button x:Name="HelpLaterButton" Classes="wallet" Theme="{StaticResource Aero2Button}" Background="Transparent" BorderBrush="#C996C3"
                         BorderThickness="1" Margin="0,0,8,0">
                     <TextBlock Text="{loc:Str sparkle_help_later}" Foreground="#E9CCE9"/>
                 </Button>
-                <Button x:Name="HelpVisitButton" Classes="wallet" Background="#E493C3" BorderThickness="0">
+                <Button x:Name="HelpVisitButton" Classes="wallet" Theme="{StaticResource Aero2Button}" Background="#E493C3" BorderThickness="0">
                     <TextBlock Text="{loc:Str sparkle_help_visit}" Foreground="#261329" FontWeight="SemiBold"/>
                 </Button>
             </StackPanel>
