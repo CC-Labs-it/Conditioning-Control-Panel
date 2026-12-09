@@ -1584,6 +1584,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows.EmiDesk
         {
             try
             {
+                if (_closingForGood || PlatformImpl == null) return;
                 cardId ??= EmiState.BookBookmark;
                 if (_book != null)
                 {
