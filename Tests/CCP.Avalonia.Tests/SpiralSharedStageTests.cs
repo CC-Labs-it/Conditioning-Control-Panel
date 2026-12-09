@@ -335,4 +335,51 @@ public sealed class SpiralSharedStageTests
         Assert.False(stage()!.IsVisible);
         s.GentleVisuals = false;
     });
+
+    // WPF OverlayService.StopSpiral (:2200-2226) with SpiralLayer.GentleFades: a stop fades the spiral out under
+    // Gentle Visuals even while a timed payload holds it, and the payload does not come back mid fade. Without
+    // Gentle Visuals the stop cuts at once, and panic (Stop then CloseAll) always cuts at once.
+    [Fact]
+    public Task Stop_during_a_timed_payload_fades_under_gentle_visuals_and_panic_still_cuts() => WithSpiral(true, async (host, s, stage, _) =>
+    {
+        SpiralOverlay.CloseAll();
+        s.SpiralEnabled = false;   // only the payload holds the spiral
+        (s.GentleVisuals, s.GentleFadeSeconds) = (true, 0.25);
+        try
+        {
+            SpiralOverlay.ShowTimed(host, 10_000, 0.6);
+            while (SpiralOverlay.Decoding is { IsCompleted: false } d) await d;
+            Assert.True(SpiralOverlay.HasTimedPayload);
+            var (root, _) = Hosted(stage()!);
+
+            SpiralOverlay.Stop();
+            Assert.False(SpiralOverlay.HasTimedPayload);
+            Assert.True(stage()!.IsVisible);                                      // still fading
+            Assert.Same(root, Hosted(stage()!).Root);
+            Assert.Equal(0, root.GetBaseValue(Visual.OpacityProperty).Value);
+            SpiralOverlay.Refresh(host);                                          // a reconcile mid fade does not revive it
+            Assert.Equal(0, root.GetBaseValue(Visual.OpacityProperty).Value);
+            await Task.Delay(400);
+            Assert.False(SpiralOverlay.IsShowing);
+            Assert.False(stage()!.IsVisible);
+
+            s.GentleVisuals = false;
+            SpiralOverlay.ShowTimed(host, 10_000, 0.6);
+            while (SpiralOverlay.Decoding is { IsCompleted: false } d2) await d2;
+            Assert.True(stage()!.IsVisible);
+            SpiralOverlay.Stop();
+            Assert.False(SpiralOverlay.IsShowing);
+            Assert.False(stage()!.IsVisible);                                     // no Gentle Visuals: cut at once
+
+            s.GentleVisuals = true;
+            SpiralOverlay.ShowTimed(host, 10_000, 0.6);
+            while (SpiralOverlay.Decoding is { IsCompleted: false } d3) await d3;
+            Assert.True(stage()!.IsVisible);
+            SpiralOverlay.Stop(); SpiralOverlay.CloseAll();                       // the panic pair (PanicSurfaces voice-overlays)
+            Assert.False(SpiralOverlay.IsShowing);
+            Assert.False(stage()!.IsVisible);
+            Assert.False(SpiralOverlay.HasTimedPayload);
+        }
+        finally { s.GentleVisuals = false; }
+    });
 }

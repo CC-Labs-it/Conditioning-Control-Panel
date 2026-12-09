@@ -52,7 +52,11 @@ public sealed class PinkTintTwoToneTests
         }
         finally
         {
-            (WornFog.Read, WornFog.Clock, WornFog.OwnSecond) = (read, clock, ownSecond);
+            // Retarget to the real worn rows on the test clock, then hand the real clock back: retargeted on the real
+            // clock the fade eased out over the next tests, and a tint built then (PinkComfortLimitAvaloniaTests) wore it.
+            (WornFog.Read, WornFog.OwnSecond) = (read, ownSecond);
+            WornFog.Retarget();
+            WornFog.Clock = clock;
             WornFog.Retarget();
             (PinkTintTwoTone.Level, PinkTintTwoTone.SteamCarriesMix) = (level, steam);
         }

@@ -372,8 +372,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         /// <summary>
         /// WPF calls <c>Helpers.FontPickerHelper.Populate(CmbFont, s.BouncingTextFont, "Segoe UI")</c>
         /// - a WinForms-era enumeration of installed families plus the bundled Fredoka pack:// face.
-        /// <see cref="FontManager"/> is cross-platform, so the installed half is real here; the
-        /// Fredoka sentinel is not, because that face ships as a WPF pack resource.
+        /// <see cref="FontManager"/> is cross-platform, so the installed half is real here, and the
+        /// Fredoka sentinel row comes first and draws this head's own bundled Fredoka.
         ///
         /// <para>Built once, as WPF's cheap path is: <see cref="LoadFromSettings"/> re-runs on every
         /// property in the chain (a slider drag included), and rebuilding several hundred items each
@@ -409,6 +409,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
                 if (!names.Contains(FontFallback, StringComparer.OrdinalIgnoreCase))
                     names = names.Append(FontFallback).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray();
 
+                // WPF FontPickerHelper.GetInstalledFontNames: the bundled Fredoka row comes first, in its own face.
+                var fredoka = Overlays.BouncingTextOverlay.BundledFredoka;
+                CmbFont.Items.Add(new ComboBoxItem { Content = fredoka, Tag = fredoka, FontFamily = new FontFamily(Platform.AppFonts.Fredoka), FontSize = 14 });
                 foreach (var n in names)
                     CmbFont.Items.Add(new ComboBoxItem { Content = n, Tag = n, FontFamily = new FontFamily(n), FontSize = 14 });
                 _fontsPopulated = true;

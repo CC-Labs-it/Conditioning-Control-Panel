@@ -123,7 +123,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             // WPF OverlayService.cs:657-660 captures endpoints before the gentle timer starts.
             if (_pulseWeight == null && weight != null)
             {
-                _pulseBase = (App.Sessions?.PinkOpacity ?? CoreSettings.Current.PinkFilterOpacity) / 100.0;
+                // WPF StartGentlePulse (:741): base = _rampPinkOpacity ?? setting, and the ramp value is parked by a
+                // voice or sustained hold (:1246), a session ramp (:1333) and a timed payload's raise (:1058).
+                _pulseBase = VoiceOpacity ?? (App.Sessions?.PinkOpacity ?? CoreSettings.Current.PinkFilterOpacity) / 100.0;
+                if (HasTimedPayload) _pulseBase = Math.Max(_pulseBase, PayloadHold.Opacity);
                 _pulsePeak = Math.Min(CoreSettings.Current.PinkFilterOpacity * 2, 100) / 100.0;
             }
             _pulseWeight = weight;
@@ -317,7 +320,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             {
                 var sc = screens[i];
                 if (wantHosted && TryShowHosted(sc, r, g, b, opacity)) continue;
-                var w = new TintOverlayWindow { WearsLooks = true };   // the filter wears the shop Two-tone (WPF PinkTintLayer.WearsLooks)
+                // WPF wears the shop Two-tone only on the compositor PinkTintLayer (OverlayService.cs:252); its per-screen
+                // windows (compositor off) paint a flat Border (:1533-1597). A window standing in for a refused stage wears it.
+                var w = new TintOverlayWindow { WearsLooks = wantHosted };
                 Paint(w, r, g, b, opacity);
                 if (GentleWindows) w.Opacity = 0;
                 // A refusal is about the platform, not about this monitor, so drop the whole set
