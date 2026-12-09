@@ -77,6 +77,10 @@ internal sealed partial class GameWindow
         _roomPanicSuspended = false;
         _room?.Suspend(false, "panic");
     }
+    /// <summary>WPF BackRoomHostService.cs:435 <c>NoteEvent = key => App.FeatureDayLog?.Note(key)</c>. Tests replace it.</summary>
+    internal static Action<string> RoomNoteEvent { get; set; } = key => App.FeatureDayLog?.Note(key);
+    /// <summary>WPF BackRoomHostService.cs:437 <c>Haptic = BackRoomHapticDirector.OnHaptic</c>. Tests replace it.</summary>
+    internal static Action<BackRoomHaptic> RoomHaptic { get; set; } = ConditioningControlPanel.Services.Haptics.BackRoomHapticDirector.OnHaptic;
     private BackRoomBridge? _room;
     private AppSettings? _roomSettings;
     private SettingsService? _roomService;
@@ -100,6 +104,10 @@ internal sealed partial class GameWindow
             Media = new BundledRoomMedia(() => _server!),
             BuildInit = BackRoomInit,
             SlotLanded = ChasterHead.SlotLanded,
+            // WPF BackRoomHostService.cs:435-437: a station opening is a feature-day event (e_backroom_<station>), and
+            // a station's flat pulses reach the toy (10.23; the director gates on the haptics settings).
+            NoteEvent = key => RoomNoteEvent(key),
+            Haptic = pulse => RoomHaptic(pulse),
             CloseWindow = () => { if (!_closing) Close(); },
             Schedule = (delay, action) =>
             {

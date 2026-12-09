@@ -509,6 +509,39 @@ public sealed class BackRoomWindowTests
         Dispatcher.UIThread.RunJobs();
         Assert.Empty(postedAfterClose);
     });
+    // WPF BackRoomHostService.cs:435-437: NoteEvent = FeatureDayLog.Note and Haptic = BackRoomHapticDirector.OnHaptic.
+    // A station opening writes e_backroom_<station>; a station's pulse reaches the toy, and suspend / station-close stop it.
+    [Fact]
+    public void StationsWriteDayLogNotesAndDriveTheToy() => Run(() =>
+    {
+        var (oldNote, oldHaptic) = (GameWindow.RoomNoteEvent, GameWindow.RoomHaptic);
+        var notes = new List<string>();
+        var pulses = new List<BackRoomHaptic>();
+        GameWindow.RoomNoteEvent = notes.Add;
+        GameWindow.RoomHaptic = pulses.Add;
+        try
+        {
+            var room = GameWindow.Launch(GameWindow.BackRoomId)!;
+            void Send(string json) { room.Web.OnWebMessage(json); Dispatcher.UIThread.RunJobs(); }
+            room.Web.OnNavigationCompleted(room.PageUrl!);
+            Send("{\"type\":\"ready\"}");
+            Send("{\"type\":\"station-open\",\"station\":\"slot\"}");
+            Assert.Equal("e_backroom_slot", Assert.Single(notes));
+            Send("{\"type\":\"haptic\",\"station\":\"slot\",\"level\":0.6,\"ms\":200,\"tag\":\"win\"}");
+            var pulse = Assert.Single(pulses);
+            Assert.Equal("slot", pulse.Station);
+            Assert.Equal(0.6, pulse.Level, 3);
+            Assert.Equal(200, pulse.Ms);
+            Send("{\"type\":\"station-close\",\"station\":\"slot\"}");
+            Assert.True(pulses.Last().IsStop);
+            Assert.Equal("slot", pulses.Last().Station);
+            room.WindowState = WindowState.Minimized; Dispatcher.UIThread.RunJobs();
+            Send("{\"type\":\"haptic\",\"station\":\"slot\",\"level\":0.9,\"ms\":200,\"tag\":\"win\"}");
+            Assert.DoesNotContain(pulses, p => p.Level == 0.9);   // a suspended room drops a pulse in flight
+            Send("{\"type\":\"exit-done\"}");
+        }
+        finally { (GameWindow.RoomNoteEvent, GameWindow.RoomHaptic) = (oldNote, oldHaptic); }
+    });
     private sealed class Relay : IBackRoomRelay
     {
         public int Calls;
