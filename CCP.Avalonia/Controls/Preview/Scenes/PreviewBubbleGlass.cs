@@ -53,9 +53,9 @@ namespace ConditioningControlPanel.Controls.Preview.Scenes
             _spriteTried = true;
             try
             {
-                var uri = new Uri("avares://CCP.Avalonia/Resources/bubble.png");
-                if (!AssetLoader.Exists(uri)) return null;
-                using var stream = AssetLoader.Open(uri);
+                // Shipped media sits loose under Resources/ since the shipped-assets change (#6500).
+                using var stream = global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.TryOpen("bubble.png");
+                if (stream == null) return null;
                 using var full = SKBitmap.Decode(stream);
                 if (full == null) return null;
                 using var small = full.Width > 256

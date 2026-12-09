@@ -137,7 +137,7 @@ public sealed class R0FoundationHostTests
     public Task An_unknown_scene_draws_an_empty_framed_slice_and_never_throws() => AvaloniaTestDispatcher.RunAsync(() =>
     {
         EnsureApp();
-        var preview = new EffectPreview { Scene = "flash" };   // no Flash scene on this head yet (lane P1)
+        var preview = new EffectPreview { Scene = "nosuchscene" };   // a name with no scene class
         var card = new Border { Width = 400, Height = 500, Child = preview };
         var w = Show(card, 800, 600);
         try

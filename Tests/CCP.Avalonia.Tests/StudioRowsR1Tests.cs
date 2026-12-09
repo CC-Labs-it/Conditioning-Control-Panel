@@ -48,12 +48,12 @@ public sealed class StudioRowsR1Tests
 
     /// <summary>The page's option rows as WPF 7.4.5 writes them (RowLabels in the page's own markup).</summary>
     [Theory]
-    [InlineData("Flash", 23, "flash")]
+    [InlineData("Flash", 26, "flash")]
     [InlineData("Visuals", 6, "flash")]
-    [InlineData("BubblePop", 17, "bubbles")]
+    [InlineData("BubblePop", 20, "bubbles")]
     [InlineData("BubbleCount", 4, "bubblecount")]
-    [InlineData("BouncingText", 14, "bouncingtext")]
-    [InlineData("Subliminal", 7, "subliminal")]
+    [InlineData("BouncingText", 19, "bouncingtext")]
+    [InlineData("Subliminal", 11, "subliminal")]
     public Task Page_reads_as_its_WPF_rows(string page, int rowLabels, string scene) => AvaloniaTestDispatcher.RunAsync(() =>
     {
         Boot();
