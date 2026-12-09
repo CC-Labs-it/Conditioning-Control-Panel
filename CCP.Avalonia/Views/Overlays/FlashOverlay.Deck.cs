@@ -102,6 +102,30 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         internal static bool DeckTickRunning => _deckTimer != null;
 
+        /// <summary>WPF FlashLayer._giltClock (:409): the Year One band's own clock, shared by every card. It runs only
+        /// while a card wears that band and motion is on (0 with motion Off, half at Reduced, never above half under
+        /// Gentle visuals: <see cref="ConditioningControlPanel.SuperCore.DeckLooks.GiltSpeed"/>). UI thread.</summary>
+        internal static double GiltClock { get; private set; }
+        private static double _giltSince;
+
+        /// <summary>WPF FlashLayer.StepGilt (:411): advance the band's clock; true on the frames the worn band redraws
+        /// (GiltFps a second, never every tick).</summary>
+        internal static bool StepGilt(double dt, MotionLevel level)
+        {
+            if (DeckLookChoice.Back != ConditioningControlPanel.SuperCore.DeckBack.YearOne) return false;
+            var any = false;
+            foreach (var (w, _) in Active) if (w.Deck != null) { any = true; break; }
+            if (!any) return false;
+            var speed = ConditioningControlPanel.SuperCore.DeckLooks.GiltSpeed(level == MotionLevel.Off,
+                ConditioningControlPanel.Services.Safety.GentleVisuals.On, level == MotionLevel.Reduced ? 0.5 : 1.0);
+            if (speed <= 0) return false;
+            GiltClock += dt * speed;
+            _giltSince += dt;
+            if (_giltSince < 1.0 / ConditioningControlPanel.SuperCore.DeckLooks.GiltFps) return false;
+            _giltSince = 0;
+            return true;
+        }
+
         private static void StopDeckTick() { _deckTimer?.Stop(); _deckTimer = null; }
 
         /// <summary>One frame for every card on real elapsed time (WPF FlashLayer tick :410); stops itself
@@ -112,15 +136,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var dt = Clock.GetElapsedTime(_lastDeckTick, now).TotalSeconds;
             _lastDeckTick = now;
             var level = FlashOverlayWindow.DeckLevel;
+            var gilt = StepGilt(dt, level);
             var any = false;
             List<FlashOverlayWindow>? raise = null;
             foreach (var (w, _) in Active)
             {
                 if (w.DeckInputPx is { } input) { any = true; DeckInput(w, input); }   // still a card's size after the switch goes off
-                if (w.Deck != null && w.StepDeck(dt, level)) (raise ??= new()).Add(w);
+                if (w.Deck != null && w.StepDeck(dt, level, gilt)) (raise ??= new()).Add(w);
             }
             foreach (var w in Exiting)
-                if (w.Deck != null) { any = true; w.StepDeck(dt, level); }
+                if (w.Deck != null) { any = true; w.StepDeck(dt, level, gilt); }
             if (raise != null) foreach (var w in raise) RaiseDeck(w);
             // WPF UpdateDeckHover runs every tick: a raise or a new flash moves no still pointer, so no crossing event.
             foreach (var (w, _) in Active) if (w.Deck != null && w.IsPointerOver) DeckHover(w, true);
@@ -180,7 +205,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 case FlickerPress.Flip:
                     // WPF :2853: keep the card alive through its lift and the longest edge-on wait.
                     w.BoostLifetime((int)((FlickerDeck.LiftSpanSec + FlickerDeck.MaxHoldSec) * 1000) + 250);
-                    _ = FetchDeckPicture(w, deck);
+                    // WPF :2854: words behind the card worn, every other flip turns to the spiral back, no picture to fetch.
+                    if (!w.PrepareDeckBack()) _ = FetchDeckPicture(w, deck);
                     break;
             }
         }

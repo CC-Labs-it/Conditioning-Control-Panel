@@ -117,6 +117,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             };
             _picture.Children.Insert(_picture.Children.IndexOf(_image) + 1, _deckFx);
             _image.SizeChanged += (_, _) => LayoutDeckFx();
+            AttachDeckLook();
             ApplyDeckPose(FlickerDeck.Sample(deck, DeckLevel));
         }
 
@@ -144,6 +145,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (DeckShadow != null) DeckShadow.IsVisible = false;
             if (_deckFx != null) _deckFx.IsVisible = false;
             DropDeckSparks();
+            ClearDeckLook();
         }
 
         /// <summary>A picture for the flip in flight, with its animation frames (<paramref name="frames"/>[0] is
@@ -185,20 +187,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         /// <summary>One frame of the card (WPF FlashLayer.StepDeck :929): step, then swap, puff and pose.
         /// True when the card asked to be raised this frame.</summary>
-        internal bool StepDeck(double dt, MotionLevel level)
+        internal bool StepDeck(double dt, MotionLevel level, bool giltFrame = false)
         {
             if (Deck is not { } deck) return false;
-            var ev = Exit == null ? FlickerDeck.Step(deck, dt, DeckPending != null, level) : FlickerEvents.None;
-            if ((ev & FlickerEvents.Swap) != 0 && DeckPending is { } next)
+            // WPF FlashLayer.StepDeck :1072: a flip to the spiral back has its face ready at once (rolled at the press).
+            var ev = Exit == null ? FlickerDeck.Step(deck, dt, DeckPending != null || DeckBackNext, level) : FlickerEvents.None;
+            var swap = (ev & FlickerEvents.Swap) != 0;
+            if (swap && DeckBackNext) SwapToBack(deck, level);   // the picture stays for the next flip's fall-back
+            else if (swap && DeckPending is { } next)
             {
                 DeckPending = null;
                 SwapFace(next, _pendingFrames, _pendingDelay);
                 _pendingFrames = null;
+                LeaveBack();
                 DeckSparks = SwapPuff(deck, level);
                 BuildSparkLayer();
                 DeckSwapped?.Invoke();
             }
-            if ((ev & FlickerEvents.GaveUp) != 0) DropDeckPending();
+            if ((ev & FlickerEvents.GaveUp) != 0) { DropDeckPending(); LeaveBack(); }   // WPF :1123: never a stale back
+            StepDeckLook(dt, level, giltFrame);
             if (DeckSparks is { } puff && !FlickerShatter.StepSparks(puff, dt)) DropDeckSparks();
             DrawDeckSparks();
             if (Exit == null) ApplyDeckPose(FlickerDeck.Sample(deck, level));
@@ -279,6 +286,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _deckFx.Height = fit.Height;
             _deckFx.Margin = new Thickness((box.Width - fit.Width) / 2, (box.Height - fit.Height) / 2, 0, 0);
             _crackAmount = -1;
+            SyncCreditToLook();   // the mark keeps inside a worn band, which scales with the card
             if (Deck is { } deck) ApplyDeckPose(FlickerDeck.Sample(deck, DeckLevel));
         }
 
