@@ -979,14 +979,15 @@ namespace ConditioningControlPanel.Services
             Interlocked.Exchange(ref _heartbeat, null)?.Dispose();
         }
 
-        /// <summary>WPF's four fields (Core <see cref="SyncBody.Heartbeat"/>); is_active true, as WPF with no idle tracker.</summary>
+        /// <summary>WPF's four fields (Core <see cref="SyncBody.Heartbeat"/>); is_active is false only while the
+        /// idle tracker says idle (WPF ProfileSyncService.cs:639, <c>App.ActivityTracker?.IsIdle != true</c>).</summary>
         public Task<bool> HeartbeatAsync()
         {
             var s = CoreSettings.Current;
             if (!SignedIn(s)) return Task.FromResult(false);
             var id = s.UnifiedId!;
             var token = s.AuthToken;
-            return new V2AuthService(() => s, _handler).SendHeartbeatAsync(id, true, _inSession(), body =>
+            return new V2AuthService(() => s, _handler).SendHeartbeatAsync(id, ActivityIdleTracker.Current?.IsIdle != true, _inSession(), body =>
             {
                 HeartbeatBody?.Invoke(body);
                 HeartbeatIdentityBody?.Invoke(id, token, body);

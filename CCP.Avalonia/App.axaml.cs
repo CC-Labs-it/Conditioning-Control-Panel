@@ -1846,6 +1846,7 @@ namespace ConditioningControlPanel.Avalonia
                 SeedLevelAchievements(Achievements);
                 StartQuests();
                 Platform.CompanionHead.Start();   // WPF App.Companion: switch seams, companion XP, drain, level-up
+                Platform.ActivityIdleSource.Start();   // WPF App.xaml.cs:2864, before the bark sources wire its edge
                 Platform.BarkHead.Start();        // WPF App.Bark (App.xaml.cs:313/336/604/2826): rules, gate, sources
                 // WPF App.xaml.cs:290: a game.* palette row is listed only when this head can start it.
                 SettingsPaletteIndex.GameAvailableProvider = Views.Windows.LauncherWindow.CanStartGame;
@@ -2452,6 +2453,7 @@ namespace ConditioningControlPanel.Avalonia
             try { if (Platform.AccountSeed.Sync is { Loaded: true } sync) System.Threading.Tasks.Task.Run(() => sync.PushAsync("shutdown")).Wait(TimeSpan.FromSeconds(2)); }
             catch { /* never block exit */ }
             Platform.AccountSeed.Sync?.StopHeartbeat();
+            Platform.ActivityIdleSource.Stop();   // WPF App.OnExit: ActivityTracker?.Dispose()
 
             // Flush while the dispatcher is still usable. In particular, a serialize retry from a
             // background save must not see the shutdown-safe drop provider below.

@@ -69,6 +69,10 @@ internal static class BarkHead
             state => e.Raise("TrackingStateChanged", c => c.Set("state", state.ToString())));
         Wire<Action<int>>(h => ProgressionBank.LevelUp += h, h => ProgressionBank.LevelUp -= h,
             level => e.Raise("LevelUp", c => c.Set("level", level)));
+        // WPF BarkService.cs:917-919: the idle tracker's edge.
+        if (ActivityIdleTracker.Current is { } idle)
+            Wire<EventHandler<bool>>(h => idle.IdleStateChanged += h, h => idle.IdleStateChanged -= h,
+                (_, isIdle) => e.Raise("IdleStateChanged", c => c.Set("idle", isIdle)));
         Wire<Action<double, string>>(h => ProgressionBank.Awarded += h, h => ProgressionBank.Awarded -= h,
             (_, _) => e.Raise("XPChanged", c => c.Set("xp", CoreSettings.Current.PlayerXP)));
         Wire<Action<CompanionId, int>>(h => global::ConditioningControlPanel.Services.Companion.CompanionCore.LevelUp += h,

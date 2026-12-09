@@ -594,15 +594,48 @@ public sealed partial class AccountSeedTests
     });
 
     [Fact]
-    public void ProgressionBank_IgnoresPassiveSources_WithNoIdleTracker() => WithFreshInstall(() =>
+    public void ProgressionBank_DropsPassiveSourcesOnlyWhileIdle() => WithFreshInstall(() =>
     {
+        // WPF ProgressionService.AddXP:69-78 with ActivityTracker's 180 s threshold.
         var s = CoreSettings.Current;
         CoreAccount.UnifiedUserId = "u1";
-        foreach (var src in new[] { "Flash", "Subliminal", "BouncingText" }) ProgressionBank.Add(50, src);
-        Assert.Equal(0, s.PlayerXP);
-        ProgressionBank.Add(50, "Session");
-        Assert.Equal(50, s.PlayerXP);
+        var previous = ActivityIdleTracker.Current;
+        int? idle = 180;
+        var tracker = ActivityIdleTracker.Current = new ActivityIdleTracker(() => idle);
+        try
+        {
+            tracker.Tick();
+            foreach (var src in new[] { "Flash", "Subliminal", "BouncingText" }) ProgressionBank.Add(50, src);
+            Assert.Equal(0, s.PlayerXP);
+            ProgressionBank.Add(50, "Session");
+            Assert.Equal(50, s.PlayerXP);
+            idle = 0; tracker.Tick();
+            ProgressionBank.Add(50, "Flash");
+            Assert.Equal(100, s.PlayerXP);
+        }
+        finally { ActivityIdleTracker.Current = previous; }
         return Task.CompletedTask;
+    });
+
+    [Fact]
+    public void Heartbeat_IsActiveFollowsTheIdleTracker() => WithFreshInstall(async () =>
+    {
+        // WPF ProfileSyncService.cs:639: is_active = App.ActivityTracker?.IsIdle != true.
+        var (wire, sync, _) = SignIn("u1", null);
+        var previous = ActivityIdleTracker.Current;
+        int? idle = 0;
+        var tracker = ActivityIdleTracker.Current = new ActivityIdleTracker(() => idle);
+        try
+        {
+            tracker.Tick();
+            Assert.True(await sync.HeartbeatAsync());
+            idle = 180; tracker.Tick();
+            Assert.True(await sync.HeartbeatAsync());
+            List<JObject> beats;
+            lock (wire.Seen) beats = wire.Seen.Where(r => r.Path == "POST /v2/user/heartbeat").Select(r => r.Body!).ToList();
+            Assert.Equal(new[] { true, false }, beats.Select(b => (bool)b["is_active"]!));
+        }
+        finally { ActivityIdleTracker.Current = previous; }
     });
 
     [Fact]

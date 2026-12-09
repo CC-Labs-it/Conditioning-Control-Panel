@@ -231,6 +231,30 @@ public sealed class CompanionBarkHeadTests
         }
     });
 
+    [Fact]   // WPF BarkService.cs:917-919: the idle tracker's edge raises IdleStateChanged (EMI's appIdleLong on idle)
+    public void IdleEdgeReachesBarkAndStopDetaches() => WithSeamsRestored(_ =>
+    {
+        BarkHead.Stop();
+        var previous = ConditioningControlPanel.Services.ActivityIdleTracker.Current;
+        int? idle = 0;
+        var tracker = ConditioningControlPanel.Services.ActivityIdleTracker.Current = new ConditioningControlPanel.Services.ActivityIdleTracker(() => idle);
+        var engine = new BarkEngine(() => BarkRuleSet.Empty);
+        var moments = new List<string>();
+        ConditioningControlPanel.Services.EmiDesk.EmiBarkBridge.DeskFire = () => (name, _) => moments.Add(name);
+        try
+        {
+            BarkHead.WireSources(engine);
+            idle = ConditioningControlPanel.Services.ActivityIdleTracker.IdleThresholdSeconds; tracker.Tick();
+            Assert.Equal(new[] { "appIdleLong" }, moments);
+            idle = 0; tracker.Tick();   // back to active: raised, but no idle moment
+            Assert.Equal(new[] { "appIdleLong" }, moments);
+            BarkHead.Stop();
+            idle = 999; tracker.Tick();
+            Assert.Equal(new[] { "appIdleLong" }, moments);
+        }
+        finally { BarkHead.Stop(); ConditioningControlPanel.Services.ActivityIdleTracker.Current = previous; }
+    });
+
     [Theory]
     [InlineData("GameCompleted", "BubbleCountCompleted")]
     [InlineData("GameFailed", "BubbleCountFailed")]

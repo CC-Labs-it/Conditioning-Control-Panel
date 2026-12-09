@@ -42,11 +42,10 @@ namespace ConditioningControlPanel
                 Log.Debug("XP not awarded - user not logged in and not in offline mode");
                 return;
             }
-            // ponytail: no idle tracker on this head, so the passive sources WPF suppresses while idle
-            // (ProgressionService.cs:70-78) are never banked; bank them again once an idle tracker exists.
-            if (source is "Flash" or "Subliminal" or "BouncingText")
+            // WPF ProgressionService.AddXP:69-78, anti-cheat: the passive sources are dropped while the player is idle.
+            if (ActivityIdleTracker.SuppressesXp(source))
             {
-                Log.Debug("XP not banked: +{Amount} from passive {Source} (no idle tracker)", amount, source);
+                Log.Debug("XP suppressed (idle): +{Amount} from {Source}", amount, source);
                 return;
             }
             // WPF ProgressionService.AddXP:90: the lasting Descent bonus for a migrated account (1.0 otherwise).
