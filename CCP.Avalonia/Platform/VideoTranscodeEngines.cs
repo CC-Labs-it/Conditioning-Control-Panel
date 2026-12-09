@@ -207,7 +207,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
         internal static async Task<long> PreviewAsync(string srcPath, string tmpOut, VideoTranscodeLane.VideoProbe? probe, CancellationToken ct)
         {
             var (w, h, start, stop) = VideoTranscodeEngines.PreviewTarget(probe);
-            var trim = new[] { ":no-audio", ":start-time=" + (start / 1000).ToString("0.###", CultureInfo.InvariantCulture),
+            var trim = new[] { global::ConditioningControlPanel.Services.LibVlcSilence.NoAudioOption, ":start-time=" + (start / 1000).ToString("0.###", CultureInfo.InvariantCulture),
                 ":stop-time=" + (stop / 1000).ToString("0.###", CultureInfo.InvariantCulture) };
             await RunChainAsync(srcPath, tmpOut, enc => PreviewChain(enc, w, h, tmpOut), trim, null, ct).ConfigureAwait(false);
             return new FileInfo(tmpOut).Length;

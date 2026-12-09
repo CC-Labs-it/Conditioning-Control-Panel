@@ -526,8 +526,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
             {
                 var folder = _lastSavedFolder ?? global::ConditioningControlPanel.Services.WallpaperEngine.WallpaperSaver.DefaultFolder();
                 Directory.CreateDirectory(folder);
-                if (TopLevel.GetTopLevel(this)?.Launcher is { } launcher)
-                    await launcher.LaunchDirectoryInfoAsync(new DirectoryInfo(folder));
+                // WPF WallpaperFeatureControl: the folder in the file manager; every launch on this head goes through the opener.
+                Platform.ExternalOpener.Reveal(folder);
+                await Task.CompletedTask;
             }
             catch (Exception ex) { Serilog.Log.Warning(ex, "Wallpaper: open saved folder failed"); }
         }
