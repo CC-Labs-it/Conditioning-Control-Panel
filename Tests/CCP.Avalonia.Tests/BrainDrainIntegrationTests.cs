@@ -326,6 +326,9 @@ public sealed class BrainDrainIntegrationTests
         };
         try
         {
+            // Strength 4 puts sigma under WPF's 0.05 floor (no blur), so the bytes arrive as queued: a blurred 2x2 frame
+            // would thin at every edge, as WPF's Decal blur does.
+            CoreSettings.Current.BrainDrainBlurStrength = 4;
             BrainDrainOverlay.Start(owner);
             // The host draws through an UndertowCanvas now; each frame is a fresh copy, so the pump's buffer returns.
             var canvas = Assert.IsType<UndertowCanvas>(Assert.Single(BrainDrainOverlay.Active).Content);

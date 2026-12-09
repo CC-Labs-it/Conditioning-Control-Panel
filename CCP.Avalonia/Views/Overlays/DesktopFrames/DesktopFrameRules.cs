@@ -103,21 +103,23 @@ internal static class DesktopFrameRules
     /// <summary>
     /// The Wayland stream minus our own drain host (ScreenCast portal frames contain every visible window, ours
     /// included): the screen showed <c>s = a * o + (1 - a) * d</c>, with <c>o</c> the blurred frame the host drew
-    /// at opacity <c>a</c>; solve for the desktop <c>d</c>. Clamped; at <c>a</c> close to 1 the host covers the
-    /// desktop and the last desktop frame is kept instead (<c>false</c>).
+    /// at opacity <c>a</c>; solve for the desktop <c>d</c>. The frame is premultiplied (WPF's Decal blur thins it
+    /// toward the monitor edges), so a pixel of coverage <c>k</c> showed <c>s = a * o + (1 - a * k) * d</c>. Clamped;
+    /// at <c>a</c> close to 1 the host covers the desktop and the last desktop frame is kept instead (<c>false</c>).
     /// </summary>
     internal static bool Unblend(byte[] screen, byte[]? overlay, double alpha, int length)
     {
         if (overlay == null || alpha <= 0.001) return true;
         if (alpha >= 0.97) return false;
-        double inv = 1 / (1 - alpha);
-        for (int i = 0; i < length; i += 4)
-            for (int c = 0; c < 3; c++)
-            {
-                double v = (screen[i + c] - alpha * overlay[i + c]) * inv;
-                screen[i + c] = (byte)Math.Clamp((int)Math.Round(v), 0, 255);
-            }
+        for (int i = 0; i < length; i += 4) UnblendPixel(screen, overlay, alpha, i);
         return true;
+    }
+
+    private static void UnblendPixel(byte[] screen, byte[] overlay, double alpha, int i)
+    {
+        double inv = 1 / (1 - alpha * overlay[i + 3] / 255.0);
+        for (int c = 0; c < 3; c++)
+            screen[i + c] = (byte)Math.Clamp((int)Math.Round((screen[i + c] - alpha * overlay[i + c]) * inv), 0, 255);
     }
 
     /// <summary>
@@ -129,15 +131,13 @@ internal static class DesktopFrameRules
         if (clear is not { } c || c.R <= 0) return Unblend(screen, overlay, alpha, width * height * 4);
         if (overlay == null || alpha <= 0.001) return true;
         if (alpha >= 0.97) return false;
-        double inv = 1 / (1 - alpha), r2 = c.R * c.R;
+        double r2 = c.R * c.R;
         for (int y = 0; y < height; y++)
             for (int x = 0; x < width; x++)
             {
                 double dx = x + .5 - c.X, dy = y + .5 - c.Y;
                 if (dx * dx + dy * dy <= r2) continue;
-                int i = (y * width + x) * 4;
-                for (int k = 0; k < 3; k++)
-                    screen[i + k] = (byte)Math.Clamp((int)Math.Round((screen[i + k] - alpha * overlay[i + k]) * inv), 0, 255);
+                UnblendPixel(screen, overlay, alpha, (y * width + x) * 4);
             }
         return true;
     }

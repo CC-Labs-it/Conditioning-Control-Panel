@@ -542,8 +542,9 @@ internal static class BrainDrainOverlay
             _receivedFrame = true;
             try
             {
-                // The pump's buffer goes back to its pool, so the canvas gets its own copy (opaque BGRA, as the pump writes it).
-                var image = SKImage.FromPixelCopy(new SKImageInfo(frame.Width, frame.Height, SKColorType.Bgra8888, SKAlphaType.Opaque),
+                // The pump's buffer goes back to its pool, so the canvas gets its own copy (premultiplied BGRA, as the pump
+                // writes it: WPF's Decal blur thins the frame toward the monitor edges, BrainDrainCapturePump.cs:402, 439).
+                var image = SKImage.FromPixelCopy(new SKImageInfo(frame.Width, frame.Height, SKColorType.Bgra8888, SKAlphaType.Premul),
                     frame.Pixels, frame.Width * 4);
                 if (image == null) continue;
                 // What this host now draws (blurred and melted): the Wayland stream sees it and takes it back out.
