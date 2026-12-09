@@ -16,7 +16,8 @@ using Xunit;
 namespace CCP.Avalonia.Tests;
 
 /// <summary>WPF EffectPayloadFiring.cs:71-102: popping the Brain Drain bubble shows a timed drain,
-/// one at a time, never over the user's own drain, and not with the blur dial at 0.</summary>
+/// one at a time, never over the user's own drain, and not with the blur dial at 0. These cases pin the veil a
+/// desktop with no drain of its own falls back to; <c>BrainDrainMeltWiringTests</c> pins the real drain.</summary>
 public sealed class BubbleBrainDrainMeltTests
 {
     [Fact]
@@ -26,8 +27,10 @@ public sealed class BubbleBrainDrainMeltTests
         var s = CoreSettings.Current;
         var (strength, userUp, skip) = (s.BrainDrainBlurStrength, BubblePayloadHost.UserDrainUp, BubblePayloadHost.SkipPlatformChecksForTests);
         var host = new Window();
+        var oldBlur = BubblePayloadHost.DrainBlur;
         try
         {
+            BubblePayloadHost.DrainBlur = () => false;   // a desktop with no drain of its own: the veil
             BubblePayloadHost.SkipPlatformChecksForTests = true;
             host.Show();
             BubblePayloadHost.UserDrainUp = () => false;
@@ -58,6 +61,7 @@ public sealed class BubbleBrainDrainMeltTests
         }
         finally
         {
+            BubblePayloadHost.DrainBlur = oldBlur;
             BubblePayloadHost.Stop();
             (s.BrainDrainBlurStrength, BubblePayloadHost.UserDrainUp, BubblePayloadHost.SkipPlatformChecksForTests) = (strength, userUp, skip);
             host.Close();
@@ -78,8 +82,10 @@ public sealed class BubbleBrainDrainMeltTests
         using var lifetime = new global::Avalonia.Controls.ApplicationLifetimes.ClassicDesktopStyleApplicationLifetime { ShutdownMode = global::Avalonia.Controls.ShutdownMode.OnExplicitShutdown };
         var old = (BubblePayloadHost.UserDrainUp, BubblePayloadHost.SkipPlatformChecksForTests, BubblePayloadHost.DrainVeilPlatform);
         var host = new Window();
+        var oldBlur = BubblePayloadHost.DrainBlur;
         try
         {
+            BubblePayloadHost.DrainBlur = () => false;   // a desktop with no drain of its own: the veil
             lifetimeField.SetValue(global::Avalonia.Application.Current, lifetime);
             lifetime.MainWindow = host;
             host.Show();
@@ -141,6 +147,7 @@ public sealed class BubbleBrainDrainMeltTests
         }
         finally
         {
+            BubblePayloadHost.DrainBlur = oldBlur;
             BubblePayloadHost.Stop();
             (BubblePayloadHost.UserDrainUp, BubblePayloadHost.SkipPlatformChecksForTests, BubblePayloadHost.DrainVeilPlatform) = old;
             ConditioningControlPanel.Avalonia.Views.Overlays.SharedOverlayHost.ResetDeeperOverlayBands();
@@ -158,8 +165,10 @@ public sealed class BubbleBrainDrainMeltTests
         var s = CoreSettings.Current;
         var old = (s.BrainDrainBlurStrength, s.DualMonitorEnabled, s.GlobalTargetMonitor, BubblePayloadHost.UserDrainUp, BubblePayloadHost.SkipPlatformChecksForTests, ScreenList.QueryOverride);
         var host = new Window();
+        var oldBlur = BubblePayloadHost.DrainBlur;
         try
         {
+            BubblePayloadHost.DrainBlur = () => false;   // a desktop with no drain of its own: the veil
             var screens = new[] { EnhancementScreenMirrorTests.MakeScreen(0, false), EnhancementScreenMirrorTests.MakeScreen(1920, true) };
             ScreenList.QueryOverride = _ => screens;
             BubblePayloadHost.SkipPlatformChecksForTests = true;
@@ -177,6 +186,7 @@ public sealed class BubbleBrainDrainMeltTests
         }
         finally
         {
+            BubblePayloadHost.DrainBlur = oldBlur;
             BubblePayloadHost.Stop();
             (s.BrainDrainBlurStrength, s.DualMonitorEnabled, s.GlobalTargetMonitor, BubblePayloadHost.UserDrainUp, BubblePayloadHost.SkipPlatformChecksForTests, ScreenList.QueryOverride) = old;
             host.Close();

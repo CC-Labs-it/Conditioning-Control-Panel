@@ -41,8 +41,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// (<see cref="BrainDrainOverlay.CreatePump"/>); KWin's native blur on Linux has none to cut.</summary>
         internal static bool HostedHere => OperatingSystem.IsWindows();
 
-        /// <summary>A timed drain (Brain Drain bubble pop, Deeper point) with the base off; none on this head yet.</summary>
-        internal static Func<bool> TimedDrain { get; set; } = () => false;
+        /// <summary>WPF OverlayService.LentBrainDrainActive (BrainDrainLayer.cs:427-432): a drain lent by a bubble's
+        /// timer, the keyword trigger or a Deeper band, so V2 rides the player's pick with the base feature off.</summary>
+        internal static Func<bool> TimedDrain { get; set; } = () => BrainDrainOverlay.LentActive;
 
         // Owner call owed (AGENTS.md SKIA STRETCH TRAP): WPF ships no click waves (SkiaSharp 2.88 refuses src.eval); 3.119 compiles them, so they stay off for parity.
         internal static bool WavesOn;
