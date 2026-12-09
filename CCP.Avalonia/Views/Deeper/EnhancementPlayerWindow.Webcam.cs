@@ -16,7 +16,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper;
 
 public partial class EnhancementPlayerWindow
 {
-    private static readonly Lazy<TrackerEnhancementWebcam> WebcamAdapter = new(() => new(WebcamTracker.Instance));
     private Enhancement? _webcamEnhancement;
     private bool _webcamPromptShown, _playerStartedWebcam, _webcamClosed, _webcamStarting, _webcamBannerStarting;
     private Button EyeButton => this.FindControl<Button>("BtnEyeTracking")!;
@@ -27,7 +26,8 @@ public partial class EnhancementPlayerWindow
     protected override void OnLoaded(RoutedEventArgs e)
     {
         base.OnLoaded(e);
-        EnhancementHostService.WebcamProvider ??= () => WebcamAdapter.Value;
+        // WPF App.xaml.cs:713: a fresh adapter per bind; the host disposes it on unbind, which unhooks the tracker.
+        EnhancementHostService.WebcamProvider ??= () => new TrackerEnhancementWebcam(WebcamTracker.Instance);
         WebcamTracker.Instance.StateChanged += WebcamStateChanged;
         if (_uiTimer != null) _uiTimer.Tick += WebcamTick;
         WebcamStateChanged();

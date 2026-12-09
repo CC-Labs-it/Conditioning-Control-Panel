@@ -132,12 +132,15 @@ public sealed class SuperBoxTests
         Assert.Equal(SuperPreviewRule.WeekIndex(ServerClock.UtcNow), service.Current.SuperPreviewUsedWeek);
         Assert.True(box.IsLit);
         Assert.Equal(Loc.GetF("super_try_left", 10), box.RingText);
+        // WPF's 120 ms ring repaint rides the shared beat here (AmbientBeatLoopsTests.NoNewFrameTimerLoop).
+        Assert.True(box.RingBeat is { IsRunning: true } beat && beat.Interval == TimeSpan.FromMilliseconds(120));
 
         PanicSurfaces.All.Single(s => s.Id == "super-preview").Stop(null);
         Assert.Null(SuperPreview.Trying);
         Assert.True(SuperPreview.EndedByPanic);
         Assert.False(box.IsLit);
         Assert.Null(box.RingText);
+        Assert.False(box.RingBeat!.IsRunning);
         // Spent for the week: no second try, the corner says when it comes back.
         Assert.False(SuperPreview.TryStart(effect));
         Assert.Contains(Loc.Get("super_back_monday"), CornerTexts(box));

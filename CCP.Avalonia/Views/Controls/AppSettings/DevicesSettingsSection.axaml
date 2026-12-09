@@ -448,7 +448,7 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <rows:RowLabel Grid.Column="0" Text="{loc:StrBare btn_escape}" Emblem="Safe" Margin="0,0,12,0"/>
+                        <rows:RowLabel Grid.Column="0" Text="{loc:Str btn_escape}" Emblem="Safe" Margin="0,0,12,0"/>
                         <Button Grid.Column="1" x:Name="BtnPanicKey"
                                 Theme="{StaticResource OutlineButton}"
                                 Padding="12,6" VerticalAlignment="Center"
@@ -503,11 +503,11 @@
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,14,0">
-                            <rows:RowLabel Text="{loc:StrBare setting_no_panic}" Emblem="Safe"/>
-                            <TextBlock Text="{loc:StrBare tooltip_danger_completely_disables_panic_key_you_won}"
-
+                            <rows:RowLabel Text="{loc:Str setting_no_panic}" Emblem="Safe"/>
+                            <!-- WPF draws the line's own leading "⚠" (all ten languages carry it) inline. -->
+                            <TextBlock x:Name="TxtNoPanicConsequence"
                                        Foreground="{DynamicResource TextMutedBrush}" FontSize="11"
-                                       TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                       TextWrapping="Wrap" Margin="0,2,0,0"><InlineUIContainer BaselineAlignment="Center"><fx:IconGlyph Emoji="⚠" Size="11"/></InlineUIContainer><Run Text=" "/><Run Text="{loc:StrBare tooltip_danger_completely_disables_panic_key_you_won}"/></TextBlock>
                         </StackPanel>
                         <CheckBox Grid.Column="1" x:Name="ChkNoPanic"
                                   Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>

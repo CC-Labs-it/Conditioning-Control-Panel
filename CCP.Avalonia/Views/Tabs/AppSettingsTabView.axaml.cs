@@ -181,6 +181,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             var y = target.TranslatePoint(new Point(0, 0), SectionStack)?.Y;
             if (y == null) return false;
             SectionScroll.Offset = SectionScroll.Offset.WithY(Math.Max(0, y.Value - 4));
+            // WPF's ScrollChanged for this scroll reaches the spy before anything reads the pill. Here it
+            // waits for the next layout pass, and the previous scroll's late event (raised by the
+            // UpdateLayout above) had already moved the pill back: Devices after Data read as Data.
+            // Flushing layout now lets the spy see the offset just set, as it does on WPF.
+            TopLevel.GetTopLevel(this)?.UpdateLayout();
             return true;
         }
 

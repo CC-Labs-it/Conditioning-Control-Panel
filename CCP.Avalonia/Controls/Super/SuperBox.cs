@@ -81,7 +81,8 @@ public sealed class SuperBox : Border
     };
     private readonly TextBlock _ringText = new() { FontSize = 8.5, FontWeight = FontWeight.Bold, Foreground = new SolidColorBrush(Mint), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly Grid _ring = new() { Width = 24, Height = 24, VerticalAlignment = VerticalAlignment.Center };
-    private DispatcherTimer? _ringTimer;
+    // WPF :566 repaints the ring every 120 ms; here on the shared beat, which parks while the box is hidden.
+    private global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop? _ringBeat;
     private bool _painted;
     // The supporter sign's rare sheen (WPF :119-122): a warm band masked by the sign itself.
     private readonly TierBadge _sign = new() { Tier = 1, MaxWidthOverride = 64, HorizontalAlignment = HorizontalAlignment.Right };
@@ -308,7 +309,7 @@ public sealed class SuperBox : Border
     /// opacity rises to the peak by 30 %, holds to 70 % and falls back to nothing.</summary>
     internal void StepSheen(double seconds)
     {
-        double t = Math.Clamp(seconds * 1000 / SuperChromeJuice.SheenMs, 0, 1);
+        double t = Math.Clamp(seconds / TimeSpan.FromMilliseconds(SuperChromeJuice.SheenMs).TotalSeconds, 0, 1);
         if (t >= 1) { StopSweep(); return; }
         double from = SuperChromeJuice.SheenOffset(0) - 0.5, to = SuperChromeJuice.SheenOffset(1) - 0.5;
         double shift = from + (to - from) * (1 - Math.Cos(Math.PI * t)) / 2;
@@ -491,16 +492,16 @@ public sealed class SuperBox : Border
     private void StartRing()
     {
         UpdateRing();
-        _ringTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
-        _ringTimer.Tick += (_, _) => UpdateRing();
-        _ringTimer.Start();
+        // The try counts down unfocused too (WPF's timer never paused), so it keeps ticking when inactive.
+        _ringBeat ??= new global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop(this, _ => UpdateRing(), TimeSpan.FromMilliseconds(120), pauseWhenInactive: false);
+        _ringBeat.Stop();
+        _ringBeat.Start();
     }
 
-    private void StopRing()
-    {
-        _ringTimer?.Stop();
-        _ringTimer = null;
-    }
+    private void StopRing() => _ringBeat?.Stop();
+
+    /// <summary>The ring's beat (tests).</summary>
+    internal global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop? RingBeat => _ringBeat;
 
     /// <summary>The ring empties as the try runs out (WPF :523).</summary>
     private void UpdateRing()

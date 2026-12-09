@@ -755,12 +755,39 @@ public sealed class FrameClockTests
         }
         finally { plain.Close(); }
 
-        // MainShellWindow opts into window cadence control by default and cleans up on Close.
+        // Lane h8 (WPF 7.4.5 parity): MainShellWindow does NOT opt in. WPF never steps the panel's motion down while
+        // the mouse rests and never freezes a visible panel's one-shots or marquee on focus loss; the loops WPF stops
+        // on Deactivated ask IsActive themselves on this head too. A loop on the shell keeps its 30 fps beat when the
+        // shell loses focus and after a long still mouse, and parks only when the shell is minimised.
+        var clockTime = new SteppedTime();
+        TopLevelFrameSource.CadenceTime = clockTime;
         var shell = new global::ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow();
         try
         {
             var shellSrc = TopLevelFrameSource.For(shell);
-            Assert.True(shellSrc.IsCadenceControlEnabled);
+            Assert.False(shellSrc.IsCadenceControlEnabled);
+            var host = new Border();
+            shell.Content = host;
+            shell.Show();
+            Dispatcher.UIThread.RunJobs();
+            var loop = new global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop(host, _ => { });
+            loop.Start();
+            var clock = (FrameClock)typeof(global::ConditioningControlPanel.Avalonia.Helpers.BeatLoop)
+                .GetField("_clock", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(loop)!;
+            Assert.True(loop.IsTicking);
+            shellSrc.SetWindowActive(true);
+            shellSrc.SetWindowActive(false);                          // focus went to another app; the panel stays on screen
+            clockTime.Advance(TimeSpan.FromSeconds(30));               // and the mouse has not moved for half a minute
+            Assert.False(shellSrc.IsUnfocusedPaused);
+            Assert.False(shellSrc.IsCalmIdle);
+            Assert.False(shellSrc.Gated(clock));
+            Assert.True(loop.IsTicking);
+            Assert.Equal(TimeSpan.FromSeconds(1.0 / 30), loop.Interval);
+            shell.WindowState = WindowState.Minimized;                 // minimised: WPF draws nothing, the loop parks
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(loop.Parked);
+            Assert.True(shellSrc.Gated(clock));
+            loop.Stop();
             shell.MarkExitRequestedForTest();
             shell.Close();
             Dispatcher.UIThread.RunJobs();

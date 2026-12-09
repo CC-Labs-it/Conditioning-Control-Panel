@@ -4,6 +4,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Primitives.PopupPositioning;
 using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -70,8 +71,13 @@ namespace ConditioningControlPanel.Avalonia.Controls
             _popup = new Popup
             {
                 PlacementTarget = button,
-                Placement = PlacementMode.Right,
-                HorizontalOffset = 10,
+                // WPF PlacementMode.Right (+10): right of the "?", flipped to its left when the right has
+                // no room, and the card never covers its own button (WPF's popup window may run past the
+                // panel; this card lives in the window's overlay layer, whose default positioner SLID it
+                // over the button when neither side fit). PlaceBesideButton keeps the side rule and
+                // narrows the card instead of sliding it.
+                Placement = PlacementMode.Custom,
+                CustomPopupPlacementCallback = PlaceBesideButton,
                 IsLightDismissEnabled = false,
                 Focusable = false,
                 ShouldUseOverlayLayer = true,
@@ -118,6 +124,54 @@ namespace ConditioningControlPanel.Avalonia.Controls
 
         /// <summary>Closes the one currently open card, if any.</summary>
         public static void CloseActive() => _active?.Close();
+
+        /// <summary>Gap between the "?" and the card (WPF HorizontalOffset = 10).</summary>
+        internal const double CardGap = 10;
+
+        /// <summary>
+        /// The side the card takes: WPF's PlacementMode.Right puts it right of the button, top edges
+        /// aligned, and flips it to the left when the right has no room. When neither side holds the
+        /// whole card it takes the roomier side and is narrowed to fit there (<c>narrow</c>); it is never
+        /// slid across the button.
+        /// </summary>
+        internal static (bool left, bool narrow) ChooseSide(double roomRight, double roomLeft, double cardWidth)
+        {
+            if (cardWidth <= roomRight) return (false, false);
+            if (cardWidth <= roomLeft) return (true, false);
+            return (roomLeft > roomRight, true);
+        }
+
+        /// <summary>Room right and left of <paramref name="target"/> inside its window, less the gap.</summary>
+        private static (double right, double left) RoomBeside(Visual target)
+        {
+            if (TopLevel.GetTopLevel(target) is { } top && target.TranslatePoint(new Point(0, 0), top) is { } origin)
+                return (top.ClientSize.Width - (origin.X + target.Bounds.Width) - CardGap, origin.X - CardGap);
+            return (double.PositiveInfinity, 0);
+        }
+
+        private static void PlaceBesideButton(CustomPopupPlacement p)
+        {
+            var (roomRight, roomLeft) = RoomBeside(p.Target);
+            var (left, _) = ChooseSide(roomRight, roomLeft, p.PopupSize.Width);
+            p.Anchor = left ? PopupAnchor.TopLeft : PopupAnchor.TopRight;
+            p.Gravity = left ? PopupGravity.BottomLeft : PopupGravity.BottomRight;
+            p.Offset = new Point(left ? -CardGap : CardGap, 0);
+            // Vertically it may move to stay on screen (WPF keeps a popup on screen too); horizontally
+            // it never moves (the overlay layer would slide it over the "?"): FitToRoom narrowed it first.
+            p.ConstraintAdjustment = PopupPositionerConstraintAdjustment.SlideY | PopupPositionerConstraintAdjustment.ResizeY;
+        }
+
+        /// <summary>Before opening: when neither side holds the whole card, cap its width to the roomier
+        /// side, so the side rule above places it there without crossing the button.</summary>
+        private void FitToRoom()
+        {
+            if (_popupRoot is null) return;
+            var (roomRight, roomLeft) = RoomBeside(_button);
+            var full = CardMaxWidth + 24;   // the card plus the root's 12 px hover ring on each side
+            var (_, narrow) = ChooseSide(roomRight, roomLeft, full);
+            // One pixel under the room: layout rounding may measure the capped card a pixel wider.
+            _popupRoot.MaxWidth = narrow ? Math.Max(0, Math.Floor(Math.Max(roomRight, roomLeft)) - 1) : double.PositiveInfinity;
+        }
 
         internal static bool IsAttached(Button button) => button?.GetValue(InstanceProperty) is HelpPopover;
 
@@ -198,6 +252,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
             EnsureContent();
             SubscribeHostWatchers();
             if (_popup.IsOpen) return;
+            FitToRoom();
 
             try
             {
@@ -387,9 +442,9 @@ namespace ConditioningControlPanel.Avalonia.Controls
                 tips.Children.Add(tipsHeading);
                 foreach (var tip in shown.Tips ?? new())
                 {
-                    var row = new StackPanel
+                    // A DockPanel, not a horizontal StackPanel: a card narrowed by FitToRoom still wraps its tips.
+                    var row = new DockPanel
                     {
-                        Orientation = Orientation.Horizontal,
                         Margin = new Thickness(0, 2, 0, 0),
                     };
                     row.Children.Add(new TextBlock
@@ -405,6 +460,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
                         FontSize = 11,
                         TextWrapping = TextWrapping.Wrap,
                         MaxWidth = 310,
+                        HorizontalAlignment = HorizontalAlignment.Left,
                     }));
                     tips.Children.Add(row);
                 }
@@ -467,7 +523,8 @@ namespace ConditioningControlPanel.Avalonia.Controls
                     Content = body,
                     Focusable = false,
                     MaxHeight = CardMaxHeight,
-                    HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
+                    // Disabled, not Hidden: a card narrowed by FitToRoom wraps its text instead of cutting it off.
+                    HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
                     VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 },
             };

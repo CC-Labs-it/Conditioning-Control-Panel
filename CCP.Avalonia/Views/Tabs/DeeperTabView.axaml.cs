@@ -289,7 +289,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         private void BtnDeeperWelcomeDemo_Click(object? sender, RoutedEventArgs e) => Owner?.BtnDeeperWelcomeDemo_Click();
         private void BtnDeeperWelcomeTour_Click(object? sender, RoutedEventArgs e) => Owner?.BtnDeeperWelcomeTour_Click();
         private void BtnOpenDeviceSettings_Click(object? sender, RoutedEventArgs e)
-            => Owner?.OpenAppSettingsSection("devices");
+            => Owner?.OpenDeviceSettings();
 
         private void DeeperPillAll_Click(object? sender, RoutedEventArgs e)
         {
