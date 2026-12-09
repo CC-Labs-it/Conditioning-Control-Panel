@@ -56,7 +56,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         private bool _down, _disposed;
 
         // This open (0 = none) and who hears its close requests.
-        private int _session, _sessions;
+        private int _session;
+        // Numbered across every sheet (the launcher's, the panel's, each game's): the host matches a late close ask by number,
+        // so one sheet's stale ask can never close another sheet's open with the same number.
+        private static int _sessions;
         private Action<string>? _wantsClose;
 
         // The slide.

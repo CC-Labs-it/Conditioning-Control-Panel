@@ -435,9 +435,12 @@ public sealed partial class GameWindowTests
             Dispatcher.UIThread.RunJobs();
             boardSent.Clear();
 
-            var w = GameWindow.LaunchPrizeCounter("piecebypiece", "chess")!;
-            w.Posted += json => sent.Add(JObject.Parse(json));
-            w.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
+            // The board is up: its door slides the sheet down inside the board's window (WPF GameCounterSheet).
+            Assert.Null(GameWindow.LaunchPrizeCounter("piecebypiece", "chess"));
+            var w = CounterUnderTest.Now()!;
+            Assert.True(w.IsSheetOver(board));
+            sent = w.Sent;   // the sheet's page frames
+            w.Ready();
             Assert.Equal(new[] { "desk", "chess", "profile" }, ((JArray)sent.Single(x => (string?)x["type"] == "init")["wears"]!).Values<string>());
 
             w.HandleMessage("{\"type\":\"wear\",\"id\":\"chess.set.royal-capes\"}");
@@ -466,7 +469,7 @@ public sealed partial class GameWindowTests
             GameWindow.CloseAllForPanic();
             Dispatcher.UIThread.RunJobs();
             Assert.Null(ConditioningControlPanel.Services.PieceByPiece.PbpLookRules.Read(s.ChessLook).Look.Insignia);
-            Assert.False(w.IsVisible);
+            Assert.Null(CounterUnderTest.Now());
         }
         finally
         {
@@ -513,16 +516,16 @@ public sealed partial class GameWindowTests
             race.HandleMessage("{\"type\":\"open-prize-counter\"}");
             Dispatcher.UIThread.RunJobs();
 
-            var counter = GameWindow.OpenForTests(GameWindow.PrizeCounterId)!;
-            var shopSent = new List<JObject>();
-            counter.Posted += json => shopSent.Add(JObject.Parse(json));
-            counter.HandleMessage("{\"type\":\"ready\",\"protocol\":1}");
+            var counter = CounterUnderTest.Now()!;
+            Assert.True(counter.IsSheetOver(race));   // WPF GameCounterSheet: the sheet inside the race's window
+            var shopSent = counter.Sent;
+            counter.Ready();
             Assert.Equal(new[] { "desk", "chess", "profile", "kart" }, ((JArray)shopSent.Single(x => (string?)x["type"] == "init")["wears"]!).Values<string>());
 
             raceSent.Clear();
             counter.HandleMessage("{\"type\":\"wear\",\"id\":\"kart.outfit.ballerina\"}");
             Dispatcher.UIThread.RunJobs();
-            Assert.False(counter.IsVisible);
+            Assert.Null(CounterUnderTest.Now());
             var owned = raceSent.Single(x => (string?)x["type"] == "owned");
             Assert.Equal("kart.outfit.ballerina", (string?)owned["wear"]);
             Assert.Contains("cos.kart.outfit.ballerina", ((JArray)owned["grants"]!).Values<string>());
@@ -530,7 +533,7 @@ public sealed partial class GameWindowTests
             // Queued kart wear is cancelled on panic and Glassroad receives no owned frame.
             race.HandleMessage("{\"type\":\"open-prize-counter\"}");
             Dispatcher.UIThread.RunJobs();
-            var counter2 = GameWindow.OpenForTests(GameWindow.PrizeCounterId)!;
+            var counter2 = CounterUnderTest.Now()!;
             raceSent.Clear();
             counter2.HandleMessage("{\"type\":\"wear\",\"id\":\"prime.paint.host-gold\"}");
             GameWindow.CloseAllForPanic();

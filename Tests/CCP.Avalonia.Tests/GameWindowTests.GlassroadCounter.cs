@@ -24,24 +24,26 @@ public sealed partial class GameWindowTests
         race.HandleMessage("{\"type\":\"open-prize-counter\"}");
         Dispatcher.UIThread.RunJobs();
         Assert.True((bool)sent.Single(o => (string?)o["type"] == "pause")["on"]!);
-        var counter = GameWindow.OpenForTests(GameWindow.PrizeCounterId);
+        // WPF GameCounterSheet: the counter is the sheet inside the race's own window, never a separate counter window.
+        var counter = CounterUnderTest.Now();
         Assert.NotNull(counter);
-        var shop = new List<JObject>();
-        counter!.Posted += json => shop.Add(JObject.Parse(json));
-        counter.HandleMessage("{\"type\":\"ready\"}");
-        var init = shop.Single(o => (string?)o["type"] == "init");
+        Assert.True(counter!.IsSheetOver(race));
+        counter.Ready();
+        var init = counter.Sent.Single(o => (string?)o["type"] == "init");
         Assert.Equal(("glassroad", "kart"), ((string?)init["from"], (string?)init["tab"]));
+        Assert.Null(init["sheet"]);   // over a game the page draws its own wallet line
         race.HandleMessage("{\"type\":\"open-prize-counter\"}");
         Dispatcher.UIThread.RunJobs();
-        Assert.Same(counter, GameWindow.OpenForTests(GameWindow.PrizeCounterId));
+        Assert.Same(counter.Surface, CounterUnderTest.Now()!.Surface);   // brought forward, never a second one
         sent.Clear();
         counter.HandleMessage("{\"type\":\"close\"}");
         Dispatcher.UIThread.RunJobs();
         Assert.Single(sent.Where(o => (string?)o["type"] == "owned"));
+        Assert.Null(CounterUnderTest.Now());
 
         race.HandleMessage("{\"type\":\"open-prize-counter\"}");
         Dispatcher.UIThread.RunJobs();
-        Assert.NotNull(GameWindow.OpenForTests(GameWindow.PrizeCounterId));
+        Assert.NotNull(CounterUnderTest.Now());
         sent.Clear();
         GameWindow.CloseCounterForExit();
         Dispatcher.UIThread.RunJobs();
@@ -49,11 +51,12 @@ public sealed partial class GameWindowTests
 
         race.HandleMessage("{\"type\":\"open-prize-counter\"}");
         Dispatcher.UIThread.RunJobs();
-        Assert.NotNull(GameWindow.OpenForTests(GameWindow.PrizeCounterId));
+        Assert.NotNull(CounterUnderTest.Now());
         sent.Clear();
         PanicSurfaces.All.Single(p => p.Id == "games").Stop(shell);
         Dispatcher.UIThread.RunJobs();
         Assert.False(GameWindow.IsAnyOpen());
+        Assert.Null(CounterUnderTest.Now());
         Assert.DoesNotContain(sent, o => (string?)o["type"] == "owned");
     });
 

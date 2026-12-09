@@ -232,6 +232,12 @@ internal sealed partial class GameWindow
     /// panic-held room.</summary>
     private void OnBackRoomActivated()
     {
+        // The sheet over the room keeps the keyboard while it is down (WPF BringForward covers both surfaces).
+        if (_roomCounterOpen && ReferenceEquals(PrizeSheetHost.OpenGame?.Window, this))
+        {
+            Dispatcher.UIThread.Post(() => { if (_roomCounterOpen) PrizeSheetHost.BringForward(); }, DispatcherPriority.Background);
+            return;
+        }
         if (_roomCounterOpen && !PrizeSheetHost.IsOpen && OpenCounterWindow() is { } counter)
         {
             Dispatcher.UIThread.Post(() =>

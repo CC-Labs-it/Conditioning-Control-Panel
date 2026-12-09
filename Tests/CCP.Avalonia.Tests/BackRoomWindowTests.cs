@@ -359,16 +359,15 @@ public sealed class BackRoomWindowTests
             Assert.True((bool)sent.Single(o => (string?)o["type"] == "init")["prizeCounter"]!);
             sent.Clear();
             room.HandleMessage("{type:'open-prize-counter',from:'nowhere'}"); Dispatcher.UIThread.RunJobs();
-            Assert.Null(GameWindow.OpenForTests(GameWindow.PrizeCounterId));   // not a game door: ignored
+            Assert.Null(CounterUnderTest.Now());   // not a game door: ignored
             room.HandleMessage("{type:'open-prize-counter',from:'backroom',tab:'backroom'}"); Dispatcher.UIThread.RunJobs();
             var held = sent.Single(o => (string?)o["type"] == "suspend");
             Assert.True((bool)held["on"]!);
             Assert.Equal("counter", (string?)held["reason"]);
-            var counter = GameWindow.OpenForTests(GameWindow.PrizeCounterId)!;
-            var shop = new List<JObject>();
-            counter.Posted += json => shop.Add(JObject.Parse(json));
-            counter.HandleMessage("{\"type\":\"ready\"}");
-            var init = shop.Single(o => (string?)o["type"] == "init");
+            var counter = CounterUnderTest.Now()!;
+            Assert.True(counter.IsSheetOver(room));   // WPF GameCounterSheet: the sheet inside the room's own window
+            counter.Ready();
+            var init = counter.Sent.Single(o => (string?)o["type"] == "init");
             Assert.Equal(("backroom", "backroom"), ((string?)init["from"], (string?)init["tab"]));
             // A minimise and restore under the open counter keeps the room held.
             room.WindowState = WindowState.Minimized; Dispatcher.UIThread.RunJobs();
@@ -376,17 +375,17 @@ public sealed class BackRoomWindowTests
             Assert.True((bool)sent.Last(o => (string?)o["type"] == "suspend")["on"]!);
             sent.Clear();
             counter.HandleMessage("{\"type\":\"close\"}"); Dispatcher.UIThread.RunJobs();
-            Assert.Null(GameWindow.OpenForTests(GameWindow.PrizeCounterId));
+            Assert.Null(CounterUnderTest.Now());
             var resumed = sent.Single(o => (string?)o["type"] == "suspend");
             Assert.False((bool)resumed["on"]!);
             Assert.Equal("counter", (string?)resumed["reason"]);
             Assert.Equal(new[] { "kart.paint.rose" }, sent.Single(o => (string?)o["type"] == "owned")["grants"]!.Values<string>());
 
             room.HandleMessage("{type:'open-prize-counter',from:'backroom'}"); Dispatcher.UIThread.RunJobs();
-            Assert.NotNull(GameWindow.OpenForTests(GameWindow.PrizeCounterId));
+            Assert.NotNull(CounterUnderTest.Now());
             sent.Clear();
             GameWindow.CloseCounterForPanic(); Dispatcher.UIThread.RunJobs();
-            Assert.Null(GameWindow.OpenForTests(GameWindow.PrizeCounterId));
+            Assert.Null(CounterUnderTest.Now());
             Assert.DoesNotContain(sent, o => (string?)o["type"] == "suspend" && !(bool)o["on"]!);   // panic: the room stays held
             Assert.Same(room, GameWindow.OpenForTests(GameWindow.BackRoomId));
             Assert.Equal((false, false), GameWindow.RoomCounterReturn("wear", panicSuspended: true));
