@@ -311,6 +311,7 @@ public sealed class AppUpdaterTests
             foreach (var visible in new[] { true, false })
             {
                 owner.Show();
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();   // Loaded is raised on the next turn
                 if (!visible) owner.Hide();
                 opened = null;
                 var report = ConditioningControlPanel.Avalonia.Views.Dialogs.UpdateFailedDialog.ShowForAsync(owner, "title", "message");

@@ -111,6 +111,7 @@ public sealed class FeatureIntroUpgradeTests
             news.Close();
         }
         await showing;
+        await Step();   // the pump winds down on its next turn
         Assert.Empty(shell.OwnedWindows.OfType<WhatsNewDialog>());
         Assert.Equal(cancelled ? "old-version" : CoreReleaseContent.AppVersion, CoreSettings.Current.LastSeenVersion);
         Assert.False(StartupLadder.ModalPending);
