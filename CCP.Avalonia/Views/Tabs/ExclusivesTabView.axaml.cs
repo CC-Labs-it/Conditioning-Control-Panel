@@ -414,7 +414,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             }
 
             var spot = _vaultCards[0]!;
-            this.FindControl<TextBlock>("TxtSpotArtGlyph")!.Text = spot.Art == null ? spot.Feature.Emoji : "";
             var spotArt = this.FindControl<Image>("SpotArtImage")!;
             if (rebuild)
             {
