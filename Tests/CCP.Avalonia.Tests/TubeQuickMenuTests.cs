@@ -288,6 +288,25 @@ public sealed class TubeQuickMenuTests
     });
 
     [Fact]
+    public Task MuteWhispersRepaintsTheWorkshopMuteBox() => WithShell((shell, tube) =>
+    {
+        // WPF ChatInput.cs:1375-1380 SyncWhispersUI: the Workshop box follows the menu, and the
+        // repaint never writes the setting back.
+        var s = CoreSettings.Current;
+        s.SubAudioMuted = false;
+        var cell = shell.RoomView()!.WorkshopParts!.Behavior;
+        cell.SyncFromSettings();
+        var box = cell.FindControl<CheckBox>("ChkMuteWhispersCompanion")!;
+        Assert.False(box.IsChecked);
+        Click(tube, "MenuItemMuteWhispers");
+        Assert.True(s.SubAudioMuted);
+        Assert.True(box.IsChecked);
+        Click(tube, "MenuItemMuteWhispers");
+        Assert.False(s.SubAudioMuted);
+        Assert.False(box.IsChecked);
+    });
+
+    [Fact]
     public Task PressOutsideTheInputPanelClosesIt() => WithShell((_, tube) =>
     {
         var panel = tube.FindControl<Border>("InputPanel")!;

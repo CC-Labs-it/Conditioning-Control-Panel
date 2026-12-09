@@ -143,6 +143,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion.Runtime
             finally { _isLoading = loading; }
         }
 
+        // WPF MainWindow.Patreon.cs:2243 SyncWhispersUI: the mute box re-reads SubAudioMuted without
+        // writing it back (the caller already saved it).
+        internal void SetMuteWhispersChecked(bool muted)
+        {
+            var loading = _isLoading;
+            _isLoading = true;
+            try { ChkMuteWhispersCompanion.IsChecked = muted; }
+            finally { _isLoading = loading; }
+        }
+
         /// <summary>
         /// Repaints the chat pill from the saved combo. Called on every sync and again by the host
         /// after a rebind — WPF's MainWindow.SessionIO.cs:1326 does exactly this to the same
