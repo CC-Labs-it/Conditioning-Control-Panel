@@ -16,6 +16,7 @@
        Checked/Unchecked/Click/...       -> wired in the constructor -->
 <UserControl xmlns:sideart="using:ConditioningControlPanel.Avalonia.Helpers" xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:pv="using:ConditioningControlPanel.Controls.Preview"
              xmlns:sessionLock="using:ConditioningControlPanel.Avalonia.Views.Features"
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
@@ -169,18 +170,17 @@
                     </Button>
                 </StackPanel>
 
-                <!-- SIDE ART. Background painted from code (ModArt.BindFeaturePlates); scrim kept verbatim. -->
+                <!-- SIDE ART -> LIVE PREVIEW (WPF 7.4.5, owner 2026-11-24): the card is a framed slice of a desktop
+                     where the effect plays with fake content (Controls/Preview/EffectPreview.cs). The mod art is still
+                     painted (ModArt), but into the plate parked in Tag, so nothing shows behind the preview; the card
+                     keeps its name, size and its AdaptiveSideArt collapse. -->
                 <Border Grid.Column="1" x:Name="SideArt" Margin="10,0,0,0" CornerRadius="14"
                         BorderThickness="2" BorderBrush="{StaticResource VelvetCardBorderBrush}"
-                        VerticalAlignment="Stretch" MinHeight="200">
-                    <Border CornerRadius="12">
-                        <Border.Background>
-                            <LinearGradientBrush StartPoint="0%,100%" EndPoint="0%,0%">
-                                <GradientStop Color="#66000000" Offset="0"/>
-                                <GradientStop Color="#00000000" Offset="0.45"/>
-                            </LinearGradientBrush>
-                        </Border.Background>
-                    </Border>
+                        Background="#06050D" VerticalAlignment="Stretch" MinHeight="200">
+                    <Border.Tag>
+                        <Border x:Name="SideArtPlate"/>
+                    </Border.Tag>
+                    <pv:EffectPreview Scene="mindwipe"/>
                 </Border>
             </Grid>
 
