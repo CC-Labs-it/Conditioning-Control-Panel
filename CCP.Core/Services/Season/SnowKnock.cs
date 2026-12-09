@@ -11,7 +11,7 @@ namespace ConditioningControlPanel.Services.Season
     /// WinterLayer keeps the edges itself; this class only needs the live ones (<see cref="Bucket"/>). Named apart from
     /// WPF's SnowScene, which the WPF head still compiles in the same namespace. Units are layer DIP.
     /// </summary>
-    internal sealed class SnowKnock
+    internal sealed partial class SnowKnock
     {
         private struct Chunk { public float X, Y, Vx, Vy, Size, Rot, Spin, A, Age; public byte Sprite, Bounces; public SnowLedge? From; }
         private struct Puff { public float X, Y, Vx, Vy, Size, Grow, A0, Age, Life; }

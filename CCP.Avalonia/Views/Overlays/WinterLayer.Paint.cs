@@ -135,7 +135,12 @@ public sealed partial class WinterLayer
         }
     }
 
-    private void OnRootLayout(object? s, EventArgs e) { if (!_detached && IsVisible && (_aLights > 0 || _aFrost > 0) && UpdateGeometry(Clock())) InvalidateVisual(); }
+    private void OnRootLayout(object? s, EventArgs e)
+    {
+        if (_detached || !IsVisible) return;
+        _layoutSoon = _capsOn; // WPF WinterLayer.cs:145 OnLayout: only a hint for the next edge walk, never a per-frame trigger
+        if ((_aLights > 0 || _aFrost > 0) && UpdateGeometry(Clock())) InvalidateVisual();
+    }
 
     /// <summary>WPF WinterLayer.cs:305-324: frost and lights ease with the season, twinkle with the snowfall, wiped frost heals. True while anything still moves.</summary>
     private bool StepDress(double now, float dt, bool visible, bool active, bool falling, bool snap, bool quiet)
