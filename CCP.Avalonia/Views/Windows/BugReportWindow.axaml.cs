@@ -191,13 +191,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _submitting = true;
             _btnSend.IsEnabled = false;
             _btnCancel.IsEnabled = false;
-            _txtDescription.IsEnabled = false;
-            _txtSteps.IsEnabled = false;
-            _chkIncludeAppLog.IsEnabled = false;
             _txtStatus.Text = "…";
 
-            // Keep the exact snapshot shown in the preview while the request is in flight. The
-            // input controls are disabled too, so a visible edit cannot diverge from the payload.
+            // Keep the exact snapshot shown in the preview while the request is in flight. WPF
+            // BugReportWindow.xaml.cs:148-162 leaves description, steps and the log box editable
+            // while it sends; an edit made now goes into the next attempt, never this one.
             var draft = _draft;
             try
             {
@@ -258,9 +256,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _submitted = false;
             _btnSend.IsEnabled = true;
             _btnCancel.IsEnabled = true;
-            _txtDescription.IsEnabled = true;
-            _txtSteps.IsEnabled = true;
-            _chkIncludeAppLog.IsEnabled = true;
             _txtStatus.Text = string.Empty;
         }
 

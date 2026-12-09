@@ -266,6 +266,10 @@ public sealed class BugReportWorkflowTests
                 await WaitUntilAsync(() => handler.Count == 1);
                 Assert.False(send.IsEnabled);
                 Assert.False(dialog.FindControl<Button>("BtnCancel")!.IsEnabled);
+                // WPF BugReportWindow.xaml.cs:148-155 disables only the two buttons while it sends.
+                Assert.True(dialog.FindControl<TextBox>("TxtDescription")!.IsEnabled);
+                Assert.True(dialog.FindControl<TextBox>("TxtSteps")!.IsEnabled);
+                Assert.True(dialog.FindControl<CheckBox>("ChkIncludeAppLog")!.IsEnabled);
                 Click(dialog, send); // disabled pointer path must not create a second request
                 Assert.Equal(1, handler.Count);
 
