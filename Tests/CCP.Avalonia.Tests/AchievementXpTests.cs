@@ -85,7 +85,15 @@ public class AchievementXpTests
             s.PinkRushActive = true;
             if (kind == "award") ProgressionBank.Add(10, "Quest");
             if (kind == "claim") ProgressionBank.AddClaimed(7);
-            if (kind == "blocked") ProgressionBank.Add(10, "Flash");
+            var oldIdle = ConditioningControlPanel.Services.ActivityIdleTracker.Current;
+            if (kind == "blocked")
+            {
+                // WPF ProgressionService.AddXP:70-78: Flash is dropped only while the player is idle (180 s).
+                var idle = ConditioningControlPanel.Services.ActivityIdleTracker.Current = new ConditioningControlPanel.Services.ActivityIdleTracker(() => 180);
+                idle.Tick();
+                try { ProgressionBank.Add(10, "Flash"); }
+                finally { ConditioningControlPanel.Services.ActivityIdleTracker.Current = oldIdle; }
+            }
             Assert.Equal(expected, engine.Progress.TotalXPEarned);
             Assert.Equal(kind != "blocked", engine.IsDirty);
         }

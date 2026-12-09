@@ -1493,7 +1493,9 @@ namespace ConditioningControlPanel.Avalonia
                 _ = CoreHaptics.Service.AutoConnectOnStartupAsync();
                 // Presence connects only after the shell has rendered; its settings are read then.
                 // WPF ProgressionService.cs:294: the level shown in presence follows a level-up (online only).
-                ProgressionBank.LevelUp += level => { if (!Settings.Current.OfflineMode) DiscordRpc?.UpdateLevel(level); };
+                ProgressionBank.LevelUp += level => { if (!ProgressionBank.InOfflineMode(Settings.Current)) DiscordRpc?.UpdateLevel(level); };
+                // WPF ProgressionService.cs:296-302: the opt-in community post for a milestone level (online only).
+                ProgressionBank.LevelUp += level => AnnounceLevelUp(level, Platform.AccountSeed.Discord);
                 // WPF SkillTreeService.OnLevelUp:636: a level-up Sparkle counts toward the lifetime earned stat.
                 ProgressionBank.SkillPointsAwarded += points => Achievements?.TrackSkillPointsEarned(points);
                 // After the version seed (the proxy client's headers carry it). Fail closed; the
@@ -1839,6 +1841,7 @@ namespace ConditioningControlPanel.Avalonia
                     }
                 };
                 SeedLevelAchievements(Achievements);
+                Platform.ActivityIdleSource.Start();   // WPF App.xaml.cs:2864: the tracker runs before the bark sources hear its flip
                 StartQuests();
                 // WPF SessionEngine's EMI Desk raise points; after StartQuests so firstSessionEver reads the
                 // start the achievement tracker has already counted.
@@ -2126,11 +2129,21 @@ namespace ConditioningControlPanel.Avalonia
         /// startup leaves it null and the seeded account is read at unlock time.</summary>
         internal static void WireAchievementUnlocks(AchievementEngine engine, DiscordAccount? discord = null)
         {
-            engine.Unlocked += (_, a) => Dispatcher.UIThread.Post(() => ShowAchievementPopup(a));
+            // WPF AchievementService.cs:69-78: on the UI thread, the unlock event then ONE achievement pattern.
+            engine.Unlocked += (_, a) => Dispatcher.UIThread.Post(() =>
+            {
+                ShowAchievementPopup(a);
+                try { AchievementHaptic(); }
+                catch (Exception ex) { Serilog.Log.Debug("Achievement haptic failed: {E}", ex.Message); }
+            });
             engine.Unlocked += (_, a) => ShowWardrobeRewardToasts(a);
             engine.Unlocked += (_, a) => AnnounceAchievement(a, discord ?? Platform.AccountSeed.Discord);
             engine.BubbleMilestone += total => Dispatcher.UIThread.Post(() => ShowBubbleMilestonePopup(total));
         }
+
+        /// <summary>WPF <c>_ = App.Haptics?.AchievementPatternAsync()</c>: the service gates it (its Achievement rule,
+        /// the mixer's HapticsAccess door, panic). Tests swap it.</summary>
+        internal static Action AchievementHaptic = () => _ = CoreHaptics.Service?.AchievementPatternAsync();
 
         /// <summary>WPF AchievementService.ShowBubbleMilestoneNotification (AchievementService.cs:468-490): the
         /// same card the race shows for a crossed hundred (GameWindow.Race.cs RaceCreateMilestonePopup).</summary>
@@ -2167,6 +2180,24 @@ namespace ConditioningControlPanel.Avalonia
             {
                 if (t.IsFaulted || t.IsCanceled || !t.Result)
                     Serilog.Log.Warning(t.Exception?.GetBaseException(), "Achievement '{Name}' did NOT post to Discord", a.Name);
+            }, TaskContinuationOptions.ExecuteSynchronously);
+            return task;
+        }
+
+        /// <summary>WPF ProgressionService.SpendXPOnLevels:290-302 with DiscordService.SendLevelUpWebhookAsync: outside
+        /// offline mode, with DiscordShareLevelUps on and a milestone level, post the level to the community channel.
+        /// The name is always CustomDisplayName-first for privacy, as WPF. Null when nothing is sent.</summary>
+        internal static Task<bool>? AnnounceLevelUp(int level, DiscordAccount? discord)
+        {
+            var s = CoreSettings.Current;
+            if (ProgressionBank.InOfflineMode(s) || !s.DiscordShareLevelUps || !ProgressionBank.IsLevelMilestone(level)) return null;
+            var task = discord?.SendLevelUpWebhookAsync(level,
+                discord.CustomDisplayName ?? Platform.AccountSeed.Patreon?.DisplayName ?? "Someone",
+                CoreAccount.UnifiedUserId, () => CoreSettings.Current.AuthToken, DiscordAccount.ModThemeId(CoreMods.ActiveModId));
+            task?.ContinueWith(t =>
+            {
+                if (t.IsFaulted || t.IsCanceled || !t.Result)
+                    Serilog.Log.Warning(t.Exception?.GetBaseException(), "Level {Level} did NOT post to Discord", level);
             }, TaskContinuationOptions.ExecuteSynchronously);
             return task;
         }
@@ -2447,6 +2478,7 @@ namespace ConditioningControlPanel.Avalonia
             try { if (Platform.AccountSeed.Sync is { Loaded: true } sync) System.Threading.Tasks.Task.Run(() => sync.PushAsync("shutdown")).Wait(TimeSpan.FromSeconds(2)); }
             catch { /* never block exit */ }
             Platform.AccountSeed.Sync?.StopHeartbeat();
+            Platform.ActivityIdleSource.Stop();   // WPF App.OnExit: ActivityTracker?.Dispose()
 
             // Flush while the dispatcher is still usable. In particular, a serialize retry from a
             // background save must not see the shutdown-safe drop provider below.
