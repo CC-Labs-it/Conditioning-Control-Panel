@@ -35,6 +35,8 @@ public sealed class FavoritesClickChoiceTests
         settings.Current.Welcomed = true;
         settings.Current.HasAcceptedAgeVerification = true;
         settings.Current.WhatMovedCardShown = 1;
+        // WPF MainWindow.xaml.cs:620-621: an accepted profile with an empty library gets the launch assets nudge, which walks the panel off Home; the folder prompt (#4809) is a modal 500 ms after Show. Both spent.
+        settings.Current.AssetsNudgeShown = settings.Current.FirstRunAssetsPromptShown = true;
         settings.Current.SeenFeatureIntros.AddRange(FeatureIntros.All.Keys);
         MainShellWindow? shell = null;
         try
@@ -160,6 +162,8 @@ public sealed class FavoritesClickChoiceTests
         s.Welcomed = true;                       // P52/P76: no first-run or intro card mid-test
         s.HasAcceptedAgeVerification = true;
         s.WhatMovedCardShown = 1;
+        // WPF MainWindow.xaml.cs:620-621: an accepted profile with an empty library gets the launch assets nudge, which walks the panel off Home; the folder prompt (#4809) is a modal 500 ms after Show. Both spent.
+        s.AssetsNudgeShown = s.FirstRunAssetsPromptShown = true;
         s.SeenFeatureIntros.AddRange(FeatureIntros.All.Keys);
         s.RailFavorites.Clear();
         s.MotionLevel = MotionLevel.Reduced;
