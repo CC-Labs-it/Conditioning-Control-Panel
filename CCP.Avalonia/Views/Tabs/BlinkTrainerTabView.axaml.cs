@@ -63,6 +63,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             InitializeComponent(); // generated: fills the x:Name fields (AvaloniaXamlLoader.Load would not)
             Helpers.ModArt.BindFeaturePlates(this, "features/blink_trainer.png", HeroArt, SideArt);
 
+            // WPF BlinkTrainerTabView.xaml:332: the gated zone is Left-aligned yet fills its slot up
+            // to MaxWidth 940; Avalonia's Left sizes to content, so the slot width is written here.
+            if (BlinkTrainerGatedZone.Parent is Control zoneSlot)
+                zoneSlot.SizeChanged += (_, e) => BlinkTrainerGatedZone.Width = Math.Min(940, e.NewSize.Width);
+
             // WPF fades with a 200ms QuadraticEase InOut storyboard per swap.
             foreach (var img in new[] { BlinkTrainerStageImageA, BlinkTrainerStageImageB })
                 img.Transitions = new Transitions { new DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(200), Easing = new QuadraticEaseInOut() } };
