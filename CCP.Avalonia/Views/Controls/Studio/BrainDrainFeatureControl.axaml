@@ -1,4 +1,4 @@
-<!-- PORTED from ConditioningControlPanel/Views/Controls/Studio/BrainDrainFeatureControl.xaml.
+<!-- PORTED from ConditioningControlPanel/Views/Controls/Studio/BrainDrainFeatureControl.xaml (7.4.5, Readable Rows).
      Structure, order, spacing, every x:Name and every loc key are preserved so the two diff
      directly. Deviations, all forced by real WPF/Avalonia differences:
        Style="{StaticResource X}"        ->  Theme="{StaticResource X}"
@@ -20,9 +20,11 @@
              xmlns:super="using:ConditioningControlPanel.Avalonia.Controls.Super"
              xmlns:sessionLock="using:ConditioningControlPanel.Avalonia.Views.Features"
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
+             xmlns:rows="using:ConditioningControlPanel.Avalonia.Controls.Rows"
+             rows:RowHue.TintSliders="True"
              x:Class="ConditioningControlPanel.Avalonia.Views.Controls.Studio.BrainDrainFeatureControl">
 
-    <StackPanel>
+    <StackPanel Grid.IsSharedSizeScope="True">
 
         <!-- HERO. Absorbs the old master-enable card: the checkbox lives in the pill and its hint
              is the subtitle. -->
@@ -98,52 +100,49 @@
 
                             <!-- AUDIO trigger rate (BrainDrainIntensity), NOT the blur. Its own key
                                  deliberately, not the shared setting_intensity. -->
-                            <Grid Height="36" Background="Transparent" ToolTip.Tip="{loc:Str st4_braindrain_intensity_hint}">
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str st4_braindrain_intensity_hint}">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" MinWidth="120"/>
+                                    <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto" MinWidth="56"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str st4_braindrain_audio_rate}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str st4_braindrain_audio_rate}" Emblem="Often">
+                                    <rows:RowLabel.Value>
+                                        <MultiBinding Converter="{x:Static rows:RowFraction.Instance}">
+                                            <Binding Path="Value" ElementName="SliderIntensity"/>
+                                            <Binding Path="Maximum" ElementName="SliderIntensity"/>
+                                        </MultiBinding>
+                                    </rows:RowLabel.Value>
+                                </rows:RowLabel>
                                 <Slider Grid.Column="1" x:Name="SliderIntensity" sessionLock:SessionLock.Owned="True"
                                         Minimum="0" Maximum="100" Value="50"
                                         VerticalAlignment="Center" Margin="10,0"/>
-                                <TextBlock Grid.Column="2" x:Name="TxtIntensity" Text="50%"
-                                           HorizontalAlignment="Right" VerticalAlignment="Center"
-                                           FontSize="13" FontWeight="Bold" Foreground="{DynamicResource PinkBrush}"/>
+                                <rows:RowValue Grid.Column="2" x:Name="TxtIntensity" Text="50%"/>
                             </Grid>
-
-                            <Border Height="1" Margin="0,6" Background="{DynamicResource GlassBorderBrush}"/>
 
                             <!-- VISUAL half's dial (BrainDrainBlurStrength): how hard the screen
                                  blur presses in. -->
-                            <Grid Height="36" Background="Transparent" ToolTip.Tip="{loc:Str st4_braindrain_blur_strength_hint}">
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str st4_braindrain_blur_strength_hint}">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" MinWidth="120"/>
+                                    <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto" MinWidth="56"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str st4_braindrain_blur_strength}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str st4_braindrain_blur_strength}" Emblem="Much"/>
                                 <Slider Grid.Column="1" x:Name="SliderBlurStrength" sessionLock:SessionLock.Owned="True"
                                         Minimum="0" Maximum="100" Value="50"
                                         VerticalAlignment="Center" Margin="10,0"/>
-                                <TextBlock Grid.Column="2" x:Name="TxtBlurStrength" Text="50%"
-                                           HorizontalAlignment="Right" VerticalAlignment="Center"
-                                           FontSize="13" FontWeight="Bold" Foreground="{DynamicResource PinkBrush}"/>
+                                <rows:RowValue Grid.Column="2" x:Name="TxtBlurStrength" Text="50%"/>
                             </Grid>
 
-                            <Border Height="1" Margin="0,6" Background="{DynamicResource GlassBorderBrush}"/>
-
                             <!-- Melting mode: same overlay, blur + slow Perlin displacement warp. -->
-                            <Grid Height="34" Background="Transparent" ToolTip.Tip="{loc:Str st4_braindrain_melt_hint}">
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str st4_braindrain_melt_hint}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str st4_braindrain_melt}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str st4_braindrain_melt}" Emblem="Motion"
+                                               IsOn="{Binding #ChkMelt.IsChecked}"/>
                                 <CheckBox Grid.Column="1" x:Name="ChkMelt" sessionLock:SessionLock.Owned="True"
                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                             </Grid>
@@ -152,66 +151,59 @@
 
                             <!-- Keep pictures clear (BrainDrainKeepPicturesClear): the blur tucks under
                                  CCP's own windows. Comfort knob, editable mid-session. -->
-                            <Grid Height="34" Background="Transparent" ToolTip.Tip="{loc:Str st4_braindrain_keep_clear_hint}">
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str st4_braindrain_keep_clear_hint}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str st4_braindrain_keep_clear}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str st4_braindrain_keep_clear}" Emblem="Layers"
+                                               IsOn="{Binding #ChkKeepClear.IsChecked}"/>
                                 <CheckBox Grid.Column="1" x:Name="ChkKeepClear"
                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                             </Grid>
 
-                            <Border Height="1" Margin="0,6" Background="{DynamicResource GlassBorderBrush}"/>
-
                             <!-- High refresh. Comfort/perf knob, stays editable mid-session. -->
-                            <Grid Height="34" Background="Transparent" ToolTip.Tip="{loc:Str st4_braindrain_high_refresh_hint}">
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str st4_braindrain_high_refresh_hint}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str st4_braindrain_high_refresh}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str st4_braindrain_high_refresh}" Emblem="Perf"
+                                               IsOn="{Binding #ChkHighRefresh.IsChecked}"/>
                                 <CheckBox Grid.Column="1" x:Name="ChkHighRefresh"
                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                             </Grid>
 
-                            <Border x:Name="CaptureDivider" Height="1" Margin="0,6" Background="{DynamicResource GlassBorderBrush}"/>
-
                             <!-- Show in screenshots (AllowOverlayCapture). Privacy stays the
                                  default; this is the opt-out, and another live-editable knob. -->
-                            <Grid x:Name="CaptureRow" Height="34" Background="Transparent" ToolTip.Tip="{loc:Str st4_braindrain_allow_capture_hint}">
+                            <Grid x:Name="CaptureRow" Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str st4_braindrain_allow_capture_hint}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{loc:Str st4_braindrain_allow_capture}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                <rows:RowLabel Grid.Column="0" Text="{loc:Str st4_braindrain_allow_capture}" Emblem="Safe"
+                                               IsOn="{Binding #ChkAllowCapture.IsChecked}"/>
                                 <CheckBox Grid.Column="1" x:Name="ChkAllowCapture"
                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                             </Grid>
 
                             <!-- Power-user rows, folded (house rule: progressive disclosure; WPF
-                                 BrainDrainFeatureControl.xaml:268-289). -->
+                                 BrainDrainFeatureControl.xaml:266-284). -->
                             <sessionLock:MoreFold x:Name="FoldMore">
                                 <!-- Brain Drain's own clip volume (BrainDrainVolume, ccp-bugs #1104),
                                      multiplied with the master volume. A comfort setting, so NOT
                                      SessionLock-owned. -->
-                                <Grid Height="36" Background="Transparent" ToolTip.Tip="{loc:Str st4_braindrain_volume_hint}">
+                                <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str st4_braindrain_volume_hint}">
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" MinWidth="120"/>
+                                        <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto" MinWidth="56"/>
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="{loc:Str st4_braindrain_volume}" FontSize="13" FontWeight="SemiBold"
-                                               Foreground="{StaticResource TextLightBrush}" VerticalAlignment="Center"/>
+                                    <rows:RowLabel Grid.Column="0" Text="{loc:Str st4_braindrain_volume}" Emblem="Loud"/>
                                     <Slider Grid.Column="1" x:Name="SliderVolume"
                                             Minimum="0" Maximum="100" Value="100"
                                             VerticalAlignment="Center" Margin="10,0"/>
-                                    <TextBlock Grid.Column="2" x:Name="TxtVolume" Text="100%"
-                                               HorizontalAlignment="Right" VerticalAlignment="Center"
-                                               FontSize="13" FontWeight="Bold" Foreground="{DynamicResource PinkBrush}"/>
+                                    <rows:RowValue Grid.Column="2" x:Name="TxtVolume" Text="100%"/>
                                 </Grid>
                             </sessionLock:MoreFold>
 

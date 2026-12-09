@@ -100,7 +100,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
             // X11 has no capture-exclusion equivalent (Win32Overlay.SetCaptureAffinity), so the
             // row shows on Windows only rather than offering a switch that does nothing.
             this.FindControl<Grid>("CaptureRow")!.IsVisible = System.OperatingSystem.IsWindows();
-            this.FindControl<Border>("CaptureDivider")!.IsVisible = System.OperatingSystem.IsWindows();
 
             // Keep pictures clear is a pure preference (WPF ChkKeepClear_Changed writes and saves;
             // OverlayService re-sorts on the settings hook): BrainDrainOverlay reads it on its
@@ -118,7 +117,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
             // WPF SliderVolume_Changed (.xaml.cs:269-282): Brain Drain's own clip volume. BrainDrainPlayer
             // follows BrainDrainVolume itself, so a playing clip picks the change up too.
             _volume = this.FindControl<Slider>("SliderVolume")!;
-            _volumeText = this.FindControl<TextBlock>("TxtVolume")!;
+            _volumeText = this.FindControl<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtVolume")!;
             LoadEditors();
             _volume.ValueChanged += (_, e) =>
             {
@@ -133,7 +132,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
 
         private readonly CheckBox _keepClear, _enable, _melt, _highRefresh, _allowCapture;
         private readonly Slider _volume, _intensity, _blur;
-        private readonly TextBlock _volumeText;
+        private readonly global::ConditioningControlPanel.Avalonia.Controls.Rows.RowValue _volumeText;
         private bool _loading;
         private SettingsModel? _hooked;
 

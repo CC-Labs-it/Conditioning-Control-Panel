@@ -77,7 +77,7 @@ public sealed class BrainDrainKeepClearRowTests
             var card = new BrainDrainFeatureControl();
             host.Content = card; host.Show();
             var slider = card.FindControl<Slider>("SliderIntensity")!;
-            Assert.Equal("37%", card.FindControl<TextBlock>("TxtIntensity")!.Text);
+            Assert.Equal("37%", card.FindControl<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtIntensity")!.Text);
             player.Start();
             slider.Value = 0; player.Tick(System.TimeSpan.FromSeconds(5));
             Assert.Equal((0, 0), (service.Current.BrainDrainIntensity, prepared));
