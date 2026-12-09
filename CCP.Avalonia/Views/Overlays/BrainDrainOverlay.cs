@@ -301,7 +301,7 @@ internal static class BrainDrainOverlay
         if (!CanShow || OwnerFor(host) is not { } owner) return false;
         bool wasUp = Hosts.Count > 0 && !_fadingOut;
         if (wasUp) NoteEmiOn(intensity, melt);   // WPF ShowOverlaySustained -> StartBrainDrainBlur, as ShowTimed
-        int current = wasUp ? Intensity(CoreSettings.Current) : Math.Clamp(intensity, 1, 200);
+        int current = wasUp ? SteadyIntensity(CoreSettings.Current) : Math.Clamp(intensity, 1, 200);
         BeginLent(owner, intensity, melt);
         _sustained = true;
         Reconcile();
@@ -316,6 +316,7 @@ internal static class BrainDrainOverlay
     {
         if (!_sustained || Hosts.Count == 0) return false;
         _rampIntensity = Math.Clamp(intensity, 1, 200);
+        if (_pulseIntensity != null && _pulseSlam) { _pulseIntensity = null; _pulseSlam = false; _pulseYielded = true; }
         ApplyLook(CoreSettings.Current);
         return true;
     }
@@ -329,10 +330,9 @@ internal static class BrainDrainOverlay
         Reconcile();
     }
 
-    private static int Intensity(AppSettings s) => _pulseIntensity ?? Steady(s);
-    /// <summary>WPF <c>_currentBrainDrainIntensity</c>: the live strength whichever owner set it (a Deeper band's ramp,
-    /// the player's own dial, or the strength a timed or Chaos drain started the run at), never the pulse.</summary>
-    private static int Steady(AppSettings s) => _rampIntensity
+    private static int Intensity(AppSettings s) => _pulseIntensity ?? SteadyIntensity(s);
+    /// <summary>WPF _currentBrainDrainIntensity: the band's ramp while one holds the drain, else the strength.</summary>
+    private static int SteadyIntensity(AppSettings s) => _rampIntensity
         ?? (BaseWants(s) ? Math.Clamp(s.BrainDrainBlurStrength, 1, 100) : _adHocIntensity);
     internal static void Reconcile(DateTime? now = null)
     {
@@ -445,29 +445,37 @@ internal static class BrainDrainOverlay
     private static bool _pulseSlam;
     internal static int? PulseIntensity => _pulseIntensity;
     /// <summary>WPF OverlayService.PulseOverlays (:675-688) and its gentle twin (:747-783): the overlay pulse (gaze
-    /// reward) doubles the LIVE drain strength (<see cref="Steady"/>, WPF <c>_currentBrainDrainIntensity</c>, whoever
+    /// reward) doubles the LIVE drain strength (<see cref="SteadyIntensity"/>, WPF <c>_currentBrainDrainIntensity</c>, whoever
     /// set it), capped at 200, for a second, and RestoreAfterPulse (:708-727) goes back to that live value.
     /// <paramref name="weight"/> 1 with <paramref name="slam"/> is WPF BrainDrainLayer.Pulse (:296-302: boosted blur
     /// at full draw alpha, the melt amplitude kept); Gentle Visuals eases the intensity along the envelope through
     /// SetIntensity, which moves the alpha and the melt with it; null restores the live strength.</summary>
     internal static void SetPulse(double? weight, bool slam)
     {
-        if (weight is not { } k) { _pulseIntensity = null; _pulseSlam = false; }
+        if (weight is not { } k) { _pulseIntensity = null; _pulseSlam = false; _pulseBase = null; _pulseYielded = false; }
         else
         {
-            int steady = Steady(CoreSettings.Current), peak = Math.Min(steady * 2, 200);
+            if (_pulseYielded) return;
+            // WPF :677 and :747-748 read _currentBrainDrainIntensity ONCE, when the pulse starts: the live strength,
+            // a Deeper band's ramp included (written at :2396 and :2727), never only the saved setting.
+            _pulseBase ??= SteadyIntensity(CoreSettings.Current);
+            int steady = _pulseBase.Value, peak = Math.Min(steady * 2, 200);
             _pulseIntensity = (int)Math.Round(steady + (peak - steady) * Math.Clamp(k, 0, 1));
             _pulseSlam = slam;
         }
         if (Hosts.Count > 0) ApplyLook(CoreSettings.Current);
     }
+    private static int? _pulseBase;
+    // WPF's slam (BrainDrainLayer.Pulse, set once) is overwritten by the next ramp tick's SetIntensity (:1345-1346);
+    // the gentle envelope re-applies every 33 ms (:776-781), so only the slam yields to the ramp.
+    private static bool _pulseYielded;
     private static void ApplyLook(AppSettings s)
     {
         int intensity = Intensity(s);
         bool slam = _pulseIntensity != null && _pulseSlam;
         // WPF BrainDrainLayer.Pulse (:296-302) moves only the blur radius and the draw alpha: the melt keeps the
         // amplitude the live strength last set (SetIntensity), so a slam never doubles the warp.
-        int meltStrength = slam ? Steady(s) : intensity;
+        int meltStrength = slam ? _pulseBase ?? SteadyIntensity(s) : intensity;
         foreach (var entry in Frames.Values) entry.Pump.SetBlur(intensity, meltStrength);
         double alpha = slam ? 1.0 : AlphaFor(intensity);
         foreach (var w in Hosts) Alpha(w, alpha * _fade);
