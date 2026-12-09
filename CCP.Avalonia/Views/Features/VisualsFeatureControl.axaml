@@ -18,6 +18,7 @@
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
              xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
+             xmlns:feat="using:ConditioningControlPanel.Avalonia.Views.Features"
              x:Class="ConditioningControlPanel.Avalonia.Views.Features.VisualsFeatureControl"
              rows:RowHue.TintSliders="True">
 
@@ -52,72 +53,75 @@
                                 Background="{StaticResource SectionHueStudioBrush}"/>
                         <StackPanel Margin="16,8,16,8">
 
-                            <Grid MinHeight="46" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_scale_of_flash_images_100_original_size_200_d}">
+                            <feat:OptionSection Key="visuals.basics" Title="{loc:Str studio_section_basics}" Theme="Main">
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_scale_of_flash_images_100_original_size_200_d}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto" MinWidth="56"/>
                                 </Grid.ColumnDefinitions>
                                 <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_size}" Emblem="Big"/>
-                                <Slider Grid.Column="1" Theme="{StaticResource PinkSlider}" x:Name="SliderSize" sessionLock:SessionLock.Owned="True" Minimum="50" Maximum="250" Value="100"
+                                <Slider Grid.Column="1" Theme="{StaticResource PinkSlider}" x:Name="SliderSize" feat:OptionSection.Setting="ImageScale" sessionLock:SessionLock.Owned="True" Minimum="50" Maximum="250" Value="100"
                                         VerticalAlignment="Center" Margin="14,0"/>
                                 <rows:RowValue Grid.Column="2" x:Name="TxtSize" Text="100%"/>
                             </Grid>
 
-                            <Grid MinHeight="46" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_transparency_of_flash_images_lower_more_see_t}">
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_transparency_of_flash_images_lower_more_see_t}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto" MinWidth="56"/>
                                 </Grid.ColumnDefinitions>
                                 <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_opacity}" Emblem="Clear"/>
-                                <Slider Grid.Column="1" Theme="{StaticResource PinkSlider}" x:Name="SliderOpacity" sessionLock:SessionLock.Owned="True" Minimum="10" Maximum="100" Value="100"
+                                <Slider Grid.Column="1" Theme="{StaticResource PinkSlider}" x:Name="SliderOpacity" feat:OptionSection.Setting="FlashOpacity" sessionLock:SessionLock.Owned="True" Minimum="10" Maximum="100" Value="100"
                                         VerticalAlignment="Center" Margin="14,0"/>
                                 <rows:RowValue Grid.Column="2" x:Name="TxtOpacity" Text="100%"/>
                             </Grid>
 
-                            <Grid MinHeight="46" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_fade_in_out_animation_speed_0_instant_appear}">
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_fade_in_out_animation_speed_0_instant_appear}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto" MinWidth="56"/>
                                 </Grid.ColumnDefinitions>
                                 <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_fade}" Emblem="Long"/>
-                                <Slider Grid.Column="1" Theme="{StaticResource PinkSlider}" x:Name="SliderFade" Minimum="0" Maximum="100" Value="50"
+                                <Slider Grid.Column="1" Theme="{StaticResource PinkSlider}" x:Name="SliderFade" feat:OptionSection.Setting="FadeDuration" Minimum="0" Maximum="100" Value="50"
                                         VerticalAlignment="Center" Margin="14,0"/>
                                 <rows:RowValue Grid.Column="2" x:Name="TxtFade" Text="50%"/>
                             </Grid>
 
-                            <Grid MinHeight="46" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_how_long_images_stay_on_screen_only_used_when}">
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_how_long_images_stay_on_screen_only_used_when}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto" MinWidth="56"/>
                                 </Grid.ColumnDefinitions>
                                 <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_duration}" Emblem="Long"/>
-                                <Slider Grid.Column="1" Theme="{StaticResource PinkSlider}" x:Name="SliderDuration" sessionLock:SessionLock.Owned="True" Minimum="1" Maximum="30" Value="5"
+                                <Slider Grid.Column="1" Theme="{StaticResource PinkSlider}" x:Name="SliderDuration" feat:OptionSection.Setting="FlashDuration" sessionLock:SessionLock.Owned="True" Minimum="1" Maximum="30" Value="5"
                                         VerticalAlignment="Center" Margin="14,0"/>
                                 <rows:RowValue Grid.Column="2" x:Name="TxtDuration" Text="5s"/>
                             </Grid>
 
                             <!-- #1194 (WPF VisualsFeatureControl.xaml:103-117): animated flashes only. 1.0x is the
                                  file's own timing; the row simply disappears into the same dial stack. -->
-                            <Grid MinHeight="46" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_playback_speed_for_animated_flash_images_gif}">
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_playback_speed_for_animated_flash_images_gif}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" MinWidth="120" SharedSizeGroup="RowLabel"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto" MinWidth="56"/>
                                 </Grid.ColumnDefinitions>
                                 <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_gif_speed}" Emblem="Fast"/>
-                                <Slider Grid.Column="1" Theme="{StaticResource PinkSlider}" x:Name="SliderGifSpeed" Minimum="0.25" Maximum="4" Value="1"
+                                <Slider Grid.Column="1" Theme="{StaticResource PinkSlider}" x:Name="SliderGifSpeed" feat:OptionSection.Setting="FlashGifSpeedMultiplier" Minimum="0.25" Maximum="4" Value="1"
                                         SmallChange="0.25" LargeChange="0.25" TickFrequency="0.25" IsSnapToTickEnabled="True"
                                         VerticalAlignment="Center" Margin="14,0"/>
                                 <rows:RowValue Grid.Column="2" x:Name="TxtGifSpeed" Text="1.0x"/>
                             </Grid>
+                            </feat:OptionSection>
 
+                            <feat:OptionSection Key="visuals.sound" Title="{loc:Str studio_section_sound}" Theme="Sound">
                             <!-- Link to Audio. Deliberately NOT SessionLock.Owned: killing sound is the one
                                  change a user most often needs to make RIGHT NOW. -->
-                            <Grid MinHeight="46" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_when_enabled_flash_duration_matches_audio_len}">
+                            <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_when_enabled_flash_duration_matches_audio_len}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
@@ -127,6 +131,7 @@
                                 <CheckBox Grid.Column="1" x:Name="ChkAudio"
                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>
                             </Grid>
+                            </feat:OptionSection>
                         </StackPanel>
                     </Grid>
                 </Border>
