@@ -68,7 +68,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             InitProgramTodayCard();   // the Training Programs "Today" card (SettingsTabView.ProgramToday.cs)
             InitializeMarqueeStrip(); // SettingsTabView.Marquee.cs
             InitTileTitles();         // SettingsTabView.TileTitles.cs (WPF ApplyModFeatureNames)
+            FeatureSection.SizeChanged += FeatureSection_SizeChanged;
         }
+
+        /// <summary>WPF SettingsTabView.xaml.cs:413-421: the mosaic section, its fog and dust and the card glows,
+        /// clipped to a 20 px rounded rectangle on every size change.</summary>
+        private void FeatureSection_SizeChanged(object? sender, SizeChangedEventArgs e)
+        {
+            if (sender is Control section && section.Bounds.Width > 0 && section.Bounds.Height > 0)
+                section.Clip = new RectangleGeometry(new Rect(0, 0, section.Bounds.Width, section.Bounds.Height))
+                    { RadiusX = FeatureSectionClipRadius, RadiusY = FeatureSectionClipRadius };
+        }
+
+        internal const double FeatureSectionClipRadius = 20;
 
         // ------------------------------------------------------------------------------
         // The real ports.

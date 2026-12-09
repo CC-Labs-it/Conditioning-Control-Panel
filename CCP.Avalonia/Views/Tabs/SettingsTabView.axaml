@@ -541,7 +541,21 @@
     <!-- * ? BOX = the daily free feature (DailyFreeService).          -->
     <!-- * VAULT = the Exclusives/Velvet Vault storefront, double-wide.-->
     <!-- ============================================================ -->
-    <Grid Grid.Column="1" Grid.Row="1" x:Name="VelvetFeatureGrid" Margin="5">
+    <!-- WPF SettingsTabView.xaml:555-558 (commits 25e75c1d3d, dd3fea759e): the outer section grid
+         (Margin 10,5,16,5) holds the fog and dust layer and is clipped to a 20 px rounded rectangle on
+         every size change (FeatureSection_SizeChanged), so the ambient art and the card glows stop at
+         the section's rounded edge; the tile grid sits inside it with Margin 6. -->
+    <Grid Grid.Column="1" Grid.Row="1" x:Name="FeatureSection" Margin="10,5,16,5">
+      <!-- ============================================================ -->
+      <!-- AMBIENT LAYER - the one looping FX on the whole Dashboard.    -->
+      <!-- Declared FIRST so it is the bottom of the section's z-order:  -->
+      <!-- the tiles paint their own opaque surfaces on top, so the fog  -->
+      <!-- and dust read through the gutters, never over a card face.    -->
+      <!-- AmbientFxCanvas is hit-test invisible by construction and runs -->
+      <!-- a self-stopping clock; the layers are started in code-behind.  -->
+      <!-- ============================================================ -->
+      <fx:AmbientFxCanvas x:Name="MosaicFx"/>
+    <Grid x:Name="VelvetFeatureGrid" Margin="6">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="*"/>
         <ColumnDefinition Width="*"/>
@@ -554,18 +568,6 @@
         <RowDefinition Height="*"/>
         <RowDefinition Height="*"/>
       </Grid.RowDefinitions>
-
-      <!-- ============================================================ -->
-      <!-- AMBIENT LAYER - the one looping FX on the whole Dashboard.    -->
-      <!-- Declared FIRST so it is the bottom of the grid's z-order: the -->
-      <!-- tiles paint their own opaque surfaces on top, so the fog and  -->
-      <!-- dust read through the gutters, never over a card face.        -->
-      <!-- AmbientFxCanvas is hit-test invisible by construction and runs -->
-      <!-- a self-stopping clock; the layers are started in code-behind.  -->
-      <!-- ============================================================ -->
-      <fx:AmbientFxCanvas x:Name="MosaicFx"
-                          Grid.Row="0" Grid.RowSpan="4"
-                          Grid.Column="0" Grid.ColumnSpan="4"/>
 
       <!-- The Title="" literals below are English design-time fallbacks only. At runtime
            MainWindow.ApplyModFeatureNames() overwrites every FX title with the mod-aware
@@ -989,6 +991,7 @@
                      VerticalAlignment="Center"/>
         </StackPanel>
       </Border>
+    </Grid>
     </Grid>
 
     <!-- RIGHT HALF — col 2 (after premium rail + feature grid).
