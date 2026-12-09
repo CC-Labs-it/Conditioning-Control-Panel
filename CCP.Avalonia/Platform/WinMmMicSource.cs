@@ -14,8 +14,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
     /// "System default" then every waveIn device by its product name; the saved NAME wins over the saved
     /// index, else device 0 (WPF ResolveDeviceNumber, #441b, through Core's ResolveInputDevice). Audio only
     /// lives in memory. Taken from parity/trunk 1fe230a1d, resolve rule put back to WPF's.
-    /// The shared SpeechEngine retains its high-pass/noise gate. The separate WPF sherpa wake
-    /// spotter is not ported; Vosk's closed grammar carries the wake word on this head.
+    /// The shared SpeechEngine retains its high-pass/noise gate. The sherpa wake spotter is made beside
+    /// this mic as beside the Linux one (PulseMicSource.Use creates a SherpaWakeSpotter for either).
     /// </summary>
     internal sealed class WinMmMicSource : IMicSource
     {

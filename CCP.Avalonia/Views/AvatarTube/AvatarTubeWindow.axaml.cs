@@ -584,8 +584,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// Next pose that actually loaded. WPF walked the four slots blindly and let a null Source
         /// blank the avatar for a beat; skipping the holes keeps a set that ships two PNGs cycling
         /// between those two instead of flickering to empty every other tick.
-        /// <para>ponytail: WPF's PoseTimer_Tick also picks a TALKING pose while a bubble is up.
-        /// That lives in Avatar.cs with the pose-to-mouth mapping and did not port.</para>
+        /// <para>WPF's PoseTimer_Tick (Avatar.cs:1472-1491) only cycles to the next pose, and never in portrait mode;
+        /// it picks no talking pose.</para>
         /// </summary>
         private CancellationTokenSource? _poseFade;
 
@@ -1193,8 +1193,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// own tube the way it renames her everywhere else.
         /// <para>Set from code rather than bound because a persona name has no static loc key, so
         /// this re-runs on LanguageChanged - see <see cref="OnTubeLanguageChanged"/>.</para>
-        /// <para>ponytail: WPF's third branch captions from the emotive-portrait manifest's SKIN
-        /// title. Portrait mode needs the crossfade layer that did not port.</para>
+        /// <para>WPF's third branch, the emotive-portrait manifest's SKIN title, is the first line here
+        /// (UpdatePortraitTitle in AvatarTubeWindow.Portrait.cs, with the portrait crossfade).</para>
         /// </summary>
         private void UpdateTitleDisplay()
         {
@@ -2007,10 +2007,9 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         /// <para>As WPF (ChatInput.cs:772), a send routes through the Core CompanionBrain (conversation
         /// history, memory) while UseCompanionBrain is on, its default, and takes the stateless call when
         /// it is off or the brain failed to build, with WPF's thinking bubble, double bounce and the asks
-        /// offer after a brain reply. The "user talked" signal feeds the memory chat counter (App.UserMessageSent).
-        /// ponytail: still missing - the companion-chat achievement listener on that signal
-        /// and the
-        /// enabled-phrases filter (App.CompanionPhrases).</para>
+        /// offer after a brain reply. The "user talked" signal (App.NotifyUserMessageSent) feeds the memory chat
+        /// counter and credits the companion-chat achievements (WPF GamificationBridge.cs:361-380); the tube's
+        /// own phrase picks go through the enabled-phrases filter (AwarenessReactionPhrases.Enabled).</para>
         /// </summary>
         internal async System.Threading.Tasks.Task SendChatAsync()
         {

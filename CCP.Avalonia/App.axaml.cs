@@ -2069,8 +2069,6 @@ namespace ConditioningControlPanel.Avalonia
             Views.Overlays.BrainDrainOverlay.CloseAll(); // WPF OverlayService.StopBrainDrainBlur :2571
         }
 
-        /// <summary>WPF App.OnAchievementUnlocked (App.xaml.cs:3815): one popup per unlock, shown at once.
-        /// ponytail: no sound, no Discord webhook - neither service exists on this head.</summary>
         // WPF ProgressionService.cs:104,162: achievements count settled XP from awards and claims.
         internal static Action<ProgressionBank.XpAward> SeedAchievementXp(AchievementEngine engine)
         {

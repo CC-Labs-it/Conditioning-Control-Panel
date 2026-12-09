@@ -1,6 +1,6 @@
 // Ported from ConditioningControlPanel/MainWindow/MainWindow.UiUpdates.cs (SetOfflineDisabled,
-// UpdateOfflineModeUI, DisconnectNetworkServices) and MainWindow.xaml.cs SyncOfflineModeState.
-// Not ported: Discord Rich Presence (no such service on this head).
+// UpdateOfflineModeUI, DisconnectNetworkServices) and MainWindow.xaml.cs SyncOfflineModeState,
+// Discord Rich Presence included (App.DiscordRpc, CCP.Core DiscordRichPresenceService).
 
 using System;
 using System.Linq;

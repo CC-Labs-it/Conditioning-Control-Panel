@@ -793,8 +793,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// that path on this head and the Launcher is the portable shell open.
         ///
         /// <para>The "open_assets" bark fires first, exactly where WPF fires it, through
-        /// <see cref="CoreBark"/>. Unseeded on this head, so it is silent here and voiced on
-        /// Windows.</para>
+        /// <see cref="CoreBark"/>, which Platform/BarkHead.cs seeds on this head (CoreBark.UiAction).</para>
         /// </summary>
         private async void BtnOpenAssetsFolder_Click(object? sender, RoutedEventArgs e)
         {

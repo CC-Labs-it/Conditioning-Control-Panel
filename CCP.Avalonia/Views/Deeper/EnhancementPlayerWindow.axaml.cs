@@ -104,7 +104,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
     /// <para><b>What is stubbed, and why.</b> Three families, each marked <c>ponytail:</c> at the
     /// call site:</para>
     /// <list type="bullet">
-    ///   <item><b>Services.</b> WebcamTracking remains WPF-side.
+    ///   <item><b>Services.</b> Eye tracking runs on this head's WebcamTracker (EnhancementPlayerWindow.Webcam.cs).
     ///         Local audio transport uses DeeperLocalAudio; editor jumps are wired below.
     ///         The library tier and embedded promotion use the shell's one EnhancementLibrary. EnhancementHostService and DeeperFetcher no longer block anything: the host's
     ///         load path is EnhancementSerializer + EnhancementValidator, both public in Core, and
@@ -1105,22 +1105,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
 
         private void BtnEyeTracking_Click()
         {
-            // ponytail: needs WebcamTrackingService (start/stop, IsConsentCurrent), which is
-            // head-only at ConditioningControlPanel/Services/Webcam/WebcamTrackingService.cs.
-            // Left whole rather than half-restored ON PURPOSE: the portable half of this button is
-            // the label and the pill, and a button that reads "eye tracking: on" with no camera
-            // open is worse than a button that does nothing. Restore the consent gate and the
-            // camera together or not at all.
-            //
-            // ONE HALF OF THE OLD REASON IS NOW WRONG and is corrected rather than deleted, because
-            // it is the kind of claim that gets copied: "the first-time consent prompt this head
-            // has no MessageBox for". Views/Dialogs/MessageDialog exists and ConfirmAsync is
-            // exactly that prompt. The prompt is not the blocker; the tracker is. Note also that
-            // the gate must be AWAITED - a straight transcription of the WPF prompt flips the
-            // toggle before the answer lands, which turns a consent gate into a no-op.
-            // Keys the WPF prompts use: deeper_player_eye_tracking_unavailable / _first_time /
-            // _confirm_start / _start_failed_fmt.
-            Log.Debug("EnhancementPlayer(Avalonia): eye tracking toggle is a stub");
+            // The eye-tracking toggle itself is EyeTracking_Click in EnhancementPlayerWindow.Webcam.cs (the XAML's
+            // Click): WebcamTracker start and stop, the awaited consent gate and WPF's prompts. This second
+            // handler on the same button only notes the press in the debug log.
+            Log.Debug("EnhancementPlayer(Avalonia): eye tracking pressed");
         }
 
         private void AdjustVideoZoom(double delta)
@@ -2061,9 +2049,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             ClearHint();
             _ownLibrary?.Dispose();   // the shell's library is the shell's to dispose
             _ownLibrary = null;
-            // ponytail: the WPF teardown also unsubscribed the player/webcam singletons, stopped a
-            // webcam this session had started, disposed the video time source. Those head services do not
-            // exist here. The web view itself is disposed with the visual tree.
+            // The rest of WPF's teardown lives in the partials: the webcam unsubscribe and the stop of a webcam
+            // this session started are in EnhancementPlayerWindow.Webcam.cs OnClosed, and the time source and
+            // rule host are unbound in EnhancementPlayerWindow.Speak.cs. The web view is disposed with the visual tree.
         }
 
         // ====================================================================================
