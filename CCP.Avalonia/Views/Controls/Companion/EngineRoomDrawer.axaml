@@ -172,7 +172,7 @@
                             Command="{ReflectionBinding TestConnectionCommand}">
                         <TextBlock Text="{ReflectionBinding #Root.Strings.LocBtnTest}"/>
                     </Button>
-                    <Button Theme="{StaticResource CmpGrayButtonStyle}"
+                    <Button x:Name="CloudDailyLimit" Theme="{StaticResource CmpGrayButtonStyle}"
                             Command="{ReflectionBinding DailyLimitCommand}">
                         <TextBlock Text="{ReflectionBinding DailyLimitLabel}"/>
                     </Button>

@@ -58,8 +58,32 @@ public sealed class CompanionV2ChromeTests
 
             if (diary.ForgetConfirm.ArmCommand.CanExecute(null)) diary.ForgetConfirm.ArmCommand.Execute(null);
             Dispatcher.UIThread.RunJobs();
-            Save(w, "3-memory-diary-v2.png");        }
+            Save(w, "3-memory-diary-v2.png");
+        }
         finally { w.Close(); Dispatcher.UIThread.RunJobs(); }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task The_engine_room_hides_the_cloud_daily_limit_and_names_an_unreachable_custom_provider() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        EnsureApp();
+        // WPF EngineRoomDrawer.xaml.cs:15-16: only the cloud row's daily-limit button goes; the local row keeps its own.
+        var drawer = new EngineRoomDrawer();
+        Assert.False(drawer.FindControl<Button>("CloudDailyLimit")!.IsVisible);
+
+        // WPF MainWindow.Patreon.cs:427-442.
+        var vm = EngineRoomVm.CreatePreview(drawer, "Collapsed");
+        vm.Provider = ConditioningControlPanel.Views.Controls.Companion.CompanionProviderMode.Custom;
+        vm.ApplyStatus(available: false, remaining: -1);
+        Assert.Equal(Loc.Get("label_ai_custom_error"), vm.StatusLine);
+        Assert.False(vm.IsHealthy);
+        vm.Provider = ConditioningControlPanel.Views.Controls.Companion.CompanionProviderMode.LocalOllama;
+        vm.ApplyStatus(available: false, remaining: -1);
+        Assert.Equal(Loc.Get("label_ai_initializing"), vm.StatusLine);
+        vm.Provider = ConditioningControlPanel.Views.Controls.Companion.CompanionProviderMode.Custom;
+        vm.ApplyStatus(available: true, remaining: 12);
+        Assert.Equal(Loc.GetF("companion_engine_status_ready_fmt", 12), vm.StatusLine);
         return Task.CompletedTask;
     });
 }
