@@ -225,6 +225,9 @@ public sealed class SharedDeeperThemeTests
         try
         {
             var toggle = view.FindControl<CheckBox>("ChkRandomize")!;
+            // WPF 7.4.5: the switch sits in the Extras OptionSection, closed by default; open it (IsOpen alone never writes the remembered state).
+            var extras = toggle.GetVisualAncestors().OfType<global::ConditioningControlPanel.Avalonia.Views.Features.OptionSection>().First();
+            extras.IsOpen = true; Dispatcher.UIThread.RunJobs();
             Assert.Same(Theme("ToggleStyle"), toggle.Theme);
             var thumb = toggle.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "thumb");
             var clock = new StepClock();

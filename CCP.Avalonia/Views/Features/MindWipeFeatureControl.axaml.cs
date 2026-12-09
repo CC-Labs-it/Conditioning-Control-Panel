@@ -48,7 +48,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             Loaded += (_, _) => RebindToCurrentSettings();
             Unloaded += (_, _) => Unhook();
 
-            Helpers.ModArt.BindFeaturePlates(this, "features/Mind_Wipers.png", HeroArt, SideArt);
+            Helpers.ModArt.BindFeaturePlates(this, "features/Mind_Wipers.png", HeroArt, SideArtPlate); // 7.4.5: the side card shows the live preview; the art is parked
 
             RebindToCurrentSettings();
         }
@@ -85,7 +85,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             {
                 ChkEnable.IsChecked = s.MindWipeEnabled;
                 SliderFreq.Value = s.MindWipeFrequency;
-                TxtFreq.Text = $"{s.MindWipeFrequency}/h";
+                TxtFreq.Text = s.MindWipeFrequency.ToString(); // Readable Rows: the unit sits under it (WPF 7.4.5)
                 SliderVolume.Value = s.MindWipeVolume;
                 TxtVolume.Text = $"{s.MindWipeVolume}%";
                 ChkLoop.IsChecked = s.MindWipeLoop;
@@ -131,7 +131,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             if (_isLoading) return;
             var s = CoreSettings.Current;
             var v = (int)e.NewValue;
-            TxtFreq.Text = $"{v}/h";
+            TxtFreq.Text = v.ToString();
             if (s.MindWipeFrequency == v) return;
             s.MindWipeFrequency = v;
             CoreMindWipe.UpdateSettings(s.MindWipeFrequency, s.MindWipeVolume / 100.0);

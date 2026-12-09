@@ -47,7 +47,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             InitializeComponent();
             SuperBoxMain.Body = global::ConditioningControlPanel.Avalonia.Controls.Super.SuperPageRows.LightsDown();   // the gold box's own rows (WPF SuperRows)
             _heroWash = VideoHeroArt.Background;
-            _sideWash = VideoSideArt.Background;
+            _sideWash = VideoSideArtPlate.Background; // 7.4.5: art parked in the preview card's Tag
 
             ChkEnable.IsCheckedChanged += ChkEnable_Changed;
             CmbMonitor.DropDownOpened += (_, _) => PopulateMonitors();
@@ -169,7 +169,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         {
             // WPF Features/VideoFeatureControl.xaml.cs:563-586, .xaml:18/403: decode, paint, mod repaint.
             Paint(VideoHeroArt, ref _heroArt, 480, true);
-            Paint(VideoSideArt, ref _sideArt, 800, false);
+            Paint(VideoSideArtPlate, ref _sideArt, 800, false);
         }
 
         private static void Paint(Border plate, ref Bitmap? previous, int width, bool hero)
@@ -189,7 +189,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         private void ClearFeatureArt()
         {
             VideoHeroArt.Background = _heroWash;
-            VideoSideArt.Background = _sideWash;
+            VideoSideArtPlate.Background = _sideWash;
             _heroArt?.Dispose(); _sideArt?.Dispose();
             _heroArt = _sideArt = null;
         }

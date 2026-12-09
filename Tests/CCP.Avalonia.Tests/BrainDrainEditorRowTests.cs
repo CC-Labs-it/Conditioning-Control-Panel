@@ -50,7 +50,7 @@ public sealed class BrainDrainEditorRowTests
             void Check(object expected)
             {
                 Assert.Equal(expected, Read());
-                if (slider) Assert.Equal($"{expected}%", card.FindControl<TextBlock>(label!)!.Text);
+                if (slider) Assert.Equal($"{expected}%", card.FindControl<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>(label!)!.Text);
             }
             try
             {

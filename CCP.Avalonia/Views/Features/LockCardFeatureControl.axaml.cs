@@ -59,7 +59,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             Loaded += (_, _) => RebindToCurrentSettings();
             Unloaded += (_, _) => Unhook();
 
-            Helpers.ModArt.BindFeaturePlates(this, "features/Phrase_Lock.png", HeroArt, SideArt);
+            Helpers.ModArt.BindFeaturePlates(this, "features/Phrase_Lock.png", HeroArt, SideArtPlate); // 7.4.5: the side card shows the live preview; the art is parked
 
             RebindToCurrentSettings();
         }

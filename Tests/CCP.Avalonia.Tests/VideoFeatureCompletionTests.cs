@@ -95,7 +95,7 @@ public sealed class VideoFeatureCompletionTests
             Setup();
             var card = new VideoFeatureControl();
             var hero = card.FindControl<Border>("VideoHeroArt")!;
-            var side = card.FindControl<Border>("VideoSideArt")!;
+            var side = card.FindControl<Border>("VideoSideArtPlate")!;
             Assert.NotNull(hero);
             Assert.NotNull(side);
             var heroWash = hero.Background;

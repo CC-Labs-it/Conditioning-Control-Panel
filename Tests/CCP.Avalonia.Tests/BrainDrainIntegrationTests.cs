@@ -189,7 +189,6 @@ public sealed class BrainDrainIntegrationTests
     {
         var card = new BrainDrainFeatureControl(); owner.Content = card;
         Assert.Equal(OperatingSystem.IsWindows(), card.FindControl<Grid>("CaptureRow")!.IsVisible);
-        Assert.Equal(OperatingSystem.IsWindows(), card.FindControl<Border>("CaptureDivider")!.IsVisible);
         return Task.CompletedTask;
     });
     // WPF BrainDrainLayer.cs:113-116: the tier caps both refresh requests.

@@ -52,7 +52,7 @@ public sealed class LockCardRepeatShapePanelTests
             Assert.True(F<Grid>("RowRepeatsMin").IsVisible);
             Assert.True(s.LockCardRandomRepeats);
             Assert.Equal(2, s.LockCardRepeatsMin);
-            Assert.Equal("2x", F<TextBlock>("TxtRepeatsMin").Text);
+            Assert.Equal("2x", F<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtRepeatsMin").Text);
 
             // Match by length: hides Repeats + random, shows the length dials.
             F<CheckBox>("ChkTargetLength").IsChecked = true;
@@ -64,7 +64,7 @@ public sealed class LockCardRepeatShapePanelTests
             Assert.False(F<Grid>("RowRandomRepeats").IsVisible);
             Assert.False(F<Grid>("RowRepeatsMin").IsVisible);
             Assert.True(F<Grid>("RowTargetLength").IsVisible);
-            Assert.Equal("\u00B10", F<TextBlock>("TxtTargetVariance").Text);
+            Assert.Equal("\u00B10", F<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtTargetVariance").Text);
 
             // The Test button's card owes ceil(120 / 9) = 14 repeats, not the flat slider.
             F<Button>("BtnTest").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

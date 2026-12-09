@@ -268,7 +268,7 @@ public sealed class SpiralFinishTests
                 CoreMods.RaiseModChanged(null, new ModPackage(new ModManifest(), null, false));
                 Dispatcher.UIThread.RunJobs();
                 var hero = (ImageBrush)card.FindControl<Border>("HeroArt")!.Background!;
-                var side = (ImageBrush)card.FindControl<Border>("SideArt")!.Background!;
+                var side = (ImageBrush)card.FindControl<Border>("SideArtPlate")!.Background!;
                 Assert.Equal(400, ((Bitmap)hero.Source!).PixelSize.Height);
                 Assert.Same(hero.Source, side.Source);
                 var gallery = card.FindControl<WrapPanel>("SpiralLibraryPanel")!;

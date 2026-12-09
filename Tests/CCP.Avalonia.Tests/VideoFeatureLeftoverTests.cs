@@ -47,7 +47,7 @@ public sealed class VideoFeatureLeftoverTests
                 Assert.NotNull(hero.Source);
                 Assert.Equal(0.9, hero.Opacity, 3);
                 Assert.Equal(AlignmentX.Right, hero.AlignmentX);
-                var side = Assert.IsType<ImageBrush>(card.FindControl<Border>("VideoSideArt")!.Background);
+                var side = Assert.IsType<ImageBrush>(card.FindControl<Border>("VideoSideArtPlate")!.Background);
                 Assert.NotNull(side.Source);
             }
             finally { owner.Close(); }
@@ -97,7 +97,7 @@ public sealed class VideoFeatureLeftoverTests
             Assert.Equal(before + 1, ModChangedCount());
 
             var hero = Assert.IsType<ImageBrush>(card.FindControl<Border>("VideoHeroArt")!.Background);
-            var side = Assert.IsType<ImageBrush>(card.FindControl<Border>("VideoSideArt")!.Background);
+            var side = Assert.IsType<ImageBrush>(card.FindControl<Border>("VideoSideArtPlate")!.Background);
             Assert.Equal(0.9, hero.Opacity);
             Assert.Equal(AlignmentX.Right, hero.AlignmentX);
             Assert.Equal(Stretch.UniformToFill, side.Stretch);
@@ -115,7 +115,7 @@ public sealed class VideoFeatureLeftoverTests
                 CoreMods.RaiseModChanged(null, new ModPackage(new ModManifest(), null, false));
                 Dispatcher.UIThread.RunJobs();
                 Assert.Equal(240, Height((ImageBrush)card.FindControl<Border>("VideoHeroArt")!.Background!));
-                Assert.Equal(400, Height((ImageBrush)card.FindControl<Border>("VideoSideArt")!.Background!));
+                Assert.Equal(400, Height((ImageBrush)card.FindControl<Border>("VideoSideArtPlate")!.Background!));
 
                 window.Content = null; // off screen: unsubscribed
                 Assert.Equal(before, ModChangedCount());
