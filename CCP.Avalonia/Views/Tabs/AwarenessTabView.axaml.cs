@@ -109,12 +109,33 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
 
             // Tabs are shown and hidden rather than rebuilt, so re-read on every show: the master
             // switch is [JsonIgnore] session state and the app list can be edited elsewhere.
-            AttachedToVisualTree += (_, _) => { AttachPulseFeed(); AttachPresetEvents(); SyncAwarenessTabUi(); };
-            DetachedFromVisualTree += (_, _) => { DetachPulseFeed(); DetachPresetEvents(); };
+            AttachedToVisualTree += (_, _) => { AttachPulseFeed(); AttachPresetEvents(); AttachPortalNotice(); SyncAwarenessTabUi(); };
+            DetachedFromVisualTree += (_, _) => { DetachPulseFeed(); DetachPresetEvents(); DetachPortalNotice(); };
             PropertyChanged += (_, e) =>
             {
                 if (e.Property == IsVisibleProperty && IsVisible) SyncAwarenessTabUi();
             };
+        }
+
+        private bool _portalNoticeSubscribed;
+
+        private void AttachPortalNotice()
+        {
+            if (_portalNoticeSubscribed) return;
+            Platform.ScreenOcrService.PortalRefused += SyncPortalRefusalNotice;
+            _portalNoticeSubscribed = true;
+        }
+
+        private void DetachPortalNotice()
+        {
+            Platform.ScreenOcrService.PortalRefused -= SyncPortalRefusalNotice;
+            _portalNoticeSubscribed = false;
+        }
+
+        internal void SyncPortalRefusalNotice()
+        {
+            AwarenessOcrPortalNotice.IsVisible =
+                Platform.ScreenOcrService.IsLinuxPlatform() && Platform.ScreenOcrService.PortalRefusalNotified;
         }
 
         // ------------------------------------------------------------------ seed
@@ -163,6 +184,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 AwarenessAppListPanel.IsVisible = s.KeywordTriggerAppScope != AwarenessAppScope.Everywhere;
 
                 UpdateStatusIndicator(masterOn);
+                SyncPortalRefusalNotice();
                 RefreshAwarenessPulseFeed();
                 RefreshAwarenessPresetCards();
                 RefreshAwarenessSeenAppChips();

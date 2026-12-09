@@ -10163,5 +10163,6 @@
   "btn_subliminal_messages": "消息",
   "setting_lockcard_solve_by_voice": "语音解锁",
   "title_home_profile_signed_out": "已退出主页中的网站",
-  "msg_home_profile_signed_out": "主页现在使用独立的浏览器配置文件，因此你已退出在主页中使用的网站。请在主页中重新登录。你的 CCP 账户、设置和进度不受影响。"
+  "msg_home_profile_signed_out": "主页现在使用独立的浏览器配置文件，因此你已退出在主页中使用的网站。请在主页中重新登录。你的 CCP 账户、设置和进度不受影响。",
+  "awareness_ocr_portal_refused": "Wayland 屏幕捕获权限已取消。在重新启动 CCP 之前，屏幕 OCR 将保持关闭状态。"
 }

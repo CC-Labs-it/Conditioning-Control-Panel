@@ -9662,5 +9662,6 @@
   "btn_subliminal_messages": "메시지",
   "setting_lockcard_solve_by_voice": "음성으로 풀기",
   "title_home_profile_signed_out": "홈의 웹사이트에서 로그아웃됨",
-  "msg_home_profile_signed_out": "이제 홈에 전용 브라우저 프로필이 있어 홈에서 사용하던 웹사이트에서 로그아웃되었습니다. 홈에서 다시 로그인하세요. CCP 계정, 설정, 진행 상황은 그대로입니다."
+  "msg_home_profile_signed_out": "이제 홈에 전용 브라우저 프로필이 있어 홈에서 사용하던 웹사이트에서 로그아웃되었습니다. 홈에서 다시 로그인하세요. CCP 계정, 설정, 진행 상황은 그대로입니다.",
+  "awareness_ocr_portal_refused": "Wayland에서 화면 캡처 권한이 취소되었습니다. CCP를 다시 시작할 때까지 화면 OCR은 꺼진 상태로 유지됩니다."
 }

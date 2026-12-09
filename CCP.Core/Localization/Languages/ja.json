@@ -9662,5 +9662,6 @@
   "btn_subliminal_messages": "メッセージ",
   "setting_lockcard_solve_by_voice": "音声で解除",
   "title_home_profile_signed_out": "ホームのサイトからログアウトしました",
-  "msg_home_profile_signed_out": "ホームに専用のブラウザープロファイルができたため、ホームで使っているサイトからログアウトしました。ホームでもう一度ログインしてください。CCP のアカウント、設定、進行状況はそのままです。"
+  "msg_home_profile_signed_out": "ホームに専用のブラウザープロファイルができたため、ホームで使っているサイトからログアウトしました。ホームでもう一度ログインしてください。CCP のアカウント、設定、進行状況はそのままです。",
+  "awareness_ocr_portal_refused": "Waylandでの画面キャプチャ権限がキャンセルされました。CCPを再起動するまで画面OCRはオフのままになります。"
 }

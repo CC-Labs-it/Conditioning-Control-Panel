@@ -324,6 +324,16 @@
                                                   IsCheckedChanged="ChkAwarenessOcr_Changed"/>
                                     </Grid>
 
+                                    <!-- Linux-only notice shown once Wayland screenshot portal capture is refused. -->
+                                    <Border x:Name="AwarenessOcrPortalNotice" IsVisible="False"
+                                            Background="#2A2A4A" BorderBrush="#66FFB84E" BorderThickness="1"
+                                            CornerRadius="8" Padding="10,8" Margin="0,4,0,2">
+                                        <TextBlock x:Name="TxtAwarenessOcrPortalNotice"
+                                                   Text="{loc:Str awareness_ocr_portal_refused}"
+                                                   Foreground="#FFB84E" FontSize="11" TextWrapping="Wrap"
+                                                   AutomationProperties.LiveSetting="Polite"/>
+                                    </Border>
+
                                     <Border Height="1" Background="{DynamicResource GlassBorderBrush}" Margin="0,6"/>
 
                                     <Grid Height="34" Background="Transparent">
