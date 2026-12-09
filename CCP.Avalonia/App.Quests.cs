@@ -8,7 +8,7 @@ namespace ConditioningControlPanel.Avalonia;
 
 public partial class App
 {
-    // WPF Services/Progression/AchievementService.cs:750 and SkillTreeService.cs:461-527.
+    // WPF Services/Progression/AchievementService.cs:750-751 and SkillTreeService.cs:461-527.
     internal static void WireQuestRewards(SessionRunner? runner)
     {
         CoreQuests.CheckPerfectWeekBonusProvider = () =>
@@ -51,9 +51,15 @@ public partial class App
                 Achievements?.TrackSessionComplete(session.Name, runner.StoppedElapsed.TotalMinutes,
                     !runner.StartPanicKey, runner.StartStrictLock);
                 Quests?.TrackSessionCompleted();
+                // WPF AchievementService.TrackSessionComplete:751, after the quest credit: Circe's tab books a
+                // finished session (inert unless Chaster is linked and the row is priced). Never an abandoned one.
+                SessionChasterNote();
             };
         }
     }
+
+    /// <summary>WPF <c>App.Chaster?.Note("session")</c>; tests swap it.</summary>
+    internal static System.Action SessionChasterNote = () => ChasterNote("session");
 
     // WPF Services/Progression/SkillTreeService.cs:535-563 creates one popup per bonus.
     // Register these new surfaces for panic as well.
