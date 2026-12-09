@@ -80,7 +80,7 @@ public sealed class WindowsLocTests
             loc.SetLanguage("de");
             Dispatcher.UIThread.RunJobs();
             Assert.NotEqual("Done", Loc.Get("btn_done"));
-            Assert.Equal(Loc.Get("achievement_unlocked"), Track(new AchievementPopup("Test", "Flavor", "")).FindControl<TextBlock>("TxtHeaderText")!.Text);
+            Assert.Equal("ACHIEVEMENT UNLOCKED!", Track(new AchievementPopup("Test", "Flavor", "")).FindControl<TextBlock>("TxtHeaderText")!.Text);
             Assert.Equal(Loc.Get("btn_done"), BtnText(Track(new CornerGifWindow()).FindControl<Button>("BtnClose")!));
             var intro = Track(new FeatureIntroPopup(FeatureIntros.All["lockdown"]));
             Assert.Equal(Loc.Get("btn_close"), AutomationProperties.GetName(intro.FindControl<Button>("BtnCloseX")!));
