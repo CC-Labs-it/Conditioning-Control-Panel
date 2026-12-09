@@ -9505,7 +9505,7 @@
   "companion_milestone_body": "{0} reached Level {1}!",
   "companion_milestone_max_title": "MAX LEVEL!",
   "companion_milestone_max_body": "{0} has reached maximum level!",
-  "companion_wake_greeting": "Good morning.",
+  "companion_wake_greeting": "Good morning~!",
   "set2_cursor_enabled": "Debug cursor enabled. Tracking must be running and calibrated for the dot to appear.",
   "set2_cursor_hidden": "Debug cursor hidden.",
   "set2_cursor_unavailable": "Debug cursor unavailable: this platform cannot provide a transparent click-through overlay.",

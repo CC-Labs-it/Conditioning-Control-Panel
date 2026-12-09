@@ -37,8 +37,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 // WPF LauncherCatalogue.cs:298: the Arcademy behind DoorAvailable (ArcademyExposed here), padlocked below
                 // Lab (LabOk); Launch runs the Lab demand and the audio-only refusal (GameWindow.ArcademyGate).
                 ["arcademy"] = (ArcademyLocked, _ => Games.GameWindow.Launch("arcademy")),
-                // Graded Intake (WPF IntakePassService.CanStartIntake); locked still opens the tab's gate.
-                ["intake"] = (() => !(CoreEntitlement.HasLab || CoreEntitlement.IsIntakePassAvailable),
+                // Graded Intake: WPF LauncherCatalogue.cs:311 !IntakePass.CanStartIntake (Basic or Prime, or a free
+                // account's unspent weekly pass); locked still opens the tab's gate.
+                ["intake"] = (() => !App.IntakePass.CanStartIntake,
                               panel => panel.ShowTab("gradedintake")),
                 // WPF BreakoutHostService.LaunchDemo: free, no account; Play opens it via LaunchGameWindow.
                 ["breakoutdemo"] = (() => false, _ => Games.GameWindow.Launch("breakoutdemo")),

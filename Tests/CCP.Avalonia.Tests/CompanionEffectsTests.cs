@@ -84,6 +84,44 @@ public sealed class CompanionEffectsTests
         }
     }
 
+    /// <summary>Audit c19 item 2: each game's offer follows WPF's own launcher entry. T&amp;C is offered only with its
+    /// game tree on disk (WPF LauncherCatalogue.cs:250), and the Graded Intake opens for a Basic account whose weekly
+    /// pass is spent, because WPF locks it on !IntakePass.CanStartIntake (:311), not below Prime.</summary>
+    [Fact]
+    public void GameOffersFollowWpfAvailabilityAndIntakeLock()
+    {
+        var saved = (CoreSettings.ServiceProvider, CoreAccount.IsLoggedInProvider, CoreAccount.HasPremiumAccessProvider,
+            CoreAccount.HasLabAccessProvider, CoreEntitlement.HasLabProvider, CoreEntitlement.HasPremiumProvider,
+            ConditioningControlPanel.Avalonia.Views.Games.GameWindow.TcTreePresent);
+        try
+        {
+            var service = new SettingsService();
+            CoreSettings.ServiceProvider = () => service;
+            CoreAccount.IsLoggedInProvider = () => true;
+            CoreAccount.HasPremiumAccessProvider = () => true;    // Basic
+            CoreAccount.HasLabAccessProvider = () => false;
+            CoreEntitlement.HasPremiumProvider = () => true;
+            CoreEntitlement.HasLabProvider = () => false;
+            service.Current.IntakePassSpentWeek = ConditioningControlPanel.Services.IntakePassService.CurrentWeekKey();
+            var all = CompanionEffects.Activities();
+            Assert.True(all.Single(a => a.Id == "game.intake").Allowed);
+            var tc = all.Single(a => a.Id == "game.tc");
+            ConditioningControlPanel.Avalonia.Views.Games.GameWindow.TcTreePresent = () => false;
+            Assert.False(tc.Allowed);
+            ConditioningControlPanel.Avalonia.Views.Games.GameWindow.TcTreePresent = () => true;
+            Assert.True(tc.Allowed);
+            CoreAccount.HasPremiumAccessProvider = () => false;   // free, pass spent: the tile's padlock
+            CoreEntitlement.HasPremiumProvider = () => false;
+            Assert.False(all.Single(a => a.Id == "game.intake").Allowed);
+        }
+        finally
+        {
+            (CoreSettings.ServiceProvider, CoreAccount.IsLoggedInProvider, CoreAccount.HasPremiumAccessProvider,
+                CoreAccount.HasLabAccessProvider, CoreEntitlement.HasLabProvider, CoreEntitlement.HasPremiumProvider,
+                ConditioningControlPanel.Avalonia.Views.Games.GameWindow.TcTreePresent) = saved;
+        }
+    }
+
     /// <summary>Audit #1982: a refused AI pink filter (nothing could show) leaves the user's saved
     /// Pink filter switch and opacity exactly as they were.</summary>
     [Fact]
