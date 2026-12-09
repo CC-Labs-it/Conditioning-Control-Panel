@@ -75,6 +75,21 @@ public sealed class DashboardDecorationTests
         Assert.True(badge.IsVisible); Assert.Equal(.55, glow.Opacity, 3);
     });
 
+    // WPF SettingsTabView.xaml:1030-1032: the NEW TODAY badge wears its own gold halo
+    // (DropShadowEffect #FFD54A, Blur 10, Opacity 0.85); here a BoxShadow, never an Effect on a tile.
+    [Fact]
+    public Task MysteryBadgeWearsWpfsGoldHaloAsABoxShadow() => WithShell((shell, tab, time) =>
+    {
+        var badge = tab.FindControl<Border>("MysteryBadge")!;
+        Assert.Null(badge.Effect);
+        Assert.Equal(1, badge.BoxShadow.Count);
+        var shadow = badge.BoxShadow[0];
+        Assert.Equal(Color.FromArgb(0xD9, 0xFF, 0xD5, 0x4A), shadow.Color);
+        Assert.Equal(10, shadow.Blur);
+        Assert.Equal(0, shadow.OffsetX); Assert.Equal(0, shadow.OffsetY); Assert.Equal(0, shadow.Spread);
+        Assert.False(shadow.IsInset);
+    });
+
     [Fact]
     public Task MysteryRevealUsesDailyFeatureAndPremiumTierRules() => WithShell((shell, tab, time) =>
     {

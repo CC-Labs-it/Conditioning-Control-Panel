@@ -892,12 +892,13 @@
 
       <!-- The badge sits OUTSIDE the flip host so it stays legible while the plate is edge-on
            mid-turn. Top-right because the FREE TODAY price tag owns the card's top-left.
-           No BoxShadow on the scaling badge (MysteryGlow behind it provides the gold halo without
-           re-rasterizing a shadow at 30 Hz). -->
+           Its own gold halo is WPF's DropShadowEffect #FFD54A, Blur 10, Opacity 0.85
+           (SettingsTabView.xaml:1030-1032), drawn here as a BoxShadow: never an Effect on a tile. -->
       <Border x:Name="MysteryBadge"
               Grid.Row="1" Grid.Column="0" ZIndex="12" IsHitTestVisible="False"
               HorizontalAlignment="Right" VerticalAlignment="Top"
               Margin="0,2,2,0" Padding="8,3,8,4" CornerRadius="8"
+              BoxShadow="0 0 10 0 #D9FFD54A"
               RenderTransformOrigin="50%,50%">
         <Border.Background>
           <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
@@ -1437,9 +1438,9 @@
       <Border x:Name="AccountStrip" Grid.Row="2" CornerRadius="12" Padding="9,6"
               Background="{DynamicResource ElevatedSurfaceBrush}"
               BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1">
-        <Grid ColumnDefinitions="*,Auto,Auto,Auto">
+        <Grid ColumnDefinitions="*,Auto,Auto">
           <!-- The ledge's lit top (WPF SettingsTabView.xaml:1946): the raised sheen, under every control. -->
-          <Border x:Name="AccountStripSheen" Grid.ColumnSpan="4" Margin="-9,-6" CornerRadius="11" IsHitTestVisible="False" Background="{DynamicResource DepthRaisedSheen}"/>
+          <Border x:Name="AccountStripSheen" Grid.ColumnSpan="3" Margin="-9,-6" CornerRadius="11" IsHitTestVisible="False" Background="{DynamicResource DepthRaisedSheen}"/>
           <!-- The logged-out and logged-in faces share ONE cell (Login.cs flips the two). -->
           <Grid Grid.Column="0" Margin="0,0,10,0">
             <Button x:Name="BtnUnifiedLogin"
