@@ -1,9 +1,11 @@
 // PORTED from ConditioningControlPanel/Services/Tc/TcHostService.Expo.cs (main 6dca5d6d5b, 1dbdeaebae): the Llama Expo
 // download (Contract v2 TRANSMISSION). It starts only on the page's expo-fetch, resumes through Core ResumableDownload,
 // checks the sha256 before the unpack, refuses zip-slip, writes the ready stamp last. expo-cancel, close and panic stop
-// it and keep the partial. Nothing from the pack is ever run. WPF maps the folder as https://ccp.expo/; here it is
-// WebAssetServer's "ccp.expo/" prefix on the page's own loopback origin, so the base is http, which the page refuses:
-// until it accepts it, the Expo is not offered (TcExpoBaseAccepted; docs/avalonia-decisions.html 2026-12-06).
+// it and keep the partial. Nothing from the pack is ever run. WPF maps the folder as https://ccp.expo/; on Windows this
+// head does the same on the window's own WebView2 core (Platform/TcExpoVirtualHost). WebKitGTK has no https virtual host,
+// so on Linux (and on a Windows engine with no core yet) the base is WebAssetServer's "ccp.expo/" prefix on the page's own
+// loopback origin, which the page's expoBaseOk takes on desktop (Assets/web/fuzz/ui/edition.js; docs/avalonia-decisions.html
+// 2026-12-09-tc-expo-offered, which replaces 2026-12-06-tc-expo-not-offered).
 using System;
 using System.IO;
 using System.IO.Compression;
@@ -28,19 +30,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         /// <summary>Test seam: where packs live (WPF ContentLocator.ContentRoot).</summary>
         internal static Func<string> TcExpoContentRoot { get; set; } = () => ContentLocator.ContentRoot;
 
-        /// <summary>The page's expoBaseOk (Assets/web/fuzz/ui/edition.js:32) takes only an https base and this head serves http,
-        /// so the Expo is not offered: no card, no download, no 131 MB that never opens. Test seam.</summary>
-        internal static Func<string, bool> TcExpoBaseAccepted { get; set; } =
-            b => b.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+        /// <summary>Test seam: maps the ready folder as https://ccp.expo/ on this window's engine (WPF MapExpo). False where the
+        /// engine cannot (WebKitGTK, no core yet): the page then gets the loopback base.</summary>
+        internal static Func<global::Avalonia.Platform.IPlatformHandle?, string, bool> TcExpoMapHost { get; set; } = TcExpoVirtualHost.Map;
 
-        /// <summary>Full edition and a base the page takes.</summary>
-        private bool TcExpoOffered => TcRules.IsFull(_tcEdition) && TcExpoBaseAccepted(TcExpoBase);
+        /// <summary>The full edition is offered the Expo, as in WPF (TcHostService.Expo.cs ExpoCap).</summary>
+        private bool TcExpoOffered => TcRules.IsFull(_tcEdition);
 
         private TcExpoState _tcExpo = TcExpoState.Absent;
         private TcExpoManifest? _tcExpoManifest;
         private CancellationTokenSource? _tcExpoCts;
         private int _tcExpoRun;
-        private string? _tcExpoServing;
+        private string? _tcExpoServing, _tcExpoFolder;
+        private bool _tcExpoVirtual;
         private DateTime? _tcExpoSentUtc;
         private int _tcExpoSentPct = -1;
         private DateTime _tcExpoOpenedUtc;
@@ -48,7 +50,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
 
         internal TcExpoState TcExpo => _tcExpo;
         private static string TcExpoRoot => TcExpoContentRoot();
-        private string TcExpoBase => Server().ExpoBase;
+
+        /// <summary>The base the page loads the ready pack from: https://ccp.expo/ once this window's engine maps it (Windows),
+        /// else the page's own loopback origin + ccp.expo/. Asked only for a ready pack (caps.expo and expo-ready).</summary>
+        internal string TcExpoBase()
+        {
+            if (!_tcExpoVirtual && _tcExpoFolder != null && _tcOpen && !_closing)
+            {
+                try { _tcExpoVirtual = TcExpoMapHost(Web.NativeView?.TryGetPlatformHandle(), _tcExpoFolder); }
+                catch (Exception ex) { Log.Debug("Tc: ccp.expo mapping: {E}", ex.Message); }
+            }
+            return _tcExpoVirtual ? TcRules.ExpoBase : Server().ExpoBase;
+        }
 
         /// <summary>Records the last HTTP status (redirects followed), so a 404 on the zip reads as refused.</summary>
         private sealed class TcExpoStatus : DelegatingHandler
@@ -150,7 +163,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
 
         /// <summary><c>init.caps.expo</c> (full edition only).</summary>
         private JObject? TcExpoCap()
-            => TcExpoOffered ? TcExpoRules.Cap(_tcExpo, TcExpoBase, _tcExpoManifest is { } m ? TcExpoPackRules.Mb(m.Bytes) : null) : null;
+            => TcExpoOffered ? TcExpoRules.Cap(_tcExpo, _tcExpo.Phase == TcExpoPhase.Ready ? TcExpoBase() : "", _tcExpoManifest is { } m ? TcExpoPackRules.Mb(m.Bytes) : null) : null;
 
         private void PostTcExpo(bool progress = false)
         {
@@ -161,13 +174,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 if (!TcExpoRules.ShouldSendProgress(_tcExpoSentUtc, _tcExpoSentPct, now, _tcExpo.Pct)) return;
                 _tcExpoSentUtc = now; _tcExpoSentPct = _tcExpo.Pct;
             }
-            if (TcExpoRules.Frame(_tcExpo, TcExpoBase) is { } f) Post(f);
+            if (TcExpoRules.Frame(_tcExpo, _tcExpo.Phase == TcExpoPhase.Ready ? TcExpoBase() : "") is { } f) Post(f);
         }
 
         /// <summary><c>expo-fetch</c> (UI thread): start or resume.</summary>
         private void OnTcExpoFetch()
         {
-            if (TcRules.IsFull(_tcEdition) && !TcExpoOffered) { Log.Debug("Tc: expo-fetch refused, the page cannot take this head's base"); return; }
             var before = _tcExpo;
             _tcExpo = TcExpoRules.Start(_tcExpo, TcRules.IsFull(_tcEdition), CoreSettings.Current.OfflineMode);
             if (_tcExpo.Phase is TcExpoPhase.Failed or TcExpoPhase.Ready) { PostTcExpo(); return; }
@@ -324,11 +336,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             foreach (var d in dirs) { try { Directory.Delete(Path.Combine(root, d), true); } catch (Exception ex) { Diag.Swallowed(ex); } }
         }
 
-        /// <summary>WPF MapExpo: the folder behind WebAssetServer's ccp.expo/ while this window is open.</summary>
+        /// <summary>WPF MapExpo: the folder behind WebAssetServer's ccp.expo/ while this window is open, and https://ccp.expo/
+        /// on this window's engine where it can (tried now and again when the base is next asked, once the core exists).</summary>
         private void ServeTcExpo(string folder, string version)
         {
             WebAssetServer.ExpoFolder = folder;
             _tcExpoServing = version;
+            _tcExpoFolder = folder;
+            _tcExpoVirtual = false;
+            _ = TcExpoBase();
         }
 
         /// <summary>Close and panic (WPF Close: StopExpo, then the mapping goes with the core).</summary>
@@ -337,6 +353,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             StopTcExpo();
             if (_tcExpoServing != null) WebAssetServer.ExpoFolder = null;
             _tcExpoServing = null;
+            _tcExpoFolder = null;
+            _tcExpoVirtual = false;
         }
     }
 }

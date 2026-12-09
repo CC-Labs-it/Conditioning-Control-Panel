@@ -21,14 +21,15 @@ namespace CCP.Avalonia.Tests;
 /// gate, the 800 ms close handshake, the watchdog, Escape as its pause, Lockdown on the tier door, and panic.</summary>
 public sealed partial class GameWindowTests
 {
-    /// <param name="expoBaseAccepted">Stand in for a page that takes this head's http Expo base (the shipped page does not).</param>
-    private static void RunTc(string edition, Action<MainShellWindow, GameWindow, List<JObject>> body, bool expoBaseAccepted = false) => Run((shell, launcher) =>
+    /// <param name="expoMap">Stands in for the Windows engine's ccp.expo mapping (headless has no engine: the loopback base).</param>
+    private static void RunTc(string edition, Action<MainShellWindow, GameWindow, List<JObject>> body,
+        Func<global::Avalonia.Platform.IPlatformHandle?, string, bool>? expoMap = null) => Run((shell, launcher) =>
     {
         var (oldTree, oldEdition, oldOpen) = (GameWindow.TcTreePresent, GameWindow.TcReadEdition, GameWindow.TcOpenUrl);
-        var (oldHandler, oldRoot, oldAccepted) = (GameWindow.TcExpoHandler, GameWindow.TcExpoContentRoot, GameWindow.TcExpoBaseAccepted);
+        var (oldHandler, oldRoot, oldMap) = (GameWindow.TcExpoHandler, GameWindow.TcExpoContentRoot, GameWindow.TcExpoMapHost);
         try
         {
-            if (expoBaseAccepted) GameWindow.TcExpoBaseAccepted = _ => true;
+            GameWindow.TcExpoMapHost = expoMap ?? ((_, _) => false);
             // The Expo never reaches the network or the real profile: a fake handler, a pack root in the test sandbox
             // with a cached manifest (so the init never waits on a size read).
             TcFake = new TcExpoFake();
@@ -50,7 +51,7 @@ public sealed partial class GameWindowTests
         finally
         {
             (GameWindow.TcTreePresent, GameWindow.TcReadEdition, GameWindow.TcOpenUrl) = (oldTree, oldEdition, oldOpen);
-            (GameWindow.TcExpoHandler, GameWindow.TcExpoContentRoot, GameWindow.TcExpoBaseAccepted) = (oldHandler, oldRoot, oldAccepted);
+            (GameWindow.TcExpoHandler, GameWindow.TcExpoContentRoot, GameWindow.TcExpoMapHost) = (oldHandler, oldRoot, oldMap);
         }
     });
 
@@ -92,7 +93,7 @@ public sealed partial class GameWindowTests
         Assert.Equal(edition, (string?)caps["edition"]);
         Assert.Equal("desktop", (string?)caps["platform"]);
         Assert.False((bool)caps["saveSlot"]!);
-        Assert.Null(caps["expo"]);   // the page refuses this head's http Expo base (GameWindowTests.TcExpo.cs)
+        Assert.Equal(edition == "full", caps["expo"] != null);   // the 3D download is offered to the full edition only (GameWindowTests.TcExpo.cs)
         Assert.True((bool)caps["ownMedia"]!["library"]!);   // Use local files = the ticked library (7c9a76bca3, s20-tc-media)
         Assert.True((bool)caps["toys"]!);   // toy pulses (s20-tc-feel)
         Assert.False((bool)caps["toysConnected"]!);   // no toy in tests
