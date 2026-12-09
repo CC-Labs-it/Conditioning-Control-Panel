@@ -240,6 +240,50 @@ public sealed class BackRoomWindowTests
         Assert.Equal(1, stops);
         Send("{\"type\":\"exit-done\"}");
     });
+    /// <summary>WPF BackRoomHostService.cs:231,431 Voice = Voice and BackRoomBridge.cs:218-224,528-547: the hub's spoken
+    /// word reaches the recorded-clip voice at the room's own level and gets one word-ack; word.stop and a suspend
+    /// (minimise) cut the line.</summary>
+    [Fact]
+    public void HubWordsReachTheRecordedVoiceAndASuspendCutsTheLine() => Run(() =>
+    {
+        var oldFactory = GameWindow.RoomVoiceFactory;
+        var made = new List<bool>();
+        var voice = new HubVoice();
+        try
+        {
+            GameWindow.RoomVoiceFactory = breakout => { made.Add(breakout); return voice; };
+            var room = GameWindow.Launch(GameWindow.BackRoomId)!;
+            Assert.Equal(new[] { false }, made);   // the room's own subliminal level
+            var sent = new List<JObject>();
+            room.Posted += json => sent.Add(JObject.Parse(json));
+            void Send(string json) { room.Web.OnWebMessage(json); Dispatcher.UIThread.RunJobs(); }
+            room.Web.OnNavigationCompleted(room.PageUrl!);
+            Send("{\"type\":\"ready\"}");
+            Send("{\"type\":\"word.speak\",\"token\":\"hw1\",\"text\":\"Drop\",\"seed\":3}");
+            var until = DateTime.UtcNow.AddSeconds(5);
+            while (!sent.Any(x => (string?)x["type"] == "word-ack") && DateTime.UtcNow < until) Dispatcher.UIThread.RunJobs();
+            var ack = sent.Single(x => (string?)x["type"] == "word-ack");
+            Assert.Equal(("hw1", "preset", 410), ((string?)ack["token"], (string?)ack["source"], (int)ack["durationMs"]!));
+            Assert.Equal(new[] { "Drop" }, voice.Said);
+            Send("{\"type\":\"word.stop\"}");
+            Assert.Equal(1, voice.Stops);
+            room.WindowState = WindowState.Minimized; Dispatcher.UIThread.RunJobs();
+            Assert.True(voice.Stops >= 2);
+            Send("{\"type\":\"exit-done\"}");
+        }
+        finally { GameWindow.RoomVoiceFactory = oldFactory; }
+    });
+    private sealed class HubVoice : IBackRoomVoice
+    {
+        public readonly List<string> Said = new();
+        public int Stops;
+        public BackRoomVoiceAck Speak(string text, bool reversed, int seed) { lock (Said) Said.Add(text); return new("preset", 410); }
+        public void Stop() => Stops++;
+    }
+    /// <summary>The live factory gives each page this head's recorded-clip voice.</summary>
+    [Fact]
+    public void TheRoomVoiceIsTheRecordedClipVoice() =>
+        Assert.IsType<BackRoomVoice>(GameWindow.RoomVoiceFactory(false));
     private sealed class HubFxClock : IFxScheduler
     {
         private readonly List<Action> _pending = new();

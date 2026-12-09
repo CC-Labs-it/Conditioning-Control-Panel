@@ -52,6 +52,9 @@ internal sealed partial class GameWindow
         RequestBackRoomSignIn();
         return false;
     }
+    /// <summary>The spoken word for a page (WPF BackRoomHostService.Voice, :231): true = the Breakout page, which reads
+    /// its own subliminal level. Tests swap it.</summary>
+    internal static Func<bool, IBackRoomVoice> RoomVoiceFactory = breakout => new BackRoomVoice(breakout);
     internal static Func<DateTime> BackRoomUtcNow = () => DateTime.UtcNow;
     private bool _roomPanicSuspended, _roomMinimised;
     private DateTime _roomLastPanicUtc;
@@ -114,9 +117,10 @@ internal sealed partial class GameWindow
                 else Dispatcher.UIThread.Post(() => { if (!_closing) Post(message); });
             },
             Relay = BackRoomRelay(sp => _room?.AdoptSp(sp, SameRoomAccount)),
-            // WPF BackRoomHostService.cs:429 Fx = Fx: picture washes, GIF rain and station subliminals. WPF :431 also
-            // passes Voice; this head has no recorded-clip room voice yet, so the bridge keeps its silent default.
+            // WPF BackRoomHostService.cs:429 Fx = Fx: picture washes, GIF rain and station subliminals.
             Fx = HubRoomEffects,
+            // WPF :431 Voice = Voice: the spoken word, recorded clips only, at the room's own subliminal level.
+            Voice = RoomVoiceFactory(false),
             Media = _roomMedia,
             BuildInit = BackRoomInit,
             SlotLanded = ChasterHead.SlotLanded,
