@@ -148,7 +148,7 @@
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <rows:RowLabel Grid.Column="0" Text="{loc:Str setting_strict}" Emblem="Lock"
+                                <rows:RowLabel Grid.Column="0" Text="{loc:StrBare setting_strict}" Emblem="Lock"
                                                IsOn="{Binding #ChkStrict.IsChecked}"/>
                                 <CheckBox Grid.Column="1" x:Name="ChkStrict"
                                           Theme="{StaticResource ToggleStyle}" VerticalAlignment="Center"/>

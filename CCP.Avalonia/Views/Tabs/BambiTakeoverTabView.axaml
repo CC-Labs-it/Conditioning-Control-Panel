@@ -253,7 +253,7 @@
                                                             <ColumnDefinition Width="*"/>
                                                             <ColumnDefinition Width="Auto"/>
                                                         </Grid.ColumnDefinitions>
-                                                        <rows:RowLabel Grid.Column="0" Text="{loc:Str label_resume_takeover_on_startup}" Emblem="Power" Margin="0,0,10,0"
+                                                        <rows:RowLabel Grid.Column="0" Text="{loc:StrBare label_resume_takeover_on_startup}" Emblem="Power" Margin="0,0,10,0"
                                                                        IsOn="{Binding #ChkAutonomyResumeOnStartup.IsChecked}"/>
                                                         <CheckBox Grid.Column="1" x:Name="ChkAutonomyResumeOnStartup" Theme="{StaticResource ToggleStyle}"
                                                                   VerticalAlignment="Center"/>
@@ -670,7 +670,7 @@
                                                         <ColumnDefinition Width="Auto"/>
                                                     </Grid.ColumnDefinitions>
                                                     <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0">
-                                                        <rows:RowLabel Text="🎤 Surprise me with mantras" Emblem="Mic"
+                                                        <rows:RowLabel Text="Surprise me with mantras" Emblem="Mic"
                                                                        IsOn="{Binding #ChkAutonomyVoice.IsChecked}"/>
                                                         <TextBlock x:Name="TxtAutonomyVoiceHint" Text="{loc:Str takeover_voice_hint_off}" FontSize="11" TextWrapping="Wrap" Foreground="{StaticResource TextMutedBrush}"/>
                                                         <!-- WPF: only up while the hint is about a missing or unloadable model; opens (and creates) the folder. -->
@@ -701,7 +701,7 @@
                                                         <ColumnDefinition Width="*"/>
                                                         <ColumnDefinition Width="Auto"/>
                                                     </Grid.ColumnDefinitions>
-                                                    <rows:RowLabel Grid.Column="0" Text="⏳ Show next-takeover countdown bar" Emblem="When"
+                                                    <rows:RowLabel Grid.Column="0" Text="Show next-takeover countdown bar" Emblem="When"
                                                                    IsOn="{Binding #ChkShowTakeoverCountdown.IsChecked}"/>
                                                     <CheckBox Grid.Column="1" x:Name="ChkShowTakeoverCountdown" Theme="{StaticResource ToggleStyle}"
                                                               VerticalAlignment="Center"/>

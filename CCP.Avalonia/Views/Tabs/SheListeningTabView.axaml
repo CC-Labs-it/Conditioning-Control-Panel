@@ -269,7 +269,7 @@
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto" MinWidth="56"/>
                                         </Grid.ColumnDefinitions>
-                                        <rows:RowLabel Grid.Column="0" Text="🔉 Mic sensitivity" Emblem="Much"/>
+                                        <rows:RowLabel Grid.Column="0" Text="Mic sensitivity" Emblem="Much"/>
                                         <Slider x:Name="SldSL_MicSensitivity" Grid.Column="1" VerticalAlignment="Center"
                                                 Theme="{StaticResource PinkSlider}" Margin="14,0"
                                                 Minimum="0" Maximum="100" SmallChange="5" LargeChange="20" TickFrequency="10"/>
@@ -286,7 +286,7 @@
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0">
-                                            <rows:RowLabel Text="🎤 Spoken mantras" Emblem="Mic"
+                                            <rows:RowLabel Text="Spoken mantras" Emblem="Mic"
                                                            IsOn="{Binding #ChkSL_Mantras.IsChecked}"/>
                                             <TextBlock x:Name="SL_MantrasHint"
                                                        Text="She asks you to repeat a phrase; the mic opens only when she prompts you."
