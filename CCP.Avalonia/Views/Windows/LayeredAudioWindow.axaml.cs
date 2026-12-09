@@ -286,14 +286,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 Title = "Add an audio layer",
                 AllowMultiple = true,
-                FileTypeFilter = new[]
-                {
-                    new FilePickerFileType(ConditioningControlPanel.Localization.Loc.Get("audio_player_picker_filter"))
-                    {
-                        Patterns = new[] { "*.mp3", "*.wav", "*.ogg", "*.flac", "*.m4a", "*.aac", "*.wma" }
-                    },
-                    FilePickerFileTypes.All,
-                },
+                FileTypeFilter = PickerTypes(),
             });
             if (files.Count == 0) return;
 
@@ -305,6 +298,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             BuildRows();
             ApplyStructural();
         }
+
+        /// <summary>WPF LayeredAudioWindow.xaml.cs:236: "Audio Files|*.mp3;...|All Files|*.*", English literals like
+        /// every other string of this window (the playlist card's "Audio files" key is a different text).</summary>
+        internal static FilePickerFileType[] PickerTypes() => new[]
+        {
+            new FilePickerFileType("Audio Files") { Patterns = new[] { "*.mp3", "*.wav", "*.ogg", "*.flac", "*.m4a", "*.aac", "*.wma" } },
+            new FilePickerFileType("All Files") { Patterns = new[] { "*.*" }, MimeTypes = new[] { "*/*" } },
+        };
 
         private void ChkMasterEnable_Changed()
         {
