@@ -105,7 +105,13 @@ public sealed class LabLockdownThemeTests
     {
         var xp = shell.Named<Border>("XPBar")!;
         var resources = Application.Current!.Resources;
-        var previous = resources["AccentGradientBrush"];
+        // The app's AccentGradientBrush lives in the merged Theme/Brushes.xaml until a mod theme writes a
+        // top-level copy, and the indexer reads null for a key that is not top-level. Restoring that null
+        // left a null AccentGradientBrush at the top of the app, shadowing the real brush for every later
+        // test in the process (LauncherMediaDialogTests.DoneAndTheLinkKeepTheirPaintUnderThePointer failed
+        // on CI shard avalonia-linux 1, 9 Dec, when the test order put it after this one). Remove the
+        // top-level key instead when there was none, as the PinkColor test above does.
+        bool hadPrevious = resources.TryGetValue("AccentGradientBrush", out var previous);
         try
         {
             var initial = new LinearGradientBrush();
@@ -131,7 +137,8 @@ public sealed class LabLockdownThemeTests
         {
             ld.Deactivate();
             Dispatcher.UIThread.RunJobs();
-            resources["AccentGradientBrush"] = previous;
+            if (hadPrevious) resources["AccentGradientBrush"] = previous;
+            else resources.Remove("AccentGradientBrush");
         }
     });
 
