@@ -293,7 +293,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             {
                 if (!on) return;
                 CreditMark = new ConditioningControlPanel.Avalonia.Controls.ScrolllerCreditBadge { Margin = new Thickness(0, 0, 6, 4) };
-                if (LayerCredit) CreditMark.UseLayerLook();
+                if (OnCompositor) CreditMark.UseLayerLook();
                 _card.Children.Add(CreditMark);
             }
             CreditMark.SetShown(on);

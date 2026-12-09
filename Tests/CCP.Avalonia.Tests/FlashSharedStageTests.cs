@@ -294,6 +294,31 @@ public sealed class FlashSharedStageTests
             Assert.Equal(Colors.White, Assert.IsAssignableFrom<ISolidColorBrush>(words[1].Foreground).Color);
         }));
 
+    // WPF FlashLayer.DrawDodgeRing (FlashLayer.cs:809-823): on a compositor flash Natasha's dial is sized by the picture
+    // (radius 6 % of the short side, 12-22 px, stroke 0.24 of it, at least 3), round-capped, its disc 3 px past the ring,
+    // centred r + 10 px in from the top-right corner. The classic window keeps WPF's 34 DIP dial.
+    [Fact]
+    public void A_staged_natasha_flash_wears_the_compositor_dial() => AvaloniaTestDispatcher.Run(() =>
+        WithStage((_, _) =>
+        {
+            Assert.Equal((18.0, 18 * 0.24), FlashOverlayWindow.LayerDialSize(400, 300));
+            Assert.Equal((12.0, 3.0), FlashOverlayWindow.LayerDialSize(120, 90));
+            Assert.Equal((22.0, 22 * 0.24), FlashOverlayWindow.LayerDialSize(1200, 900));
+            CoreSettings.Current.FlashClickable = true;
+            Assert.True(ShowOne(clickable: true));
+            var (w, _) = FlashOverlay.Active[^1];
+            Assert.True(w.Staged && w.OnCompositor);
+            w.AttachNatashaRing();
+            var ring = Assert.IsAssignableFrom<Panel>(w.NatashaDodgeRing);
+            var arc = Assert.Single(ring.Children.OfType<global::Avalonia.Controls.Shapes.Arc>());
+            Assert.Equal(PenLineCap.Round, arc.StrokeLineCap);
+            var r = (arc.Width - arc.StrokeThickness) / 2;
+            Assert.InRange(r, 12, 22);
+            Assert.Equal(Math.Max(3, r * 0.24), arc.StrokeThickness, 6);
+            Assert.Equal(2 * (r + 3), ring.Width, 6);
+            Assert.Equal(new Thickness(7), ring.Margin);
+        }));
+
     [Fact]
     public void A_refused_stage_falls_back_to_the_classic_window() => AvaloniaTestDispatcher.Run(() =>
         WithStage((_, stage) =>

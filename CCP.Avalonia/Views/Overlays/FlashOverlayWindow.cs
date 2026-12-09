@@ -620,6 +620,40 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 Children = { new global::Avalonia.Controls.Shapes.Ellipse { Fill = new SolidColorBrush(Color.FromArgb(0x99, 0x10, 0x06, 0x0C)) }, _dodgeArc },
             };
             _card.Children.Add(_dodgeRing);
+            if (OnCompositor)
+            {
+                // WPF FlashLayer.DrawDodgeRing (FlashLayer.cs:809-823) on a compositor flash: the dial is sized by the
+                // picture, round-capped, its dark disc 3 px past the ring. Sized again as the picture lays out.
+                _dodgeArc.StrokeLineCap = PenLineCap.Round;
+                _dodgeArc.HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Center;
+                _dodgeArc.VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center;
+                _image.PropertyChanged += (_, e) => { if (e.Property == BoundsProperty) SizeLayerDodgeRing(); };
+                SizeLayerDodgeRing();
+            }
+        }
+
+        /// <summary>WPF FlashLayer.cs:815, 820, in device px: radius 6 % of the picture's short side, held to 12-22, stroke
+        /// 0.24 of it, at least 3.</summary>
+        internal static (double Radius, double Stroke) LayerDialSize(double fitW, double fitH)
+        {
+            var r = Math.Clamp(Math.Min(fitW, fitH) * 0.06, 12, 22);
+            return (r, Math.Max(3, r * 0.24));
+        }
+
+        /// <summary>The layer dial for the picture's fit, in DIPs (WPF draws in px at the same numbers, dpi 1 = DIP).</summary>
+        private void SizeLayerDodgeRing()
+        {
+            if (_dodgeRing is not { } ring || _dodgeArc is not { } arc) return;
+            var fit = _image.Source is { } src && _image.Bounds.Width > 0 && _image.Bounds.Height > 0
+                ? Stretch.Uniform.CalculateSize(_image.Bounds.Size, src.Size) : _image.Bounds.Size;
+            // WPF's layer works in device pixels: size there, then back to this card's DIPs.
+            var k = LookScale;
+            var (r, stroke) = LayerDialSize(fit.Width * k, fit.Height * k);
+            (r, stroke) = (r / k, stroke / k);
+            arc.StrokeThickness = stroke;
+            arc.Width = arc.Height = 2 * r + stroke;   // the arc's stroke is centred on radius r
+            ring.Width = ring.Height = 2 * (r + 3 / k);
+            ring.Margin = new Thickness(7 / k);          // centre r + 10 px in from the corner, as cx = fit.Right - r - 10
         }
 
         internal void HideDodgeRing() { if (_dodgeRing != null) _dodgeRing.IsVisible = false; }

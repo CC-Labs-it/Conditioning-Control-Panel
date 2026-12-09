@@ -35,7 +35,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private bool _stageShown;
 
         /// <summary>The flash is a compositor item (staged on the unified host): its credit wears the layer look.</summary>
-        internal bool LayerCredit { get; private set; }
+        internal bool OnCompositor { get; private set; }
 
         /// <summary>The picture rides the shared stage; this window is never shown.</summary>
         internal bool Staged => _slot != null;
@@ -109,7 +109,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             (_stageLease, _stageWindow, _stageBounds, _stageScaling) = (lease, stage, screen, k);
             // WPF draws a compositor flash's credit as bare shadowed words (FlashLayer.DrawCredit); the pill is the
             // classic window's (FlashService.cs:2057-2067). Legacy solid mode keeps the pill, as WPF's !useLayer.
-            LayerCredit = unified;
+            OnCompositor = unified;
             if (unified) CreditMark?.UseLayerLook();
             Width = windowRect.Width / k;
             Height = windowRect.Height / k;
