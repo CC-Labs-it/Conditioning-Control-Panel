@@ -60,6 +60,7 @@ public sealed partial class GameWindowTests
     [Fact]
     public void Glassroad_LinuxShellCounterReturnFocusesShell() => RunShellRace((_, race, host, process, _) =>
     {
+        host.Receive(JObject.Parse("{\"type\":\"ready\"}"));
         host.Receive(JObject.Parse("{\"type\":\"open-prize-counter\"}"));
         Dispatcher.UIThread.RunJobs();
         string NextType()
@@ -69,6 +70,7 @@ public sealed partial class GameWindowTests
             return (string)JObject.Parse(read.Result!)["type"]!;
         }
         Assert.Equal("init", NextType());
+        Assert.Equal("focus", NextType());
         Assert.Equal("pause", NextType());
         GameWindow.OpenForTests(GameWindow.PrizeCounterId)!.CloseFor("back");
         Assert.Equal("owned", NextType());
