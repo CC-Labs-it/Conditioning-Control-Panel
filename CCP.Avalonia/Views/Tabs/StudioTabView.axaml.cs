@@ -542,6 +542,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 () => CoreSettings.Current.SpiralEnabled);
             Add("pinkfilter", new IconEntry(IconKind.Heart, IconVariant.Filled, IconBrushes.Heart), "Pink_filter.png", "Pink Filter", "label_pink_filter", HostPinkFilter, PanelPinkFilter, "PinkFilter",
                 () => CoreSettings.Current.PinkFilterEnabled);
+            // WPF StudioTabView.xaml.cs:502-513. Listed only when this head opens the door: the owner keeps it
+            // off Avalonia (App.axaml.cs WallpaperDoorAvailableProvider, 2026-11-01 and 2026-11-11), and this
+            // head has no collage engine, so an unset provider counts as closed here. OFF-ONLY on right-click.
+            if (ConditioningControlPanel.Services.SettingsPaletteIndex.WallpaperDoorAvailableProvider?.Invoke() == true)
+                Add("wallpaper", I(IconKind.Image), "wallpaper.png", "Wallpaper", "set2_section_wallpaper", HostWallpaper, PanelWallpaper, null,
+                    () => CoreSettings.Current.CollageWallpaperEnabled,
+                    toggle: () =>
+                    {
+                        if (CoreSettings.Current.CollageWallpaperEnabled)
+                            PanelWallpaper?.SwitchOffFromRack();
+                        else
+                            SelectEntry("wallpaper", announce: true, animate: true);
+                    });
             // Visuals has no single master toggle - the dashboard card is deliberately neutral too.
             // A dot that cannot be wired honestly is omitted, and with it the right-click gesture.
             Add("visuals", I(IconKind.Eye), null, "Visuals", "section_visuals", HostVisuals, PanelVisuals, "Visuals", null);
@@ -1532,6 +1545,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             nameof(AppSettings.SubliminalEnabled),
             nameof(AppSettings.SpiralEnabled),
             nameof(AppSettings.PinkFilterEnabled),
+            nameof(AppSettings.CollageWallpaperEnabled),
             nameof(AppSettings.BubblesEnabled),
             nameof(AppSettings.BubbleCountEnabled),
             nameof(AppSettings.LockCardEnabled),
