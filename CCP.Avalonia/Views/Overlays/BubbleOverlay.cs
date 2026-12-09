@@ -43,7 +43,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
     /// <para>Chaos runs share the field: ChaosRunHost spawns treat bubbles here (BeginChaos/
     /// SpawnChaos/EndChaos) and gets their pops; they draw tinted and pay no ambient XP.</para>
     ///
-    /// <para>Natasha's red bubble is BubbleOverlay.Natasha.cs. ponytail: the milestone popup remains unported. The lucky gold glow is wired (LuckyGlow).
+    /// <para>Natasha's red bubble is BubbleOverlay.Natasha.cs. The milestone popup is App.ShowBubbleMilestonePopup (WPF AchievementService.cs:468). The lucky gold glow is wired (LuckyGlow).
     /// Gaze pops, pop sparkles, pop haptics, mod pop audio and achievement credit are wired.
     /// See the feat-bubble-pop ledger row for the current parity evidence.</para>
     /// </summary>

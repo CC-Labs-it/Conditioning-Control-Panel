@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -14,10 +15,11 @@ using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Remix;
 using ConditioningControlPanel.Services.Flash;
+using Serilog;
 
 namespace ConditioningControlPanel.Avalonia.Views.Overlays;
 
-// WPF FlashService.cs:1041-1109: one cached remix replaces one ordinary burst.
+// WPF FlashService.cs:1041-1118: one cached remix replaces one ordinary burst.
 internal static partial class FlashOverlay
 {
     private static JackpotRemixBuilder? _remixBuilder;
@@ -55,7 +57,17 @@ internal static partial class FlashOverlay
         _remixBuilder?.Dispose(); _remixBuilder = null;
     }
 
-    internal static async Task<bool> TryShowRemix(AppSettings s, IReadOnlyList<Screen> screens, int? durationMs, bool ambient, int generation, bool suppressHaptic = false)
+    /// <summary>
+    /// WPF TryShowRemixAsync (FlashService.cs:1079-1118): take a built remix, decode it, announce, wait the lead,
+    /// pick the burst's voice line, then hand one centred copy per targeted monitor to the ordinary show path
+    /// (ShowImages there, <see cref="ScheduleOwned"/> here, with no stagger as :1636). So a remix plays the voice,
+    /// ducks, raises the tube's bubble, takes the voice's lifetime, fires the decay haptic and the luminance cue per
+    /// copy, reads the glow and Perk effects rules, and pays the sound bonus, exactly as a normal flash; the copies
+    /// after the first are mirrors (<see cref="ShowOwned"/>). False, with the roll spent, when there is nothing to
+    /// show or it will not load, so the caller carries on with an ordinary flash.
+    /// </summary>
+    internal static async Task<bool> TryShowRemix(AppSettings s, IReadOnlyList<Screen> screens, int? durationMs, bool ambient, int generation,
+        bool suppressHaptic = false, CancellationTokenSource? owner = null)
     {
         if (!ambient) return false;
         var director = EnsureRemix();
@@ -63,60 +75,55 @@ internal static partial class FlashOverlay
         if (path == null) return false;
         var (frames, delay) = await Task.Run(() => SpiralOverlay.Decode(path, maxFrames: 60));
         if (frames.Count == 0) { director.LoadFailed(path); return false; }
-        director.Consumed(path);
-        // WPF FlashService.cs:1089: remix announces once before its lead.
+        director.Consumed(path);   // frames are in memory now; the file is spent
+        bool Retired() => _closed || generation != Volatile.Read(ref _generation) || owner?.IsCancellationRequested == true;
+        // WPF FlashService.cs:1094-1096: announce, the 1 s lead, then the burst's one voice line.
         if (!Announce(generation)) { frames.ForEach(f => f.Dispose()); return true; }
-        await Task.Delay(1000);
-        if (_closed || generation != _generation) { frames.ForEach(f => f.Dispose()); return true; }
+        var timing = new BurstLifetime(s, ambient, durationMs);
+        Action<double> durationChanged = seconds => Dispatcher.UIThread.Post(() => { if (!Retired()) timing.Report(seconds); });
+        await VoiceAfterLead(s, generation, durationChanged: durationChanged, owner: owner);
+        if (Retired()) { frames.ForEach(f => f.Dispose()); return true; }
         var primary = Math.Max(0, screens.ToList().FindIndex(x => x.IsPrimary));
         var targets = PinkFilterOverlay.ResolveScreenIndices(Services.UI.MonitorTarget.FollowGlobal, s.GlobalTargetMonitor, s.DualMonitorEnabled, screens.Count, primary);
-        var windows = new List<FlashOverlayWindow>();
-        DispatcherTimer? timer = null;
-        var creating = true;
-        var capped = false;
-        // WPF FlashService.cs:1868: only the first copy rolls lucky (mirrors stay 1); each copy then
-        // takes the ordinary glow rules (:1903-1909) and motion resolver (:2069).
-        var multiplier = FlashFxRules.RollLucky(SkillTreeRules.HasSkill(s, FlashFxRules.LuckySkillId), 0, remixMirror: false, Rng);
-        void Cleanup()
+        if (targets.Length == 0) { frames.ForEach(f => f.Dispose()); return false; }   // WPF :1109
+        var shows = new List<(Bitmap Bitmap, PixelRect Rect, string Path, Screen Screen)>(targets.Length);
+        foreach (var index in targets)
         {
-            if (creating || windows.Count > 0) return;
-            timer?.Stop(); timer = null;
-            frames.ForEach(f => f.Dispose());
-        }
-        try { foreach (var index in targets)
-        {
-            if (OnScreen >= Cap(CoreSettings.Current, ambient)) { capped = true; break; }
-            var screen = screens[index];
-            var b = screen.Bounds;
+            var b = screens[index].Bounds;
             var (x, y, w, h) = JackpotRemixRoll.CentredGeometry(b.X, b.Y, b.Width, b.Height, frames[0].PixelSize.Width, frames[0].PixelSize.Height);
-            var win = new FlashOverlayWindow(frames[0], ownsPicture: false) { IsRemix = true, Ambient = ambient, SpawnScreen = screen };
-            var glow = FlashFxRules.ResolveGlow(s.FlashGlowEnabled, ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.CurrentTier,
-                multiplier > 1 && windows.Count == 0, SkillTreeRules.GetSparkleBoostTier(s), natasha: false);
-            windows.Add(win);
-            win.Closed += (_, _) => { windows.Remove(win); Cleanup(); };
-            var lifetime = Lifetime(s, ambient, durationMs);
-            if (!Spawn(win, new PixelRect(x, y, w, h), b, screen.Scaling, glow,
-                Math.Clamp(s.FlashOpacity / 100.0, 0, 1), TimeSpan.FromSeconds(s.FadeDuration * FlashPlacement.FadeSecondsPerPercent),
-                lifetime, s.FlashClickable)) windows.Remove(win);
-            else if (!suppressHaptic) ApplyLuminance(frames[0], path, lifetime); // WPF FlashService.cs:2152-2155
+            shows.Add((frames[0], new PixelRect(x, y, w, h), path, screens[index]));
         }
-        } catch { foreach (var win in windows.ToArray()) win.Close(); creating = false; Cleanup(); throw; }
-        creating = false;
-        if (windows.Count == 0) { Cleanup(); return capped; }
-        Platform.BarkHead.Engine?.Raise("FlashDisplayed");
-        LastDisplayedCount = 1;
-        Displayed?.Invoke();
-        if (multiplier > 1) LuckyProc(App.Mods?.GetLuckyFlashLabel() ?? ConditioningControlPanel.Localization.Loc.Get("skill_lucky_flash"), multiplier);
-        Paid(path, s, 0, multiplier); // Mirrors do not pay again.
-        var frame = 0;
-        timer = new DispatcherTimer(GifFrameDelay(delay, s.FlashGifSpeedMultiplier), DispatcherPriority.Render, (_, _) =>
-        {
-            frame = (frame + 1) % frames.Count;
-            foreach (var win in windows.ToArray()) win.SetPicture(frames[frame]);
-        });
-        timer.Start();
+        Log.Information("JackpotRemix: showing {File} ({Frames} frames) on {N} monitor(s)", Path.GetFileName(path), frames.Count, shows.Count);
+        RemixFrames.AddOrUpdate(frames[0], new SharedRemix(frames, delay, shows.Count));
+        ScheduleOwned(shows, 0, 0, generation, Math.Clamp(s.FlashOpacity / 100.0, 0, 1),
+            TimeSpan.FromSeconds(s.FadeDuration * FlashPlacement.FadeSecondsPerPercent), timing.Current, s.FlashClickable, ambient,
+            hydraGeneration: 0, done: () => FinishOwnedBurst(generation, owner), inheritMotion: null, timing: timing, owner: owner, suppressHaptic: suppressHaptic);
         return true;
     }
+
+    /// <summary>The one decode a remix's copies share, keyed by its first frame; the last copy to close (or to be
+    /// dropped before it showed) disposes every frame.</summary>
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Bitmap, SharedRemix> RemixFrames = new();
+
+    internal sealed class SharedRemix
+    {
+        private int _left;
+        internal List<Bitmap> Frames { get; }
+        internal TimeSpan Delay { get; }
+        /// <summary>True once the last copy let go and every frame was disposed.</summary>
+        internal bool Released => Volatile.Read(ref _left) <= 0;
+        internal SharedRemix(List<Bitmap> frames, TimeSpan delay, int copies) { Frames = frames; Delay = delay; _left = copies; }
+        internal void Release()
+        {
+            if (Interlocked.Decrement(ref _left) != 0) return;
+            RemixFrames.Remove(Frames[0]);
+            foreach (var f in Frames) f.Dispose();
+        }
+    }
+
+    /// <summary>Tests: the shared decode holding the frame a remix copy shows, or null.</summary>
+    internal static SharedRemix? RemixOf(Bitmap frame) =>
+        RemixFrames.Select(e => e.Value).FirstOrDefault(r => r.Frames.Contains(frame));
 
     // Conservative if the platform cannot report free memory: skip the large browser build.
     private static ulong AvailableMemory()
