@@ -7,7 +7,7 @@ using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
-using Avalonia.Controls.Shapes;
+using IconGlyph = ConditioningControlPanel.Avalonia.Controls.IconGlyph;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -15,6 +15,7 @@ using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Metadata;
 using Avalonia.Threading;
+using ConditioningControlPanel.Avalonia.Controls.Fx;
 using ConditioningControlPanel.Avalonia.Controls.Rows;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
@@ -38,7 +39,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
     ///
     /// <para>Avalonia differences: a Control hosting a private StackPanel rather than a StackPanel
     /// subclass (a second [Content] property beside Panel.Children is ambiguous to the XAML compiler);
-    /// the open/close ease runs on a 60 Hz DispatcherTimer (WPF DoubleAnimation), same durations and
+    /// the open/close ease runs on a frame-locked FrameClock (WPF DoubleAnimation), same durations and
     /// the same Motion and Gentle Visuals rules.</para>
     /// </summary>
     public class OptionSection : Control
@@ -79,13 +80,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         private readonly Border _header;
         private readonly TextBlock _title = new();
         private readonly TextBlock _summary = new();
-        private readonly Path _chevron;
+        private readonly IconGlyph _chevron;
         private readonly RotateTransform _chevronTurn = new(90);
         private readonly Border _rule;
         private readonly Border _clip;
         private readonly StackPanel _body = new();
         private IDisposable? _hueBinding;
-        private DispatcherTimer? _anim;
+        private FrameClock? _anim;
+        private Action? _step;
         private bool _restored, _instant;
         private int _gen;
 
@@ -96,17 +98,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             _rule = new Border { Height = 1, Margin = new Thickness(0, 6, 0, 0) };
             _rule.Bind(Border.BackgroundProperty, _rule.GetResourceObservable("GlassBorderBrush"));
 
-            _chevron = new Path
+            // WPF draws a stroked Path chevron; this head's icon guard routes every drawn icon through IconGlyph.
+            _chevron = new IconGlyph
             {
-                Data = Geometry.Parse("M 0,0 L 4.5,4.5 L 0,9"),
-                StrokeThickness = 2.2,
-                StrokeLineCap = PenLineCap.Round,
-                StrokeJoin = PenLineJoin.Round,
-                Width = 10, Height = 10,
-                Stretch = Stretch.None,
-                Margin = new Thickness(1, 0, 8, 0),
+                Kind = IconKind.ChevronRight,
+                Size = 13,
+                Margin = new Thickness(0, 0, 7, 0),
                 VerticalAlignment = VerticalAlignment.Center,
-                RenderTransformOrigin = new RelativePoint(0.3, 0.5, RelativeUnit.Relative),
+                RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative),
                 RenderTransform = _chevronTurn,
             };
 
@@ -212,7 +211,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         private void OnSectionHueBrush(IBrush? brush)
         {
             _title.Foreground = brush;
-            _chevron.Stroke = brush;
+            _chevron.Foreground = brush;
             if (brush is ISolidColorBrush solid) RowHue.SetHue(_body, solid.Color);
             else _body.ClearValue(RowHue.HueProperty);
             ApplySliderFill();
@@ -309,7 +308,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         {
             _gen++;
             _anim?.Stop();
-            _anim = null;
+            _step = null;
             _clip.Height = double.NaN;
             _clip.ClipToBounds = false;
             _body.Opacity = 1;
@@ -320,7 +319,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         private void Animate(bool open, int ms)
         {
             int gen = ++_gen;
-            _anim?.Stop();
             double width = _clip.Bounds.Width > 0 ? _clip.Bounds.Width : Bounds.Width;
             double from = _clip.IsVisible ? _clip.Bounds.Height : 0;
             double fromOpacity = open ? 0 : _body.Opacity;
@@ -331,10 +329,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             _clip.ClipToBounds = true;
             _clip.Height = from;
             var watch = Stopwatch.StartNew();
-            var timer = new DispatcherTimer(TimeSpan.FromMilliseconds(16), DispatcherPriority.Render, (_, _) => { });
-            timer.Tick += (_, _) =>
+            _step = () =>
             {
-                if (gen != _gen) { timer.Stop(); return; }
+                if (gen != _gen) return;
                 double t = Math.Clamp(watch.Elapsed.TotalMilliseconds / ms, 0, 1);
                 // Cubic ease: out while opening, in while closing (WPF CubicEase); the chevron eases out.
                 double e = open ? 1 - Math.Pow(1 - t, 3) : t * t * t;
@@ -342,14 +339,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
                 _clip.Height = from + (to - from) * e;
                 _body.Opacity = fromOpacity + ((open ? 1 : 0) - fromOpacity) * e;
                 _chevronTurn.Angle = fromAngle + (toAngle - fromAngle) * chev;
-                if (t >= 1)
-                {
-                    timer.Stop();
-                    SnapTo(open);
-                }
+                if (t >= 1) SnapTo(open);
             };
-            _anim = timer;
-            timer.Start();
+            if (_anim == null)
+            {
+                _anim = new FrameClock(this) { Interval = TimeSpan.FromMilliseconds(16) };
+                _anim.Tick += (_, _) => _step?.Invoke();
+            }
+            _anim.Start();
         }
 
         protected override Size MeasureOverride(Size availableSize)
