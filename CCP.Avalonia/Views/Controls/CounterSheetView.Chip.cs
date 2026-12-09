@@ -61,6 +61,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                 Hold(thick, new Thickness(2));
             }
             if (Face(chip) is { } t) t.Y = on ? 1 : 0;
+            foreach (var tag in ShopTag.In(chip)) tag.PressedIn = on;   // WPF :950: its gold SHOP tag sits in with it
         }
 
         /// <summary>The part that draws the chip's pill: the wallet's own outline, a button's template root, or the chip.</summary>

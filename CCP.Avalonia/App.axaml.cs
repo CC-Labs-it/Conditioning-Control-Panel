@@ -1685,6 +1685,8 @@ namespace ConditioningControlPanel.Avalonia
                 // settings. Cheap; nothing opens until the first Play (no libvlc = no track opens).
                 try { AudioPlaylist = new Platform.AudioPlaylistService(); }
                 catch (Exception ex) { Serilog.Log.Warning(ex, "Audio playlist player failed to start"); }
+                // WPF App.xaml.cs:3630: a Deeper enhancement rides the playlist track (embedded, sidecar or library).
+                Platform.Deeper.PlaylistEnhancementBridge.Install();
                 // Speech: Core Vosk engine over parec, seeding CoreSpeech (model is a drop-in, no download).
                 try { Platform.PulseMicSource.Seed(); }
                 catch (Exception ex) { Serilog.Log.Warning(ex, "[Speech] engine unavailable on this head"); }
@@ -2402,6 +2404,7 @@ namespace ConditioningControlPanel.Avalonia
             try { CoreEngine.BubbleCount?.Dispose(); } catch { }
             try { CoreEngine.Video?.Dispose(); } catch { }
             // WPF App.xaml.cs:6609: the audio player's own libvlc player goes before libvlc does.
+            Platform.Deeper.PlaylistEnhancementBridge.Uninstall();
             try { (AudioPlaylist as IDisposable)?.Dispose(); } catch (Exception ex) { Serilog.Log.Debug("AudioPlaylist dispose error: {Error}", ex.Message); }
             StopRadioOnExit();
             // After the first save and ArmExitBackstop: a libvlc Stop that hangs here cannot lose settings.
