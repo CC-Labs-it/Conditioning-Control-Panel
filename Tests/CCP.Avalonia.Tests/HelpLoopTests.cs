@@ -60,6 +60,9 @@ public sealed class HelpLoopTests
 
             Click(host, button);   // second click closes the pinned card
             Assert.False(HelpPopover.IsOpen(button));
+            // The card fades out over WPF's 150 ms first (FadePopup); end that fade here as its timer would.
+            global::ConditioningControlPanel.Avalonia.Controls.FadePopup.SettleAll();
+            Dispatcher.UIThread.RunJobs();
             view.Tick();
             Assert.False(view.IsRunning, "the loop kept ticking behind a closed card");
         }

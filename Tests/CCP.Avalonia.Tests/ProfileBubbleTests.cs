@@ -77,7 +77,9 @@ public sealed class ProfileBubbleTests
             publicRow.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(MainShellWindow.ProfileSharingUrl, opened);
-            Assert.False(shell.FindControl<global::Avalonia.Controls.Primitives.Popup>("ProfileBubblePopup")!.IsOpen);
+            // Closed, or on its way out over WPF's 150 ms fade (FadePopup holds IsOpen for it).
+            Assert.False(global::ConditioningControlPanel.Avalonia.Controls.FadePopup.IsUp(
+                shell.FindControl<global::Avalonia.Controls.Primitives.Popup>("ProfileBubblePopup")));
 
             signedIn = false;
             shell.UpdateQuickLoginUI();

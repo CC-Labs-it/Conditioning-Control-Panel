@@ -9,16 +9,19 @@ using Avalonia.Threading;
 namespace ConditioningControlPanel.Avalonia.Controls;
 
 /// <summary>
-/// WPF <c>Popup.PopupAnimation</c> on open, for popups whose open and close the head drives directly (a combo box's
-/// <c>IsDropDownOpen</c>, a help card's or a menu's own <c>IsOpen</c>). WPF's Popup runs both over its fixed
+/// WPF <c>Popup.PopupAnimation</c> on open, for popups whose open and close the head drives directly (a help card's or
+/// a menu's own <c>IsOpen</c>). Never on a combo dropdown: WPF 7.4.5 de-layers every ComboBox popup at runtime
+/// (App.xaml.cs:2171-2191, PopupAnimation None), so a WPF player's dropdown does not move. WPF's Popup runs both over its fixed
 /// <c>AnimationDelayTime</c> of 150 ms with a plain linear DoubleAnimation on the popup root:
 /// <list type="bullet">
 /// <item><c>Slide</c>: the content's TranslateTransform.Y from minus its height to 0, clipped by the popup window, so
 /// the list unrolls down from the edge it hangs from (from plus its height when the popup flipped above).</item>
 /// <item><c>Fade</c>: opacity 0 to 1.</item>
 /// </list>
-/// With transitions off (Motion Off, or the system's animation setting) the popup opens at rest. The close is left to
-/// the owner here; <see cref="InputPopupFx"/> carries the fade-out for the submenus whose open it owns.
+/// With transitions off (Motion Off, or the system's animation setting) the popup opens at rest. WPF's Fade also runs on
+/// the way out (opacity 1 to 0 over the same 150 ms before the window goes); a popup that needs that is a
+/// <see cref="FadePopup"/>, which holds its close for <see cref="FadeOut"/>. <see cref="InputPopupFx"/> carries the
+/// fade-out for the submenus whose open it owns.
 /// </summary>
 public static class PopupOpenFx
 {
@@ -72,8 +75,8 @@ public static class PopupOpenFx
             if (motion == Motion.Fade)
             {
                 child.Opacity = 0;
-                child.Transitions = new Transitions { new DoubleTransition { Property = Visual.OpacityProperty, Duration = duration } };
-                child.Opacity = 1;
+                FadeIn(child);
+                return;
             }
             else
             {
@@ -92,6 +95,40 @@ public static class PopupOpenFx
                 duration + TimeSpan.FromMilliseconds(SettleMs));
         }
         catch (Exception ex) { Serilog.Log.Debug("PopupOpenFx: {E}", ex.Message); }
+    }
+
+    /// <summary>Opacity to 1 over 150 ms linear from wherever it stands (0 on an open, part-way on a reopen during
+    /// the fade-out), then the transition is taken off.</summary>
+    internal static void FadeIn(Control child)
+    {
+        var duration = TimeSpan.FromMilliseconds(DurationMs);
+        child.Transitions = new Transitions { new DoubleTransition { Property = Visual.OpacityProperty, Duration = duration } };
+        child.Opacity = 1;
+        var run = new object();
+        child.SetValue(RunProperty, run);
+        DispatcherTimer.RunOnce(() => { if (ReferenceEquals(child.GetValue(RunProperty), run)) child.Transitions = null; },
+            duration + TimeSpan.FromMilliseconds(SettleMs));
+    }
+
+    /// <summary>WPF's close half of PopupAnimation Fade: opacity to 0 over 150 ms linear. <paramref name="done"/> gets
+    /// the returned token once the fade has had its 150 ms; a later FadeIn, FadeOut or <see cref="Rest"/> takes over.</summary>
+    internal static object FadeOut(Control child, Action<object> done)
+    {
+        var duration = TimeSpan.FromMilliseconds(DurationMs);
+        var run = new object();
+        child.SetValue(RunProperty, run);
+        child.Transitions = new Transitions { new DoubleTransition { Property = Visual.OpacityProperty, Duration = duration } };
+        child.Opacity = 0;
+        DispatcherTimer.RunOnce(() => done(run), duration);
+        return run;
+    }
+
+    /// <summary>Back to rest at once: no transition, full opacity, no pending run.</summary>
+    internal static void Rest(Control child)
+    {
+        child.SetValue(RunProperty, null);
+        child.Transitions = null;
+        child.Opacity = 1;
     }
 
     /// <summary>WPF's animateFromBottom: the popup landed above its target (it flipped), so it slides up into place.</summary>

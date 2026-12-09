@@ -78,14 +78,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             EnsureProfileBubbleTimers();
             _profileBubbleCloseTimer?.Stop();
-            if (ProfileBubblePopupHost?.IsOpen == true) return;
+            if (FadePopup.IsUp(ProfileBubblePopupHost)) return;
             _profileBubbleOpenTimer?.Start();
         }
 
         private void ProfileBubble_MouseLeave(object? sender, PointerEventArgs e)
         {
             _profileBubbleOpenTimer?.Stop();
-            if (ProfileBubblePopupHost?.IsOpen == true) _profileBubbleCloseTimer?.Start();
+            if (FadePopup.IsUp(ProfileBubblePopupHost)) _profileBubbleCloseTimer?.Start();
         }
 
         private void ProfileBubblePopupRoot_MouseEnter(object? sender, PointerEventArgs e)
@@ -123,6 +123,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 SubscribeProfileBubbleWatchers();
                 // Subscribed per open and dropped again inside the handler, so this never
                 // accumulates - Avalonia's Popup.Closed is a plain event with no dedupe.
+                popup.Closed -= OnProfileBubblePopupClosed;   // a reopen during the fade-out finds it still subscribed
                 popup.Closed += OnProfileBubblePopupClosed;
                 popup.IsOpen = true;
             }

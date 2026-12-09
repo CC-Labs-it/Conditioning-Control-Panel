@@ -70,4 +70,132 @@ public sealed class PopupOpenFxTests
         Assert.Null(child.Transitions);
         Assert.Equal(1, child.Opacity);
     });
+
+    // ---- the close half: WPF's transparent Fade popup fades OUT over the same 150 ms (Popup.HideWindow) ----------
+
+    /// <summary>A shown window with a FadePopup (Fade) on a button, opened; the body runs on the UI thread.</summary>
+    private static Task RunOpen(bool motion, Func<Window, FadePopup, Border, Func<int>, Task> body) => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        Setup();
+        var keep = PopupOpenFx.Allowed;
+        PopupOpenFx.Allowed = () => motion;
+        var anchor = new Button { Width = 40, Height = 20 };
+        var host = new Panel { Children = { anchor } };
+        var window = new Window { Width = 400, Height = 300, Content = host };
+        var child = new Border { Width = 120, Height = 60 };
+        var popup = new FadePopup { PlacementTarget = anchor, Child = child };
+        PopupOpenFx.SetAnimation(popup, PopupOpenFx.Motion.Fade);
+        host.Children.Add(popup);
+        int closed = 0;
+        popup.Closed += (_, _) => closed++;
+        try
+        {
+            window.Show();
+            popup.IsOpen = true;
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.True(popup.IsOpen);
+            await body(window, popup, child, () => closed);
+        }
+        finally
+        {
+            PopupOpenFx.Allowed = keep;
+            window.Close();
+        }
+    });
+
+    [Fact]
+    public Task TheCloseFadesOutOver150MsThenTheWindowGoes() => RunOpen(motion: true, async (_, popup, child, closed) =>
+    {
+        popup.IsOpen = false;
+        Assert.True(popup.IsOpen);                  // held for the fade
+        Assert.True(popup.IsClosing);
+        Assert.False(FadePopup.IsUp(popup));        // reads as closed, as WPF's IsOpen does
+        Assert.False(child.IsHitTestVisible);       // WPF HideWindow: SetHitTestable(false)
+        var fade = Assert.Single(child.Transitions!.OfType<DoubleTransition>());
+        Assert.Equal(Visual.OpacityProperty, fade.Property);
+        Assert.Equal(TimeSpan.FromMilliseconds(150), fade.Duration);
+        Assert.IsType<global::Avalonia.Animation.Easings.LinearEasing>(fade.Easing);
+        Assert.Equal(0, closed());
+
+        await Task.Delay(400);
+        Assert.False(popup.IsOpen);
+        Assert.False(popup.IsClosing);
+        Assert.Equal(1, closed());
+        Assert.Null(child.Transitions);             // rested for the next open
+        Assert.Equal(1, child.Opacity);
+        Assert.True(child.IsHitTestVisible);
+    });
+
+    [Fact]
+    public Task AnOpenDuringTheFadeOutTakesItBackUp() => RunOpen(motion: true, async (_, popup, child, closed) =>
+    {
+        popup.IsOpen = false;
+        Assert.True(popup.IsClosing);
+        popup.IsOpen = true;
+        Assert.False(popup.IsClosing);
+        Assert.True(FadePopup.IsUp(popup));
+        Assert.True(child.IsHitTestVisible);
+        var fade = Assert.Single(child.Transitions!.OfType<DoubleTransition>());
+        Assert.Equal(TimeSpan.FromMilliseconds(150), fade.Duration);
+
+        await Task.Delay(400);
+        Assert.True(popup.IsOpen);
+        Assert.Equal(0, closed());
+        Assert.Equal(1, child.Opacity);
+    });
+
+    [Fact]
+    public Task MotionOffClosesAtOnce() => RunOpen(motion: false, (_, popup, child, closed) =>
+    {
+        popup.IsOpen = false;
+        Assert.False(popup.IsOpen);
+        Assert.False(popup.IsClosing);
+        Assert.Equal(1, closed());
+        Assert.Equal(1, child.Opacity);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task APanicClosesAFadingPopupNow() => RunOpen(motion: true, (_, popup, child, closed) =>
+    {
+        popup.IsOpen = false;
+        Assert.True(popup.IsClosing);
+        FadePopup.SettleAll();
+        Assert.False(popup.IsOpen);
+        Assert.False(popup.IsClosing);
+        Assert.Equal(1, closed());
+        Assert.Null(child.Transitions);
+        Assert.Equal(1, child.Opacity);
+        Assert.True(child.IsHitTestVisible);
+        Assert.Contains(global::ConditioningControlPanel.Avalonia.Views.Windows.PanicSurfaces.All, s => s.Id == "popup-fades");
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task TheWindowGoingAwayEndsTheFadeWithNothingLeftHalfFaded() => RunOpen(motion: true, (window, popup, child, _) =>
+    {
+        popup.IsOpen = false;
+        Assert.True(popup.IsClosing);
+        window.Close();
+        global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.False(popup.IsOpen);
+        Assert.False(popup.IsClosing);
+        Assert.Equal(1, child.Opacity);
+        Assert.True(child.IsHitTestVisible);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task ALightDismissCloseFadesOutAndFinishes() => RunOpen(motion: true, async (_, popup, child, closed) =>
+    {
+        // Light dismiss and an owner-window deactivate close through IsOpen (SetCurrentValue), so they take the same
+        // 150 ms fade and always finish it.
+        popup.IsLightDismissEnabled = true;
+        popup.SetCurrentValue(Popup.IsOpenProperty, false);
+        Assert.True(popup.IsClosing);
+        await Task.Delay(400);
+        Assert.False(popup.IsOpen);
+        Assert.Equal(1, closed());
+        Assert.Equal(1, child.Opacity);
+    });
 }

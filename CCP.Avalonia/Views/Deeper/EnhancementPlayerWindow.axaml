@@ -216,7 +216,7 @@
                     </Button>
                     <!-- Popover with the four file-loading actions plus the audio path picker.
                          PlacementTarget is assigned in the constructor. -->
-                    <Popup x:Name="ChangePopup" fx:PopupOpenFx.Animation="Fade"
+                    <fx:FadePopup x:Name="ChangePopup" fx:PopupOpenFx.Animation="Fade"
                            Placement="Bottom" IsLightDismissEnabled="True">
                         <Border Background="{DynamicResource PanelBgBrush}"
                                 BorderBrush="{DynamicResource DeeperAccentTransparent40Brush}"
@@ -293,7 +293,7 @@
                                 </Button>
                             </StackPanel>
                         </Border>
-                    </Popup>
+                    </fx:FadePopup>
                 </StackPanel>
             </Grid>
         </Border>

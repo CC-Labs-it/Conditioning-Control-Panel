@@ -286,9 +286,9 @@
         </Border>
 
         <!-- Popup overlay for settings -->
-        <Popup x:Name="SettingsPopup" Placement="Pointer" fx:PopupOpenFx.Animation="Fade">
+        <fx:FadePopup x:Name="SettingsPopup" Placement="Pointer" fx:PopupOpenFx.Animation="Fade">
             <local:FeatureSettingsPopup x:Name="FeatureSettings"/>
-        </Popup>
+        </fx:FadePopup>
 
         <!-- Tutorial Overlay -->
         <Border x:Name="TutorialOverlay" IsVisible="False" Background="#E0000000" CornerRadius="12">

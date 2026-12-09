@@ -58,7 +58,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
             _button = button;
             _content = content;
             _headerIcon = headerIcon;
-            _popup = new Popup
+            _popup = new FadePopup   // WPF PopupAnimation Fade runs both ways: the close fades too
             {
                 PlacementTarget = button,
                 Placement = PlacementMode.Right,
@@ -117,7 +117,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
             button?.GetValue(InstanceProperty) is HelpPopover popover ? popover._content.SectionId : null;
 
         internal static bool IsOpen(Button button) =>
-            button?.GetValue(InstanceProperty) is HelpPopover popover && popover._popup.IsOpen;
+            button?.GetValue(InstanceProperty) is HelpPopover popover && FadePopup.IsUp(popover._popup);
 
         internal static bool IsPinned(Button button) =>
             button?.GetValue(InstanceProperty) is HelpPopover popover && popover._pinned;
@@ -128,14 +128,14 @@ namespace ConditioningControlPanel.Avalonia.Controls
         private void OnButtonPointerEntered(object? sender, PointerEventArgs e)
         {
             _closeTimer.Stop();
-            if (_pinned || _popup.IsOpen || _detached) return;
+            if (_pinned || FadePopup.IsUp(_popup) || _detached) return;
             _openTimer.Start();
         }
 
         private void OnButtonPointerExited(object? sender, PointerEventArgs e)
         {
             _openTimer.Stop();
-            if (!_pinned && _popup.IsOpen) _closeTimer.Start();
+            if (!_pinned && FadePopup.IsUp(_popup)) _closeTimer.Start();
         }
 
         private void OnPopupPointerEntered(object? sender, PointerEventArgs e)
@@ -185,7 +185,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
 
             EnsureContent();
             SubscribeHostWatchers();
-            if (_popup.IsOpen) return;
+            if (FadePopup.IsUp(_popup)) return;
 
             try
             {
@@ -206,7 +206,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
 
             try
             {
-                if (_popup.IsOpen) _popup.IsOpen = false;
+                if (FadePopup.IsUp(_popup)) _popup.IsOpen = false;
             }
             catch (Exception ex)
             {

@@ -229,6 +229,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("launcher-notes", _ => LauncherWindow.CloseNotesForPanic()),
             new("launcher-friends", _ => LauncherWindow.CloseFriendsForPanic()),
             new("launcher-lobby-claim", _ => LauncherWindow.CancelLobbyClaimForPanic()),
+            // A help card or menu caught in its 150 ms fade-out (FadePopup, WPF PopupAnimation Fade) closes now, never half-faded.
+            new("popup-fades", _ => global::ConditioningControlPanel.Avalonia.Controls.FadePopup.SettleAll()),
             // Stricter than WPF MainWindow.xaml.cs:1934-2013: retire calibration before camera teardown.
             new("webcam-calibration", _ => WebcamCalibrationWindow.CloseAllForPanic()),
             // Safety-adjacent: panic stops Dares counting and releases any camera check opened by the meter.
