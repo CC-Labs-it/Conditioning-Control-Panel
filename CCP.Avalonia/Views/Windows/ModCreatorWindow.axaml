@@ -11,10 +11,8 @@
                                           convention the other ported windows follow
        <WindowChrome.WindowChrome>     -> resize hit-testing is wired in code-behind.
 
-     ActionButton / SecondaryButton / DangerButton were three local <Style x:Key> blocks in the
-     WPF file. They already exist as ControlThemes in Theme/Styles.xaml with the same setters and
-     the same hover/disabled states, so the local copies are gone and the call sites point at the
-     shared keys.
+     ActionButton / SecondaryButton / DangerButton are WPF's three local <Style x:Key> blocks, carried
+     as local ControlThemes: the app-wide keys of the same names have other numbers.
 
      Buttons carry a TextBlock child rather than Content: Avalonia parses "_" in Content as an
      access key. See the porting notes in CLAUDE.md.
@@ -35,6 +33,76 @@
         Background="Transparent">
 
     <Window.Resources>
+        <!-- WPF's three local button styles (ModCreatorWindow.xaml:19-98), setters and triggers verbatim. They
+             differ from the app-wide keys of the same names (radius 5, 13 SemiBold / 12, no press scale), and a
+             window resource wins the lookup, so the call sites keep their keys. -->
+        <ControlTheme x:Key="ActionButton" TargetType="Button">
+            <Setter Property="Background" Value="{DynamicResource PinkBrush}"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Padding" Value="16,8"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="5"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:pointerover /template/ Border#bd">
+                <Setter Property="Background" Value="#FF1493"/>
+            </Style>
+            <Style Selector="^:disabled /template/ Border#bd">
+                <Setter Property="Opacity" Value="0.5"/>
+            </Style>
+        </ControlTheme>
+        <ControlTheme x:Key="SecondaryButton" TargetType="Button">
+            <Setter Property="Background" Value="#353550"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Padding" Value="14,7"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="5"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:pointerover /template/ Border#bd">
+                <Setter Property="Background" Value="#454570"/>
+            </Style>
+            <Style Selector="^:disabled /template/ Border#bd">
+                <Setter Property="Opacity" Value="0.5"/>
+            </Style>
+        </ControlTheme>
+        <ControlTheme x:Key="DangerButton" TargetType="Button">
+            <Setter Property="Background" Value="#353550"/>
+            <Setter Property="Foreground" Value="#FF6B6B"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Padding" Value="14,7"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="5"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:pointerover /template/ Border#bd">
+                <Setter Property="Background" Value="#553030"/>
+            </Style>
+        </ControlTheme>
         <!-- ponytail: local copy of Windows/ModCreatorWindow.xaml:DarkTextBox, hoist when a second
              view needs it. Setters only, BasedOn the Fluent default: the WPF template hangs a
              ScrollViewer named PART_ContentHost inside a Border and Avalonia's TextBox has no such
@@ -53,6 +121,13 @@
                  line of 13px text; Avalonia's text line is shorter, so single-line fields came out
                  32px. Multi-line fields set their own Height. -->
             <Setter Property="MinHeight" Value="39"/>
+            <!-- WPF's own template (ModCreatorWindow.xaml:111-121) has no hover or focus trigger: the border keeps its colour. -->
+            <Style Selector="^:pointerover /template/ Border#PART_BorderElement">
+                <Setter Property="BorderBrush" Value="{Binding BorderBrush, RelativeSource={RelativeSource TemplatedParent}}"/>
+            </Style>
+            <Style Selector="^:focus-within /template/ Border#PART_BorderElement">
+                <Setter Property="BorderBrush" Value="{Binding BorderBrush, RelativeSource={RelativeSource TemplatedParent}}"/>
+            </Style>
         </ControlTheme>
     </Window.Resources>
 
