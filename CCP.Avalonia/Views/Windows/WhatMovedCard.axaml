@@ -8,7 +8,7 @@
         xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
         xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
         xmlns:cp="clr-namespace:ConditioningControlPanel;assembly=CCP.Core"
-        x:Class="ConditioningControlPanel.Avalonia.Views.Windows.WhatMovedCard"
+        x:Class="ConditioningControlPanel.Avalonia.Views.Windows.WhatMovedCard" FontFamily="Segoe UI"
         Title="What moved"
         Width="520" SizeToContent="Height"
         SystemDecorations="None"

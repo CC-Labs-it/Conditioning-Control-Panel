@@ -47,9 +47,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             };
 
             ChkEnable.IsCheckedChanged += ChkEnable_Changed;
-            BtnTestFlash.Click += (_, _) => Overlays.FlashOverlay.TriggerOnce(this);
-            // No click-through overlays on this platform (headless, native Wayland): nothing to test.
-            BtnTestFlash.IsEnabled = Platform.X11Overlay.IsAvailable;
             SliderFrequency.ValueChanged += SliderFrequency_Changed;
             SliderImages.ValueChanged += SliderImages_Changed;
             ChkRandomImages.IsCheckedChanged += ChkRandomImages_Changed;

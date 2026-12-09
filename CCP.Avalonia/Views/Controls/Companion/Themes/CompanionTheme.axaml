@@ -40,8 +40,8 @@
                                      property); in a Setter it is written (cmp:CompanionCapsule.IsCapsule)
        TextBlock.Foreground etc. on ContentPresenter -> dropped; Avalonia inherits them from the
                                      templated parent
-       FontFamily /Fonts/#Fredoka -> "Fredoka, Segoe UI, Inter": the head ships Inter; Fredoka is
-                                     used when installed, nothing breaks when it is not
+       FontFamily /Fonts/#Fredoka -> "Fredoka, Segoe UI": Fredoka is bundled (AppFonts), Segoe UI
+                                     is the system face on Windows and CCP Sans elsewhere
        Font.Mono DynamicResource  -> unchanged: the App.axaml Font.Mono resource -->
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -254,7 +254,7 @@
 
     <!-- ============================ 4. text styles ============================ -->
     <ControlTheme x:Key="CmpPageTitleStyle" TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="Fredoka, Segoe UI, Inter"/>
+        <Setter Property="FontFamily" Value="Fredoka, Segoe UI"/>
         <Setter Property="FontWeight" Value="SemiBold"/>
         <Setter Property="FontSize" Value="26"/>
         <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>

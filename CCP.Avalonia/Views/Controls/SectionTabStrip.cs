@@ -72,9 +72,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
         private System.Threading.CancellationTokenSource? _crumbFadeRun;
         internal System.Threading.Tasks.Task CrumbFadeCompletion { get; private set; } = System.Threading.Tasks.Task.CompletedTask;
         internal double CrumbOpacity => _crumbPanel.Opacity;
-        // Gap 3, not WPF's PillGap 6: Skia lays Inter wider than WPF lays Segoe UI, and a free account's Companion
+        // Gap 3, not WPF's PillGap 6: a free account's Companion
         // tray (three locked pills with tier signs) ran 18 px under the help button at the default 1469 px strip
-        // once the room title crumb grew (NavRehomeShellTests.TheTrayEndsBeforeTheHelpButtonAt1469AndSettingsHidesIt).
+        // once the room title crumb grew (NavRehomeShellTests.TheTrayEndsBeforeTheHelpButtonAt1469AndSettingsHidesIt). Measured
+        // again with Segoe UI back (type faces 2026-12-09): gap 6 still ends the tray 2.5 px under the help button, so
+        // the extra 2.5 px is not the label face (both heads now set it in Segoe UI 14.5 SemiBold).
         private readonly StackPanel _pillRow = new() { Orientation = Orientation.Horizontal, Spacing = 3 };
         private readonly Border _track;
         private readonly Panel _trayHost;

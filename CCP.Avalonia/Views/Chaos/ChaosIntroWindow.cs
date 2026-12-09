@@ -146,7 +146,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                         Child = new TextBlock
                         {
                             Text = verb, Foreground = new SolidColorBrush(color), FontWeight = FontWeight.Bold,
-                            FontSize = 11, FontFamily = new FontFamily(Platform.AppFonts.Mono),   // WPF Consolas
+                            FontSize = 11, FontFamily = new FontFamily("Consolas, Courier New"),   // WPF ChaosIntroWindow.cs:116
                         },
                     });
                 }

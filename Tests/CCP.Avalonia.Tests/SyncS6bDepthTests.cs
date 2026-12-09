@@ -33,7 +33,7 @@ public sealed class SyncS6bDepthTests
     }
 
     [Fact]
-    public async Task BeadTracksFillOnLaunchBeforeAnyNavigation()
+    public async Task FillTracksItsWidthOnLaunchWithNoBeadAtTheTip()
     {
         await AvaloniaTestDispatcher.RunAsync(() =>
         {
@@ -48,7 +48,8 @@ public sealed class SyncS6bDepthTests
                 w.UpdateLayout();
                 Assert.Equal("settings", w.CurrentTab);
                 var fill = w.Named<Border>("XPBar")!;
-                var bead = w.Named<Control>("XPTubeBead")!;
+                // WPF 7.4.5 MainWindow.xaml:1906-1909: no bead rides the tip (owner 2026-10-31).
+                Assert.Null(w.Named<Control>("XPTubeBead"));
                 // No ShowTab or PaintDepthHud: size changes must work on the first screen.
                 foreach (var width in new[] { 0, 4, 5, 40, 4, 0, 8 })
                 {
@@ -56,7 +57,6 @@ public sealed class SyncS6bDepthTests
                     w.UpdateLayout();
                     Dispatcher.UIThread.RunJobs();
                     Assert.Equal(width, fill.Bounds.Width);
-                    Assert.Equal(width >= 5, bead.IsVisible);
                 }
             }
             finally { w.Close(); }
@@ -179,12 +179,11 @@ public sealed class SyncS6bDepthTests
                     var fill = w.Named<Border>("XPBar")!;
                     var layers = Assert.IsAssignableFrom<Panel>(fill.Child);
                     var gloss = w.Named<Border>("XpDepthGloss")!;
-                    var bead = w.Named<Control>("XPTubeBead")!;
                     var sheen = w.Named<Border>("XPBarSheen")!;
                     Assert.Same(layers, gloss.Parent);
-                    Assert.Same(layers, bead.Parent);
-                    Assert.True(layers.Children.IndexOf(gloss) < layers.Children.IndexOf(bead));
-                    Assert.True(layers.Children.IndexOf(bead) < layers.Children.IndexOf(sheen));
+                    Assert.Same(layers, sheen.Parent);
+                    // WPF 7.4.5: the gloss, then the sheen; no bead between them (owner 2026-10-31).
+                    Assert.Equal(new Control[] { gloss, sheen }, layers.Children.ToArray());
                     Assert.Equal(new Thickness(4, 0), sheen.Margin);
                 }
                 if (area == "hud")
@@ -202,7 +201,8 @@ public sealed class SyncS6bDepthTests
                         fill.Width = width;
                         w.UpdateLayout();
                         Dispatcher.UIThread.RunJobs();
-                        Assert.Equal(fill.Bounds.Width >= 5, w.Named<Control>("XPTubeBead")!.IsVisible);
+                        Assert.Equal(width, fill.Bounds.Width);
+                        Assert.Null(w.Named<Control>("XPTubeBead"));
                     }
                 }
             }

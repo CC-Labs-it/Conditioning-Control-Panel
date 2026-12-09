@@ -160,8 +160,8 @@ namespace ConditioningControlPanel.Avalonia
         {
             var memory = new ConditioningControlPanel.Services.Awareness.StubCompanionMemory();
             var scorer = new ConditioningControlPanel.Services.Awareness.WorthinessScorer();
-            var arbiter = new ConditioningControlPanel.Services.Awareness.ReactionArbiter(scorer: scorer, memory: memory)
-                { SilentOnCancel = true };   // docs/avalonia-decisions.html: a stop or panic never falls back to a bark
+            // As WPF :3091-3099: a cancelled request falls back to a bark (ReactionArbiter.cs:161-163), decision 2026-12-09.
+            var arbiter = new ConditioningControlPanel.Services.Awareness.ReactionArbiter(scorer: scorer, memory: memory);
             ConditioningControlPanel.Services.Awareness.AwarenessLive.Memory = memory;   // WPF :3103, the wipe forgets it
             return new ConditioningControlPanel.Services.Awareness.AwarenessObserver(ledger, scorer, arbiter, memory, null,
                 foreground, input, microphone, null, new AwarenessAppStateProbe(), null);
@@ -1073,9 +1073,10 @@ namespace ConditioningControlPanel.Avalonia
             Views.Chaos.ChaosStoryCards.WireDirector();   // WPF App.xaml.cs:509-513: the Madam's voice and story cards
             Platform.FontGuard.Startup.Verify(Resources, OperatingSystem.IsWindows()); // before any window, including the splash
             // Fluent names Inter for every control (ContentControlThemeFontFamily "fonts:Inter#Inter, $Default"), so the
-            // FontManager default alone never reached the UI. Off Windows, unstyled text draws WPF's Segoe UI stand-in.
-            if (!OperatingSystem.IsWindows())
-                Resources["ContentControlThemeFontFamily"] = new global::Avalonia.Media.FontFamily(Platform.AppFonts.Default);
+            // FontManager default alone never reached the UI. Unstyled text draws what WPF draws: Segoe UI on Windows,
+            // its bundled stand-in elsewhere (type faces decision 2026-12-09).
+            Platform.AppFonts.EnsureUiSans(global::Avalonia.Media.FontManager.Current);
+            Resources["ContentControlThemeFontFamily"] = new global::Avalonia.Media.FontFamily(Platform.AppFonts.Default);
             ConditioningControlPanel.Services.PlayerLook.KnownIdsProvider = () =>
                 (ConditioningControlPanel.Services.ShopCosmeticsRegistry.AllAvatarIds(), ConditioningControlPanel.Services.ShopCosmeticsRegistry.FrameIds());
             Controls.ButtonAccessibleName.Install();   // a panel-content button is not read as its type name

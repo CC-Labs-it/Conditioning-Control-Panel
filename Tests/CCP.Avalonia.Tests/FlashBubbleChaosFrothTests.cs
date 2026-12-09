@@ -152,7 +152,9 @@ public sealed class FlashBubbleChaosFrothTests
             BubbleOverlay.Field.Bubbles.Clear();
             BubbleOverlay.Field.Bubbles.Add(carrier);
             BubbleOverlay.Field.Bubbles.Add(part);
-            // The part shows a remote face and holds "via Scrolller" for it (as LoadTeaseFace leaves it).
+            // The part shows a remote face and holds "via Scrolller" for it (as LoadFlashFace and LoadTeaseFace leave it:
+            // the pick first, WPF _flashFacePath, then the payload's picture once the face drew).
+            part.FlashFacePath = "\0poster.png";
             partFlash.ImagePath = "\0poster.png";
             BubbleOverlay.TeaseFaces[part] = (new() { new Bitmap(global::ConditioningControlPanel.Avalonia.Helpers.ShippedAsset.Open(FaceUri)) }, 100, Environment.TickCount64, false);
             Assert.True(ScrolllerCreditChip.Hold(part, default));
@@ -233,6 +235,49 @@ public sealed class FlashBubbleChaosFrothTests
 
             PanicSurfaces.All.Single(x => x.Id == "bubble-host").Stop(null!);
             Assert.Equal(holders, ScrolllerCreditChip.HolderCount);
+        }
+        finally
+        {
+            BubbleOverlay.Field.Bubbles.Clear();
+            BubbleOverlay.PruneTeaseFaces();
+            ScrolllerCreditChip.Release(part);
+            ScrolllerCreditChip.Release(carrier);
+            ChaosFlashOverlay.SkipPlatformChecksForTests = skip;
+            CoreSettings.ServiceProvider = provider;
+            Dispatcher.UIThread.RunJobs();
+        }
+        return Task.CompletedTask;
+    });
+
+    // WPF BubbleService.Froth.cs:233-238: only the part's pick (FacePath) is re-aimed at the carrier; a part with no
+    // pick fires its payload as it stands, with no origin, whatever the payload itself holds (2026-12-09).
+    [Fact]
+    public Task A_froth_part_with_no_pick_fires_its_payload_untouched() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        var skip = ChaosFlashOverlay.SkipPlatformChecksForTests;
+        var provider = CoreSettings.ServiceProvider;
+        var service = new SettingsService();
+        var carrier = new AmbientBubble { Screen = -1, X = 100, Y = 100, Size = 200, Clickable = true };
+        var partFlash = new FlashPayload { Ambient = true, ImagePath = "pics/local.png" };
+        var part = new AmbientBubble { Screen = -1, X = 160, Y = 160, Size = 100, Clickable = true, AmbientTrigger = true,
+            Spec = new EffectBubbleSpec { VariantId = "flash", Payload = partFlash } };
+        try
+        {
+            CoreSettings.ServiceProvider = () => service;
+            ChaosFlashOverlay.SkipPlatformChecksForTests = true;
+            BubbleOverlay.Field.Bubbles.Clear();
+            BubbleOverlay.Field.Bubbles.Add(carrier);
+            BubbleOverlay.Field.Bubbles.Add(part);
+            Assert.Null(part.FlashFacePath);
+
+            BubbleOverlay.Field.StepFroth(true, 0.03, 45, FrothOptions.MaxSizeDefault, _ => { });
+            Assert.DoesNotContain(part, BubbleOverlay.Field.Bubbles);
+            BubbleOverlay.PruneTeaseFaces();
+
+            BubbleOverlay.Pop(carrier);
+            Assert.Null(partFlash.OriginPx);                                     // not re-aimed at the carrier
+            Assert.Equal("pics/local.png", partFlash.ImagePath);
+            PanicSurfaces.All.Single(x => x.Id == "bubble-host").Stop(null!);
         }
         finally
         {

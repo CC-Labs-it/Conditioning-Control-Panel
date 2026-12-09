@@ -46,6 +46,29 @@ public sealed class StudioRowsR1Tests
         _ => throw new ArgumentOutOfRangeException(nameof(page)),
     };
 
+    /// <summary>WPF 7.4.5 Features/FlashFeatureControl.xaml:42-50: the hero pill holds the Enable label and toggle
+    /// and nothing else; WPF has no button that fires one flash by hand on this page.</summary>
+    [Fact]
+    public Task Flash_hero_pill_has_no_test_button_as_WPF() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Boot();
+        var view = new FlashFeatureControl();
+        var window = new Window { Width = 1100, Height = 780, Content = view };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(view.FindControl<Button>("BtnTestFlash"));
+            var pill = Assert.IsType<StackPanel>(view.FindControl<CheckBox>("ChkEnable")!.Parent);
+            Assert.Equal(2, pill.Children.Count);
+            Assert.IsType<TextBlock>(pill.Children[0]);
+            Assert.Empty(view.GetLogicalDescendants().OfType<Button>()
+                .Where(b => b.GetLogicalDescendants().OfType<global::ConditioningControlPanel.Avalonia.Controls.IconLabel>().Any(l => l.Key == "btn_test_2")));
+        }
+        finally { window.Close(); }
+        return Task.CompletedTask;
+    });
+
     /// <summary>The page's option rows as WPF 7.4.5 writes them (RowLabels in the page's own markup).</summary>
     [Theory]
     [InlineData("Flash", 26, "flash")]

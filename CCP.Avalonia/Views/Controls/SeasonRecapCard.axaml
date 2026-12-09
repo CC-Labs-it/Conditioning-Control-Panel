@@ -20,18 +20,15 @@
                                                   taller than the 585px card's body row, so the
                                                   badge labels ran under the footer (WPF clips the
                                                   same overflow at the bottom instead)
-       FontFamily="Segoe UI"                   -> "Segoe UI, Liberation Sans, sans-serif"
-                                                  (ponytail: under Inter the right column overran
-                                                  585px by ~80px; Arial metrics fit. Without
-                                                  Liberation Sans the generic fallback overflows
-                                                  again - hoist a bundled font when that bites) -->
+       FontFamily="Segoe UI"                   -> kept (type faces 2026-12-09: Segoe UI on Windows, the
+                                                  bundled CCP Sans elsewhere) -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="ConditioningControlPanel.Avalonia.Views.Controls.SeasonRecapCard"
              x:DataType="local:SeasonRecapCardViewModel"
              xmlns:local="clr-namespace:ConditioningControlPanel.Avalonia.Views.Controls"
              Width="1040" Height="585"
-             FontFamily="Segoe UI, Liberation Sans, sans-serif"
+             FontFamily="Segoe UI"
              UseLayoutRounding="True">
     <!-- 16:9 landscape, shareable. Wide two-column layout; the personalized verdict is enlarged
          and sits above the right-column stats; supporter/OG status pills under the hero; the

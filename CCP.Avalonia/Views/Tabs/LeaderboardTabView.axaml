@@ -35,7 +35,7 @@
        x:FieldModifier="internal"     ->  dropped; x:Names kept and reached with FindControl
        Typography.NumeralAlignment /
        TextOptions.TextFormattingMode ->  dropped; Avalonia has no attached equivalents
-       FontFamily="Segoe UI"          ->  dropped; the head ships Inter
+       FontFamily="Segoe UI"          -> kept (type faces 2026-12-09: Segoe UI on Windows, CCP Sans elsewhere)
        VirtualizingStackPanel.* /
        VirtualizingPanel.ScrollUnit /
        IsDeferredScrollingEnabled     ->  dropped; Avalonia's ListBox virtualizes in pixel units
@@ -53,7 +53,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
              xmlns:tabs="clr-namespace:ConditioningControlPanel.Avalonia.Views.Tabs"
-             x:Class="ConditioningControlPanel.Avalonia.Views.Tabs.LeaderboardTabView"
+             x:Class="ConditioningControlPanel.Avalonia.Views.Tabs.LeaderboardTabView" FontFamily="Segoe UI"
              mc:Ignorable="d"
              d:DesignHeight="600" d:DesignWidth="1240">
 
@@ -726,7 +726,7 @@
             <Grid Grid.Row="1">
                 <Border x:Name="LbWellFloor" CornerRadius="10" IsHitTestVisible="False"
                         MaxWidth="{StaticResource LbBlockWidth}" Background="{DynamicResource DepthWellFloorBrush}"/>
-                <ListBox x:Name="LstLeaderboard" Background="Transparent" DoubleTapped="LstLeaderboard_DoubleTapped"
+                <ListBox x:Name="LstLeaderboard" FontFamily="Segoe UI" Background="Transparent" DoubleTapped="LstLeaderboard_DoubleTapped"
                          AutoScrollToSelectedItem="False"
                          BorderThickness="0" Margin="0,1,0,2" Padding="0"
                          MaxWidth="{StaticResource LbBlockWidth}" HorizontalAlignment="Stretch"

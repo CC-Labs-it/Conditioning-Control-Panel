@@ -20,9 +20,10 @@ namespace ConditioningControlPanel.Services
     /// <para>The exclusion list, <see cref="IsExcludedFromBackup"/> and <see cref="PreserveLocalOnlyFields"/>
     /// follow WPF, with the old port lane's stricter secret and safety filtering. WPF keeps its own (P118), so this class has a new
     /// name (P25). <see cref="SettingsBackupBudget"/> moved here as is.</para>
-    /// <para>On top of WPF (docs/avalonia-decisions.html, cloud settings backup): <see cref="AbsolutePathFields"/>
-    /// are never uploaded and a restore always keeps this machine's values, because one account has one
-    /// backup slot shared by Windows and Linux and an absolute path from one OS means nothing on the other.</para>
+    /// <para>File paths (docs/avalonia-decisions.html, 2026-12-09 entry): a restore takes the backed-up paths as WPF
+    /// does, except one shaped for the other system (a drive or UNC path on Linux, a /-rooted path on Windows), where
+    /// this machine's value stays. On Windows the upload is WPF's, this machine's paths included. On Linux it carries
+    /// this machine's paths too, but keeps the Windows paths already in the slot it shares with frozen WPF.</para>
     /// </summary>
     public sealed class CloudSettingsBackup
     {
@@ -236,10 +237,14 @@ namespace ConditioningControlPanel.Services
             }
         }
 
-        // ---- new: absolute paths are machine-local ----
+        // ---- file paths: WPF's, with one guard for a path shaped for the other system ----
 
-        /// <summary>Whole machine-local path settings. Portable lists retain their non-path fields;
-        /// rooted item paths stay local on restore and carry existing slot paths on upload; relative paths travel.</summary>
+        /// <summary>The system this head runs on. Tests swap it to run the Windows and the Linux rules on one machine.</summary>
+        internal static Func<bool> OnWindows = OperatingSystem.IsWindows;
+
+        /// <summary>Whole path settings. A restore takes the backed-up value as WPF does unless it is shaped for the
+        /// other system (<see cref="FitsThisSystem(string?)"/>); <c>CustomAssetsPath</c> and <c>WallpaperOriginalPath</c>
+        /// are excluded from the backup and stay local, as in WPF.</summary>
         public static readonly IReadOnlyList<string> AbsolutePathFields = new[]
         {
             nameof(AppSettings.CustomAssetsPath), nameof(AppSettings.StartupVideoPath), nameof(AppSettings.SpiralPath),
@@ -250,21 +255,24 @@ namespace ConditioningControlPanel.Services
         private static readonly System.Reflection.PropertyInfo[] PathProperties =
             AbsolutePathFields.Select(n => typeof(AppSettings).GetProperty(n)!).ToArray();
 
-        /// <summary>WPF ProfileSyncService.cs:4561-4570 carries portable list fields. Strip rooted item paths here
-        /// for cross-OS use; CarryPathFields restores the slot's paths for frozen WPF.</summary>
+        /// <summary>WPF ProfileSyncService.cs:4561-4570: the settings less the excluded properties. On Windows that is
+        /// all (WPF's upload, this machine's paths included). On Linux this machine's rooted paths are taken out here so
+        /// <see cref="CarryPathFields"/> can put back the slot's Windows paths first and <see cref="FillOwnPaths"/> the rest.</summary>
         internal static JObject StripForUpload(AppSettings settings)
         {
             var obj = JObject.Parse(JsonConvert.SerializeObject(settings, Formatting.None));
+            bool windows = OnWindows();
             foreach (var key in obj.Properties().Select(p => p.Name).ToList())
             {
                 // The lists hold C# names; a [JsonProperty] key (server_tier_seen, inbox_stamps) is matched
                 // through the property it serializes, the bare key too (case-insensitive).
                 var name = PropertyNameOfJsonKey(key);
                 if (IsExcludedFromBackup(key) || IsExcludedFromBackup(name)
-                    || AbsolutePathFields.Contains(key, StringComparer.OrdinalIgnoreCase)
-                    || AbsolutePathFields.Contains(name, StringComparer.OrdinalIgnoreCase))
+                    || (!windows && (AbsolutePathFields.Contains(key, StringComparer.OrdinalIgnoreCase)
+                        || AbsolutePathFields.Contains(name, StringComparer.OrdinalIgnoreCase))))
                     obj.Remove(key);
             }
+            if (windows) return obj;
             foreach (var item in Items(obj, nameof(AppSettings.AudioLayers)))
             {
                 DropRooted(item, nameof(AudioLayerTrack.Path));
@@ -294,6 +302,27 @@ namespace ConditioningControlPanel.Services
         private static bool IsRootedPath(string? path) => !string.IsNullOrEmpty(path)
             && (path[0] is '/' or '\\' || (path.Length >= 2 && char.IsAsciiLetter(path[0]) && path[1] == ':'));
 
+        /// <summary>A drive (<c>C:</c>) or backslash-rooted (UNC) path: one only Windows can open.</summary>
+        private static bool IsWindowsRooted(string? path) => !string.IsNullOrEmpty(path)
+            && (path[0] == '\\' || (path.Length >= 2 && char.IsAsciiLetter(path[0]) && path[1] == ':'));
+
+        /// <summary>True unless <paramref name="path"/> is shaped for the other system: a Windows-rooted path on Linux,
+        /// a /-rooted path on Windows. Empty and relative values fit everywhere, as WPF restores them.</summary>
+        internal static bool FitsThisSystem(string? path)
+        {
+            if (string.IsNullOrEmpty(path)) return true;
+            bool windows = OnWindows();
+            if (IsWindowsRooted(path)) return windows;
+            return path[0] != '/' || !windows;
+        }
+
+        private static bool FitsThisSystem(object? value) => value switch
+        {
+            string s => FitsThisSystem(s),
+            IEnumerable<string> list => list.All(FitsThisSystem),
+            _ => true,
+        };
+
         private static void DropRooted(JObject item, string name)
         {
             if (IsRootedPath((string?)item.GetValue(name, StringComparison.OrdinalIgnoreCase))) Drop(item, name);
@@ -302,12 +331,12 @@ namespace ConditioningControlPanel.Services
         private static JObject? ItemAt(JObject? parent, string list, int index) =>
             (parent?.GetValue(list, StringComparison.OrdinalIgnoreCase) as JArray)?.ElementAtOrDefault(index) as JObject;
 
-        // Relative values, including an explicit empty path, travel. A stripped/omitted path
-        // or a foreign rooted path takes the matched local path, or blank when unmatched.
+        // WPF restores the backed-up path, explicit empty included. An omitted path, or one shaped for the other
+        // system, takes the matched local path, or blank when unmatched.
         private static string KeepPath(JObject? item, string name, string? local)
         {
             var path = (string?)item?.GetValue(name, StringComparison.OrdinalIgnoreCase);
-            return path != null && !IsRootedPath(path) ? path : local ?? "";
+            return path != null && FitsThisSystem(path) ? path : local ?? "";
         }
 
         private static readonly Lazy<Dictionary<string, string>> JsonKeyToProperty = new(() =>
@@ -351,6 +380,14 @@ namespace ConditioningControlPanel.Services
             PreserveLocalOnlyFields(current, restored);
             foreach (var p in PathProperties)
             {
+                // WPF restores the backed-up path (MainWindow.CloudBackup.cs:138-160 keeps none). This machine's value
+                // stays where the backup is shaped for the other system, where the backup left the field out (a backup
+                // this head made before 2026-12-09), and for the two fields WPF itself never backs up.
+                bool wpfKeepsLocal = IsExcludedFromBackup(p.Name);
+                bool present = backup == null || backup.Properties().Any(k =>
+                    string.Equals(k.Name, p.Name, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(PropertyNameOfJsonKey(k.Name), p.Name, StringComparison.OrdinalIgnoreCase));
+                if (!wpfKeepsLocal && present && FitsThisSystem(p.GetValue(restored))) continue;
                 var v = p.GetValue(current);
                 if (v is List<string> list) v = new List<string>(list);
                 p.SetValue(restored, v);
@@ -483,18 +520,23 @@ namespace ConditioningControlPanel.Services
                 // journal; the backup carries those, never the session's Hydra / ducking / pink.
                 try { SessionSettingsJournal.OverlayOnBackup(obj, CorePaths.UserData); }
                 catch (Exception ex) { Log.Debug("Settings backup: session journal overlay failed: {E}", ex.Message); }
-                // The slot is shared with Windows, and frozen WPF restores the whole blob: a path field missing from
-                // it comes back EMPTY there. So the slot's own path fields ride along unchanged (review R3).
-                var slot = await FetchSlotAsync(settings);
-                if (!slot.Ok)
+                // Windows uploads as WPF does: this machine's paths, nothing read from the slot first.
+                // Linux shares the slot with frozen WPF, which restores the whole blob, so the slot's Windows paths ride
+                // along unchanged (review R3) and this machine's own paths fill the rest (2026-12-09).
+                if (!OnWindows())
                 {
-                    Log.Warning("Settings backup skipped: the current backup could not be read, so its file paths could not be kept");
-                    return (false, null);
+                    var slot = await FetchSlotAsync(settings);
+                    if (!slot.Ok)
+                    {
+                        Log.Warning("Settings backup skipped: the current backup could not be read, so its file paths could not be kept");
+                        return (false, null);
+                    }
+                    // #4323: a slot that exists but cannot be read keeps its paths only if we do not overwrite it.
+                    var slotSettings = SlotSettings(slot.Backup);
+                    if (slot.Backup != null && slotSettings == null) return (false, null);
+                    CarryPathFields(obj, slotSettings);
+                    FillOwnPaths(obj, settings);
                 }
-                // #4323: a slot that exists but cannot be read keeps its paths only if we do not overwrite it.
-                var slotSettings = SlotSettings(slot.Backup);
-                if (slot.Backup != null && slotSettings == null) return (false, null);
-                CarryPathFields(obj, slotSettings);
                 var encoded = SettingsBackupBudget.Encode(obj);
                 if (!encoded.Fits)
                 {
@@ -565,14 +607,17 @@ namespace ConditioningControlPanel.Services
             }
         }
 
-        /// <summary>The slot's <see cref="AbsolutePathFields"/> keys, copied into <paramref name="upload"/> as they are
-        /// (WPF's Windows paths, or nothing when the last backup came from this head). This head's rooted paths never go up.</summary>
+        /// <summary>Linux only: the slot's <see cref="AbsolutePathFields"/> values that hold a Windows path, copied into
+        /// <paramref name="upload"/> as they are, so frozen WPF keeps them; <see cref="FillOwnPaths"/> then adds this machine's.</summary>
         internal static void CarryPathFields(JObject upload, JObject? slotSettings)
         {
             if (slotSettings == null) return;
+            static bool HoldsWindowsPath(JToken v) => v.Type == JTokenType.String ? IsWindowsRooted((string?)v)
+                : v is JArray a && a.Any(x => x.Type == JTokenType.String && IsWindowsRooted((string?)x));
             foreach (var p in slotSettings.Properties())
-                if (AbsolutePathFields.Contains(p.Name, StringComparer.OrdinalIgnoreCase)
+                if ((AbsolutePathFields.Contains(p.Name, StringComparer.OrdinalIgnoreCase)
                     || AbsolutePathFields.Contains(PropertyNameOfJsonKey(p.Name), StringComparer.OrdinalIgnoreCase))
+                    && HoldsWindowsPath(p.Value))
                     upload[p.Name] = p.Value.DeepClone();
             // Keep portable fields and relative paths; use slot paths for rooted/omitted item paths.
             // Reuse the restore matching rules, including preset/trigger ids and edited action ids.
@@ -619,6 +664,51 @@ namespace ConditioningControlPanel.Services
             else if (target is JArray array)
                 for (var i = 0; i < array.Count; i++)
                     PreserveOmittedPaths((source as JArray)?.ElementAtOrDefault(i), array[i]);
+        }
+
+        private static readonly string[] ItemPathNames = { "path", "gifpath", "audiofilepath", "filepath" };
+
+        /// <summary>Linux only, after <see cref="CarryPathFields"/>: every path the upload still lacks gets this machine's
+        /// value, so a Linux backup restored on Linux brings its paths back as a WPF backup does on Windows. The lists are
+        /// walked by position: the upload's lists are this machine's, in the same order.</summary>
+        internal static void FillOwnPaths(JObject upload, AppSettings settings)
+        {
+            var own = JObject.Parse(JsonConvert.SerializeObject(settings, Formatting.None));
+            var listNames = new[] { nameof(AppSettings.AudioLayers), nameof(AppSettings.CornerGifOverlays),
+                nameof(AppSettings.KeywordTriggers), nameof(AppSettings.KeywordTriggerPresets) };
+            foreach (var prop in own.Properties())
+            {
+                var name = PropertyNameOfJsonKey(prop.Name);
+                if (AbsolutePathFields.Contains(prop.Name, StringComparer.OrdinalIgnoreCase)
+                    || AbsolutePathFields.Contains(name, StringComparer.OrdinalIgnoreCase))
+                {
+                    if (!IsExcludedFromBackup(name) && !IsExcludedFromBackup(prop.Name)
+                        && upload.GetValue(prop.Name, StringComparison.OrdinalIgnoreCase) == null)
+                        upload[prop.Name] = prop.Value.DeepClone();
+                }
+                else if (listNames.Contains(name, StringComparer.OrdinalIgnoreCase)
+                         && upload.GetValue(prop.Name, StringComparison.OrdinalIgnoreCase) is { } target)
+                    FillMissingItemPaths(target, prop.Value);
+            }
+        }
+
+        private static void FillMissingItemPaths(JToken target, JToken source)
+        {
+            if (target is JObject t && source is JObject s)
+            {
+                foreach (var sp in s.Properties())
+                {
+                    var tp = t.Property(sp.Name, StringComparison.OrdinalIgnoreCase);
+                    if (tp == null)
+                    {
+                        if (sp.Value.Type == JTokenType.String && ItemPathNames.Contains(sp.Name.ToLowerInvariant()))
+                            t[sp.Name] = sp.Value.DeepClone();
+                    }
+                    else if (sp.Value is JContainer) FillMissingItemPaths(tp.Value, sp.Value);
+                }
+            }
+            else if (target is JArray ta && source is JArray sa)
+                for (var i = 0; i < Math.Min(ta.Count, sa.Count); i++) FillMissingItemPaths(ta[i], sa[i]);
         }
 
         /// <summary>The slot's settings JSON; null when there is none or it cannot be read (nothing to carry then).</summary>
