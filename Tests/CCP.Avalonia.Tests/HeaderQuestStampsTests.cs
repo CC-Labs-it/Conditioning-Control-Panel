@@ -216,7 +216,11 @@ public sealed class HeaderQuestStampsTests
         Assert.Equal(4, shell.Named<Grid>("QuestStampHost")!.Children.OfType<Panel>().Count());
         Assert.All(shell.Named<Grid>("QuestStampHost")!.Children.OfType<Panel>(),
             c => Assert.NotEmpty(c.Children.OfType<Rectangle>().First().StrokeDashArray!));
-        Assert.Contains(Hover(shell, "w").Child!.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "No weekly quest yet");
+        var ghostCard = Hover(shell, "w").Child!;
+        var ghostName = ghostCard.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "No weekly quest yet");
+        // WPF :851 blanks the icon's text but keeps its 6 px right margin, so the ghost title sits 6 px in
+        Assert.Contains("_stampPopIcon!.Text = \"\";", WpfMotionParityTests.Wpf("MainWindow/MainWindow.QuestStamps.cs"));
+        Assert.Equal(6, ghostName.TranslatePoint(new Point(0, 0), ghostName.Parent as Visual ?? ghostName)!.Value.X, 1);
         AvApp.Quests = null;
         shell.InitializeQuestStamps();
         Assert.False(shell.Named<Grid>("QuestStampHost")!.IsVisible);

@@ -17,11 +17,8 @@
        Click="BtnReroll_Click"                -> wired in the constructor
        ToolTipService.ShowOnDisabled          -> ToolTip.ShowOnDisabled
        FontFamily="Segoe UI Emoji, ..."       -> dropped (Windows-only face list)
-       d:DesignWidth/Height                   -> MaxWidth/MaxHeight, the same 257x320 the WPF
-                                                 header argues the board caps the seat at. In WPF
-                                                 the board imposed it; here the card also renders
-                                                 alone in the render proof, and without the cap the
-                                                 star-height art frame eats the whole host window.
+       d:DesignWidth/Height                   -> dropped (design-time only); the board sizes the card
+                                                 as WPF's does, with no cap of its own (audit c4 item 4)
 
      BtnReroll holds a TextBlock rather than Content: Avalonia parses "_" in Content as an access
      key. See the porting notes in CLAUDE.md. No string in this view is localized in the WPF
@@ -30,8 +27,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:hover="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
-             x:Class="ConditioningControlPanel.Avalonia.Views.Controls.DailyQuestCard"
-             MaxWidth="257" MaxHeight="320">
+             x:Class="ConditioningControlPanel.Avalonia.Views.Controls.DailyQuestCard">
 
     <Border x:Name="Root" CornerRadius="12" Background="{DynamicResource PanelBgBrush}"
             BorderThickness="1.5" BorderBrush="#3D3D60"

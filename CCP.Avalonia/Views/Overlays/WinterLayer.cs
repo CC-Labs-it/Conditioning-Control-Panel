@@ -231,7 +231,7 @@ public sealed partial class WinterLayer : Control
         // WPF WinterLayer.cs:35,158,290-291: a retry is only acted on inside a regular walk (WPF :416-422) and never schedules one,
         // so a retry left for an element that has gone cannot keep the layer walking every tick
         // WPF WinterLayer.cs:291-292: a layout hint brings the next walk within LayoutWalkEvery; stood down it never does
-        if (_walkSoon || _lastWalk < 0 || now - _lastWalk >= (Quiet ? 4.0 : now < _settleUntil ? 0.25 : 1.2) || (!Quiet && _layoutSoon && now - _lastWalk >= LayoutWalkEvery)) Discover(now, snap);
+        if (_walkSoon || _lastWalk < 0 || now - _lastWalk >= (Quiet ? 4.0 : now < _settleUntil ? 0.1 : 1.2) || (!Quiet && _layoutSoon && now - _lastWalk >= LayoutWalkEvery)) Discover(now, snap);
         // WPF SnowScene.cs:477-488 Still (WinterLayer.cs:271,329): stood down, every ledge jumps to its end state, no fades on the slow clock
         bool quiet = Quiet;
         lock (_gate) { _capsOn = true; foreach (var l in _ledges) { var b = l.Found && l.Key is Control c ? SnowEdges.BoundsIn(c, this) : default; bool ok = SnowEdges.HasArea(b); if (l.Key is Control kc) { bool vis = kc.IsEffectivelyVisible; if ((l.Found && !ok) || (!l.Found && vis && !l.SeenVisible)) _walkSoon = true; l.SeenVisible = vis; if (l.Found && ok) l.Fade = (float)Math.Clamp(OpacityOf(kc) / 0.6, 0, 1); } if (!l.Found || !ok) l.Shown = false; else { l.Shown = !l.Clip.IsEmpty && b.Top >= l.Clip.Top - 2 && b.Top <= l.Clip.Bottom; l.Place((float)b.Left, (float)b.Right, (float)b.Top, (float)b.Height); } float t = l.Shown && !l.Occluded ? 1f : 0f; if (quiet) { l.Alpha = t; l.SnapNext = false; l.DisposeOld(); } else { if (l.SnapNext && t > 0) { l.Alpha = 1f; l.SnapNext = false; } float d = dt > 0 ? dt / 0.25f : 1f; l.Alpha = t > l.Alpha ? Math.Min(t, l.Alpha + d) : Math.Max(t, l.Alpha - d); } if (l.Shown && dt > 0) { l.Relax(); l.Grow(dt); } } }
@@ -260,27 +260,33 @@ public sealed partial class WinterLayer : Control
             bool hasFrost = _aFrost > 0 && _w > 0, hasLights = _aLights > 0 && _w > 0;
             bool hasCaps = _capsOn && _capsA > 0 && _ledges.Count > 0, hasFall = _fallA > 0 && _fall.Count > 0, hasJuice = _capsA > 0 && (_knock.Airborne || _knock.Melts > 0);
             if (!hasFrost && !hasCaps && !hasLights && !hasJuice && !hasFall) return;
-            // WPF Paint.cs:331-353 order is frost, far dust, caps, lights, front snow; Avalonia keeps falling snow in one pass over the lights (decision 2026-12-07-winter-lights-draw-order).
+            // WPF WinterLayer.Paint.cs:331-353: frost, the far dust behind the decorations, the settled caps, the light
+            // strings, then everything in front (the near snow and the knock and plough juice)
             if (hasFrost) DrawFrost(cv);
+            if (hasFall) DrawFall(surface, cv, gpuLease, front: false);
             if (hasCaps) PaintCaps(cv, _last);
             if (hasLights) DrawLights(cv);
-            // WPF SnowScene.PaintFront: landed flakes melting into their caps, then the knock and plough juice
-            if (hasJuice) { _batch.Begin(cv); _knock.PaintMelts(_batch, _capsA, PlaneTint); _knock.Paint(_batch, _capsA, DustTint); _batch.Flush(); }
-            if (!hasFall) return;
-            // GPU-backed lease: draw flakes directly onto GPU cv via DrawAtlas (avoids clearing/uploading an 11 MiB CPU surface every frame).
-            if (gpuLease || surface?.Context != null) { DrawFlakesGpuLocked(cv); return; }
-            var m = cv.TotalMatrix;
-            // PeekPixels only works on a raster surface; a null/translated CPU surface gets the fine snow through the reusable CPU surface.
-            if (surface != null && surface.Context == null && m.TransX == 0 && m.TransY == 0 && _splat.Begin(surface, cv)) { DrawFlakes(cv, splat: true); return; }
-            float s = float.IsFinite(m.ScaleX) && m.ScaleX > 0 ? m.ScaleX : 1f;
-            int pw = (int)MathF.Ceiling(_w * s), ph = (int)MathF.Ceiling(_h * s);
-            if (pw <= 0 || ph <= 0) { DrawFlakes(cv, splat: false); return; }
-            if (_off == null || pw != _offW || ph != _offH) { _off?.Dispose(); _off = SKSurface.Create(new SKImageInfo(pw, ph, SKColorType.Bgra8888, SKAlphaType.Premul)); (_offW, _offH) = (pw, ph); }
-            if (_off == null) { DrawFlakes(cv, splat: false); return; }
-            var oc = _off.Canvas; oc.ResetMatrix(); oc.Clear(SKColors.Transparent); oc.Scale(s);
-            DrawFlakes(oc, _splat.Begin(_off, oc));
-            cv.Save(); cv.Scale(1f / s); cv.DrawSurface(_off, 0, 0); cv.Restore();
+            if (hasFall || hasJuice) DrawFall(surface, cv, gpuLease, front: true); // the juice lingers after the snowfall stops (WPF PaintFront runs regardless)
         }
+    }
+
+    /// <summary>One pass of the falling snow (<paramref name="front"/> false: WPF SnowScene.PaintBack, the far dust;
+    /// true: PaintFront, the near snow and the juice), through the cheapest path the canvas allows.</summary>
+    private void DrawFall(SKSurface? surface, SKCanvas cv, bool gpuLease, bool front)
+    {
+        // GPU-backed lease: draw flakes directly onto GPU cv via DrawAtlas (avoids clearing/uploading an 11 MiB CPU surface every frame).
+        if (gpuLease || surface?.Context != null) { DrawFlakesGpuLocked(cv, front); return; }
+        var m = cv.TotalMatrix;
+        // PeekPixels only works on a raster surface; a null/translated CPU surface gets the fine snow through the reusable CPU surface.
+        if (surface != null && surface.Context == null && m.TransX == 0 && m.TransY == 0 && _splat.Begin(surface, cv)) { DrawFlakes(cv, splat: true, front); return; }
+        float s = float.IsFinite(m.ScaleX) && m.ScaleX > 0 ? m.ScaleX : 1f;
+        int pw = (int)MathF.Ceiling(_w * s), ph = (int)MathF.Ceiling(_h * s);
+        if (pw <= 0 || ph <= 0) { DrawFlakes(cv, splat: false, front); return; }
+        if (_off == null || pw != _offW || ph != _offH) { _off?.Dispose(); _off = SKSurface.Create(new SKImageInfo(pw, ph, SKColorType.Bgra8888, SKAlphaType.Premul)); (_offW, _offH) = (pw, ph); }
+        if (_off == null) { DrawFlakes(cv, splat: false, front); return; }
+        var oc = _off.Canvas; oc.ResetMatrix(); oc.Clear(SKColors.Transparent); oc.Scale(s);
+        DrawFlakes(oc, _splat.Begin(_off, oc), front);
+        cv.Save(); cv.Scale(1f / s); cv.DrawSurface(_off, 0, 0); cv.Restore();
     }
     private void PaintCaps(SKCanvas cv, double now) { float ppd = Math.Max(0.05f, cv.TotalMatrix.ScaleX); int budget = 2; foreach (var l in _ledges) { if (l.Alpha <= 0) continue; bool stale = (l.CapVersion >= 0 && Math.Abs(l.CapPpd - ppd) > 0.001f) || Math.Abs(l.Width - l.CapWidth) > Math.Max(3f, l.CapWidth * 0.06f); if (stale || (l.CapVersion != l.Version && (l.Urgent || (budget > 0 && now - l.CapAt > 0.2)))) { if (!stale && !l.Urgent) budget--; RenderCap(l, ppd, now); } float a = l.Alpha * l.Fade * _capsA; if (a <= 0 || l.Cap == null) { l.DisposeOld(); continue; } float t = 1; if (l.CapOld != null) { t = (float)Math.Clamp((now - l.CapSwapAt) / 0.35, 0, 1); if (t >= 1) l.DisposeOld(); else BlitCap(cv, l, l.CapOld, l.CapOldTop, l.CapOldH, l.CapOldLeft, a * (1 - t * t * t)); } BlitCap(cv, l, l.Cap, l.CapTop, l.CapH, l.CapLeft, a * t); }
         // WPF SnowScene.PaintCaps: glints only while snow falls (calm = no snowfall, which also covers Gentle visuals and the stand-down)
@@ -329,30 +335,47 @@ public sealed partial class WinterLayer : Control
         _cl.Color = new SKColor(255, 255, 255, 235); _cl.StrokeWidth = 1.1f; cv.DrawPath(_ct, _cl); _cl.Color = new SKColor(255, 255, 255, 70); _cl.StrokeWidth = 3.2f; cv.DrawPath(_ct, _cl);
         cv.Flush(); l.Cap = surf.Snapshot();
     }
-    private void DrawFlakes(SKCanvas cv, bool splat)
+    /// <summary>WPF SnowScene.PaintBack (:536-548, <paramref name="front"/> false: the far dust) or PaintFront (:813-881,
+    /// true: the fine near flakes and the lingering dust into the pixels, then the sprite flakes and their sparkles, the
+    /// melts, the chunks, the puffs and the bokeh). Without a splat the dots go as small flake sprites.</summary>
+    private void DrawFlakes(SKCanvas cv, bool splat, bool front)
     {
+        var fl = _fall.Flakes; int n = _fall.Count;
+        if (splat)
         {
-            var fl = _fall.Flakes; int n = _fall.Count;
-            if (splat)
+            if (!front) { for (int i = 0; i < n; i++) { ref var f = ref fl[i]; if (f.Band == 0) _splat.Dot(f.X, f.Y, f.Size, f.A * _fallA, DustTint.Red, DustTint.Green, DustTint.Blue); } }
+            else
             {
-                for (int i = 0; i < n; i++) { ref var f = ref fl[i]; if (f.Band == 0) _splat.Dot(f.X, f.Y, f.Size, f.A * _fallA, DustTint.Red, DustTint.Green, DustTint.Blue); else if (f.Band == 1 && f.Sprite == SnowSprites.Flake) _splat.Dot(f.X, f.Y, f.Size, f.A * (0.85f + 0.15f * MathF.Abs(MathF.Cos(f.Rot * 0.5f))) * _fallA, PlaneTint.Red, PlaneTint.Green, PlaneTint.Blue); }
-                _splat.End();
+                for (int i = 0; i < n; i++) { ref var f = ref fl[i]; if (f.Band == 1 && f.Sprite == SnowSprites.Flake) _splat.Dot(f.X, f.Y, f.Size, f.A * (0.85f + 0.15f * MathF.Abs(MathF.Cos(f.Rot * 0.5f))) * _fallA, PlaneTint.Red, PlaneTint.Green, PlaneTint.Blue); }
+                if (_capsA > 0) _knock.PaintMotes(_splat, _capsA, PlaneTint);
             }
-            _batch.Begin(cv);
+            _splat.End();
+        }
+        _batch.Begin(cv);
+        if (!front) { if (!splat) for (int i = 0; i < n; i++) { ref var f = ref fl[i]; if (f.Band == 0) _batch.Add(SnowSprites.Flake, f.X, f.Y, f.Size, 0, DustTint.WithAlpha(A(f.A * _fallA))); } }
+        else DrawFrontSprites(fineDrawn: splat, motesDrawn: splat);
+        _batch.Flush();
+    }
+
+    /// <summary>WPF SnowScene.PaintFront's sprite half into the open <see cref="_batch"/>: the band-1 flakes (the fine
+    /// ones too when nothing was splatted) and their sparkles, the melts, the chunks, the puffs, then the bokeh.</summary>
+    private void DrawFrontSprites(bool fineDrawn, bool motesDrawn)
+    {
+        var fl = _fall.Flakes; int n = _fall.Count;
+        bool fall = _fallA > 0;
+        if (!motesDrawn && _capsA > 0) _knock.PaintMotes(_batch, _capsA, PlaneTint);
+        if (fall)
             for (int i = 0; i < n; i++)
             {
                 ref var f = ref fl[i];
-                if (f.Band == 0) { if (!splat) _batch.Add(SnowSprites.Flake, f.X, f.Y, f.Size, 0, DustTint.WithAlpha(A(f.A * _fallA))); }
-                else if (f.Band == 1)
-                {
-                    float face = 0.78f + 0.22f * MathF.Abs(MathF.Cos(f.Rot * 0.8f));
-                    if (f.Sprite != SnowSprites.Flake || !splat) _batch.Add(f.Sprite, f.X, f.Y, f.Size * (f.Sprite == SnowSprites.Flake ? 1f : 1.35f), f.Rot, PlaneTint.WithAlpha(A(f.A * face * _fallA)));
-                    if (f.Spark > 0) { float k = MathF.Sin(f.Spark / 0.5f * MathF.PI); _batch.Add(SnowSprites.Sparkle, f.X, f.Y, f.Size * (2.2f + 1.6f * k), 0.3f, SKColors.White.WithAlpha(A(k * 0.9f * _fallA))); }
-                }
-                else _batch.Add(SnowSprites.Bokeh, f.X, f.Y, f.Size, 0, SKColors.White.WithAlpha(A(f.A * _fallA)));
+                if (f.Band != 1) continue;
+                float face = 0.78f + 0.22f * MathF.Abs(MathF.Cos(f.Rot * 0.8f));
+                if (f.Sprite != SnowSprites.Flake || !fineDrawn) _batch.Add(f.Sprite, f.X, f.Y, f.Size * (f.Sprite == SnowSprites.Flake ? 1f : 1.35f), f.Rot, PlaneTint.WithAlpha(A(f.A * face * _fallA)));
+                if (f.Spark > 0) { float k = MathF.Sin(f.Spark / 0.5f * MathF.PI); _batch.Add(SnowSprites.Sparkle, f.X, f.Y, f.Size * (2.2f + 1.6f * k), 0.3f, SKColors.White.WithAlpha(A(k * 0.9f * _fallA))); }
             }
-            _batch.Flush();
-        }
+        if (_capsA > 0) { _knock.PaintMelts(_batch, _capsA, PlaneTint); _knock.PaintPieces(_batch, _capsA); }
+        if (fall)
+            for (int i = 0; i < n; i++) { ref var f = ref fl[i]; if (f.Band == 2) _batch.Add(SnowSprites.Bokeh, f.X, f.Y, f.Size, 0, SKColors.White.WithAlpha(A(f.A * _fallA))); }
     }
 
     private static SKImage? BakeGpuDot()
@@ -375,11 +398,12 @@ public sealed partial class WinterLayer : Control
         lock (_gate)
         {
             if (_detached || _fallA <= 0 || _fall.Count == 0) return;
-            DrawFlakesGpuLocked(cv);
+            DrawFlakesGpuLocked(cv, front: false);
+            DrawFlakesGpuLocked(cv, front: true);
         }
     }
 
-    private void DrawFlakesGpuLocked(SKCanvas cv)
+    private void DrawFlakesGpuLocked(SKCanvas cv, bool front)
     {
         var fl = _fall.Flakes;
         int n = _fall.Count;
@@ -427,25 +451,16 @@ public sealed partial class WinterLayer : Control
             for (int i = 0; i < n; i++)
             {
                 ref var f = ref fl[i];
-                if (f.Band == 0) QueueDot(f.X, f.Y, f.Size, f.A * _fallA, DustTint);
-                else if (f.Band == 1 && f.Sprite == SnowSprites.Flake)
+                if (!front && f.Band == 0) QueueDot(f.X, f.Y, f.Size, f.A * _fallA, DustTint);
+                else if (front && f.Band == 1 && f.Sprite == SnowSprites.Flake)
                     QueueDot(f.X, f.Y, f.Size, f.A * (0.85f + 0.15f * MathF.Abs(MathF.Cos(f.Rot * 0.5f))) * _fallA, PlaneTint);
             }
             FlushDots();
         }
 
         _batch.Begin(cv);
-        for (int i = 0; i < n; i++)
-        {
-            ref var f = ref fl[i];
-            if (f.Band == 1)
-            {
-                float face = 0.78f + 0.22f * MathF.Abs(MathF.Cos(f.Rot * 0.8f));
-                if (f.Sprite != SnowSprites.Flake) _batch.Add(f.Sprite, f.X, f.Y, f.Size * 1.35f, f.Rot, PlaneTint.WithAlpha(A(f.A * face * _fallA)));
-                if (f.Spark > 0) { float s = MathF.Sin(f.Spark / 0.5f * MathF.PI); _batch.Add(SnowSprites.Sparkle, f.X, f.Y, f.Size * (2.2f + 1.6f * s), 0.3f, SKColors.White.WithAlpha(A(s * 0.9f * _fallA))); }
-            }
-            else if (f.Band != 0) _batch.Add(SnowSprites.Bokeh, f.X, f.Y, f.Size, 0, SKColors.White.WithAlpha(A(f.A * _fallA)));
-        }
+        if (!front) { if (_gpuDot == null) for (int i = 0; i < n; i++) { ref var f = ref fl[i]; if (f.Band == 0) _batch.Add(SnowSprites.Flake, f.X, f.Y, f.Size, 0, DustTint.WithAlpha(A(f.A * _fallA))); } }
+        else DrawFrontSprites(fineDrawn: _gpuDot != null, motesDrawn: false);
         _batch.Flush();
     }
 

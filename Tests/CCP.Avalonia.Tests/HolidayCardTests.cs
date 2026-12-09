@@ -369,4 +369,28 @@ public sealed class HolidayCardTests
         }
         finally { card.Close(); Dispatcher.UIThread.RunJobs(); }
     });
+
+    /// <summary>WPF PromoCardWindow.Holiday.cs:91-96: on the 420 px card the spiral is centred behind EMI (left mid-543,
+    /// top 24+emiH*0.52-543) and the promo's three sparkles give way to Gold (mid+118, 58), Violet (30, 132) and Pink
+    /// (mid+150, 214), mid = (420-6)/2.</summary>
+    [Fact]
+    public Task HolidayCardMovesTheSpiralBehindEmiAndRedrawsTheSparkles() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        using var scope = new Scope();
+        var wpf = WpfMotionParityTests.Wpf("Windows/PromoCardWindow.Holiday.cs");
+        Assert.Contains("Sparkle(mid + 118, 58, 18, Gold); Sparkle(30, 132, 13, Violet); Sparkle(mid + 150, 214, 12, Pink);", wpf);
+        var card = PromoCardWindow.NewHoliday(new HolidayCardModel { Today = () => Dec20, Status = () => null, Body = () => null, Snow = false });
+        try
+        {
+            double mid = (420 - 6) / 2.0, emiH = 176.0 * 869 / 859;
+            var spiral = card.FindControl<Image>("SpiralImage")!;
+            Assert.Equal(mid - 543, Canvas.GetLeft(spiral), 6);
+            Assert.Equal(24 + emiH * 0.52 - 543, Canvas.GetTop(spiral), 6);
+            var stars = card.FindControl<Canvas>("SparkleLayer")!.Children.OfType<global::Avalonia.Controls.Shapes.Path>().ToList();
+            Assert.Equal(new[] { (mid + 118, 58.0, 18.0), (30.0, 132.0, 13.0), (mid + 150, 214.0, 12.0) },
+                stars.Select(s => (Canvas.GetLeft(s), Canvas.GetTop(s), s.Width)).ToArray());
+        }
+        finally { card.Close(); Dispatcher.UIThread.RunJobs(); }
+        return Task.CompletedTask;
+    });
 }
