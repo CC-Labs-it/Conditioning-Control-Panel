@@ -68,7 +68,7 @@ public sealed class EngineRampLifecycleTests
             void AssertAudio(int volume)
             {
                 Assert.Equal(volume, audio.FindControl<Slider>("SliderMaster")!.Value);
-                Assert.Equal($"{volume}%", audio.FindControl<TextBlock>("TxtMaster")!.Text);
+                Assert.Equal($"{volume}%", audio.FindControl<ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtMaster")!.Text);
                 Assert.True(layers.IsPlaying);
                 Assert.True(layers.VolumeUpdates.Wait(TimeSpan.FromSeconds(5))); // live gains are written off the caller
                 Assert.Equal((int)Math.Round(Math.Cbrt(volume / 100f) * 100), player.Volume);
