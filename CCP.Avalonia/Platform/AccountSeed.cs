@@ -594,6 +594,9 @@ internal static class AccountSeed
             sync.MarkLoaded(user.Achievements);
             // The read above lifted conditioning minutes take-higher (WPF ProfileSyncService:3205-3217).
             if (user.TotalConditioningMinutes.HasValue) sync.NoteProgressRead(SyncBody.Field.TotalConditioningMinutes);
+            // The read's lifetime stats, reconciled take-higher, so the push below carries the bubble count and its
+            // reply settles the wallet from the first sync of the session (WPF ProfileSyncService.cs:1673).
+            sync.MergeReadStats(s, id, user.Stats);
             sync.StartHeartbeat();
             await sync.PushAsync("after load");
         }
