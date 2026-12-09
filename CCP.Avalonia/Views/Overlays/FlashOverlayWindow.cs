@@ -255,7 +255,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _exitRotate = new RotateTransform();
             _exitShift = new TranslateTransform();
             _card.RenderTransform = Deck != null   // WPF FlashLayer.cs:518-523: a leaving card eases out of its pose
-                ? new TransformGroup { Children = { _deckScale, _deckRotate, _deckShift, _exitScale, _exitRotate, _exitShift } }
+                ? new TransformGroup { Children = { DeckTurnMatrix, _deckScale, _deckRotate, _deckShift, _exitScale, _exitRotate, _exitShift } }
                 : new TransformGroup { Children = { _exitScale, _exitRotate, _exitShift } };
             BuildExitLayers(exit);
             Apply(FlashExit.Sample(exit));
@@ -639,6 +639,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// after drawing the glow. The clip follows the letterboxed picture, not the outer card.</summary>
         private void ClipCorners()
         {
+            if (EntranceProgress < 1) { ClipEntrance(); return; }   // flying out of its bubble (FlashOverlayWindow.DeckEntrance.cs)
             if (CornerRadiusDip <= 0 || _image.Source is not { } src || _image.Bounds.Width <= 0 || _image.Bounds.Height <= 0)
             {
                 _picture.Clip = null;

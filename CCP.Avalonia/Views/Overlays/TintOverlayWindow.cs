@@ -74,7 +74,23 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// brush rather than rebuilding the window - which is what keeps a slider drag from
         /// creating and destroying a full-screen window on every tick.</summary>
         public void SetTint(byte r, byte g, byte b, double opacity)
-            => _fill.Color = Color.FromArgb((byte)(Math.Clamp(opacity, 0, 1) * 255), r, g, b);
+        {
+            _fill.Color = Color.FromArgb((byte)(Math.Clamp(opacity, 0, 1) * 255), r, g, b);
+            _twoTone?.Repaint();
+        }
+
+        private PinkTintTwoTone? _twoTone;
+
+        /// <summary>The Pink Filter's own tint wears the shop's Two-tone (WPF PinkTintLayer.WearsLooks, set only by
+        /// OverlayService for the filter). Off for the other users of this window (bubble veil, Pink Rush).</summary>
+        internal bool WearsLooks
+        {
+            get => _twoTone != null;
+            init { if (value) _flat.Child = _twoTone = new PinkTintTwoTone(_flat, _fill); }
+        }
+
+        /// <summary>Tests: the two-tone layer of a tint that wears looks.</summary>
+        internal PinkTintTwoTone? TwoTone => _twoTone;
 
         /// <summary>Fills exactly one monitor.</summary>
         public void PlaceOn(Screen screen)

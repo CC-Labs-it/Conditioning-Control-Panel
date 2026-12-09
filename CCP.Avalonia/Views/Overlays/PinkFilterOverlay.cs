@@ -201,7 +201,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private static void PaintHosted(byte r, byte g, byte b, double opacity)
         {
             var c = Color.FromArgb((byte)(Math.Clamp(PinkComfortLimit.Apply(opacity), 0, 1) * 255), r, g, b);
-            for (var i = 0; i < Hosted.Count; i++) Hosted[i].Fill.Color = c;
+            for (var i = 0; i < Hosted.Count; i++)
+            {
+                Hosted[i].Fill.Color = c;
+                (Hosted[i].Flat.Child as PinkTintTwoTone)?.Repaint();
+            }
         }
 
         private static int HostedZIndex() => CoreSettings.Current.PinkFilterUnderEffects
@@ -311,7 +315,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             {
                 var sc = screens[i];
                 if (wantHosted && TryShowHosted(sc, r, g, b, opacity)) continue;
-                var w = new TintOverlayWindow();
+                var w = new TintOverlayWindow { WearsLooks = true };   // the filter wears the shop Two-tone (WPF PinkTintLayer.WearsLooks)
                 Paint(w, r, g, b, opacity);
                 if (GentleWindows) w.Opacity = 0;
                 // A refusal is about the platform, not about this monitor, so drop the whole set
@@ -348,6 +352,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (lease == null) return false;
             var fill = new SolidColorBrush(Color.FromArgb((byte)(Math.Clamp(PinkComfortLimit.Apply(opacity), 0, 1) * 255), r, g, b));
             var flat = new Border { Background = fill, IsHitTestVisible = false };
+            flat.Child = new PinkTintTwoTone(flat, fill);   // the filter wears the shop Two-tone (WPF PinkTintLayer.WearsLooks)
             var root = new Grid { IsHitTestVisible = false, ZIndex = HostedZIndex(), Children = { flat } };
             if (GentleVisuals.On)
             {
