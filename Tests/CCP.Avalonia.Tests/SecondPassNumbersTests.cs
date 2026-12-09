@@ -28,6 +28,9 @@ public sealed class SecondPassNumbersTests
         Assert.Equal(380, tab.FindControl<Grid>("HeroArtPlate")!.Width);
         Assert.Equal(new Thickness(0, 0, 0, 14), tab.FindControl<Grid>("AddedRow")!.Margin);
         Assert.Equal(new Thickness(0, 0, 0, 14), tab.FindControl<Border>("ReceiptHost")!.Margin);
+        // WPF ChasterTabView.xaml:428,630,654: the hero's 10 px bottom margin is the whole gap; LinkedPanel has none.
+        Assert.Equal(new Thickness(0, 0, 0, 10), tab.FindControl<Border>("HeroCard")!.Margin);
+        Assert.Equal(default, tab.FindControl<StackPanel>("NumbersPanel")!.Margin);
     });
 
     /// <summary>WPF Windows/AnnouncementPopup.xaml:104-108: the message is 15 on a 24 line.</summary>

@@ -462,7 +462,7 @@
             </UniformGrid>
 
             <!-- 3. THREE NUMBERS and the receipt under them (WPF ChasterTabView.xaml:641-687, linked only). Code in ChasterTabView.Numbers.cs. -->
-            <StackPanel x:Name="NumbersPanel" Grid.Row="3" Margin="0,14,0,0" IsVisible="False">
+            <StackPanel x:Name="NumbersPanel" Grid.Row="3" IsVisible="False">
                 <UniformGrid Columns="3" Margin="0,0,-12,14">
                     <Border x:Name="StatTab" Theme="{StaticResource CirceCard}" Margin="0,0,12,0">
                         <StackPanel>
