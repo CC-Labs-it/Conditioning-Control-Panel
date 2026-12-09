@@ -1198,7 +1198,7 @@ public sealed partial class FriendsDrawer : Border
                 disc.Background = new ImageBrush(art) { Stretch = Stretch.UniformToFill };
                 disc.Child = null;
             }
-            if (Helpers.ModArt.ShopFrame(look.FrameId) is { } frameArt)
+            if (Helpers.ModArt.ShopFrame(look.FrameId, size / ConditioningControlPanel.Services.ShopCosmeticsRegistry.FrameWindowRatio) is { } frameArt)   // WPF FriendsLook.cs:210
             {
                 var frame = size / ConditioningControlPanel.Services.ShopCosmeticsRegistry.FrameWindowRatio;
                 g.Children.Add(new Image { Source = frameArt, Width = frame, Height = frame, Stretch = Stretch.Fill,

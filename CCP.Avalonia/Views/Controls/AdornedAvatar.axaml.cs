@@ -315,14 +315,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             if (change.Property == AvatarImageProperty) AvatarBrush.Source = change.GetNewValue<IImageBrushSource?>();
             else if (change.Property == FrameIdProperty)
             {
-                _frameLayer.Source = Helpers.ModArt.ShopFrame(FrameId);
-                _frameLayer.IsVisible = _frameLayer.Source != null;
+                ApplyFrame();
             }
             else if (change.Property == DecorationIdProperty) ApplyDecoration();
             else if (change.Property == DecorationTransformProperty) ApplyDecorationTransform();
             else if (change.Property == AvatarSizeProperty || change.Property == RingBrushProperty
                      || change.Property == RingThicknessProperty || change.Property == ShowPresenceProperty)
                 ApplySize();
+        }
+
+        /// <summary>WPF ApplyFrame (:217-233): a drawn frame lives (ProfileFrameArt, the shared beat, only while showing);
+        /// anything else is its PNG.</summary>
+        private void ApplyFrame()
+        {
+            var size = AvatarSize;
+            if (double.IsNaN(size) || double.IsInfinity(size) || size <= 0) size = 104d;
+            _frameLayer.IsVisible = Helpers.ModArt.WearFrame(_frameLayer, FrameId, size / ConditioningControlPanel.Services.ShopCosmeticsRegistry.FrameWindowRatio);
         }
 
         private void ApplyDecorationTransform()
@@ -401,6 +409,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
                 var frame = size / ConditioningControlPanel.Services.ShopCosmeticsRegistry.FrameWindowRatio;
                 _frameLayer.Width = _frameLayer.Height = frame;
                 _frameLayer.Margin = new Thickness(-(frame - size) / 2);
+                // WPF AdornedAvatar.xaml.cs:327-328: the frame's detail follows its drawn size (a 28 px row gets the simpler drawing).
+                if (_frameLayer.IsVisible) ApplyFrame();
 
                 // The one piece of wardrobe geometry in the app.
                 var canvas = size / AvatarCircleRatio;
