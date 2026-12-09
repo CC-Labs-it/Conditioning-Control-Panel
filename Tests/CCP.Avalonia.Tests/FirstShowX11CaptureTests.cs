@@ -39,6 +39,9 @@ public sealed class FirstShowX11CaptureTests
         return bytes;
     }
 
+    // The X11 composer's frame: the monitor at 1/4, even sizes (DesktopFrameRules.SmallSize).
+    private static byte[] Small(PixelRect b) => MakeSplitBgrx(Math.Max(2, (b.Width / 4) & ~1), Math.Max(2, (b.Height / 4) & ~1));
+
     private static SKBitmap RenderToBitmap(FirstShowEffects fx, int width, int height)
     {
         var host = new Window { Width = width, Height = height, Content = fx };
@@ -91,7 +94,7 @@ public sealed class FirstShowX11CaptureTests
     public Task X11CaptureBlursDesktopBackdropIntoFirstShow()
     {
         int reads = 0;
-        var bgrx = MakeSplitBgrx(96, 96);
+        var bgrx = MakeSplitBgrx(24, 24); // the composer hands back the monitor at 1/4
         return WithSession(":0", null, "x11",
             b => b.Width == 96 && b.Height == 96 ? (Interlocked.Increment(ref reads) > 0 ? bgrx : null) : null,
             () =>
@@ -108,7 +111,7 @@ public sealed class FirstShowX11CaptureTests
                     Width = 96, Height = 96, Particles = () => false, DrawWords = false,
                 };
                 Assert.True(SpinWait.SpinUntil(() => { fx.Tick(S.DrainAt + .5, .016); return fx.HasDrainFrame; }, TimeSpan.FromSeconds(5)));
-                Assert.Equal(1, Volatile.Read(ref reads));
+                Assert.True(Volatile.Read(ref reads) >= 1);
                 using (var drawn = RenderToBitmap(fx, 96, 96))
                 {
                     var left = drawn.GetPixel(12, 48);
@@ -119,13 +122,13 @@ public sealed class FirstShowX11CaptureTests
                     Assert.True(edge.Red > 0 && edge.Blue > 0, $"Expected blurred center edge, got {edge}");
                     Assert.InRange(left.Alpha, (byte)175, (byte)205);
                 }
-                // Second beat restarts the pump with melt enabled, animates new frames, and grabs once without a feedback loop.
+                // Second beat restarts the pump with melt enabled, animates new frames, and keeps grabbing live (the show windows are never in the frame).
                 Assert.True(SpinWait.SpinUntil(() => { fx.Tick(S.DrainDeepAt + .5, .016); return fx.HasDrainFrame; }, TimeSpan.FromSeconds(5)));
                 var beat2First = fx.DrainFrame;
                 Assert.NotNull(beat2First);
                 Assert.True(SpinWait.SpinUntil(() => { fx.Tick(S.DrainDeepAt + .6, .016); return fx.DrainFrame != null && !ReferenceEquals(fx.DrainFrame, beat2First); }, TimeSpan.FromSeconds(5)));
                 Assert.ThrowsAny<Exception>(() => beat2First!.Save(Stream.Null));
-                Assert.Equal(2, Volatile.Read(ref reads));
+                Assert.True(Volatile.Read(ref reads) >= 2);
                 return Task.CompletedTask;
             });
     }
@@ -175,7 +178,7 @@ public sealed class FirstShowX11CaptureTests
         {
             seenBounds = b;
             Interlocked.Increment(ref calls);
-            return MakeSplitBgrx(b.Width, b.Height);
+            return Small(b);
         };
         return WithSession(":0", null, "x11", b => mode(b), () =>
         {
@@ -259,7 +262,7 @@ public sealed class FirstShowX11CaptureTests
     [InlineData(false)]
     [InlineData(true)]
     public Task CloseAndPanicDisposeCapturedBlurredBitmapCleanly(bool viaPanicStop) =>
-        WithSession(":0", null, "x11", b => MakeSplitBgrx(b.Width, b.Height), async () =>
+        WithSession(":0", null, "x11", Small, async () =>
         {
             try
             {
