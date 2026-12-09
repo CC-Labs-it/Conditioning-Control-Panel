@@ -889,27 +889,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var body = new Grid { RowDefinitions = new RowDefinitions("*,Auto") };
             body.SizeChanged += (_, _) => body.Clip = new RectangleGeometry(new Rect(body.Bounds.Size), TileRadius, TileRadius);
 
-            // --- the art plate: the mod's art, else the hue plate with the glyph ---
-            // ponytail: WPF's glyph plate also draws a radial hue and a road (no art-less card shows yet).
+            // --- the art plate: the mod's art, else the glyph plate (WPF Tiles.cs:96-133) ---
             var artSlide = new TranslateTransform();
             var artHost = new Panel { RenderTransform = artSlide, Margin = new Thickness(-7) };
             Image? artImage = null;
-            var plate = new Panel { ClipToBounds = true, MinHeight = LauncherGridLayout.MinArtHeight, Background = new SolidColorBrush(hue, 0.35) };
-            // WPF LauncherWindow.Tiles.cs:104-115: the Breakout demo has a built-in vector cover.
-            IImage? art = ModArt.TryLoad(card.ArtPath, 640);
-            art ??= card.Id switch
-            {
-                "breakoutdemo" or "breakout" => BreakoutCardArt.Demo,
-                _ => null,
-            };
+            var plate = new Panel { ClipToBounds = true, MinHeight = LauncherGridLayout.MinArtHeight };
+            var art = TileArt(card);
             if (art != null)
                 artHost.Children.Add(artImage = new Image { Source = art, Stretch = Stretch.UniformToFill });
             else
-                artHost.Children.Add(new TextBlock
-                {
-                    Text = card.Glyph, FontSize = 64, Foreground = Brushes.White, Opacity = 0.95,
-                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-                });
+                BuildGlyphPlate(artHost, card.Glyph, hue);
             plate.Children.Add(artHost);
             var surface = ((ISolidColorBrush)Res("SurfaceBgBrush")).Color;
             plate.Children.Add(new Border
@@ -1035,6 +1024,105 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
                 Child = row,
             };
+        }
+
+        /// <summary>WPF Tiles.cs:106-117: the mod's art, else the built-in vector covers, the demo's for the
+        /// demo card and the portals cover for the one Breakout card.</summary>
+        internal static IImage? TileArt(LauncherCard card)
+        {
+            IImage? art = Revealed(card.Id) ? ModArt.TryLoad(card.ArtPath, 640) : null;
+            return art ?? card.Id switch
+            {
+                "breakoutdemo" => BreakoutCardArt.Demo,
+                "breakout" => BreakoutCardArt.Full,
+                _ => null,
+            };
+        }
+
+        /// <summary>
+        /// WPF BuildGlyphPlate (Tiles.cs:335-371): a warm radial in the card's hue, a road drawn in perspective
+        /// (lanes converging on a low horizon, a dashed centre line) and the glyph sitting on it with a glow.
+        /// The glow is baked once into a picture (<see cref="GlyphGlow"/>), never a live Effect on a tile.
+        /// </summary>
+        internal static void BuildGlyphPlate(Panel host, string glyph, Color hue)
+        {
+            host.Background = new RadialGradientBrush
+            {
+                GradientOrigin = new RelativePoint(0.5, 0.3, RelativeUnit.Relative),
+                Center = new RelativePoint(0.5, 0.3, RelativeUnit.Relative),
+                RadiusX = new RelativeScalar(0.85, RelativeUnit.Relative),
+                RadiusY = new RelativeScalar(0.95, RelativeUnit.Relative),
+                GradientStops = { new GradientStop(Lighten(hue, 0.1), 0), new GradientStop(Darken(hue, 0.4), 1) },
+            };
+
+            var road = new Canvas { IsHitTestVisible = false, Opacity = 0.22 };
+            var ink = Brushes.White;
+            void Lane(double x0, double x1) => road.Children.Add(new global::Avalonia.Controls.Shapes.Line
+            {
+                StartPoint = new Point(x0, 200), EndPoint = new Point(x1, 96), Stroke = ink, StrokeThickness = 1.5,
+            });
+            // The geometry assumes ~330 x 200 and the Viewbox scales it with the tile.
+            Lane(-30, 150); Lane(90, 158); Lane(240, 172); Lane(360, 180);
+            road.Children.Add(new global::Avalonia.Controls.Shapes.Line
+            {
+                StartPoint = new Point(165, 200), EndPoint = new Point(165, 96), Stroke = ink, StrokeThickness = 2,
+                StrokeDashArray = new global::Avalonia.Collections.AvaloniaList<double> { 4, 5 },
+            });
+            road.Children.Add(new global::Avalonia.Controls.Shapes.Line
+            {
+                StartPoint = new Point(0, 96), EndPoint = new Point(330, 96), Stroke = ink, StrokeThickness = 1, Opacity = 0.6,
+            });
+            host.Children.Add(new Viewbox
+            {
+                Stretch = Stretch.Fill, IsHitTestVisible = false,
+                Child = new Grid { Width = 330, Height = 200, Children = { road } },
+            });
+
+            // The glyph and its glow share one centred box (Opacity 0.95 covers both, as the WPF element's does).
+            var face = new TextBlock
+            {
+                Text = glyph, FontSize = 64, FontFamily = DoorFont, Foreground = Brushes.White, IsHitTestVisible = false,
+            };
+            var mark = new Panel
+            {
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 0, 12), Opacity = 0.95, IsHitTestVisible = false,
+            };
+            var env = global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.CurrentTier;
+            double radius = Math.Min(20, global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.MaxGlowBlurRadius(env));
+            if (global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.AllowGlow(env) && GlyphGlow(face, radius) is { } baked)
+                mark.Children.Add(new Image
+                {
+                    Source = baked, Stretch = Stretch.None, Margin = new Thickness(-GlyphGlowPad(radius)), IsHitTestVisible = false,
+                    Tag = "glyph-glow",
+                });
+            mark.Children.Add(face);
+            host.Children.Add(mark);
+        }
+
+        private static double GlyphGlowPad(double radius) => Math.Ceiling(radius * 1.5);
+
+        private static readonly Dictionary<(string, double), global::Avalonia.Media.Imaging.Bitmap?> GlyphGlows = new();
+
+        /// <summary>The WPF glyph's DropShadowEffect (white, depth 0, opacity 0.6, the tier's blur) rendered ONCE
+        /// through <see cref="GlowBake"/> and reused: the tile itself never carries an Effect.</summary>
+        private static global::Avalonia.Media.Imaging.Bitmap? GlyphGlow(TextBlock face, double radius)
+        {
+            if (radius <= 0 || string.IsNullOrEmpty(face.Text)) return null;
+            lock (GlyphGlows)
+            {
+                if (GlyphGlows.TryGetValue((face.Text, radius), out var hit)) return hit;
+                global::Avalonia.Media.Imaging.Bitmap? made = null;
+                try
+                {
+                    made = GlowBake.Text(face, Brushes.White,
+                        new DropShadowEffect { Color = Colors.White, OffsetX = 0, OffsetY = 0, BlurRadius = radius, Opacity = 0.6 },
+                        GlyphGlowPad(radius));
+                }
+                catch (Exception ex) { Log.Debug(ex, "[Launcher] glyph glow bake failed"); }
+                GlyphGlows[(face.Text, radius)] = made;
+                return made;
+            }
         }
 
         private IBrush Res(string key) => (IBrush)this.FindResource(key)!;

@@ -334,8 +334,9 @@ public partial class LauncherWindow
         }
     }
 
-    /// <summary>This door's own tile art, for the reel. A card with no art adds nothing.</summary>
-    private static List<IImage> DoorArts(IReadOnlyList<LauncherCard> page)
+    /// <summary>This door's own tile art, for the reel. A card with no art adds nothing. WPF Doors.cs:232-248:
+    /// the mod's art, else the one Breakout card's portals cover (<see cref="BreakoutCardArt.Full"/>).</summary>
+    internal static List<IImage> DoorArts(IReadOnlyList<LauncherCard> page)
     {
         var arts = new List<IImage>();
         foreach (var card in page)
@@ -344,7 +345,7 @@ public partial class LauncherWindow
             try
             {
                 IImage? art = card.ArtPath != null && Revealed(card.Id) ? ModArt.TryLoad(card.ArtPath, 640) : null;
-                if (art == null && card.Id is "breakout" or "breakoutdemo") art = BreakoutCardArt.Demo;
+                if (art == null && card.Id == "breakout") art = BreakoutCardArt.Full;
                 if (art != null) arts.Add(art);
             }
             catch (Exception ex) { Log.Debug(ex, "[Launcher] door art {Id} failed", card.Id); }

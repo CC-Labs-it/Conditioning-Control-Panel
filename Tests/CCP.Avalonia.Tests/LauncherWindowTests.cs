@@ -1533,16 +1533,102 @@ public sealed class LauncherWindowTests
     });
 
     [Fact]
-    public void BreakoutDemoTile_UsesTheBuiltInCover() => Run(shell =>
+    public void BreakoutTiles_UseTheirBuiltInCovers() => Run(shell =>
     {
         LauncherWindow.BackToLauncher(shell);
-        // Declutter 2026-11-15: the one Breakout card on the Games page wears the demo's built-in cover.
+        // WPF Tiles.cs:112-117: the one Breakout card wears the full game's portals cover, the unlisted demo card the
+        // demo's; the Games door's reel shows the portals cover too (WPF Doors.cs:242).
         var w = Seat(LauncherWindow.Instance!);
         var tile = w.FindControl<UniformGrid>("GamesGrid")!.Children.Single(c => (string?)c.Tag == "breakout");
         // The art sits in the tile's sliding art host, under the tilt and sheen layers.
         var cover = Assert.Single(global::Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants((Border)tile).OfType<Image>());
-        Assert.Same(ConditioningControlPanel.Avalonia.Helpers.BreakoutCardArt.Demo, cover.Source);
+        Assert.Same(ConditioningControlPanel.Avalonia.Helpers.BreakoutCardArt.Full, cover.Source);
         Assert.Equal(global::Avalonia.Media.Stretch.UniformToFill, cover.Stretch);
+        Assert.Same(ConditioningControlPanel.Avalonia.Helpers.BreakoutCardArt.Demo, LauncherWindow.TileArt(LauncherCards.FindAny("breakoutdemo")!));
+        var reel = LauncherWindow.DoorArts(new[] { LauncherCards.FindAny("breakout")! });
+        Assert.Same(ConditioningControlPanel.Avalonia.Helpers.BreakoutCardArt.Full, Assert.Single(reel));
+        Assert.Empty(LauncherWindow.DoorArts(new[] { LauncherCards.FindAny("breakoutdemo")! }));
+    });
+
+    [Fact]
+    public void ChipHold_ReachesTheNumberOnAShortOdometer() => Run(shell =>
+    {
+        var s = CoreSettings.Current;
+        var (oldIn, oldSp, oldMotion) = (CoreAccount.IsLoggedInProvider, s.SkillPoints, s.MotionLevel);
+        try
+        {
+            CoreAccount.IsLoggedInProvider = () => true;
+            (s.SkillPoints, s.MotionLevel) = (100, MotionLevel.Full);
+            LauncherWindow.BackToLauncher(shell);
+            shell.StepLauncherFade(1);
+            var w = LauncherWindow.Instance!;
+            w.RefreshAccount();
+            for (int i = 0; i < 30; i++) w.StepFx(0.1);
+            Assert.Equal("100", Text(w, "SpReadout"));
+            // WPF SparkleFly.cs:54: MotionFx.Odometer(from, value, 0.12), not a snap.
+            var hold = typeof(LauncherWindow).GetMethod("HoldChipCount", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            hold.Invoke(w, new object[] { 130 });
+            Assert.Equal("100", Text(w, "SpReadout"));
+            w.StepFx(0.04);
+            Assert.InRange(int.Parse(Text(w, "SpReadout")!), 101, 129);
+            w.StepFx(0.1);
+            Assert.Equal("130", Text(w, "SpReadout"));
+            // Already there: nothing restarts.
+            hold.Invoke(w, new object[] { 130 });
+            Assert.Equal("130", Text(w, "SpReadout"));
+            typeof(LauncherWindow).GetMethod("ReleaseChipCount", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(w, new object[] { true });
+            Assert.Equal("100", Text(w, "SpReadout"));
+        }
+        finally { (CoreAccount.IsLoggedInProvider, s.SkillPoints, s.MotionLevel) = (oldIn, oldSp, oldMotion); }
+    });
+
+    [Fact]
+    public void LockdownVeil_IsTheTopLayer_OverTheEventCanvasesAndTheSheet_OutsideTheShake() => Run(shell =>
+    {
+        // WPF LauncherWindow.xaml:597-630: RootGrid holds the content, then the shockwave, trail and burst canvases,
+        // then the veil, then the edge; the counter sheet mounts at the veil's index (xaml.cs:71), under it.
+        LauncherWindow.BackToLauncher(shell);
+        var w = LauncherWindow.Instance!;
+        var root = w.FindControl<Panel>("RootGrid")!;
+        var veil = w.FindControl<Border>("LockdownVeil")!;
+        Assert.Same(root, veil.Parent);
+        int at = root.Children.IndexOf(veil);
+        foreach (var under in new[] { "ContentRoot", "ShockwaveCanvas", "TrailCanvas", "BurstLayer" })
+            Assert.True(root.Children.IndexOf(w.FindControl<Control>(under)!) < at, under);
+        Assert.Equal(at + 1, root.Children.IndexOf(w.FindControl<Control>("EdgeHost")!));
+        var sheet = Assert.Single(root.Children, c => c.GetType().Name == "CounterSheetView");
+        Assert.True(root.Children.IndexOf(sheet) < at);
+        Assert.False(w.FindControl<Control>("ContentRoot")!.IsVisualAncestorOf(veil));   // the shake moves ContentRoot only
+    });
+
+    [Fact]
+    public void ArtlessTools_WearTheGlyphPlate() => Run(shell =>
+    {
+        LauncherWindow.BackToLauncher(shell);
+        // WPF BuildGlyphPlate (Tiles.cs:335-371): a radial in the hue, the perspective road at 0.22, the glyph 12 px
+        // up from the centre with its glow (baked here, never an Effect on the tile), the plate itself unpainted.
+        var w = LauncherWindow.Instance!;
+        w.SeatDoorPage(LauncherDoor.Tools);
+        var tile = (Border)w.FindControl<UniformGrid>("GamesGrid")!.Children.Single(c => (string?)c.Tag == "sessioneditor");
+        var host = global::Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(tile).OfType<Panel>()
+            .Single(p => p.Background is global::Avalonia.Media.RadialGradientBrush);
+        var radial = (global::Avalonia.Media.RadialGradientBrush)host.Background!;
+        Assert.Equal(0.85, radial.RadiusX.Scalar, 3);
+        Assert.Equal(0.95, radial.RadiusY.Scalar, 3);
+        Assert.Equal(0.3, radial.Center.Point.Y, 3);
+        Assert.Null(((Panel)host.Parent!).Background);
+        var road = global::Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(host).OfType<Canvas>().Single();
+        Assert.Equal(0.22, road.Opacity, 3);
+        Assert.Equal(6, road.Children.Count);
+        var glyph = global::Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(host).OfType<TextBlock>().Single();
+        Assert.Equal(LauncherCards.FindAny("sessioneditor")!.Glyph, glyph.Text);
+        var mark = (Panel)glyph.Parent!;
+        Assert.Equal(new Thickness(0, 0, 0, 12), mark.Margin);
+        Assert.Equal(0.95, mark.Opacity, 3);
+        Assert.NotNull(Assert.Single(mark.Children.OfType<Image>()).Source);
+        Assert.Null(glyph.Effect);
+        Assert.Null(tile.Effect);
     });
 
     [Fact]
