@@ -320,7 +320,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         /// <summary>
         /// MainWindow.Leaderboard.cs:953 RefreshLeaderboardAsync + RankLeaderboardEntries. Offline or a failed fetch leaves
         /// the board empty and says so in the status line, as WPF does. Never throws.
-        /// ponytail: no profile push before the fetch (write, unit 7); no Bark hook.
+        /// ponytail: no profile push before the fetch (write, unit 7).
         /// </summary>
         internal async Task RefreshLeaderboardAsync()
         {
@@ -367,6 +367,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 _sortKey = "rank";
                 RebuildLeaderboardView();
                 status.Text = Loc.GetF("lb_online_and_total", page.OnlineUsers, page.TotalUsers);
+                // MainWindow.Leaderboard.cs:1017: the companion reacts to your standing once the board has loaded.
+                CoreBark.NotifyLeaderboardViewed(page.YourRank ?? 0, page.TotalUsers);
             }
             catch (Exception ex)
             {

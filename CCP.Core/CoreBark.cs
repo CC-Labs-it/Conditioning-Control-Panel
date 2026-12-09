@@ -47,6 +47,9 @@ namespace ConditioningControlPanel
         /// <summary>Chaos Mode: the run crossed into a new rank, by its lowercase name.</summary>
         public static volatile Action<string>? ChaosRankUp;
 
+        /// <summary>The leaderboard loaded (WPF BarkService.NotifyLeaderboardViewed): rank 0 = unranked, total = users on the board.</summary>
+        public static volatile Action<int, int>? LeaderboardViewed;
+
         /// <summary>Every inline bark line of the active mod's rule set, for the Phrase Manager.</summary>
         public static volatile Func<IReadOnlyList<BarkLineInfo>>? AllLinesProvider;
 
@@ -74,6 +77,9 @@ namespace ConditioningControlPanel
 
         public static void NotifyChaosRankUp(string rank)
         { try { ChaosRankUp?.Invoke(rank); } catch { } }
+
+        public static void NotifyLeaderboardViewed(int rank, int total)
+        { try { LeaderboardViewed?.Invoke(rank, total); } catch { } }
 
         /// <summary>Never null: an unseeded seam, or a provider that throws, answers "no bark lines".</summary>
         public static IReadOnlyList<BarkLineInfo> AllLines
