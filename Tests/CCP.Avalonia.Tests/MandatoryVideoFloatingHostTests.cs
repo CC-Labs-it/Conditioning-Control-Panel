@@ -70,7 +70,8 @@ public sealed class MandatoryVideoFloatingHostTests
                 .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
     }
 
-    private static Task Run(Action<MandatoryVideoOverlay, List<Decoder>> body, bool together = false, bool keepSound = false) =>
+    private static Task Run(Action<MandatoryVideoOverlay, List<Decoder>> body, bool together = false, bool keepSound = false,
+        Func<string, bool>? route = null) =>
         AvaloniaTestDispatcher.RunAsync(() =>
         {
             EnsureApp();
@@ -83,6 +84,7 @@ public sealed class MandatoryVideoFloatingHostTests
             var decoders = new List<Decoder>();
             var o = new MandatoryVideoOverlay(() => { var d = new Decoder(); decoders.Add(d); return d; });
             o.FloatingInputRegionWriter = (_, _, _) => true;
+            if (route != null) o.FloatingRoute = route;
             o.Scheduler = new MandatoryVideoScheduler(o, new StillTime(), () => new[] { "/v/a.mp4", "/v/b.mp4", "/v/c.mp4", "/v/d.mp4", "/v/e.mp4" });
             try
             {
@@ -102,6 +104,19 @@ public sealed class MandatoryVideoFloatingHostTests
         });
 
     private static int Sound() => MandatoryVideoScheduler.EffectiveVolume(CoreSettings.Current.MasterVolume, CoreSettings.Current.VideoVolume);
+
+    /// <summary>c9 #12, WPF FloatingSingleWindowReason (VideoService.FloatingInstances.cs:226-235) and FloatingLimit
+    /// (:86-87, ccp-bugs #1551): a run whose clip is off the browser route stays one window, whatever "Most at once" says.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task A_clip_off_the_browser_route_floats_alone(bool browser) => Run((o, _) =>
+    {
+        Assert.Equal(browser ? 3 : 1, o.FloatingLimit);
+        Assert.Equal(browser, o.TryFloatingTrigger(userInitiated: false));
+        Assert.Equal(browser ? 1 : 0, o.Floaters.Count);
+    }, route: _ => browser);
+
     [Fact]
     public Task Panic_stops_an_added_window_reveal_on_the_same_tick() => Run((o, decoders) =>
     {

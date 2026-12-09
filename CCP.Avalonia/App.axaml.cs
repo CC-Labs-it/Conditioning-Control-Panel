@@ -373,6 +373,15 @@ namespace ConditioningControlPanel.Avalonia
         internal static Services.Dares.IDaresService? Dares => (Services.Dares.IDaresService?)Platform.DareHead.Preview ?? Platform.DareHead.Service;
         /// <summary>The app-lifetime media recap (WPF App.MediaHistory), or null on the headless render path.</summary>
         internal static MediaHistoryService? MediaHistory { get; set; }
+
+        /// <summary>A mandatory video went on screen: the media recap (WPF App.xaml.cs:2860) and the running
+        /// session's log (WPF VideoService.cs:3492 and VideoService.Browser.cs:630, App.SessionLog.RecordVideo),
+        /// which the session recap and the session history list. The session log is a no-op with no session.</summary>
+        internal static void RecordStartedVideo(string? path, MediaHistoryService? history, SessionLogService? sessionLog)
+        {
+            history?.RecordVideo(path);
+            sessionLog?.RecordVideo(path);
+        }
         /// <summary>The tube the countdown speaks through. Test seam: a headless app cannot swap its lifetime after init.</summary>
         internal static Func<Views.AvatarTube.AvatarTubeWindow?> DescentTube = () => Views.AvatarTube.AvatarTubeWindow.Live;
 
@@ -1784,7 +1793,7 @@ namespace ConditioningControlPanel.Avalonia
                 // WPF App.xaml.cs:2566: the media recap. FlashOverlay feeds images; the video scheduler feeds clips.
                 MediaHistory = new MediaHistoryService();
                 if (CoreEngine.Video is { } recapVideo)
-                    recapVideo.VideoStarted += () => MediaHistory?.RecordVideo(recapVideo.LastVideoPath);
+                    recapVideo.VideoStarted += () => RecordStartedVideo(recapVideo.LastVideoPath, MediaHistory, Sessions?.SessionLog);
                 //
                 // WPF App.xaml.cs:2929,3069: achievements (0.75) before companion (0.85); the bar never runs back.
                 await step(0.75, "Loading achievements...");
