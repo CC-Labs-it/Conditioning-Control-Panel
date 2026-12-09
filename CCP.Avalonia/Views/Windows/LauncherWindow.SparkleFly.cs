@@ -37,12 +37,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             public void Kick(bool settle) => _w.KickChipStar(settle);
         }
 
+        private int _spHeldAt;
+
+        /// <summary>WPF SparkleFly.cs:47-56: the number held where the stars start, reached on a 0.12 s odometer; a
+        /// count-up already heading there keeps running.</summary>
         private void HoldChipCount(int value)
         {
             _spFlightHold = true;
-            _spTween.On = false;
-            _spShown = value;
-            SpReadout.Text = value.ToString("N0");
+            _spHeldAt = value;
+            if (!double.IsNaN(_spShown) && Math.Abs(_spShown - value) < 0.5) return;
+            SpOdometer(double.IsNaN(_spShown) ? value : _spShown, value, 0.12);
         }
 
         private void ReleaseChipCount(bool snap)

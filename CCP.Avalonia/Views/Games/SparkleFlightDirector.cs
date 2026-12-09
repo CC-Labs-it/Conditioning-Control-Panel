@@ -92,6 +92,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         internal static bool Covers(int balance)
             => (_live != null && _liveTo == balance) || (Owed.Owed > 0 && Owed.Balance == balance && Level != MotionLevel.Off);
 
+        /// <summary>WPF SparkleFlightDirector.OwedTo (:89): Sparkles still to fly to <paramref name="settings"/>'s wallet
+        /// (none under Off motion, where nothing flies), so a count-up can stop where the stars start.</summary>
+        internal static int OwedTo(AppSettings? settings)
+            => settings == null || Level == MotionLevel.Off ? 0 : Owed.OwedTo(settings, settings.SkillPoints);
+
         /// <summary>PANIC (PanicSurfaces "sparkle-flight"): stars and bells stop now, the number snaps to the balance,
         /// and nothing owed flies afterwards.</summary>
         internal static void Stop()

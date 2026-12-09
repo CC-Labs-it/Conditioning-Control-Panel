@@ -33,6 +33,7 @@ public sealed partial class GameWindowTests
             launcher.RefreshAccount();
             launcher.Activate();
             Dispatcher.UIThread.RunJobs();
+            launcher.StepFx(1);   // the chip's own count-up lands before a flight starts
             body(shell, launcher, sounds);
         }
         finally
@@ -63,6 +64,7 @@ public sealed partial class GameWindowTests
             CounterSheetViewTests.ShootIf(launcher, "star-flight-launcher.png");
         layer.FrameAt(SparkleFlightPlan.WatchdogMs);
         Assert.Equal(0, layer.StarsInAir);
+        launcher.StepFx(0.2);   // WPF SparkleFly.cs:54: each landing reaches the number on a 0.12 s odometer
         Assert.Equal("150", Readout(launcher));
         Assert.False(SparkleFlightDirector.Covers(150));
         Assert.Contains("sparkle-air", sounds);
@@ -105,11 +107,21 @@ public sealed partial class GameWindowTests
         launcher.Show();
         launcher.Activate();
         Dispatcher.UIThread.RunJobs();
+        // WPF Choreo.cs:633: the show's count-up stops where the owed stars start (170 less the 40 owed), never
+        // running past it to the balance and back.
+        double most = 0;
+        for (int i = 0; i < 20; i++)
+        {
+            launcher.StepFx(0.1);
+            most = Math.Max(most, double.Parse(Readout(launcher), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.CurrentCulture));
+        }
+        Assert.Equal(130, most);
         Assert.Equal("130", Readout(launcher));   // held where the owed stars start
         SparkleFlightDirector.FlyOwed();
         var layer = SparkleFlightDirector.LayerOf(launcher)!;
         Assert.True(layer.StarsInAir > 0);
         layer.FrameAt(SparkleFlightPlan.WatchdogMs);
+        launcher.StepFx(1);
         Assert.Equal("170", Readout(launcher));
         Assert.False(SparkleFlightDirector.Covers(170));
     });

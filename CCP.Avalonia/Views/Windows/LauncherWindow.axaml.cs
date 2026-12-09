@@ -573,17 +573,28 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             int sp = CoreSettings.Current.SkillPoints;
             SpChip.IsVisible = sp >= 0 && CoreAccount.IsLoggedIn;
             if (!SpChip.IsVisible) { _spTween.On = false; _spShown = double.NaN; return; }
-            if (_spFlightHold) return;   // the Sparkles flight holds the number until its stars land (LauncherWindow.SparkleFly.cs)
+            // WPF Choreo.cs:630-638: stars are landing or owed, so they count the chip up (LauncherWindow.SparkleFly.cs)
+            // and the show's count-up stops where they start.
+            if (_spFlightHold) { if (!countUp) return; sp = _spHeldAt; }
+            else if (countUp) sp -= Games.SparkleFlightDirector.OwedTo(CoreSettings.Current);
+            // A chip that was hidden counts up from 0 here; WPF leaves its old number until the next show.
             double from = countUp || double.IsNaN(_spShown) ? 0 : _spShown;
-            if (!countUp && from == sp && !double.IsNaN(_spShown)) return;
-            _spShown = sp;
-            if (!global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.AllowTransitions || Math.Abs(sp - from) < 0.5 || !FxLive)
+            if (!countUp && Math.Abs(from - sp) < 0.5 && !double.IsNaN(_spShown)) return;
+            SpOdometer(from, sp, countUp ? 0.9 : 0.6);
+        }
+
+        /// <summary>WPF MotionFx.Odometer on the chip's number: quad out, snapping when transitions are off or
+        /// the change is under one.</summary>
+        private void SpOdometer(double from, double to, double seconds)
+        {
+            _spShown = to;
+            if (!global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.AllowTransitions || Math.Abs(to - from) < 0.5 || !FxLive)
             {
                 _spTween.On = false;
-                SpReadout.Text = sp.ToString("N0");
+                SpReadout.Text = to.ToString("N0");
                 return;
             }
-            _spTween.Go(from, sp, countUp ? 0.9 : 0.6);
+            _spTween.Go(from, to, seconds);
             SpReadout.Text = from.ToString("N0");
             EnsureFxClock();
         }
