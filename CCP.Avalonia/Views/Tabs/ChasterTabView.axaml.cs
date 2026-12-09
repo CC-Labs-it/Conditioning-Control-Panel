@@ -545,7 +545,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 LockRow.IsVisible = true;
                 var oneTap = locks.Count == 1;
                 CmbLock.IsVisible = !oneTap;
-                BtnUseLock.IsVisible = oneTap;
+                UseLockPill.IsVisible = oneTap; // WPF ChasterTabView.xaml.cs:1066: the pill holds the button
                 if (oneTap)
                 {
                     TxtUseLock.Text = Loc.GetF("chaster_lock_use", TitleOf(locks[0]));
@@ -586,7 +586,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 CoreSettings.Current.ChasterLockId = id;
                 CoreSettings.Save();
             }
-            BtnUseLock.IsVisible = false;
+            UseLockPill.IsVisible = false;
             _ = RepickAsync();
         }
 
