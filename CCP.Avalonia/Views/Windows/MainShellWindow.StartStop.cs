@@ -138,6 +138,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 try { CoreEngine.Start(resumingSession: resuming, systemInitiated: systemInitiated); }   // WPF StartStop.cs:341
                 catch { Platform.DareHead.Interrupt(); throw; }
                 StartEngineRamp();
+                // WPF StartStop.cs:322-324: the collage wallpaper is an ambient desktop effect for any session (audio-only
+                // included); it does nothing unless Studio > Wallpaper is on.
+                Platform.WallpaperHead.Service?.StartCollage();
                 if (resuming) App.Sessions?.ResumeAfterEngineStart();
                 // WPF StartStop.cs:416-422; refuses unless enabled + consent + entitled. A panic stop holds
                 // Takeover off until the user restarts it (StopAutonomyForPanic), so an engine start never lifts it.
@@ -208,6 +211,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // WPF StartStop.cs:480-482: Stop stops everything (owner, 7.1.8): the audio player with a playlist
             // goes quiet with the engine. The list stays. StartEngine never touches the player.
             App.StopAudioPlaylist();
+            // WPF StartStop.cs:479-483: the collage stops and the user's wallpaper comes back, unless "Run with CCP" keeps
+            // it up while CCP is open. Panic never relies on this (PanicSurfaces "wallpaper").
+            if (!WallpaperHost.ShouldBeUp(CoreSettings.Current, engineRunning: false)) Platform.WallpaperHead.Service?.StopCollage();
             // WPF StartStop.cs:485: hand back anything a Takeover pulse borrowed before the overlays go;
             // also retires the pulse timers so an old one cannot end the next run's bubbles.
             CancelAutonomyPulses();

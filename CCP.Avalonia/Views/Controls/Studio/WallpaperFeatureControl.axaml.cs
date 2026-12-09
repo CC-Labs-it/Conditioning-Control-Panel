@@ -27,15 +27,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
     /// Fit (Static and Own image), Run with CCP behind its warning window, and Save this wallpaper. Same Collage*
     /// settings keys as WPF; every write saves at once.
     ///
-    /// <para><b>No engine on this head.</b> WPF hands every change to <c>App.Wallpaper</c> (WallpaperService:
-    /// the collage composer, the Static/Own SPI writes with their restore, the run-with-CCP policy) and
-    /// <c>App.DynamicWallpaper</c> (DirectComposition behind the icons). None of that exists on Avalonia, on
-    /// Windows or Linux: <c>Platform/WallpaperHead</c> is the Takeover writer only, and the owner keeps this
-    /// feature off the head (2026-11-01 "no door on this head", 2026-11-11 "the Wallpaper feature itself stays
-    /// off Linux"). So the page writes the settings and nothing else: no call here can touch the real desktop,
-    /// and the Studio rack lists the page only when <c>SettingsPaletteIndex.WallpaperDoorAvailableProvider</c>
-    /// says yes (false on this head). Dynamic shows WPF's own "unavailable on this PC" hint, because it is.
-    /// Save stays greyed: with no wallpaper of ours up there is nothing to copy (WPF's idle state).</para>
+    /// <para>Every change goes to the engine exactly where WPF hands it to <c>App.Wallpaper</c> /
+    /// <c>App.DynamicWallpaper</c>: here that is <c>global::ConditioningControlPanel.Avalonia.Platform.WallpaperHead.Service</c> (Core <c>WallpaperHost</c>,
+    /// the collage composer and the Static / Own writes with their restore, over the Win32 desktop on Windows and the
+    /// desktop's own setter on Linux) and its <c>Dynamic</c>. The page itself never writes a wallpaper. A Linux
+    /// desktop with no wallpaper interface CCP can write and put back is named in the hint (owner 2026-12-09).</para>
     /// </summary>
     public partial class WallpaperFeatureControl : UserControl
     {
@@ -48,7 +44,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
 
         private readonly CheckBox _enable, _rotate, _runWithCcp;
         private readonly Button _btnStatic, _btnDynamic, _btnOwn, _btnBrowse;
-        private readonly TextBlock _hint, _ownImage, _saveDynamic;
+        private readonly TextBlock _hint, _ownImage, _saveDynamic, _saveHint;
+        private readonly Button _btnSave, _btnOpenSaved;
+        private string? _lastSavedFolder;
+        private int _hintGen;
         private readonly Grid _rowOwnImage, _rowRotate, _rowInterval, _rowFit;
         private readonly Slider _interval;
         private readonly TextBox _intervalBox;
@@ -82,6 +81,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
             _intervalBox = this.FindControl<TextBox>("TxtWpInterval")!;
             _intervalPretty = this.FindControl<RowValue>("TxtWpIntervalPretty")!;
             _fit = this.FindControl<ComboBox>("CmbWpFit")!;
+            _saveHint = this.FindControl<TextBlock>("TxtWpSaveHint")!;
+            _btnSave = this.FindControl<Button>("BtnWpSave")!;
+            _btnOpenSaved = this.FindControl<Button>("BtnWpOpenSaved")!;
 
             ModArt.BindFeaturePlates(this, FeatureArtPath, this.FindControl<Border>("HeroArt"), null, 480);
 
@@ -96,6 +98,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
             _interval.ValueChanged += (_, e) => SliderWpInterval_Changed(e.NewValue);
             _intervalBox.LostFocus += (_, _) => CommitTypedInterval();
             _intervalBox.KeyDown += (_, e) => { if (e.Key == Key.Enter) { CommitTypedInterval(); e.Handled = true; } };
+            _btnSave.Click += (_, _) => BtnWpSave_Click();
+            _btnOpenSaved.Click += (_, _) => _ = BtnWpOpenSaved_Click();
+            // WPF IsVisibleChanged: the rack keeps this mounted, so "too few images" can go stale while it sits hidden.
+            PropertyChanged += (_, e) =>
+            {
+                if (e.Property == IsVisibleProperty && IsVisible) { RefreshHint(); RefreshSaveButton(); }
+            };
 
             LoadFromSettings();
         }
@@ -107,11 +116,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
             base.OnAttachedToVisualTree(e);
             if (CoreSettings.Service is { } svc) svc.CurrentReplaced += Rehook;
             Rehook();
+            if (Engine is { } host)
+            {
+                host.SavableWallpaperChanged -= OnSavableWallpaperChanged;
+                host.SavableWallpaperChanged += OnSavableWallpaperChanged;
+            }
+            RefreshSaveButton();
         }
 
         protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
         {
             if (CoreSettings.Service is { } svc) svc.CurrentReplaced -= Rehook;
+            if (Engine is { } host) host.SavableWallpaperChanged -= OnSavableWallpaperChanged;
             if (_hooked != null) _hooked.PropertyChanged -= OnSettingsPropertyChanged;
             _hooked = null;
             base.OnDetachedFromVisualTree(e);
@@ -169,15 +185,45 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
             RefreshHint();
         }
 
-        /// <summary>WPF RefreshHint: say why the wallpaper will not run as picked. Dynamic has no engine on this
-        /// head, which is WPF's "this PC refused Dynamic" case. The desktop-kept and too-few-images checks belong
-        /// to WallpaperService and CollageSources, which this head does not have (held with the engine).</summary>
+        /// <summary>The engine on this head (WPF App.Wallpaper); null in a sandbox run or a test, where nothing runs.</summary>
+        private static global::ConditioningControlPanel.Services.WallpaperHost? Engine => global::ConditioningControlPanel.Avalonia.Platform.WallpaperHead.Service;
+
+        /// <summary>WPF RefreshHint: say why the wallpaper will not run as picked, instead of it silently doing
+        /// nothing. The desktop check and the folder scan run off the UI thread (a desktop query is a process on
+        /// Linux, and an assets folder can sit on a slow drive). On Linux a desktop CCP cannot write is named first.</summary>
         private void RefreshHint()
         {
             var s = CoreSettings.Current;
+            var gen = ++_hintGen;
+            var mode = s.CollageMode;
+            if (mode != WallpaperMode.Dynamic && global::ConditioningControlPanel.Avalonia.Platform.WallpaperHead.UnsupportedDesktop is { } desktop)
+            {
+                ShowHint(Loc.GetF("hint_wallpaper_desktop_unsupported", desktop));
+                return;
+            }
             if (!s.CollageWallpaperEnabled) { ShowHint(null); return; }
-            if (s.CollageMode == WallpaperMode.Dynamic) { ShowHint(Loc.Get("hint_wallpaper_dynamic_unavailable")); return; }
-            ShowHint(null);
+
+            var engine = Engine;
+            if (mode == WallpaperMode.Dynamic && (engine == null || engine.DynamicUnavailable))
+            {
+                ShowHint(Loc.Get("hint_wallpaper_dynamic_unavailable"));
+                return;
+            }
+            if (engine == null) { ShowHint(null); return; }   // a sandbox run: nothing to check against
+            var selection = global::ConditioningControlPanel.Services.WallpaperEngine.CollageSources.Snapshot();
+            _ = Task.Run(() =>
+            {
+                string? text = null;
+                try
+                {
+                    if (mode != WallpaperMode.Dynamic && engine.WhyDesktopKept() != null) text = Loc.Get("hint_wallpaper_desktop_kept");
+                    else if (mode != WallpaperMode.OwnImage
+                             && !global::ConditioningControlPanel.Services.WallpaperEngine.CollageSources.HasEnough(selection))
+                        text = Loc.Get("hint_wallpaper_needs_images");
+                }
+                catch (Exception ex) { Serilog.Log.Debug(ex, "wallpaper hint scan"); }
+                Dispatcher.UIThread.Post(() => { if (gen == _hintGen) ShowHint(text); });
+            });
         }
 
         private void ShowHint(string? text)
@@ -226,8 +272,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
         private async Task BtnWpOwnBrowse_Click()
         {
             if (_isLoading) return;
-            // WPF then calls App.Wallpaper.ApplyOwnImageNow() while the wallpaper is up; no engine here.
-            await PickOwnImage(CoreSettings.Current);
+            var s = CoreSettings.Current;
+            if (!await PickOwnImage(s)) return;
+            // Picked while the wallpaper is up (a session, or "Run with CCP") in Own image mode: it shows straight away.
+            if (global::ConditioningControlPanel.Services.WallpaperHost.ShouldBeUp(s, CoreSession.IsEngineRunning))
+                Engine?.ApplyOwnImageNow();   // no-op unless Own image is the mode
         }
 
         /// <summary>WPF PickOwnImage: jpg / png / bmp, what Windows sets reliably. Saves the path; false when
@@ -295,7 +344,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
         }
 
         /// <summary>WPF ChkWpRunWithCcp_Changed: ON needs the warning window; Cancel snaps the toggle back OFF and
-        /// nothing is saved. OFF needs no dialog. (WPF then calls App.Wallpaper.ApplyRunPolicy(); no engine here.)</summary>
+        /// nothing is saved. OFF needs no dialog. Applies right away either way.</summary>
         private async Task ChkWpRunWithCcp_Changed()
         {
             if (_isLoading) return;
@@ -332,9 +381,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
 
             s.CollageRunWithCcp = on;
             CoreSettings.Save();
+            try { Engine?.ApplyRunPolicy(); }
+            catch (Exception ex) { Serilog.Log.Warning("[Wallpaper] run-with-CCP apply failed: {E}", ex.Message); }
         }
 
-        /// <summary>WPF CmbWpFit_SelectionChanged (#1544). WPF restarts the wallpaper while it is up; no engine here.</summary>
+        /// <summary>WPF CmbWpFit_SelectionChanged (#1544): applied by a restart while the wallpaper is up; the stop puts
+        /// the user's own fit back first, so the next start captures theirs and never ours.</summary>
         private void CmbWpFit_SelectionChanged()
         {
             if (_isLoading || _fit.SelectedIndex < 0) return;
@@ -343,6 +395,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
             if (fit == s.CollageWallpaperFit) return;
             s.CollageWallpaperFit = fit;
             CoreSettings.Save();
+            if (global::ConditioningControlPanel.Services.WallpaperHost.ShouldBeUp(s, CoreSession.IsEngineRunning)) ApplyWallpaperEngine();
         }
 
         private void ChkWpRotate_Changed()
@@ -352,6 +405,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
             s.CollageWallpaperRotate = _rotate.IsChecked ?? true;
             CoreSettings.Save();
             UpdateVisibility();
+            Engine?.RefreshCollageSchedule();
         }
 
         private void SliderWpInterval_Changed(double value)
@@ -367,6 +421,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
             }
             finally { _syncingInterval = false; }
             CoreSettings.Save();
+            Engine?.RefreshCollageSchedule();
         }
 
         private void CommitTypedInterval()
@@ -377,6 +432,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
                 s.CollageWallpaperIntervalSeconds = typed;   // setter clamps to [10, 86400]
             ApplyIntervalToUi(s.CollageWallpaperIntervalSeconds);
             CoreSettings.Save();
+            Engine?.RefreshCollageSchedule();
         }
 
         private void ApplyIntervalToUi(int seconds)
@@ -406,9 +462,75 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Studio
             _saveDynamic.IsVisible = _mode == WallpaperMode.Dynamic;
         }
 
-        /// <summary>WPF ApplyWallpaperEngine calls App.Wallpaper.RestartCollage(), then refreshes the hint. This
-        /// head has no collage engine (held: lane W, 2026-12-09), so only the hint moves.</summary>
-        private void ApplyWallpaperEngine() => RefreshHint();
+        /// <summary>WPF ApplyWallpaperEngine: apply an on/off, mode or fit change. Outside a session (and without "Run
+        /// with CCP") nothing runs; the next session start picks the setting up.</summary>
+        private void ApplyWallpaperEngine()
+        {
+            try { Engine?.RestartCollage(); }
+            catch (Exception ex) { Serilog.Log.Warning("[Wallpaper] engine apply failed: {E}", ex.Message); }
+            RefreshHint();
+        }
+
+        // ---------------------------------------------------------------- Save this wallpaper (#1542)
+
+        // A compose lands off the UI thread.
+        private void OnSavableWallpaperChanged(object? sender, EventArgs e) =>
+            Dispatcher.UIThread.Post(() => { ResetSaveHint(); RefreshSaveButton(); });
+
+        private void RefreshSaveButton()
+        {
+            string? current = null;
+            try { current = Engine?.CurrentSavableWallpaper(); }
+            catch (Exception ex) { Serilog.Log.Debug(ex, "wallpaper save state"); }
+            _btnSave.IsEnabled = current != null;
+        }
+
+        /// <summary>Back to the plain hint once the picture it named is gone. Rebinds rather than sets, so a language
+        /// switch still repaints it.</summary>
+        private void ResetSaveHint() =>
+            _saveHint.Bind(TextBlock.TextProperty, new global::Avalonia.Data.Binding("[hint_wallpaper_save]") { Source = LocalizationManager.Instance });
+
+        private void BtnWpSave_Click()
+        {
+            var source = Engine?.CurrentSavableWallpaper();
+            if (source == null) { RefreshSaveButton(); return; }
+
+            _btnSave.IsEnabled = false;
+            var folder = global::ConditioningControlPanel.Services.WallpaperEngine.WallpaperSaver.DefaultFolder();
+            var now = DateTime.Now;
+            // Off the UI thread: the assets folder can sit on a slow or synced drive. The collage may rotate away
+            // mid-copy; that lands as the quiet failure line.
+            _ = Task.Run(() =>
+            {
+                string? saved = null;
+                try { saved = global::ConditioningControlPanel.Services.WallpaperEngine.WallpaperSaver.SaveCopy(source, folder, now); }
+                catch (Exception ex) { Serilog.Log.Warning("[Wallpaper] Save copy failed: {E}", ex.Message); }
+
+                Dispatcher.UIThread.Post(() =>
+                {
+                    _saveHint.Text = saved != null ? Loc.GetF("wallpaper_saved", Path.GetFileName(saved)) : Loc.Get("wallpaper_save_failed");
+                    if (saved != null)
+                    {
+                        Serilog.Log.Information("[Wallpaper] Saved a copy to {Path}", saved);
+                        _lastSavedFolder = folder;
+                        _btnOpenSaved.IsVisible = true;
+                    }
+                    RefreshSaveButton();
+                });
+            });
+        }
+
+        private async Task BtnWpOpenSaved_Click()
+        {
+            try
+            {
+                var folder = _lastSavedFolder ?? global::ConditioningControlPanel.Services.WallpaperEngine.WallpaperSaver.DefaultFolder();
+                Directory.CreateDirectory(folder);
+                if (TopLevel.GetTopLevel(this)?.Launcher is { } launcher)
+                    await launcher.LaunchDirectoryInfoAsync(new DirectoryInfo(folder));
+            }
+            catch (Exception ex) { Serilog.Log.Warning(ex, "Wallpaper: open saved folder failed"); }
+        }
 
         internal static string FormatInterval(int seconds)
         {

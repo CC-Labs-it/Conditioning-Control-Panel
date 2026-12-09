@@ -10,11 +10,23 @@ using Serilog;
 namespace ConditioningControlPanel.Services;
 public interface IWallpaperPlatform
 {
+    /// <summary>The desktop as it is, as an opaque snapshot <see cref="Restore"/> can put back; null when it cannot
+    /// be put back (WPF ReadCurrentWallpaper: the Takeover refuses then).</summary>
     string? Capture();
+    /// <summary>Set <paramref name="path"/> as the wallpaper, keeping the user's own fit (the Takeover shuffle).</summary>
     bool Apply(string path);
     bool Restore(string snapshot);
+    /// <summary>WPF WriteWouldLoseDesktop (WallpaperService.Collage.cs:289): what one write would destroy that a
+    /// restore cannot bring back (a slideshow, Spotlight, a picture per monitor), or null when a write is safe.</summary>
+    string? WhyNotWritable() => null;
+    /// <summary>WPF CaptureOriginalWallpaper (WallpaperService.Collage.cs:358): Studio > Wallpaper's capture, which
+    /// also takes a solid colour (restored by clearing the picture). Null when nothing restorable exists.</summary>
+    string? CaptureForCollage() => Capture();
+    /// <summary>Set <paramref name="path"/> with a fit of CCP's own (#1544); <see cref="Models.WallpaperFit.Windows"/>
+    /// leaves the user's fit alone. The snapshot taken before carries the user's fit back on restore.</summary>
+    bool Apply(string path, Models.WallpaperFit fit) => Apply(path);
 }
-public sealed class WallpaperHost
+public sealed partial class WallpaperHost
 {
     private readonly IWallpaperPlatform _platform;
     private readonly Action? _offerRemote;
@@ -62,6 +74,9 @@ public sealed class WallpaperHost
     private bool Shuffle(bool allowRemoteFill = true)
     {
         lock (_remote) if (_closed) return false;
+        // WPF Shuffle :335: the collage owns the desktop while it runs; a Takeover pulse never swaps a raw pool
+        // image in over it.
+        if (_collageRunning) return false;
         if (!IsActive && !string.IsNullOrEmpty(Settings().WallpaperOriginalPath)) Restore(once: true);
         var custom = Settings().WallpaperSourceFolder;
         var folder = Directory.Exists(custom) ? custom : Path.Combine(CorePaths.EffectiveAssets, "wallpapers");
@@ -83,6 +98,13 @@ public sealed class WallpaperHost
         if (useRemote) pool = remote;
         if (!IsActive)
         {
+            // WPF Activate :138 (#1584): a slideshow, Spotlight or a picture per monitor cannot be put back with one
+            // write, so the Takeover wallpaper is skipped there.
+            if (_platform.WhyNotWritable() is { } lost)
+            {
+                Log.Warning("Wallpaper: Takeover wallpaper skipped: {Why} on the desktop", lost);
+                return false;
+            }
             _original = _platform.Capture();
             if (string.IsNullOrWhiteSpace(_original)) return false;
             Settings().WallpaperOriginalPath = _original;
@@ -104,7 +126,9 @@ public sealed class WallpaperHost
     {
         lock (_remote) _pending = false; // at once: a pool landing after a stop must not put it back
         // and again in order: a shuffle queued ahead of the stop may have re-armed it
-        return Queue(() => { lock (_remote) _pending = false; return Restore(); });
+        // WPF Deactivate :254: while the collage owns the desktop, outside teardown (a Takeover pulse revert, a
+        // remote stop) must not restore and clear the breadcrumb under it. StopCollage clears the flag first.
+        return Queue(() => { lock (_remote) _pending = false; return _collageRunning || Restore(); });
     }
     private bool Restore(bool once = false)
     {
@@ -128,6 +152,8 @@ public sealed class WallpaperHost
     }
     public Task<bool> ShutdownAsync()
     {
+        // WPF Dispose :935: the collage first, so the restore below is not skipped by its guard.
+        StopCollage();
         lock (_remote) { _closed = true; _purgeGen++; _pending = false; }
         return Queue(() =>
         {

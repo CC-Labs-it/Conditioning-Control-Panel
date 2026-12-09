@@ -1590,6 +1590,7 @@
   "hint_wallpaper_desktop_kept": "Dein Desktop nutzt eine Diashow, Spotlight oder pro Bildschirm ein anderes Bild. Statisch und Eigenes Bild würden das beenden, also bleiben sie aus. Dynamisch lässt es in Ruhe.",
   "hint_wallpaper_dynamic_perf": "Dynamisch ist aus, solange der Leistungsmodus an ist. Statisch und Eigenes Bild funktionieren.",
   "hint_wallpaper_dynamic_unavailable": "Dynamisch läuft auf diesem PC nicht. Statisch springt bis zum nächsten Start ein.",
+  "hint_wallpaper_desktop_unsupported": "Dieser Desktop ({0}) hat keine Hintergrund-Einstellung, die CCP ändern und zurücksetzen kann, also bleiben Statisch und Eigenes Bild hier aus. GNOME, KDE Plasma, XFCE, Cinnamon und MATE funktionieren.",
   "setting_wallpaper_fit": "Anpassung",
   "tooltip_wallpaper_fit": "Wie das Bild auf jedem Bildschirm sitzt. Windows-Einstellung behält deine. Deine kommt zurück, wenn das Hintergrundbild endet.",
   "wallpaper_fit_windows": "Windows-Einstellung",

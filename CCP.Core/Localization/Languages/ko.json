@@ -1590,6 +1590,7 @@
   "hint_wallpaper_desktop_kept": "바탕 화면이 슬라이드 쇼, Spotlight 또는 화면별 다른 이미지를 쓰고 있습니다. 스태틱과 내 이미지는 이를 끝내므로 꺼진 상태로 둡니다. 다이내믹은 건드리지 않습니다.",
   "hint_wallpaper_dynamic_perf": "성능 모드가 켜져 있으면 다이내믹은 꺼집니다. 스태틱과 내 이미지는 사용할 수 있습니다.",
   "hint_wallpaper_dynamic_unavailable": "이 PC에서 다이내믹을 실행할 수 없어 다음 실행까지 스태틱을 사용합니다.",
+  "hint_wallpaper_desktop_unsupported": "이 데스크톱({0})에는 CCP가 바꾸고 되돌릴 수 있는 배경 화면 설정이 없어 여기서는 스태틱과 내 이미지가 꺼진 상태로 남습니다. GNOME, KDE Plasma, XFCE, Cinnamon, MATE에서는 작동합니다.",
   "setting_wallpaper_fit": "배치",
   "tooltip_wallpaper_fit": "각 화면에 이미지가 놓이는 방식입니다. Windows 설정은 내 설정을 그대로 둡니다. 배경 화면이 멈추면 내 설정이 돌아옵니다.",
   "wallpaper_fit_windows": "Windows 설정",

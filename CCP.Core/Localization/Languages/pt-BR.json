@@ -1590,6 +1590,7 @@
   "hint_wallpaper_desktop_kept": "Sua área de trabalho usa uma apresentação, Spotlight ou uma imagem por tela. Estático e Imagem própria acabariam com isso, então ficam desligados. Dinâmico não mexe nisso.",
   "hint_wallpaper_dynamic_perf": "Dinâmico fica desligado enquanto o Modo desempenho estiver ligado. Estático e Imagem própria funcionam.",
   "hint_wallpaper_dynamic_unavailable": "Dinâmico não pôde rodar neste PC, então Estático o substitui até o próximo início.",
+  "hint_wallpaper_desktop_unsupported": "Esta área de trabalho ({0}) não tem um ajuste de papel de parede que o CCP possa mudar e devolver, então Estático e Imagem própria ficam desligados aqui. GNOME, KDE Plasma, XFCE, Cinnamon e MATE funcionam.",
   "setting_wallpaper_fit": "Ajuste",
   "tooltip_wallpaper_fit": "Como a imagem fica em cada tela. Configuração do Windows mantém a sua. A sua volta quando o papel de parede para.",
   "wallpaper_fit_windows": "Configuração do Windows",
