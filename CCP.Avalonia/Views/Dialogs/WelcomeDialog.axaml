@@ -24,7 +24,7 @@
         CanResize="False">
 
     <Window.Styles>
-        <Style Selector="Button.begin:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Style Selector="Button.begin:pointerover /template/ Border#border">
             <Setter Property="Background" Value="{StaticResource PinkBrush}"/>
         </Style>
     </Window.Styles>
@@ -94,7 +94,7 @@
             </StackPanel>
 
             <!-- Button -->
-            <Button x:Name="BtnBegin" Grid.Row="3" Classes="begin" Cursor="Hand"
+            <Button x:Name="BtnBegin" Grid.Row="3" Classes="begin" Theme="{StaticResource WpfFaceButton}" Cursor="Hand"
                     Background="{StaticResource PinkBrush}" Foreground="White"
                     FontWeight="Bold" FontSize="16" Padding="40,16"
                     BorderThickness="0" CornerRadius="8"
