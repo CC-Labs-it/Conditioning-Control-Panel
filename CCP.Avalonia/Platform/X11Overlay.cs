@@ -948,6 +948,12 @@ internal static class X11Overlay
     internal static ConditioningControlPanel.SuperCore.LightsDownStack StackUnder(TopLevel window, IReadOnlyList<TopLevel> above)
     {
         const ConditioningControlPanel.SuperCore.LightsDownStack unknown = ConditioningControlPanel.SuperCore.LightsDownStack.Unknown;
+        if (TryGet(window, OverlayBackend.Win32, out var hwnd))
+        {
+            var handles = new List<IntPtr>(above.Count);
+            foreach (var a in above) handles.Add(TryGet(a, OverlayBackend.Win32, out var h) ? h : IntPtr.Zero);
+            return Win32Overlay.StackUnder(hwnd, handles);
+        }
         if (!TryGetXid(window, out var xid)) return unknown;
         var want = new List<IntPtr>();
         foreach (var a in above) if (TryGetXid(a, out var x)) want.Add(x);

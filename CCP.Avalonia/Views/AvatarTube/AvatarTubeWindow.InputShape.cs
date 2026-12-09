@@ -39,6 +39,16 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         private PixelRect[]? _appliedShape;
         private bool _shapePending;
 
+        /// <summary>The attached tube's window region (window px) as last computed; null = the whole
+        /// window (detached, or no dock cut). See <see cref="TubeInputShape.DockRegion"/>.</summary>
+        internal PixelRect[]? DockRegion { get; private set; }
+
+        /// <summary>Test seam: observes the window region instead of handing it to user32.</summary>
+        internal Action<PixelRect[]?>? DockRegionWriter { get; set; }
+
+        private PixelRect[]? _appliedRegion;
+        private bool _regionApplied;
+
         private void InitInputShape()
         {
             // Any layout pass is a candidate change: the chat input; a card; a new avatar pose; a
@@ -47,7 +57,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             // (AvatarTubeWindow.SpeechWindow.cs), so it never appears in this one.
             LayoutUpdated += (_, _) => RequestInputShape();
             Opened += (_, _) => { ApplyStacking(); RequestInputShape(); };
-            Win32Overlay.HookTube(this, () => IsVisible ? InputRects : null, KeepBubbleAboveTube);   // the tube's only native hook (see HookTube)
+            Win32Overlay.HookTube(this, () => IsVisible ? InputRects : null, OnTubeZOrderMoved);   // the tube's only native hook (see HookTube)
             if (_parentWindow != null) _parentWindow.Activated += OnParentActivated;
             GameActivity.HostActiveChanged += OnHostActiveChanged;
             // Before the first map: Avalonia's X11 backend creates the XID in the constructor, and a
@@ -91,6 +101,36 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             KeepBubbleAboveTube();
         }
 
+        private bool _keepAbovePending;
+
+        /// <summary>The tube's own place in the z-order moved. The bubble follows at once; an attached
+        /// tube then checks, one dispatcher turn later, that it still sits directly above main.</summary>
+        internal void OnTubeZOrderMoved()
+        {
+            KeepBubbleAboveTube();
+            if (!_isAttached || _keepAbovePending) return;
+            _keepAbovePending = true;
+            Dispatcher.UIThread.Post(() => { _keepAbovePending = false; KeepAboveMain(); }, DispatcherPriority.Background);
+        }
+
+        /// <summary>Attached, the tube belongs directly above main and nowhere else. On Windows it is
+        /// not an owned window, so a show puts it on top of every program: launched while another
+        /// program had the focus, main opened behind that program and the tube stood alone on top of it
+        /// (owner desk run 2026-12-09). Called when the tube's z-order moves and on the half-second
+        /// tick (main can move without the tube). In place already, it moves nothing.</summary>
+        internal void KeepAboveMain()
+        {
+            try
+            {
+                if (!_isAttached || !IsVisible || IsActive) return;   // a tube being clicked keeps its place until the click is over
+                if (_parentWindow is not { IsVisible: true } main || main.WindowState == WindowState.Minimized) return;
+                if (SuppressSelfRaiseForGameHost) { SinkToMainZOrder(); return; }
+                RestackAboveOwner(main);
+                KeepBubbleAboveTube();
+            }
+            catch (Exception ex) { Log.Debug(ex, "AvatarTube: keep above main failed"); }
+        }
+
         private void RestackAboveOwner(Window owner)
         {
             if (RestackAboveForTests is { } test) test(this, owner);
@@ -132,6 +172,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 var backend = X11Overlay.BackendOf(TryGetPlatformHandle());
                 var shape = ComputeInputShape();
                 InputRects = shape;   // Windows reads it in its hit-test hook; nothing is sent there
+                ApplyDockRegion(backend);
                 if (backend == OverlayBackend.Win32 && InputShapeWriter is null) return;
                 if (TubeInputShape.SameRects(shape, _appliedShape)) return;
                 if (InputShapeWriter is { } write) write(shape);
@@ -139,6 +180,19 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 _appliedShape = shape;
             }
             catch (Exception ex) { Log.Debug(ex, "AvatarTube: input shape failed"); }
+        }
+
+        /// <summary>Windows only: cuts her clear margin over the shell out of the window, so a web view
+        /// under it takes its own clicks. Sent only when it changed.</summary>
+        private void ApplyDockRegion(OverlayBackend backend)
+        {
+            if (backend != OverlayBackend.Win32 && DockRegionWriter is null) return;
+            var region = DockRegion;
+            if (_regionApplied && (region is null ? _appliedRegion is null : _appliedRegion != null && TubeInputShape.SameRects(region, _appliedRegion))) return;
+            if (DockRegionWriter is { } write) write(region);
+            else if (TryGetPlatformHandle() is not { HandleDescriptor: "HWND", Handle: var hwnd } || !Win32Overlay.SetWindowRegion(hwnd, region)) return;
+            _appliedRegion = region;
+            _regionApplied = true;
         }
 
         /// <summary>The painted parts of the tube, in window px: the tube art's alpha, then the box of
@@ -161,15 +215,20 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                 }
             }
 
+            // The title plate is opaque and can reach past the dock seam: the window region keeps it whole.
+            var solid = new List<PixelRect>(1);
             if (this.FindControl<Viewbox>("ContentViewbox")?.Child is Panel canvas)
                 foreach (var child in canvas.Children)
                 {
                     if (!child.IsVisible || child == _imgTubeFrame) continue;
                     if (child.Name == "TubeMotes") continue;   // decorative, inside the glass
                     if (child == _avatarBorder) { AddAvatar(rects, s); continue; }
-                    if (WindowBox(child, s) is { } box) TubeInputShape.AddBox(rects, box);
+                    if (WindowBox(child, s) is not { } box) continue;
+                    TubeInputShape.AddBox(rects, box);
+                    if (child.Name == "TitleBox") TubeInputShape.AddBox(solid, box);
                 }
 
+            DockRegion = _isAttached && InputRect is { } dock ? TubeInputShape.DockRegion(window, dock, solid) : null;
             return TubeInputShape.Finish(rects, window, _isAttached ? InputRect : null);
         }
 

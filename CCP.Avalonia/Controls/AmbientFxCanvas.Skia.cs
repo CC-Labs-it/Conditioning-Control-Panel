@@ -121,6 +121,22 @@ namespace ConditioningControlPanel.Avalonia.Controls
         internal static void PaintFog(SKCanvas canvas, FogSprite[] sprites, Color color, SKRect bounds) =>
             PaintPlusSprites(canvas, Array.ConvertAll(sprites, s => new PlusSprite(s.X, s.Y, s.Size, s.Size, s.Alpha, color, null)), bounds);
 
+        /// <summary>The canvas's one additive layer: the Plus sprites (fog, glow, dust, bursts, bank tokens) and the
+        /// vault motes in one transparent layer, so a mote crossing the fog adds light to it the way WPF's single
+        /// SKElement surface does (WPF AmbientFxCanvas.cs:1226-1228); the layer then lands over the panel.</summary>
+        internal static void PaintAdditive(SKCanvas canvas, PlusSprite[] sprites, VaultSprite[]? vault, SKRect bounds)
+        {
+            if (vault == null || vault.Length == 0) { PaintPlusSprites(canvas, sprites, bounds); return; }
+            int save = canvas.SaveLayer(bounds, null);
+            try
+            {
+                canvas.ClipRect(bounds);
+                PaintPlusSprites(canvas, sprites, bounds);
+                PaintVaultPlus(canvas, vault);
+            }
+            finally { canvas.RestoreToCount(save); }
+        }
+
         internal static void PaintPlusSprites(SKCanvas canvas, PlusSprite[] sprites, SKRect bounds)
         {
             _lastPaintUsedSaveLayer = false;
@@ -256,7 +272,8 @@ namespace ConditioningControlPanel.Avalonia.Controls
         private sealed class PlusDrawOp : ICustomDrawOperation
         {
             private readonly PlusSprite[] _sprites;
-            public PlusDrawOp(Rect bounds, PlusSprite[] sprites) => (Bounds, _sprites) = (bounds, sprites);
+            private readonly VaultSprite[]? _vault;
+            public PlusDrawOp(Rect bounds, PlusSprite[] sprites, VaultSprite[]? vault = null) => (Bounds, _sprites, _vault) = (bounds, sprites, vault);
             public Rect Bounds { get; }
             public bool HitTest(Point p) => false;
             public bool Equals(ICustomDrawOperation? other) => false;
@@ -267,9 +284,10 @@ namespace ConditioningControlPanel.Avalonia.Controls
                 if (feature != null)
                 {
                     using var lease = feature.Lease();
-                    PaintPlusSprites(lease.SkCanvas, _sprites, new SKRect(0, 0, (float)Bounds.Width, (float)Bounds.Height));
+                    PaintAdditive(lease.SkCanvas, _sprites, _vault, new SKRect(0, 0, (float)Bounds.Width, (float)Bounds.Height));
                     return;
                 }
+                if (_vault != null) new VaultDrawOp(Bounds, _vault).Render(context);
                 foreach (var sprite in _sprites)
                 {
                     if (sprite.FallbackBrush is not IImmutableBrush brush) continue;

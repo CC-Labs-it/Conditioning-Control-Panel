@@ -65,7 +65,8 @@ public sealed class YearOneCardTests
         Assert.Equal(PromoCardWindow.HolidayFace.YearOne, card.HolidayState);
         Assert.Equal(Loc.Get("year_one_card_tag"), card.FindControl<TextBlock>("TagText")!.Text);
         Assert.Equal(Loc.Get("year_one_card_dates"), card.FindControl<TextBlock>("HookText")!.Text);
-        Assert.Single(card.FindControl<StackPanel>("MenuStack")!.Children.OfType<Button>()); // Close only, no Wear them
+        // the set came with it: "Wear them" beside "Not now" (WPF PromoCardWindow.YearOne.cs:98-107)
+        Assert.Equal(2, card.FindControl<StackPanel>("MenuStack")!.Children.OfType<StackPanel>().Single(c => c.Name == "YearOneButtons").Children.OfType<Button>().Count());
         Assert.False(WinterGiftHead.YearOneCardOwed); Assert.Equal("u_me:set", CoreSettings.Current.InboxStamps[YearOneRules.StampKey]);
         PromoCardWindow.CloseForPanic(); Dispatcher.UIThread.RunJobs(); Assert.Empty(PromoCardWindow.OpenForTests);
     }));
@@ -157,4 +158,71 @@ public sealed class YearOneCardTests
         }
         finally { WinterGiftHead.Changed -= PanicOnQueue; }
     }));
+
+    /// <summary>WPF PromoCardWindow.YearOne.cs:98-107 and OnYearOneWear: an account that got the set sees "Wear them"
+    /// beside "Not now"; Wear puts the set on and closes the card. Without a Wear action the card keeps its one close.</summary>
+    [Fact]
+    public Task YearOneCardWithTheSetOffersWearThemAndWearClosesTheCard() => AvaloniaTestDispatcher.RunAsync(() => Run(panel =>
+    {
+        var present = new YearOnePresent(1000, null, Set: true, SetBy: new DateTime(2027, 1, 14, 23, 59, 59, DateTimeKind.Utc));
+        var worn = 0;
+        PromoCardWindow.ShowHoliday(new HolidayCardModel { Present = () => present, StartOnPresent = true, Body = () => null, Snow = false, Wear = () => worn++ });
+        Dispatcher.UIThread.RunJobs();
+        var card = Assert.Single(PromoCardWindow.OpenForTests);
+        Assert.Equal(PromoCardWindow.HolidayFace.YearOne, card.HolidayState);
+        var row = card.FindControl<StackPanel>("MenuStack")!.Children.OfType<StackPanel>().Single(c => c.Name == "YearOneButtons");
+        var buttons = row.Children.OfType<Button>().ToArray();
+        Assert.Equal(2, buttons.Length);
+        Assert.Equal(Loc.Get("year_one_card_wear"), global::Avalonia.Automation.AutomationProperties.GetName(buttons[0]));
+        buttons[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(1, worn);
+        PromoCardWindow.CloseForPanic(); Dispatcher.UIThread.RunJobs();
+
+        PromoCardWindow.ShowHoliday(new HolidayCardModel { Present = () => present, StartOnPresent = true, Body = () => null, Snow = false });
+        Dispatcher.UIThread.RunJobs();
+        var plain = Assert.Single(PromoCardWindow.OpenForTests);
+        Assert.Empty(plain.FindControl<StackPanel>("MenuStack")!.Children.OfType<StackPanel>().Where(c => c.Name == "YearOneButtons"));
+        Assert.Single(plain.FindControl<StackPanel>("MenuStack")!.Children.OfType<Button>());
+        PromoCardWindow.CloseForPanic(); Dispatcher.UIThread.RunJobs();
+        return Task.CompletedTask;
+    }));
+
+    /// <summary>WPF YearOneWear: both halves are tried; a refusal asks for the grants once and tries again when they
+    /// land, and a second press while waiting asks nothing more.</summary>
+    [Fact]
+    public void WearThemTriesBothHalvesAndRetriesOnceWhenTheGrantsLand()
+    {
+        var hooks = (YearOneWear.WearFrame, YearOneWear.WearBand, YearOneWear.AskForGrants);
+        try
+        {
+            YearOneWear.ResetForTests();
+            var frames = new System.Collections.Generic.List<string>();
+            int bands = 0, asks = 0;
+            bool owned = false;
+            YearOneWear.WearFrame = id => { frames.Add(id); return owned; };
+            YearOneWear.WearBand = () => { bands++; return owned; };
+            YearOneWear.AskForGrants = () => asks++;
+
+            YearOneWear.Wear();
+            YearOneWear.Wear();
+            Assert.Equal(new[] { YearOneRules.Frame, YearOneRules.Frame }, frames);
+            Assert.Equal(2, bands);
+            Assert.Equal(1, asks);
+
+            owned = true;
+            ConditioningControlPanel.Services.Prizes.PrizeGrants.RaiseGrantsChanged();
+            Assert.Equal(3, frames.Count);
+            ConditioningControlPanel.Services.Prizes.PrizeGrants.RaiseGrantsChanged();
+            Assert.Equal(3, frames.Count);   // unhooked after the one retry
+
+            YearOneWear.Wear();
+            Assert.Equal(1, asks);           // both on: nothing to wait for
+        }
+        finally
+        {
+            (YearOneWear.WearFrame, YearOneWear.WearBand, YearOneWear.AskForGrants) = hooks;
+            YearOneWear.ResetForTests();
+        }
+    }
 }

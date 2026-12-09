@@ -27,7 +27,8 @@ internal sealed class BrainDrainCapturePump
     private Frame? _frame;
     private volatile float _sigma;
     internal float Sigma => _sigma;
-    internal void SetBlur(int strength) => _sigma = Math.Clamp(strength, 1, 100) * 0.14f / 12f;
+    // 200: the overlay pulse's doubled strength (WPF BrainDrainLayer melt clamp, the legacy ceiling).
+    internal void SetBlur(int strength) => _sigma = Math.Clamp(strength, 1, 200) * 0.14f / 12f;
 
     internal BrainDrainCapturePump(PixelRect bounds, TimeSpan interval)
     {

@@ -328,4 +328,29 @@ public class AmbientFxAdditiveTests
         AssertBitmapsEqual(expected, actual);
     }
 
+    /// <summary>WPF AmbientFxCanvas.cs:1226-1228 draws the vault motes with Plus on the same canvas as the fog, so
+    /// a mote crossing a fog puff adds light to it; drawn in a layer of their own they only blended over it.</summary>
+    [Fact]
+    public void VaultMotesAddLightWhereTheyCrossTheFog()
+    {
+        var bounds = new SKRect(0, 0, 64, 64);
+        var fog = new[] { new AmbientFxCanvas.PlusSprite(32, 32, 48, 48, 0.15f, Colors.White, null) };
+        var mote = new[] { new AmbientFxCanvas.VaultSprite(32, 32, 8, 0.5f, 0, 0xFFFFFF, false, false) };
+        byte Alpha(Action<SKCanvas> paint)
+        {
+            using var surface = SKSurface.Create(new SKImageInfo(64, 64));
+            surface.Canvas.Clear(SKColors.Transparent);
+            paint(surface.Canvas);
+            using var image = surface.Snapshot();
+            using var bitmap = SKBitmap.FromImage(image);
+            return bitmap.GetPixel(32, 32).Alpha;
+        }
+        int a = Alpha(c => AmbientFxCanvas.PaintPlusSprites(c, fog, bounds));
+        int b = Alpha(c => AmbientFxCanvas.PaintVault(c, mote, bounds));
+        int both = Alpha(c => AmbientFxCanvas.PaintAdditive(c, fog, mote, bounds));
+        Assert.True(a > 10 && b > 10 && a + b < 250, $"fog {a}, mote {b}");
+        Assert.InRange(both, a + b - 2, a + b + 2);                 // added, not blended
+        Assert.True(both > b + a * (255 - b) / 255 + 4, $"{both} reads as a blend");
+        Assert.Equal(a, Alpha(c => AmbientFxCanvas.PaintAdditive(c, fog, null, bounds)));   // no motes: the plain path
+    }
 }

@@ -130,7 +130,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
             };
         }
 
-        private void DrawVault(DrawingContext ctx, float w, float h)
+        private VaultSprite[]? CollectVault(float w, float h)
         {
             var sprites = new List<VaultSprite>(_vaultN);
             for (int i = 0; i < _vaultN; i++)
@@ -142,14 +142,21 @@ namespace ConditioningControlPanel.Avalonia.Controls
                 if (a <= 0.01f) continue;
                 sprites.Add(new VaultSprite(m.X * w, m.Y * h, m.SizePx, a, m.Spin * m.Phase * 0.15f, m.Rgb, m.Diamond, twinkle > 0.93f));
             }
-            if (sprites.Count == 0) return;
-            ctx.Custom(new VaultDrawOp(new Rect(0, 0, w, h), sprites.ToArray()));
+            return sprites.Count == 0 ? null : sprites.ToArray();
         }
 
+        /// <summary>The vault motes alone, in their own transparent layer (motes add to each other only).</summary>
         internal static void PaintVault(SKCanvas canvas, VaultSprite[] sprites, SKRect bounds)
         {
             canvas.SaveLayer(bounds, null);
-            try
+            try { PaintVaultPlus(canvas, sprites); }
+            finally { canvas.Restore(); }
+        }
+
+        /// <summary>The motes drawn with Plus straight onto the canvas's current layer: inside the shared additive
+        /// layer they add light where they cross the fog and glow (WPF AmbientFxCanvas.cs:1226).</summary>
+        internal static void PaintVaultPlus(SKCanvas canvas, VaultSprite[] sprites)
+        {
             {
                 var tints = new Dictionary<uint, SKColorFilter>();
                 using var haloPaint = new SKPaint { IsAntialias = true, BlendMode = SKBlendMode.Plus };
@@ -207,7 +214,6 @@ namespace ConditioningControlPanel.Avalonia.Controls
                     foreach (var filter in tints.Values) filter.Dispose();
                 }
             }
-            finally { canvas.Restore(); }
         }
 
         private static byte VaultAlpha(float a) => (byte)Math.Clamp(a * 255f, 0f, 255f);

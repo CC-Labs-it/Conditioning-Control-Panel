@@ -158,4 +158,83 @@ public sealed partial class AvatarTubeWindowingTests
         tube.OnParentActivated(null, EventArgs.Empty);
         Assert.Equal(new[] { "tube" }, calls);   // no bubble up, nothing to carry
     });
+    /// <summary>Owner desk run 2026-12-09 (carried from 2568ebb7da without the 3D avatar work): with a web sheet
+    /// open, the strip of the sheet under her clear margin took no clicks. The hook's pass-through reaches this
+    /// app's own windows only, and the sheet is a web view (another process). Attached, the margin is cut out of
+    /// the WINDOW (a region): the dock side and the title plate stay, the margin past the seam is not the tube's.</summary>
+    [Fact]
+    public System.Threading.Tasks.Task TheAttachedTubesMarginOverTheShellIsCutOutOfTheWindow() => Run(detached: false, (main, tube) =>
+    {
+        Dispatcher.UIThread.RunJobs();
+        var sent = new List<PixelRect[]?>();
+        tube.DockRegionWriter = sent.Add;
+        tube.ApplyInputShape();
+
+        var region = tube.DockRegion;
+        Assert.NotNull(region);
+        Assert.Same(region, sent[^1]);
+        var seam = Assert.IsType<PixelRect>(tube.InputRect);
+        Assert.True(TubeInputShape.Hits(region, seam.X + seam.Width / 2, seam.Y + seam.Height / 2), "the dock side left the window");
+        var plate = Center(tube, "TitleBox");
+        Assert.True(TubeInputShape.Hits(region, plate.X, plate.Y), "the title plate left the window");
+        int width = (int)Math.Round(tube.Width), height = (int)Math.Round(tube.Height);
+        Assert.True(seam.Right + 5 < width, "no margin past the seam: the test covers nothing");
+        var title = global::Avalonia.Controls.ControlExtensions.FindControl<global::Avalonia.Controls.Control>(tube, "TitleBox")!;
+        var top = title.TranslatePoint(new Point(0, 0), tube)!.Value.Y;
+        var bottom = top + title.Bounds.Height;
+        foreach (var y in new[] { 2, height / 2, height - 3 })
+            if (y < top || y >= bottom)
+                Assert.False(TubeInputShape.Hits(region, seam.Right + 5, y), $"margin point ({seam.Right + 5}, {y}) is still the tube's window");
+
+        int count = sent.Count;
+        tube.ApplyInputShape();   // unchanged: not sent again
+        Assert.Equal(count, sent.Count);
+    });
+
+    [Fact]
+    public System.Threading.Tasks.Task ADetachedTubeKeepsItsWholeWindow() => Run(detached: true, (main, tube) =>
+    {
+        var sent = new List<PixelRect[]?>();
+        tube.DockRegionWriter = sent.Add;
+        tube.ApplyInputShape();
+        Assert.Null(tube.DockRegion);
+        Assert.Null(sent[^1]);
+    });
+
+    /// <summary>Owner desk run 2026-12-09 (carried from 3777baa2f1): started while another program had the
+    /// focus, main opened behind that program and the attached tube stood alone on top of it. On Windows the
+    /// tube is not an owned window, so when its own z-order moves (a show lands it on top) it slots itself
+    /// directly above main again; the half-second tick already restacks it (PeriodicRestackEnabled).</summary>
+    [Fact]
+    public System.Threading.Tasks.Task AnAttachedTubePutsItselfBackDirectlyAboveMain() => Run(detached: false, (main, tube) =>
+    {
+        Dispatcher.UIThread.RunJobs();
+        var calls = new List<string>();
+        tube.RestackAboveForTests = (t, owner) => { Assert.Same(tube, t); Assert.Same(main, owner); calls.Add("tube"); };
+        tube.SinkToMainForTests = (t, owner) => calls.Add("sink");
+
+        tube.OnTubeZOrderMoved();
+        tube.OnTubeZOrderMoved();            // a burst of moves is one check
+        Assert.Empty(calls);                 // never from inside the window message
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(new[] { "tube" }, calls);
+
+        calls.Clear();
+        main.WindowState = global::Avalonia.Controls.WindowState.Minimized;
+        tube.KeepAboveMain();
+        Assert.Empty(calls);                 // nothing to sit above
+    });
+
+    [Fact]
+    public System.Threading.Tasks.Task ADetachedTubeNeverSlotsItselfAboveMain() => Run(detached: true, (main, tube) =>
+    {
+        Dispatcher.UIThread.RunJobs();
+        var calls = new List<string>();
+        tube.RestackAboveForTests = (t, owner) => calls.Add("tube");
+        tube.SinkToMainForTests = (t, owner) => calls.Add("sink");
+        tube.OnTubeZOrderMoved();
+        Dispatcher.UIThread.RunJobs();
+        tube.KeepAboveMain();
+        Assert.Empty(calls);
+    });
 }

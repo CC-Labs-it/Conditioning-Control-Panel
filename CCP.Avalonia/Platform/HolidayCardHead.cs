@@ -4,6 +4,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Localization;
+using ConditioningControlPanel.Services.Prizes;
 using ConditioningControlPanel.Services.Safety;
 using ConditioningControlPanel.Services.EmiDesk;
 using ConditioningControlPanel.Services.Season;
@@ -23,12 +24,14 @@ internal sealed class HolidayCardModel
     public Func<DateTime> Today { get; init; } = () => DateTime.Now;
     public Func<WinterGiftStatus?> Status { get; init; } = () => WinterGiftHead.Status;
     public Action Claim { get; init; } = WinterGiftHead.Claim;
+    /// <summary>Puts the Year One set on (null: the card offers no Wear button; WPF HolidayCardModel.Wear).</summary>
+    public Action? Wear { get; init; }
     /// <summary>Where EMI's shipped body sprite is (null: the card stands without her).</summary>
     public Func<string?> Body { get; init; } = () => EmiChains.BodyPath("idle");
     /// <summary>Lay the winter snow layer over the card (the cap on its top edge). Off in render tests.</summary>
     public bool Snow { get; init; } = true;
 
-    public static HolidayCardModel Live(bool startOnPresent = false) => new() { Present = () => WinterGiftHead.YearOne, PresentShown = WinterGiftHead.YearOneShown, AvatarImage = () => MainShellWindow.Current?.OwnAvatarImage, StartOnPresent = startOnPresent };
+    public static HolidayCardModel Live(bool startOnPresent = false) => new() { Present = () => WinterGiftHead.YearOne, PresentShown = WinterGiftHead.YearOneShown, AvatarImage = () => MainShellWindow.Current?.OwnAvatarImage, StartOnPresent = startOnPresent, Wear = YearOneWear.Wear };
 }
 
 /// <summary>
@@ -221,4 +224,46 @@ internal static class YearOneCardHead
     }
 
     internal static void ResetForTests() { _unwatch?.Invoke(); _unwatch = null; _offeredFor = null; _panel = null; }
+}
+
+/// <summary>
+/// WPF Services/Season/YearOne.cs YearOneWear, "Wear them": the frame goes on the profile card (the Prize Counter's
+/// own Wear, settings first, the push behind) and the band on the Deck cards (the look wardrobe). Both ask the
+/// account's grants, and the grants of a gift opened a moment ago may still be on their way, so a refusal waits for
+/// them once and tries again. The set stays dormant until the server sends year_one (no present, no button).
+/// shortcut: this head's wardrobe wears only the free bubble rows (no /v2/equip looks push yet), so the band is
+/// refused here and only the frame goes on; it rides <see cref="WearBand"/> unchanged once the wardrobe equips.
+/// </summary>
+internal static class YearOneWear
+{
+    internal static Func<string, bool> WearFrame { get; set; } = id => MainShellWindow.Current?.WearProfileItemFromCounter(id) == true;
+    internal static Func<bool> WearBand { get; set; } = () => LookWardrobe.Wear(WornLooks.Card, YearOneRules.Band);
+    internal static Action AskForGrants { get; set; } = () => SparkleWalletBootRead.Refresh(force: true);
+
+    private static bool _waiting;
+
+    public static void Wear()
+    {
+        if (TryBoth()) return;
+        if (_waiting) return;
+        _waiting = true;
+        void Again()
+        {
+            PrizeGrants.GrantsChanged -= Again;
+            _waiting = false;
+            TryBoth();
+        }
+        PrizeGrants.GrantsChanged += Again;
+        try { AskForGrants(); } catch (Exception ex) { Serilog.Log.Debug("Year One wear: grants not asked: {E}", ex.Message); }
+    }
+
+    internal static void ResetForTests() => _waiting = false;
+
+    private static bool TryBoth()
+    {
+        bool frame = false, band = false;
+        try { frame = WearFrame(YearOneRules.Frame); } catch (Exception ex) { Serilog.Log.Debug("Year One wear: frame: {E}", ex.Message); }
+        try { band = WearBand(); } catch (Exception ex) { Serilog.Log.Debug("Year One wear: band: {E}", ex.Message); }
+        return frame && band;
+    }
 }

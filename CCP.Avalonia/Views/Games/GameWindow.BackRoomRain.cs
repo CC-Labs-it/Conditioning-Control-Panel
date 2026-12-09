@@ -44,6 +44,23 @@ internal sealed partial class GameWindow
     // WPF BackRoomHostService.cs:426 passes its FX service as BackRoomBridge.Deps.Fx; the room host (#3553) wires this.
     internal IBackRoomFx RoomEffects => RoomFx;
 
+    // The hub builds its bridge before the asset server exists (GameWindow.cs: OpenBackRoom runs ahead of _server),
+    // and the flash bridge reads the server port when it is made, so the hub hands the bridge this late-binding door.
+    private IBackRoomFx HubRoomEffects => _hubRoomEffects ??= new LateRoomFx(() => RoomFx);
+    private IBackRoomFx? _hubRoomEffects;
+
+    private sealed class LateRoomFx(Func<IBackRoomFx> fx) : IBackRoomFx
+    {
+        public BackRoomFxAck Fire(string fxId, string station, IReadOnlyList<string> symbolKeys, BackRoomMediaDeal deal) =>
+            fx().Fire(fxId, station, symbolKeys, deal);
+        public BackRoomFxAck Fire(string fxId, string station, IReadOnlyList<string> symbolKeys, BackRoomMediaDeal deal,
+            BackRoomFxArgs? args, string? token) => fx().Fire(fxId, station, symbolKeys, deal, args, token);
+        public void Release(string token, string station) => fx().Release(token, station);
+        public void Tunnel(string station, double level) => fx().Tunnel(station, level);
+        public void ReleaseStation(string station) => fx().ReleaseStation(station);
+        public void CancelAll() => fx().CancelAll();
+    }
+
     private void FireRoomFx(JObject message)
     {
         var token = (string?)message["token"];

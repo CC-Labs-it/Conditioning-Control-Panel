@@ -1,42 +1,45 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Runtime.InteropServices;
-using System.Threading;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Safety;
 using ConditioningControlPanel.Services.Season;
-using LibVLCSharp.Shared;
 using NAudio.Wave;
 using Serilog;
 
 namespace ConditioningControlPanel.Avalonia.Platform;
 
+/// <summary>
+/// The winter sounds on this head, WPF <c>Services/Season/WinterSounds.cs</c> (7.4.5). Only the player's hand makes a
+/// sound: a Baubles bubble popped, the day's present opened, and one quiet tink when the mute is switched off; snow
+/// knocks stay silent.
+///
+/// <para>THE STUTTER (WPF 71ca8e97bb, owner 2026-12-02, speaker recording of a gift claim): WPF's own small output
+/// device replayed its buffer ring and was heard as t-t-t-t, so every cue there now plays through the app's one-shot
+/// player with a sample gain, giving up pan and pitch. This head does the same through <see cref="CoreAudio.PlayStoppable"/>
+/// (LibVLC's one-shot path, the one the pops use): no device of its own is opened, held or closed here any more.</para>
+/// </summary>
 internal sealed class WinterSounds : IDisposable
 {
-    internal interface IOutput : IDisposable { void Play(); bool Failed { get; } }
-
-    private const int QuietCloseSeconds = 3;
-    private static readonly TimeSpan Tick = TimeSpan.FromSeconds(1);
+    private const string Tag = "winter";
+    private const double GentleDb = -4.0;
     private readonly object _gate = new();
-    private readonly WinterSoundsMixer _mix = new();
     private readonly Dictionary<string, WinterClip?> _clips = new();
-    private readonly Func<WinterSoundsMixer, IOutput> _prepare;
     private readonly Func<string, WinterClip?> _load;
+    private readonly Func<string, string?> _resolve;
     private readonly TimeProvider _clock;
-    private readonly ITimer _timer;
-    private IOutput? _output;
-    private bool _disposed, _opening;
-    private int _generation, _baubleStep;
-    private DateTimeOffset? _lastBauble, _quietSince;
-    private DateTimeOffset _retryAfter = DateTimeOffset.MinValue;
-    internal WinterSounds(Func<WinterSoundsMixer, IOutput>? prepare = null, Func<string, WinterClip?>? load = null,
-        TimeProvider? clock = null)
+    private readonly List<Shot> _live = new();
+    private bool _disposed;
+    private int _baubleStep;
+    private DateTimeOffset? _lastBauble;
+
+    private sealed class Shot { public Action Stop = static () => { }; public volatile bool Done; }
+
+    internal WinterSounds(Func<string, WinterClip?>? load = null, TimeProvider? clock = null, Func<string, string?>? resolve = null)
     {
-        _prepare = prepare ?? (mix => new VlcOutput(mix));
         _load = load ?? LoadClip;
+        _resolve = resolve ?? ResolvePath;
         _clock = clock ?? TimeProvider.System;
-        _timer = _clock.CreateTimer(_ => Refresh(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         SeasonCues.SnowKnocked += SnowKnocked;
         SeasonCues.BaublePopped += BaublePopped;
         SeasonCues.GiftOpened += GiftOpened;
@@ -44,8 +47,11 @@ internal sealed class WinterSounds : IDisposable
         WinterSeason.Panic += Stop;
         WinterAudio.MutedChanged += MutedChanged;
     }
-    // WPF WinterSounds.cs:130-138 leaves snow knocks silent, including clicks.
+
+    // WPF WinterSounds.cs:135-160 leaves snow knocks silent, including clicks.
     private static void SnowKnocked(double amount, double x) { }
+    // WPF OnBaublePopped. Nothing raises the cue on either head since owner 2026-12-01 (85975d8059: Baubles pops
+    // with the plain soap pop, its crack and chime were removed); the listener stays as WPF keeps it.
     private void BaublePopped(double x)
     {
         lock (_gate)
@@ -57,126 +63,73 @@ internal sealed class WinterSounds : IDisposable
             if (gap < 60) return;
             _baubleStep = gap <= 450 ? Math.Min(3, _baubleStep + 1) : Random.Shared.Next(1, 3);
             _lastBauble = now;
+            // WPF BaubleLevel: (master x bubbles)^1.5, the level a plain bubble pop plays at; the master is in it.
             var gain = Math.Pow(Master * Math.Clamp(settings.BubblesVolume / 100.0, 0, 1), 1.5);
-            Cue($"bauble_pop_{_baubleStep}.wav", (float)gain, Math.Clamp(2 * x - 1, -1, 1) * 0.3, group: 1, cap: 3);
+            Cue($"bauble_pop_{_baubleStep}.wav", (float)gain);
         }
     }
     private static float Master => Math.Clamp(CoreSettings.Current.MasterVolume / 100f, 0, 1);
     private static bool Audible => WinterSeason.IsOn && !WinterAudio.Muted && Master > 0 && !CoreAudio.IsOutputSuppressed;
-    // WPF WinterSounds.cs:262 (MotionFx.ShowRunning): a cue still plays during a show, the device is not held.
-    private static bool ShowRunning => CoreSession.IsEngineRunning || CoreSession.IsSessionRunning;
-    private static float GentleGain => GentleVisuals.On ? (float)Math.Pow(10, -4 / 20.0) : 1;
+    private static float GentleGain => GentleVisuals.On ? (float)Math.Pow(10, GentleDb / 20) : 1;
+    // WPF WinterSounds.Gain(peakDb) = 10^((peak - FilePeakDb) / 20), then times the master (Cue, masterInGain false).
     private static float Gain(double peakDb) => Master * (float)Math.Pow(10, (peakDb + 1) / 20);
-    private void GiftOpened() { lock (_gate) Cue("gift_open.wav", Gain(-22), 0, group: 2, cap: 2); }
+    private void GiftOpened() { lock (_gate) Cue("gift_open.wav", Gain(-22)); }
     private void MutedChanged()
     {
         lock (_gate)
         {
             if (_disposed) return;
-            if (WinterAudio.Muted) ReleaseOutput();
-            else Cue("tink.wav", Gain(-32), 0, group: 2, cap: 2);
+            if (WinterAudio.Muted) StopShots();
+            else Cue("tink.wav", Gain(-32));
         }
     }
-    private void Cue(string file, float gain, double pan, int group, int cap)
+
+    /// <summary>WPF WinterSounds.Cue + PlayShot (:195-232): the clip is decoded once (a failed load is cached as null
+    /// and logged once), then the file plays through the app's one-shot player with a sample gain.</summary>
+    private void Cue(string file, float gain)
     {
         if (_disposed || !Audible || gain <= 0) return;
         if (!_clips.TryGetValue(file, out var clip))
         {
-            // WPF WinterSounds.Load caches a failed load as null, so a bad file is decoded and logged once.
             try { clip = _load(file); }
             catch (Exception ex) { Log.Debug(ex, "[Winter] {File} not loaded", file); }
             _clips[file] = clip;
         }
         if (clip == null) return;
-        _mix.MasterTarget = GentleGain;
-        _mix.Play(clip, gain, pan, group: group, groupCap: cap);
-        _quietSince = null;
-        if (_output != null || _opening || _clock.GetUtcNow() < _retryAfter) return;
-        _opening = true;
-        _timer.Change(Tick, Tick);
-        int generation = _generation;
-        ThreadPool.QueueUserWorkItem(_ => Open(generation));
-    }
-    private void Open(int generation)
-    {
-        IOutput? candidate = null;
-        try
-        {
-            lock (_gate) if (generation != _generation) return;
-            candidate = _prepare(_mix);
-            lock (_gate)
-            {
-                // Panic, mute and exit invalidate preparation before it can start playback.
-                if (generation != _generation) return;
-                if (!Audible) { ReleaseOutput(); return; }
-            }
-            // libvlc Play outside _gate: a slow start must not block a cue, mute or panic on the UI thread.
-            candidate.Play();
-            lock (_gate)
-            {
-                if (generation != _generation) return;
-                _output = candidate;
-                _opening = false;
-                candidate = null;
-            }
-        }
-        catch (Exception ex)
-        {
-            Log.Debug(ex, "[Winter] sound output not opened");
-            // WPF WinterSounds.cs:308: a failed open waits 30 s before the next try.
-            lock (_gate) if (generation == _generation) { ReleaseOutput(); _retryAfter = _clock.GetUtcNow().AddSeconds(30); }
-        }
-        finally { DisposeOutput(candidate); }
+        var path = _resolve(file);
+        if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;
+        var shot = new Shot();
+        shot.Stop = CoreAudio.PlayStoppable(path, Math.Clamp(gain * GentleGain, 0f, 1f), Tag, null, () => shot.Done = true);
+        _live.RemoveAll(s => s.Done);
+        if (!shot.Done) _live.Add(shot);
     }
 
+    /// <summary>WPF Reevaluate: a closed gate (season off, mute, master 0, endpoint down) stops whatever still rings.</summary>
     internal void Refresh()
     {
-        lock (_gate)
-        {
-            if (_disposed || (_output == null && !_opening)) return;
-            if (!Audible || _output?.Failed == true || (_output != null && ShowRunning)) { ReleaseOutput(); return; }
-            _mix.MasterTarget = GentleGain;
-            if (_opening || _mix.IsSounding) return;
-            var now = _clock.GetUtcNow();
-            _quietSince ??= now;
-            if (now - _quietSince.Value >= TimeSpan.FromSeconds(QuietCloseSeconds)) ReleaseOutput();
-        }
+        lock (_gate) if (!_disposed && !Audible) StopShots();
     }
-    private void Stop() { lock (_gate) if (!_disposed) ReleaseOutput(); }
-    /// <summary>The 'winter' panic surface: the season panic clears the snow layers and every live player
+    private void Stop() { lock (_gate) if (!_disposed) StopShots(); }
+    /// <summary>The 'winter' panic surface: the season panic clears the snow layers and every live cue
     /// stops through its <see cref="WinterSeason.Panic"/> subscription.</summary>
     internal static void StopAllForPanic() => WinterSeason.RaisePanic();
-    // WPF WaveOutTeardown.Release: silence now, stop and free the device off this thread and outside _gate.
-    private void ReleaseOutput()
+    // WPF StopShots. The one-shot stop is queued off the caller's thread (LibVlcAudio.PlayOneShot), so a hung
+    // libvlc Stop never holds the UI thread or _gate.
+    private void StopShots()
     {
-        if (DetachOutput() is { } output) ThreadPool.QueueUserWorkItem(_ => DisposeOutput(output));
-    }
-    private IOutput? DetachOutput()
-    {
-        _generation++;
-        _mix.Silence();
-        _opening = false;
-        _timer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-        var output = _output;
-        _output = null;
-        return output;
-    }
-    private static void DisposeOutput(IOutput? output)
-    {
-        try { output?.Dispose(); }
-        catch (Exception ex) { Log.Debug(ex, "[Winter] sound output close failed"); }
+        var live = _live.ToArray();
+        _live.Clear();
+        foreach (var s in live)
+            try { s.Stop(); } catch (Exception ex) { Log.Debug(ex, "[Winter] sound stop failed"); }
     }
 
-    // Exit: synchronous, so the player is gone before libvlc shuts down. ArmExitBackstop covers a hang.
     public void Dispose()
     {
-        IOutput? output;
         lock (_gate)
         {
             if (_disposed) return;
-            output = DetachOutput();
+            StopShots();
             _disposed = true;
-            _timer.Dispose();
             SeasonCues.SnowKnocked -= SnowKnocked;
             SeasonCues.BaublePopped -= BaublePopped;
             SeasonCues.GiftOpened -= GiftOpened;
@@ -184,13 +137,16 @@ internal sealed class WinterSounds : IDisposable
             WinterSeason.Panic -= Stop;
             WinterAudio.MutedChanged -= MutedChanged;
         }
-        DisposeOutput(output);
     }
+
+    // WPF ModResourceResolver.ResolveAudioPath("winter/" + file): a mod's own file first, then the shipped one.
+    internal static string? ResolvePath(string file) =>
+        CoreModArt.AudioOverridePath("winter/" + file)
+            ?? ContentLocator.Resolve(Path.Combine("Resources", "sounds", "winter", file));
 
     internal static WinterClip? LoadClip(string file)
     {
-        var path = CoreModArt.AudioOverridePath("winter/" + file)
-            ?? ContentLocator.Resolve(Path.Combine("Resources", "sounds", "winter", file));
+        var path = ResolvePath(file);
         if (!File.Exists(path)) return null;
         // CoreModArt.ModAudioFile falls back to the mod's .mp3; WPF AudioFileReader decodes both.
         if (!path!.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase)) return LoadWav(path);
@@ -215,49 +171,5 @@ internal sealed class WinterSounds : IDisposable
         var samples = new float[checked((int)frames * format.Channels)];
         int read = wav.ToSampleProvider().Read(samples, 0, samples.Length);
         return read == 0 ? null : WinterClip.FromInterleaved(samples[..read], format.Channels, format.SampleRate);
-    }
-
-    // Same sequential float PCM input as QuizDroneInput. Only LibVLC opens an output device.
-    private sealed class VlcOutput : MediaInput, IOutput
-    {
-        private readonly WinterSoundsMixer _mix;
-        private readonly Media _media;
-        private readonly MediaPlayer _player;
-        private float[] _samples = [];
-        internal VlcOutput(WinterSoundsMixer mix)
-        {
-            _mix = mix;
-            _media = new Media(LibVlcAudio.AcquireShared(), this, ":no-video", ":demux=rawaud",
-                ":rawaud-fourcc=f32l", $":rawaud-samplerate={WinterSoundsMixer.Rate}", ":rawaud-channels=2");
-            try { _player = new MediaPlayer(_media); }
-            catch { _media.Dispose(); base.Dispose(true); throw; }
-            LibVlcAudio.PreparePreferredDevice(_player);
-            // Set from libvlc's events, so Refresh never queries the native player under _gate.
-            _player.EncounteredError += (_, _) => _failed = true;
-            _player.EndReached += (_, _) => _failed = true;
-        }
-        private volatile bool _failed;
-        public bool Failed => _failed;
-        public void Play() { if (!_player.Play()) throw new InvalidOperationException("Winter playback refused"); }
-        public override bool Open(out ulong size) { size = ulong.MaxValue; return true; }
-        public override bool Seek(ulong offset) => false;
-        public override void Close() { }
-        public override int Read(IntPtr buffer, uint length)
-        {
-            int count = (int)(length / sizeof(float)) & ~1;
-            if (_samples.Length < count) _samples = new float[count];
-            _mix.Read(_samples, 0, count);
-            Marshal.Copy(_samples, 0, buffer, count);
-            return count * sizeof(float);
-        }
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing)
-            {
-                try { _player.Stop(); }
-                finally { _player.Dispose(); _media.Dispose(); }
-            }
-            base.Dispose(disposing);
-        }
     }
 }

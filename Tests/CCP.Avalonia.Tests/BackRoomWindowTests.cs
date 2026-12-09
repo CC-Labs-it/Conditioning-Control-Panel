@@ -167,6 +167,44 @@ public sealed class BackRoomWindowTests
         Send("{\"type\":\"exit-done\"}");
         Assert.Null(GameWindow.OpenForTests(GameWindow.BackRoomId));
     });
+    // WPF BackRoomHostService.cs:429 Fx = Fx: a hub station's effect fires on the desktop, and leaving the room stops it.
+    [Fact]
+    public void HubStationEffectsFireThroughTheRoomBridgeAndSuspendStopsThem() => Run(() =>
+    {
+        var room = GameWindow.Launch(GameWindow.BackRoomId)!;
+        var clock = new HubFxClock();
+        room.RoomFxSchedulerFactory = () => clock;
+        var shown = new List<string>();
+        int stops = 0;
+        room.RoomSubliminal = (text, _, _, _, _, _) => shown.Add(text);
+        room.StopRoomSubliminal = () => stops++;
+        var sent = new List<JObject>();
+        room.Posted += json => sent.Add(JObject.Parse(json));
+        void Send(string json) { room.Web.OnWebMessage(json); Dispatcher.UIThread.RunJobs(); }
+        room.Web.OnNavigationCompleted(room.PageUrl!);
+        Send("{\"type\":\"ready\"}");
+        Send("{\"type\":\"media-request\",\"reqId\":\"room-media-00002\",\"station\":\"slot\"}");
+        var until = DateTime.UtcNow.AddSeconds(5);
+        while (!sent.Any(x => (string?)x["type"] == "media") && DateTime.UtcNow < until) Dispatcher.UIThread.RunJobs();
+        var word = (string?)sent.Single(x => (string?)x["type"] == "media")["words"]![0]!["text"];
+        Send("{\"type\":\"fx\",\"token\":\"h1\",\"fxId\":\"fx.sub_cascade\",\"station\":\"slot\",\"symbols\":[]}");
+        var ack = sent.Last(x => (string?)x["type"] == "fx-ack");
+        Assert.Equal("h1", (string?)ack["token"]);
+        Assert.Contains(ack["fired"]!, x => (string?)x == "sub-burst9");
+        clock.RunAll();
+        Assert.Contains(word, shown);
+        room.WindowState = WindowState.Minimized; Dispatcher.UIThread.RunJobs();
+        Assert.Equal(1, stops);
+        Send("{\"type\":\"exit-done\"}");
+    });
+    private sealed class HubFxClock : IFxScheduler
+    {
+        private readonly List<Action> _pending = new();
+        public long NowMs => 100;
+        public IDisposable After(int delayMs, Action action) { _pending.Add(action); return new Noop(); }
+        public void RunAll() { foreach (var action in _pending.ToArray()) action(); _pending.Clear(); }
+        private sealed class Noop : IDisposable { public void Dispose() { } }
+    }
     [Theory]
     [InlineData("tunnel", "true", "BackRoomTunnel", "gates.tunnel")]
     [InlineData("melt", "true", "BackRoomMelt", "gates.melt")]

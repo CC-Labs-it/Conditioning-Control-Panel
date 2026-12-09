@@ -164,6 +164,26 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             return result.ToArray();
         }
 
+        /// <summary>The attached tube's WINDOW region on Windows: the dock-side rect plus the opaque
+        /// plates that reach past the seam (the title plate). The hit-test hook's pass-through only reaches
+        /// windows of this app's own thread, so under her clear margin an Avalonia control took its click
+        /// while a web view (another process: the Prize Counter and dressing room sheets) took none (owner
+        /// desk run 2026-12-09). A window region takes the margin out of the window itself, so whatever is
+        /// under it gets the mouse. Nothing but the plate is painted in the margin, so nothing is clipped.</summary>
+        internal static PixelRect[] DockRegion(PixelRect window, PixelRect clip, IReadOnlyList<PixelRect>? solid)
+        {
+            var result = new List<PixelRect>(1 + (solid?.Count ?? 0));
+            var dock = Intersect(window, clip);
+            if (dock.Width > 0 && dock.Height > 0) result.Add(dock);
+            if (solid != null)
+                foreach (var r in solid)
+                {
+                    var cut = Intersect(r, window);
+                    if (cut.Width > 0 && cut.Height > 0) result.Add(cut);
+                }
+            return result.ToArray();
+        }
+
         private static PixelRect Intersect(PixelRect a, PixelRect b)
         {
             int x0 = Math.Max(a.X, b.X), y0 = Math.Max(a.Y, b.Y);
