@@ -8,9 +8,10 @@ using ConditioningControlPanel.SuperCore;
 namespace ConditioningControlPanel.Avalonia.Controls.Super;
 
 /// <summary>
-/// Each gold box's option rows on this head, the twins of the WPF 7.4.1 XAML rows (same keys, same
-/// ranges, same steps, defaults = shipped behaviour). Every clamp and snap is a Core <c>*Options</c>
-/// call; nothing here is a rule. A page sets its box's Body to one of these.
+/// Each gold box's option rows on this head, the twins of the WPF 7.4.5 XAML rows (same keys, same
+/// ranges, same steps, defaults = shipped behaviour, same order; the Readable Rows look and emblems come
+/// from <see cref="SuperOptionRows"/> and <see cref="SuperRowLooks"/>). Every clamp and snap is a Core
+/// <c>*Options</c> call; nothing here is a rule. A page sets its box's Body to one of these.
 /// </summary>
 public static class SuperPageRows
 {
@@ -83,11 +84,13 @@ public static class SuperPageRows
             s => s.WhirlpoolNewEvery, (s, v) => s.WhirlpoolNewEvery = WhirlpoolOptions.ClampHold(R(v)),
             s => Loc.GetF("super_pool_every_value", s.WhirlpoolNewEvery), into: fold);
         r.Toggle("super_moving_pops", s => s.MovingEffectsPop, (s, v) => s.MovingEffectsPop = v, into: fold);
-        r.Heading("super_pool_drags", into: fold);
-        r.Toggle("super_pool_drags_fog", s => s.WhirlpoolDragsFog, (s, v) => s.WhirlpoolDragsFog = v, tip: false, into: fold);
-        r.Toggle("super_pool_drags_pictures", s => s.WhirlpoolDragsPictures, (s, v) => s.WhirlpoolDragsPictures = v, tip: false, into: fold);
-        r.Toggle("super_pool_drags_bubbles", s => s.WhirlpoolDragsBubbles, (s, v) => s.WhirlpoolDragsBubbles = v, tip: false, into: fold);
-        r.Toggle("super_pool_drags_words", s => s.WhirlpoolDragsWords, (s, v) => s.WhirlpoolDragsWords = v, tip: false, into: fold);
+        // What the pool drags in: the title's row, then four chips as two tidy rows of two (WPF 7.4.5 PoolDragsRow;
+        // each switch wears its effect's picture, so the four no longer fit on the title's line).
+        var drags = r.ChipGroup("super_pool_drags", into: fold);
+        r.Chip("super_pool_drags_fog", s => s.WhirlpoolDragsFog, (s, v) => s.WhirlpoolDragsFog = v, drags);
+        r.Chip("super_pool_drags_pictures", s => s.WhirlpoolDragsPictures, (s, v) => s.WhirlpoolDragsPictures = v, drags);
+        r.Chip("super_pool_drags_bubbles", s => s.WhirlpoolDragsBubbles, (s, v) => s.WhirlpoolDragsBubbles = v, drags);
+        r.Chip("super_pool_drags_words", s => s.WhirlpoolDragsWords, (s, v) => s.WhirlpoolDragsWords = v, drags);
         // "New spiral every" only means something on "Always new": dimmed and locked while one spiral
         // is held (WPF DimPoolEvery, the SuperDim look). The value is kept.
         r.Refreshed += () =>

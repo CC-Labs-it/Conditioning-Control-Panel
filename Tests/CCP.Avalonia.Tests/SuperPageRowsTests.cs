@@ -5,6 +5,7 @@ using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
+using ConditioningControlPanel.Avalonia.Controls.Rows;
 using ConditioningControlPanel.Avalonia.Controls.Super;
 using ConditioningControlPanel.Avalonia.Views.Controls.Studio;
 using ConditioningControlPanel.Avalonia.Views.Features;
@@ -67,7 +68,7 @@ public sealed class SuperPageRowsTests
         {
             (() => new PinkFilterFeatureControl(), SuperEffect.Creep, 6),
             (() => new FlashFeatureControl(), SuperEffect.FlickerDeck, 3),
-            (() => new SpiralFeatureControl(), SuperEffect.Vortex, 11),
+            (() => new SpiralFeatureControl(), SuperEffect.Vortex, 12),   // 7.4.5: the drags title row + four chips
             (() => new SubliminalFeatureControl(), SuperEffect.Afterglow, 4),
             (() => new BouncingTextFeatureControl(), SuperEffect.Scrawl, 5),
             (() => new VideoFeatureControl(), SuperEffect.LightsDown, 4),
@@ -127,7 +128,7 @@ public sealed class SuperPageRowsTests
             Assert.Equal(ConditioningControlPanel.SuperCore.ScrawlOptions.StampSizeMax, service.Current.ScrawlStampSize);
             var slam = rows.GetLogicalDescendants().OfType<Grid>().First(g => (string?)g.Tag == "super_scrawl_slam");
             slam.Children.OfType<Slider>().Single().Value = 0;
-            Assert.Contains(slam.Children.OfType<TextBlock>(), t => t.Text == Loc.Get("super_opt_off"));
+            Assert.Equal(Loc.Get("super_opt_off"), slam.Children.OfType<RowValue>().Single().Text);
         }
         finally { w.Close(); }
     });
@@ -162,8 +163,11 @@ public sealed class SuperPageRowsTests
             var fold = rows.Children.OfType<MoreFold>().Single();
             Assert.False(fold.IsOpen);
             Assert.Equal(4, rows.Children.OfType<Grid>().Count());
-            Assert.Equal(7, fold.Children.OfType<Grid>().Count());
+            Assert.Equal(3, fold.Children.OfType<Grid>().Count());          // spiral, every, moving pops
+            var drags = fold.Children.OfType<StackPanel>().Single();         // the drags title + its four chips (WPF PoolDragsRow)
+            Assert.Equal(4, drags.Children.OfType<global::Avalonia.Controls.Primitives.UniformGrid>().Single().Children.Count);
             Assert.All(fold.Children.OfType<Grid>(), g => Assert.False(g.IsVisible));
+            Assert.False(drags.IsVisible);
             var every = fold.Children.OfType<Grid>().First(g => (string?)g.Tag == "super_pool_every");
             Assert.Equal(1, every.Opacity);
             service.Current.WhirlpoolSpiral = "held_one";   // one spiral held: the fold opens and "every" dims

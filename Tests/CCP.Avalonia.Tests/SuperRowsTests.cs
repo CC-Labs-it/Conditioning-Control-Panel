@@ -151,7 +151,7 @@ public class SuperRowsTests
             window.Show(); Dispatcher.UIThread.RunJobs();
             var rows = Assert.IsType<SuperOptionRows>(Assert.Single(page.GetLogicalDescendants().OfType<SuperBox>()).Body);
             var row = rows.Children.OfType<Grid>().First();
-            var title = Assert.IsType<TextBlock>(row.Children[0]);
+            var title = Assert.IsType<ConditioningControlPanel.Avalonia.Controls.Rows.RowLabel>(row.Children[0]);
             string englishTitle = title.Text!;
             string englishTip = Assert.IsType<string>(ToolTip.GetTip(row));
             loc.SetLanguage("de"); Dispatcher.UIThread.RunJobs();
