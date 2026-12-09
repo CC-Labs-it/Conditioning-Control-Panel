@@ -27,6 +27,8 @@ internal sealed class LinuxRaceHost : IDisposable
     private int _closed; private long _lastEscape; private bool _escapeHeld, _disposed;
     private volatile string? _displayBackend; private volatile bool _backendKnown, _loaded;
     private readonly Func<bool> _x11Listening; private readonly string? _launchBackend;   // the session's ozone platform; null = unknown
+    // The asset server's origin: its library and Scrolller copy urls reach the shell's page as https://ccp.assets (RaceShellProtocol.ToShell).
+    private readonly string? _serverOrigin;
     internal bool InFront { get; private set; }
     internal bool IsAlive => Volatile.Read(ref _closed) == 0;
     /// <summary>The race session window while the live shell has focus (TryGamePauseOnEscape's front game).</summary>
@@ -86,7 +88,7 @@ internal sealed class LinuxRaceHost : IDisposable
         try
         {
             if (!process.Start()) throw new IOException("Race shell did not start");
-            host = new LinuxRaceHost(window, process, launchBackend: LaunchBackend);
+            host = new LinuxRaceHost(window, process, launchBackend: LaunchBackend, serverOrigin: url.GetLeftPart(UriPartial.Authority));
             host.Send(new { type = "launch", url = url.AbsoluteUri }); return host.StartReading();
         }
         catch
@@ -97,9 +99,10 @@ internal sealed class LinuxRaceHost : IDisposable
             throw; // the caller shows the race card with rt_engine_start_failed
         }
     }
-    internal LinuxRaceHost(GameWindow window, Process process, Action<DateTime>? panic = null, Func<bool>? x11Listening = null, string? launchBackend = null)
+    internal LinuxRaceHost(GameWindow window, Process process, Action<DateTime>? panic = null, Func<bool>? x11Listening = null, string? launchBackend = null,
+        string? serverOrigin = null)
     {
-        _window = window; _process = process; _pid = process.Id; _launchBackend = launchBackend;
+        _window = window; _process = process; _pid = process.Id; _launchBackend = launchBackend; _serverOrigin = serverOrigin;
         _x11Listening = x11Listening ?? (() => Platform.X11PanicKey.IsListening && Platform.X11PanicKey.BoundKeycode != 0);
         _panic = panic ?? (now => Shell()?.HandlePanicKeyPress(now));
         _watch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
@@ -191,6 +194,7 @@ internal sealed class LinuxRaceHost : IDisposable
     {
         if (!IsAlive) return;
         var json = frame is string s ? JObject.Parse(s) : JObject.FromObject(frame);
+        if (_serverOrigin != null) json = RaceShellProtocol.ToShell(json, _serverOrigin);
         if ((string?)json["type"] == "init" && json["caps"] is JObject caps) caps["forceRenderer"] = "webgl2";
         lock (_writeLock) _writes = _writes.ContinueWith(_ =>
         {

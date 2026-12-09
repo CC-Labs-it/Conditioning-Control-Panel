@@ -149,6 +149,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             ConfigureWindowForTests?.Invoke(w, w.Rects, rectCount, w.Bounds, w.Topmost)
             ?? (SkipPlatformChecksForTests || (X11Overlay.SetInputRects(w, w.Rects, rectCount) && X11Overlay.SetOverrideRedirect(w, w.Bounds, topmost: w.Topmost)));
         private static TimeSpan? _lastStep;
+        /// <summary>The last composed frame while a chaos run drives the field (WPF OnChaosRendering's _lastRenderTs).</summary>
+        private static TimeSpan? _lastChaosFrame;
         private static bool _pending;   // a frame is requested; the loop idles while the field is empty
         internal static Bitmap? Image;
         internal static Bitmap? TeaseImage;
@@ -285,9 +287,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static int MaxAnimatedTease(PerformanceTier tier) =>
             tier switch { PerformanceTier.Performance => Services.Chaos.ChaosTuning.TEASE_MAX_ANIMATED, PerformanceTier.Balanced => 6, _ => 10 };
 
-        // WPF BubbleService.cs:5127-5166: the pill shows until the verb is learned or the bubble dies.
-        internal static bool ShowsTeaseHint(AmbientBubble b) =>
-            b.Spec?.IsTease == true && !b.Popping && !Services.Chaos.ChaosMeta.State.BubbleHintsLearned.Contains("tease");
+        // WPF BubbleService.cs:5300-5340, :1935-1944: every chaos bubble wears its verb pill until that verb is learned or the
+        // bubble dies; learning a verb strips the pill from every bubble at once. Returns the pill's text (WPF's English
+        // literal in every language), or null.
+        internal static string? HintText(AmbientBubble b)
+        {
+            if (b.Spec == null || b.Popping || b.HintSuppressed) return null;
+            var learned = Services.Chaos.ChaosVerbHints.KeyFor(b.Spec);
+            if (learned == null || Services.Chaos.ChaosVerbHints.IsLearned(learned)) return null;
+            var text = Services.Chaos.ChaosVerbHints.TextFor(b.Spec);
+            return text.Length == 0 ? null : text;
+        }
+
+        internal static bool ShowsTeaseHint(AmbientBubble b) => b.Spec?.IsTease == true && HintText(b) != null;
 
         /// <summary>Super Froth: the stills a merged bubble took in (WPF BubbleItem.FrothPictures), and the
         /// carriers holding "via Scrolller" for a remote picture inside (WPF Bubble._frothCredit).</summary>
@@ -942,6 +954,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private static void ResolveBound(AmbientBubble half, bool defused)
         {
             if (half.Spec is not { IsBoundHalf: true } spec || !BoundHalves.TryGetValue(spec.PairId, out var pair)) return;
+            // WPF BubbleService.cs:1862-1869: the pair cleared by the player's own hold teaches the bound verb.
+            var partner = ReferenceEquals(pair.A, half) ? pair.B : pair.A;
+            if (defused && half.DefusedViaChannel && partner.Popping) Services.Chaos.ChaosVerbHints.MarkLearned("bound");
             if (BoundPairs.Resolve(spec.PairId, half, defused, Field.Clock()) is { } survivor) _chaosBoundEnraged?.Invoke(survivor);
             ChaosFieldFxOverlay.ClearTether(spec.PairId);
             if (!defused || (pair.A.Popping && pair.B.Popping)) BoundHalves.Remove(spec.PairId);
@@ -986,7 +1001,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             Action<AmbientBubble>? onTreatExpired = null, Action<AmbientBubble>? onBoundEnraged = null,
             Action<AmbientBubble>? onBrittleShattered = null)
         {
-            _chaosPopped = onPop;
+            // WPF BubbleService.cs:4891: every chaos pop lets Poppers' burst sweep its neighbours.
+            _chaosPopped = b => { onPop(b); ChainPopNeighbors(b); };
             _chaosBoundEnraged = onBoundEnraged;
             Field.StepFroth(false, 0, FrothFresh, CoreSettings.Current.FrothMaxSize, Pop);
             _chaosCanChannel = canChannel;
@@ -1002,6 +1018,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 // WPF CreateChaosBubble onDefuse (:1571): a held snap deflates with a hiss, a sweep snaps.
                 PlayChaosCue(b.DefusedViaChannel && File.Exists(ChaosCuePath("defuse_hiss")) ? "defuse_hiss" : "snap", 0.6f);
                 onDefuse(b);
+                ChainPopNeighbors(b);   // WPF BubbleService.cs:4788: a snap is still a pop
             };
             // WPF BubbleService.cs:1611-1612, :5111: a detonation delivers the picture its bubble shows.
             Field.ChaosDetonated = onDetonate == null ? null : b => { AnchorPop(b); PrepareFlashDelivery(b); onDetonate(b); ResolveBound(b, false); };
@@ -1113,6 +1130,40 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         private static bool EscortShielded(AmbientBubble b) => IsShielded(b);
 
+        /// <summary>WPF ChainHopMs: the stagger that makes a cluster ripple outward instead of vanishing in one frame.</summary>
+        internal const int ChainHopMs = 80;
+
+        /// <summary>WPF ChainPopNeighbors (BubbleService.cs:1997-2020), the Poppers accessory: a chaos pop's burst, the
+        /// bubble's box grown by the run's reach (1 or less = off), pops every chainable neighbour it overlaps after one
+        /// 80 ms hop; each chained pop re-enters here, and the popping guard ends the chain at the cluster's edge. The hops
+        /// share the E-Stim list, so wave clear, run end, panic and EndChaos cancel them.</summary>
+        internal static void ChainPopNeighbors(AmbientBubble source)
+        {
+            double reachMult = ChaosRunHost.State?.ChainReactionReach ?? 0;
+            if (reachMult <= 1.0 || source.Spec == null || source.AmbientTrigger || _chaosPopped == null) return;
+            double grow = source.Size * (reachMult - 1.0);
+            var reach = new Rect(source.X - grow / 2, source.Y - grow / 2, source.Size + grow, source.Size + grow);
+            foreach (var b in Field.Bubbles.ToArray())
+            {
+                if (ReferenceEquals(b, source) || !IsChainable(b) || b.Screen != source.Screen) continue;
+                if (!reach.Intersects(new Rect(b.X, b.Y, b.Size, b.Size))) continue;
+                var target = b;
+                IDisposable? hop = null;
+                hop = DispatcherTimer.RunOnce(() =>
+                {
+                    EStimHops.Remove(hop!);
+                    if (Field.HoldChaos || _chaosPopped == null || !Field.Bubbles.Contains(target) || !IsChainable(target)) return;
+                    PopChaos(target);
+                    RequestFrame();
+                }, TimeSpan.FromMilliseconds(ChainHopMs));
+                EStimHops.Add(hop);
+            }
+        }
+
+        /// <summary>WPF Bubble.IsChainable: alive, a chaos bubble, not shielded, not the Tease or the Brittle.</summary>
+        private static bool IsChainable(AmbientBubble b) =>
+            !b.Popping && !b.AmbientTrigger && b.Spec is { IsTease: false, IsBrittle: false } && !IsShielded(b);
+
         internal static void StrikeEStimBolts(IReadOnlyList<(Point From, Point To)> bolts)
         {
             if (bolts.Count == 0) return;
@@ -1197,12 +1248,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <summary>WPF SpawnChaosBubble (FloatUp, RainDown, Chaperone roaming). Without an overlay window (headless, or a
         /// platform that refuses click-through) the bubble lives on a 1920x1080 model screen.</summary>
         internal static AmbientBubble SpawnChaos(Services.Chaos.EffectBubbleSpec spec, Random? random = null,
-            Services.Chaos.ChaosMotion motion = Services.Chaos.ChaosMotion.FloatUp, double hitboxScale = 1, bool liveMagnet = false)
+            Services.Chaos.ChaosMotion? motion = null, double? hitboxScale = null, bool? liveMagnet = null)
         {
-            if (spec.IsDarter) motion = Services.Chaos.ChaosMotion.RoamBounce;
+            // WPF ChaosModeService.cs:371,378 + BubbleService.cs:1675: EVERY chaos spawn samples the run's hitbox scale and
+            // Silk Touch magnet, so a caller that names neither still gets them.
+            var run0 = ChaosRunHost.State;
+            double hitScale = hitboxScale ?? run0?.Config.HitboxScale ?? 1.0;
+            bool magnet = liveMagnet ?? run0?.MagnetEnabled == true;
+            // WPF BubbleService.cs:3503: a chaos bubble flies its spec's own row (side drift, rain, roam), FloatUp by default.
+            var row = motion ?? spec.Motion;
+            if (spec.IsDarter) row = Services.Chaos.ChaosMotion.RoamBounce;
             AmbientBubble b;
             if (Targets.Count == 0)
-                b = AmbientBubble.SpawnChaos((random ?? Field.Random), 0, 0, 0, 1920, 1080, 1, spec, motion);
+                b = AmbientBubble.SpawnChaos((random ?? Field.Random), 0, 0, 0, 1920, 1080, 1, spec, row);
             else
             {
                 var i = (random ?? Field.Random).Next(Targets.Count);
@@ -1216,11 +1274,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     }
                 }
                 var a = Targets[i].WorkingArea;
-                b = AmbientBubble.SpawnChaos((random ?? Field.Random), i, a.X, a.Y, a.Width, a.Height, Windows[i].Scaling, spec, motion);
+                b = AmbientBubble.SpawnChaos((random ?? Field.Random), i, a.X, a.Y, a.Width, a.Height, Windows[i].Scaling, spec, row);
             }
             // WPF BubbleService.cs:3060,5085: golden chaos bubbles glow while alive.
             if (spec.IsGolden) b.LuckyGlowBlur = 20;
-            b.ApplyChaosHitbox(hitboxScale, liveMagnet);
+            b.ApplyChaosHitbox(hitScale, magnet);
+            // WPF ChaosModeService.cs:368 bubbleOpacity and BubbleService.cs:5306-5307, both sampled at spawn.
+            var run = ChaosRunHost.State;
+            b.ApplyBlindfold(run?.BlindfoldActive == true ? run.BlindfoldOpacity : 1.0);
+            b.HintSuppressed = spec.IsDarter && run?.SpankerActive == true;
             Field.Bubbles.Add(b);
             if (spec.IsTease) LoadTeaseFace(b);
             else if (spec.VariantId == "flash") LoadFlashFace(b);   // WPF BubbleService.cs:5182-5183: a run's flash bubble wears its picture too
@@ -1459,6 +1521,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             _pending = false;
             if (!_running || Windows.Count == 0) return;
+            // WPF OnChaosRendering (:883-893): during a run every frame gap feeds the perf governor.
+            if (_chaosPopped != null)
+            {
+                if (_lastChaosFrame is { } lastFrame) ChaosRunHost.Perf.OnFrameGap((now - lastFrame).TotalMilliseconds);
+                _lastChaosFrame = now;
+            }
+            else _lastChaosFrame = null;
             // WPF OnAnimationRenderTick: one logical step per >= 30 ms, re-based to the real frame
             // time so a late frame drops rather than bursting catch-up steps.
             if (_lastStep is not { } last || (now - last).TotalMilliseconds >= AmbientBubbleField.StepMs)
@@ -1484,6 +1553,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     && ChaosResidues.Count == 0 && SkinBursts.Count == 0)
                 {
                     _lastStep = null;
+                    _lastChaosFrame = null;   // a parked chain is idle, not a stalled render thread
                     if (_oneShotWindows && _chaosPopped == null) Stop();
                     return;
                 }   // idle until the next spawn
@@ -1495,6 +1565,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             SteerRabbits();
             Field.Step();
+            PullField();
             TickBoundPairs();
             if (Field.HoldChaos) return;
             StepRabbitTrails();
@@ -2035,6 +2106,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             private readonly EllipseGeometry TeaseClip = new(new Rect(0, 0, 1, 1));
             private static readonly Typeface HintFace = new(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold);
             private static readonly Dictionary<(string, double), FormattedText> HintCache = new();
+            private static readonly Dictionary<(uint, double), IPen> EchoPens = new();
+            private static IPen EchoPen(uint tint, double k)
+            {
+                var key = (tint, Math.Round(k, 3));
+                if (!EchoPens.TryGetValue(key, out var pen))
+                    EchoPens[key] = pen = new ImmutablePen(new ImmutableSolidColorBrush(Color.FromArgb(110, (byte)(tint >> 16), (byte)(tint >> 8), (byte)tint)), 3 * k);
+                return pen;
+            }
 
             /// <summary>WPF variant label (BubbleService.cs:4967): white bold glyph at 30% of the bubble with a
             /// soft black shadow, centred. Cached per glyph and size so the render pass stays allocation-free
@@ -2094,7 +2173,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     try
                     {
                         using (dc.PushTransform(m))
-                        using (dc.PushOpacity(Math.Clamp(b.DisplayFade * b.MotionFade, 0, 1)))
+                        using (dc.PushOpacity(Math.Clamp(b.DisplayFade * b.MotionFade * b.BaseOpacity, 0, 1)))   // WPF :4522 x _baseOpacity (Blindfold)
                         {
                             if (b.Spec != null && BubbleOverlay.Field.FreezeChaos)
                             {
@@ -2184,15 +2263,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                                 double rr = (size / 2 - 2) * (0.45 + 0.55 * b.FuseFraction);
                                 dc.DrawEllipse(null, FusePen(b.FuseRingArgb), new Point(cx, cy), rr, rr);
                             }
+                            if (b.Spec?.IsEcho == true)   // WPF BubbleLayer.cs:371-376: the doubled, ghosted outline, offset 5,4 at 110 alpha
+                                dc.DrawEllipse(null, EchoPen(b.Spec.Tint, k), new Point(cx + 5 * k, cy + 4 * k), size / 2, size / 2);
                         }
                         BubbleOverlay.DrawNatashaRing(dc, b, cx, cy, size, k);   // WPF BubbleLayer.cs:359: the mint ring, outside the shrink
-                        if (BubbleOverlay.ShowsTeaseHint(b))   // WPF BubbleService.cs:5137-5160: pulsing 0.55-1 pill under the bubble
+                        if (BubbleOverlay.HintText(b) is { } hintText)   // WPF BubbleService.cs:5300-5340: pulsing 0.55-1 pill under the bubble
                         {
-                            var hKey = (global::ConditioningControlPanel.Localization.Loc.Get("chaos_hint_tease"), Math.Round(12.5 * k, 2));
+                            var hKey = (hintText, Math.Round(12.5 * k, 2));
                             if (!HintCache.TryGetValue(hKey, out var hint))
                                 HintCache[hKey] = hint = new FormattedText(hKey.Item1, System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, HintFace, hKey.Item2, HintFore);
                             var box = new Rect(cx - hint.Width / 2 - 8 * k, cy + size / 2 + 8 * k, hint.Width + 16 * k, hint.Height + 5 * k);
-                            using (dc.PushOpacity(Math.Clamp(b.Fade * b.MotionFade, 0, 1) * (.775 + .225 * Math.Cos(Environment.TickCount64 * Math.PI / 800))))
+                            using (dc.PushOpacity(Math.Clamp(b.Fade * b.MotionFade * b.BaseOpacity, 0, 1) * (.775 + .225 * Math.Cos(Environment.TickCount64 * Math.PI / 800))))
                             {
                                 dc.DrawRectangle(HintBack, null, box, 9 * k, 9 * k);
                                 dc.DrawText(hint, new Point(box.X + 8 * k, box.Y + 2 * k));

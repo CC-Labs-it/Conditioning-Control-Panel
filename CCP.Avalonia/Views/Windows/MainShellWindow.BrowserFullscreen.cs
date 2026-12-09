@@ -42,10 +42,18 @@ public partial class MainShellWindow
     internal bool IsBrowserFullscreenEffectTimerRunning => _browserFullscreenEffectTimer?.IsEnabled == true;
     internal TimeSpan? BrowserFullscreenEffectTimerInterval => _browserFullscreenEffectTimer?.Interval;
     // WPF :3090-3141 (#1639): live copies of the fullscreen host on the other content screens, never a display clone.
-    // Null off Windows: no platform draws a copy there, so no copy window opens at all (no shown-then-closed flash).
+    // Windows: a DWM thumbnail. Linux (X11 and XWayland): the host's Composite picture scaled in by Render. Null
+    // elsewhere: no platform draws a copy there, so no copy window opens at all (no shown-then-closed flash).
     internal static Func<TopLevel, TopLevel, IDisposable?>? BrowserCopyThumbnail =
-        OperatingSystem.IsWindows() ? Win32BrowserCopyThumb.Open : null;
+        PlatformBrowserCopyThumbnail(OperatingSystem.IsWindows(), OperatingSystem.IsLinux());
+    internal static Func<TopLevel, TopLevel, IDisposable?>? PlatformBrowserCopyThumbnail(bool windows, bool linux) =>
+        windows ? Win32BrowserCopyThumb.Open : linux ? X11BrowserCopyThumb.Open : null;
     private readonly List<(Window Copy, IDisposable Thumb)> _browserCopies = new();
+    // X11: CanResize = false pins WM_NORMAL_HINTS min = max to the window's current size, so the window manager keeps a
+    // fullscreen host at its 400x300 start (_NET_WM_STATE_FULLSCREEN set, never applied: seen on openbox, desk :78).
+    // The host is borderless, so it shows no grips either way; Windows keeps WPF's ResizeMode.NoResize.
+    internal static bool FullscreenCanResize = PlatformFullscreenCanResize(OperatingSystem.IsLinux());
+    internal static bool PlatformFullscreenCanResize(bool linux) => linux;
     private Window? _browserCopiesHost;
     internal IReadOnlyList<Window> BrowserFullscreenCopies => _browserCopies.Select(c => c.Copy).ToList();
 
@@ -231,7 +239,7 @@ public partial class MainShellWindow
             // WPF :3011-3024: borderless, topmost, off the taskbar, shown small and then sized to the screen.
             window = new Window
             {
-                WindowDecorations = WindowDecorations.None, CanResize = false, ShowInTaskbar = false, Topmost = true,
+                WindowDecorations = WindowDecorations.None, CanResize = FullscreenCanResize, ShowInTaskbar = false, Topmost = true,
                 Background = Brushes.Black, WindowStartupLocation = WindowStartupLocation.Manual,
                 Position = new global::Avalonia.PixelPoint(screen.X + 100, screen.Y + 100), Width = 400, Height = 300,
             };
@@ -268,7 +276,7 @@ public partial class MainShellWindow
             else
             {
                 window.WindowDecorations = WindowDecorations.None;
-                window.CanResize = false;
+                window.CanResize = FullscreenCanResize;
                 window.Topmost = true;
             }
             window.WindowState = WindowState.FullScreen;
@@ -344,7 +352,11 @@ public partial class MainShellWindow
 
     private void BrowserCopiesRepoint(object? sender, SizeChangedEventArgs e)
     {
-        foreach (var (_, thumb) in _browserCopies) (thumb as Win32BrowserCopyThumb)?.Point();
+        foreach (var (_, thumb) in _browserCopies)
+        {
+            (thumb as Win32BrowserCopyThumb)?.Point();
+            (thumb as X11BrowserCopyThumb)?.Point();
+        }
     }
 
     private void CloseBrowserFullscreenCopies()

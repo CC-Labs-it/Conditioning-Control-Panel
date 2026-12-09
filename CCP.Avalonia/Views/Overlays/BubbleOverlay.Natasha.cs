@@ -106,6 +106,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             bool wasPopping = b.Popping;
             b.PopAsPlayer(Pop);
             if (!wasPopping && b.Popping) EStimClick(b);   // WPF BubbleService.cs:352: a player pop conducts
+            // WPF BubbleService.cs:4804-4808: a click that landed teaches its verb; a live learns on the completed hold.
+            if (!wasPopping && b.Popping && b.Spec is { IsLive: false } spec)
+                Services.Chaos.ChaosVerbHints.MarkLearned(Services.Chaos.ChaosVerbHints.KeyFor(spec));
         }
 
         /// <summary>WPF Bubble.PopByGaze: a stare-to-pop is the player's own pop, so a red bubble books like a click.</summary>

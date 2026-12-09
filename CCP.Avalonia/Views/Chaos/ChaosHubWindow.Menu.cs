@@ -168,6 +168,10 @@ public partial class ChaosHubWindow
     }
 
     // now is passed in so tests read the clock once (a CI stall between two reads skewed the fade).
+    /// <summary>WPF ApplyBreath at <paramref name="t"/> seconds: scale, drift as fractions of the art box, and degrees.</summary>
+    internal static (double Scale, double DriftX, double DriftY, double Angle) MenuBreath(double t) =>
+        (1.035 + 0.012 * Math.Sin(t * 0.9), 0.0025 * Math.Sin(t * 0.50), 0.0040 * Math.Sin(t * 0.78), 0.18 * Math.Sin(t * 0.62));
+
     private void StepMenuMotion(long now)
     {
         if (_menuFading && _menuTopBox != null && _menuBase != null && _menuTop != null)
@@ -181,17 +185,17 @@ public partial class ChaosHubWindow
         double intro = Math.Clamp((now - _menuIntroStart) / 1100.0, 0, 1);
         double ease = 1 - Math.Pow(1 - intro, 3);
         _menuArtClip.Opacity = ease;
-        // WPF's breathing zoom and tiny rotate; motion off holds the 1.02 baseline.
+        // WPF ApplyBreath (ChaosHubWindow.xaml.cs:2652-2670), the motion WPF's Skia menu shows: a slow breathing zoom with
+        // overscan, a small drift and a tiny rotate. Motion off holds the baseline (this head's ambient-loop rule).
         bool still = global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.Level == MotionLevel.Off;
         double seconds = still ? 0 : (now - _menuMotionStart) / 1000.0;
-        double scale = 1.02 + .015 * (1 - Math.Cos(Math.PI * seconds / 6.5)) / 2;
-        double angle = still ? 0 : -.2 * Math.Cos(Math.PI * seconds / 7.5);
+        var (scale, driftX, driftY, angle) = MenuBreath(seconds);
         // WPF's pulsing neon glow, on the sibling layer's BoxShadow (no Effect over the breathing art).
         if (_menuArtGlow != null)
         {
             _menuArtGlow.BoxShadow = MenuGlowShadow(MenuGlowAt(seconds, still));
         }
-        _menuFx?.SetMotion(scale * (1.10 - .10 * ease), angle, (1 - ease) * .03);
+        _menuFx?.SetMotion(scale * (1.10 - .10 * ease), angle, (1 - ease) * .03, driftX, driftY);
         if (_menuArtMotion != null)
         {
             var introTransform = new TransformGroup();
@@ -200,6 +204,8 @@ public partial class ChaosHubWindow
             _menuArtMotion.RenderTransform = introTransform;
         }
         var transform = new TransformGroup();
+        // Drift first, then scale and rotate about the centre: WPF's Translate(c)·Scale·Rotate·Translate(-c + d).
+        transform.Children.Add(new TranslateTransform(driftX * _menuArtClip.Bounds.Width, driftY * _menuArtClip.Bounds.Height));
         transform.Children.Add(new ScaleTransform(scale, scale));
         transform.Children.Add(new RotateTransform(angle));
         if (_menuBase != null && _menuTop != null)

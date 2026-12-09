@@ -1,0 +1,62 @@
+using ConditioningControlPanel.Services.Race;
+using Newtonsoft.Json.Linq;
+using Xunit;
+
+namespace CCP.Core.Tests;
+
+/// <summary>The Linux race shell's page sits on ccp-race://game, so the asset server's loopback urls are not its own:
+/// RaceShellProtocol.ToShell moves every library and Scrolller copy url to WPF's media host (https://ccp.assets), which
+/// the shell serves from the run's server (glassroad-shell/main.js), and names that origin in the init caps.</summary>
+public class RaceShellMediaTests
+{
+    private const string Server = "http://127.0.0.1:4567";
+
+    [Fact]
+    public void InitNamesTheMediaHostForOwnFilesAndScrolller()
+    {
+        var init = JObject.Parse("""
+            {"type":"init","caps":{"ownMedia":{"library":true,"mediaOrigin":"http://127.0.0.1:4567"},
+            "scrolller":{"consent":true,"origin":"device","clips":true},"net":true},"identity":{"displayName":"http://127.0.0.1:4567/ccp.assets/x"}}
+            """);
+        var shell = RaceShellProtocol.ToShell(init, Server);
+        Assert.Equal("https://ccp.assets", (string?)shell["caps"]!["ownMedia"]!["mediaOrigin"]);
+        Assert.Equal("https://ccp.assets", (string?)shell["caps"]!["scrolller"]!["mediaOrigin"]);
+        Assert.Equal("device", (string?)shell["caps"]!["scrolller"]!["origin"]);
+        Assert.True((bool)shell["caps"]!["net"]!);
+        // The original frame is untouched (the window's own Posted listeners see the loopback form).
+        Assert.Equal(Server, (string?)init["caps"]!["ownMedia"]!["mediaOrigin"]);
+        Assert.Null(init["caps"]!["scrolller"]!["mediaOrigin"]);
+    }
+
+    [Fact]
+    public void ScrolllerOffStaysOffAndNoOtherFrameGainsAnOrigin()
+    {
+        var off = RaceShellProtocol.ToShell(JObject.Parse("""{"type":"init","caps":{"scrolller":false}}"""), Server);
+        Assert.Equal(JTokenType.Boolean, off["caps"]!["scrolller"]!.Type);
+        var setting = RaceShellProtocol.ToShell(JObject.Parse("""{"type":"setting","key":"media.remoteConsent","value":true}"""), Server);
+        Assert.Equal(3, setting.Count);
+    }
+
+    [Fact]
+    public void FeedAndLibraryRowsMoveToTheMediaHostAndNothingElse()
+    {
+        var feed = JObject.Parse("""
+            {"type":"scrolller-feed","v":1,"rows":[
+            {"url":"http://127.0.0.1:4567/ccp.assets/.temp/race3d-stills/a%20b.jpg","kind":"image"},
+            {"url":"http://127.0.0.1:4567/ccp.assets/.temp/race3d-clips/c.mp4","kind":"video"},
+            {"url":"http://127.0.0.1:4568/ccp.assets/other-port.jpg","kind":"image"},
+            {"url":"http://127.0.0.1:4567/glassroad/boot.js","kind":"image"},
+            {"url":"https://images.scrolller.com/x.jpg","kind":"image"}],
+            "catalog":[{"id":"hypno","label":"Hypno"}]}
+            """);
+        var rows = (JArray)RaceShellProtocol.ToShell(feed, Server + "/")["rows"]!;
+        Assert.Equal("https://ccp.assets/.temp/race3d-stills/a%20b.jpg", (string?)rows[0]["url"]);
+        Assert.Equal("https://ccp.assets/.temp/race3d-clips/c.mp4", (string?)rows[1]["url"]);
+        // Another server, a page file and a remote url are not this run's library: the page's own guard refuses them.
+        Assert.Equal("http://127.0.0.1:4568/ccp.assets/other-port.jpg", (string?)rows[2]["url"]);
+        Assert.Equal("http://127.0.0.1:4567/glassroad/boot.js", (string?)rows[3]["url"]);
+        Assert.Equal("https://images.scrolller.com/x.jpg", (string?)rows[4]["url"]);
+        var own = RaceShellProtocol.ToShell(JObject.Parse("""{"type":"own-media","v":1,"rows":[{"url":"http://127.0.0.1:4567/ccp.assets/images/me.png","kind":"image"}]}"""), Server);
+        Assert.Equal("https://ccp.assets/images/me.png", (string?)own["rows"]![0]!["url"]);
+    }
+}

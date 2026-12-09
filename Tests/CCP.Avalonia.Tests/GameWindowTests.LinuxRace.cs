@@ -115,6 +115,43 @@ public sealed partial class GameWindowTests
         Assert.Null(LinuxRaceHost.Current);
         Assert.True(o.WaitForExit(5000));
     }, room: "abcdef123456");
+    /// <summary>The shell's page sits on ccp-race://game: the host names WPF's media host (https://ccp.assets) for its
+    /// own files and Scrolller copies, and a feed row on the run's server reaches the shell on that host.</summary>
+    [Fact]
+    public void LinuxShell_PicturesReachThePageOnTheMediaHost() => RunGlassroad((_, _, _) =>
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var oldLaunch = GameWindow.LaunchRaceShell;
+        using var p = LinuxRaceHostTests.StartCat();
+        LinuxRaceHost? host = null;
+        string? origin = null;
+        try
+        {
+            GameWindow.UseLinuxRaceCard = () => true;
+            GameWindow.LaunchRaceShell = (w, url, _) => System.Threading.Tasks.Task.FromResult<LinuxRaceHost?>(
+                host = new LinuxRaceHost(w, p, serverOrigin: origin = url.GetLeftPart(UriPartial.Authority)));
+            GameWindow.Launch(GameWindow.GlassroadId);
+            host!.Receive(new JObject { ["type"] = "shell-loaded", ["displayBackend"] = "x11" });
+            var echoed = p.StandardOutput.ReadLineAsync();
+            Assert.True(echoed.Wait(5000));
+            var init = JObject.Parse(echoed.Result!);
+            Assert.Equal("init", (string?)init["type"]);
+            Assert.Equal("https://ccp.assets", (string?)init["caps"]!["ownMedia"]!["mediaOrigin"]);
+            Assert.Equal("https://ccp.assets", (string?)init["caps"]!["scrolller"]!["mediaOrigin"]);
+            Assert.Equal("device", (string?)init["caps"]!["scrolller"]!["origin"]);
+            Assert.Equal("webgl2", (string?)init["caps"]!["forceRenderer"]);
+            host.Send(new { type = "scrolller-feed", v = 1, rows = new[] { new { url = origin + "/ccp.assets/.temp/a.jpg", kind = "image" } } });
+            var feed = p.StandardOutput.ReadLineAsync();
+            Assert.True(feed.Wait(5000));
+            Assert.Equal("https://ccp.assets/.temp/a.jpg", (string?)JObject.Parse(feed.Result!)["rows"]![0]!["url"]);
+        }
+        finally
+        {
+            host?.Dispose();
+            GameWindow.LaunchRaceShell = oldLaunch;
+            Dispatcher.UIThread.RunJobs();
+        }
+    });
     [Theory, InlineData(0), InlineData(1), InlineData(2)]
     public void LinuxShell_StartFailureShowsTheCardSayingSo(int mode) => RunGlassroad((_, _, _) =>
     {

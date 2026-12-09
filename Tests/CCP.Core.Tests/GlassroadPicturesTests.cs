@@ -20,12 +20,16 @@ public class GlassroadPicturesTests
     public void Gate(bool? own, string? source, bool consent, bool offline, bool expected)
         => Assert.Equal(expected, GlassroadPictures.On(own, source, consent, offline, hostOffersRemote: true));
 
-    /// <summary>B2 (owner 2026-10-29): the Linux race host offers no Scrolller pictures, whatever the settings say.</summary>
+    /// <summary>B2 (owner 2026-10-29) held Scrolller back until the Linux race view had its own gate; the owner's call of
+    /// 2026-11-11 wants it there once it has. A gated Linux view offers it as WPF does; an ungated one never, whatever
+    /// the settings say.</summary>
     [Fact]
-    public void LinuxHostOffersNoRemotePictures()
+    public void LinuxHostOffersRemotePicturesOnlyBehindItsViewGate()
     {
-        Assert.False(GlassroadPictures.HostOffersRemote(linuxHost: true));
-        Assert.True(GlassroadPictures.HostOffersRemote(linuxHost: false));
+        Assert.True(GlassroadPictures.HostOffersRemote(linuxHost: true, linuxViewGated: true));
+        Assert.False(GlassroadPictures.HostOffersRemote(linuxHost: true, linuxViewGated: false));
+        Assert.True(GlassroadPictures.HostOffersRemote(linuxHost: false, linuxViewGated: false));
+        Assert.True(GlassroadPictures.HostOffersRemote(linuxHost: false, linuxViewGated: true));
         // The strongest Windows yes (own press, app consent, online source) stays no on a host that offers nothing.
         Assert.False(GlassroadPictures.On(true, "online", true, false, hostOffersRemote: false));
         Assert.False(GlassroadPictures.On(null, "online", true, false, hostOffersRemote: false));
