@@ -1112,6 +1112,10 @@
                                         <Border Theme="{StaticResource HapticAdvBlock}">
                                             <StackPanel>
                                                 <TextBlock Text="{loc:Str label_dtrh_haptics}" Theme="{StaticResource HapticSubHeader}"/>
+                                                <!-- WPF HapticsTabView.xaml:1225-1231 (ccp-bugs #1244): the per-event sliders moved to the
+                                                     rabbit row of the routing table; one line points at it. -->
+                                                <TextBlock x:Name="TxtDtrhAccentPointer" Text="{loc:Str haptics_dtrh_accent_pointer}"
+                                                           Theme="{StaticResource HapticSubCaption}"/>
 
                                                 <Grid Theme="{StaticResource OptionRow}" Background="Transparent" ToolTip.Tip="{loc:Str tooltip_dtrh_ambient}">
                                                     <Grid.ColumnDefinitions>

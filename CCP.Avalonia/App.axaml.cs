@@ -461,6 +461,10 @@ namespace ConditioningControlPanel.Avalonia
         /// a newer build loads read-only (IsReadOnly) and the Programs tab greys its lifecycle controls.</summary>
         internal static Services.Program.ProgramService? Programs { get; set; }
 
+        /// <summary>WPF App.ProgramRewards (App.xaml.cs:3044): turns banked chapter rewards into a filed
+        /// session, installed subliminal phrases and one toast (Platform/ProgramRewards.cs).</summary>
+        internal static Platform.ProgramRewardService? ProgramRewards { get; set; }
+
         /// <summary>The typed mantra game (WPF App.Mantra, built unconditionally at App.xaml.cs:3260).</summary>
         internal static MantraService Mantra { get; } = new();
         /// <summary>WPF App.MantraVoice: the active mod's Spoken Mantras (mantras.json).</summary>
@@ -1832,6 +1836,9 @@ namespace ConditioningControlPanel.Avalonia
                 // (WPF leaves it unseeded = all available). Seeded before the service so it is never unset.
                 CoreProgram.TaskAvailableProvider = Platform.ProgramCapabilities.IsAvailable;
                 Programs = new Services.Program.ProgramService();
+                // WPF App.xaml.cs:3039-3044: follows Programs (subscribes to ChapterCompleted, silent catch-up
+                // of everything banked, before the session catalogue below reads CustomSessions).
+                ProgramRewards = new Platform.ProgramRewardService(Programs);
                 Platform.ChasterHead.AttachPrograms(Programs);   // WPF ChasterHooks.cs:65-69
                 CoreQuests.TrackProgramVerifierProvider = (category, amount) => Programs?.TrackVerifier(category, amount);   // WPF App.xaml.cs:413
 
@@ -2419,6 +2426,7 @@ namespace ConditioningControlPanel.Avalonia
             try { IntakePunchCard?.Dispose(); } catch { /* flush pending intake credit */ }
             try { Quests?.Dispose(); } catch { /* WPF App.OnExit:6104; saves only when dirty */ }
             try { FeatureDayLog?.Dispose(); } catch (Exception ex) { Serilog.Log.Debug(ex, "FeatureDayLog flush on shutdown failed"); } // WPF App.OnExit:6270
+            try { ProgramRewards?.Dispose(); } catch { /* WPF App.OnExit:6808 */ }
             try { Programs?.Dispose(); } catch { /* WPF App.OnExit:6309; flushes unsaved program state */ }
             try { MediaHistory?.Dispose(); } catch { /* WPF App.OnExit:6231; flushes the final entries */ }
             ExitStep("service shutdown");

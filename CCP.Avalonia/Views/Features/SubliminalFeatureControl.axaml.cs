@@ -38,7 +38,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         public SubliminalFeatureControl()
         {
             InitializeComponent(); // generated: loads the XAML and fills the x:Name fields
-            SuperBoxMain.Body = global::ConditioningControlPanel.Avalonia.Controls.Super.SuperPageRows.Afterglow();   // the gold box's own rows (WPF SuperRows)
+            // WPF SubliminalFeatureControl.xaml:207-271: the gold box's body is one panel in the gold hue holding
+            // Afterglow's own rows (WPF SuperRows) and then the October options box, which shows itself while
+            // Afterglow is switched on or unlocked (AfterglowOptionsBox.xaml.cs:25-30, 52-56).
+            var superBody = new StackPanel
+            {
+                Children =
+                {
+                    global::ConditioningControlPanel.Avalonia.Controls.Super.SuperPageRows.Afterglow(),
+                    new global::ConditioningControlPanel.Avalonia.Controls.Super.AfterglowOptionsBox(),
+                },
+            };
+            global::ConditioningControlPanel.Avalonia.Controls.Rows.RowHue.SetHue(superBody,
+                global::ConditioningControlPanel.Avalonia.Controls.Super.SuperOptionRows.GoldHue);
+            SuperBoxMain.Body = superBody;
 
             PopulateFonts();
             // WPF FontPickerHelper.cs:246: preview the selected face in the closed picker.
