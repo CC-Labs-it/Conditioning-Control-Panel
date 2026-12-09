@@ -245,7 +245,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             {
                 var s = CoreSettings.Current;
                 var path = await Task.Run(() => PickFlashFace(s));
-                if (path != null && Field.Bubbles.Contains(bubble) && !bubble.Popping) LoadTeaseFace(bubble, path);
+                if (path == null || !Field.Bubbles.Contains(bubble) || bubble.Popping) return;
+                bubble.FlashFacePath = path;   // WPF PrepareFlashFace: _flashFacePath is the pick, face or no face
+                LoadTeaseFace(bubble, path);
             }
             catch (Exception ex) { Log.Debug("Flash bubble face pick failed: {E}", ex.Message); }   // WPF PrepareFlashFace catches and logs
         }
@@ -303,8 +305,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 {
                     bool hadFace = TeaseFaces.Remove(part, out var face);
                     FrothFaces.Remove(part, out var carried);
-                    bool credit = FrothCredit.Remove(part) | (hadFace && (part.Spec?.Payload as FlashPayload)?.ImagePath is { } picture
-                        && (picture.StartsWith('\0') || Services.Fyp.Online.ScrolllerCreditRules.IsScrolllerMedia(picture)));
+                    // WPF :432: "via Scrolller" comes in with a Scrolller pick, whether or not its face ever drew,
+                    // because the pop delivers that picture (PayFrothParts).
+                    var pick = part.FlashFacePath ?? (hadFace ? (part.Spec?.Payload as FlashPayload)?.ImagePath : null);
+                    bool credit = FrothCredit.Remove(part) | (pick != null
+                        && (pick.StartsWith('\0') || Services.Fyp.Online.ScrolllerCreditRules.IsScrolllerMedia(pick)));
                     if (!hadFace && carried == null && !credit) continue;
                     var incoming = new List<Bitmap>();
                     if (hadFace)
@@ -1373,9 +1378,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (Stopped()) return;
                 if (part.AmbientTrigger && part.Spec?.Payload is { } partPayload && flashes++ < FrothRules.MaxPictures)
                 {
-                    // WPF BubbleService.Froth.cs:231-237: a part's picture leaves from the carrier's centre.
-                    if (partPayload is FlashPayload { ImagePath: not null } partFlash)
+                    // WPF BubbleService.Froth.cs:231-237: a part's picture (its pick, even if the face never
+                    // loaded) leaves from the carrier's centre.
+                    if (partPayload is FlashPayload partFlash && (part.FlashFacePath ?? partFlash.ImagePath) is { } partPicture)
                     {
+                        partFlash.ImagePath = partPicture;
                         var c = CenterPx(b);
                         partFlash.OriginPx = (c.X, c.Y);
                         partFlash.FaceDiameterPx = b.FrothRadius * ScaleFor(b);
