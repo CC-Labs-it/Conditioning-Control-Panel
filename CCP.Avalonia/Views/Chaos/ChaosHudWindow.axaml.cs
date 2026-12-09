@@ -1067,7 +1067,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                     double from = 1.30 + _streakTier * 0.06;
                     StartTween("streak:scale", 340,
                                t => _streakScale.ScaleX = _streakScale.ScaleY = from + (1.0 - from) * t,
-                               new BackEaseOut());
+                               ChaosPopEase.Back(ChaosPopEase.StreakPunch));
                     // Crossing into a hotter tier: bloom the glow wide, then let it contract.
                     if (_streakTier > prevTier && tierGlow is not null)
                     {
@@ -1146,14 +1146,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
         }
 
         /// <summary>Brief elastic scale pop on the resistance hearts (a regen/gain just landed).
-        /// Avalonia's ElasticEaseOut has no Oscillations/Springiness knobs, so the bounce reads
-        /// looser than WPF's 2/5 - the arc and the 420ms are the same.</summary>
+        /// WPF ElasticEase Oscillations 2 / Springiness 5 over 420 ms (ChaosHudWindow.xaml.cs:850).</summary>
         private void PulseShields()
         {
             try
             {
                 if (_txtShields.RenderTransform is not ScaleTransform st) return;
-                StartTween("shield:pop", 420, t => st.ScaleX = st.ScaleY = 1.35 - 0.35 * t, new ElasticEaseOut());
+                StartTween("shield:pop", 420, t => st.ScaleX = st.ScaleY = 1.35 - 0.35 * t, ChaosPopEase.Elastic());
             }
             catch (Exception ex) { Log.Debug("ChaosHud shield pulse: {E}", ex.Message); }
         }
@@ -1175,7 +1174,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                     _txtStripScore.RenderTransformOrigin = new RelativePoint(0, 0.5, RelativeUnit.Relative);
                     _txtStripScore.RenderTransform = st;   // grow from the left edge
                 }
-                StartTween("score:pop", 240, t => st.ScaleX = st.ScaleY = 1.16 - 0.16 * t, new BackEaseOut());
+                StartTween("score:pop", 240, t => st.ScaleX = st.ScaleY = 1.16 - 0.16 * t, ChaosPopEase.Back(ChaosPopEase.ScorePop));
             }
             catch (Exception ex) { Log.Debug("ChaosHud score pulse: {E}", ex.Message); }
         }
@@ -1235,7 +1234,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
             }
             double from = punch ? target * 1.16 : st.ScaleX;
             StartTween("mult:" + key, punch ? 330 : 200,
-                       p => st.ScaleX = st.ScaleY = from + (target - from) * p, new BackEaseOut());
+                       p => st.ScaleX = st.ScaleY = from + (target - from) * p,
+                       ChaosPopEase.Back(punch ? ChaosPopEase.MeterPunch : ChaosPopEase.MeterSettle));
 
             if (brush is null) { brush = new SolidColorBrush(); tb.Foreground = brush; }
             brush.Color = col;

@@ -24,6 +24,30 @@ public partial class ChaosHubWindow
     private int _menuPos, _menuShownFrame, _menuBaseFrame;
     private ChaosHubMenuFx? _menuFx;
     private Grid? _menuArtMotion;
+    private Border? _menuArtGlow;
+
+    // WPF ChaosHubWindow.xaml.cs:2014-2019: the neon border glow pulses BlurRadius 16 to 34 and Opacity 0.55 to
+    // 0.95, SineEase EaseInOut over 2.4 s, AutoReverse, forever; at rest it is the XAML glow (xaml:640), 20 at 0.7.
+    internal const double MenuGlowBlurFrom = 16, MenuGlowBlurTo = 34, MenuGlowOpacityFrom = 0.55, MenuGlowOpacityTo = 0.95;
+    internal const double MenuGlowHalfPeriodS = 2.4, MenuGlowRestBlur = 20, MenuGlowRestOpacity = 0.7;
+    private static readonly Color MenuGlowColor = Color.FromRgb(0xE8, 0x43, 0x93);
+
+    /// <summary>The glow at <paramref name="seconds"/> into the menu motion: WPF's SineEase EaseInOut autoreverse loop
+    /// is (1 - cos(pi s / 2.4)) / 2 of the way from the low to the high end.</summary>
+    internal static (double Blur, double Opacity) MenuGlowAt(double seconds, bool still)
+    {
+        if (still) return (MenuGlowRestBlur, MenuGlowRestOpacity);
+        double p = (1 - Math.Cos(Math.PI * seconds / MenuGlowHalfPeriodS)) / 2;
+        return (MenuGlowBlurFrom + (MenuGlowBlurTo - MenuGlowBlurFrom) * p,
+                MenuGlowOpacityFrom + (MenuGlowOpacityTo - MenuGlowOpacityFrom) * p);
+    }
+    /// <summary>The glow layer's shadow for one moment: WPF's DropShadowEffect (ShadowDepth 0) as a BoxShadow, its
+    /// BlurRadius as the blur and its Opacity on the colour's alpha.</summary>
+    internal static BoxShadows MenuGlowShadow((double Blur, double Opacity) glow) => new(new BoxShadow
+    {
+        Blur = glow.Blur,
+        Color = Color.FromArgb((byte)Math.Round(glow.Opacity * 255), MenuGlowColor.R, MenuGlowColor.G, MenuGlowColor.B),
+    });
     private long _menuIntroStart;
     private long _menuClickReady, _menuFadeStart, _menuMotionStart;
     private bool _menuFading, _menuArtOn;
@@ -46,6 +70,7 @@ public partial class ChaosHubWindow
         _menuArtMotion = Part<Grid>("MenuArtMotion");
         _menuBase = (ImageBrush)Part<Border>("MenuArtBaseBox").Background!;
         _menuTopBox = Part<Border>("MenuArtTopBox");
+        _menuArtGlow = Part<Border>("MenuArtGlow");
         _menuTop = (ImageBrush)_menuTopBox.Background!;
         _menuTimer = new DispatcherTimer();
         _menuTimer.Tick += (_, _) => AdvanceMenuFrame();
@@ -156,12 +181,16 @@ public partial class ChaosHubWindow
         double intro = Math.Clamp((now - _menuIntroStart) / 1100.0, 0, 1);
         double ease = 1 - Math.Pow(1 - intro, 3);
         _menuArtClip.Opacity = ease;
-        // WPF's breathing zoom and tiny rotate; motion off holds the 1.02 baseline. The WPF glow
-        // pulse is not ported: it animates a DropShadowEffect, which re-blurs every frame (P82).
+        // WPF's breathing zoom and tiny rotate; motion off holds the 1.02 baseline.
         bool still = global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.Level == MotionLevel.Off;
         double seconds = still ? 0 : (now - _menuMotionStart) / 1000.0;
         double scale = 1.02 + .015 * (1 - Math.Cos(Math.PI * seconds / 6.5)) / 2;
         double angle = still ? 0 : -.2 * Math.Cos(Math.PI * seconds / 7.5);
+        // WPF's pulsing neon glow, on the sibling layer's BoxShadow (no Effect over the breathing art).
+        if (_menuArtGlow != null)
+        {
+            _menuArtGlow.BoxShadow = MenuGlowShadow(MenuGlowAt(seconds, still));
+        }
         _menuFx?.SetMotion(scale * (1.10 - .10 * ease), angle, (1 - ease) * .03);
         if (_menuArtMotion != null)
         {

@@ -313,7 +313,7 @@ public sealed record LobbyCardView
     public IBrush? FaceBrush => !HasLook ? null
         : Helpers.ModArt.AvatarPreset(Row.Look.AvatarId) is { } face ? new ImageBrush(face) { Stretch = Stretch.UniformToFill }
         : LeaderboardRow.BuildAvatarBrush(Row.HostName);
-    public Bitmap? FrameArt => HasLook ? Helpers.ModArt.ShopFrame(Row.Look.FrameId) : null;
+    public IImage? FrameArt => HasLook ? Helpers.ModArt.ShopFrame(Row.Look.FrameId, FrameSize) : null;   // WPF LobbyRowView.cs:58
     public double FrameSize => 22 / ShopCosmeticsRegistry.FrameWindowRatio;
     public Thickness FrameMargin => new(-(FrameSize - 22) / 2);
     internal static string ArtPath(LobbyGame game) => game switch

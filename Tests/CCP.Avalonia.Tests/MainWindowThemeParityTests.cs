@@ -304,8 +304,13 @@ public sealed class MainWindowThemeParityTests
             Assert.Same(tip.FindResource("PinkBrush"), tip.BorderBrush);
             Assert.Same(tip.FindResource("TextLightBrush"), tip.Foreground);
             var chrome = tip.GetVisualDescendants().OfType<Border>().First();
-            Assert.Equal(new CornerRadius(6), chrome.CornerRadius);
+            // WPF's style draws CornerRadius 6, but HasDropShadow False (Resources/Theme/MainWindow.xaml:31) puts the tip
+            // in a non-layered popup, which a WPF player sees square, shadowless and without a fade.
+            Assert.Contains("<Setter Property=\"HasDropShadow\" Value=\"False\"/>", WpfMotionParityTests.Wpf("Resources/Theme/MainWindow.xaml"));
+            Assert.Equal(new CornerRadius(0), chrome.CornerRadius);
             Assert.Null(chrome.Effect);
+            Assert.Equal(0, chrome.BoxShadow.Count);
+            Assert.Null(tip.Transitions);
             // A local radius (RelationshipConstellation sets 10) must still reach the chrome.
             tip.CornerRadius = new CornerRadius(10);
             Dispatcher.UIThread.RunJobs();

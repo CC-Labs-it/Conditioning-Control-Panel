@@ -89,8 +89,8 @@ namespace ConditioningControlPanel.Avalonia.Controls
             if (AmbientFxCanvas.Env.Level == MotionLevel.Full)
             {
                 var run = _anim = new CancellationTokenSource();
-                _ = CircesMoodMeter.Tween(this, ScaleTransform.ScaleXProperty, 0.4, 1d, 260, new BackEaseOut(), run);
-                _ = CircesMoodMeter.Tween(this, ScaleTransform.ScaleYProperty, 0.4, 1d, 260, new BackEaseOut(), run);
+                _ = CircesMoodMeter.Tween(this, ScaleTransform.ScaleXProperty, 0.4, 1d, 260, new global::ConditioningControlPanel.Avalonia.Theme.BackEaseOutAmplitude { Amplitude = 0.5 }, run);   // WPF CirceSays.cs:107
+                _ = CircesMoodMeter.Tween(this, ScaleTransform.ScaleYProperty, 0.4, 1d, 260, new global::ConditioningControlPanel.Avalonia.Theme.BackEaseOutAmplitude { Amplitude = 0.5 }, run);   // WPF CirceSays.cs:107
             }
             Hold.Stop();
             Hold.Start();

@@ -523,7 +523,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
                 var punch = new Animation
                 {
                     Duration = TimeSpan.FromMilliseconds(260),
-                    Easing = new BackEaseOut(),
+                    Easing = new global::ConditioningControlPanel.Avalonia.Theme.BackEaseOutAmplitude { Amplitude = 0.6 },   // WPF TierBadge.cs:395
                     FillMode = FillMode.Forward,
                     Children =
                     {

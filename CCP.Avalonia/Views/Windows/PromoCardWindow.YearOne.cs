@@ -25,6 +25,7 @@ public partial class PromoCardWindow
     private const double FrameBox = 98, AvatarShare = 0.78, DeckW = 84, DeckH = 110;
     private const int DeckScale = 3;
     private DeckLookDraw? _yearOneDeck; private SKBitmap? _yearOneSk; private WriteableBitmap? _yearOneBmp; private Image? _yearOneDeckImg; private double _yearOneDrawn = -1;
+    private SKImage? _yearOneFace; private bool _yearOneCredit;
     private YearOnePresent? SafePresent() { try { return _holiday?.Present(); } catch { return null; } }
     internal static string ShortDay(DateTime day) => Loc.Culture is { TwoLetterISOLanguageName: "ja" or "ko" or "zh" } c
         ? day.ToString(c.DateTimeFormat.MonthDayPattern, c) : Loc.Date(day, "d MMM");
@@ -113,7 +114,16 @@ public partial class PromoCardWindow
         IBrush face = new SolidColorBrush(Color.FromRgb(0x3A, 0x23, 0x50));
         try { if (_holiday!.AvatarImage() is { } img) face = new ImageBrush(img) { Stretch = Stretch.UniformToFill }; } catch { }
         double avatar = FrameBox * AvatarShare;
-        return new Grid { Width = FrameBox, Height = FrameBox, Margin = new Thickness(0, 0, 14, 0), Children = { new Ellipse { Width = avatar, Height = avatar, Fill = face, Stroke = new SolidColorBrush(Color.FromRgb(0xFF, 0x69, 0xB4)), StrokeThickness = Math.Max(1, avatar * 0.0288), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }, new Image { Width = FrameBox, Height = FrameBox, Stretch = Stretch.Fill, IsHitTestVisible = false, Source = Helpers.ModArt.ShopFrame(FrameCore.ProfileFrames.YearOne) } } };
+        return new Grid { Width = FrameBox, Height = FrameBox, Margin = new Thickness(0, 0, 14, 0), Children = { new Ellipse { Width = avatar, Height = avatar, Fill = face, Stroke = new SolidColorBrush(Color.FromRgb(0xFF, 0x69, 0xB4)), StrokeThickness = Math.Max(1, avatar * 0.0288), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }, YearOneFrame() } };
+    }
+
+    /// <summary>WPF PromoCardWindow.YearOne.cs:307-310: the Year One frame lives on the preview (ProfileFrameArt).</summary>
+    private Image YearOneFrame()
+    {
+        var frame = new Image { Width = FrameBox, Height = FrameBox, Stretch = Stretch.Fill, IsHitTestVisible = false };
+        try { Helpers.ProfileFrameArt.Attach(frame, FrameCore.ProfileFrames.YearOne, FrameBox); }
+        catch (Exception ex) { Serilog.Log.Debug("Year One frame: {E}", ex.Message); }
+        return frame;
     }
 
     private Control DeckPreview()
@@ -125,6 +135,17 @@ public partial class PromoCardWindow
             int w = (int)(DeckW * DeckScale), h = (int)(DeckH * DeckScale);
             _yearOneSk ??= new SKBitmap(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul));
             _yearOneBmp ??= new WriteableBitmap(new PixelSize(w, h), new Vector(96 * DeckScale, 96 * DeckScale), global::Avalonia.Platform.PixelFormat.Bgra8888, global::Avalonia.Platform.AlphaFormat.Premul);
+            if (_yearOneFace == null && _holiday!.DeckFace() is { Length: > 0 } path)
+            {
+                // WPF PromoCardWindow.YearOne.cs:325-338: the picture, decoded once, Bgra8888.
+                using var decoded = SKBitmap.Decode(path);
+                if (decoded != null)
+                {
+                    using var bgra = decoded.Copy(SKColorType.Bgra8888);
+                    _yearOneFace = SKImage.FromBitmap(bgra);
+                    _yearOneCredit = _holiday.DeckFaceCredit;
+                }
+            }
             RenderDeckCorner(0.8); img.Source = _yearOneBmp;
         }
         catch (Exception ex) { Serilog.Log.Debug("Year One deck: {E}", ex.Message); }
@@ -141,8 +162,27 @@ public partial class PromoCardWindow
             canvas.Clear(SKColors.Transparent);
             int clip = canvas.Save();
             using (var rr = new SKRoundRect(card, radius)) canvas.ClipRoundRect(rr, antialias: true);
-            canvas.DrawRect(card, paint);
-            _yearOneDeck.DrawFrame(canvas, card, radius, DeckBack.YearOne, 255, t, Services.Safety.GentleVisuals.On);
+            if (_yearOneFace != null)
+            {
+                // WPF PromoCardWindow.YearOne.cs:356-362: the picture fills the card (uniform to fill, centred).
+                float scale = Math.Max(card.Width / _yearOneFace.Width, card.Height / _yearOneFace.Height);
+                float sw = card.Width / scale, sh = card.Height / scale;
+                var src = new SKRect((_yearOneFace.Width - sw) / 2f, (_yearOneFace.Height - sh) / 2f, (_yearOneFace.Width + sw) / 2f, (_yearOneFace.Height + sh) / 2f);
+                using var image = new SKPaint { IsAntialias = true, FilterQuality = SKFilterQuality.Medium };
+                canvas.DrawImage(_yearOneFace, src, card, image);
+            }
+            else canvas.DrawRect(card, paint);
+            float band = _yearOneDeck.DrawFrame(canvas, card, radius, DeckBack.YearOne, 255, t, Services.Safety.GentleVisuals.On);
+            if (_yearOneCredit && _yearOneFace != null)
+            {
+                // WPF :368-377, the Deck's own mark in the same corner, inside the band (FlashLayer.DrawCredit).
+                using var mark = new SKPaint { IsAntialias = true, TextAlign = SKTextAlign.Right, TextSize = 24, Typeface = SKTypeface.FromFamilyName("Segoe UI") ?? SKTypeface.Default };
+                float x = card.Right - band - 10, y = card.Bottom - band - 9;
+                mark.Color = new SKColor(0, 0, 0, 153);
+                canvas.DrawText(global::ConditioningControlPanel.Services.Fyp.Online.ScrolllerCreditRules.Mark, x + 2, y + 2, mark);
+                mark.Color = new SKColor(255, 255, 255, 191);
+                canvas.DrawText(global::ConditioningControlPanel.Services.Fyp.Online.ScrolllerCreditRules.Mark, x, y, mark);
+            }
             canvas.RestoreToCount(clip);
             _yearOneDeck.DrawGiltSparks(canvas, card, 255, t);
         }
@@ -155,6 +195,7 @@ public partial class PromoCardWindow
     {
         if (_yearOneDeckImg != null) _yearOneDeckImg.Source = null;
         _yearOneDeck?.Dispose(); _yearOneSk?.Dispose(); _yearOneBmp?.Dispose();
+        _yearOneFace?.Dispose(); _yearOneFace = null;
         (_yearOneDeck, _yearOneSk, _yearOneBmp, _yearOneDeckImg) = (null, null, null, null);
     }
 }

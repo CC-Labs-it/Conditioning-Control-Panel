@@ -68,7 +68,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
             _content = content;
             _headerIcon = headerIcon;
             _v2 = Super.SuperDoor.ForHelp(content.SectionId);
-            _popup = new Popup
+            _popup = new FadePopup   // WPF PopupAnimation Fade runs both ways: the close fades too
             {
                 PlacementTarget = button,
                 // WPF PlacementMode.Right (+10): right of the "?", flipped to its left when the right has
@@ -82,6 +82,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
                 Focusable = false,
                 ShouldUseOverlayLayer = true,
             };
+            PopupOpenFx.SetAnimation(_popup, PopupOpenFx.Motion.Fade);   // WPF PopupAnimation.Fade (HelpPopover.cs:111)
             _popup.Closed += OnPopupClosed;
             ((ISetLogicalParent)_popup).SetParent(_button);
 
@@ -179,7 +180,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
             button?.GetValue(InstanceProperty) is HelpPopover popover ? popover._content.SectionId : null;
 
         internal static bool IsOpen(Button button) =>
-            button?.GetValue(InstanceProperty) is HelpPopover popover && popover._popup.IsOpen;
+            button?.GetValue(InstanceProperty) is HelpPopover popover && FadePopup.IsUp(popover._popup);
 
         internal static bool IsPinned(Button button) =>
             button?.GetValue(InstanceProperty) is HelpPopover popover && popover._pinned;
@@ -194,14 +195,14 @@ namespace ConditioningControlPanel.Avalonia.Controls
         private void OnButtonPointerEntered(object? sender, PointerEventArgs e)
         {
             _closeTimer.Stop();
-            if (_pinned || _popup.IsOpen || _detached) return;
+            if (_pinned || FadePopup.IsUp(_popup) || _detached) return;
             _openTimer.Start();
         }
 
         private void OnButtonPointerExited(object? sender, PointerEventArgs e)
         {
             _openTimer.Stop();
-            if (!_pinned && _popup.IsOpen) _closeTimer.Start();
+            if (!_pinned && FadePopup.IsUp(_popup)) _closeTimer.Start();
         }
 
         private void OnPopupPointerEntered(object? sender, PointerEventArgs e)
@@ -251,7 +252,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
 
             EnsureContent();
             SubscribeHostWatchers();
-            if (_popup.IsOpen) return;
+            if (FadePopup.IsUp(_popup)) return;
             FitToRoom();
 
             try
@@ -273,7 +274,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
 
             try
             {
-                if (_popup.IsOpen) _popup.IsOpen = false;
+                if (FadePopup.IsUp(_popup)) _popup.IsOpen = false;
             }
             catch (Exception ex)
             {

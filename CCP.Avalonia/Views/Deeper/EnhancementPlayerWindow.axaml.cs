@@ -1686,7 +1686,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             }
         }
 
-        private void BtnChange_Click() => _changePopup.IsOpen = !_changePopup.IsOpen;
+        private void BtnChange_Click() => _changePopup.IsOpen = !global::ConditioningControlPanel.Avalonia.Controls.FadePopup.IsUp(_changePopup);   // a press during the fade-out reopens, as on WPF
 
         /// <summary>Status pill state machine: Empty / Loaded / Live.</summary>
         private void UpdateStatusPill()

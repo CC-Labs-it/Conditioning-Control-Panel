@@ -2590,7 +2590,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             // No issues = nothing to expand.
             if (_lastValidationIssues == null || _lastValidationIssues.Count == 0) return;
             if (ValidationDetailsPopup == null) return;
-            if (ValidationDetailsPopup.IsOpen)
+            if (global::ConditioningControlPanel.Avalonia.Controls.FadePopup.IsUp(ValidationDetailsPopup))   // closing counts as closed, as on WPF
             {
                 ValidationDetailsPopup.IsOpen = false;
                 return;
