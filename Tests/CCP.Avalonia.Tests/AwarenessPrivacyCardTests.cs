@@ -204,6 +204,9 @@ public sealed class AwarenessPrivacyCardTests
         s.HasAcceptedAgeVerification = true;
         s.SeenFeatureIntros.AddRange(FeatureIntros.All.Keys);   // no intro card over the shell (P52)
         s.AwarenessModeEnabled = false;
+        // The launch-time assets nudge (WPF MainWindow.xaml.cs:621, an upgrade with an empty library) walks the panel to
+        // Library and Home before the page under test lays out, and the content folder prompt (#4809) opens as a modal.
+        s.AssetsNudgeShown = s.FirstRunAssetsPromptShown = true;
         s.AwarenessConsentGiven = false;
         s.AwarenessConsentShownV2 = false;
         s.UseAwarenessV2 = true;
@@ -336,6 +339,9 @@ public sealed class AwarenessPrivacyCardTests
         s.HasAcceptedAgeVerification = true;
         s.SeenFeatureIntros.AddRange(FeatureIntros.All.Keys);
         s.AwarenessModeEnabled = false;
+        // The launch-time assets nudge (WPF MainWindow.xaml.cs:621, an upgrade with an empty library) walks the panel to
+        // Library and Home before the page under test lays out, and the content folder prompt (#4809) opens as a modal.
+        s.AssetsNudgeShown = s.FirstRunAssetsPromptShown = true;
         s.AwarenessConsentGiven = false;
         s.AwarenessConsentShownV2 = false;
         s.AwarenessTitleAllowList = new();

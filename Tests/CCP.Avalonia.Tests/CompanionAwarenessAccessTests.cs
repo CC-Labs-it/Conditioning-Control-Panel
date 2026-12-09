@@ -40,6 +40,9 @@ public sealed class CompanionAwarenessAccessTests
         s.HasAcceptedAgeVerification = true;
         s.SeenFeatureIntros.AddRange(FeatureIntros.All.Keys);
         s.AwarenessModeEnabled = false;
+        // The launch-time assets nudge (WPF MainWindow.xaml.cs:621, an upgrade with an empty library) walks the panel to
+        // Library and Home before the page under test lays out, and the content folder prompt (#4809) opens as a modal.
+        s.AssetsNudgeShown = s.FirstRunAssetsPromptShown = true;
         var shell = new MainShellWindow();
         try
         {

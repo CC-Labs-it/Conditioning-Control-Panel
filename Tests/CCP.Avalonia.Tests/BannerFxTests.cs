@@ -35,6 +35,11 @@ public sealed class BannerFxTests
         s.Welcomed = true;
         s.HasAcceptedAgeVerification = true;
         s.WhatMovedCardShown = 1;
+        // The launch-time first-run cards stay out of the banner's way: the assets nudge (WPF MainWindow.xaml.cs:621
+        // OfferAssetsNudgeIfNeeded at launch on an upgrade with an empty library) walks the panel off Home, which parks
+        // the banner, and the content folder prompt (#4809) opens 500 ms after Show as a modal that takes the focus.
+        s.AssetsNudgeShown = true;
+        s.FirstRunAssetsPromptShown = true;
         s.SeenFeatureIntros.AddRange(FeatureIntros.All.Keys);
         s.MotionLevel = motion;
         s.GentleVisuals = gentle;
