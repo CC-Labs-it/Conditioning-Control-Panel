@@ -366,9 +366,6 @@
                     <Panel x:Name="CalendarRow" IsVisible="False" VerticalAlignment="Top" Margin="0,2,18,0">
                         <!-- a torn-off wall-calendar sheet, pinned a little crooked -->
                         <StackPanel x:Name="Sheet" Margin="0,0,0,6" RenderTransform="rotate(-1.5deg)">
-                            <StackPanel.Effect>
-                                <DropShadowEffect Color="#000000" BlurRadius="14" OffsetX="0" OffsetY="4" Opacity="0.45"/>
-                            </StackPanel.Effect>
                             <Path Fill="#FFF3EAD9" Stretch="Fill" Height="9" Margin="0,0,0,-1"
                                   Data="M 0,9 L 0,5 L 6,2 L 12,6 L 18,1 L 25,5 L 31,2 L 38,6 L 44,0 L 51,5 L 57,2 L 64,6 L 70,1 L 77,5 L 83,3 L 90,6 L 96,1 L 100,4 L 100,9 Z"/>
                             <Border Background="#FFF3EAD9" Padding="10,12,10,10" BoxShadow="2.83 2.83 14 0 #73000000">
