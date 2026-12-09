@@ -264,6 +264,8 @@ public sealed class OnlineMeterSurfaceTests
             Assert.Equal(string.Format(Loc.Get("online_pill"), 42), shell.OnlinePillText!.Text);
             Assert.Equal(42, shell.OnlinePillRing!.Percent);
             Assert.Equal(OnlineMeterTone.Pink, shell.OnlinePillRing.Tone);
+            Assert.Equal(Colors.White, Assert.IsAssignableFrom<ISolidColorBrush>(shell.OnlinePillText.Foreground).Color);
+            Assert.Equal(Color.Parse("#251A38"), Assert.IsAssignableFrom<ISolidColorBrush>(shell.OnlinePill.Background).Color);
             shell.PaintOnlineMeterPill(State(100, spent: true));
             shell.OpenOnlineHover(State(100, spent: true));
             Assert.NotNull(shell.OnlineHoverBody);
@@ -274,6 +276,9 @@ public sealed class OnlineMeterSurfaceTests
             Assert.Contains(shell.OnlineHoverBody.Children.OfType<global::Avalonia.Controls.TextBlock>(), t => t.Text == Loc.Get("online_hover_body"));
             Assert.Equal(Loc.Get("online_pill_done"), shell.OnlinePillText!.Text);
             Assert.Equal(OnlineMeterTone.Spent, shell.OnlinePillRing!.Tone);
+            // WPF MainWindow.OnlineMeter.cs:188: spent text is OnlineText2 (#CCCCE0), white before.
+            Assert.Equal(Color.Parse("#CCCCE0"), Assert.IsAssignableFrom<ISolidColorBrush>(shell.OnlinePillText.Foreground).Color);
+            Assert.Equal(Color.Parse("#2E2E4A"), Assert.IsAssignableFrom<ISolidColorBrush>(shell.OnlinePill!.Background).Color);
             shell.PaintOnlineMeterPill(State(42, source: "local"));
             Assert.False(shell.OnlinePill!.IsVisible);
         }
