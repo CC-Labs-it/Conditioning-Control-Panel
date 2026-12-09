@@ -76,8 +76,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal void ApplyMotion(FlashMotionState m)
         {
             var k = DesktopScaling > 0 ? DesktopScaling : 1;
-            _card.Width = m.MediaW / k;
-            _card.Height = m.MediaH / k;
+            (_card.Width, _card.Height) = DeckShapedMedia(m.MediaW / k, m.MediaH / k);   // a Deck card eases into a new shape
             _motionRotate.Angle = m.AngleRad * 180 / Math.PI;
             Width = m.W / k + 2 * GlowPadPx / k;
             Height = m.H / k + 2 * GlowPadPx / k;
@@ -332,7 +331,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private (double X, double Y, Size Fit, double Scale, PixelRect Bounds) PictureOnScreen(IImage source)
         {
             UpdateLayout();
-            var fit = Stretch.Uniform.CalculateSize(_image.Bounds.Size, source.Size);
+            var fit = Deck != null ? _image.Bounds.Size : Stretch.Uniform.CalculateSize(_image.Bounds.Size, source.Size);
             var scale = DesktopScaling > 0 ? DesktopScaling : 1;
             var imageOrigin = (_image.TranslatePoint(default, _card) ?? default) + new Vector(_card.Bounds.X, _card.Bounds.Y);
             var local = imageOrigin + new Point((_image.Bounds.Width - fit.Width) / 2, (_image.Bounds.Height - fit.Height) / 2);
@@ -646,7 +645,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 return;
             }
             var box = _image.Bounds.Size;
-            var fit = Stretch.Uniform.CalculateSize(box, src.Size);
+            var fit = Deck != null ? box : Stretch.Uniform.CalculateSize(box, src.Size);   // a Deck card's face fills it
             var r = Math.Min(CornerRadiusDip, Math.Min(fit.Width, fit.Height) / 2);
             _picture.Clip = new RectangleGeometry(new Rect((box.Width - fit.Width) / 2, (box.Height - fit.Height) / 2, fit.Width, fit.Height), r, r);
         }

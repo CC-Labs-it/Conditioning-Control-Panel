@@ -52,12 +52,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             SyncCreditToLook();
         }
 
-        /// <summary>The letterboxed picture in the card's own DIPs, and its corner (the clip <see cref="ClipCorners"/> sets).</summary>
+        /// <summary>The picture's fit in the card's own DIPs, and its corner (the clip <see cref="ClipCorners"/> sets): the whole
+        /// card while it is a card (WPF FlashLayer.cs:646, its face fills it, so a worn frame follows each new shape).</summary>
         internal (Rect Fit, double Radius) DeckLookBox()
         {
             if (_image.Source is not { } src || _image.Bounds.Width <= 0 || _image.Bounds.Height <= 0) return (default, 0);
             var box = _image.Bounds.Size;
-            var fit = Stretch.Uniform.CalculateSize(box, src.Size);
+            var fit = Deck != null ? box : Stretch.Uniform.CalculateSize(box, src.Size);
             var r = CornerRadiusDip <= 0 ? 0 : Math.Min(CornerRadiusDip, Math.Min(fit.Width, fit.Height) / 2);
             return (new Rect((box.Width - fit.Width) / 2, (box.Height - fit.Height) / 2, fit.Width, fit.Height), r);
         }
