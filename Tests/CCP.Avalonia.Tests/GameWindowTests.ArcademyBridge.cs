@@ -10,6 +10,8 @@ using Avalonia.Threading;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Games;
+using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Services.Chaos;
 using ConditioningControlPanel.Services.Fyp.Online;
 using Newtonsoft.Json.Linq;
 using Xunit;
@@ -241,4 +243,239 @@ public sealed partial class GameWindowTests
         }
         finally { w.Close(); }
     });
+
+    // WPF ArcademyHostService.cs:1510-1561, 5462-5471, 5651-5655: init.settings carries loomSpirals,
+    // remoteCatalog, subLibrary, remoteMediaEnabled, remoteConsent, and mediaSource with WPF values.
+    [Fact]
+    public void Arcademy_InitSettingsBagCarriesAllSixMediaAndLoomKeys() => Run((_, _) =>
+    {
+        const string gif = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+        var slug = "arc-" + Guid.NewGuid().ToString("N")[..10];
+        var s = CoreSettings.Current;
+        var old = (s.RemoteSubLibrary.ToList(), new Dictionary<string, RemoteSubVerdict>(s.FypOnlineSubVerdicts),
+            s.FypOnlineCustomSubs.ToList(), s.MediaSource, s.RemoteMediaConsented, s.FypOnlineConsented, s.OfflineMode);
+        var w = new GameWindow(GameWindow.Games["arcademy"]);
+        var frames = new List<JObject>(); w.Posted += json => frames.Add(JObject.Parse(json));
+        try
+        {
+            Assert.Equal(TestUserDataProfile.Root, CorePaths.UserData);
+            Assert.True(DtrhLoomStore.Save(slug, gif, null, false).Ok);
+            s.RemoteSubLibrary = new();
+            s.FypOnlineSubVerdicts = new()
+            {
+                ["cats"] = new RemoteSubVerdict { Ok = true, VideoCount = 4, CheckedAtUtc = DateTime.UtcNow },
+                ["stills"] = new RemoteSubVerdict { Ok = true, VideoCount = 0, CheckedAtUtc = DateTime.UtcNow },
+            };
+            s.TryAddLibrarySub("cats");
+            s.TryAddLibrarySub("stills");
+            s.FypOnlineCustomSubs = new() { "cats" };
+            (s.MediaSource, s.RemoteMediaConsented, s.FypOnlineConsented, s.OfflineMode) = ("mixed", true, false, true);
+
+            w.HandleMessage("{\"type\":\"ready\"}");
+            var bag = (JObject)frames.Single(f => (string?)f["type"] == "init")["settings"]!;
+
+            var spirals = Assert.IsType<JArray>(bag["loomSpirals"]).Values<string>().ToArray();
+            var expectedSpiral = $"/__spirals__/loom_{slug}.gif";
+            Assert.Contains(expectedSpiral, spirals);
+            Assert.DoesNotContain(spirals, u => u != null && u.Contains("ccp.spirals", StringComparison.OrdinalIgnoreCase));
+
+            // End-to-end: the exact projected URL fetches HTTP 200 with the saved GIF bytes via cookie auth,
+            // and the served arcademy scripts accept it while rejecting non-matching/arbitrary strings.
+            var webRoot = Path.Combine(ConditioningControlPanel.Tests.SourceRoots.RepoRoot, "Assets", "web");
+            using var server = new WebAssetServer(webRoot);
+            using var http = new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler { UseCookies = true, CookieContainer = new CookieContainer() });
+            Assert.Equal(HttpStatusCode.OK, http.GetAsync(server.Url("arcademy/index.html")).GetAwaiter().GetResult().StatusCode);
+            var origin = $"http://127.0.0.1:{server.Port}";
+            var gifRes = http.GetAsync(origin + expectedSpiral).GetAwaiter().GetResult();
+            Assert.Equal(HttpStatusCode.OK, gifRes.StatusCode);
+            Assert.Equal("image/gif", gifRes.Content.Headers.ContentType!.MediaType);
+            Assert.Equal(Convert.FromBase64String(gif), gifRes.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult());
+            var servedShell = http.GetStringAsync(origin + "/arcademy/shell/shell.js").GetAwaiter().GetResult();
+            var servedSpirals = http.GetStringAsync(origin + "/arcademy/games/instant-recall/spirals.js").GetAwaiter().GetResult();
+            VerifyServedArcademySpiralScripts(servedShell, servedSpirals, expectedSpiral);
+
+            var catalog = Assert.IsType<JArray>(bag["remoteCatalog"]);
+            Assert.Equal(FypOnlineCoordinator.Catalog.Length, catalog.Count);
+            var hypno = Assert.IsType<JObject>(catalog.Single(c => (string?)c["id"] == "hypno"));
+            Assert.Equal(new[] { "id", "label", "subs" }, hypno.Properties().Select(p => p.Name).ToArray());
+            Assert.Equal("Hypno", (string?)hypno["label"]);
+            Assert.Contains("EroticHypnosis", Assert.IsType<JArray>(hypno["subs"]).Values<string>());
+
+            var subLibrary = Assert.IsType<JArray>(bag["subLibrary"]);
+            Assert.All(subLibrary, r => Assert.Equal(new[] { "name", "ok", "videoCount", "stillOnly", "selected" },
+                Assert.IsType<JObject>(r).Properties().Select(p => p.Name).ToArray()));
+            var library = subLibrary
+                .Select(r => ((string?)r["name"], (bool?)r["ok"], (int?)r["videoCount"], (bool?)r["stillOnly"], (bool?)r["selected"]))
+                .ToDictionary(r => r.Item1!);
+            Assert.Equal(2, library.Count);
+            Assert.Equal(("cats", true, 4, false, true), library["cats"]);
+            Assert.Equal(("stills", true, 0, true, false), library["stills"]);
+
+            Assert.Equal(JTokenType.Boolean, bag["remoteMediaEnabled"]?.Type);
+            Assert.True((bool)bag["remoteMediaEnabled"]!);
+            Assert.Equal(JTokenType.Boolean, bag["remoteConsent"]?.Type);
+            Assert.True((bool)bag["remoteConsent"]!);
+            Assert.Equal(JTokenType.String, bag["mediaSource"]?.Type);
+            Assert.Equal("mixed", (string?)bag["mediaSource"]);
+        }
+        finally
+        {
+            w.Close();
+            DtrhLoomStore.Delete(slug);
+            (s.RemoteSubLibrary, s.FypOnlineSubVerdicts, s.FypOnlineCustomSubs, s.MediaSource,
+                s.RemoteMediaConsented, s.FypOnlineConsented, s.OfflineMode) = old;
+        }
+    });
+
+    // WPF ArcademyHostService.cs:1553-1561, 5651-5655: remoteConsent is a read-only projection of
+    // HasRemoteMediaConsent and is never granted by init, persisted bag values, or set-setting.
+    [Fact]
+    public void Arcademy_InitSettingsBagRemoteConsentIsReadOnlyNeverGranted() => Run((_, _) =>
+    {
+        var s = CoreSettings.Current;
+        var old = (s.MediaSource, s.RemoteMediaConsented, s.FypOnlineConsented, s.ArcademySettingsJson);
+        GameWindow? w1 = null, w2 = null, w3 = null;
+        try
+        {
+            (s.MediaSource, s.RemoteMediaConsented, s.FypOnlineConsented) = ("online", false, false);
+            s.ArcademySettingsJson = "{\"remoteConsent\":true,\"remoteMediaEnabled\":true,\"mediaSource\":\"mixed\"}";
+            w1 = new GameWindow(GameWindow.Games["arcademy"]);
+            var f1 = new List<JObject>(); w1.Posted += json => f1.Add(JObject.Parse(json));
+            w1.HandleMessage("{\"type\":\"ready\"}");
+            var bag1 = (JObject)f1.Single(f => (string?)f["type"] == "init")["settings"]!;
+            Assert.False((bool)bag1["remoteConsent"]!);
+            Assert.False((bool)bag1["remoteMediaEnabled"]!);
+            Assert.Equal("online", (string?)bag1["mediaSource"]);
+            Assert.False(s.RemoteMediaConsented);
+            Assert.False(s.FypOnlineConsented);
+            Assert.False(s.HasRemoteMediaConsent);
+
+            w1.HandleMessage("{\"type\":\"set-setting\",\"key\":\"remoteConsent\",\"value\":true}");
+            w1.HandleMessage("{\"type\":\"set-setting\",\"key\":\"media.remoteConsent\",\"value\":true}");
+            Assert.False(s.RemoteMediaConsented);
+            Assert.False(s.FypOnlineConsented);
+            Assert.False(s.HasRemoteMediaConsent);
+
+            w2 = new GameWindow(GameWindow.Games["arcademy"]);
+            var f2 = new List<JObject>(); w2.Posted += json => f2.Add(JObject.Parse(json));
+            w2.HandleMessage("{\"type\":\"ready\"}");
+            var bag2 = (JObject)f2.Single(f => (string?)f["type"] == "init")["settings"]!;
+            Assert.False((bool)bag2["remoteConsent"]!);
+            Assert.False((bool)bag2["remoteMediaEnabled"]!);
+
+            (s.MediaSource, s.RemoteMediaConsented, s.FypOnlineConsented) = ("local", false, true);
+            w3 = new GameWindow(GameWindow.Games["arcademy"]);
+            var f3 = new List<JObject>(); w3.Posted += json => f3.Add(JObject.Parse(json));
+            w3.HandleMessage("{\"type\":\"ready\"}");
+            var bag3 = (JObject)f3.Single(f => (string?)f["type"] == "init")["settings"]!;
+            Assert.True((bool)bag3["remoteConsent"]!);
+            Assert.False((bool)bag3["remoteMediaEnabled"]!);
+            Assert.Equal("local", (string?)bag3["mediaSource"]);
+            Assert.False(s.RemoteMediaConsented);
+        }
+        finally
+        {
+            w1?.Close(); w2?.Close(); w3?.Close();
+            (s.MediaSource, s.RemoteMediaConsented, s.FypOnlineConsented, s.ArcademySettingsJson) = old;
+        }
+    });
+
+    // Empty-fallback check: zero saved Loom spirals and default/empty sub library project [] rather than null/missing.
+    [Fact]
+    public void Arcademy_InitSettingsBagEmptyFallbacksWhenNoLoomsOrSubs() => Run((_, _) =>
+    {
+        var s = CoreSettings.Current;
+        var old = (s.RemoteSubLibrary.ToList(), new Dictionary<string, RemoteSubVerdict>(s.FypOnlineSubVerdicts),
+            s.FypOnlineCustomSubs.ToList());
+        var w = new GameWindow(GameWindow.Games["arcademy"]);
+        var frames = new List<JObject>(); w.Posted += json => frames.Add(JObject.Parse(json));
+        try
+        {
+            Assert.Equal(TestUserDataProfile.Root, CorePaths.UserData);
+            Assert.Empty(DtrhLoomStore.List());
+            s.RemoteSubLibrary = new();
+            s.FypOnlineSubVerdicts = new();
+            s.FypOnlineCustomSubs = new();
+            w.HandleMessage("{\"type\":\"ready\"}");
+            var bag = (JObject)frames.Single(f => (string?)f["type"] == "init")["settings"]!;
+            Assert.Empty(Assert.IsType<JArray>(bag["loomSpirals"]));
+            Assert.Empty(Assert.IsType<JArray>(bag["subLibrary"]));
+        }
+        finally
+        {
+            w.Close();
+            (s.RemoteSubLibrary, s.FypOnlineSubVerdicts, s.FypOnlineCustomSubs) = old;
+        }
+    });
+
+    // Syntax-checks the served shell.js and spirals.js and runs loomSpiralRows, spiralUrlFor, spiralPoolRows, and kinOf.
+    private static void VerifyServedArcademySpiralScripts(string servedShell, string servedSpirals, string expectedSpiral)
+    {
+        var seededUri = new Uri(Path.Combine(ConditioningControlPanel.Tests.SourceRoots.RepoRoot,
+            "Assets", "web", "arcademy", "engine", "loom", "seeded.js")).AbsoluteUri;
+        var js = $"import {{ LOOM_ID_RE }} from '{seededUri}';" + @"
+let raw = '';
+process.stdin.on('data', d => raw += d).on('end', () => {
+  const { shell, spirals, url } = JSON.parse(raw);
+  const start = shell.indexOf('const SPIRAL_POOL');
+  const end = shell.indexOf('function pickSpiralUrl(');
+  if (start < 0 || end < 0) throw new Error('spiral helpers not found in served shell.js');
+  const slice = shell.slice(start, end).replaceAll('import.meta.url', JSON.stringify('http://127.0.0.1/arcademy/shell/shell.js'));
+  const sh = new Function(slice + '\nreturn { loomSpiralRows, spiralUrlFor, spiralPoolRows };')();
+  const rows = sh.loomSpiralRows({
+    loomSpirals: [
+      url, url,
+      'https://ccp.spirals/loom_unmapped.gif',
+      '/__spirals__/../secret.gif',
+      '/__spirals__/other.gif',
+      '/__spirals__/loom_bad""quote.gif',
+      '/etc/passwd',
+      'http://evil.example/x.gif',
+      'javascript:alert(1)',
+      '',
+      null,
+    ],
+  });
+  const pool = sh.spiralPoolRows({ loomSpirals: [url] });
+  const kStart = spirals.indexOf('export const SPIRAL_KIN');
+  const kEnd = spirals.indexOf('/** 0..1, clamped');
+  if (kStart < 0 || kEnd < 0) throw new Error('kinOf not found in served spirals.js');
+  const kSlice = spirals.slice(kStart, kEnd).replaceAll('export ', '');
+  const sp = new Function('LOOM_ID_RE', kSlice + '\nreturn { kinOf };')(LOOM_ID_RE);
+  process.stdout.write(JSON.stringify({
+    rows,
+    resolvedLoom: sh.spiralUrlFor(url),
+    resolvedBundled: sh.spiralUrlFor('sp6.gif'),
+    poolHasLoom: pool.some(r => r.url === url && r.weight === 20),
+    kin: sp.kinOf(url),
+  }));
+});";
+        string RunNode(string[] args, string stdin)
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo("node") { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            foreach (var a in args) psi.ArgumentList.Add(a);
+            System.Diagnostics.Process p;
+            try { p = System.Diagnostics.Process.Start(psi)!; }
+            catch (System.ComponentModel.Win32Exception) { Assert.Skip("node is not on PATH"); throw; }
+            using (p)
+            {
+                p.StandardInput.Write(stdin); p.StandardInput.Close();
+                var err = p.StandardError.ReadToEndAsync(); var output = p.StandardOutput.ReadToEnd();
+                Assert.True(p.WaitForExit(30_000)); Assert.True(p.ExitCode == 0, err.Result);
+                return output;
+            }
+        }
+        RunNode(new[] { "--input-type=module", "--check" }, servedShell);
+        RunNode(new[] { "--input-type=module", "--check" }, servedSpirals);
+        var payload = new JObject { ["shell"] = servedShell, ["spirals"] = servedSpirals, ["url"] = expectedSpiral }
+            .ToString(Newtonsoft.Json.Formatting.None);
+        var result = JObject.Parse(RunNode(new[] { "--input-type=module", "-e", js }, payload));
+        var row = Assert.Single((JArray)result["rows"]!);
+        Assert.Equal(expectedSpiral, (string?)row[0]);
+        Assert.Equal(20, (int)row[1]!);
+        Assert.Equal(expectedSpiral, (string?)result["resolvedLoom"]);
+        Assert.Equal("http://127.0.0.1/dtrh/assets/bubbles/effects/spirals/sp6.gif", (string?)result["resolvedBundled"]);
+        Assert.True((bool)result["poolHasLoom"]!);
+        Assert.Equal("loom", (string?)result["kin"]);
+    }
 }
