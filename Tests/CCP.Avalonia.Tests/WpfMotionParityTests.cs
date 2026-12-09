@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using ConditioningControlPanel.Avalonia.Theme;
 using ConditioningControlPanel.Avalonia.Views.Chaos;
+using ConditioningControlPanel.Avalonia.Views.Windows;
 using Xunit;
 
 namespace CCP.Avalonia.Tests;
@@ -66,6 +67,33 @@ public sealed class WpfMotionParityTests
         Assert.Equal(6, Regex.Matches(overlay, @"ChaosPopEase\.Back\(").Count);
         Assert.Equal(3, Regex.Matches(hud, @"ChaosPopEase\.Back\(").Count);
     }
+
+    // ---- item 8: promo / holiday card --------------------------------------------------------------
+
+    [Fact]
+    public void PromoCardTweensCarryWpfsNumbers()
+    {
+        var playIn = Wpf("Windows/PromoCardWindow.xaml.cs").Replace("\r\n", "\n");
+        Assert.Contains($"new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds({PromoCardWindow.EntranceFadeMs}))", playIn);
+        Assert.Contains($"new BackEase {{ Amplitude = {Inv(PromoCardWindow.SettleAmplitude)}, EasingMode = EasingMode.EaseOut }};\n        var d = TimeSpan.FromMilliseconds({PromoCardWindow.SettleMs});", playIn);
+        var parts = Wpf("Windows/PromoCardWindow.Parts.cs").Replace("\r\n", "\n");
+        Assert.Contains($"var d = TimeSpan.FromMilliseconds({PromoCardWindow.HoverMs});\n        var ease = new BackEase {{ Amplitude = {Inv(PromoCardWindow.HoverAmplitude)}, EasingMode = EasingMode.EaseOut }};", parts);
+        Assert.Contains($"var d = TimeSpan.FromMilliseconds({PromoCardWindow.RowPopMs});", parts);
+        Assert.Contains($"EasingFunction = new BackEase {{ Amplitude = {Inv(PromoCardWindow.RowPopAmplitude)}, EasingMode = EasingMode.EaseOut }}", parts);
+        Assert.Contains($"var show = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds({PromoCardWindow.RowFadeMs}))", parts);
+        var holiday = Wpf("Windows/PromoCardWindow.Holiday.cs").Replace("\r\n", "\n");
+        Assert.Contains($"var d = TimeSpan.FromMilliseconds({PromoCardWindow.StampLandMs});\n        var at = TimeSpan.FromMilliseconds({PromoCardWindow.StampAtMs});", holiday);
+        Assert.Contains($"var show = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds({PromoCardWindow.StampFadeMs}))", holiday);
+
+        var head = Head("Views/Windows/PromoCardWindow.axaml.cs");
+        Assert.DoesNotContain("new BackEaseOut()", head);
+        Assert.Contains("Fade(SettleMs, Back(SettleAmplitude))", head);
+        Assert.Contains("Fade(HoverMs, Back(HoverAmplitude))", head);
+        Assert.Contains("Fade(RowPopMs, Back(RowPopAmplitude), RowFadeMs)", head);
+        Assert.Contains("Fade(StampLandMs, new QuadraticEaseIn(), StampFadeMs)", Head("Views/Windows/PromoCardWindow.Holiday.cs"));
+    }
+
+    internal static string Inv(double v) => v.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>WPF BackEase.EaseInCore: t^3 - a t sin(pi t), mirrored for EaseOut.</summary>
     [Theory]

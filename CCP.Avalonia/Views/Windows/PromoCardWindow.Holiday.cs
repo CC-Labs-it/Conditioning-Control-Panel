@@ -292,10 +292,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             DispatcherTimer.RunOnce(() =>
             {
                 if (_leaving) return;
-                TagStamp.Transitions = Fade(260, new QuadraticEaseIn());
+                TagStamp.Transitions = Fade(StampLandMs, new QuadraticEaseIn(), StampFadeMs);
                 TagStamp.RenderTransform = TransformOperations.Parse("rotate(-4deg) scale(1)");
                 TagStamp.Opacity = 1;
-            }, TimeSpan.FromMilliseconds(620));
+            }, TimeSpan.FromMilliseconds(StampAtMs));
         }
     }
 }
