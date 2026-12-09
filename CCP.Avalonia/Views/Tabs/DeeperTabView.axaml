@@ -101,6 +101,29 @@
             <Setter Property="Margin" Value="4,0,0,0"/>
         </ControlTheme>
 
+        <!-- Row context menu item (WPF DeeperTabView.xaml:109-131 DeeperMenuItemStyle): no icon gutter, a 4px-corner
+             row with 12,6 padding at 12 px, the 20 % accent wash while highlighted, 0.45 when disabled. -->
+        <ControlTheme x:Key="DeeperMenuItemStyle" TargetType="MenuItem">
+            <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Template">
+                <ControlTemplate TargetType="MenuItem">
+                    <Border x:Name="bd" Background="Transparent" CornerRadius="4" Padding="12,6">
+                        <ContentPresenter Content="{TemplateBinding Header}"
+                                          ContentTemplate="{TemplateBinding HeaderTemplate}"
+                                          Foreground="{TemplateBinding Foreground}"
+                                          VerticalAlignment="Center"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+            <Style Selector="^:selected /template/ Border#bd">
+                <Setter Property="Background" Value="{DynamicResource DeeperAccentTransparent20Brush}"/>
+            </Style>
+            <Style Selector="^:disabled">
+                <Setter Property="Opacity" Value="0.45"/>
+            </Style>
+        </ControlTheme>
+
         <!-- The WPF original gives BtnDeeperNewEnhancement an INLINE Button.Template carrying a
              ControlTemplate.Triggers hover swap. An Avalonia inline template cannot carry state
              selectors, so the same visual becomes a keyed theme.
@@ -180,13 +203,13 @@
                     <ContextMenu Background="{DynamicResource PanelBgBrush}" Foreground="{DynamicResource TextLightBrush}"
                                  BorderBrush="{DynamicResource DeeperAccentTransparent40Brush}" BorderThickness="1"
                                  CornerRadius="6" Padding="4" FontSize="12">
-                        <MenuItem Header="{loc:Str deeper_hub_menu_open}" Click="DeeperRowMenuOpen_Click"/>
-                        <MenuItem Header="{loc:Str deeper_hub_menu_play}" Click="DeeperRowPlay_Click"/>
-                        <MenuItem Header="{loc:Str deeper_hub_menu_reveal}" Click="DeeperRowMenuReveal_Click"/>
-                        <MenuItem Header="{loc:Str deeper_hub_menu_copy_path}" Click="DeeperRowMenuCopyPath_Click"/>
-                        <MenuItem Header="{loc:Str deeper_hub_menu_submit}" Click="DeeperRowSubmit_Click"
+                        <MenuItem Header="{loc:Str deeper_hub_menu_open}" Click="DeeperRowMenuOpen_Click" Theme="{StaticResource DeeperMenuItemStyle}"/>
+                        <MenuItem Header="{loc:Str deeper_hub_menu_play}" Click="DeeperRowPlay_Click" Theme="{StaticResource DeeperMenuItemStyle}"/>
+                        <MenuItem Header="{loc:Str deeper_hub_menu_reveal}" Click="DeeperRowMenuReveal_Click" Theme="{StaticResource DeeperMenuItemStyle}"/>
+                        <MenuItem Header="{loc:Str deeper_hub_menu_copy_path}" Click="DeeperRowMenuCopyPath_Click" Theme="{StaticResource DeeperMenuItemStyle}"/>
+                        <MenuItem Header="{loc:Str deeper_hub_menu_submit}" Click="DeeperRowSubmit_Click" Theme="{StaticResource DeeperMenuItemStyle}"
                                   IsVisible="{Binding ShowSubmitButton}" IsEnabled="{Binding SubmitEnabled}"/>
-                        <MenuItem Header="{loc:Str deeper_hub_menu_delete}" Click="DeeperRowDelete_Click"
+                        <MenuItem Header="{loc:Str deeper_hub_menu_delete}" Click="DeeperRowDelete_Click" Theme="{StaticResource DeeperMenuItemStyle}"
                                   Foreground="{DynamicResource DangerBrush}"/>
                     </ContextMenu>
                 </Border.ContextMenu>

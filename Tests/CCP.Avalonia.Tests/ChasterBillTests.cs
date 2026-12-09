@@ -353,7 +353,8 @@ public sealed class ChasterBillTests
             tab.ToggleBill();
             Assert.True(host.IsVisible);
             Assert.Equal(0, host.Height);
-            var measured = host.DesiredSize.Height;
+            // DesiredSize carries the host's 14 px bottom margin (WPF ChasterTabView.xaml:700); Bounds and the print do not.
+            var measured = host.DesiredSize.Height - host.Margin.Top - host.Margin.Bottom;
             Assert.True(measured > 0);
             // The print runs on Avalonia's animation clock, which only advances when the UI thread is free:
             // a loaded CI runner can go 120 ms with no tick (Bounds still 0). Wait on the state, not a stopwatch.

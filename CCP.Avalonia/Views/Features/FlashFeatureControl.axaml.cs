@@ -241,7 +241,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             Background = new SolidColorBrush(Color.FromArgb(0xD9, 0x1A, 0x1A, 0x2E)),
             BorderBrush = V2Brush, BorderThickness = new Thickness(1), IsHitTestVisible = false,
             VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center,
-            Child = new TextBlock { Text = ConditioningControlPanel.Localization.Loc.Get("badge_v2"), Foreground = V2Brush, FontSize = compact ? 7 : 9, FontWeight = FontWeight.Bold },
+            Child = new TextBlock { Text = ConditioningControlPanel.Localization.Loc.Get("badge_extra"), Foreground = V2Brush, FontSize = compact ? 7 : 9, FontWeight = FontWeight.Bold },
         };
 
         private void CmbMotion_Changed(object? sender, SelectionChangedEventArgs e)

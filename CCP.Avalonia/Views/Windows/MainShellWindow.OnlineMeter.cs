@@ -72,14 +72,29 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 pill.PointerExited += (_, _) => _onlineHoverLeave.Start();
                 pill.PointerPressed += (_, e) =>
                 {
-                    CloseOnlineHover();
                     e.Handled = true;   // never a title bar drag
-                    try { ShowTab("assets"); }
-                    catch (Exception ex) { Log.Debug("Online meter pill click: {E}", ex.Message); }
+                    OnlineMeterPillClick();
                 };
             }
             catch (Exception ex) { Log.Warning(ex, "Online meter pill wiring failed"); }
             RefreshOnlineMeterPill();
+        }
+
+        /// <summary>WPF MainWindow.OnlineMeter.cs:199-212 OnlineMeterPill_Click: the Assets tab, then the Remote media
+        /// block brought into view (the Media source block and the card sit at its top).</summary>
+        internal void OnlineMeterPillClick()
+        {
+            CloseOnlineHover();
+            try
+            {
+                ShowTab("assets");
+                Dispatcher.UIThread.Post(() =>
+                {
+                    try { Named<Tabs.AssetsTabView>("AssetsTab")?.RemoteMediaBlock?.BringIntoView(); }
+                    catch { /* tab gone */ }
+                }, DispatcherPriority.Loaded);   // after the tab's layout, as the help glyph path below
+            }
+            catch (Exception ex) { Log.Debug("Online meter pill click: {E}", ex.Message); }
         }
 
         internal void OpenOnlinePlans(int tier)

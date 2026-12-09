@@ -209,7 +209,7 @@ public class FavoritesRailParityTests
             Button Chip(string id) => shell.SettingsPage!.FindControl<StackPanel>("FavoritesList")!.Children
                 .OfType<Button>().Single(c => Equals(c.Tag, id));
             Border? Pill(string id) => ((Grid)Chip(id).Content!).Children.OfType<Border>()
-                .SingleOrDefault(b => b.Child is TextBlock t && t.Text == global::ConditioningControlPanel.Localization.Loc.Get("badge_v2"));
+                .SingleOrDefault(b => b.Child is TextBlock t && t.Text == global::ConditioningControlPanel.Localization.Loc.Get("badge_extra"));   // WPF FeatureCard.xaml.cs:187
             Assert.Null(Pill("door.studio"));
             PrizeOwnership.ApplySnapshot("rail-test", 1, new[] { PrizeGrants.BubbleRain });
             Dispatcher.UIThread.RunJobs();

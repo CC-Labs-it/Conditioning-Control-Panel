@@ -57,8 +57,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         private const double SeamFilledThickness = 2.4;
         private const double PeekScrimOpacity = 0.20;
         private const double TitleExpandedScale = 1.35;
-        /// <summary>Half the ring's 3px stroke, so its OUTER edge lands on the card edge.</summary>
-        private const double RingInset = 1.5;
+        /// <summary>Half the ring's 5px stroke, so its OUTER edge lands on the card edge (WPF SplitFeatureCard.xaml.cs:71).</summary>
+        private const double RingInset = 2.5;
         /// <summary>ContentRoot's clip radius (RootBorder 12 minus its 1px border).</summary>
         private const double ContentCornerRadius = 11;
         /// <summary>Resting opacity of a half whose feature is OFF (WPF InactiveHalfOpacity).</summary>

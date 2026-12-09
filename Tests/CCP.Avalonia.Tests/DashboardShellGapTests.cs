@@ -74,6 +74,34 @@ public sealed class DashboardShellGapTests
         Assert.True(Alpha(at.X + 1, at.Y + 1) < 40, "logo corner is square: ClipToBounds ignored CornerRadius");
     });
 
+    /// <summary>WPF SettingsTabView.xaml:555-558 + .xaml.cs:413-421 (commits 25e75c1d3d, dd3fea759e): an outer section
+    /// (Margin 10,5,16,5) holds MosaicFx and the tile grid (Margin 6), and clips to a 20 px rounded rectangle on resize.</summary>
+    [Fact]
+    public void MosaicSectionHoldsTheFogAndClipsToTwentyPixelCorners() => AvaloniaTestDispatcher.Run(() =>
+    {
+        EnsureApp();
+        var page = new SettingsTabView();
+        var section = page.FindControl<Grid>("FeatureSection")!;
+        var grid = page.FindControl<Grid>("VelvetFeatureGrid")!;
+        var fx = page.FindControl<AmbientFxCanvas>("MosaicFx")!;
+        Assert.Equal(new Thickness(10, 5, 16, 5), section.Margin);
+        Assert.Equal(new Thickness(6), grid.Margin);
+        Assert.Same(section, grid.Parent);
+        Assert.Same(section, fx.Parent);
+        Assert.Equal(0, section.Children.IndexOf(fx));
+        Assert.Equal(1, Grid.GetColumn(section));
+        Assert.Equal(1, Grid.GetRow(section));
+        foreach (double width in new[] { 400.0, 640.0 })
+        {
+            section.Measure(new Size(width, 500));
+            section.Arrange(new Rect(0, 0, width, 500));
+            var clip = Assert.IsType<RectangleGeometry>(section.Clip);
+            Assert.Equal(new Rect(0, 0, width - 26, 490), clip.Rect);   // the section's own size, inside its margin
+            Assert.Equal(20, clip.RadiusX);
+            Assert.Equal(20, clip.RadiusY);
+        }
+    });
+
     [Fact]
     public void DiscordUsesARoundBlueBubbleWithItsLabelOnDemand() => AvaloniaTestDispatcher.Run(() =>
     {

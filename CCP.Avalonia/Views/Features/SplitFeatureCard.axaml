@@ -67,7 +67,7 @@
                     <Path x:Name="DepthBevelA" StrokeThickness="2" IsHitTestVisible="False" IsVisible="False"/>
                 </Grid>
                 <Path x:Name="ActiveRingA" Stroke="{DynamicResource FxGlowBrush}"
-                      StrokeThickness="3" Fill="#12FF69B4"
+                      StrokeThickness="5" Fill="#12FF69B4"
                       IsVisible="False" IsHitTestVisible="False"/>
             </Grid>
             <Grid x:Name="HalfRegionB">
@@ -98,7 +98,7 @@
                     <Path x:Name="DepthBevelB" StrokeThickness="2" IsHitTestVisible="False" IsVisible="False"/>
                 </Grid>
                 <Path x:Name="ActiveRingB" Stroke="{DynamicResource FxGlowBrush}"
-                      StrokeThickness="3" Fill="#12FF69B4"
+                      StrokeThickness="5" Fill="#12FF69B4"
                       IsVisible="False" IsHitTestVisible="False"/>
             </Grid>
 
