@@ -441,11 +441,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             {
                 OpenBackRoom(); // the bridge must exist before an early page ready
                 Closed += (_, _) => DisposeBackRoom();
-                Activated += (_, _) => ResumeBackRoomAfterPanic();
+                Activated += (_, _) => OnBackRoomActivated();   // GameWindow.BackRoom.cs (WPF BackRoomHostService.cs:641)
                 PropertyChanged += (_, e) =>
                 {
-                    bool min = WindowState == WindowState.Minimized; // WPF BackRoomHostService.cs:572-576.
-                    if (e.Property == WindowStateProperty && min != _roomMinimised) { _roomMinimised = min; _room?.Suspend(min, "minimise"); }
+                    // WPF BackRoomHostService.cs:572-576 and :630 (a restore under an open counter keeps the room held).
+                    if (e.Property == WindowStateProperty) OnBackRoomMinimised(WindowState == WindowState.Minimized);
                 };
             }
             if (spec.Id == PbpId) Opened += (_, _) => OpenPbp();
