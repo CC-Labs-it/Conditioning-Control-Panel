@@ -2,11 +2,13 @@ using System;
 using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using ConditioningControlPanel.Avalonia.Controls.Rows;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
@@ -48,9 +50,16 @@ public static class SuperRows
 /// twin of the WPF XAML rows). Each row reads its value back from the settings on every refresh,
 /// so a clamp shows at once; titles and tips re-read on a language change. The rows listen only
 /// while attached, and <see cref="SuperRows.Apply"/> runs on every refresh.
+/// <para>Readable Rows (WPF 7.4.5): every row is an <c>OptionRow</c> grid with a <see cref="RowLabel"/>
+/// (emblem from <see cref="SuperRowLooks"/>, off = grey) and, for a slider, a <see cref="RowValue"/>
+/// in the box's gold hue (<c>rows:RowHue.Hue="#FFE08A"</c> on the rows panel, as every WPF gold box
+/// sets it). Slider rows share the page's label column (<c>SharedSizeGroup="RowLabel"</c>).</para>
 /// </summary>
 public sealed class SuperOptionRows : StackPanel
 {
+    /// <summary>The gold box hue every WPF Super rows panel sets (<c>rows:RowHue.Hue="#FFE08A"</c>).</summary>
+    public static readonly Color GoldHue = Color.Parse("#FFE08A");
+
     public SuperEffect Kind { get; }
     private readonly List<Action> _refresh = new();
     private bool _loading;
@@ -63,6 +72,7 @@ public sealed class SuperOptionRows : StackPanel
         Kind = effect;
         Name = name;
         IsVisible = false;
+        RowHue.SetHue(this, GoldHue);
         Children.Add(new Border { Height = 1, Background = new SolidColorBrush(Color.Parse("#33FFE08A")), Margin = new Thickness(0, 2, 0, 6) });
     }
 
@@ -114,17 +124,49 @@ public sealed class SuperOptionRows : StackPanel
         return fold;
     }
 
-    /// <summary>A title over a group of switches (WPF's "Drags" heading over its chips).</summary>
-    public TextBlock Heading(string key, Panel? into = null)
+    /// <summary>
+    /// A titled group of switches laid out as two tidy columns of chips (WPF SpiralFeatureControl
+    /// PoolDragsRow: an OptionRow with the title's RowLabel, then a two-column UniformGrid). Chips go
+    /// in with <see cref="Chip"/>. Returns the chip grid.
+    /// </summary>
+    public UniformGrid ChipGroup(string key, Panel? into = null)
     {
-        var head = new TextBlock
+        var group = new StackPanel { Background = Brushes.Transparent, Tag = key + "_group" };
+        var head = new Grid { Tag = key, Background = Brushes.Transparent };
+        WearOptionRow(head);
+        var title = Label(key);
+        head.Children.Add(title);
+        var chips = new UniformGrid { Columns = 2, Margin = new Thickness(0, 0, 0, 6) };
+        group.Children.Add(head);
+        group.Children.Add(chips);
+        _refresh.Add(() =>
         {
-            FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = Brushes.White,
-            Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap, Background = Brushes.Transparent,
-        };
-        _refresh.Add(() => { head.Text = Loc.Get(key); ToolTip.SetTip(head, Loc.Get("tooltip_" + key)); });
-        (into ?? this).Children.Add(head);
-        return head;
+            title.Text = Loc.Get(key);
+            ToolTip.SetTip(group, Loc.Get("tooltip_" + key));
+        });
+        (into ?? this).Children.Add(group);
+        return chips;
+    }
+
+    /// <summary>One switch chip in a <see cref="ChipGroup"/>: its emblem label, then the toggle.</summary>
+    public Grid Chip(string key, Func<AppSettings, bool> get, Action<AppSettings, bool> set, UniformGrid into)
+    {
+        var box = Switch();
+        var chip = new Grid { Tag = key, Background = Brushes.Transparent, Margin = new Thickness(0, 4, 22, 4), ColumnDefinitions = new ColumnDefinitions("Auto,Auto") };
+        var label = Label(key);
+        label.Margin = new Thickness(0, 0, 8, 0);
+        Grid.SetColumn(box, 1);
+        chip.Children.Add(label);
+        chip.Children.Add(box);
+        WireSwitch(box, get, set);
+        _refresh.Add(() =>
+        {
+            label.Text = Loc.Get(key);
+            label.IsOn = box.IsChecked == true;
+            AutomationPropertiesName(box, label.Text ?? key);
+        });
+        into.Children.Add(chip);
+        return chip;
     }
 
     /// <summary>A slider row; <paramref name="set"/> gets the raw value and clamps it in Core.</summary>
@@ -136,12 +178,9 @@ public sealed class SuperOptionRows : StackPanel
             Minimum = min, Maximum = max, SmallChange = step, LargeChange = large > 0 ? large : step,
             TickFrequency = step, IsSnapToTickEnabled = true, Margin = new Thickness(14, 0), VerticalAlignment = VerticalAlignment.Center,
         };
-        var value = new TextBlock
-        {
-            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
-            Foreground = Brushes.HotPink, FontWeight = FontWeight.Bold,
-        };
-        var row = Row(key, tip, slider, value, "120,*,56", into);
+        var value = new RowValue();
+        var look = SuperRowLooks.For(key);
+        var row = Row(key, tip, slider, value, into, out var label);
         slider.ValueChanged += (_, e) =>
         {
             if (_loading) return;
@@ -154,34 +193,36 @@ public sealed class SuperOptionRows : StackPanel
             var s = CoreSettings.Current;
             slider.Value = get(s);
             value.Text = text(s);
+            value.Unit = look?.UnitKey is { } unit ? Loc.Get(unit) : string.Empty;
+            label.Value = (look?.Value ?? SuperRowValue.None) switch
+            {
+                SuperRowValue.Raw => slider.Value,
+                SuperRowValue.Inverse => RowFraction.Inverse.Fraction(new object?[] { slider.Value, slider.Maximum, slider.Minimum }),
+                _ => 0,
+            };
         });
         return row;
     }
 
-    /// <summary>An on/off row in the page's ToggleStyle.</summary>
+    /// <summary>An on/off row in the page's ToggleStyle; the label goes grey while it is off.</summary>
     public Grid Toggle(string key, Func<AppSettings, bool> get, Action<AppSettings, bool> set, bool tip = true, Panel? into = null)
     {
-        var box = new CheckBox { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
-        if (Application.Current?.TryFindResource("ToggleStyle", out var theme) == true && theme is ControlTheme ct) box.Theme = ct;
-        var row = Row(key, tip, box, null, "*,Auto", into);
-        box.IsCheckedChanged += (_, _) =>
-        {
-            if (_loading) return;
-            set(CoreSettings.Current, box.IsChecked == true);
-            CoreSettings.Save();
-            Refresh();
-        };
-        _refresh.Add(() => box.IsChecked = get(CoreSettings.Current));
+        var box = Switch();
+        box.HorizontalAlignment = HorizontalAlignment.Right;
+        var row = Row(key, tip, box, null, into, out var label);
+        label.Margin = new Thickness(0, 0, 12, 0);
+        WireSwitch(box, get, set);
+        _refresh.Add(() => label.IsOn = box.IsChecked == true);
         return row;
     }
 
-    /// <summary>A drop-down row; items are rebuilt on every refresh (names follow the language).</summary>
+    /// <summary>A drop-down row (RowComboBoxStyle); items are rebuilt on every refresh (names follow the language).</summary>
     public Grid Combo(string key, Func<IEnumerable<(string Label, string Tag)>> items, Func<AppSettings, string> get,
         Action<AppSettings, string> set, bool tip = true, Panel? into = null)
     {
         var combo = new ComboBox { Width = 180, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
-        if (Application.Current?.TryFindResource("DarkComboBoxStyle", out var theme) == true && theme is ControlTheme ct) combo.Theme = ct;
-        var row = Row(key, tip, combo, null, "*,Auto", into);
+        if (Application.Current?.TryFindResource("RowComboBoxStyle", out var theme) == true && theme is ControlTheme ct) combo.Theme = ct;
+        var row = Row(key, tip, combo, null, into, out _);
         combo.SelectionChanged += (_, _) =>
         {
             if (_loading || combo.SelectedItem is not ComboBoxItem { Tag: string tag }) return;
@@ -203,14 +244,64 @@ public sealed class SuperOptionRows : StackPanel
         return row;
     }
 
-    private Grid Row(string key, bool tip, Control input, Control? value, string columns, Panel? into)
+    private static CheckBox Switch()
     {
-        var row = new Grid { MinHeight = 36, ColumnDefinitions = new ColumnDefinitions(columns), Tag = key, Background = Brushes.Transparent };
-        var title = new TextBlock
+        var box = new CheckBox { VerticalAlignment = VerticalAlignment.Center };
+        if (Application.Current?.TryFindResource("ToggleStyle", out var theme) == true && theme is ControlTheme ct) box.Theme = ct;
+        return box;
+    }
+
+    private void WireSwitch(CheckBox box, Func<AppSettings, bool> get, Action<AppSettings, bool> set)
+    {
+        box.IsCheckedChanged += (_, _) =>
         {
-            FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = Brushes.White,
-            VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap,
+            if (_loading) return;
+            set(CoreSettings.Current, box.IsChecked == true);
+            CoreSettings.Save();
+            Refresh();
         };
+        _refresh.Add(() => box.IsChecked = get(CoreSettings.Current));
+    }
+
+    /// <summary>The emblem label for <paramref name="key"/> (no emblem for a key WPF draws without one).</summary>
+    private static RowLabel Label(string key)
+    {
+        var label = new RowLabel();
+        if (SuperRowLooks.For(key) is { } look)
+        {
+            label.Emblem = look.Emblem;
+            label.Subject = look.Subject;
+        }
+        return label;
+    }
+
+    /// <summary>The OptionRow theme (MinHeight 46) on a row grid, and the same floor set locally.</summary>
+    private static void WearOptionRow(Grid row)
+    {
+        if (Application.Current?.TryFindResource("OptionRow", out var theme) == true && theme is ControlTheme ct) row.Theme = ct;
+        row.MinHeight = RowFonts.RowMinHeight;   // the theme's own floor, also before the row is styled
+    }
+
+    /// <summary>
+    /// One option row as WPF 7.4.5 writes it: a slider row is <c>Auto (min 120, shared "RowLabel") | * | Auto (min 56)</c>
+    /// with the RowValue last; a switch or drop-down row is <c>* | Auto</c>.
+    /// </summary>
+    private Grid Row(string key, bool tip, Control input, RowValue? value, Panel? into, out RowLabel label)
+    {
+        var row = new Grid { Tag = key, Background = Brushes.Transparent };
+        WearOptionRow(row);
+        if (value != null)
+        {
+            row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto) { MinWidth = 120, SharedSizeGroup = "RowLabel" });
+            row.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
+            row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto) { MinWidth = 56 });
+        }
+        else
+        {
+            row.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
+            row.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        }
+        var title = Label(key);
         Grid.SetColumn(input, 1);
         row.Children.Add(title);
         row.Children.Add(input);
@@ -218,10 +309,11 @@ public sealed class SuperOptionRows : StackPanel
         _refresh.Add(() =>
         {
             title.Text = Loc.Get(key);
-            AutomationPropertiesName(input, title.Text);
+            AutomationPropertiesName(input, title.Text ?? key);
             if (tip) ToolTip.SetTip(row, Loc.Get("tooltip_" + key));
         });
         (into ?? this).Children.Add(row);
+        label = title;
         return row;
     }
 
