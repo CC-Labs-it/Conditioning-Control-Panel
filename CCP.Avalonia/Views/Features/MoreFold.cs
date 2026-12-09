@@ -7,7 +7,7 @@ using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Threading;
+using ConditioningControlPanel.Avalonia.Controls.Fx;
 using ConditioningControlPanel.Avalonia.Localization;
 using ConditioningControlPanel.Services.Safety;
 
@@ -20,7 +20,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
     /// default, so a changed setting is never hidden.
     /// A click on the link plays an IN (fade + short rise) and an OUT (fade, then fold); Motion Off
     /// snaps, Gentle visuals lengthens the fade (the same clock as <see cref="OptionSection"/>). A host
-    /// setting IsOpen in code always snaps. Avalonia: the fades run on a 60 Hz DispatcherTimer and the
+    /// setting IsOpen in code always snaps. Avalonia: the fades run on a frame-locked FrameClock and the
     /// rise on a TranslateTransform only where the row has no transform of its own (WPF DoubleAnimation
     /// with FillBehavior.Stop, so a row's own opacity is handed back at the end).
     /// </summary>
@@ -38,7 +38,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
 
         private bool _animateNext;
         private int _gen;
-        private DispatcherTimer? _timer;
+        private FrameClock? _timer;
+        private Action? _step;
         /// <summary>Rows mid-fade, with the opacity each had of its own before the fade took it.</summary>
         private readonly Dictionary<Control, double> _fading = new();
         private const int InMs = 200, OutMs = 140, RiseDip = 8;
@@ -93,7 +94,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             int ms = _animateNext ? Ms(IsOpen ? InMs : OutMs) : 0;
             _gen++;
             _timer?.Stop();
-            _timer = null;
+            _step = null;
             if (ms <= 0)
             {
                 EndFades();
@@ -148,10 +149,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             }
             var watch = Stopwatch.StartNew();
             int riseMs = open ? ms + 40 : ms;
-            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
-            timer.Tick += (_, _) =>
+            _step = () =>
             {
-                if (gen != _gen) { timer.Stop(); return; }
+                if (gen != _gen) return;
                 double el = watch.Elapsed.TotalMilliseconds;
                 double t = Math.Clamp(el / ms, 0, 1);
                 double tr = Math.Clamp(el / riseMs, 0, 1);
@@ -163,12 +163,17 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
                     if (rise != null) rise.Y = RiseDip * (1 - er);
                 }
                 if (t < 1 || tr < 1) return;
-                timer.Stop();
+                _timer?.Stop();
+                _step = null;
                 if (!open) foreach (var (row, _, _, _) in rows) row.IsVisible = false;
                 EndFades();
             };
-            _timer = timer;
-            timer.Start();
+            if (_timer == null)
+            {
+                _timer = new FrameClock(this) { Interval = TimeSpan.FromMilliseconds(16) };
+                _timer.Tick += (_, _) => _step?.Invoke();
+            }
+            _timer.Start();
         }
     }
 }
