@@ -232,8 +232,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     var title = Loc.Get("title_update_failed");
                     var message = Loc.GetF("msg_update_install_failed", outcome.Version, CoreReleaseContent.AppVersion);
                     // WPF StartupPresenter.cs:401 reads IsLoaded, true in the tray: a hidden panel still gets the report.
-                    StartupLadder.EnqueueModal("failed-update-report", 10, () => new UpdateFailedDialog(title, message) { Topmost = true }
-                        .ShowDialogSafe(shell), () => UpdateFailedDialog.ShowFor(shell, title, message));
+                    StartupLadder.EnqueueModal("failed-update-report", 10, () => UpdateFailedDialog.ShowForAsync(shell, title, message),
+                        () => UpdateFailedDialog.ShowFor(shell, title, message));
                 }
                 _ = QueueBrowserResetNoticeAsync(shell, () => closed);
                 _ = QueueHomeProfileNoticeAsync(shell, () => closed);

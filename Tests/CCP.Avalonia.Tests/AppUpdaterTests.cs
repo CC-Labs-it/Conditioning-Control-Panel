@@ -276,6 +276,41 @@ public sealed class AppUpdaterTests
         });
     }
 
+    // WPF UpdateFailedDialog.ShowFor (:46-77) via OfferManualUpdateDownload (App.xaml.cs:5683-5687): Topmost, centred
+    // on a visible owner, else on the screen with no owner; the ladder's turn lasts until it closes (WPF ShowDialog).
+    [Fact]
+    public Task TheFailedUpdateReportIsPlacedAsWpfPlacesIt() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .SetupWithoutStarting();
+        var owner = new Window();
+        ConditioningControlPanel.Avalonia.Views.Dialogs.UpdateFailedDialog? opened = null;
+        using var watch = Window.WindowOpenedEvent.AddClassHandler<Window>((w, _) =>
+        {
+            if (w is ConditioningControlPanel.Avalonia.Views.Dialogs.UpdateFailedDialog d) opened = d;
+        });
+        try
+        {
+            foreach (var visible in new[] { true, false })
+            {
+                owner.Show();
+                if (!visible) owner.Hide();
+                opened = null;
+                var report = ConditioningControlPanel.Avalonia.Views.Dialogs.UpdateFailedDialog.ShowForAsync(owner, "title", "message");
+                var dialog = Assert.IsType<ConditioningControlPanel.Avalonia.Views.Dialogs.UpdateFailedDialog>(opened);
+                Assert.True(dialog.Topmost);
+                Assert.Equal(visible ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen, dialog.WindowStartupLocation);
+                Assert.Equal(visible ? owner : null, dialog.Owner);
+                Assert.False(report.IsCompleted);
+                dialog.Close();
+                await report.WaitAsync(TimeSpan.FromSeconds(5));
+            }
+        }
+        finally { opened?.Close(); owner.Close(); }
+    });
+
     // WPF App.xaml.cs:5627 + StartupPresenter.cs:402-409: a panel started in the tray is loaded, so the update offer
     // still comes up; with no window on screen it opens ownerless, on its own taskbar entry.
     [Fact]
