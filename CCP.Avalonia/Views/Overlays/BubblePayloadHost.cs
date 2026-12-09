@@ -45,12 +45,20 @@ internal static class BubblePayloadHost
     // that leaves out its own overlay windows, so the drain is the milky veil FirstShowEffects.cs:89-99 uses
     // (docs/avalonia-decisions.html#2026-11-24-bubble-brain-drain-veil).
     private static readonly List<TintOverlayWindow> MeltWindows = new();
-    private static IDisposable? _meltTimer;
+    private static readonly List<IDisposable> _meltTimers = new();
     private static int _meltGeneration;
+    // WPF OverlayService.cs:34,42: timed holds and one sustained (Deeper band) hold share the one drain;
+    // it closes when the last of them lets go, or at once on panic (Stop -> StopMelt).
+    private static int _drainTimedHolds;
+    private static bool _drainSustained;
     internal static bool MeltActive { get; private set; }
+    internal static bool DrainSustained => _drainSustained;
     internal static IReadOnlyList<TintOverlayWindow> Melt => MeltWindows;
     internal static Func<bool> UserDrainUp = () => Platform.BrainDrainPlayer.Instance?.IsRunning == true;
     internal static bool SkipPlatformChecksForTests;
+    /// <summary>The veil's own platform gate (OpenVeil below): Windows always, Linux only with an X display.</summary>
+    internal static bool DrainVeilCanRun => SkipPlatformChecksForTests || DrainVeilPlatform();
+    internal static Func<bool> DrainVeilPlatform = () => Platform.X11Overlay.IsAvailable;
 
     internal static void BrainDrainMelt(Visual host)
     {
@@ -59,11 +67,61 @@ internal static class BubblePayloadHost
         var strength = CoreSettings.Current.BrainDrainBlurStrength;
         if (BrainDrainVisualPolicy.IsSilent(strength))
         { Log.Information("Bubble: brain drain pop paid XP only - the blur dial is at 0"); return; }
-        if (!SkipPlatformChecksForTests && !Platform.X11Overlay.IsAvailable) return;
-        MeltActive = true;
-        var generation = ++_meltGeneration;
         // FirstShowEffects.cs:89: 70/255 at the dial's 70, so the veil scales the same way.
-        var alpha = BrainDrainBubble.OverlayOpacity(strength) * 0.4;
+        if (!OpenVeil(host, BrainDrainBubble.OverlayOpacity(strength) * 0.4)) return;
+        Log.Debug("Bubble: brain drain {Kind} veil for {Ms} ms", BrainDrainBubble.OverlayKindFor(CoreSettings.Current.MotionLevel), BrainDrainBubble.OverlayMs);
+        AddTimedHold(BrainDrainBubble.OverlayMs);
+    }
+
+    // WPF RealActionDispatcher.cs:226-273 -> OverlayService.cs:1009-1010,1101-1106 (timed), :1213-1251 (sustained),
+    // :1291-1296 (hide), :1340-1346 (ramp): a Deeper "braindrain" / "braindrain_melt" band. WPF hands the band's
+    // 0..1 opacity to StartBrainDrainBlur as its strength; the veil takes it the way the bubble's
+    // OverlayOpacity does (x 0.4). A drain the user already runs wins, as StartBrainDrainBlur early-returns.
+    private static double DeeperAlpha(double opacity) => Math.Clamp(opacity, 0.01, 1) * 0.4;
+    internal static void DeeperDrainTimed(Visual host, int durationMs, double opacity)
+    {
+        if (UserDrainUp() || !OpenVeil(host, DeeperAlpha(opacity))) return;
+        AddTimedHold(durationMs);
+    }
+    internal static void DeeperDrainHold(Visual host, double opacity)
+    {
+        if (UserDrainUp() || !OpenVeil(host, DeeperAlpha(opacity))) return;
+        _drainSustained = true;
+    }
+    /// <summary>A ramp repaints a live hold and never reopens a released one (WPF OverlayService.cs:1247,1319-1362).</summary>
+    internal static bool DeeperDrainRamp(double opacity)
+    {
+        if (!_drainSustained || !MeltActive) return false;
+        foreach (var w in MeltWindows) w.SetTint(236, 228, 244, DeeperAlpha(opacity));
+        return true;
+    }
+    internal static void DeeperDrainRelease()
+    {
+        _drainSustained = false;
+        if (MeltActive && _drainTimedHolds <= 0) StopMelt();
+    }
+
+    private static void AddTimedHold(int ms)
+    {
+        var generation = _meltGeneration;
+        _drainTimedHolds++;
+        IDisposable? timer = null;
+        timer = DispatcherTimer.RunOnce(() =>
+        {
+            if (timer != null) _meltTimers.Remove(timer);
+            if (generation != _meltGeneration) return;
+            if (--_drainTimedHolds <= 0 && !_drainSustained) StopMelt();
+        }, TimeSpan.FromMilliseconds(Math.Max(50, ms)));
+        _meltTimers.Add(timer);
+    }
+
+    /// <summary>Opens the veil on the content screens, or retints the open one. False when it cannot show.</summary>
+    private static bool OpenVeil(Visual host, double alpha)
+    {
+        if (MeltActive) { foreach (var w in MeltWindows) w.SetTint(236, 228, 244, alpha); return true; }
+        if (!DrainVeilCanRun) return false;
+        MeltActive = true;
+        ++_meltGeneration;
         // WPF Compositor/BrainDrainLayer.cs:397-403 / Notifications/OverlayService.cs:2407-2414: only the "Show content on" screens.
         var screens = Features.ScreenList.Enumerate(host);
         var s = CoreSettings.Current;
@@ -84,18 +142,18 @@ internal static class BubblePayloadHost
                 Dispatcher.UIThread.Post(() => { if (MeltWindows.Contains(w)) w.Opacity = 1; });
             }
             if (!SkipPlatformChecksForTests && (!Platform.X11Overlay.SetClickThrough(w, true)
-                || w.ActualTransparencyLevel == WindowTransparencyLevel.None)) { StopMelt(); return; }
+                || w.ActualTransparencyLevel == WindowTransparencyLevel.None)) { StopMelt(); return false; }
         }
-        Log.Debug("Bubble: brain drain {Kind} veil for {Ms} ms", BrainDrainBubble.OverlayKindFor(CoreSettings.Current.MotionLevel), BrainDrainBubble.OverlayMs);
-        _meltTimer?.Dispose();
-        _meltTimer = DispatcherTimer.RunOnce(() => { if (generation == _meltGeneration) StopMelt(); }, TimeSpan.FromMilliseconds(BrainDrainBubble.OverlayMs));
+        return true;
     }
 
     private static void StopMelt()
     {
         _meltGeneration++;
-        _meltTimer?.Dispose();
-        _meltTimer = null;
+        foreach (var t in _meltTimers) t.Dispose();
+        _meltTimers.Clear();
+        _drainTimedHolds = 0;
+        _drainSustained = false;
         MeltActive = false;
         foreach (var w in MeltWindows)
         {
