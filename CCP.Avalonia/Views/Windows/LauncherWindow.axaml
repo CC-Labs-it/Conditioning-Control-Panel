@@ -491,24 +491,25 @@
             </CheckBox>
             </Grid>
         </Border>
-
-        <!-- Lockdown veil (WPF LauncherWindow.xaml:597): the launcher waits, it never argues. Over every
-             row, title bar included; LauncherWindow.Veil.cs toggles it, breathes it and swallows keys. -->
-        <Border x:Name="LockdownVeil" Grid.RowSpan="3" Background="#D9070310" IsVisible="False" Focusable="True">
-            <Panel>
-                <Border x:Name="LockdownVignette" IsHitTestVisible="False"/>
-                <TextBlock x:Name="LockdownText" Text="{loc:Str launcher_lockdown_veil}"
-                           HorizontalAlignment="Center" VerticalAlignment="Center"
-                           FontFamily="Fredoka, Segoe UI" FontSize="22" Foreground="{DynamicResource TextLightBrush}"
-                           TextWrapping="Wrap" MaxWidth="520" TextAlignment="Center"/>
-            </Panel>
-        </Border>
     </Grid>
 
     <Canvas x:Name="ShockwaveCanvas" IsHitTestVisible="False" ClipToBounds="True"/>
     <!-- WPF LauncherWindow.xaml:626: the cursor's sparkle trail (LauncherWindow.Trail.cs) -->
     <Canvas x:Name="TrailCanvas" IsHitTestVisible="False"/>
     <fx:AmbientFxCanvas x:Name="BurstLayer" IsHitTestVisible="False"/>
+
+    <!-- Lockdown veil (WPF LauncherWindow.xaml:597-630): the launcher waits, it never argues. The top layer over
+         every row (title bar included) and over the shockwave, trail and burst canvases, outside the shaking content
+         (the counter sheet mounts under it); LauncherWindow.Veil.cs toggles it, breathes it and swallows keys. -->
+    <Border x:Name="LockdownVeil" Background="#D9070310" IsVisible="False" Focusable="True">
+        <Panel>
+            <Border x:Name="LockdownVignette" IsHitTestVisible="False"/>
+            <TextBlock x:Name="LockdownText" Text="{loc:Str launcher_lockdown_veil}"
+                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                       FontFamily="Fredoka, Segoe UI" FontSize="22" Foreground="{DynamicResource TextLightBrush}"
+                       TextWrapping="Wrap" MaxWidth="520" TextAlignment="Center"/>
+        </Panel>
+    </Border>
 
     <Panel x:Name="EdgeHost" IsHitTestVisible="False">
         <Border x:Name="EdgeGlow" BorderBrush="{DynamicResource PinkBrush}" BorderThickness="10" CornerRadius="8" Opacity="0.3">
