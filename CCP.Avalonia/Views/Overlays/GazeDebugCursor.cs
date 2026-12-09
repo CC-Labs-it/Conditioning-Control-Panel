@@ -12,7 +12,8 @@ using ConditioningControlPanel.Avalonia.Platform;
 namespace ConditioningControlPanel.Avalonia.Views.Overlays;
 
 // WPF Services/Tracking/GazeDebugCursorService.cs:159, 203, 270, 332, 423: overlay, feed, face loss, trail, dot.
-// ponytail: this row has one requester; Focus Gaze's shared requester is not ported.
+// WPF's Show/Hide reference count has one caller, the Lab "debug-toggle" (MainWindow.LabTab.cs:1311/1316); Focus Gaze
+// only tints it (GazeFocusService SetLocked), as GazeFocus.cs does here, so one requester is the whole contract.
 // Draw with Avalonia primitives instead of mutable cross-thread Skia resources.
 internal sealed class GazeDebugCursor : Window
 {
