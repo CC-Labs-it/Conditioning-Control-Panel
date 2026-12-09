@@ -237,6 +237,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 remoteMediaRatio = Math.Clamp(s.RemoteMediaRatio / 100.0, 0, 1),
                 protectBrowserVideo = s.ProtectBrowserVideoPlayback, presenceShare = s.ArcademyPresenceShare,
                 motionLevel = ArcademyMotion(), reducedMotion = ArcademyMotion() != 2,
+                // WPF :758: the room lit down under any tier below Quality (this head's live tier, WPF PerformanceProfile.CurrentTier).
+                performanceMode = ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.CurrentTier != PerformanceTier.Quality,
+                overrideCalendar = ArcademyOverrideCalendar(),   // WPF :776
                 utcDateSeed = DateTime.UtcNow.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
                 localDate = DateTime.Now.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
                 settings = ArcademySettingsBag(Parse(s.ArcademySettingsJson)), keybinds = Parse(s.ArcademyKeybindsJson),
@@ -244,6 +247,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 panicKey = s.PanicKey, panicKeyEnabled = s.PanicKeyEnabled, profile = ArcademyProfile(s),
                 subject = ArcademySubject(s),   // WPF :797, the annex terminal's subject file
             };
+        }
+
+        /// <summary>WPF LoadOverrideCalendar (:1713): the cached server calendar beside the user data, or null for
+        /// the seeded timetable (the designed offline fallback).</summary>
+        internal static JObject? ArcademyOverrideCalendar()
+        {
+            try
+            {
+                var path = System.IO.Path.Combine(CorePaths.UserData, "arcademy_calendar.json");
+                return System.IO.File.Exists(path) ? JObject.Parse(System.IO.File.ReadAllText(path)) : null;
+            }
+            catch (Exception ex) { Log.Debug("[Arcademy] override calendar unreadable: {E}", ex.Message); return null; }
         }
 
         // WPF ArcademyHostService.cs:1209-1228: names of the bundled flat mp3 samples.

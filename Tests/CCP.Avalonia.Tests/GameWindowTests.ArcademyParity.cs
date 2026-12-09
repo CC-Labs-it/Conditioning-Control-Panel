@@ -180,6 +180,38 @@ public sealed partial class GameWindowTests
     }
 
     [Fact]
+    public void Arcademy_Init_CarriesPerformanceModeAndTheOverrideCalendar()
+    {
+        var path = Path.Combine(CorePaths.UserData, "arcademy_calendar.json");
+        try
+        {
+            // No cached calendar: null, the seeded timetable (WPF :1718).
+            var plain = ArcademyInitOf(ArcademyReadyFrames(() =>
+            {
+                if (File.Exists(path)) File.Delete(path);
+                CoreSettings.Current.PerformanceMode = false; CoreSettings.Current.AutoPerformanceMode = false;
+            }));
+            Assert.Equal(JTokenType.Null, plain["overrideCalendar"]!.Type);
+            Assert.Equal(ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.CurrentTier != PerformanceTier.Quality,
+                (bool)plain["performanceMode"]!);
+
+            // A cached calendar rides through; Performance mode lights the room down (WPF :758).
+            var dressed = ArcademyInitOf(ArcademyReadyFrames(() =>
+            {
+                File.WriteAllText(path, "{\"weeks\":[{\"id\":\"exam\"}]}");
+                CoreSettings.Current.PerformanceMode = true;
+            }));
+            Assert.Equal("exam", (string?)dressed["overrideCalendar"]!["weeks"]![0]!["id"]);
+            Assert.True((bool)dressed["performanceMode"]!);
+
+            // An unreadable file is the seeded timetable, never a failed init.
+            File.WriteAllText(path, "{not json");
+            Assert.Null(GameWindow.ArcademyOverrideCalendar());
+        }
+        finally { if (File.Exists(path)) File.Delete(path); CoreSettings.Current.PerformanceMode = false; }
+    }
+
+    [Fact]
     public void Arcademy_PageServer_AnswersModAudioClipsOnly()
     {
         var mod = Directory.CreateTempSubdirectory("arc-mod-").FullName;
