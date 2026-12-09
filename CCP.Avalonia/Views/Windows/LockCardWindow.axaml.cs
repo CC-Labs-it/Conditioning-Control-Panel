@@ -1112,7 +1112,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private void ShowWithGentle()
         {
             if (GentleVisuals.On) Opacity = 0;
-            Show();
+            // WPF LockCardWindow.xaml.cs:1750-1751: a wedge inside the fullscreen Show names this card in the hang report.
+            using (Platform.VideoDiag.UiScope("LockCardWindow.Show(fullscreen layered)"))
+            using (Platform.HangContext.Scope("lockCard.show"))
+                Show();
             if (!GentleVisuals.On) return;
             var duration = TimeSpan.FromMilliseconds(GentleVisuals.RiseMs(GentleVisuals.FadeMs(0)));
             Transitions = new Transitions { new DoubleTransition { Property = OpacityProperty, Duration = duration } };

@@ -28,9 +28,15 @@ internal static class RenderLabels
     }
 
     /// <summary>WPF App.xaml.cs:462-464 with App.RenderFlag (:1143-1147): a flag read never throws.</summary>
-    internal static string ActiveModHeader(string mod) => ModHeader(mod,
-        Flag(() => CoreSettings.Current.UnifiedOverlayHost, false),
-        Flag(() => CoreSettings.Current.AutoPerformanceMode, true));
+    internal static string ActiveModHeader(string mod) => ModHeader(mod, CompositorEnabled, AutoPerformance);
+
+    /// <summary>WPF App.CompositorEnabled read through App.RenderFlag (false when the read throws). Also the
+    /// hang report's <c>renderer=</c> line (WPF HangContext.cs:252).</summary>
+    internal static bool CompositorEnabled => Flag(() => CoreSettings.Current.UnifiedOverlayHost, false);
+
+    /// <summary>WPF <c>Settings.Current.AutoPerformanceMode ?? true</c>: the bug report header and the hang
+    /// report's <c>autoPerformance=</c> line (WPF HangContext.cs:253).</summary>
+    internal static bool AutoPerformance => Flag(() => CoreSettings.Current.AutoPerformanceMode, true);
 
     private static bool Flag(Func<bool> read, bool fallback)
     {

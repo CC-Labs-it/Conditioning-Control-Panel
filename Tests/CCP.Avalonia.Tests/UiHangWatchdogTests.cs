@@ -13,6 +13,9 @@ public class UiHangWatchdogTests : IDisposable
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "ccp-hang-" + Guid.NewGuid().ToString("N"));
     private string Sentinel => Path.Combine(_dir, "ui_hang.pending");
 
+    // The stack capture is its own test class (UiThreadStackCaptureTests); here a stub keeps each report instant.
+    private static UiHangWatchdog Dog(string dir) => new(dir) { CaptureStacks = _ => "(stub stack)" };
+
     public void Dispose()
     {
         try { Directory.Delete(_dir, recursive: true); } catch { }
@@ -30,7 +33,7 @@ public class UiHangWatchdogTests : IDisposable
     [Fact]
     public async System.Threading.Tasks.Task BeatsBetweenStartupStepsKeepTheStartupBudgetUntilStartupEnds()
     {
-        var dog = new UiHangWatchdog(_dir);
+        var dog = Dog(_dir);
         dog.Beat();   // a frame between two steps behind the splash
         Assert.False(dog.Started);
         Assert.False(UiHangWatchdog.IsHung(30_000, dog.Started));   // a slow cold step is not a hang
@@ -48,7 +51,7 @@ public class UiHangWatchdogTests : IDisposable
     [Fact]
     public void AHangWritesOneReportAndSentinelPerEpisodeAndRecoveryDisarmsIt()
     {
-        var dog = new UiHangWatchdog(_dir);
+        var dog = Dog(_dir);
         dog.Observe(12_000, started: true);
         dog.Observe(15_000, started: true);   // same episode: no second report
 
@@ -67,7 +70,7 @@ public class UiHangWatchdogTests : IDisposable
     [Fact]
     public void ReportsAreCappedPerSessionAndTheNewestFourKept()
     {
-        var dog = new UiHangWatchdog(_dir);
+        var dog = Dog(_dir);
         for (int i = 0; i < UiHangWatchdog.MaxReportsPerSession; i++)
         {
             var path = dog.WriteHangReport(20_000, startedPumping: false);
@@ -86,13 +89,13 @@ public class UiHangWatchdogTests : IDisposable
     public void APruneThatCannotListTheFolderDoesNotThrowIntoTheReport()
     {
         // WPF CleanupOldReports has its own try: a pruning failure must not skip the log line and the dump.
-        new UiHangWatchdog(Path.Combine(_dir, "missing")).PruneReports();
+        Dog(Path.Combine(_dir, "missing")).PruneReports();
     }
 
     [Fact]
     public void TheNextLaunchReplaysTheSentinelOnceAtErrorAndCleanExitClearsIt()
     {
-        new UiHangWatchdog(_dir).Observe(30_000, started: true);
+        Dog(_dir).Observe(30_000, started: true);
         var sink = new ListSink();
         var logger = new Serilog.LoggerConfiguration().WriteTo.Sink(sink).CreateLogger();
 
@@ -105,7 +108,7 @@ public class UiHangWatchdogTests : IDisposable
         Assert.Contains("silence    : 30s", e.RenderMessage());
         Assert.False(File.Exists(Sentinel));
 
-        new UiHangWatchdog(_dir).Observe(30_000, started: true);
+        Dog(_dir).Observe(30_000, started: true);
         UiHangWatchdog.ClearSentinelOnCleanExit(_dir);
         Assert.False(File.Exists(Sentinel));
     }
