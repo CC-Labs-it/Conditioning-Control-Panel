@@ -23,10 +23,16 @@ public sealed class StudioSolidModeLocTests
                 localization.SetLanguage("de");
                 UserControl panel = bubblePop ? new BubblePopFeatureControl() : new SubliminalFeatureControl();
                 var row = Assert.IsType<Grid>(panel.FindControl<Control>(option)!.Parent);
-                var label = Assert.IsType<TextBlock>(row.Children[0]);
+                // Readable Rows (WPF 7.4.5): the label is a RowLabel; Subliminal still wears its pre-7.4 TextBlock until its port.
+                var text = row.Children[0] switch
+                {
+                    global::ConditioningControlPanel.Avalonia.Controls.Rows.RowLabel rl => rl.Text,
+                    TextBlock tb when !bubblePop => tb.Text,
+                    var other => $"unexpected label {other.GetType().Name}",
+                };
 
                 Assert.Multiple(
-                    () => Assert.Equal(Loc.Get(labelKey), label.Text),
+                    () => Assert.Equal(Loc.Get(labelKey), text),
                     () => Assert.Equal(Loc.Get(tooltipKey), ToolTip.GetTip(row) as string));
             }
             finally

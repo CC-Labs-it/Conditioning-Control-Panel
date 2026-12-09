@@ -39,6 +39,7 @@ public sealed class StudioRowsR1Tests
     {
         "Flash" => new FlashFeatureControl(),
         "Visuals" => new VisualsFeatureControl(),
+        "BubblePop" => new BubblePopFeatureControl(),
         _ => throw new ArgumentOutOfRangeException(nameof(page)),
     };
 
@@ -46,6 +47,7 @@ public sealed class StudioRowsR1Tests
     [Theory]
     [InlineData("Flash", 23)]
     [InlineData("Visuals", 6)]
+    [InlineData("BubblePop", 17)]
     public Task Page_reads_as_its_WPF_rows(string page, int rowLabels) => AvaloniaTestDispatcher.RunAsync(() =>
     {
         Boot();

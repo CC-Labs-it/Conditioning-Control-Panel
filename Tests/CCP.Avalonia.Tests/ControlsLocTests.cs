@@ -61,6 +61,7 @@ public sealed class ControlsLocTests
     private static string ContentText(ContentControl c) => c.Content switch
     {
         TextBlock tb => tb.Text ?? "",
+        global::ConditioningControlPanel.Avalonia.Controls.Rows.RowLabel rl => rl.Text ?? "",
         IconLabel il => il.Label.Text ?? "",
         _ => c.Content?.ToString() ?? "",
     };
@@ -76,10 +77,10 @@ public sealed class ControlsLocTests
     public Task BubblePop_LabelsTooltipsAndTriggerTypes_FollowLanguage() => WithHost(() => new BubblePopFeatureControl(), c =>
     {
         SwitchLang("de");
-        Assert.Equal(Loc.Get("setting_speed"), ((Grid)c.FindControl<Slider>("SliderSpeed")!.Parent!).Children.OfType<TextBlock>().First().Text);
+        Assert.Equal(Loc.Get("setting_speed"), ((Grid)c.FindControl<Slider>("SliderSpeed")!.Parent!).Children.OfType<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowLabel>().First().Text);
         var triggerRow = (Grid)c.FindControl<CheckBox>("ChkTriggers")!.Parent!;
         Assert.Equal(Loc.Get("tooltip_trigger_bubbles"), ToolTip.GetTip(triggerRow));
-        Assert.Equal(Loc.Get("setting_trigger_bubbles"), triggerRow.Children.OfType<StackPanel>().First().Children.OfType<TextBlock>().First().Text);
+        Assert.Equal(Loc.Get("setting_trigger_bubbles"), triggerRow.Children.OfType<StackPanel>().First().Children.OfType<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowLabel>().First().Text);
         Assert.StartsWith("Vorsicht,", c.FindControl<TextBlock>("TxtTriggerEggHint")!.Text);
         Assert.Equal(Loc.Get("label_pink_filter_2"), ContentText(c.FindControl<CheckBox>("ChkTypePink")!));
         Assert.Equal(Loc.Get("label_spiral"), ContentText(c.FindControl<CheckBox>("ChkTypeSpiral")!));
@@ -89,7 +90,7 @@ public sealed class ControlsLocTests
             ("ChkTypeGlitch", "option_flash_exit_glitch"), ("ChkTypeVideo", "setting_video") })
         {
             var box = c.FindControl<CheckBox>(name)!;
-            Assert.IsType<TextBlock>(box.Content);
+            Assert.IsType<global::ConditioningControlPanel.Avalonia.Controls.Rows.RowLabel>(box.Content);
             Assert.Equal(Loc.Get(key), ContentText(box));
         }
     });
