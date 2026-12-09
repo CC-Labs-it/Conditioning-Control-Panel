@@ -790,12 +790,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
                 _localAudio = audio;
                 _audioEnded = () => Dispatcher.UIThread.Post(() =>
                 {
-                    if (ReferenceEquals(_localAudio, audio))
-                    {
-                        BtnStop_Click();
-                        _txtStatus.Text = Loc.Get("deeper_player_status_ended");
-                        NotifyPlaybackFinished();
-                    }
+                    if (ReferenceEquals(_localAudio, audio)) AudioPlayedToEnd();
                 });
                 _audioFailed = () => Dispatcher.UIThread.Post(() => { if (ReferenceEquals(_localAudio, audio)) AudioFailed(); });
                 audio.Ended += _audioEnded; audio.Failed += _audioFailed;
@@ -888,6 +883,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
         }
         private void AudioFailed() { StopAudio(suppressCompletion: true); _txtStatus.Text = Loc.Get("deeper_player_status_audio_failed"); UpdateStatusPill(); }
 
+        // WPF EnhancementPlayerWindow.xaml.cs:1223-1228 (HandlePlayerEnded): unbind the engine, show the play glyph
+        // and "ended". The clip stays loaded and the reader stays at its end, so the read-out and the playhead keep
+        // the end time (WPF's tick reads AudioFileReader.CurrentTime) until a seek, a Play or a Stop moves them.
+        private bool _audioHeldAtEnd;
+        private void AudioPlayedToEnd()
+        {
+            StopDeeper();
+            _isPlaying = false;
+            _audioHeldAtEnd = true;
+            if (_durationSec > 0) _currentSec = _durationSec;
+            _txtPlayPauseGlyph.Kind = IconKind.Play;
+            _txtCurrent.Text = FormatTime(_currentSec);
+            UpdatePlayhead(Fraction());
+            _txtStatus.Text = Loc.Get("deeper_player_status_ended");
+            UpdateStatusPill();
+            NotifyPlaybackFinished();
+        }
+
         private void StopAudio(bool suppressCompletion = false)
         {
             StopDeeper(suppressCompletion);
@@ -896,6 +909,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             var audio = _localAudio;
             _localAudio = null;
             _isPlaying = false;
+            _audioHeldAtEnd = false;
             _txtPlayPauseGlyph.Kind = IconKind.Play;
             if (audio == null) return;
             audio.Ended -= _audioEnded; audio.Failed -= _audioFailed;
@@ -1047,6 +1061,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             {
                 if (_localAudio == null) { LoadAudio(_audioPath, reuseWaveform: true); return; }
                 if (_waveformLoad is { IsCompleted: false }) { StopAudio(); LoadAudio(_audioPath, reuseWaveform: true); return; }
+                // WPF :723: after the end a Play replays the clip from its start.
+                if (!_isPlaying && _audioHeldAtEnd) { _audioHeldAtEnd = false; _currentSec = 0; }
                 try { if (_isPlaying) _localAudio.Pause(); else _localAudio.Play(); }
                 catch (Exception ex) { AudioFailed(); Log.Warning(ex, "Deeper audio start failed"); return; }
                 _isPlaying = !_isPlaying;
@@ -1171,7 +1187,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             if (_miniScrubbing) return;
 
             if (_isVideoMode) _ = PollVideoTimeAsync();
-            else if (_localAudio != null)
+            else if (_localAudio != null && !_audioHeldAtEnd)
             {
                 _currentSec = _localAudio.PositionSeconds;
                 _durationSec = _localAudio.DurationSeconds;
@@ -1340,6 +1356,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             if (w <= 0 || _durationSec <= 0) return;
             var frac = Math.Clamp(e.GetPosition(_waveformCanvas).X / w, 0, 1);
             // WPF EnhancementPlayerWindow.xaml.cs:1180.
+            _audioHeldAtEnd = false;
             if (_localAudio != null) _localAudio.PositionSeconds = frac * _durationSec;
             _currentSec = frac * _durationSec;
             TickDeeper();
@@ -1946,6 +1963,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Deeper
             // WPF EnhancementPlayerWindow.Mission3.cs:777-789 clamps audio to its duration.
             if (_localAudio != null)
             {
+                _audioHeldAtEnd = false;
                 _currentSec = Math.Clamp(_currentSec, 0, _durationSec);
                 _localAudio.PositionSeconds = _currentSec;
                 TickDeeper();

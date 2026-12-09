@@ -310,8 +310,19 @@ public sealed class DeeperPlayerAudioTests
             endedReplay.End();
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(IconKind.Play, win.FindControl<ConditioningControlPanel.Avalonia.Controls.IconGlyph>("TxtPlayPauseGlyph")!.Kind);
-            Assert.Equal("0:00", win.FindControl<TextBlock>("TxtCurrent")!.Text);
+            // WPF HandlePlayerEnded (player.xaml.cs:1223-1228) keeps the reader at its end: the read-out and the
+            // playhead stay at the end across ticks, the clip stays loaded, and Play replays it from the start.
+            Invoke(win, "UiTimer_Tick", null, EventArgs.Empty);
+            Assert.Equal("1:35", win.FindControl<TextBlock>("TxtCurrent")!.Text);
+            Assert.Equal(1.0, (double)typeof(EnhancementPlayerWindow).GetMethod("Fraction", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(win, null)!, 3);
             Assert.Equal(Loc.Get("deeper_player_status_ended"), win.FindControl<TextBlock>("TxtStatus")!.Text);
+            Assert.False(endedReplay.Disposed);
+            Click(win, "BtnPlayPause");
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(endedReplay.Playing);
+            Assert.Equal(3, count);
+            Invoke(win, "UiTimer_Tick", null, EventArgs.Empty);
+            Assert.Equal("0:00", win.FindControl<TextBlock>("TxtCurrent")!.Text);
         }
         finally
         {

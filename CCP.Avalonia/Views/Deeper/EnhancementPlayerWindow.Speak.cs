@@ -100,6 +100,7 @@ public partial class EnhancementPlayerWindow
         {
             if (!_valid) return;
             _player._currentSec = seconds;
+            _player._audioHeldAtEnd = false;
             if (_player._localAudio != null) _player._localAudio.PositionSeconds = seconds;
             if (_player._isVideoMode && _player._videoNavigated)
                 _ = _player._videoBrowser.InvokeScriptAsync(DeeperPreview.Invoke("l.currentTime=" + seconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + ";"));
@@ -109,7 +110,7 @@ public partial class EnhancementPlayerWindow
         private void SetPlaying(bool playing)
         {
             if (!_valid || _player._isPlaying == playing) return;
-            if (_player._localAudio is { } audio) { if (playing) audio.Play(); else audio.Pause(); }
+            if (_player._localAudio is { } audio) { if (playing) { _player._audioHeldAtEnd = false; audio.Play(); } else audio.Pause(); }
             else if (_player._isVideoMode && _player._videoNavigated)
                 _ = _player._videoBrowser.InvokeScriptAsync(DeeperPreview.Invoke(playing ? "l.play();" : "l.pause();"));
             else return;
