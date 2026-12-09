@@ -220,7 +220,10 @@ namespace ConditioningControlPanel.Avalonia.Platform
         /// <summary>WPF ResolveModelPaths (WebcamTrackingService.cs:856): all four files are there before the camera opens.</summary>
         private static bool ModelFilesPresent() =>
             new[] { "face_detection_short_range.onnx", "blazeface_anchors.json", "face_landmark.onnx", "iris_landmark.onnx" }
-                .All(f => File.Exists(Path.Combine(ModelDir, f)));
+                .All(f => ModelFileExists(Path.Combine(ModelDir, f)));
+
+        /// <summary>Tests let a missing file through so the model load itself fails (the ETW latch test).</summary>
+        internal static Func<string, bool> ModelFileExists = File.Exists;
 
         public event Action? OnBlink;
         public event Action? OnMouthOpen;
