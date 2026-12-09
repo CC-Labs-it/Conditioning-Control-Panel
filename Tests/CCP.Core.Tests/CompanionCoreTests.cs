@@ -63,8 +63,8 @@ public sealed class CompanionCoreTests : IDisposable
 
     [Theory]
     [InlineData(9, null, null)]
-    [InlineData(10, "Companion level up", "Circe reached Level 10.")]
-    [InlineData(CompanionProgress.MaxLevel, "Max level", "Circe has reached maximum level.")]
+    [InlineData(10, "Companion Level Up!", "Circe reached Level 10!")]
+    [InlineData(CompanionProgress.MaxLevel, "MAX LEVEL!", "Circe has reached maximum level!")]
     public void MilestoneRuleUsesTheSuppliedModAwareName(int level, string? title, string? body)
     {
         var notice = CompanionCore.MilestoneNotification("Circe", level);
@@ -216,8 +216,8 @@ public sealed class CompanionCoreLocalizationTests
             using (var fixture = new CompanionCoreTests())
             {
                 Assert.Equal("en", loc.CurrentLanguage);
-                Assert.Equal("Companion level up", CompanionCore.MilestoneNotification("Circe", 10)?.Title);
-                Assert.Equal("Max level", CompanionCore.MilestoneNotification("Circe", CompanionProgress.MaxLevel)?.Title);
+                Assert.Equal("Companion Level Up!", CompanionCore.MilestoneNotification("Circe", 10)?.Title);
+                Assert.Equal("MAX LEVEL!", CompanionCore.MilestoneNotification("Circe", CompanionProgress.MaxLevel)?.Title);
             }
             Assert.Equal("fr", loc.CurrentLanguage);
         }

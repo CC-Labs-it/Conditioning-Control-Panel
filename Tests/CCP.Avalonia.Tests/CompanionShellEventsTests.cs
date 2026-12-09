@@ -133,14 +133,14 @@ public sealed class CompanionShellEventsTests
             Assert.Empty(played);
             CompanionCore.AddCompanionXP(s.ActiveCompanionProgress.XPForNextLevel, "test");
             Dispatcher.UIThread.RunJobs();
-            Assert.Equal("Companion level up", Assert.Single(notices).Title);
-            Assert.EndsWith(" reached Level 10.", notices[0].Body);
+            Assert.Equal("Companion Level Up!", Assert.Single(notices).Title);
+            Assert.EndsWith(" reached Level 10!", notices[0].Body);
             Assert.Equal("level-up", Assert.Single(played).Tag);
             Assert.Equal(Math.Max(0.01f, (float)Math.Pow(0.5, 1.5) * 0.2625f), played[0].Volume);
             s.ActiveCompanionProgress.Level = CompanionProgress.MaxLevel - 1;
             CompanionCore.AddCompanionXP(s.ActiveCompanionProgress.XPForNextLevel, "test");
             Dispatcher.UIThread.RunJobs();
-            Assert.Equal("Max level", notices[1].Title);
+            Assert.Equal("MAX LEVEL!", notices[1].Title);
             Assert.Equal(2, played.Count);
             Assert.Equal(1, stops); // the new milestone cuts off the previous sound.
             PanicSurfaces.StopAll("test", shell);
