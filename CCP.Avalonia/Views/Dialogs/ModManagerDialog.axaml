@@ -127,28 +127,6 @@
             </Style>
         </ControlTheme>
 
-        <!-- The WPF close button used the stock template with a transparent background; Fluent's
-             stock Button paints a hover plate, so it gets the flat template too.
-             ponytail: local copy of ModManagerDialog.xaml:BtnClose, hoist when a second view
-             needs it. -->
-        <ControlTheme x:Key="ModCloseButton" TargetType="Button">
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <ControlTemplate TargetType="Button">
-                    <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="6"
-                            Padding="{TemplateBinding Padding}">
-                        <ContentPresenter Content="{TemplateBinding Content}"
-                                          ContentTemplate="{TemplateBinding ContentTemplate}"
-                                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </Border>
-                </ControlTemplate>
-            </Setter>
-            <Style Selector="^:pointerover /template/ Border#bd">
-                <Setter Property="Background" Value="#2A2A4A"/>
-            </Style>
-        </ControlTheme>
     </Window.Resources>
 
     <Border Background="{DynamicResource DarkerBgBrush}" CornerRadius="12" BorderBrush="{DynamicResource PinkBrush}" BorderThickness="2">
@@ -164,10 +142,10 @@
                 <Grid>
                     <TextBlock Text="{loc:Str dialog_customise}" Foreground="{DynamicResource PinkBrush}" FontSize="20" FontWeight="Bold"
                                VerticalAlignment="Center"/>
-                    <Button x:Name="BtnClose" Content="X" Theme="{StaticResource ModCloseButton}"
+                    <Button x:Name="BtnClose" Content="X" Theme="{StaticResource Aero2Button}"
                             HorizontalAlignment="Right" VerticalAlignment="Center"
-                            Foreground="{DynamicResource TextMutedBrush}" FontSize="16" FontWeight="Bold"
-                            Padding="8,2"
+                            Background="Transparent" Foreground="{DynamicResource TextMutedBrush}" FontSize="16" FontWeight="Bold"
+                            BorderThickness="0" Cursor="Hand" Padding="8,2"
                             Width="30" Height="30"/>
                 </Grid>
             </Border>
