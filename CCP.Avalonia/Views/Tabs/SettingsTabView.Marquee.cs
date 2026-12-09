@@ -15,7 +15,6 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Helpers;
-using ConditioningControlPanel.Avalonia.Views.Games;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
 
@@ -44,7 +43,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             }
             EventHandler onLanguage = (_, _) => StartIfLive();
             Action onGate = StartIfLive;
-            Action onGameOpen = () => { if (Dispatcher.UIThread.CheckAccess()) StartIfLive(); else Dispatcher.UIThread.Post(StartIfLive); };
             void Teardown(object? _, EventArgs __)
             {
                 if (!hooked && top == null) return;
@@ -52,7 +50,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 if (top != null) { top.Closed -= Teardown; top = null; }
                 LocalizationManager.Instance.LanguageChanged -= onLanguage;
                 AmbientFxCanvas.Env.MotionGateChanged -= onGate;
-                GameWindow.OpenStateChanged -= onGameOpen;
                 reads.Disarm();
                 reads.Cancel();
                 strip.Stop();
@@ -66,7 +63,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 top.Closed += Teardown;
                 LocalizationManager.Instance.LanguageChanged += onLanguage;
                 AmbientFxCanvas.Env.MotionGateChanged += onGate;
-                GameWindow.OpenStateChanged += onGameOpen;
                 strip.Start();
             };
             MarqueeText.DetachedFromVisualTree += Teardown;
@@ -192,7 +188,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                     Reads?.Disarm();
                     return;
                 }
-                if (GameWindow.IsAnyOpen()) Reads?.Disarm();
                 var canvasWidth = _canvas.Bounds.Width;
                 if (canvasWidth <= 0) return;
 
@@ -207,13 +202,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 SegmentWidth = probe.DesiredSize.Width;
 
                 Transform.X = 0;
-                if (GameWindow.IsAnyOpen())   // lane perf: paused while a game window is open; keep interlude clock disarmed
-                {
-                    _text.Text = segment;
-                    Reads?.Cancel();
-                    Reads?.Disarm();
-                    return;
-                }
                 if (!AmbientFxCanvas.Env.AllowMarqueeScroll)   // lane perf: not parked by the CPU-render floor
                 {
                     _text.Text = segment;   // parked: one segment at the origin
