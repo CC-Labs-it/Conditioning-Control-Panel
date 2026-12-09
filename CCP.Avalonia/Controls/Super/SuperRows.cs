@@ -239,9 +239,13 @@ public sealed class SuperOptionRows : StackPanel
         {
             string current = get(CoreSettings.Current);
             combo.Items.Clear();
+            // WPF PinkFilterFeatureControl.Creep.cs:57-64 and SpiralFeatureControl.Pool.cs:53-61 give every row a
+            // local TextLight Foreground, which outranks the DarkComboBoxStyle row's TextSecondary at rest.
+            var fg = Application.Current?.TryFindResource("TextLightBrush", out var b) == true ? b as IBrush : null;
             foreach (var (label, tag) in items())
             {
                 var item = new ComboBoxItem { Content = label, Tag = tag };
+                if (fg != null) item.Foreground = fg;
                 combo.Items.Add(item);
                 if (tag == current || combo.SelectedItem == null) combo.SelectedItem = item;
             }

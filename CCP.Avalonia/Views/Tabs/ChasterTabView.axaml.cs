@@ -557,9 +557,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                 {
                     CmbLock.Items.Clear();
                     if (locks.All(l => l.Id != chosen))
-                        CmbLock.Items.Add(new ComboBoxItem { Content = Loc.Get("chaster_lock_pick"), IsSelected = true });
+                        CmbLock.Items.Add(new ComboBoxItem { Foreground = Brushes.Black, Content = Loc.Get("chaster_lock_pick"), IsSelected = true });
                     foreach (var l in locks)
-                        CmbLock.Items.Add(new ComboBoxItem { Content = TitleOf(l), Tag = l.Id, IsSelected = l.Id == chosen });
+                        CmbLock.Items.Add(new ComboBoxItem { Foreground = Brushes.Black, Content = TitleOf(l), Tag = l.Id, IsSelected = l.Id == chosen });
+                    // WPF selects the row whose IsSelected is set as it is added; an unrealized row here does not
+                    // reach the selection, which left the closed box blank. Select it by hand.
+                    CmbLock.SelectedItem = CmbLock.Items.OfType<ComboBoxItem>().FirstOrDefault(i => i.IsSelected);
                 }
                 finally { _loading = false; }
             }

@@ -5,6 +5,8 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Media;
+using Avalonia.VisualTree;
 using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
@@ -58,6 +60,50 @@ public sealed class QuizCategoryEditorTests
         QuizStore.SaveCustomCategory(e.Result!);   // what QuizWindow does on a true result
         return e.Result!;
     }
+
+    /// <summary>WPF QuizCategoryEditorWindow.xaml:97-109: a keyless ItemContainerStyle with no BasedOn drops the
+    /// implicit Inputs.xaml row, so the rows are the stock Aero2 template (square, 1px border, system blue states,
+    /// no accent dot) over DarkerBg in White, padding 8,6.</summary>
+    [Fact]
+    public void TemplateRowsAreWpfsStockAero2Rows() => AvaloniaTestDispatcher.Run(() =>
+    {
+        EnsureApp();
+        var e = new QuizCategoryEditorWindow(null);
+        e.Show();
+        try
+        {
+            var combo = e.FindControl<ComboBox>("CboTemplate")!;
+            combo.IsDropDownOpen = true;
+            Dispatcher.UIThread.RunJobs();
+            var items = combo.Items.OfType<ComboBoxItem>().ToList();
+            void Focused(ComboBoxItem i, bool on) => ((global::Avalonia.Controls.IPseudoClasses)i.Classes).Set(":focus", on);
+            Focused(items[0], true);
+            Dispatcher.UIThread.RunJobs();
+            Border Row(ComboBoxItem i) => i.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "Bd");
+            foreach (var item in items)
+            {
+                Assert.Equal(new Thickness(8, 6), item.Padding);
+                Assert.Equal(Colors.White, Assert.IsAssignableFrom<ISolidColorBrush>(item.Foreground).Color);
+                Assert.Equal(new CornerRadius(0), Row(item).CornerRadius);
+                Assert.Equal(new Thickness(1), Row(item).BorderThickness);
+                Assert.Empty(item.GetVisualDescendants().OfType<global::Avalonia.Controls.Shapes.Ellipse>());
+            }
+            // Selected and keyboard focused (WPF focuses the selected row on open): Aero2 #3D26A0DA on #FF26A0DA.
+            Assert.Equal(Color.Parse("#3D26A0DA"), Assert.IsAssignableFrom<ISolidColorBrush>(Row(items[0]).Background).Color);
+            Assert.Equal(Color.Parse("#FF26A0DA"), Assert.IsAssignableFrom<ISolidColorBrush>(Row(items[0]).BorderBrush).Color);
+            // A row at rest keeps the DarkerBg the item style sets.
+            Assert.Equal(Color.Parse("#FF121220"), Assert.IsAssignableFrom<ISolidColorBrush>(Row(items[1]).Background).Color);
+            // Focus moved off the selected row: Aero2's grey selected-no-focus, and a blue border on the focused one.
+            Focused(items[0], false);
+            Focused(items[2], true);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(Color.Parse("#3DDADADA"), Assert.IsAssignableFrom<ISolidColorBrush>(Row(items[0]).Background).Color);
+            Assert.Equal(Color.Parse("#FF26A0DA"), Assert.IsAssignableFrom<ISolidColorBrush>(Row(items[2]).BorderBrush).Color);
+            combo.IsDropDownOpen = false;
+            Dispatcher.UIThread.RunJobs();
+        }
+        finally { e.Close(); }
+    });
 
     [Fact]
     public Task CreateEditDeleteRoundTrip() => AvaloniaTestDispatcher.RunAsync(async () =>
