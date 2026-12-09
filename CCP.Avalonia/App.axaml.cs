@@ -1448,19 +1448,12 @@ namespace ConditioningControlPanel.Avalonia
                 {
                     if (desktop.MainWindow is { } host) Views.Overlays.BubbleOverlay.Start(host);
                 };
-                // WPF BubbleService.PauseAndClear/Resume for the bubble-count game; a Stop cancels the resume.
-                var bubblesPaused = false;
-                CoreBubbles.StopAction = () => { bubblesPaused = false; Views.Overlays.BubbleOverlay.Stop(); };
+                CoreBubbles.StopAction = Views.Overlays.BubbleOverlay.Stop;
+                // WPF BubbleService.PauseAndClear/Resume for a Bubble Count round or a mandatory video: the spawn timer
+                // stops and the field clears, then the timer restarts; the service keeps running throughout.
                 // Posted, so a caller off the UI thread (an unseeded CoreDispatch in tests) is safe.
-                CoreBubbles.PauseAction = () => global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-                {
-                    if (Views.Overlays.BubbleOverlay.IsRunning) { bubblesPaused = true; Views.Overlays.BubbleOverlay.Stop(); }
-                });
-                CoreBubbles.ResumeAction = () => global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-                {
-                    if (bubblesPaused && desktop.MainWindow is { } host) Views.Overlays.BubbleOverlay.Start(host);
-                    bubblesPaused = false;
-                });
+                CoreBubbles.PauseAction = () => global::Avalonia.Threading.Dispatcher.UIThread.Post(Views.Overlays.BubbleOverlay.PauseAndClear);
+                CoreBubbles.ResumeAction = () => global::Avalonia.Threading.Dispatcher.UIThread.Post(Views.Overlays.BubbleOverlay.Resume);
                 CoreBubbles.RefreshFrequencyAction = Views.Overlays.BubbleOverlay.RefreshFrequency;
 
                 // WPF App.xaml.cs:2567-2576, after the version seed (the honest user-agent carries it): the Scrolller
