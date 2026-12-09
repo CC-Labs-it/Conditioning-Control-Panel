@@ -98,6 +98,38 @@ public sealed class SyncReplyAccountFieldsTests
         }
     }
 
+    [Fact]
+    public void AnAcceptedLevelResetClearsTheSeasonalLatchesAndKeepsTheFixCharges()
+    {
+        var s = new AppSettings
+        {
+            UnifiedId = "reset-test", CurrentSeason = "2025-01", PlayerLevel = 10, DescentMigrationCompleted = false,
+            SeasonalStreakRecoveryUsed = true, CurrentStreak = 6, LastStreakDate = new DateTime(2025, 1, 1),
+            DailyQuestStreak = 4, LastDailyQuestDate = new DateTime(2025, 1, 1), LastPerfectWeekStreakAwarded = 7,
+            StreakFixCharges = 2,
+        };
+        var reply = JObject.Parse("""{"level_reset":true,"user":{"level":1,"xp":0,"current_season":"2025-01"}}""");
+        ProfileAdopt.ApplySyncResponse(s, reply, new DateTime(2025, 1, 2, 0, 0, 0, DateTimeKind.Utc));
+        Assert.Equal(1, s.PlayerLevel);
+        Assert.False(s.SeasonalStreakRecoveryUsed);
+        Assert.Equal(0, s.CurrentStreak);
+        Assert.Null(s.LastStreakDate);
+        Assert.Equal(0, s.DailyQuestStreak);
+        Assert.Null(s.LastDailyQuestDate);
+        Assert.Equal(0, s.LastPerfectWeekStreakAwarded);
+        Assert.Equal(2, s.StreakFixCharges);
+        Assert.True(s.SeasonResetPending);
+    }
+
+    [Fact]
+    public void ARefusedLevelResetKeepsTheLatches()
+    {
+        var s = new AppSettings { UnifiedId = "refused", CurrentSeason = "2026-12", PlayerLevel = 10, CurrentStreak = 6, DailyQuestStreak = 4 };
+        ProfileAdopt.ApplySyncResponse(s, JObject.Parse("""{"level_reset":true,"user":{"level":1,"xp":0,"current_season":"2026-12"}}"""),
+            new DateTime(2026, 12, 9, 0, 0, 0, DateTimeKind.Utc));
+        Assert.Equal((10, 6, 4), (s.PlayerLevel, s.CurrentStreak, s.DailyQuestStreak));
+    }
+
     private sealed class Reply(string json) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
