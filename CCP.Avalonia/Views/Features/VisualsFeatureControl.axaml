@@ -19,6 +19,7 @@
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
              xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
              xmlns:feat="using:ConditioningControlPanel.Avalonia.Views.Features"
+             xmlns:pv="using:ConditioningControlPanel.Controls.Preview"
              x:Class="ConditioningControlPanel.Avalonia.Views.Features.VisualsFeatureControl"
              rows:RowHue.TintSliders="True">
 
@@ -141,7 +142,9 @@
                  Fade, so it shows the same Flash preview as the Flash page. -->
             <Border x:Name="SideArt" Grid.Column="1" Margin="10,0,0,0" CornerRadius="14"
                     BorderThickness="2" BorderBrush="{StaticResource VelvetCardBorderBrush}"
-                    Background="#06050D" VerticalAlignment="Stretch" MinHeight="200"/>
+                    Background="#06050D" VerticalAlignment="Stretch" MinHeight="200">
+                <pv:EffectPreview Scene="flash"/>
+            </Border>
         </Grid>
 
     </StackPanel>
