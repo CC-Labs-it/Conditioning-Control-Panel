@@ -242,8 +242,8 @@ namespace ConditioningControlPanel.Avalonia.Platform
                     var title = Loc.Get("title_update_failed");
                     var message = Loc.GetF("msg_update_install_failed", outcome.Version, CoreReleaseContent.AppVersion);
                     // WPF StartupPresenter.cs:401 reads IsLoaded, true in the tray: a hidden panel still gets the report.
-                    StartupLadder.EnqueueModal("failed-update-report", 10, () => new UpdateFailedDialog(title, message) { Topmost = true }
-                        .ShowDialogSafe(shell), () => UpdateFailedDialog.ShowFor(shell, title, message));
+                    StartupLadder.EnqueueModal("failed-update-report", 10, () => UpdateFailedDialog.ShowForAsync(shell, title, message),
+                        () => UpdateFailedDialog.ShowFor(shell, title, message));
                 }
                 _ = QueueBrowserResetNoticeAsync(shell, () => closed);
                 _ = QueueHomeProfileNoticeAsync(shell, () => closed);
@@ -252,11 +252,13 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 if (info?.IsNewer != true) return;
                 shell.ShowUpdatePill(info.Version);
 
-                while (!closed && (!CoreSettings.Current.HasAcceptedAgeVerification || !shell.IsVisible))
+                // Stricter than WPF (App.xaml.cs:5627 queues at once): held while the age gate is unanswered. Not held
+                // for a hidden panel: WPF's ladder reads IsLoaded, so a tray start gets the offer (ShowDialogSafe).
+                while (!closed && !CoreSettings.Current.HasAcceptedAgeVerification)
                     await Task.Delay(500);
                 if (!closed) StartupLadder.EnqueueModal("update-available", 80, async () =>
                 {
-                    if (shell.IsVisible && CoreSettings.Current.HasAcceptedAgeVerification && !_busy && !_offered)
+                    if (CoreSettings.Current.HasAcceptedAgeVerification && !_busy && !_offered)
                         await OfferAsync(shell, info);
                 });
             }
@@ -285,11 +287,11 @@ namespace ConditioningControlPanel.Avalonia.Platform
             try
             {
                 if (!NeedsBrowserResetNotice(UserData, OnWindows)) return;
-                while (!closed() && (!CoreSettings.Current.HasAcceptedAgeVerification || !shell.IsVisible))
+                while (!closed() && !CoreSettings.Current.HasAcceptedAgeVerification)
                     await Task.Delay(500);
                 if (!closed()) StartupLadder.EnqueueModal("browser-reset-notice", 20, async () =>
                 {
-                    if (shell.IsVisible && CoreSettings.Current.HasAcceptedAgeVerification)
+                    if (CoreSettings.Current.HasAcceptedAgeVerification)
                         await ShowBrowserResetNoticeAsync(shell, UserData);
                 });
             }
@@ -335,11 +337,11 @@ namespace ConditioningControlPanel.Avalonia.Platform
             try
             {
                 if (!HomeProfileNoticeOwed) return;
-                while (!closed() && (!CoreSettings.Current.HasAcceptedAgeVerification || !shell.IsVisible))
+                while (!closed() && !CoreSettings.Current.HasAcceptedAgeVerification)
                     await Task.Delay(500);
                 if (!closed()) StartupLadder.EnqueueModal("home-profile-notice", 25, async () =>
                 {
-                    if (shell.IsVisible && CoreSettings.Current.HasAcceptedAgeVerification)
+                    if (CoreSettings.Current.HasAcceptedAgeVerification)
                         await ShowHomeProfileNoticeAsync(shell);
                 });
             }

@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Data;
 using Avalonia.Input.Platform;
@@ -76,32 +77,28 @@ namespace ConditioningControlPanel.Avalonia.Views.Dialogs
         /// Never throws - a broken owner window must not swallow the update failure.
         /// </summary>
         public static void ShowFor(Window? owner, string title, string message, string? detail = null)
+            => _ = ShowForAsync(owner, title, message, detail);
+
+        /// <summary>
+        /// WPF UpdateFailedDialog.ShowFor (:46-77), reached from the ladder through App.OfferManualUpdateDownload
+        /// (App.xaml.cs:5683-5687, 5903-5913): Topmost, centred on a loaded, visible owner, else centred on the
+        /// screen. Completes once the dialog has closed, so the ladder holds its turn until then (WPF ShowDialog).
+        /// </summary>
+        internal static async Task ShowForAsync(Window? owner, string title, string message, string? detail = null)
         {
             try
             {
                 var dialog = new UpdateFailedDialog(title, message, detail) { Topmost = true };
-
-                if (owner is { IsLoaded: true, IsVisible: true })
-                {
-                    dialog.WindowStartupLocation = WindowStartupLocation.CenterOwner;
-                    _ = dialog.ShowDialogSafe(owner);
-                }
-                else
-                {
-                    // ShowDialog needs an owner on Avalonia; without one this is a modeless window.
-                    dialog.WindowStartupLocation = WindowStartupLocation.CenterScreen;
-                    dialog.Show();
-                }
+                var usable = owner is { IsLoaded: true, IsVisible: true };
+                dialog.WindowStartupLocation = usable ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen;
+                // ShowDialogSafe: modal over another window the player can reach, else its own taskbar entry.
+                await dialog.ShowDialogSafe(usable ? owner : null);
             }
             catch (Exception ex)
             {
                 Log.Warning(ex, "Failed to show update failure dialog; nothing left to show it in");
-                // ponytail: this head DOES have a message box now (Dialogs.MessageDialog), but it
-                // is a Window like the one that just failed to open, and MessageDialog.ShowAsync
-                // needs an owner - which is exactly what this catch has established it does not
-                // have. WPF's MessageBox.Show(releasesUrl) needed neither. A second Window here
-                // would fail the same way, so the log line is the record until this head grows an
-                // ownerless notification (a tray toast, or a Window shown with .Show()).
+                // ponytail: WPF falls back to MessageBox.Show(message + releases URL). This head's message box is a
+                // Window like the one that just failed to open, so the log line is the record.
             }
         }
 

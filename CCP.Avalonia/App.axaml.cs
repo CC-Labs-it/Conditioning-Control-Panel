@@ -1205,8 +1205,39 @@ namespace ConditioningControlPanel.Avalonia
             var window = shell();
             window?.Show();
             splash.SetProgress(1.0, "Ready!");
-            splash.FadeOutAndClose(() => { if (window is { IsVisible: true }) window.Activate(); });
+            // WPF App.xaml.cs:4287-4310: the panel is brought forward before AND after the fade; a launcher boot
+            // (the panel tucked away by its Opened routing) brings the launcher forward once the splash is gone.
+            if (window is { IsVisible: true }) BringToFront(window);
+            splash.FadeOutAndClose(() =>
+            {
+                if (window is { IsVisible: true }) BringToFront(window);
+                else if (BootLauncher() is { IsVisible: true } launcher) BringToFront(launcher);
+            });
             EndStartup(completed); // WPF App.xaml.cs:4069-4074: initialization has finished successfully.
+        }
+
+        /// <summary>The launcher a hidden-panel boot routed to (test seam).</summary>
+        internal static Func<global::Avalonia.Controls.Window?> BootLauncher = () => Views.Windows.LauncherWindow.Instance;
+
+        /// <summary>WPF ForceWindowToFront (App.xaml.cs:4590-4606), settable for tests.</summary>
+        internal static Action<global::Avalonia.Controls.Window> BringToFront = ForceWindowToFront;
+
+        /// <summary>WPF ForceWindowToFront: Activate alone is ignored while the OS's foreground lock is on, so restore
+        /// a minimised window, activate it and pulse Topmost (the documented workaround), then focus it. On Linux the
+        /// window manager decides whether a window may take the focus; the Topmost pulse still raises it.</summary>
+        internal static void ForceWindowToFront(global::Avalonia.Controls.Window window)
+        {
+            try
+            {
+                if (window.WindowState == global::Avalonia.Controls.WindowState.Minimized)
+                    window.WindowState = global::Avalonia.Controls.WindowState.Normal;
+                window.Activate();
+                var wasTopmost = window.Topmost;
+                window.Topmost = true;
+                window.Topmost = wasTopmost;
+                window.Focus();
+            }
+            catch (Exception ex) { Serilog.Log.Debug("ForceWindowToFront failed: {Error}", ex.Message); }
         }
 
         private static void EndStartup(Action? completed)
@@ -1258,6 +1289,11 @@ namespace ConditioningControlPanel.Avalonia
         private async Task StartDesktop(Func<double, string, Task> step)
         {
             await step(0.0, "Starting...");
+            // WPF OnStartup paints these three while it starts logging and makes its folders (App.xaml.cs:2402,2542,2658);
+            // here logging started in Program.Main, but the player reads the same line-up and the bar never runs back.
+            await step(0.05, "Initializing logging...");
+            await step(0.1, "Initializing...");
+            await step(0.1, "Creating directories...");
             // The app shell is the startup window. Until now this head opened the diagnostics
             // MainWindow, which was right while the shell did not exist and is wrong now that it
             // does. The diagnostics window is still reachable, from Settings, and RenderProof
@@ -1434,6 +1470,8 @@ namespace ConditioningControlPanel.Avalonia
                     global::Avalonia.Threading.Dispatcher.UIThread.Post(() => Views.Windows.MainShellWindow.Current?.EndWebVideoTakeover());
                 CoreEngine.BubbleCount = Views.Windows.BubbleCountHost.Instance.Scheduler;
 
+                // WPF App.xaml.cs:2825-2832 paints audio (0.3) then flash (0.4); this head seeds the flash surface first.
+                await step(0.3, "Initializing audio...");
                 await step(0.4, "Initializing flash service...");
                 // The ambient flash surface. CoreFlash owns the rhythm; a burst needs any attached
                 // visual to reach Screens, and the main window is the one that always is.
@@ -1566,8 +1604,9 @@ namespace ConditioningControlPanel.Avalonia
                         await Platform.AccountSeed.InitializeAsync();
                         await Platform.AccountSeed.ValidateRestoredSessionAsync();
                         (desktop.MainWindow as Views.Windows.MainShellWindow)?.UpdateQuickLoginUI();
-                        await Platform.WelcomeBackOffer.TryOfferAsync("startup");
                     });
+                    // WPF App.xaml.cs:3777,5092: the first look waits 5 s beside the sign-in work, not behind it.
+                    Dispatcher.UIThread.Post(async () => await Platform.WelcomeBackOffer.StartupLookAsync());
                 }
                 // WPF App.xaml.cs:2303: moderation is seeded BEFORE the AI services; RepairLaunchSettings
                 // makes the AI provider live (the one seed), so moderation goes first.
@@ -1673,7 +1712,8 @@ namespace ConditioningControlPanel.Avalonia
                         Environment.GetEnvironmentVariable(Platform.FriendsHead.EnvVar));
                 }
                 catch (Exception ex) { Serilog.Log.Error(ex, "Failed to initialize ContentPackStore - content packs unavailable this session"); }
-                await step(0.3, "Initializing audio...");
+                // WPF App.xaml.cs:2832-2862: video (0.5) then effects (0.6), the labels WPF shows at this stage.
+                await step(0.5, "Initializing video service...");
                 WireBrainDrainQuestMinutes();
                 // Real audio through LibVLC, seeded only if libvlc loads. If it is missing,
                 // CoreAudio stays unseeded: every clip "finishes" at once and nothing plays.
@@ -1717,6 +1757,7 @@ namespace ConditioningControlPanel.Avalonia
                 CoreWebcam.RevokeConsentAction = Platform.WebcamTracker.RevokeConsent;
                 _gazeDrift = new Platform.GazeDriftCorrection(Platform.WebcamTracker.Instance, Settings.Current);
                 SeedDeeperEnhancements();
+                await step(0.6, "Initializing effects...");
                 // The plain engine (Start/Stop) is CoreEngine; the one SessionRunner seeds
                 // IsSessionRunningProvider, so the feature lock fires for a session, not a plain Start.
                 CoreSession.IsEngineRunningProvider = () => CoreEngine.IsRunning;
@@ -1745,7 +1786,8 @@ namespace ConditioningControlPanel.Avalonia
                 if (CoreEngine.Video is { } recapVideo)
                     recapVideo.VideoStarted += () => MediaHistory?.RecordVideo(recapVideo.LastVideoPath);
                 //
-                await step(0.85, "Initializing companion...");
+                // WPF App.xaml.cs:2929,3069: achievements (0.75) before companion (0.85); the bar never runs back.
+                await step(0.75, "Loading achievements...");
                 // WPF App.xaml.cs:2690: built unconditionally, UseCompanionBrain decides per send. The bark
                 // echo is attached by Platform.BarkHead.Start below; command executor and
                 // activities are CompanionEffects (seeded below). SeedMemorySignals seeds UserMessageSent for the memory
@@ -1770,7 +1812,7 @@ namespace ConditioningControlPanel.Avalonia
                 // seam every page already calls; PanicSurfaces "tour" ends a tour at once.
                 Tours.TutorialHead.Seed();
 
-                await step(0.75, "Loading achievements...");
+                await step(0.85, "Initializing companion...");
                 // Achievements: the Core engine over the same achievements.json WPF uses, seeded the
                 // way WPF App.xaml.cs:384/:394 seeds the two unlock seams. Unlocked is raised on the
                 // caller's thread; the popup hops to the UI thread as WPF's DispatcherHelper does.
@@ -1932,6 +1974,9 @@ namespace ConditioningControlPanel.Avalonia
                 // WPF App.xaml.cs:505: the Reconnect answer for gates (Core PatreonReconnectRule).
                 TierGate.ReconnectIsTheAnswerProvider = Views.Windows.MainShellWindow.ReconnectIsTheAnswerNow;
                 var shell = (Views.Windows.MainShellWindow)desktop.MainWindow;
+                // WPF App.xaml.cs:3780-3781 starts the pending-outcome report + background update check during service
+                // init (then its own 500 ms), not after the first frame; this is the first point with a shell to own it.
+                _ = Platform.AppUpdater.StartupAsync(shell);
                 Platform.AfterFirstFrame.Schedule(shell, StartRichPresence);
                 CoreEngine.StartedHook = shell.OnEngineStarted;
                 CoreEngine.StoppedHook = shell.OnEngineStopped;
@@ -2052,8 +2097,6 @@ namespace ConditioningControlPanel.Avalonia
                         command is null ? null : "Copy command",
                         command is null ? null : () => _ = shell.Clipboard?.SetTextAsync(command));
                 });
-                // WPF App.xaml.cs:4858: pending-outcome report + background update check.
-                Platform.AfterFirstFrame.Schedule(shell, async () => await Platform.AppUpdater.StartupAsync(shell));
                 // The startup art list for the next launch: what the shell, the boot surface and their first
                 // repaints loaded. Nothing is recorded without a splash (tests, renders, checks).
                 if (Helpers.StartupArt.Recording)
