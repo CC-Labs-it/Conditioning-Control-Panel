@@ -69,15 +69,26 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         {
             base.OnAttachedToVisualTree(e);
             if (CoreSettings.Service is { } svc) svc.CurrentReplaced += RebindToCurrentSettings;
+            // The swatch falls through to the mod's filter colour when the user has no custom hex, and the
+            // rack hosts this page for good, so a mod switch repaints it and the Two-tone "too close" line
+            // (WPF PinkFilterFeatureControl.xaml.cs:35, :57-60). The plates follow through ModArt.
+            CoreMods.ModChanged += OnModChanged;
             RebindToCurrentSettings();
         }
 
         protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
         {
             if (CoreSettings.Service is { } svc) svc.CurrentReplaced -= RebindToCurrentSettings;
+            CoreMods.ModChanged -= OnModChanged;
             Unhook();
             base.OnDetachedFromVisualTree(e);
         }
+
+        /// <summary>WPF OnModChanged: raised off the UI thread at times, so the repaint is marshalled.</summary>
+        private void OnModChanged(object? sender, ModPackage mod) => Dispatcher.UIThread.Post(UpdateSwatch);
+
+        /// <summary>The swatch's colour as drawn now (tests).</summary>
+        internal Color? SwatchColor => (ColorSwatch.Background as ISolidColorBrush)?.Color;
 
         /// <summary>WPF's <c>ISettingsRebindable.RebindToCurrentSettings</c>: detach from whichever
         /// instance we were on, attach to the live one, repaint from it.</summary>
