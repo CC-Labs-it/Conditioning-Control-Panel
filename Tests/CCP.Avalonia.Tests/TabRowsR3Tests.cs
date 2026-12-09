@@ -146,6 +146,7 @@ public sealed class TabRowsR3Tests
     /// and the mod art parked in Tag so nothing shows behind the preview.</summary>
     [Theory]
     [InlineData("BambiTakeoverTabView", "TakeoverSideArt", "takeover", false)]
+    [InlineData("HapticsTabView", "HapticsSideArt", "haptics", true)]
     public Task Side_card_hosts_the_live_preview(string page, string card, string scene, bool wakes) => AvaloniaTestDispatcher.RunAsync(() =>
     {
         Boot();

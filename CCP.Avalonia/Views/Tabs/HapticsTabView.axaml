@@ -54,6 +54,7 @@
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
              xmlns:hx="clr-namespace:ConditioningControlPanel.Views.Controls;assembly=CCP.Core"
              xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
+             xmlns:pv="using:ConditioningControlPanel.Controls.Preview"
              rows:RowHue.TintSliders="True"
              x:Class="ConditioningControlPanel.Avalonia.Views.Tabs.HapticsTabView"
              mc:Ignorable="d"
@@ -824,7 +825,9 @@
                                  (ApplyFeatureArt writes it) but is parked in Tag, so nothing shows behind it. -->
                             <Border x:Name="HapticsSideArt" Grid.Column="1" Margin="10,0,0,10" CornerRadius="14"
                                     BorderThickness="2" BorderBrush="{StaticResource VelvetCardBorderBrush}"
-                                    Background="#06050D" VerticalAlignment="Stretch" MinHeight="200" MaxHeight="560"/>
+                                    Background="#06050D" VerticalAlignment="Stretch" MinHeight="200" MaxHeight="560">
+                                <pv:EffectPreview Scene="haptics" WakeOnPageInput="True"/>
+                            </Border>
                         </Grid>
 
                         <!-- ============ TIER 1.3 - TOY CARDS ============
