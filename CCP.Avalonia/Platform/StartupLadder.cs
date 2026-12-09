@@ -176,9 +176,15 @@ namespace ConditioningControlPanel.Avalonia.Platform
             TutorialActive = CoreTutorial.IsActive,
             SessionRunning = CoreSession.IsSessionRunning,
             GameHostUp = Views.Games.GameWindow.IsAnyStartupGameOpen() || Views.Windows.IntakeHostWindow.IsAnyOpen(),
+            // WPF StartupPresenter.cs:359,379-382: the Prize Counter sheet down parks the ladder and files passive cards.
+            CounterSheetUp = CounterSheetOpen(),
             FirstLaunchUntilUtc = _firstLaunchUntilUtc,
             NowUtc = nowUtc,
         };
+
+        /// <summary>WPF SafeCounterSheetUp (PrizeCounterHostService.IsSheetOpen): a wallet door's or a game's sheet is
+        /// the open counter. Settable for tests.</summary>
+        internal static Func<bool> CounterSheetOpen = () => Views.Games.PrizeSheetHost.IsOpen;
 
         /// <summary>WPF PresentOrInbox: open now, or park as a row (one per key). Safe from any thread.</summary>
         public static void PresentOrInbox(InboxItem item)
@@ -285,6 +291,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
             _modalShows.Clear();
             _modalPumpRunning = _modalUp = false;
             ModalWindowReady = ShellLoaded;
+            CounterSheetOpen = () => Views.Games.PrizeSheetHost.IsOpen;
             _firstLaunchUntilUtc = null;
             _lastPassiveUtc = null;
             CancelDeferred();
