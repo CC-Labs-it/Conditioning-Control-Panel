@@ -39,6 +39,8 @@ public sealed class BlinkTrainerTrackerFailureTests
         {
             tab.BtnBlinkTrainerQuickRecal_Click(null, new RoutedEventArgs());
             await Settle(tracker);
+            for (int i = 0; i < 200 && !host.OwnedWindows.OfType<MessageDialog>().Any(); i++)
+            { Dispatcher.UIThread.RunJobs(); await Task.Delay(25); }   // the dialog follows the start's continuation
             var dialog = Assert.Single(host.OwnedWindows.OfType<MessageDialog>());
             try
             {
@@ -75,7 +77,7 @@ public sealed class BlinkTrainerTrackerFailureTests
             {
                 s.WebcamConsentGiven = true;
                 s.WebcamConsentVersion = WebcamConsent.ConsentVersion;
-                WebcamTracker.SourceFactory = () => throw new InvalidOperationException("test camera unavailable");
+                WebcamTracker.SourceFactory = () => new ClosedSource();
                 var tab = new BlinkTrainerTabView();
                 host = new Window { Width = 1200, Height = 900, Content = tab };
                 host.Show();
@@ -90,4 +92,11 @@ public sealed class BlinkTrainerTrackerFailureTests
                 (s.WebcamConsentGiven, s.WebcamConsentVersion, s.CameraHeldOff) = old;
             }
         });
+    /// <summary>A camera that will not open (held by another app): Start returns false with the state set.</summary>
+    private sealed class ClosedSource : IFrameSource
+    {
+        public bool Open() => false;
+        public bool Read(OpenCvSharp.Mat bgr) => false;
+        public void Dispose() { }
+    }
 }

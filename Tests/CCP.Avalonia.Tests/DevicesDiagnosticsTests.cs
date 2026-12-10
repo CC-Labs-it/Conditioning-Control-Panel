@@ -14,8 +14,14 @@ using Xunit;
 namespace CCP.Avalonia.Tests;
 
 [Collection(RunsAloneCollection.Name)]
-public sealed class DevicesDiagnosticsTests
+public sealed class DevicesDiagnosticsTests : IDisposable
 {
+    // The webcam bar keeps its buttons as the camera's availability paints them (WPF never disables Start while it
+    // starts), so these runs say a camera stack is present, as a desk with the model files would.
+    private readonly Func<bool>? _available = CoreWebcam.IsAvailableProvider;
+    public DevicesDiagnosticsTests() => CoreWebcam.IsAvailableProvider = () => true;
+    public void Dispose() => CoreWebcam.IsAvailableProvider = _available;
+
     [Fact]
     public async Task MouthCountsResetAndSubscriptionsEndWithTheSection()
     {

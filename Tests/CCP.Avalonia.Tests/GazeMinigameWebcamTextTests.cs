@@ -22,7 +22,21 @@ public sealed class GazeMinigameWebcamTextTests
         LabWebcamStatusTests.Setup();
         Assert.Equal("Gaze minigame", GazeMinigameWindow.QuitTitle);
         Assert.Equal("Quit the current session? Your progress for this run will be lost.", GazeMinigameWindow.QuitText);
-        YesNoBoxTests.AssertYesNo(YesNoBox.Build(GazeMinigameWindow.QuitTitle, GazeMinigameWindow.QuitText));
+        var dialog = YesNoBox.Build(GazeMinigameWindow.QuitTitle, GazeMinigameWindow.QuitText);
+        YesNoBoxTests.AssertYesNo(dialog);
+        if (System.Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } dir)
+        {
+            dialog.Show();
+            try
+            {
+                global::Avalonia.Headless.AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                System.IO.Directory.CreateDirectory(dir);
+                using var frame = global::Avalonia.Headless.HeadlessWindowExtensions.CaptureRenderedFrame(dialog);
+                frame!.Save(System.IO.Path.Combine(dir, "gaze-minigame-quit-yesno.png"));
+            }
+            finally { dialog.Close(); }
+        }
     });
 }
 
