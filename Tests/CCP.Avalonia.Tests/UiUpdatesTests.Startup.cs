@@ -48,6 +48,12 @@ public sealed partial class AccountSeedTests
                     Assert.Contains("season=all-time", wire.Seen[0]);
                     Assert.Equal("2", shell.Named<TextBlock>("TxtPillOnlineUsers")!.Text);
                     Assert.Equal("Top 1%", shell.Named<TextBlock>("TxtPillRankPercentile")!.Text);
+                    // WPF LeaderboardService.cs:63-65: the board re-fetches itself every 30 minutes from then on.
+                    Assert.True(global::ConditioningControlPanel.Avalonia.Platform.LeaderboardCache.AutoRefreshRunning);
+                    Assert.Equal(TimeSpan.FromMinutes(30), global::ConditioningControlPanel.Avalonia.Platform.LeaderboardCache.AutoRefreshTimerInterval);
+                    // The startup fetch filled the app's board: the Profile tab's search reads it without a GET.
+                    Assert.Equal("all-time", global::ConditioningControlPanel.Avalonia.Platform.LeaderboardCache.CurrentMode);
+                    Assert.NotEmpty(global::ConditioningControlPanel.Avalonia.Platform.LeaderboardCache.Entries);
                     CoreAccount.UnifiedUserId = "local-player";
                     MainShellWindow.NoteLeaderboardPage(new LeaderboardPage<LeaderboardEntryData>
                     {

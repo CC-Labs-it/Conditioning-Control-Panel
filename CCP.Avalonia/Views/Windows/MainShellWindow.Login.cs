@@ -98,6 +98,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (await dialog.ShowDialogSafe<bool>(owner ?? this) && dialog.Result is not null)
             {
                 UpdateQuickLoginUI(accountChanged: true);
+                ProfilePage?.UpdateDiscordTabUI();   // WPF MainWindow.Login.cs:122
                 var profileRefresh = RefreshAfterLoginAsync(dialog.ProfileLoad);
                 // WPF MainWindow.Login.cs:207-209: the required name comes before every other post-login prompt.
                 await AskDisplayNameAfterSignIn(owner ?? this, dialog.Result.DisplayName, dialog.Result.ServerNeedsDisplayName);
@@ -184,6 +185,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 CoreSettings.Save();
                 if (ProfilePage?.PrivacyPanel.FindControl<CheckBox>("ChkDiscordTabShareAchievements") is { } checkbox)
                     checkbox.IsChecked = true;
+                ProfilePage?.UpdateDiscordTabUI();   // WPF MainWindow.Patreon.cs:918
                 UpdateProfileSharingSummary();
             }
             finally { _achievementSharingPrompt = null; _achievementShareOfferUp = false; }

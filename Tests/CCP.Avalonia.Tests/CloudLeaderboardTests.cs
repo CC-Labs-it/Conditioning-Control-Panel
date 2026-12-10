@@ -311,6 +311,72 @@ public sealed partial class AccountSeedTests
         }
     }
 
+    /// <summary>Answers every board request with whatever the test hands it: a status, a body or a thrown fault.</summary>
+    private sealed class FailingBoardWire : HttpMessageHandler
+    {
+        public Func<HttpResponseMessage> Answer = () => new HttpResponseMessage(HttpStatusCode.OK);
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct) => Task.FromResult(Answer());
+    }
+
+    /// <summary>WPF MainWindow.Leaderboard.cs:1021 shows LeaderboardService.LastRefreshError (LeaderboardService.cs:96-134):
+    /// the server's status, "Request timed out", the exception's own message, or "Invalid response from server". This head
+    /// said "Error loading leaderboard" for a fault and "Failed to load" for an empty body.</summary>
+    [Fact]
+    public async Task LeaderboardRefresh_FailedFetch_SaysWhatWpfSays()
+    {
+        var s = CoreSettings.Current;
+        var (oldOffline, oldClient, oldSync) = (s.OfflineMode, LeaderboardTabView.NewClient, LeaderboardTabView.SyncBeforeRefresh);
+        var wire = new FailingBoardWire();
+        try
+        {
+            LeaderboardTabView.NewClient = () => new LeaderboardClient(wire);
+            LeaderboardTabView.SyncBeforeRefresh = () => Task.CompletedTask;
+            s.OfflineMode = false;
+            await AvaloniaTestDispatcher.RunAsync(async () =>
+            {
+                if (global::Avalonia.Application.Current is null)
+                    global::Avalonia.AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                        .UseSkia().UseHeadless(new global::Avalonia.Headless.AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                        .SetupWithoutStarting();
+                LocalizationManager.Instance.SetLanguage("en");
+                var tab = new LeaderboardTabView();
+                var status = tab.FindControl<TextBlock>("TxtLeaderboardStatus")!;
+
+                wire.Answer = () => new HttpResponseMessage(HttpStatusCode.InternalServerError) { Content = new StringContent("{}") };
+                await tab.RefreshLeaderboardAsync();
+                Assert.Equal("Server returned InternalServerError", status.Text);
+
+                wire.Answer = () => throw new TaskCanceledException();
+                await tab.RefreshLeaderboardAsync();
+                Assert.Equal("Request timed out", status.Text);
+
+                wire.Answer = () => throw new HttpRequestException("No such host is known.");
+                await tab.RefreshLeaderboardAsync();
+                Assert.Equal("No such host is known.", status.Text);
+                if (Environment.GetEnvironmentVariable("CCP_TEST_EVIDENCE_DIR") is { Length: > 0 } evidence)
+                {
+                    System.IO.Directory.CreateDirectory(evidence);
+                    var host = new Window { Width = 900, Height = 640, Content = tab };
+                    host.Show();
+                    Dispatcher.UIThread.RunJobs();
+                    using (var frame = host.CaptureRenderedFrame())
+                        frame?.Save(System.IO.Path.Combine(evidence, "Leaderboard-failed-fetch-status.png"));
+                    host.Content = null;
+                    host.Close();
+                }
+
+                wire.Answer = () => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") };
+                await tab.RefreshLeaderboardAsync();
+                Assert.Equal("Invalid response from server", status.Text);
+                Assert.True(tab.FindControl<Button>("BtnRefreshLeaderboard")!.IsEnabled);
+            });
+        }
+        finally
+        {
+            (s.OfflineMode, LeaderboardTabView.NewClient, LeaderboardTabView.SyncBeforeRefresh) = (oldOffline, oldClient, oldSync);
+        }
+    }
+
     /// <summary>WPF MainWindow.Leaderboard.cs:1017: a good refresh tells the companion your server rank and the
     /// board's total (rank 0 when unranked); offline, a failed fetch and a slice dropped by a mode switch tell it nothing.</summary>
     [Fact]
