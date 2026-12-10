@@ -118,7 +118,8 @@ internal sealed class FirstShowEffects : Control, IDisposable
     internal FirstShowEffects() : this(_ => { }) { }   // --render-all: an empty layer (no deck loaded)
     private double W => Math.Max(1, double.IsNaN(Width) ? Bounds.Width : Width);
     private double H => Math.Max(1, double.IsNaN(Height) ? Bounds.Height : Height);
-    private static MotionLevel Motion => CoreSettings.Current?.MotionLevel ?? MotionLevel.Full;
+    /// <summary>WPF FirstShowEffects reads MotionFx.Level: Gentle Visuals and the OS animations switch cap it to Reduced.</summary>
+    internal static MotionLevel Motion => global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.Level;
     public async Task LoadAsync(IReadOnlyList<string> paths)
     {
         var loaded = await Task.Run(() => paths.Take(FirstShowMediaLoader.TargetPictures).Select(p => Decode(p)).OfType<Media>().ToList());
