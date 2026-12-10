@@ -698,15 +698,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             grid.Children.Add(cost);
 
             // The glow sits on an outer wrapper: an effect on the clipping Border itself would be
-            // clipped away with the corners.
+            // clipped away with the corners. No outline: WPF MainWindow.Enhancements.cs:826-872 computes a
+            // border colour but never assigns it, so only the owned / purchasable glows mark a node.
             var node = new Border
             {
                 Width = NodeWidth,
                 Height = NodeHeight,
                 CornerRadius = new CornerRadius(10),
                 ClipToBounds = true,
-                BorderThickness = new Thickness(owned ? 2 : 1),
-                BorderBrush = owned ? Rgb(100, 255, 150) : canPurchase ? Accent : Rgb(60, 50, 70),
                 Child = grid,
             };
             var wrapper = new Panel { Tag = skill.Id, RenderTransformOrigin = RelativePoint.Center, RenderTransform = TransformOperations.Parse("scale(1)") };

@@ -110,6 +110,24 @@ public sealed class EnhancementsNoArtTests
             Assert.Contains(open.GetLogicalDescendants().OfType<Border>(), b => b.Background is LinearGradientBrush);
         }
 
+        // No outline on any node (WPF :826-872 computes borderColor and never assigns it); only the glows mark
+        // state: LimeGreen 18 at 0.6 owned, HotPink 15 at 0.7 purchasable, none locked.
+        (Color color, double blur, double opacity)? Glow(Control n)
+        {
+            var g = n.GetLogicalDescendants().OfType<Border>().SingleOrDefault(b => b.BoxShadow.Count > 0);
+            return g is null ? null : (g.BoxShadow[0].Color, g.BoxShadow[0].Blur, g.Opacity);
+        }
+        var nodes = new Control[] { tab.Node(locked), tab.Node(buyable), tab.Node(SkillDefinition.All.Single(x => x.Id == "pink_hours")) };
+        foreach (var n in nodes)
+        {
+            var clip = Assert.Single(n.GetLogicalDescendants().OfType<Border>(), b => b.ClipToBounds && b.CornerRadius == new CornerRadius(10));
+            Assert.Equal(default, clip.BorderThickness);
+            Assert.Null(clip.BorderBrush);
+        }
+        Assert.Null(Glow(nodes[0]));
+        Assert.Equal((Colors.HotPink, 15d, 0.7), Glow(nodes[1]));
+        Assert.Equal((Colors.LimeGreen, 18d, 0.6), Glow(nodes[2]));
+
         // Still: locked (blurred) beside purchasable and owned (sharp), on the tree's own #151528.
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 24, Margin = new Thickness(24) };
         row.Children.Add(tab.Node(locked));
