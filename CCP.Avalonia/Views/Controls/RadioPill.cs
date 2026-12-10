@@ -22,6 +22,14 @@ public sealed class RadioPill : Border
         Knob = Hex("#3A2860"), KnobHover = Hex("#4C3580"), Edge = Hex("#6A4A9C"), RowHover = Hex("#2C1F48"),
         ListBg = Hex("#F21B1230"), ChipEdge = Hex("#4C3580"), IceInk = Hex("#14213A");
     private static readonly Cursor HandCursor = new(StandardCursorType.Hand);
+    /// <summary>WPF PlacementMode.Bottom: top-left of the list at the bottom-left of the pill.</summary>
+    internal const PlacementMode WpfBottomPlacement = PlacementMode.BottomEdgeAlignedLeft;
+    /// <summary>WPF Bottom at a screen edge: slide on screen on either axis, flip above when the bottom is hidden; no
+    /// horizontal flip and no resize (Avalonia's default adds both).</summary>
+    internal const global::Avalonia.Controls.Primitives.PopupPositioning.PopupPositionerConstraintAdjustment WpfBottomAdjust =
+        global::Avalonia.Controls.Primitives.PopupPositioning.PopupPositionerConstraintAdjustment.SlideX
+        | global::Avalonia.Controls.Primitives.PopupPositioning.PopupPositionerConstraintAdjustment.SlideY
+        | global::Avalonia.Controls.Primitives.PopupPositioning.PopupPositionerConstraintAdjustment.FlipY;
     private RadioService? _radio; private readonly Func<AppSettingsModel?> _settings; private readonly Action _saveSettings; private readonly Func<bool>? _winterActive;
     internal readonly Border _mute, _play, _next, _now; internal readonly IconGlyph _muteGlyph, _playGlyph; internal readonly TextBlock _title, _tag, _autoNote;
     internal readonly global::Avalonia.Controls.Shapes.Rectangle[] _eq = new global::Avalonia.Controls.Shapes.Rectangle[3];
@@ -61,7 +69,10 @@ public sealed class RadioPill : Border
         listCard.PointerPressed += (_, e) => e.Handled = true;
         // Non-light-dismiss stays open in the title bar; caret toggle, outside press or window deactivation closes it.
         // Its own popup window, as WPF (RadioPill.cs:96): WorkAreaFit can make the shell shorter than the ~400 DIP list.
-        _popup = new FadePopup { Child = listCard, PlacementTarget = this, Placement = PlacementMode.Bottom, IsLightDismissEnabled = false, Topmost = false, ShouldUseOverlayLayer = false };
+        // WPF Placement=Bottom (RadioPill.cs:98): the list's left edge under the pill's left edge (Avalonia's Bottom
+        // centres it); at a screen edge WPF slides it back on screen sideways and puts it above the pill when there is
+        // no room below, and never shrinks it.
+        _popup = new FadePopup { Child = listCard, PlacementTarget = this, Placement = WpfBottomPlacement, PlacementConstraintAdjustment = WpfBottomAdjust, IsLightDismissEnabled = false, Topmost = false, ShouldUseOverlayLayer = false };
         // WPF RadioPill.cs:102: PopupAnimation Fade when MotionFx.AllowTransitions holds as the pill is built (150 ms in and out).
         if (AmbientFxCanvas.Env.AllowTransitions) PopupOpenFx.SetAnimation(_popup, PopupOpenFx.Motion.Fade);
         // A list on its way out reads closed, as WPF's IsOpen does during its fade: a second press reopens it.
