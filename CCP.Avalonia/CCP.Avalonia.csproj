@@ -394,6 +394,12 @@
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <Content Include="..\Assets\rain_emotes\*.webp;..\Assets\rain_emotes\*.json;..\Assets\rain_emotes\ATTRIBUTION.txt" Link="Resources\rain_emotes\%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <!-- The bought 3D companion (owner 2026-12-10, into 1210 for everyone): ONLY her encrypted pack ships (Core Avatar3dPack,
+         written by tools/avatar3d-pack from her private source into the gitignored Assets\avatar3d_pack). Her raw clips, tube
+         layers and dressing room files are never an item of this project. Absent (CI, any fresh clone): she is absent, the
+         V2 slot is empty and the drawn tube with the classic avatar stays (Avatar3dPackShippingTests). -->
+    <Content Include="..\Assets\avatar3d_pack\*.bin" Link="Resources\avatar3d\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <AvaloniaResource Include="..\Assets\avatar_emotes_registry.json" Link="Resources\avatar_emotes_registry.json" />
     <Content Include="..\Assets\Pink filter.webp;..\Assets\prime subject.webp" Link="Resources\%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />

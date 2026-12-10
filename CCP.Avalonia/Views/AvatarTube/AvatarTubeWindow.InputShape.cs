@@ -234,22 +234,23 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
                     else TubeInputShape.AddBox(rects, dest);
                 }
             }
+            AddTube3dShape(rects, s);   // the 3D tube's pixels in the drawing's place (AvatarTubeWindow.Tube3d.cs)
 
             // The title plate is opaque and can reach past the dock seam: the window region keeps it whole.
             var solid = new List<PixelRect>(1);
             if (this.FindControl<Viewbox>("ContentViewbox")?.Child is Panel canvas)
                 foreach (var child in canvas.Children)
                 {
-                    if (!child.IsVisible || child == _imgTubeFrame) continue;
+                    if (!child.IsVisible || child == _imgTubeFrame || IsTube3dLayer(child)) continue;
                     if (child.Name == "TubeMotes") continue;   // decorative, inside the glass
                     if (child == _avatarBorder) { AddAvatar(rects, s); continue; }
-                    if (WindowBox(child, s) is not { } box) continue;
-                    TubeInputShape.AddBox(rects, box);
-                    if (child.Name == "TitleBox") TubeInputShape.AddBox(solid, box);
+                    // The title plate (pill, hanger) is opaque: past the dock seam it is drawn over the
+                    // shell, so the dock cut must not hand its clicks to the shell (TubeInputShape.Finish).
+                    if (WindowBox(child, s) is { } box) TubeInputShape.AddBox(child.Name == "TitleBox" ? solid : rects, box);
                 }
 
             DockRegion = _isAttached && InputRect is { } dock ? TubeInputShape.DockRegion(window, dock, solid) : null;
-            return TubeInputShape.Finish(rects, window, _isAttached ? InputRect : null);
+            return TubeInputShape.Finish(rects, window, _isAttached ? InputRect : null, solid);
         }
 
         /// <summary>The avatar Border is margin-sized (most of the canvas), so it is her drawn layers

@@ -1,0 +1,818 @@
+// The dressing room, step one: live try-on only. Her real model on the stage, the rack with the tabs Looks, Clothes,
+// Hair, Body and Face, the stage gestures, her reactions and the app's three bubble pops. Nothing is bought, owned or
+// saved, and the tube is never changed: when the sheet closes the host sends `reset` and she goes back to the look
+// she started in, which is the one her tube shows. Everything about her is read at load from ../build/ (manifest,
+// hair index, wear index), which the app serves from a private folder.
+//
+// Host frames (the counter sheet's page bridge, CounterSheetView): out { type:'ready', protocol:1 } { type:'close' }
+// { type:'log', level, msg }; in { type:'init', gentle } on every open, { type:'reset' } after every close.
+import { carrier } from '../../shared/carrier.js';
+import { bootStage, TINTS, HAIR_PRESETS, EYE_PRESETS, START_OUTFIT } from './boot.js';
+
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, ...kids) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  for (const k of kids) if (k != null && k !== false) e.append(k);
+  return e;
+};
+const svg = (d, { fill = false, w = 2.4, vb = 24 } = {}) =>
+  `<svg viewBox="0 0 ${vb} ${vb}" aria-hidden="true"><path d="${d}" fill="${fill ? 'currentColor' : 'none'}" stroke="${fill ? 'none' : 'currentColor'}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const ICON = {
+  soundOn: svg('M4 9.5h3.5L12 6v12l-4.5-3.5H4zM15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11'),
+  soundOff: svg('M4 9.5h3.5L12 6v12l-4.5-3.5H4zM16 9.5l5 5M21 9.5l-5 5'),
+  undo: svg('M9 7L4.5 11.5 9 16M5 11.5h9.5a5 5 0 0 1 0 10H11'),
+  dice: svg('M5 4.5h14a.5.5 0 0 1 .5.5v14a.5.5 0 0 1-.5.5H5a.5.5 0 0 1-.5-.5V5a.5.5 0 0 1 .5-.5zM8.6 8.6h.01M15.4 8.6h.01M12 12h.01M8.6 15.4h.01M15.4 15.4h.01', { w: 2.6 }),
+  full: svg('M12 3.2a1.9 1.9 0 1 0 .01 0M9 8.5h6l1 6h-1.6l-.6 6.3h-3.6l-.6-6.3H8z', { fill: true }),
+  half: svg('M12 3.4a2.6 2.6 0 1 0 .01 0M6.5 20.5c0-6 2-9.5 5.5-9.5s5.5 3.5 5.5 9.5z', { fill: true }),
+  face: svg('M12 3.5c4.2 0 7 3 7 7.6 0 5-3.2 9.4-7 9.4s-7-4.4-7-9.4c0-4.6 2.8-7.6 7-7.6zM9 11h.01M15 11h.01M9.5 15.2c1.6 1.2 3.4 1.2 5 0'),
+  turn: svg('M19.5 12a7.5 7.5 0 1 1-2.6-5.7M19.8 3.8v3.4h-3.4'),
+  wave: svg('M8 13V6.2a1.4 1.4 0 0 1 2.8 0V11m0-.5V4.6a1.4 1.4 0 0 1 2.8 0V11m0-.4V6a1.4 1.4 0 0 1 2.8 0v8.2c0 3.6-2.4 6.3-5.9 6.3-2.6 0-4-1-5.4-3.4L4 13.4a1.5 1.5 0 0 1 2.6-1.5L8 14'),
+  giggle: svg('M12 3.5a8.5 8.5 0 1 0 .01 0M8 10.5c.8-1 1.7-1 2.5 0M13.5 10.5c.8-1 1.7-1 2.5 0M7.8 14c2.4 3.3 6 3.3 8.4 0z'),
+  cheer: svg('M12 3.5l2.3 5.2 5.7.6-4.3 3.8 1.3 5.6-5-3-5 3 1.3-5.6L4 9.3l5.7-.6z'),
+  tick: svg('M5 12.5l4.5 4.5L19 7.5', { w: 3.4 }),
+  moves: '<svg viewBox="0 0 24 18" aria-hidden="true"><path d="M2 6c3-4 6 4 9 0s6 4 9 0M2 13c3-4 6 4 9 0s6 4 9 0" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>',
+  hintTurn: '<svg viewBox="0 0 96 44" aria-hidden="true"><path d="M10 26c22-16 54-16 76 0M10 26l1-11M10 26l11 1M86 26l-1-11M86 26l-11 1" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+};
+const html = (node, s) => { node.innerHTML = s; return node; };
+// Motion Off in the app reaches the page as the browser's reduced motion; Gentle visuals comes in init.
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let gentle = false;
+const calm = () => reduced || gentle;
+
+// ============================================================ the host
+const host = carrier(window);
+const post = (m) => { try { host?.postMessage(m); } catch { /* host gone */ } };
+const log = (level, msg) => post({ type: 'log', level, msg: String(msg) });
+host?.addEventListener('message', (e) => {
+  const m = e.data;
+  if (!m || typeof m.type !== 'string') return;
+  if (m.type === 'init') { gentle = !!m.gentle; document.body.classList.toggle('gentle', gentle); opened(); }
+  else if (m.type === 'reset') { putBack(); post({ type: 'ready', protocol: 1 }); }
+});
+
+// ============================================================ the catalogue, read from her files at load
+const SLOT = { top: 'top', bottom: 'bottom', dress: 'dress', full: 'full', legwear: 'legs', legs: 'legs', feet: 'shoes', shoes: 'shoes',
+  hands: 'hands', belt: 'belt', neck: 'neck', ears: 'ears', under_top: 'utop', underwear_top: 'utop', under_bottom: 'ubot', underwear_bottom: 'ubot', underwear: 'uset' };
+const CLASH = { top: ['top', 'dress', 'full'], bottom: ['bottom', 'dress', 'full'], dress: ['dress', 'top', 'bottom', 'full'], full: ['full', 'dress', 'top', 'bottom'],
+  utop: ['utop', 'uset'], ubot: ['ubot', 'uset'], uset: ['uset', 'utop', 'ubot'] };
+const UNCOVER = { utop: ['top', 'dress', 'full'], ubot: ['bottom', 'dress', 'full'], uset: ['top', 'bottom', 'dress', 'full'] };
+const isUnder = (s) => s === 'utop' || s === 'ubot' || s === 'uset';
+const FILTERS = [['all', 'All'], ['top', 'Tops'], ['bottom', 'Bottoms'], ['dress', 'Dresses'], ['legs', 'Legs'], ['shoes', 'Shoes'], ['extra', 'Extras'], ['under', 'Underwear']];
+const filterOf = (slot) => (slot === 'full' ? 'dress' : isUnder(slot) ? 'under' : ['top', 'bottom', 'dress', 'legs', 'shoes'].includes(slot) ? slot : 'extra');
+// What the picture of a piece shows: centre as a share of her height, metres covered, degrees round her.
+const VIEW = {
+  top: { y: 0.71, span: 0.74 }, dress: { y: 0.6, span: 1.18 }, full: { y: 0.52, span: 2.0 }, bottom: { y: 0.36, span: 1.2 }, legs: { y: 0.27, span: 1.05 },
+  shoes: { y: 0.07, span: 0.44, yaw: 30 }, hands: { y: 0.49, span: 0.8 }, belt: { y: 0.585, span: 0.52 }, neck: { y: 0.84, span: 0.4 }, ears: { y: 0.9, span: 0.3, yaw: 42 },
+  utop: { y: 0.72, span: 0.56 }, ubot: { y: 0.515, span: 0.52 }, uset: { y: 0.62, span: 0.95 }, other: { y: 0.52, span: 2.0 },
+  hair: { y: 0.855, span: 0.62, yaw: 24 }, shape: { y: 0.63, span: 1.1, aspect: 0.75, px: 300 }, look: { y: 0.515, span: 2.02, aspect: 0.75, px: 300 }, face: { y: 0.915, span: 0.34, yaw: 10 },
+};
+const FAMS = ['fam-pink', 'fam-tang', 'fam-mint', 'fam-sky', 'fam-lilac', 'fam-teal', 'fam-gold'];
+
+let st = null;                 // the stage (boot.js)
+let absent = false;            // her files did not load: the room stays quiet
+const cat = new Map();         // item id -> item
+const sets = [];               // { id, label, pieces: [item ids], fam }
+let baseTop = null, baseBottom = null;
+
+function readWearSets(raw) {
+  // accept a list or a map, and pieces under any of the likely names
+  const list = Array.isArray(raw) ? raw : raw && typeof raw === 'object' ? Object.entries(raw).map(([id, v]) => (Array.isArray(v) ? { id, pieces: v } : { id, ...v })) : [];
+  return list.map((s) => ({ id: s.id, label: s.label || s.name || s.id, pieces: (s.pieces || s.items || s.wear || s.parts || []).map((p) => (typeof p === 'string' ? p : p.id)) }))
+    .filter((s) => s.id && s.pieces.length);
+}
+
+function buildCatalogue() {
+  const m = st.manifest;
+  for (const p of st.parts.outfits()) {
+    const slot = SLOT[p.slot] || 'other';
+    const it = { id: p.id, kind: 'piece', src: 'builtin', label: p.label || p.id, slot, base: p.default === true, tint: !!p.tint && !!p.obj };
+    if (it.base && slot === 'utop') baseTop = it.id;
+    if (it.base && slot === 'ubot') baseBottom = it.id;
+    cat.set(it.id, it);
+  }
+  for (const w of st.wearIndex.items || []) {
+    // a bikini piece says slot "underwear" and sub "top" or "bottom"; what it hides tells the same story
+    const hides = w.hides || [];
+    let slot = SLOT[w.slot] || 'other';
+    if (slot === 'uset') {
+      const t = w.sub === 'top' || (hides.includes(baseTop) && !hides.includes(baseBottom)), b = w.sub === 'bottom' || (hides.includes(baseBottom) && !hides.includes(baseTop));
+      slot = t ? 'utop' : b ? 'ubot' : 'uset';
+    }
+    const clears = [];
+    if (hides.includes('hands')) clears.push('hands');
+    if (hides.includes('legs') && slot !== 'legs') clears.push('legs');     // trousers and skirts that bring their own legs: no stockings
+    if (!isUnder(slot) && hides.includes(baseTop)) clears.push('utop', 'uset');
+    if (!isUnder(slot) && hides.includes(baseBottom)) clears.push('ubot', 'uset');
+    cat.set('w:' + w.id, { id: 'w:' + w.id, wid: w.id, kind: 'piece', src: 'wear', label: w.label || w.id, slot, clears });
+  }
+  let f = 0;
+  for (const l of m.looks || []) {
+    const pieces = (l.parts || []).filter((id) => cat.has(id));
+    if (pieces.length) sets.push({ id: 's:' + l.id, label: l.label || l.id, pieces, fam: FAMS[f++ % FAMS.length], builtin: true });
+  }
+  for (const s of readWearSets(st.wearIndex.sets)) {
+    const pieces = s.pieces.map((id) => 'w:' + id).filter((id) => cat.has(id));
+    if (pieces.length) sets.push({ id: 's:w:' + s.id, label: s.label, pieces, fam: FAMS[f++ % FAMS.length] });
+  }
+  for (const s of sets) for (const id of s.pieces) if (!cat.get(id).set) cat.get(id).set = s.id;
+  // hair: the updo she came with, then every other style
+  const own = (m.hair || [])[0];
+  cat.set('h:own', { id: 'h:own', hid: null, kind: 'hair', label: own?.label || 'Updo', length: 'short' });
+  for (const h of st.hairIndex.items || []) cat.set('h:' + h.id, { id: 'h:' + h.id, hid: h.id, kind: 'hair', label: h.label || h.id, length: h.length || '', moves: !!h.moves });
+}
+const items = (kind) => [...cat.values()].filter((i) => i.kind === kind);
+
+// ============================================================ the look she has on
+// She starts in the built-in look her tube shows, with the hairstyle the hair index's defaults give that look.
+function startHair(pieces) {
+  for (const r of st.hairIndex.defaults?.rules || []) if (pieces.includes(r.whenWorn) && cat.has('h:' + r.hair)) return 'h:' + r.hair;
+  return 'h:own';
+}
+function defaultLook() {
+  const pieces = [...(sets.find((s) => s.id === 's:' + START_OUTFIT)?.pieces || [])].filter((id) => !cat.get(id).base);
+  return { pieces, hair: startHair(pieces), hairColor: HAIR_PRESETS[0].hex, eye: null, tints: {}, body: {}, face: {}, mood: 'softSmile' };
+}
+const clone = (o) => JSON.parse(JSON.stringify(o));
+let look = null, start = null;
+const keyOf = (l) => JSON.stringify([[...l.pieces].sort(), l.hair, l.hairColor, l.eye, l.tints, roundMap(l.body), roundMap(l.face), l.mood]);
+const roundMap = (m) => Object.fromEntries(Object.entries(m || {}).filter(([, v]) => Math.abs(v) > 0.004).map(([k, v]) => [k, +v.toFixed(2)]).sort());
+const dirty = () => !!look && keyOf(look) !== keyOf(start);
+const worn = (id) => (cat.get(id)?.kind === 'hair' ? look.hair === id : cat.get(id)?.base ? !underReplaced(cat.get(id).slot) : look.pieces.includes(id));
+const underReplaced = (slot) => look.pieces.some((id) => { const s = cat.get(id).slot; return s === slot || s === 'uset'; });
+
+function putOn(id) {
+  const it = cat.get(id);
+  // same slot out; what the piece covers or replaces out; and a piece of underwear put on takes off what would hide it
+  const clash = [...(CLASH[it.slot] || [it.slot]), ...(it.clears || []), ...(!it.base ? UNCOVER[it.slot] || [] : [])];
+  look.pieces = look.pieces.filter((p) => !clash.includes(cat.get(p).slot) && !(cat.get(p).clears || []).includes(it.slot));
+  if (!it.base) look.pieces.push(id);
+}
+function takeOff(id) { look.pieces = look.pieces.filter((p) => p !== id); }
+
+// ----- applying it to her. Built-in pieces, colours and sliders answer in the same frame; a hairstyle or a wear piece
+// that has not been loaded yet takes its download first. The latest wish always wins.
+const hairHid = () => cat.get(look.hair)?.hid || null;
+const wearIds = () => look.pieces.map((id) => cat.get(id)).filter((i) => i.src === 'wear').map((i) => i.wid);
+// How high she stands: the page settles the built-in heels; while a wear piece is on, the add-ons do (its shoes carry
+// their own lift), and when the last one comes off the page settles her again.
+const heels = () => st.settleHeels(st.addons.wear().length > 0);
+async function setWear(ids) { await st.addons.setWear(ids); heels(); }
+function applySync() {
+  st.parts.wearSet(look.pieces.filter((id) => cat.get(id).src === 'builtin'));
+  heels();
+  st.look.setHairColor(look.hairColor);
+  if (look.eye) st.look.setEyeColor(look.eye); else st.look.resetEyes?.();
+  for (const p of st.parts.tintable()) st.parts.setTint(p.id, look.tints[p.id] || null);
+}
+// Everything that swaps a loaded file on her goes through one line, so a picture being taken in the background and
+// a click never cross: the click waits for at most one download.
+let chain = Promise.resolve();
+const inLine = (fn) => (chain = chain.catch(() => {}).then(fn));
+function applyAll() {
+  applySync();
+  return inLine(async () => {
+    applySync();
+    await setWear(wearIds());
+    // The add-ons keep her wear index's layer, zone and excludes rules and may take a piece off: the cards follow her.
+    look.pieces = look.pieces.filter((id) => cat.get(id).src !== 'wear' || st.addons.wear().includes(cat.get(id).wid));
+    if ((st.addons.hair() || null) !== hairHid()) await st.addons.setHair(hairHid() || 'own');
+  });
+}
+const morphTarget = () => ({ ...zeroMorphs, ...look.body, ...look.face });
+let zeroMorphs = {};
+let tween = null;
+function tweenMorphs(ms = 380) {
+  const to = morphTarget(), from = {};
+  for (const n of Object.keys(to)) from[n] = st.morphs.getMorph(n) || 0;
+  tween = { t: 0, ms: reduced ? 1 : ms, from, to };
+}
+function setMorphsNow() { const to = morphTarget(); for (const [n, v] of Object.entries(to)) st.morphs.setMorph(n, v); tween = null; }
+
+// ============================================================ sound: the app's own bubble pops, on from the first click
+let soundOn = false, soundTouched = false;
+const POPS = ['Pop.mp3', 'Pop2.mp3', 'Pop3.mp3'].map((f) => { const a = new Audio('./sfx/' + f); a.preload = 'auto'; return a; });
+function pop(i = 0, rate = 1, vol = 0.5, delay = 0) {
+  if (!soundOn) return;
+  const go = () => { const a = POPS[i % 3].cloneNode(); a.volume = vol; a.preservesPitch = false; a.playbackRate = rate; a.play().catch(() => {}); };
+  if (delay) setTimeout(go, delay); else go();
+}
+// Her own recorded giggles, from her files.
+const GIGGLES = ['giggle_soft.mp3', 'giggle1.mp3', 'giggle3.mp3', 'hehehe.mp3'].map((f) => new URL('../build/sfx/' + f, import.meta.url).href);
+function paintSound() { const b = $('sound'); b.setAttribute('aria-pressed', String(soundOn)); b.innerHTML = soundOn ? ICON.soundOn : ICON.soundOff; b.title = soundOn ? 'Sound on' : 'Sound off'; }
+window.addEventListener('pointerdown', (e) => {
+  if (soundTouched || e.target.closest('#sound')) return;
+  soundTouched = true; soundOn = true; paintSound();
+}, { capture: true });
+
+// ============================================================ her reactions
+let lastReact = 0, reactN = 0;
+function emote(name, withSound = false) {
+  if (!st?.life) return;
+  try { st.life.playEmote(name, withSound && soundOn ? GIGGLES[Math.floor(Math.random() * GIGGLES.length)] : null); } catch (e) { console.warn(e); }
+}
+function act(name) { if (!st?.life) return; try { st.life.act(name); } catch (e) { console.warn(e); } }
+function react(kind) {
+  const now = performance.now();
+  if (now - lastReact < 1100) return;
+  lastReact = now; reactN++;
+  if (kind === 'look') { if (reactN % 2) emote('giggle', true); else emote('blowKiss'); }
+  else if (kind === 'bare') act('shy');
+  else if (kind === 'hair') emote('headTilt');
+  else if (kind === 'eyes') emote('wink');
+  else if (reactN % 4 === 0) emote('giggle', true);
+  else emote(['headTilt', 'wink', 'nod'][reactN % 3]);
+}
+
+// ============================================================ stage effects (each one comes in and goes out by itself)
+const fx = $('fx');
+const BONE = { top: ['spine_04', 0], dress: ['spine_03', 0], full: ['spine_03', 0], bottom: ['pelvis', -0.12], legs: ['calf_l', 0], shoes: ['foot_l', 0], hands: ['hand_r', 0],
+  belt: ['pelvis', 0.06], neck: ['neck_01', 0], ears: ['head', 0.04], utop: ['spine_04', 0], ubot: ['pelvis', 0], uset: ['spine_02', 0], other: ['spine_03', 0], hair: ['head', 0.12] };
+function pointFor(slot) {
+  const [b, lift] = BONE[slot] || BONE.other;
+  return st.project(b, lift) || { x: fx.clientWidth / 2, y: fx.clientHeight / 2 };
+}
+// Stars burst where the piece sits and fade in 0.6 s. With reduced motion or Gentle visuals there is no burst at all.
+function burst(p, n = 7) {
+  if (calm()) return;
+  const b = el('div', 'burst');
+  b.style.left = p.x + 'px'; b.style.top = p.y + 'px';
+  b.append(el('b'));
+  for (let i = 0; i < n; i++) {
+    const s = el('i'), a = (i / n) * Math.PI * 2 + Math.random() * 0.5, r = 46 + Math.random() * 34;
+    s.style.setProperty('--dx', Math.cos(a) * r + 'px'); s.style.setProperty('--dy', Math.sin(a) * r + 'px'); s.style.setProperty('--r', (Math.random() * 240 - 120) + 'deg');
+    s.style.animationDelay = Math.random() * 60 + 'ms';
+    b.append(s);
+  }
+  fx.append(b);
+  setTimeout(() => b.remove(), 900);
+}
+function kick(node, cls = 'kick') { node.classList.remove(cls); void node.offsetWidth; node.classList.add(cls); }
+
+// ============================================================ pictures of the pieces (taken from her, between frames)
+const thumbs = new Map();
+function setThumb(id, url) {
+  if (!url) return;
+  thumbs.set(id, url);
+  for (const n of document.querySelectorAll(`[data-thumb="${CSS.escape(id)}"]`)) {
+    const old = n.querySelector('img');
+    if (old) { old.src = url; continue; }
+    n.querySelector('.wait')?.remove();
+    const img = el('img', 'fresh'); img.src = url; img.alt = '';
+    n.prepend(img);
+  }
+}
+function takeShot(view) {
+  const g = st.scene.getObjectByName('__ground'), gv = g?.visible;
+  if (g) g.visible = false;
+  const url = st.snap(view);
+  if (g) g.visible = gv;
+  return url;
+}
+// Built-in pieces, shapes and colours: dress her for the picture, take it, dress her back, all inside one task, so
+// the screen never shows it.
+function snapWith(view, setup) {
+  setup?.();
+  heels();
+  const url = takeShot(view);
+  applySync();
+  return url;
+}
+function builtinThumbs() {
+  for (const it of items('piece').filter((i) => i.src === 'builtin')) {
+    setThumb(it.id, snapWith(VIEW[it.slot] || VIEW.other, () => st.parts.wearSet(it.base ? [] : [it.id])));
+  }
+  for (const s of sets.filter((x) => x.pieces.every((id) => cat.get(id).src === 'builtin'))) {
+    setThumb(s.id, snapWith(VIEW.look, () => st.parts.wearSet(s.pieces.filter((id) => !cat.get(id).base))));
+  }
+  for (const p of BODY_PRESETS) setThumb('body:' + p.id, snapWith(VIEW.shape, () => { st.parts.wearSet([]); for (const [n, v] of Object.entries({ ...zeroMorphs, ...p.m })) st.morphs.setMorph(n, v); }));
+  setMorphsNow();
+  faceThumbs();
+  setThumb(look.hair, snapWith(VIEW.hair));
+}
+function faceThumbs() {
+  for (const p of FACE_PRESETS) setThumb('face:' + p.id, snapWith({ ...VIEW.face }, () => { for (const [n, v] of Object.entries({ ...zeroMorphs, ...look.body, ...p.m })) st.morphs.setMorph(n, v); }));
+  setMorphsNow();
+}
+// A hairstyle or a wear piece has to be on her to be photographed. The file is loaded first; then she is dressed for
+// the picture, photographed and dressed back with no frame drawn in between, so the screen never shows it.
+async function shootWear(view, wids, builtinIds = []) {
+  const back = st.addons.wear();
+  await setWear(wids);                       // downloads what is missing
+  st.parts.wearSet(builtinIds); heels();
+  await setWear(wids);                       // loaded now: only works out what shows
+  const url = takeShot(view);
+  applySync();
+  await setWear(back);
+  return url;
+}
+async function shootHair(hid) {
+  const back = st.addons.hair() || 'own';
+  await st.addons.setHair(hid || 'own');
+  const url = takeShot(VIEW.hair);
+  await st.addons.setHair(back);
+  return url;
+}
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+// After the curtain lifts, every hairstyle and wear piece is fetched one after another in the background and gets its
+// picture on the way, so a first try-on answers at once.
+async function warmAll() {
+  for (const it of items('piece').filter((i) => i.src === 'wear')) {
+    await inLine(async () => { try { setThumb(it.id, await shootWear(VIEW[it.slot] || VIEW.other, [it.wid])); } catch (e) { console.warn('[room] no picture of', it.id, e); } });
+    await pause(40);
+  }
+  for (const s of sets.filter((x) => !thumbs.has(x.id))) {
+    const of = s.pieces.map((id) => cat.get(id));
+    await inLine(async () => { try { setThumb(s.id, await shootWear(VIEW.look, of.filter((i) => i.src === 'wear').map((i) => i.wid), of.filter((i) => i.src === 'builtin' && !i.base).map((i) => i.id))); } catch (e) { console.warn(e); } });
+    await pause(40);
+  }
+  await hairThumbs();
+}
+// The style cards show her own colour: a new colour takes every picture again.
+let hairRun = 0, thumbHue = null;
+const hairThumbsIfStale = () => { if (thumbHue !== null && look.hairColor.toLowerCase() !== thumbHue) hairThumbs(); };
+async function hairThumbs() {
+  const run = ++hairRun;
+  thumbHue = look.hairColor.toLowerCase();
+  for (const it of items('hair')) {
+    if (run !== hairRun) return;
+    await inLine(async () => { try { setThumb(it.id, await shootHair(it.hid)); } catch (e) { console.warn('[room] no picture of', it.id, e); } });
+    await pause(30);
+  }
+}
+
+// ============================================================ body and face: presets first, sliders behind a fold
+const BODY_PRESETS = [
+  { id: 'made', label: 'As made', m: {} },
+  { id: 'slim', label: 'Slim', m: { Body_ChestSizeNeg: 0.5, Body_HipSizeNeg: 0.7 } },
+  { id: 'curvy', label: 'Curvy', m: { Body_ChestSizePos: 0.55, Body_Cleavage: 0.4, Body_HipsBigger: 0.7, Body_ButtSizePos: 0.6 } },
+  { id: 'fit', label: 'Athletic', m: { Body_Athletic: 0.85, Body_ChestSizeNeg: 0.2 } },
+  { id: 'soft', label: 'Soft', m: { Body_WeightPos: 0.6, Body_HipsBigger: 0.35, Body_ChestSizePos: 0.3 } },
+  { id: 'bimbo', label: 'Bimbo', m: { Body_ChestSizePos: 1, Body_Cleavage: 0.8, Body_ButtSizePos: 0.85, Body_HipsBigger: 0.55 } },
+];
+const FACE_PRESETS = [
+  { id: 'made', label: 'As made', m: {} },
+  { id: 'doll', label: 'Doll', m: { EyeSizePos: 0.6, LipUpperSizePos: 0.5, LipLowerSizePos: 0.5, NoseSizeNeg: 0.45, CheekBulgePos: 0.25 } },
+  { id: 'fox', label: 'Fox', m: { EyelidOuterHeightPos: 0.7, CheekboneSizePos: 0.6, NoseWidthNeg: 0.4, LipCornerHeightPos: 0.4 } },
+  { id: 'elf', label: 'Elf', m: { ElfEarsLong: 1, EyeSizePos: 0.25, CheekboneSizePos: 0.35 } },
+];
+// One slider for a pair of opposite shapes (Chest - and Chest +), so there is half as much to drag.
+const BODY_SLIDERS = [
+  ['Chest', 'Body_ChestSizeNeg', 'Body_ChestSizePos'], ['Cleavage', null, 'Body_Cleavage'], ['Waist', null, 'Body_WaistSizePos'], ['Hips', 'Body_HipSizeNeg', 'Body_HipsBigger'],
+  ['Butt', null, 'Body_ButtSizePos'], ['Legs', null, 'Body_LegSizePos'], ['Arms', null, 'Body_ArmSizePos'], ['Weight', null, 'Body_WeightPos'], ['Toned', null, 'Body_Athletic'],
+];
+const FACE_WORDS = { 'eye seperate': 'eye spacing', 'brows rounded': 'brow arch', 'elf ears long': 'elf ears', 'elf ears down': 'ear tilt', aging: 'age' };
+function faceSliders() {
+  // Pair the face shapes by name (NoseWidthNeg / NoseWidthPos, NostrilHeightDown / NostrilHeightUp) and group them by feature.
+  const names = (st.manifest.morphs?.face || []).filter((n) => st.morphs.hasMorph(n));
+  const used = new Set(), out = [];
+  const groupOf = (n) => (/^(Eye|Eyelid|Brows)/.test(n) ? 'Eyes' : /^(Nose|Nostril)/.test(n) ? 'Nose' : /^Lip/.test(n) ? 'Lips' : /^(Cheek|Jaw|Chin)/.test(n) ? 'Cheeks and jaw' : /^Elf/.test(n) ? 'Ears' : 'Age');
+  for (const n of names) {
+    if (used.has(n)) continue;
+    let neg = null, pos = n, base = n;
+    const m = n.match(/^(.*?)(Pos|Neg|Up|Down)$/);
+    if (m) {
+      base = m[1];
+      const other = base + { Pos: 'Neg', Neg: 'Pos', Up: 'Down', Down: 'Up' }[m[2]];
+      if (names.includes(other)) { neg = m[2] === 'Neg' || m[2] === 'Down' ? n : other; pos = neg === n ? other : n; used.add(other); }
+      else if (m[2] === 'Neg' || m[2] === 'Down') { neg = n; pos = null; }
+    }
+    used.add(n);
+    const words = base.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
+    const label = FACE_WORDS[words] || words;
+    out.push({ group: groupOf(n), label: label.charAt(0).toUpperCase() + label.slice(1), neg, pos });
+  }
+  return out;
+}
+
+// ============================================================ painting the sheet
+const state = { tab: 'looks', filter: 'all', faceGroup: 'Eyes', fresh: new Set(), busy: new Set() };
+const TABS = [['looks', 'Looks', 'pink'], ['clothes', 'Clothes', 'tang'], ['hair', 'Hair', 'gold'], ['body', 'Body', 'mint'], ['face', 'Face', 'sky']];
+const COLOR = { pink: '#ff6fb1', tang: '#ff9440', gold: '#ffc93c', mint: '#4fe0a8', sky: '#5cc6ff' };
+const CAM = { looks: 'full', clothes: 'full', hair: 'portrait', body: 'full', face: 'face' };
+
+function paintTabs(popId) {
+  const nav = $('tabs');
+  nav.replaceChildren();
+  for (const [id, label, col] of TABS) {
+    const b = el('button', 's-tab', label);
+    b.style.setProperty('--tc', COLOR[col]);
+    b.setAttribute('aria-selected', String(state.tab === id));
+    if (id === popId) b.classList.add('pop');
+    b.addEventListener('click', () => goTab(id));
+    nav.append(b);
+    if (state.tab === id) nav.style.setProperty('--tabc', COLOR[col]);
+  }
+}
+function goTab(id) {
+  if (state.tab === id) return;
+  const order = TABS.map((t) => t[0]);
+  const dir = order.indexOf(id) > order.indexOf(state.tab) ? 1 : -1;
+  state.tab = id;
+  pop(1, 1.25, 0.25);
+  if (CAM[id] && st) st.cam.go(CAM[id]);
+  paintTabs(id);
+  paintRack(dir);
+  paintCam();
+  paintDock();
+}
+
+function niche(id) {
+  const n = el('span', 'niche');
+  n.dataset.thumb = id;
+  if (thumbs.has(id)) { const img = el('img'); img.src = thumbs.get(id); img.alt = ''; n.append(img); }
+  else n.append(el('span', 'wait'));
+  return n;
+}
+function card(it) {
+  const on = worn(it.id);
+  const b = el('button', 'it' + (on ? ' is-on' : '') + (state.fresh.has('pick:' + it.id) ? ' bounce' : ''));
+  b.dataset.id = it.id;
+  const n = niche(it.id);
+  if (state.busy.has(it.id)) n.classList.add('busy');
+  if (on) n.append(html(el('span', 'pin' + (state.fresh.has('pick:' + it.id) ? ' kick' : '')), ICON.tick));
+  if (it.moves) n.append(html(el('span', 'moves'), ICON.moves));
+  b.append(el('span', 'stand', n), el('span', 'meta', el('span', 'nm', it.label)));
+  b.title = it.label;
+  b.addEventListener('click', () => pick(it.id, b));
+  return b;
+}
+function head(title, fam, ...extra) {
+  return el('div', 'sh ' + fam, el('h2', null, title), el('span', 'rule'), ...extra);
+}
+
+function rackLooks(rack) {
+  // the ready-made looks: each replaces the whole outfit in one tap
+  const sec = el('section', 'sec fam-tang');
+  sec.append(head('Ready to wear', 'fam-tang'));
+  const g = el('div', 'grid wide');
+  for (const s of sets) g.append(setCard(s));
+  sec.append(g);
+  rack.append(sec);
+}
+function setCard(s) {
+  const bare = s.pieces.every((id) => cat.get(id).base);
+  const mine = s.pieces.filter((id) => !cat.get(id).base);
+  const on = bare ? look.pieces.length === 0 : mine.every((id) => worn(id)) && look.pieces.length === mine.length;
+  const b = el('button', 'it ' + s.fam + (on ? ' is-on' : '') + (state.fresh.has('pick:' + s.id) ? ' bounce' : ''));
+  const n = niche(s.id);
+  if (on) n.append(html(el('span', 'pin'), ICON.tick));
+  b.append(el('span', 'stand', n), el('span', 'meta', el('span', 'nm', s.label)));
+  b.addEventListener('click', () => {
+    look.pieces = [];                 // a ready-made look replaces the whole outfit
+    for (const id of s.pieces) putOn(id);
+    state.fresh.add('pick:' + s.id);
+    afterChange(s.pieces.every((id) => isUnder(cat.get(id).slot)) ? 'bare' : 'look', 'full', b);
+  });
+  return b;
+}
+
+function rackClothes(rack) {
+  const fl = el('div', 'filters');
+  const present = new Set(items('piece').map((i) => filterOf(i.slot)));
+  for (const [id, label] of FILTERS) {
+    if (id !== 'all' && !present.has(id)) continue;
+    const c = el('button', 'mini', label);
+    c.setAttribute('aria-pressed', String(state.filter === id));
+    c.addEventListener('click', () => { state.filter = id; pop(1, 1.3, 0.22); paintRack(0); });
+    fl.append(c);
+  }
+  rack.append(fl);
+  const show = (it) => state.filter === 'all' || filterOf(it.slot) === state.filter;
+  const groups = sets.map((s) => ({ id: s.id, label: s.label, fam: s.fam, list: s.pieces.map((id) => cat.get(id)), set: s }));
+  const loose = items('piece').filter((i) => !i.set);
+  const lu = loose.filter((i) => isUnder(i.slot)), lo = loose.filter((i) => !isUnder(i.slot));
+  if (lu.length) { const g = groups.find((x) => x.list.every((i) => isUnder(i.slot))); if (g) g.list.push(...lu); else groups.push({ id: 'g:under', label: 'Underwear', fam: 'fam-lilac', list: lu }); }
+  if (lo.length) groups.push({ id: 'g:single', label: 'Singles', fam: 'fam-sky', list: lo });
+  let any = false;
+  for (const g of groups) {
+    const list = g.list.filter(show);
+    if (!list.length) continue;
+    any = true;
+    const sec = el('section', 'sec ' + g.fam);
+    const extra = [];
+    if (g.set) {
+      const all = el('button', 'mini', 'Put on all');
+      all.addEventListener('click', () => { look.pieces = []; for (const it of g.list) putOn(it.id); afterChange('look', null, all); });
+      extra.push(all);
+    }
+    sec.append(head(g.label, g.fam, ...extra));
+    const grid = el('div', 'grid');
+    for (const it of list) grid.append(card(it));
+    sec.append(grid);
+    // a colour for the plain underwear, where the piece takes one
+    const tintable = g.list.filter((i) => i.tint && worn(i.id));
+    if (tintable.length) {
+      const row = el('div', 'swrow', el('span', 'swlabel', 'Colour'));
+      const cur = look.tints[tintable[0].id] || null;
+      const mk = (hex, title) => {
+        const s = el('button', 'sw'); s.title = title; s.style.background = hex || 'linear-gradient(135deg, #f2eee9 50%, #d9cde6 50%)';
+        s.setAttribute('aria-pressed', String(cur === hex));
+        s.addEventListener('click', () => { for (const t of tintable) { if (hex) look.tints[t.id] = hex; else delete look.tints[t.id]; } afterChange('piece', null, s, 'utop'); });
+        return s;
+      };
+      row.append(mk(null, 'As made'), ...TINTS.map((t) => mk(t.hex, t.label)));
+      sec.append(row);
+    }
+    rack.append(sec);
+  }
+  if (!any) rack.append(el('p', 'note', 'Nothing of that kind on the rails yet.'));
+}
+
+function rackHair(rack) {
+  const sec0 = el('section', 'sec fam-gold');
+  sec0.append(head('Colour', 'fam-gold'));
+  const row = el('div', 'swrow');
+  for (const p of HAIR_PRESETS) {
+    const s = el('button', 'sw'); s.title = p.label; s.style.background = p.hex;
+    s.setAttribute('aria-pressed', String(look.hairColor.toLowerCase() === p.hex.toLowerCase()));
+    s.addEventListener('click', () => { look.hairColor = p.hex; afterChange('hair', null, s, 'hair'); });
+    row.append(s);
+  }
+  sec0.append(row);
+  rack.append(sec0);
+
+  const sec = el('section', 'sec fam-pink');
+  sec.append(head('Styles', 'fam-pink'));
+  const g = el('div', 'grid');
+  for (const h of items('hair')) g.append(card(h));
+  sec.append(g);
+  rack.append(sec);
+}
+
+function slider(label, neg, pos, bag, fam) {
+  // two opposite shapes share one slider with zero in the middle; a shape with no opposite is a plain 0 to 1
+  const bi = !!(neg && pos), one = bi ? null : pos || neg;
+  const cur = () => (bi ? (bag[pos] || 0) - (bag[neg] || 0) : bag[one] || 0);
+  const row = el('label', 'sl' + (bi ? ' bi' : '') + ' ' + fam, el('span', null, label));
+  const inp = el('input'); inp.type = 'range'; inp.min = bi ? '-1' : '0'; inp.max = '1'; inp.step = '0.01';
+  const paint = () => {
+    const v = +inp.value, min = +inp.min, pc = ((v - min) / (1 - min)) * 100, zero = ((0 - min) / (1 - min)) * 100;
+    if (bi) { inp.style.setProperty('--a', Math.min(pc, zero) + '%'); inp.style.setProperty('--b', Math.max(pc, zero) + '%'); }
+    else inp.style.setProperty('--v', pc + '%');
+  };
+  inp.value = String(cur()); paint();
+  inp.addEventListener('input', () => {
+    const v = +inp.value;
+    if (bi) { if (v > 0) bag[pos] = v; else delete bag[pos]; if (v < 0) bag[neg] = -v; else delete bag[neg]; }
+    else if (v > 0) bag[one] = v; else delete bag[one];
+    setMorphsNow(); paint(); paintDock();
+  });
+  inp.addEventListener('change', () => { pop(2, 1.4, 0.2); });
+  inp.addEventListener('dblclick', () => { inp.value = '0'; inp.dispatchEvent(new Event('input')); });
+  row.append(inp);
+  return row;
+}
+function presetGrid(list, prefix, bag, onPick, wide = true) {
+  const g = el('div', 'grid' + (wide ? ' wide' : ''));
+  const cur = JSON.stringify(roundMap(look[bag]));
+  for (const p of list) {
+    const on = JSON.stringify(roundMap(p.m)) === cur;
+    const b = el('button', 'it' + (on ? ' is-on' : '') + (state.fresh.has('pick:' + prefix + p.id) ? ' bounce' : ''));
+    const n = niche(prefix + p.id);
+    if (on) n.append(html(el('span', 'pin'), ICON.tick));
+    b.append(el('span', 'stand', n), el('span', 'meta', el('span', 'nm', p.label)));
+    b.addEventListener('click', () => { look[bag] = { ...p.m }; tweenMorphs(); state.fresh.add('pick:' + prefix + p.id); onPick(b); });
+    g.append(b);
+  }
+  return g;
+}
+function rackBody(rack) {
+  const sec = el('section', 'sec fam-mint');
+  sec.append(head('Shape', 'fam-mint'));
+  sec.append(presetGrid(BODY_PRESETS, 'body:', 'body', (b) => afterChange('piece', 'full', b, 'dress')));
+  rack.append(sec);
+  const more = el('details', 'more fam-mint');
+  more.open = !!state.bodyOpen;
+  more.addEventListener('toggle', () => { state.bodyOpen = more.open; });
+  more.append(el('summary', null, 'Fine tune'));
+  const box = el('div', 'sliders');
+  for (const [label, neg, pos] of BODY_SLIDERS) {
+    const n = neg && st.morphs.hasMorph(neg) ? neg : null, p = pos && st.morphs.hasMorph(pos) ? pos : null;
+    if (n || p) box.append(slider(label, n, p, look.body, 'fam-mint'));
+  }
+  more.append(box);
+  rack.append(more);
+}
+function rackFace(rack) {
+  const sec0 = el('section', 'sec fam-sky');
+  sec0.append(head('Eyes', 'fam-sky'));
+  const row = el('div', 'swrow');
+  const mk = (hex, title) => {
+    const s = el('button', 'sw'); s.title = title; s.style.background = hex || 'linear-gradient(135deg, #8fb4cf 50%, #6f93ad 50%)';
+    s.setAttribute('aria-pressed', String((look.eye || null) === hex));
+    s.addEventListener('click', () => { look.eye = hex; afterChange('eyes', 'face', s, 'hair'); });
+    return s;
+  };
+  row.append(mk(null, 'As made'), ...EYE_PRESETS.map((p) => mk(p.hex, p.label)));
+  sec0.append(row);
+  rack.append(sec0);
+
+  const moods = (() => { try { const l = st.life?.list(); return (l?.emotions || []).map((e) => { const id = typeof e === 'string' ? e : e.id ?? e.name; const t = String(id).replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase(); return { id, label: t.charAt(0).toUpperCase() + t.slice(1) }; }); } catch { return []; } })();
+  if (moods.length) {
+    const secM = el('section', 'sec fam-pink');
+    secM.append(head('Resting mood', 'fam-pink'));
+    const fl = el('div', 'filters');
+    for (const m of moods) {
+      const c = el('button', 'mini', m.label);
+      c.setAttribute('aria-pressed', String(look.mood === m.id));
+      c.addEventListener('click', () => { look.mood = m.id; try { st.life.setEmotion(m.id); } catch (e) { console.warn(e); } pop(0, 1.1, 0.35); paintRack(0); paintDock(); });
+      fl.append(c);
+    }
+    secM.append(fl);
+    rack.append(secM);
+  }
+
+  const sec = el('section', 'sec fam-gold');
+  const diceB = html(el('button', 'mini'), ICON.dice + '<span>Surprise me</span>');
+  diceB.querySelector('svg').style.cssText = 'width:16px;height:16px';
+  diceB.addEventListener('click', () => {
+    const f = {};
+    for (const s of faceSliders()) { if (Math.random() < 0.45) { const v = Math.random() * 0.6; const n = Math.random() < 0.5 && s.neg ? s.neg : s.pos || s.neg; if (n && n !== 'Aging' && !/^Elf/.test(n)) f[n] = +v.toFixed(2); } }
+    look.face = f; tweenMorphs(450); afterChange('eyes', 'face', diceB, 'hair');
+  });
+  sec.append(head('Face', 'fam-gold', diceB));
+  sec.append(presetGrid(FACE_PRESETS, 'face:', 'face', (b) => afterChange('eyes', 'face', b, 'hair'), false));
+  rack.append(sec);
+  const more = el('details', 'more fam-gold');
+  more.open = !!state.faceOpen;
+  more.addEventListener('toggle', () => { state.faceOpen = more.open; });
+  more.append(el('summary', null, 'Fine tune'));
+  const all = faceSliders();
+  const fl = el('div', 'filters');
+  for (const gname of [...new Set(all.map((s) => s.group))]) {
+    const c = el('button', 'mini', gname);
+    c.setAttribute('aria-pressed', String(state.faceGroup === gname));
+    c.addEventListener('click', () => { state.faceGroup = gname; state.faceOpen = true; paintRack(0); });
+    fl.append(c);
+  }
+  const box = el('div', 'sliders');
+  box.style.marginTop = '12px';
+  for (const s of all.filter((x) => x.group === state.faceGroup)) box.append(slider(s.label, s.neg, s.pos, look.face, 'fam-gold'));
+  more.append(fl, box);
+  rack.append(more);
+}
+
+function paintRack(dir = 0) {
+  const rack = $('rack');
+  const keep = dir === 0 ? rack.scrollTop : 0;
+  rack.replaceChildren();
+  rack.classList.remove('swap');
+  if (!st || !look) { rack.append(el('p', 'note', absent ? 'Nothing on the rails.' : 'Hanging things up.')); return; }
+  if (dir !== 0) { rack.style.setProperty('--from', calm() ? '0px' : dir > 0 ? '34px' : '-34px'); void rack.offsetWidth; rack.classList.add('swap'); }
+  if (state.tab === 'looks') rackLooks(rack);
+  else if (state.tab === 'clothes') rackClothes(rack);
+  else if (state.tab === 'hair') rackHair(rack);
+  else if (state.tab === 'body') rackBody(rack);
+  else if (state.tab === 'face') rackFace(rack);
+  try { st?.life?.setFidgets?.(state.tab !== 'face'); } catch { /* fine */ }   // a close-up of her face: she keeps still
+  rack.scrollTop = keep;
+  state.fresh.clear();
+}
+
+// ----- under her: put it back (to the look she started in) and surprise me
+function paintDock() { $('undo').hidden = !dirty(); }
+function paintCam() {
+  const row = $('camrow');
+  if (!row.children.length) {
+    for (const [id, icon, title] of [['full', ICON.full, 'Whole'], ['portrait', ICON.half, 'Half'], ['face', ICON.face, 'Face']]) {
+      const b = html(el('button', 'rb'), icon); b.dataset.cam = id; b.title = title;
+      b.addEventListener('click', () => { st.cam.go(id); pop(1, 1.3, 0.2); paintCam(); });
+      row.append(b);
+    }
+    const t = html(el('button', 'rb'), ICON.turn); t.title = 'Turn her round';
+    t.addEventListener('click', () => { st.turn(); pop(1, 0.9, 0.25); });
+    row.append(t);
+    const col = $('actcol');
+    for (const [icon, title, fn] of [[ICON.wave, 'Wave', () => act('greeting')], [ICON.giggle, 'Giggle', () => emote('giggle', true)], [ICON.cheer, 'Cheer', () => act('cheer')]]) {
+      const b = html(el('button', 'rb'), icon); b.title = title;
+      b.addEventListener('click', () => { fn(); pop(0, 1.15, 0.3); });
+      col.append(b);
+    }
+  }
+  for (const b of row.querySelectorAll('[data-cam]')) b.setAttribute('aria-pressed', String(!!st && st.cam.current() === b.dataset.cam));
+}
+
+// ============================================================ what a click does
+async function pick(id, node) {
+  if (!st) return;
+  const it = cat.get(id);
+  if (it.kind === 'hair') {
+    if (look.hair === id) { nopeSoft(node); return; }
+    look.hair = id;
+    if (it.hid && !st.addons.loaded().hair.includes(it.hid)) state.busy.add(id);
+    state.fresh.add('pick:' + id);
+    await afterChange('hair', null, node, 'hair');
+    return;
+  }
+  if (it.base) { if (worn(id)) { nopeSoft(node); return; } look.pieces = look.pieces.filter((p) => !(CLASH[it.slot] || []).includes(cat.get(p).slot)); }
+  else if (worn(id)) { takeOff(id); await afterChange(look.pieces.some((p) => !isUnder(cat.get(p).slot)) ? null : 'bare', null, node, it.slot, true); return; }
+  else { putOn(id); if (it.src === 'wear' && !st.addons.loaded().wear.includes(it.wid)) state.busy.add(id); }
+  state.fresh.add('pick:' + id);
+  await afterChange('piece', null, node, it.slot);
+}
+function nopeSoft(node) { if (node) kick(node.querySelector('.niche') || node, 'kick'); }
+// One place for everything that follows a change: dress her, the pop, the sparkle where the piece sits, her
+// reaction, the cards and the dock.
+async function afterChange(reaction, camTo, node, slot, off = false) {
+  const p = applyAll();
+  if (camTo && st.cam.current() !== camTo && state.tab !== 'hair' && state.tab !== 'face') { st.cam.go(camTo); paintCam(); }
+  if (reaction !== null || off) pop(off ? 2 : Math.floor(Math.random() * 3), off ? 0.8 : 0.96 + Math.random() * 0.12, off ? 0.3 : 0.5);
+  paintRack(0); paintDock();
+  const before = look.pieces.length;
+  await p;
+  if (state.busy.size || look.pieces.length !== before) { state.busy.clear(); paintRack(0); paintDock(); }
+  hairThumbsIfStale();
+  if (reaction && !off) { if (slot || reaction === 'look' || reaction === 'bare') burst(pointFor(slot || 'dress')); react(reaction); }
+}
+
+function shuffle() {
+  if (!st) return;
+  const all = items('piece').filter((i) => !i.base);
+  const by = (f) => all.filter((i) => f.includes(i.slot));
+  const rnd = (a) => a[Math.floor(Math.random() * a.length)];
+  look.pieces = [];
+  const dresses = by(['dress', 'full']), tops = by(['top']), bottoms = by(['bottom']);
+  if (dresses.length && (Math.random() < 0.5 || !tops.length)) putOn(rnd(dresses).id);
+  else { if (tops.length) putOn(rnd(tops).id); if (bottoms.length) putOn(rnd(bottoms).id); }
+  for (const s of ['legs', 'shoes', 'hands', 'belt', 'neck', 'utop', 'ubot']) { const l = by([s]); if (l.length && Math.random() < 0.6) putOn(rnd(l).id); }
+  look.hair = rnd(items('hair')).id;
+  look.hairColor = rnd(HAIR_PRESETS).hex;
+  const d = $('dice'); d.animate([{ transform: 'rotate(0)' }, { transform: 'rotate(360deg)' }], { duration: calm() ? 1 : 420, easing: 'cubic-bezier(.3,1.45,.5,1)' });
+  afterChange('look', 'full', d);
+}
+
+// ============================================================ open and close (the host's sheet)
+// Every open starts on Looks with the whole of her in view.
+function opened() {
+  state.tab = 'looks';
+  if (st) st.cam.go(CAM.looks, true);
+  paintTabs(); if (st) { paintRack(1); paintDock(); paintCam(); }
+}
+// After a close: what was only tried on comes off, so she is back in the look her tube shows.
+function putBack() {
+  if (!st || !look) return;
+  if (dirty()) {
+    look = clone(start);
+    setMorphsNow();
+    applyAll().then(hairThumbsIfStale);
+    try { st.life?.setEmotion(look.mood); } catch { /* fine */ }
+  }
+  paintDock();
+}
+$('close').addEventListener('click', () => { pop(2, 0.7, 0.25); post({ type: 'close', reason: 'back' }); });
+$('sound').addEventListener('click', () => { soundTouched = true; soundOn = !soundOn; paintSound(); if (soundOn) pop(0, 1, 0.5); });
+$('undo').innerHTML = ICON.undo; $('dice').innerHTML = ICON.dice;
+$('undo').addEventListener('click', () => { if (!st) return; look = clone(start); tweenMorphs(); try { st.life?.setEmotion(look.mood); } catch { /* fine */ } afterChange(null, null, null); pop(2, 0.8, 0.3); });
+$('dice').addEventListener('click', shuffle);
+
+// ============================================================ start
+paintSound(); paintTabs(); $('rack').append(el('p', 'note', 'Hanging things up.'));
+$('undo').hidden = true;
+post({ type: 'ready', protocol: 1 });
+
+(async () => {
+  try {
+    st = await bootStage($('canvas'), { onProgress: (k) => { $('veil-bar').style.width = Math.round(k * 80) + '%'; } });
+  } catch (e) {
+    // Without her files (a build that does not carry them) the room stays quiet: it says so and loads nothing more.
+    absent = true;
+    $('veil').classList.add('quiet');
+    paintRack(0);
+    $('veil-t').textContent = e?.notInstalled ? 'Her files are not installed.' : 'She did not load.';
+    log(e?.notInstalled ? 'info' : 'warn', 'dressing room: ' + (e?.message || e));
+    document.body.dataset.ready = e?.notInstalled ? 'absent' : 'failed';
+    return;
+  }
+  buildCatalogue();
+  for (const n of [...(st.manifest.morphs?.body || []), ...(st.manifest.morphs?.face || [])]) if (st.morphs.hasMorph(n)) zeroMorphs[n] = 0;
+  start = defaultLook();
+  look = clone(start);
+  setMorphsNow();
+  try { st.life?.setEmotion(look.mood); } catch { /* fine */ }
+  $('veil-bar').style.width = '90%';
+  await applyAll();
+  st.hooks.add((dt) => {
+    if (tween) {
+      tween.t = Math.min(1, tween.t + (dt * 1000) / tween.ms);
+      const e = 1 - (1 - tween.t) ** 3;
+      for (const n of Object.keys(tween.to)) st.morphs.setMorph(n, tween.from[n] + (tween.to[n] - tween.from[n]) * e);
+      if (tween.t >= 1) tween = null;
+    }
+    // the pool of light under her belongs to the whole-body view: it fades as the camera comes close
+    $('pool').style.opacity = String(Math.max(0, Math.min(1, (st.zoomK() - 0.62) / 0.3)));
+  });
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  builtinThumbs();
+  $('veil-bar').style.width = '100%';
+  paintTabs(); paintRack(1); paintDock(); paintCam();
+  st.controls.addEventListener('start', () => { document.querySelector('.hint')?.remove(); });
+  st.controls.addEventListener('end', paintCam);
+  $('veil').classList.add('up');
+  if (!calm()) fx.append(html(el('div', 'hint'), ICON.hintTurn));
+  setTimeout(() => document.querySelector('.hint')?.remove(), 4600);
+  document.body.dataset.ready = '1';
+  log('info', `dressing room ready: ${items('piece').length} pieces, ${items('hair').length} hairstyles, ${sets.length} looks`);
+  await warmAll();
+  document.body.dataset.warm = '1';
+})();

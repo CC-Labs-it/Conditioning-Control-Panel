@@ -323,6 +323,7 @@ public sealed class PanicSurfacesTests
         "tour",
         "games",
         "goon-toys",
+        "dressing-room",
         "rain-wardrobe",
         "upgrade-intro",
         "home-profile-notice",
