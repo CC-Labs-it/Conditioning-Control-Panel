@@ -51,7 +51,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
         private double _last, _t;
         private Window? _window;
         private IDisposable? _visibilityWatch;
-        private bool _attached, _hovered, _pressed, _pendingBurst;
+        private bool _attached, _hovered, _pressed;
 
         // Painted per tier (WPF Paint()).
         private IBrush _face = Brushes.Transparent, _edge = Brushes.Transparent, _shadow = Brushes.Transparent, _ink = Brushes.Transparent;
@@ -333,10 +333,9 @@ namespace ConditioningControlPanel.Avalonia.Controls
         private void StartLoops()
         {
             StopLoops();
-            if (!PremiumSparkRules.Clock(Tier, Motion)) { _pendingBurst = false; return; }
+            if (!PremiumSparkRules.Clock(Tier, Motion)) return;
             _t = _rng.NextDouble() * 1.2;   // start mid-stream, never a bare card
             Prewarm(1.2);
-            if (_pendingBurst) { _pendingBurst = false; Burst(); }
             EnsureClock();
         }
 
@@ -385,7 +384,7 @@ namespace ConditioningControlPanel.Avalonia.Controls
         {
             var count = PremiumSparkRules.BurstCount(Tier, Motion);
             if (count <= 0 || !AmbientFxCanvas.Env.AllowTransitions) return;
-            if (Parked) { _pendingBurst = true; return; }
+            if (Parked) return;   // WPF: StartLoops clears the field on restore, so a parked burst is never seen
             _field.Burst(count);
             InvalidateVisual();
         }
@@ -427,7 +426,6 @@ namespace ConditioningControlPanel.Avalonia.Controls
             if (Platform.AccountSeed.Patreon is { } p) p.TierChanged -= OnTierChanged;
             if (Platform.AccountSeed.SubscribeStar is { } s) s.TierChanged -= OnTierChanged;
             LocalizationManager.Instance.LanguageChanged -= OnLanguageChanged;
-            _pendingBurst = false;
             StopLoops();
             _watch.Reset();
         }
